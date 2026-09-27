@@ -17,7 +17,7 @@ async function main() {
   const port = typeof addr === 'object' && addr ? addr.port : 0;
   console.log(`[EEM tests] server on :${port}`);
 
-  const files = ['sync.test.ts', 'echo_loop.test.ts', 'reconnect.test.ts', 'conflicts.test.ts', 'snapshot.test.ts', 'maintenance.test.ts', 'lobby.test.ts', 'admin.test.ts', 'chaos.test.ts'];
+  const files = ['sync.test.ts', 'echo_loop.test.ts', 'reconnect.test.ts', 'conflicts.test.ts', 'snapshot.test.ts', 'maintenance.test.ts', 'lobby.test.ts', 'admin.test.ts', 'launcher.test.ts', 'chaos.test.ts'];
   const results: { file: string; ok: boolean; msg: string; ms: number }[] = [];
   let failed = 0;
   for (const f of files) {
