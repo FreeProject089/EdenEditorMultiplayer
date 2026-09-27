@@ -103,6 +103,16 @@ class CfgFunctions {
             class redoMyLast {};
             class submitInverse {};
         };
+        // Phase 12: git-like history (docs/BRANCHES.md). Server + protocol
+        // side is done and tested; this is the Eden client plumbing.
+        class Git {
+            file = "\eem\functions";
+            class sendCtrl {};
+            class menuBranches {};
+            class menuBranchCreate {};
+            class menuBranchSwitch {};
+            class menuBranchMerge {};
+        };
         class Json {
             file = "\eem\functions";
             class jsonEscape {};
@@ -198,6 +208,28 @@ class display3DEN {
                 class EEM_Verify {
                     text = "EEM Verify sync";
                     action = "[] call EEM_fnc_menuVerify;";
+                };
+                // Phase 12: git-like history (docs/BRANCHES.md). Branch
+                // switch REBUILDS the mission, so it is announced in the
+                // tooltip rather than being a silent destructive action.
+                class EEM_BranchList {
+                    text = "EEM Branches / current";
+                    tooltip = "Show the branch list; toggles: first press queries, later presses print";
+                    action = "[] call EEM_fnc_menuBranches;";
+                };
+                class EEM_BranchNew {
+                    text = "EEM New branch";
+                    tooltip = "Fork the current main head into a new branch";
+                    action = "[] call EEM_fnc_menuBranchCreate;";
+                };
+                class EEM_BranchSwitch {
+                    text = "EEM Switch branch (REBUILDS mission)";
+                    action = "[] call EEM_fnc_menuBranchSwitch;";
+                };
+                class EEM_BranchMerge {
+                    text = "EEM Merge branch into main";
+                    tooltip = "Host/admin. Needs a name: [] call EEM_fnc_menuBranchMerge; \"name\"; \"ours|theirs|fail\";";
+                    action = "[] call EEM_fnc_menuBranchMerge;";
                 };
             };
         };

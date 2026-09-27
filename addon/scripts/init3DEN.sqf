@@ -7,6 +7,11 @@ diag_log "[EEM] init3DEN: Eden session starting";
 
 missionNamespace setVariable ["EEM_inbox", []];
 missionNamespace setVariable ["EEM_running", true];
+// Phase 12: every session starts on 'main'. The server re-attributes ops
+// authoritatively, so a stale local value can never leak into the log.
+missionNamespace setVariable ["EEM_branch", "main"];
+missionNamespace setVariable ["EEM_lastSeq", 0];
+missionNamespace setVariable ["EEM_branches", []];
 
 // Session params: mission attributes or defaults (host can override via
 // set3DENMissionAttribute ["EEM_url", ...] before sharing the mission file).

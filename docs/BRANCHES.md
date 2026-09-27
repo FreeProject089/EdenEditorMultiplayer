@@ -157,9 +157,32 @@ folding only the client's ops up to that revision.
 - Branch name validation, `branch-exists`, `cannot-delete-main`,
   `unknown-branch`, viewer denied create/merge.
 
-**UNVERIFIED — requires Arma 3:** none of the client-side plumbing. The SQF
-addon has no branch UI, does not send `branch` on ops, and does not handle
-`branch.state` / `entity.attribute { remove: true }` beyond the
-`fn_setAttrSafe.sqf` change. Branching is currently a **server + protocol**
-feature; wiring it into Eden is the remaining work, and it is the same
-`UNVERIFIED` bucket as everything else in `3DEN_API_AUDIT.md`.
+## Eden client plumbing (SQF)
+
+The server/protocol side is done and tested. The addon side is wired as far as
+a script can be without running it:
+
+| Piece | Where | What it does |
+|---|---|---|
+| op tagging | `fn_sendOp.sqf` | stamps `branch` on every submitted op (the server still re-attributes authoritatively) |
+| `branch.state` | `fn_dispatchMsg.sqf` | rebuilds the mission through the **existing** `fn_restoreSnapshot` path, then sets `EEM_branch` / `EEM_lastSeq` |
+| `branch.list` | `fn_dispatchMsg.sqf` | caches rows for the menu, logs the current branch |
+| `branch.merged` | `fn_dispatchMsg.sqf` | reports the op count **and** how many conflicts were resolved to main |
+| `branch.mergeFailed` | `fn_dispatchMsg.sqf` | says the merge was refused and main is untouched |
+| `diff.state` | `fn_dispatchMsg.sqf` | caches the diff and logs its counts |
+| `revert.done` | `fn_dispatchMsg.sqf` | reports the target revision and op count |
+| menu | `fn_menuBranches` / `fn_menuBranchCreate` / `fn_menuBranchSwitch` / `fn_menuBranchMerge` + 4 entries in `config.cpp` | list, fork, switch (labelled REBUILDS mission), merge with a strategy |
+| wire helper | `fn_sendCtrl.sqf` | hand-built control envelope (the addon only has an op encoder, not a generic one) |
+
+A branch switch deliberately reuses `fn_restoreSnapshot`: it is the same
+"wipe and rebuild from a folded state" operation, already exercised by AT16, so
+it does not add a second untested rebuild path. `init3DEN.sqf` resets
+`EEM_branch`/`EEM_lastSeq` on every Eden open, so a stale local branch can never
+leak into the log.
+
+**UNVERIFIED — requires Arma 3:** the SQF itself. Both PBO variants pack and
+every function is declared in `CfgFunctions` (94 files, 94 declarations, no
+orphans), but the switch-rebuild path, the `remove` attribute path in
+`fn_setAttrSafe.sqf`, and the four menu actions have not been executed in Eden.
+`docs/3DEN_API_AUDIT.md` §9–10 already records that script-level 3DEN behaviour
+needs a real Eden run, and the same applies here.
