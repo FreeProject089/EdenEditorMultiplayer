@@ -1,0 +1,14 @@
+{
+  "name": "eem-server",
+  "version": "0.1.0",
+  "description": "Eden Editor Multiplayer (EEM) collaborative session server — zero dependencies",
+  "type": "commonjs",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node ../tests/run.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

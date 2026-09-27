@@ -1,0 +1,49 @@
+'use strict';
+// Server restart recovery: ops persist via JSONL, head restored, clients catch up.
+// Self-contained: spawns its OWN server on port 8093 (own data dir), so it can
+// kill/restart it without touching anything else (and without suiciding).
+const path = require('path');
+const fs = require('fs');
+const os = require('os');
+const { spawn } = require('child_process');
+const { SimEden, makeOp, newEntId, sleep } = require('./helpers');
+
+const PORT = 8093;
+
+function startServer(dataDir) {
+  return spawn('node', ['server/src/index.js', '--port', String(PORT), '--data', dataDir], {
+    cwd: path.join(__dirname, '..'), stdio: 'ignore'
+  });
+}
+
+async function main() {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'eem-restart-'));
+  let srv = startServer(dataDir);
+  await sleep(2500);
+
+  const A = new SimEden('cli_A', 'sess_restart');
+  await A.connect(PORT);
+  const ent = newEntId();
+  A.local(makeOp({ sessionId: 'sess_restart', entityId: ent, type: 'entity.create',
+    payload: { kind: 'Object', class: 'B_Soldier_F', position: [1, 1, 0] } }));
+  await A.waitForRevision(1, 5000);
+  const headBefore = A.lastApplied;
+  A.close();
+
+  srv.kill();
+  await sleep(1500);
+  srv = startServer(dataDir);
+  await sleep(3000);
+
+  const B = new SimEden('cli_B', 'sess_restart');
+  await B.connect(PORT, 0);
+  await B.waitForRevision(headBefore, 8000);
+  const rec = B.state.entities[ent];
+  const ok = !!rec && !rec.deleted;
+  console.log(ok ? 'RESTART-RECOVERY PASS' : 'RESTART-RECOVERY FAIL');
+  B.close();
+  srv.kill();
+  try { fs.rmSync(dataDir, { recursive: true, force: true }); } catch (_) {}
+  process.exit(ok ? 0 : 1);
+}
+main().catch((e) => { console.error('FAIL:', e.message); process.exit(1); });

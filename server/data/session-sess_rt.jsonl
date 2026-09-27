@@ -1,0 +1,1 @@
+{"operationId":"op_dll_1","clientId":"cli_rt","sessionId":"sess_rt","revision":1,"entityId":"ent_dll_1","baseRevision":0,"type":"entity.create","payload":{"kind":"Object","class":"B_Soldier_F","position":[11,22,0]},"timestamp":1}

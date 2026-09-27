@@ -1,0 +1,5 @@
+{"operationId":"op_test_1790495266210_1","clientId":"cli_A","sessionId":"sess_m1","revision":1,"entityId":"ent_test_1","baseRevision":0,"type":"entity.create","payload":{"kind":"Object","class":"B_Soldier_F","position":[10,20,0],"rotation":[0,0,0]},"timestamp":1790495266210}
+{"operationId":"op_test_1790495266250_2","clientId":"cli_A","sessionId":"sess_m1","revision":2,"entityId":"ent_test_1","baseRevision":1,"type":"entity.transform","payload":{"position":[100,200,0]},"timestamp":1790495266250}
+{"operationId":"op_test_1790495266282_3","clientId":"cli_A","sessionId":"sess_m1","revision":3,"entityId":"ent_test_1","baseRevision":2,"type":"entity.transform","payload":{"rotation":[0,0,90]},"timestamp":1790495266282}
+{"operationId":"op_test_1790495266312_4","clientId":"cli_A","sessionId":"sess_m1","revision":4,"entityId":"ent_test_1","baseRevision":3,"type":"entity.attribute","payload":{"key":"name","value":"Alpha-1"},"timestamp":1790495266312}
+{"operationId":"op_test_1790495266344_5","clientId":"cli_A","sessionId":"sess_m1","revision":5,"entityId":"ent_test_1","baseRevision":4,"type":"entity.delete","payload":{},"timestamp":1790495266344}
