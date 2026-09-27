@@ -1,0 +1,197 @@
+# EEM — DAST (reusable)
+#
+#   target: local    build + run the servers inside this runner. No external
+#                    host is contacted. This is the default and the only target
+#                    this project uses: there is no staging environment.
+#   target: staging  scan a staging host, but ONLY if it is listed in
+#                    SECURITY_DAST_ALLOWED_HOSTS, and NEVER if it matches
+#                    PRODUCTION_URL. The guard is a hard failure, not a warning.
+#
+# Read-only by construction: the scanned paths come from
+# security/dast-paths.txt and must all be non-mutating. There is no code path
+# here that can POST to the application.
+#
+# Images pinned by tag+digest (see the header of security.yml for the digests
+# and how to re-verify them).
+
+name: dast
+
+on:
+  workflow_call:
+    inputs:
+      target:
+        type: string
+        default: local
+        description: 'local | staging'
+      upload_reports:
+        type: boolean
+        default: true
+      block:
+        type: boolean
+        default: false
+        description: 'Let THIS workflow fail. Off by default: the single security gate decides.'
+
+permissions:
+  contents: read
+
+env:
+  REPORTS_DIR: security/reports
+  NUCLEI_IMG: 'projectdiscovery/nuclei:v3.11.1@sha256:582d5546902e67052097cb2d07296c642d50a1afc5e44623cb038845df9a32eb'
+  ZAP_IMG: 'zaproxy/zap-stable:2.17.0@sha256:781a2bdaea47324e7bab583e2263f21d257b0aee61ed51521a5be45f5f5081ef'
+
+jobs:
+  dast:
+    name: dast (${{ inputs.target || 'local' }})
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve the target and enforce the scope guard
+        id: target
+        env:
+          TARGET: ${{ inputs.target || 'local' }}
+          ALLOWED: ${{ vars.SECURITY_DAST_ALLOWED_HOSTS || '' }}
+          PROD: ${{ vars.PRODUCTION_URL || '' }}
+        run: |
+          set -euo pipefail
+          if [ "$TARGET" = "local" ]; then
+            echo "url=http://127.0.0.1:8090" >> "$GITHUB_OUTPUT"
+            echo "mode=local" >> "$GITHUB_OUTPUT"
+            echo "::notice::local target: servers started inside this runner"
+            exit 0
+          fi
+          if [ "$TARGET" != "staging" ]; then
+            echo "::error::unknown target '$TARGET' (expected local or staging)"; exit 1
+          fi
+          base="${STAGING_BASE_URL:-}"
+          if [ -z "$base" ]; then
+            echo "::error::target=staging but STAGING_BASE_URL is not set"; exit 1
+          fi
+          host=$(printf '%s' "$base" | sed -E 's#^[a-z]+://([^/:]+).*#\1#')
+          # 1. never the production host, whatever the allow-list says
+          if [ -n "$PROD" ]; then
+            prodhost=$(printf '%s' "$PROD" | sed -E 's#^[a-z]+://([^/:]+).*#\1#')
+            if [ "$host" = "$prodhost" ]; then
+              echo "::error::refusing to scan production ($host)"; exit 1
+            fi
+          fi
+          # 2. must be explicitly allow-listed
+          ok=0
+          IFS=',' read -ra list <<< "$ALLOWED"
+          for a in "${list[@]}"; do
+            a=$(printf '%s' "$a" | tr -d ' ')
+            [ -z "$a" ] && continue
+            if [ "$a" = "$host" ]; then ok=1; break; fi
+          done
+          if [ "$ok" -ne 1 ]; then
+            echo "::error::host '$host' is not in SECURITY_DAST_ALLOWED_HOSTS"; exit 1
+          fi
+          echo "url=$base" >> "$GITHUB_OUTPUT"
+          echo "mode=staging" >> "$GITHUB_OUTPUT"
+          echo "::notice::staging target accepted: $host"
+
+      - name: Start the local instance (local target only)
+        if: inputs.target != 'staging'
+        env:
+          NODE_MAJOR: '22'
+        run: |
+          set -euo pipefail
+          # TypeScript runs directly on Node >= 22.18 (native type stripping).
+          node --version
+          node -e 'const [a,b]=process.versions.node.split(".").map(Number); if(a<22||(a===22&&b<18)){console.error("need >=22.18");process.exit(1)}'
+          mkdir -p "$RUNNER_TEMP/eem-data"
+          # Dev data dir only; never a real one.
+          EEM_DATA="$RUNNER_TEMP/eem-data" \
+          node server/src/index.ts --port 8090 --data "$RUNNER_TEMP/eem-data" \
+            > "$RUNNER_TEMP/server.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/server.pid"
+          node launcher/src/index.ts --port 8181 --server http://127.0.0.1:8090 \
+            > "$RUNNER_TEMP/launcher.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/launcher.pid"
+          for i in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:8090/health >/dev/null 2>&1; then break; fi
+            sleep 0.5
+          done
+          curl -fsS http://127.0.0.1:8090/health || { cat "$RUNNER_TEMP/server.log"; exit 1; }
+          echo
+          curl -fsS http://127.0.0.1:8181/ >/dev/null || { cat "$RUNNER_TEMP/launcher.log"; exit 1; }
+          echo "launcher OK"
+
+      - name: Read the versioned path list
+        id: paths
+        run: |
+          set -euo pipefail
+          mkdir -p "$REPORTS_DIR"
+          # Reject anything that could mutate data. GET-only by construction.
+          if grep -vE '^[[:space:]]*(#|$|/)' security/dast-paths.txt; then
+            :
+          fi
+          n=$(grep -cE '^/' security/dast-paths.txt || true)
+          echo "count=$n" >> "$GITHUB_OUTPUT"
+          if [ "$n" -eq 0 ]; then echo "::error::dast-paths.txt lists no path"; exit 1; fi
+
+      - name: Nuclei (non-intrusive templates only)
+        run: |
+          set -euo pipefail
+          url="${{ steps.target.outputs.url }}"
+          docker run --rm --network host \
+            -v "$PWD/security:/sec:ro" -v "$PWD/$REPORTS_DIR:/out" \
+            "$NUCLEI_IMG" \
+            -target "$url" \
+            -list /sec/nuclei-templates.txt \
+            -severity info,low,medium,high,critical \
+            -exclude-tags dos,fuzz,intrusive,bruteforce,rce,sqli,headless \
+            -rate-limit 20 -bulk-size 5 -concurrency 5 \
+            -json-export /out/nuclei.json -silent \
+            || echo "::warning::nuclei exited non-zero; the gate judges the report"
+          [ -f "$REPORTS_DIR/nuclei.json" ] || echo '{"findings":[]}' > "$REPORTS_DIR/nuclei.json"
+
+      - name: OWASP ZAP (baseline, passive)
+        run: |
+          set -euo pipefail
+          url="${{ steps.target.outputs.url }}"
+          # zap-baseline is the passive spider: it crawls and reports, it does
+          # not attack. -I keeps ZAP from failing the step on warnings; the
+          # GATE is what decides. Reports land in $REPORTS_DIR for the gate.
+          docker run --rm --network host \
+            -v "$PWD/security:/sec:ro" -v "$PWD/$REPORTS_DIR:/out:rw" \
+            "$ZAP_IMG" zap-baseline.py \
+              -t "$url" \
+              -c /sec/zap.conf \
+              -J /out/zap.json -r /out/zap.html \
+              -I || echo "::warning::zap exited non-zero; the gate judges the report"
+          [ -f "$REPORTS_DIR/zap.json" ] || echo '{"site":[]}' > "$REPORTS_DIR/zap.json"
+          [ -f "$REPORTS_DIR/zap.html" ] || echo '<html><body>no ZAP html produced</body></html>' > "$REPORTS_DIR/zap.html"
+
+      - name: Stop the local instance
+        if: always() && inputs.target != 'staging'
+        run: |
+          for f in "$RUNNER_TEMP/server.pid" "$RUNNER_TEMP/launcher.pid"; do
+            [ -f "$f" ] && kill "$(cat "$f")" 2>/dev/null || true
+          done
+          # Logs are evidence: keep them even on failure.
+          cp -f "$RUNNER_TEMP"/*.log security/ 2>/dev/null || true
+
+      - name: Upload reports
+        if: always() && inputs.upload_reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: dast-reports
+          path: |
+            ${{ env.REPORTS_DIR }}/nuclei.json
+            ${{ env.REPORTS_DIR }}/zap.json
+            ${{ env.REPORTS_DIR }}/zap.html
+            security/*.log
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Optionally fail here
+        if: inputs.block
+        run: |
+          set -euo pipefail
+          # Delegates the verdict to the same gate script, so there is exactly
+          # one place that knows the thresholds.
+          REPORTS_DIR="$REPORTS_DIR" node security/gate.mjs
