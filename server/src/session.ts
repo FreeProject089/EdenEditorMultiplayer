@@ -55,6 +55,7 @@ function createSessionState(sessionId: string): SessionState {
     entityHead: Object.create(null), // entityId -> last revision touching it
     clients: new Map(),        // clientId -> { ws, name, role, ready, connected, lastAck, lastSeen, connectedAt, eemVersion, armaVersion, mods }
     presence: new Map(),       // clientId -> presence object
+    presenceFanoutAt: 0,       // last presence.state fan-out (ms epoch)
     locks: new Map(),          // entityId -> { clientId, since }
     snapshot: null,            // latest { revision, state, digest, label }
     snapshots: [],             // ring of last 10 (autosave + manual restore points)

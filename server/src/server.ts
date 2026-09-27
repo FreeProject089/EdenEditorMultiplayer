@@ -37,9 +37,10 @@ const { buildSnapshot, validateSnapshot, snapshotList, foldToRevision, digestSta
   foldToRevision(session: SessionState, rev: number): MissionState | null;
   digestState(state: MissionState): string;
 } = require('./snapshots.ts');
-const { updatePresence, presenceList }: {
+const { updatePresence, presenceList, FANOUT_INTERVAL_MS }: {
   updatePresence(session: SessionState, clientId: string, presence: WsMessage, now?: number): { status: string };
   presenceList(session: SessionState): (PresenceEntry & { name: string; role: string })[];
+  FANOUT_INTERVAL_MS: number;
 } = require('./presence.ts');
 const { FileLogStore }: {
   FileLogStore: new (dir?: string) => FileLogStoreLike;
@@ -137,7 +138,14 @@ class Peer {
   send(obj: WsMessage): void {
     if (!this.alive) return;
     try {
-      if (this.isWs) this.socket.write(encodeServerFrame(JSON.stringify(obj)));
+      if (this.isWs) this.sendFrame(encodeServerFrame(JSON.stringify(obj)));
+    } catch (_) {}
+  }
+  /** Write a pre-encoded frame (broadcast path encodes once for all peers). */
+  sendFrame(frame: Buffer): void {
+    if (!this.alive) return;
+    try {
+      if (this.isWs) this.socket.write(frame);
     } catch (_) {}
   }
   close(): void { this.alive = false; try { this.socket.destroy(); } catch (_) {} }
@@ -242,9 +250,14 @@ function createServer(opts?: ServerOpts): {
   }
 
   function broadcast(session: SessionState, obj: WsMessage, exceptPeer: Peer | null): void {
+    // Serialize once: N peers used to mean N JSON.stringify + N frame allocs.
+    let frame: Buffer | null = null;
     for (const peer of peers) {
       if (peer === exceptPeer) continue;
-      if (peer.sessionId === session.sessionId && peer.alive) peer.send(obj);
+      if (peer.sessionId === session.sessionId && peer.alive) {
+        if (!frame) frame = encodeServerFrame(JSON.stringify(obj));
+        peer.sendFrame(frame);
+      }
     }
   }
 
@@ -655,9 +668,15 @@ function createServer(opts?: ServerOpts): {
       case 'presence.update': {
         const session = sessionsMap.get(peer.sessionId || '');
         if (!session || !peer.clientId) break;
-        const r = updatePresence(session, peer.clientId, msg, Date.now());
+        const now = Date.now();
+        const r = updatePresence(session, peer.clientId, msg, now);
         if (r.status === 'ok') {
-          broadcast(session, { v: 1, kind: 'presence.state', clients: presenceList(session) }, null);
+          // Fan-out at most every FANOUT_INTERVAL_MS: presence is ephemeral,
+          // dropping faster-than-fanout updates is correct (and N²-cheap).
+          if (now - session.presenceFanoutAt >= FANOUT_INTERVAL_MS) {
+            session.presenceFanoutAt = now;
+            broadcast(session, { v: 1, kind: 'presence.state', clients: presenceList(session) }, null);
+          }
         }
         break;
       }
@@ -850,7 +869,8 @@ function createServer(opts?: ServerOpts): {
     peers.add(peer);
     socket.on('data', (chunk: Buffer) => {
       dbg(`data ${peerLabel}: ${chunk.length} bytes (buffered ${peer.buf.length})`);
-      peer.buf = Buffer.concat([peer.buf, chunk]);
+      // Fast path: adopt the chunk when nothing is buffered (saves an alloc+copy).
+      peer.buf = peer.buf.length ? Buffer.concat([peer.buf, chunk]) : chunk;
       for (;;) {
         const parsed = parseClientFrame(peer.buf);
         if (!parsed) break;
