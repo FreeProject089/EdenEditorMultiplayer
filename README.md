@@ -16,14 +16,14 @@ EEM/
 ├── security/     dependency-free security gate + DAST surface definition
 └── docs/         BUILD, REFERENCE, ARCHITECTURE, PROTOCOL, 3DEN_API_AUDIT, CONFLICTS,
                   SYNC, TESTING, LOBBY, COMPAT, LAUNCHER, BRANCHES, PAIR_TEST,
-                  WORKSHOP, ci-cd
+                  WORKSHOP, ci-cd, GUIDE, CONTRIBUTING_GUIDE, TROUBLESHOOTING, TODO
 ```
 
 ## Quick start
 
 ```powershell
-# 1. build the addon (Arma 3 -> build\@EEM)
-python tools/pack_pbo.py
+# 1. build AND install the addon (the --install is what copies it next to the game)
+python tools/pack_pbo.py --install
 
 # 2. start the server (TypeScript, runs directly on Node >= 22.18)
 node server/src/index.ts --port 8090
@@ -35,9 +35,20 @@ node tests/run.ts
 node launcher/src/index.ts --port 8181 --server http://127.0.0.1:8090
 ```
 
-Full build, install and troubleshooting: **`docs/BUILD.md`**.
-Syntax and API reference with sources: **`docs/REFERENCE.md`**.
-Conventions and the traps already paid for: **`AGENTS.md`**.
+Then open Eden, **Tools → Eden Multiplayer**, and the HOST tab to create a
+session. Walking through it for the first time: **`docs/GUIDE.md`**.
+
+| I want to… | Read |
+|---|---|
+| run it | **`docs/GUIDE.md`** |
+| change it without breaking it | **`docs/CONTRIBUTING_GUIDE.md`** |
+| work out what is left to do | **`docs/TODO.md`** |
+| fix something that is broken | **`docs/TROUBLESHOOTING.md`** |
+| build and install | **`docs/BUILD.md`** |
+| syntax and API, with sources | **`docs/REFERENCE.md`** |
+| security pipeline | **`docs/ci-cd.md`** |
+| Workshop publishing | **`docs/WORKSHOP.md`** |
+| the traps already paid for | **`AGENTS.md`** |
 
 The launcher's **Install** panel detects a local Arma 3, installs/updates
 `@EEM` (PBO + `mod.cpp`), and initialises the server data directory.

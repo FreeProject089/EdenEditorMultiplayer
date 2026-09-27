@@ -1,0 +1,192 @@
+# Dépannage
+
+Un symptôme, sa cause probable, et où le vérifier. Tout ce qui suit a été
+observé dans un vrai Arma 3, pas déduit.
+
+---
+
+## Le menu ne s'ouvre pas du tout
+
+**Cause la plus fréquente : l'addon n'est pas à jour.**
+
+```bash
+python tools/pack_pbo.py --install
+```
+
+Sans `--install`, le packer écrit dans `build/` et **rien n'est copié dans le
+dossier du jeu**. C'est arrivé pendant le développement : un run complet de
+l'autotest a validé un `.pbo` d'une heure plus ancienne, et le seul indice était
+une erreur `XML parsing error` pour du balisage supprimé deux commits plus tôt.
+
+Si ça persiste, dans le RPT :
+
+- `preInit: defaults ready` absent → l'addon n'est pas chargé du tout.
+- une erreur de compilation SQF → `node tools/sqf_lint.cjs`.
+- `.RscText: Member already defined` → une classe déclarée deux fois dans la
+  config ; `config_lint` le voit.
+
+---
+
+## Le dialogue s'ouvre, mais tout est empilé
+
+**Cause : `fn_menuStatus` n'a pas sélectionné d'onglet.**
+
+C'est ce qui affiche un seul panneau à la fois. Si l'onglet JOIN s'affiche avec
+les champs HOST et ABOUT par-dessus, il n'a pas été appelé à l'ouverture.
+
+Vérification : `[EEM] menuTab` doit apparaître dans le RPT après
+`menuWire: controls wired`.
+
+---
+
+## L'interface est en anglais alors qu'Arma est en français
+
+Regarder cette ligne dans le RPT :
+
+```
+[EEM] preInit: language=French -> EEM_lang=fr
+```
+
+`language` d'Arma renvoie **un nom**, pas un code ISO : `"French"`, pas `"FR"`, ni
+`"fr-FR"`. Une détection qui découpe sur `-` et cherche un préfixe `fr` ne
+trouvera jamais, et toute l'interface restera en anglais **sans la moindre
+erreur**. C'est exactement ce qui est arrivé.
+
+Forcer une langue : `missionNamespace setVariable ["EEM_lang", "en"]` avant
+l'ouverture du menu.
+
+---
+
+## L'onglet HOST affiche `OFFLINE`
+
+L'addon ne joint pas le serveur. Dans l'ordre :
+
+1. Le serveur tourne-t-il ? `node server/src/index.ts` doit afficher son port.
+2. L'adresse est-elle juste ? `ws://127.0.0.1:8090` ne marche que si le serveur
+   est sur la même machine.
+3. Le pare-feu Windows bloque-t-il le port ?
+
+`transport connect rc=` dans le RPT donne la réponse brute.
+
+---
+
+## Rien ne se synchronise entre deux clients
+
+1. **La révision avance-t-elle chez les deux ?** Onglet ABOUT. Si elle reste
+   figée chez B, le problème est réseau.
+2. **Le canal des snapshots est-il ouvert ?** L'onglet ABOUT l'affiche.
+3. **Les deux clients ont-ils les mêmes mods ?** L'addon refuse la connexion si
+   les listes divergent, et le dit.
+
+Un `DESYNC detected` dans le RPT signifie que l'état local et le serveur ont
+divergé : ouvrir le menu et restaurer un snapshot.
+
+---
+
+## Un bouton n'ajoute aucun journal
+
+Soit il n'est câblé, soit il est câblé dans un fichier qui ne compile pas.
+
+```bash
+node tools/check_dialog.cjs
+```
+
+Il détecte un bouton déclaré dans la config que rien ne câble. **Attention** : il
+ne compte une boucle comme un câblage que si elle contient `ctrlAddEventHandler`.
+`fn_menuShowYou` parcourt les mêmes cellules pour les repeindre, et compter ça
+comme un câblage laissait passer la suppression du vrai handler.
+
+Si le fichier ne compile pas, **tout** le fichier est mort, silencieusement.
+Chercher dans le RPT :
+
+```
+Error in expression <...>
+File eem\functions\fn_xxx.sqf..., line NN
+```
+
+La ligne indiquée ne correspond pas au fichier sur le disque : le préprocesseur
+consomme les commentaires. Chercher le `if` et le `params` juste au-dessus.
+
+---
+
+## Le sélecteur de couleur ne change rien chez les autres
+
+Trois vérifications :
+
+1. **La couleur est-elle dans la palette ?** Le serveur rejette ce qu'il n'a pas
+   proposé, et remplace par la cellule 0. Sans message : c'est par conception.
+2. **L'idc est-il un littéral ?** `idc = 90 + i;` dans une config donne le même
+   idc à toutes les cellules, et il n'y en a qu'une. `config_lint` le refuse
+   maintenant.
+3. **Le serveur tourne-t-il avec la bonne palette ?** `server/src/palette.ts` est
+   généré ; s'il est périmé, il rejette les cellules récentes.
+
+---
+
+## Le bouton Undo ne fait rien, ou le redo non plus
+
+`AT15b.redone` est un défaut connu : le redo est soumis au serveur et l'état ne
+revient pas. Les pistes sont dans `docs/TODO.md` §1.
+
+En attendant, l'annulation simple fonctionne. Ne pas Rebuild les branches en
+espérant réinitialiser l'état.
+
+---
+
+## L'autotest affiche `DONE pass=... fail=...` mais `AT12`/`AT13` ne sont pas dedans
+
+Ils y sont maintenant : avant, ils faisaient un `diag_log` « standalone après
+DONE » et n'étaient comptés nulle part, si bien qu'un `FAIL missing ["idc 51"]`
+pouvait apparaître à chaque run pendant que le résumé annonçait `fail=1`.
+
+Si un `AT12` ou `AT13` apparaît dans le `DONE` et ne devrait pas, son contrat cite
+un `idc` qui n'existe plus. La liste est dans `fn_autotest.sqf` ; elle suit la
+config, donc la reconstruire est plus sûr que la deviner.
+
+---
+
+## L'autotest ne démarre pas du tout
+
+Il se déclenche à l'`init3DEN`, c'est-à-dire dans l'éditeur 3D. Trois écrans le
+précèdent : menu principal → choix d'île → **composition du monde** → éditeur 3D.
+
+Si le run s'arrête sur l'écran de composition, rien n'a été testé. C'est un piège
+de l'automatisation : le bouton de validation n'a pas de position stable, et une
+autre application peut prendre le premier plan entre deux clics.
+
+---
+
+## `Error ] manquante` ou `Error ) manquante`
+
+Pres toujours un `params` mal placé ou une commande utilisée comme suffixe. Voir
+`docs/CONTRIBUTING_GUIDE.md` §1 et §2. Le message nomme un symbole qui n'est pas
+la cause.
+
+---
+
+## Où est le journal
+
+| Journal | Chemin |
+|---|---|
+| RPT d'Arma | `%LOCALAPPDATA%\Arma 3\*.rpt`, le plus récent |
+| Serveur | `server-8090.log` (ignoré par git) |
+| Serveur, structuré | le dossier du serveur, un `.json` par rotation |
+| Trafic extension | `EEM_traffic.log` à côté de l'exécutable |
+
+Dans le RPT, filtrer sur `[EEM]` ou `[EEM-AT]`.
+
+---
+
+## Le build est vert mais le jeu ne se lance pas
+
+`node tests/run.ts` ne couvre que le protocole serveur. Il ne compile pas le SQF.
+
+```bash
+node tools/sqf_lint.cjs        # parenthèses, accolades
+node tools/config_lint.cjs     # structure de la config
+node tools/module_shape.cjs    # forme CJS des modules exécutés
+```
+
+Et ensuite un run Arma. Un build vert et un addon mort ont coexisté plusieurs fois
+ici, précisément parce qu'un fichier SQF invalide est *silencieux* : il ne
+compile pas, et tout ce qu'il contient ne s'exécute jamais.

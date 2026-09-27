@@ -366,15 +366,53 @@ qu'un `DONE` et une capture ne sont pas la.
 
 ## 6b. Ce qui reste ouvert, et dans quel ordre
 
+Etat au 2026-09-27, apres la refonte i18n / picker / typo.
+
 | Item | Etat | Note |
 |---|---|---|
-| `AT15b redone` | FAIL | seul vrai defaut moteur connu |
-| i18n FR/EN | absent | pas de table de traduction ; tout est en anglais en dur |
-| couleur par utilisateur | fait, non verifie en jeu | `theme/tokens.json` `peerColors`, `fn_colorPick`, `server/src/presence.ts` `sanitizeColor` |
-| pseudo par utilisateur | fait, non verifie | `fn_menuApplyYou`, `EEM_name` |
-| diffs / activite par utilisateur en Eden | absent | la presence ne dessine que position + edition |
-| onglet `YOU` en 4 onglets | non verifie | cf. ci-dessus |
-| `launcher/src/ui/launcher.css` redeminit `:root` | ouvert | `theme.css` est genere mais.ecrase ; le theme n'est donc pas encore la source unique effective |
+| `AT15b redone` | **FAIL** | seul vrai defaut moteur connu ; le redo est soumis mais l'etat ne revient pas |
+| rendu du dialogue a l'ecran | **non verifie** | le dernier run n'a pas atteint l'editeur 3D (bloque sur l'ecran de composition du monde) ; cf. §6c |
+| diffs / activite par utilisateur en Eden | absent | la presence dessine position + edition ; pas de « qui a bouge quoi », ni d'historique par auteur |
+| selection d'entites coloured par auteur | absent | la selection d'un pair est un halo vert uniforme |
+| couleur libre hors palette | refuse, voulu | `sanitizeColor` n'accepte que les 40 cellules ; un hex libre demanderait de rouvrir ce choix |
+| i18n : au-dela de EN/FR | absent | la table est extensible (`LANGS`), aucune autre langue |
+| `launcher` : actions partielles | ouvert | « Play » ne lance pas Arma, le choix du dossier Arma demande un redemarrage |
+| `launcher` : `t()` non branche | ouvert | `i18n.js` existe et est teste, mais aucun libelle du launcher ne l'appelle encore |
+| `AT17` (test pair) | SKIP | le canal mission-attribute ne persiste pas en session non sauvegardee ; voir §4.9 |
+| Workshop | bloque | aucune paire `.bikey` ; ne pas en creer sans demande explicite |
+| push / PR | impossible | aucun remote configure |
+
+### Ce qui a ete fait recemment (pour ne pas le refaire)
+
+- **i18n** : `i18n/strings.json` est la source, `tools/gen_i18n.cjs` emet
+  `fn_tr.sqf` + `launcher/src/i18n.js`. 100 cles x 2 langues. La langue suit
+  `language` d'Arma — qui renvoie `"French"`, **pas** un code ISO (§4.16).
+- **Picker** : grille 40 cellules (8 teintes x 5 tons) derivee de
+  `theme/tokens.json` `picker`, idc `400 + teinte*5 + ton`, lecture hex.
+  `theme.test.mjs` verifie config / CSS / palette serveur contre la formule.
+- **Typo** : les 56 boutons partagent police, taille et couleur de texte.
+  Impose par `theme.test.mjs`.
+- **Theme** : `launcher.css` n'a plus de `:root` ni de litteral ; 53 `var()`
+  toutes resolues. `theme.css` est enfin la source effective.
+
+## 6c. Pourquoi les runs Arma finissent parfois avant l'editeur
+
+Trois ecrans separement : menu principal -> **choix d'ile** -> **composition du
+monde** -> editeur 3D. `init3DEN` (et donc l'autotest) ne se déclenche qu'au
+dernier. L'ecran de composition ne rend pas la main de facon automatisable :
+le bouton de validation n'a pas de position stable et une autre application peut
+prendre le premier plan entre deux captures (Discord l'a fait pendant la session
+i18n).
+
+Consequence a assumer : `DONE pass=...` n'apparait que sur un run complet. En son
+absence, ce qui reste prouve c'est « l'addon charge sans erreur », ce que le RPT
+donne en 6 secondes apres `preInit: defaults ready`. Ne pas ecrire « ca marche »
+au-dela.
+
+Pour piloter le dialogue en automatique : deux clics sur la tuile **ÉDITEUR**
+(elle met un peu de temps a repondre), puis **CONTINUER** en bas a droite de
+l'ecran d'ile, puis valider la composition si elle apparait. L'autotest ouvre et
+ferme le dialogue lui-meme (AT12/AT13), donc un `DONE` suffit.
 
 
 ## 4.7 Le piège le plus cher : un abort SILENCIEUX
@@ -479,6 +517,10 @@ Conséquences :
 | Ce qui est vérifié et comment | `docs/TESTING.md` |
 | Journal des runs Arma réels | `docs/3DEN_API_AUDIT.md` |
 | Sécurité, pipeline | `docs/ci-cd.md` |
+| **Faire tourner le produit** | `docs/GUIDE.md` |
+| **Modifier le code sans le casser** | `docs/CONTRIBUTING_GUIDE.md` |
+| **Un symptôme, sa cause** | `docs/TROUBLESHOOTING.md` |
+| Ce qui reste à faire, dans quel ordre | `docs/TODO.md` |
 | Signer et publier | `docs/WORKSHOP.md` |
 | Installer le launcher | `docs/LAUNCHER.md` |
 
