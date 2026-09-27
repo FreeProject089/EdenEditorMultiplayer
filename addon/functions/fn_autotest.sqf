@@ -288,9 +288,92 @@
     if (!isNull _ca) then { delete3DENEntities [_ca]; };
     "Scenario" set3DENMissionAttribute ["EEM_probe16", ""];
 
+    // AT17 — PAIR TEST: convergence with a REAL second client.
+    //
+    // Everything above drives remote ops synthetically, through a crafted
+    // snapshot. This step is different: it waits for a genuine networked peer
+    // (tests/eden_pair.ts acting as a real client through the real server) to
+    // publish a command, then proves the engine applied that client's op and
+    // reports the verdict back over the mission-attribute channel — the same
+    // channel the peer is watching. So one Eden instance + one Node peer
+    // exercises the full round trip: peer -> server -> engine.
+    //
+    // Solo runs (no peer) must SKIP, never FAIL. See EEM_fnc_atCheck's 4th arg.
+    private _cmd17 = "";
+    private _wait17 = time + 25;
+    while {time < _wait17} do {
+        private _probe = "Scenario" get3DENMissionAttribute "EEM_pair_cmd";
+        if (_probe isEqualType "") then {
+            if (_probe != "") then { _cmd17 = _probe; break; };
+        };
+        sleep 0.25;
+    };
+    if (_cmd17 == "") then {
+        ["AT17.pair", false, "no peer published EEM_pair_cmd within 25s", "no second client attached (solo run)"] call EEM_fnc_atCheck;
+    } else {
+        // The peer publishes its target position too: we cannot guess
+        // worldSize from here (fn_atPos is engine-side), and the round trip
+        // must be compared against what the peer actually sent.
+        private _want17 = [];
+        private _wprobe = "Scenario" get3DENMissionAttribute "EEM_pair_pos";
+        if (_wprobe isEqualType "") then {
+            private _parts = _wprobe splitString ",";
+            if ((count _parts) == 3) then {
+                _want17 = [parseNumber (_parts select 0), parseNumber (_parts select 1), parseNumber (_parts select 2)];
+            };
+        };
+        if (!(_want17 isEqualType []) || {(count _want17) != 3}) then { _want17 = [0, 0, 0]; };
+
+        // Let the capture/debounce pump deliver the peer's create op.
+        private _deadline17 = time + 15;
+        private _ent17 = objNull;
+        while {time < _deadline17} do {
+            _ent17 = [_cmd17] call EEM_fnc_edenOfUuid;
+            if (!isNull _ent17) then { break; };
+            sleep 0.25;
+        };
+        // A non-null entity proves create3DENEntity ran for a FOREIGN client.
+        private _pairCreate = !isNull _ent17;
+        ["AT17.pairApply", _pairCreate, format ["cmd=%1 resolved=%2", _cmd17, _pairCreate]] call EEM_fnc_atCheck;
+
+        // Round-trip fidelity: the position the engine holds must equal the
+        // position the peer sent (millimetre integers, so compare loosely).
+        private _posOk = false;
+        private _got = [];
+        if (_pairCreate) then { _got = [_ent17, "position"] call EEM_fnc_getAttr; };
+        if (_got isEqualType []) then {
+            if ((count _got) == 3) then {
+                _posOk = ((abs ((_got select 0) - (_want17 select 0)) < 1)
+                    && {(abs ((_got select 1) - (_want17 select 1)) < 1)}
+                    && {(abs ((_got select 2) - (_want17 select 2)) < 1)});
+            };
+        };
+        ["AT17.pairPos", _posOk, format ["want=%1 got=%2", _want17, _got]] call EEM_fnc_atCheck;
+
+        // Cross-network echo guard: applying a peer's op must not push it back
+        // out. The outbox must stay empty and applyDepth must be back to 0
+        // after the drain — same invariant as AT6d, but across a real socket.
+        private _ob17 = count (missionNamespace getVariable ["EEM_outbox", []]);
+        private _ad17 = missionNamespace getVariable ["EEM_applyDepth", 0];
+        ["AT17.pairNoEcho", (_ob17 == 0) && {_ad17 == 0}, format ["outbox=%1 applyDepth=%2", _ob17, _ad17]] call EEM_fnc_atCheck;
+
+        // Report the verdict back on the channel the peer is polling. The
+        // engine's capture pump turns this into a mission.attribute op.
+        // Format: apply=<bool>,pos=<bool>,noEcho=<bool>|rev=<n>  (keep the
+        // key=value shape: the peer parses keys, not positions).
+        private _res17 = format ["apply=%1,pos=%2,noEcho=%3|rev=%4", _pairCreate, _posOk, (_ob17 == 0) && {_ad17 == 0}, missionNamespace getVariable ["EEM_lastApplied", -1]];
+        "Scenario" set3DENMissionAttribute ["EEM_pair_result", _res17];
+
+        // Cleanup so the peer's object does not linger in the mission.
+        if (_pairCreate) then { delete3DENEntities [_ent17]; };
+        "Scenario" set3DENMissionAttribute ["EEM_pair_cmd", ""];
+        "Scenario" set3DENMissionAttribute ["EEM_pair_pos", ""];
+    };
+
     // Summary
     private _p = missionNamespace getVariable ["EEM_atPass", 0];
     private _f = missionNamespace getVariable ["EEM_atFail", 0];
     private _fn = missionNamespace getVariable ["EEM_atFailNames", []];
-    diag_log text format ["[EEM-AT] DONE pass=%1 fail=%2 failed=%3", _p, _f, _fn];
+    private _sk = missionNamespace getVariable ["EEM_atSkipNames", []];
+    diag_log text format ["[EEM-AT] DONE pass=%1 fail=%2 skip=%3 failed=%4", _p, _f, count _sk, _fn];
     systemChat format ["[EEM-AT] DONE pass=%1 fail=%2", _p, _f];

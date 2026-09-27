@@ -167,7 +167,9 @@ class SimEden {
   ws: WsClient;
   state: MissionState;
   lastApplied: number;
-  pending: Map<number, Op>;
+  /** Per-branch gap-buffer watermark (dense `seq` of the last applied op). */
+  lastSeq: number;
+  pending: Map<string, Op>;
   seen: Set<string>;
   appliedRemote: number;
   appliedOwn: number;     // ordered (idempotent) applications of own broadcasts
@@ -181,6 +183,7 @@ class SimEden {
     this.ws = new WsClient();
     this.state = emptyMissionState();
     this.lastApplied = 0;
+    this.lastSeq = 0;
     this.pending = new Map();
     this.seen = new Set();
     this.appliedRemote = 0;
@@ -211,7 +214,19 @@ class SimEden {
         this.state = JSON.parse(JSON.stringify(snap.state));
         this.lastApplied = snap.revision || 0;
       }
-      for (const op of ((st.ops as Op[] | undefined) || [])) this._onOp(op);
+      for (const op of ((st.ops as Op[] | undefined) || [])) {
+        // Bootstrap the per-branch watermark for a catch-up replay: the
+        // server sends a contiguous run starting at `since`, and a client
+        // that was disconnected (or fresh) has no watermark yet. Treat the
+        // first replayed op as the run start, otherwise seq 7..9 would look
+        // like a gap after seq 0.
+        if (this.lastSeq === 0) {
+          const b = op.branch || 'main';
+          const fs = typeof op.seq === 'number' ? op.seq : op.revision;
+          if (fs > 1) this.lastSeq = fs - 1;
+        }
+        this._onOp(op);
+      }
     }
     return st;
   }
@@ -231,11 +246,27 @@ class SimEden {
     if (!own && this.seen.has(op.operationId)) return; // duplicate suppression
     this.seen.add(op.operationId);
     this.allOps.push(op);
-    if (op.revision <= this.lastApplied) return; // stale replay
-    if (op.revision > this.lastApplied + 1) { this.pending.set(op.revision, op); return; } // gap buffer
+    // Global `revision` is interleaved across branches (Phase 12), so it cannot
+    // be the gap-buffer watermark. `seq` is dense per branch, so key both the
+    // stale check and the gap buffer on the pair (branch, seq). A client on
+    // 'main' that never heard about revisions 3..5 is not gapped.
+    const b = op.branch || 'main';
+    const s = typeof op.seq === 'number' ? op.seq : op.revision;
+    const key = b + '#' + s;
+    if (s <= this.lastSeq) return;                       // stale replay
+    if (s > this.lastSeq + 1) { this.pending.set(key, op); return; } // gap buffer
     this._apply(op);
-    let nxt = this.lastApplied + 1;
-    while (this.pending.has(nxt)) { const o = this.pending.get(nxt) as Op; this.pending.delete(nxt); this._apply(o); nxt = this.lastApplied + 1; }
+    this.lastSeq = s;
+    let nxt = this.lastSeq + 1;
+    let nkey = b + '#' + nxt;
+    while (this.pending.has(nkey)) {
+      const o = this.pending.get(nkey) as Op;
+      this.pending.delete(nkey);
+      this._apply(o);
+      this.lastSeq = nxt;
+      nxt = this.lastSeq + 1;
+      nkey = b + '#' + nxt;
+    }
   }
   _apply(op: Op): void {
     applyOpToState(this.state, op);
