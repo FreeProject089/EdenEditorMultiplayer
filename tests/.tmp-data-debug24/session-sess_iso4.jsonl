@@ -1,0 +1,3 @@
+{"operationId":"op_test_1790495779829_4","clientId":"cli_A","sessionId":"sess_iso4","revision":1,"entityId":"ent_test_4","baseRevision":0,"type":"entity.create","payload":{"kind":"Object","class":"B_Soldier_F","position":[1,2,0]},"timestamp":1790495779829}
+{"operationId":"op_test_1790495845755_4","clientId":"cli_A","sessionId":"sess_iso4","revision":2,"entityId":"ent_test_4","baseRevision":1,"type":"entity.create","payload":{"kind":"Object","class":"B_Soldier_F","position":[1,2,0]},"timestamp":1790495845755}
+{"operationId":"op_test_1790495862245_4","clientId":"cli_A","sessionId":"sess_iso4","revision":3,"entityId":"ent_test_4","baseRevision":2,"type":"entity.create","payload":{"kind":"Object","class":"B_Soldier_F","position":[1,2,0]},"timestamp":1790495862245}

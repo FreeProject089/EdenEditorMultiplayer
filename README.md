@@ -1,0 +1,57 @@
+# Eden Editor Multiplayer (EEM)
+
+Real-time collaborative Eden Editor for Arma 3 (Figma/Google-Docs style).
+Two (or more) Eden clients edit the same mission; an authoritative session
+server orders operations, keeps revisions/snapshots, and broadcasts changes.
+
+## Layout
+
+```text
+EEM/
+├── addon/        SQF 3DEN adapter (identity, capture, echo-guarded apply, presence, locks, undo)
+├── server/       zero-dependency Node session server (HTTP + WebSocket, same JSON)
+├── extension/    transport-only callExtension spec (no game hooks, networking only)
+├── tests/        protocol-level harness (real sockets) + Eden manual checklist
+└── docs/         ARCHITECTURE, PROTOCOL, 3DEN_API_AUDIT, CONFLICTS, SYNC, TESTING
+```
+
+## Quick start (Milestone 1)
+
+```powershell
+# 1. start the server
+node server/src/index.js --port 8090
+
+# 2. run the protocol tests (real server + real WebSockets)
+node tests/run.js
+```
+
+Arma side: `py tools/pack_pbo.py` packs `addon/` into `build/@EEM/addons/eem.pbo`
+(+ `tools/mod.cpp`); copy `build/@EEM` next to the game as `@EEM`, launch with
+`-mod=@EEM`, open Eden. `py tools/pack_pbo.py --force-autotest` builds the
+`@EEM-TEST` variant that runs the engine self-test on every Eden open.
+Set mission attributes `EEM_url` (default `ws://127.0.0.1:8090`) and
+`EEM_session` before sharing the mission file.
+
+Engine verification (Arma 3 2.22, local, 2026-09-27): PBO loads clean (no
+config/compile errors in RPT); `@EEM-TEST` autotest **16/16 PASS** in a real
+Eden session (create/move/rotate/attribute/delete, ordered remote apply with
+gap buffering + idempotency + no-echo, Sync connections, selection filters,
+mission attrs, `OnHistoryChange`-fires-on-scripted-edit). Engine-corrected
+API details are in `docs/3DEN_API_AUDIT.md` §9–10. Remaining manual checklist:
+`tests/eden_manual/EDEN_MANUAL_TESTS.md`.
+
+## Milestone 1 scope
+
+Client A: create → move → rotate → attribute → delete. Client B reproduces all
+steps. Server: sessions, client IDs, monotonic revisions, broadcast, dedupe,
+basic snapshot, reconnect catch-up. Convergence without echo loops is verified
+at protocol level by `tests/`; engine-level verification is manual (T1–T7).
+
+## Key design decisions
+
+- Public 3DEN API first; no reverse engineering, no DLL injection, no memory hooks.
+- Capture via `OnHistoryChange` + `current3DENOperation` + `all3DENEntities` diff
+  (Eden exposes coarse notifications, not per-entity deltas).
+- UUID ⇄ EdenID identity maps; local IDs never leave the machine.
+- Counter-based echo guard (`EEM_applyDepth` + suspend window + seen-op filter).
+- Server is the only revision authority; undo = new inverse ops, never forwarded Ctrl+Z.
