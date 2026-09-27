@@ -330,15 +330,87 @@ function wire() {
   });
 }
 
+// ---------------------------------------------------------------- installer
+// Real calls to /api/install*. Nothing here pretends: each button reports the
+// server's own step list, including failures.
+async function refreshInstall() {
+  status('detecting install…');
+  var box = $('instStatus');
+  box.textContent = 'detecting…';
+  var r = await api('/api/install/status');
+  if (r.status !== 200 || !r.body || r.body.error) {
+    box.textContent = 'detect failed: ' + ((r.body && r.body.error) || ('HTTP ' + r.status));
+    $('instNote').textContent = '';
+    return;
+  }
+  var b = r.body;
+  var lines = [];
+  lines.push('<b>arma</b> = ' + (b.arma || 'NOT FOUND (pass --arma or set the path below)'));
+  lines.push('<b>mod</b> = ' + (b.mod.installed
+    ? (b.mod.outdated ? 'installed, OUTDATED' : 'installed, up to date')
+    : 'not installed')
+    + (b.mod.installedAt ? '  (' + b.mod.installedAt.slice(0, 19).replace('T', ' ') + ')' : ''));
+  lines.push('<b>source</b> = ' + (b.sourcePboExists ? 'build/@EEM/addons/eem.pbo present' : 'MISSING — run: py tools/pack_pbo.py'));
+  lines.push('<b>steam</b> = ' + (b.steam || 'registry query unavailable'));
+  lines.push('<b>data</b> = ' + b.serverData);
+  box.innerHTML = lines.join('\n');
+  var notes = [];
+  if (!b.arma) notes.push('Arma 3 not found in the standard Steam paths.');
+  if (b.mod.outdated) notes.push('Source is newer than the installed mod — press Install / update mod.');
+  if (!b.sourcePboExists) notes.push('The PBO has not been built yet.');
+  $('instNote').innerHTML = notes.join(' ');
+  status('install state known');
+  window.__eemInstall = b;
+}
+
+async function installAction(action, label) {
+  status(label + '…');
+  $('instNote').textContent = '';
+  var r = await api('/api/install', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: action })
+  });
+  if (r.status === 200 && r.body) {
+    if (Array.isArray(r.body.steps)) {
+      var ok = r.body.steps.filter(function (s) { return s.ok; }).length;
+      log(label + ': ' + ok + '/' + r.body.steps.length + ' steps ok', r.body.ok ? 'ok' : 'er');
+      for (var i = 0; i < r.body.steps.length; i++) {
+        var s = r.body.steps[i];
+        log('  [' + (s.ok ? 'ok' : 'FAIL') + '] ' + s.name + ' — ' + s.detail, s.ok ? 'ok' : 'er');
+      }
+    } else {
+      log(label + ': ' + (r.body.detail || 'done'), r.body.ok === false ? 'er' : 'ok');
+    }
+  } else {
+    log(label + ' failed: ' + ((r.body && (r.body.detail || r.body.error)) || ('HTTP ' + r.status)), 'er');
+  }
+  status(label + ' done');
+  await refreshInstall();
+}
+
+function wireInstall() {
+  $('btnInstRefresh').addEventListener('click', refreshInstall);
+  $('btnInstMod').addEventListener('click', function () { installAction('install-mod', 'install mod'); });
+  $('btnInstData').addEventListener('click', function () { installAction('init-data', 'init server data'); });
+  $('btnInstUninstall').addEventListener('click', function () {
+    if (!window.confirm('Remove the @EEM mod folder from the detected Arma install?\n\nMission data and the server are NOT touched.')) return;
+    installAction('uninstall', 'uninstall mod');
+  });
+}
+
 async function main() {
   buildPerms();
   wire();
+  wireInstall();
   log('EEM launcher starting');
   await loadConfig();
   await checkHealth();
   await refreshSessions();
+  await refreshInstall();
   setInterval(refreshSessions, 4000);
   setInterval(checkHealth, 8000);
+  setInterval(refreshInstall, 15000);
 }
 
 main().catch(function (e) { log('fatal: ' + e.message, 'er'); status('fatal error'); });

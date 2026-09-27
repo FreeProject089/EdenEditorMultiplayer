@@ -397,4 +397,8 @@
     private _sk = missionNamespace getVariable ["EEM_atSkipNames", []];
     diag_log text format ["[EEM-AT] DONE pass=%1 fail=%2 skip=%3 failed=%4", _p, _f, count _sk, _fn];
     systemChat format ["[EEM-AT] DONE pass=%1 fail=%2", _p, _f];
+    // Leave the sync dialog on screen at the end. This is the @EEM-TEST build
+    // only, and it means the redesigned layout is rendered (and screenshotable)
+    // on every automated run instead of needing menu navigation by hand.
+    [] spawn { sleep 1; if (canSuspend) then { createDialog "RscDisplayEEM"; }; };
     };

@@ -1,5 +1,8 @@
 .Note.md
 node_modules/
+# Private signing keys must NEVER be committed. The public .bikey and the
+# generated .key DO belong in the repo. See docs/WORKSHOP.md.
+*.pem
 tests/.tmp-data*/
 tests/.tmp-launcher*/
 server/data/

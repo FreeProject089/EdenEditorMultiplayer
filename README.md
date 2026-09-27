@@ -8,13 +8,13 @@ server orders operations, keeps revisions/snapshots, and broadcasts changes.
 
 ```text
 EEM/
-├── addon/        SQF 3DEN adapter (identity, capture, echo-guarded apply, presence, locks, undo)
+├── addon/        SQF 3DEN adapter (identity, capture, echo-guarded apply, presence, locks, undo, branches)
 ├── server/       zero-dependency Node session server (HTTP + WebSocket, same JSON)
-├── launcher/     Arma-styled desktop launcher (session browser, host flow, join codes)
+├── launcher/     Arma-styled desktop launcher (session browser, host flow, install panel)
 ├── extension/    transport-only callExtension spec (no game hooks, networking only)
 ├── tests/        protocol-level harness (real sockets) + Eden manual checklist
 └── docs/         ARCHITECTURE, PROTOCOL, 3DEN_API_AUDIT, CONFLICTS, SYNC, TESTING,
-                  LOBBY, COMPAT, LAUNCHER, BRANCHES, PAIR_TEST
+                  LOBBY, COMPAT, LAUNCHER, BRANCHES, PAIR_TEST, WORKSHOP
 ```
 
 ## Quick start (Milestone 1)
@@ -29,6 +29,16 @@ node tests/run.ts
 # 3. (optional) the launcher UI — http://127.0.0.1:8181
 node launcher/src/index.ts --port 8181 --server http://127.0.0.1:8090
 ```
+
+The launcher's **Install** panel detects a local Arma 3, installs/updates
+`@EEM` (PBO + `mod.cpp`), and initialises the server data directory.
+
+### Steam Workshop
+
+**Blocked on signing.** Arma 3 only accepts Workshop mods that are digitally
+signed, and this repo ships no keys. Everything else is in place (`$PBOPREFIX$`,
+`mod.cpp`, `versionStr`, `requiredAddons[]={"3DEN"}`, `is3DENmod=1`). Steps and
+the key-rotation rules: `docs/WORKSHOP.md`.
 
 Arma side: `py tools/pack_pbo.py` packs `addon/` into `build/@EEM/addons/eem.pbo`
 (+ `tools/mod.cpp`); copy `build/@EEM` next to the game as `@EEM`, launch with

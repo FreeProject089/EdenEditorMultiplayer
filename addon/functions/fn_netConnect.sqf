@@ -9,5 +9,24 @@
     if (!(_rc isEqualType 0)) then { _rc = -99; };
     missionNamespace setVariable ["EEM_connected", (_rc == 0)];
     diag_log text format ["[EEM] transport connect rc=%1 res=%2", _rc, _res];
+    // Version handshake (docs/COMPAT.md). eemVersion comes from CfgPatches
+    // versionStr — the same string the server compares — and armaVersion from
+    // the profile. BOTH were previously absent, so the server treated every
+    // real client as a "legacy client" and the incompatible-eem gate was
+    // never actually exercised. isNil guards: a stripped/missing config entry
+    // must not turn into "undefined" (see fn_autotest AT16b).
+    private _eemVer = "";
+    private _cfg = configFile >> "CfgPatches" >> "EEM";
+    if (!isNil "_cfg") then {
+        if ((_cfg isEqualType configFile) && {(_cfg >> "versionStr") isEqualType ""}) then {
+            _eemVer = _cfg >> "versionStr";
+        };
+    };
+    if (_eemVer == "") then { _eemVer = "0.0.0"; };
+    private _armaVer = "0.0.0";
+    if ((productVersion isEqualType "") && {productVersion != ""}) then { _armaVer = productVersion; };
+    missionNamespace setVariable ["EEM_eemVersion", _eemVer];
+    missionNamespace setVariable ["EEM_armaVersion", _armaVer];
+    diag_log text format ["[EEM] version handshake eem=%1 arma=%2", _eemVer, _armaVer];
     // Join (request full state)
-    ["EEM", "send", [([createHashMapFromArray [["v", 1], ["kind", "session.join"], ["sessionId", _sessionId], ["clientId", _clientId], ["name", _name], ["since", missionNamespace getVariable ["EEM_lastApplied", 0]]]] call EEM_fnc_msgToJson)]] call EEM_fnc_extCall;
+    ["EEM", "send", [([createHashMapFromArray [["v", 1], ["kind", "session.join"], ["sessionId", _sessionId], ["clientId", _clientId], ["name", _name], ["eemVersion", _eemVer], ["armaVersion", _armaVer], ["since", missionNamespace getVariable ["EEM_lastApplied", 0]]]] call EEM_fnc_msgToJson)]] call EEM_fnc_extCall;
