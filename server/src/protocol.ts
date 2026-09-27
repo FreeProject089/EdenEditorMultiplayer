@@ -6,7 +6,7 @@
  * - roles (host/admin/editor/viewer) + per-action permissions
  * - client version handshake (EEM addon + Arma) + mod manifest check
  * - multiplayer test proposal flow */
-import type { ModEntry, Permissions, Role, SettingsInput } from './types.ts';
+import type { ModEntry, Permissions, Role, SettingsInput, Visibility } from './types.ts';
 
 /** Wire protocol version negotiated on every connect. */
 const PROTOCOL_VERSION = 1;
@@ -87,6 +87,22 @@ function validRole(role: unknown): role is Role {
   return typeof role === 'string' && (ROLES as readonly string[]).includes(role);
 }
 
+/** Visibility is a closed set of two strings; anything else is rejected
+ *  rather than coerced, so a typo cannot silently make a private lobby
+ *  public (or the reverse). */
+function validVisibility(v: unknown): v is Visibility {
+  return v === 'public' || v === 'private';
+}
+
+/** Display strings are trimmed and length-capped: they reach an Arma dialog
+ *  with no text wrapping, and an unbounded title is a way to break the layout. */
+function cleanText(v: unknown, max: number): string | undefined {
+  if (typeof v !== 'string') return undefined;
+  const t = v.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (t.length === 0) return undefined;
+  return t.slice(0, max);
+}
+
 function sanitizeSettings(input: unknown): SettingsInput {
   const out: SettingsInput = {};
   if (!isObject(input)) return out;
@@ -115,6 +131,11 @@ function sanitizeSettings(input: unknown): SettingsInput {
       });
   }
   if (typeof input.enforceMods === 'boolean') out.enforceMods = input.enforceMods;
+  if (validVisibility(input.visibility)) out.visibility = input.visibility;
+  const title = cleanText(input.title, 64);
+  if (title !== undefined) out.title = title;
+  const topic = cleanText(input.topic, 96);
+  if (topic !== undefined) out.topic = topic;
   return out;
 }
 
@@ -176,5 +197,5 @@ module.exports = {
   ROLES, DEFAULT_PERMISSIONS, OP_PERMISSION,
   CODE_ALPHABET, CODE_RE, BRANCH_RE,
   validateEnvelope, validateOp, errorFrame, isObject,
-  normalizeCode, validCode, validRole, sanitizeSettings, sanitizeModList, missingMods
+  normalizeCode, validCode, validRole, validVisibility, sanitizeSettings, sanitizeModList, missingMods
 };

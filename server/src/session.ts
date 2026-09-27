@@ -3,7 +3,7 @@
 const crypto = require('crypto');
 const { CODE_ALPHABET, DEFAULT_PERMISSIONS }: { CODE_ALPHABET: string; DEFAULT_PERMISSIONS: Permissions } = require('./protocol.ts');
 const { createBranchStore }: { createBranchStore(): Map<string, import('./types.ts').Branch> } = require('./gitops.ts');
-import type { ClientRecord, Permissions, SessionSettings, SessionState } from './types.ts';
+import type { ClientRecord, Permissions, SessionSettings, SessionState, SettingsInput } from './types.ts';
 
 /** Generate a 6-char join code from the CODE_ALPHABET (no 0/O/1/I/L). */
 function makeCode(): string {
@@ -24,7 +24,13 @@ function defaultSettings(): SessionSettings {
     maxPlayers: 16,
     permissions: Object.assign({}, DEFAULT_PERMISSIONS),
     requiredMods: [],
-    enforceMods: false
+    enforceMods: false,
+    // Default 'public': a v1 client that never sends `visibility` gets a
+    // discoverable lobby, which matches the pre-discovery behaviour where
+    // every session was listed. Hosts who want privacy set it explicitly.
+    visibility: 'public',
+    title: '',
+    topic: ''
   };
 }
 
@@ -35,6 +41,9 @@ function publicSettings(session: SessionState): {
   permissions: SessionSettings['permissions'];
   requiredMods: SessionSettings['requiredMods'];
   enforceMods: boolean;
+  visibility: SessionSettings['visibility'];
+  title: string;
+  topic: string;
 } {
   const s = session.settings;
   return {
@@ -42,7 +51,10 @@ function publicSettings(session: SessionState): {
     hasPassword: !!s.password,
     permissions: Object.assign({}, s.permissions),
     requiredMods: (s.requiredMods || []).map((m) => Object.assign({}, m)),
-    enforceMods: !!s.enforceMods
+    enforceMods: !!s.enforceMods,
+    visibility: s.visibility,
+    title: s.title || '',
+    topic: s.topic || ''
   };
 }
 
@@ -153,4 +165,34 @@ class SessionStore {
   }
 }
 
-module.exports = { SessionStore, createSessionState, makeCode, hashPassword, defaultSettings, publicSettings };
+/**
+ * Apply a sanitized SettingsInput to a session, in ONE place.
+ *
+ * This used to be copy-pasted at three call sites (WS session.create, WS
+ * settings update, HTTP POST /v1/session). That duplication had already
+ * drifted: the HTTP path silently ignored `visibility`, so a lobby created
+ * private over HTTP was still advertised. Three copies of "which fields are
+ * settable" is a bug waiting to happen, so there is one now.
+ *
+ * The password is hashed here, never stored in the clear, and an empty string
+ * clears it.
+ */
+function applySettings(session: SessionState, s: SettingsInput): void {
+  if (s.password !== undefined) {
+    if (s.password) {
+      const salt = require('crypto').randomBytes(8).toString('hex');
+      session.settings.password = { salt, hash: hashPassword(s.password, salt) };
+    } else {
+      session.settings.password = null;
+    }
+  }
+  if (s.maxPlayers !== undefined) session.settings.maxPlayers = s.maxPlayers;
+  if (s.permissions) Object.assign(session.settings.permissions, s.permissions);
+  if (s.requiredMods) session.settings.requiredMods = s.requiredMods;
+  if (s.enforceMods !== undefined) session.settings.enforceMods = s.enforceMods;
+  if (s.visibility !== undefined) session.settings.visibility = s.visibility;
+  if (s.title !== undefined) session.settings.title = s.title;
+  if (s.topic !== undefined) session.settings.topic = s.topic;
+}
+
+module.exports = { SessionStore, createSessionState, makeCode, hashPassword, defaultSettings, publicSettings, applySettings };
