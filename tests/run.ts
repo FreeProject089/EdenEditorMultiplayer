@@ -2,6 +2,9 @@
 // Minimal zero-dep test runner. Starts the real server on an ephemeral port,
 // runs each *.test.ts, writes tests/RESULTS.md.
 const fs = require('fs');
+// Module boundary: without an import statement tsc treats this file as a global
+// script and its `const fs` collides with the other test files.
+import type { Stats } from 'fs';
 const path = require('path');
 const { createServer }: {
   createServer(opts?: { port?: number; dataDir?: string; adminToken?: string }): { httpServer: import('http').Server };
@@ -17,7 +20,7 @@ async function main() {
   const port = typeof addr === 'object' && addr ? addr.port : 0;
   console.log(`[EEM tests] server on :${port}`);
 
-  const files = ['sync.test.ts', 'echo_loop.test.ts', 'reconnect.test.ts', 'conflicts.test.ts', 'snapshot.test.ts', 'maintenance.test.ts', 'lobby.test.ts', 'admin.test.ts', 'launcher.test.ts', 'pair_harness.test.ts', 'chaos.test.ts', 'gitops.test.ts'];
+  const files = ['sync.test.ts', 'echo_loop.test.ts', 'reconnect.test.ts', 'conflicts.test.ts', 'snapshot.test.ts', 'maintenance.test.ts', 'lobby.test.ts', 'admin.test.ts', 'launcher.test.ts', 'install.test.ts', 'pair_harness.test.ts', 'chaos.test.ts', 'gitops.test.ts'];
   const results: { file: string; ok: boolean; msg: string; ms: number }[] = [];
   let failed = 0;
   for (const f of files) {

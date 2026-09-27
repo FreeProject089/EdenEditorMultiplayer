@@ -101,6 +101,24 @@
     <div class="sep"></div>
 
     <div>
+      <h2>Install</h2>
+      <p class="hint">Players on Steam Workshop only need the mod &mdash; subscribe and pass
+      <b>-mod=@EEM</b>. This panel is for <b>hosts</b>: it puts the mod in a local Arma install and
+      prepares the server data folder.</p>
+
+      <div class="params" id="instStatus">checking&hellip;</div>
+      <div class="btns">
+        <button id="btnInstRefresh">Detect</button>
+        <button class="primary" id="btnInstMod">Install / update mod</button>
+        <button id="btnInstData">Init server data</button>
+        <button class="danger" id="btnInstUninstall">Uninstall mod</button>
+      </div>
+      <p class="hint" id="instNote"></p>
+    </div>
+
+    <div class="sep"></div>
+
+    <div>
       <h2>Launch</h2>
       <p class="hint">Starts Arma 3 with <b>-mod=@EEM</b> and the generated <b>-EEM_url</b> / <b>-EEM_session</b> parameters. The addon reads the same values from the mission attributes, so the parameters are a convenience for a fresh profile.</p>
       <div class="btns">

@@ -17,6 +17,9 @@ using System;
 using System.Drawing;
 using System.Runtime.InteropServices;
 public class Cap {
+  // DPI-unaware PowerShell gets virtualised coordinates from GetWindowRect,
+  // which would crop the capture to the wrong region. See tools/winclick.ps1.
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int n);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
@@ -27,6 +30,7 @@ public class Cap {
   // what makes DirectX/GL surfaces visible; plain BitBlt of the screen shows
   // white for accelerated windows.
   public static string Shot(IntPtr h, string outPath) {
+    SetProcessDPIAware();
     RECT r; GetWindowRect(h, out r);
     int w = r.Right - r.Left, ht = r.Bottom - r.Top;
     if (w <= 0 || ht <= 0) return "degenerate rect " + w + "x" + ht;

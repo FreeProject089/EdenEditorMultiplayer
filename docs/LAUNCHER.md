@@ -27,9 +27,34 @@ failure is displayed rather than swallowed:
 | join code box | create response, or `GET /admin/api/overview` when a token is set | see *Join codes* below |
 | settings form | sent with create; permission checkboxes map to the EEM server's `Permissions` | `restore` defaults off, matching the server |
 | Eden params | computed from the server URL + selected session | `EEM_url` / `EEM_session` for the mission attributes |
+| **Install panel** | `GET /api/install/status`, `POST /api/install` | see below |
 | launch Arma | `POST /api/launch` | spawns the configured exe detached; honest 400 when the path is missing |
 | close session | `POST /api/close` | proxies the EEM server's **token-gated** admin route |
 | log | every action, timestamped, colour-coded | |
+
+### Install panel (hosts)
+
+`launcher/src/install.ts` — pure logic, no sockets, fully unit-tested in
+`tests/install.test.ts` against a real temp directory (not mocked).
+
+| Action | Effect |
+|---|---|
+| **Detect** | Probes the standard Steam paths plus the registry (`HKCU\Software\Valve\Steam\SteamPath`), reports the Arma exe, whether `@EEM` is installed, whether the installed PBO is **older than the source** (→ "needs update"), whether `build/@EEM/addons/eem.pbo` has been packed yet, and the server data dir. Auto-refreshes every 15 s. |
+| **Install / update mod** | Copies the packed PBO to `<Arma 3>/@EEM/addons/eem.pbo` **and** `mod.cpp` to `<Arma 3>/@EEM/mod.cpp` (a GAME DIR mod needs both). Reports each step individually, including failures. |
+| **Init server data** | Creates the data dir (default `%USERPROFILE%\EEM\data`, override with `EEM_DATA`) with a README. Idempotent: it never clobbers an existing `session-*.jsonl` op log. |
+| **Uninstall mod** | Removes only the `@EEM` folder. Never touches server data or mission history. |
+
+The mod folder and the server data are deliberately separate: removing the mod
+must not discard recorded operations and snapshots.
+
+**Packing is not automated.** Building the PBO needs `tools/pack_pbo.py`
+(Python), so the launcher installs the PBO it was given and says so plainly when
+`build/@EEM/addons/eem.pbo` is missing rather than shipping a stale copy.
+
+### Who needs the installer
+
+A player who subscribes on the Steam Workshop needs **nothing** but the mod and
+a server URL. Only **hosts** run this launcher. See `docs/WORKSHOP.md`.
 
 ### Join codes
 
@@ -85,11 +110,13 @@ privileged launcher can close sessions.
 
 | File | Role |
 |---|---|
-| `launcher/src/index.ts` | HTTP server: `/api/*` proxy endpoints + static UI |
+| `launcher/src/index.ts` | HTTP server: `/api/*` proxy + install endpoints + static UI |
+| `launcher/src/install.ts` | installer logic: detect, install, update-detect, uninstall, data dir |
 | `launcher/src/ui/index.html` | layout |
 | `launcher/src/ui/launcher.css` | Arma-styled dark theme (gunmetal / olive / amber) |
 | `launcher/src/ui/launcher.js` | UI logic (vanilla JS, no build step) |
 | `tests/launcher.test.ts` | end-to-end test against a real EEM server |
+| `tests/install.test.ts` | installer tests against a real temp "game root" |
 
 ## Verified
 
@@ -101,6 +128,20 @@ with the settings applied; a token-less launcher is refused (409) and the
 session survives; a wrong token is refused by the server (403); a privileged
 launcher reads codes and really closes the session; launching a missing Arma
 is an honest 400.
+
+`tests/install.test.ts`: detect (explicit path + probed candidates), install
+(PBO + mod.cpp really on disk, byte-identical), outdated detection via mtime,
+re-install clears the flag and is idempotent, uninstall removes the folder and
+is idempotent, custom mod names coexist, a missing game root and a missing
+source PBO are both *reported* rather than thrown, the data dir is idempotent
+and never clobbers an existing op log, and `addon versionStr` equals the
+server's `EEM_VERSION`.
+
+Verified by hand against the real install: Arma 3 at
+`C:\Program Files (x86)\Steam\steamapps\common\Arma 3` was detected, Steam was
+resolved from the registry, and Install wrote
+`@EEM\addons\eem.pbo` (135259 bytes) + `@EEM\mod.cpp`, with the data dir created
+at `%USERPROFILE%\EEM\data`.
 
 **UNVERIFIED — requires a desktop browser + Arma 3 run:** the visual layout,
 the browser clipboard permission prompt, and the actual `POST /api/launch`

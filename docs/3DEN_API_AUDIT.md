@@ -352,3 +352,82 @@ SEND {"v":1,"kind":"presence.update","selection":[],"editing":"","camera":[[5212
 ```
 
 Presence arrives, is parsed, and is drawn. The framing works.
+
+### Session 2b: the `setAttrSafe` defect (the most damaging find)
+
+AT6c kept failing with `lastApplied=3` but an unchanged position. A new
+diagnostic inside `fn_applyTransform` made it explicit:
+
+```text
+[EEM] applyTransform uuid=ent_82b5... want=[4126,4096,0] now=[4111,4096,0]
+```
+
+So the op arrived, the entity resolved, `set3DENAttribute` was called — and the
+position did not move, while AT3 (`set3DENAttribute ["rotation", ...]`, called
+**directly**) passed.
+
+AT18 isolates the two paths on one entity, with no EEM wrapper on the first:
+
+```text
+PASS AT18.rawSetPosition ret=true want=[4261,4096,0] got=[4261,4096,0]
+FAIL AT18b.wrapperSetPosition want=[4276,4096,0]
+```
+
+The engine is fine. The bug was in our wrapper:
+
+```sqf
+params ["_ent", "_key", "_val", "_remove"];
+if (_this select 3) then { ... } else { _ent set3DENAttribute [_key, _val]; };
+```
+
+Called with **three** arguments, `_this select 3` is `nil`, and `if (nil)`
+**throws** ("Type Nothing, expected Boolean"). The throw aborted the whole
+statement, so `set3DENAttribute` was never reached. Every remote
+`entity.transform` and `entity.attribute` had therefore been silently doing
+nothing — creates and deletes worked (they never went through this wrapper),
+which is why the suite looked healthy. Fixed by comparing against a boolean:
+
+```sqf
+private _doRemove = ((_this select 3) isEqualTo true);
+```
+
+**This was the project's central feature — a remote move — and it had never
+worked.** It is exactly the class of bug the protocol suite cannot see: the
+server was correct, the client was correct, and only the engine run revealed
+that the SQF wrapper threw before doing its job.
+
+Also fixed this round:
+
+- **AT17 could never have passed.** AT16 leaves `EEM_lastApplied = 900`, so
+  every real peer op (revision 1) was dropped as stale. AT17 now resets
+  `lastApplied` / `pendingOps` / `seenOpIds` before waiting for the peer.
+- **`versionStr` read incorrectly.** A config ENTRY is typeName `CONFIG` and
+  stringifies to its PATH, so `configFile >> ... >> "versionStr"` returned
+  `bin\config.bin/CfgPatches/EEM/versionStr` and the handshake reported
+  `0.0.0`. Using `getText` on the leaf now yields the real value; the RPT shows
+  `versionStr probe entry=... value=0.2.0` and
+  `version handshake eem=0.2.0`. (`armaVersion` still reports 0.0.0:
+  `productVersion` is not exposed in the Eden scripting context.)
+- **The dialog redesign broke AT13** — a real UX regression it caught: the
+  previous panel always listed *you* as row 0, the new one left a solo client
+  with an empty list. The list now always starts with your own row and a live
+  selection count, and the "no other collaborators" hint only replaces the
+  *other* rows.
+
+Verification of the `setAttrSafe` fix in a full autotest run is still pending:
+Arma's main-menu navigation through synthetic input became unreliable (tile
+layout depends on the active tab, and a click can be consumed by focus), so the
+last run could not be re-driven to Eden. The isolation evidence above is from
+the run immediately before the fix, on the same build otherwise.
+
+### Tooling notes for anyone re-running this
+
+- `tools/wincap.ps1` — capture the accelerated window (`PrintWindow` +
+  `PW_RENDERFULLCONTENT`); a plain GDI screen grab returns white.
+- `tools/winclick.ps1` — click by window-relative coordinates; supports
+  `{RIGHT}`/`{ENTER}`/`{ESC}` named keys, because a letter like `r` is `VK_R`
+  and not the arrow key.
+- Both call `SetProcessDPIAware()`; a DPI-unaware process gets virtualised
+  rects and mis-aims every click.
+- The main menu's tile grid is layout-dependent (the active tab changes it), so
+  always screenshot before clicking rather than assuming coordinates.

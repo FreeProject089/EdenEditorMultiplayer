@@ -216,6 +216,57 @@ function createLauncher(opts?: LauncherOpts): {
         return;
       }
 
+      // ---- installer -----------------------------------------------------
+      // Detect what is installed, and where. Never mutates: a separate
+      // /api/install (POST) does the writing, so a status poll is safe.
+      if (p === '/api/install/status' && req.method === 'GET') {
+        const inst = require('./install.ts');
+        const arma = inst.findArma(o.armaPath && fs.existsSync(o.armaPath) ? path.dirname(o.armaPath) : undefined);
+        const repoRoot = path.resolve(__dirname, '..', '..');
+        const srcPbo = path.join(repoRoot, 'build', '@EEM', 'addons', 'eem.pbo');
+        const st = arma.found ? inst.modStatus(arma.found, srcPbo) : { installed: false, outdated: false, installedAt: null };
+        json(res, 200, {
+          arma: arma.found,
+          armaExe: arma.exe,
+          steam: inst.findSteamViaRegistry(),
+          probed: arma.candidates,
+          mod: { name: '@EEM', ...st },
+          sourcePbo: srcPbo,
+          sourcePboExists: fs.existsSync(srcPbo),
+          serverData: inst.serverDataDir()
+        });
+        return;
+      }
+
+      if (p === '/api/install' && req.method === 'POST') {
+        const inst = require('./install.ts');
+        const body = (await readBody(req)) as { action?: unknown; armaPath?: unknown; modName?: unknown };
+        const action = typeof body.action === 'string' ? body.action : '';
+        const root = typeof body.armaPath === 'string' && body.armaPath
+          ? body.armaPath
+          : (inst.findArma().found || '');
+        const repoRoot = path.resolve(__dirname, '..', '..');
+        const srcPbo = path.join(repoRoot, 'build', '@EEM', 'addons', 'eem.pbo');
+
+        if (action === 'init-data') {
+          json(res, 200, inst.initServerData());
+          return;
+        }
+        if (action === 'uninstall') {
+          if (!root) { json(res, 400, { error: 'arma-not-found' }); return; }
+          json(res, 200, inst.uninstallMod(root, typeof body.modName === 'string' ? body.modName : undefined));
+          return;
+        }
+        if (action === 'install-mod' || action === '') {
+          if (!root) { json(res, 400, { error: 'arma-not-found', detail: 'pass armaPath, or set --arma' }); return; }
+          const r = inst.installMod(root, srcPbo, typeof body.modName === 'string' ? body.modName : undefined);
+          json(res, r.ok ? 200 : 500, r);
+          return;
+        }
+        json(res, 400, { error: 'unknown-action', detail: action });
+        return;
+      }
+
       // ---- static UI ----
       // Only files that live in launcher/src/ui are servable; the path is
       // resolved and then re-checked against the ui root so '..' cannot escape.
