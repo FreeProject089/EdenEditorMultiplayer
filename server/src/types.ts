@@ -1,0 +1,242 @@
+// EEM shared domain types. Runtime-free (interfaces only) — safe to
+// reference from any module via `import('./types.ts').X` type queries.
+
+/** Client role, weakest to strongest. */
+export type Role = 'host' | 'admin' | 'editor' | 'viewer';
+
+/** Action permission flags. Meaning: "may a client with role EDITOR do this?"
+ *  host/admin bypass; viewer is denied op submission outright. */
+export interface Permissions {
+  edit: boolean;
+  undo: boolean;
+  save: boolean;
+  restore: boolean;
+  test: boolean;
+  lock: boolean;
+}
+
+/** Mod manifest entry (client-reported or required by settings). */
+export interface ModEntry {
+  name: string;
+  version?: string;
+  workshopId?: string;
+}
+
+/** Password material stored server-side (never sent to clients). */
+export interface PasswordMaterial {
+  salt: string;
+  hash: string;
+}
+
+/** Mutable lobby/membership settings of a session. */
+export interface SessionSettings {
+  password: PasswordMaterial | null;
+  maxPlayers: number;
+  permissions: Permissions;
+  requiredMods: ModEntry[];
+  enforceMods: boolean;
+}
+
+/** Sanitized subset accepted from clients on create/settings. */
+export interface SettingsInput {
+  password?: string;
+  maxPlayers?: number;
+  permissions?: Partial<Permissions>;
+  requiredMods?: ModEntry[];
+  enforceMods?: boolean;
+}
+
+/** Per-client session membership record. */
+export interface ClientRecord {
+  ws: unknown;
+  name: string;
+  role: Role;
+  ready: boolean;
+  connected: boolean;
+  lastAck: number;
+  lastSeen: number;
+  connectedAt: number;
+  eemVersion: string;
+  armaVersion: string;
+  mods: ModEntry[];
+}
+
+/** Ephemeral presence entry (camera/selection), never persisted. */
+export interface PresenceEntry {
+  clientId: string;
+  selection: string[];
+  camera: unknown;
+  editing: unknown;
+  updatedAt: number;
+}
+
+/** Entity/connection/mission operation envelope (client -> server). */
+export interface Op {
+  operationId: string;
+  clientId: string;
+  sessionId: string;
+  revision: number;
+  entityId: string;
+  baseRevision?: number;
+  type: string;
+  payload?: Record<string, unknown> | unknown[];
+  timestamp: number;
+  conflict?: { withRevision: number };
+  v?: unknown;
+  kind?: unknown;
+}
+
+/** Folded mission state (entities + connections + mission attrs). */
+export interface MissionState {
+  entities: Record<string, MissionEntity>;
+  mission: Record<string, unknown>;
+  connections?: StateConnection[];
+}
+
+export interface MissionEntity {
+  entityId: string;
+  kind?: string;
+  class?: string;
+  position?: number[];
+  rotation?: number[];
+  scale?: number;
+  objectType?: unknown;
+  logicType?: unknown;
+  attrs?: Record<string, unknown>;
+  deleted?: boolean;
+  rev?: number;
+}
+
+export interface StateConnection {
+  connection: string;
+  from: string;
+  to: string;
+  rev?: number;
+}
+
+/** Persisted snapshot (folded state at a head revision). */
+export interface Snapshot {
+  sessionId: string;
+  revision: number;
+  createdAt: number;
+  label: string;
+  digest: string;
+  state: MissionState;
+}
+
+/** Authoritative in-memory session state. */
+export interface SessionState {
+  sessionId: string;
+  code: string | null;
+  revision: number;
+  ops: Op[];
+  opIds: Set<string>;
+  opIdToRev: Map<string, number>;
+  entityHead: Record<string, number>;
+  clients: Map<string, ClientRecord>;
+  presence: Map<string, PresenceEntry>;
+  locks: Map<string, { clientId: string; since: number }>;
+  snapshot: Snapshot | null;
+  snapshots: Snapshot[];
+  compactedBefore: number;
+  settings: SessionSettings;
+  hostId: string | null;
+  testProposal: TestProposal | null;
+  createdAt: number;
+}
+
+/** Active multiplayer test proposal. */
+export interface TestProposal {
+  id: string;
+  mode: string;
+  from: string;
+  fromName: string;
+  joinHint: string;
+  accept: string[];
+  decline: string[];
+  atRevision: number;
+  snapshotRev?: number;
+}
+
+/** Wire message: JSON envelope with a kind discriminator. */
+export interface WsMessage {
+  v: number;
+  kind: string;
+  [key: string]: unknown;
+}
+
+/** Minimal socket surface used by Peer (real net.Socket or test fake). */
+export interface SocketLike {
+  write(data: Uint8Array | string): boolean | void;
+  destroy(): void;
+  remotePort?: number;
+  remoteAddress?: string;
+  destroyed?: boolean;
+  writable?: boolean;
+  writableLength?: number;
+  bytesWritten?: number;
+}
+
+/** Structural peer surface (avoids a server<->admin type cycle). */
+export interface PeerLike {
+  sessionId: string | null;
+  clientId: string | null;
+  alive: boolean;
+  send(obj: WsMessage): void;
+  close(): void;
+}
+
+/** Admin event-log entry. */
+export interface EventLogEntry {
+  seq: number;
+  t: number;
+  kind: string;
+  msg: string;
+  sessionId: string;
+  clientId: string;
+}
+
+/** Structural session-store surface (structural so CJS modules without
+ *  static exports can still be typed at their require sites). */
+export interface SessionStoreLike {
+  sessions: Map<string, SessionState>;
+  getOrCreate(sessionId: string): SessionState;
+  get(sessionId: string): SessionState | undefined;
+  getByCode(code: string): SessionState | null;
+  assignCode(session: SessionState): string;
+  join(session: SessionState, clientId: string, info: Partial<ClientRecord>): void;
+  leave(session: SessionState, clientId: string): void;
+  close(sessionId: string): void;
+}
+
+/** Structural test-client surface (mirrors tests/helpers.ts). */
+export interface WsClientLike {
+  inbox: WsMessage[];
+  connect(port: number, path?: string): Promise<void>;
+  send(obj: WsMessage): void;
+  next(timeoutMs?: number): Promise<WsMessage>;
+  nextKind(kind: string, timeoutMs?: number): Promise<WsMessage>;
+  close(): void;
+}
+
+/** Structural simulated-Eden endpoint (mirrors tests/helpers.ts SimEden). */
+export interface SimEdenLike {
+  clientId: string;
+  sessionId: string;
+  ws: WsClientLike;
+  state: MissionState;
+  lastApplied: number;
+  pending: Map<number, Op>;
+  seen: Set<string>;
+  appliedRemote: number;
+  appliedOwn: number;
+  allOps: Op[];
+  emitted: number;
+  broadcasts: WsMessage[];
+  connect(port: number, since?: number): Promise<WsMessage>;
+  local(op: Op): Op;
+  waitForRevision(rev: number, timeoutMs?: number): Promise<boolean>;
+  stateKey(): string;
+  presence(selection?: string[], camera?: unknown): void;
+  close(): void;
+}

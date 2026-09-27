@@ -1,1 +1,0 @@
-{"operationId":"op_test_1790495207418_6","clientId":"cli_A","sessionId":"sess_echo","revision":1,"entityId":"ent_test_2","baseRevision":0,"type":"entity.create","payload":{"kind":"Object","class":"B_Soldier_F","position":[1,2,0]},"timestamp":1790495207418}
