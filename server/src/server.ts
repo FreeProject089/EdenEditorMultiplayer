@@ -842,7 +842,10 @@ function createServer(opts?: ServerOpts): {
 
     // Web admin console (page + JSON API). Async handler: fire and forget
     // (it ends the response itself when it handles the route).
-    if (url.pathname === '/admin/' || url.pathname === '/admin') {
+    // Only the slash-less form redirects — '/admin/' is the real page route and
+    // must fall through to the startsWith() branch below (redirecting it here
+    // would loop 302 -> '/admin/' -> 302 forever).
+    if (url.pathname === '/admin') {
       res.writeHead(302, { Location: '/admin/' });
       res.end();
       return;
