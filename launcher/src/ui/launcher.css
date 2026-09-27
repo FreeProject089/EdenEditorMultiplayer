@@ -1,0 +1,158 @@
+/* EEM Launcher — Arma-styled dark military utility.
+   Palette sampled from the Arma 3 launcher/RTE: gunmetal greys, olive
+   accents, amber warnings, stencil-ish uppercase labels. */
+:root {
+  --bg:            #14171a;
+  --bg-2:          #1b1f23;
+  --bg-3:          #23282d;
+  --panel:         #1e2226;
+  --line:          #333a41;
+  --line-2:        #454e57;
+  --txt:           #c9d1d8;
+  --txt-dim:       #7d8892;
+  --txt-faint:     #5b646d;
+  --olive:         #6b7a3a;
+  --olive-hi:      #8b9c4e;
+  --amber:         #c8963c;
+  --red:           #a8443a;
+  --blue:          #4a6a8a;
+  --mono: "Consolas", "SF Mono", "DejaVu Sans Mono", monospace;
+}
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; padding: 0; height: 100%;
+  background: var(--bg); color: var(--txt);
+  font: 13px/1.5 "Segoe UI", Tahoma, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+body { display: flex; flex-direction: column; overflow: hidden; }
+
+/* ---- top bar ---- */
+.top {
+  display: flex; align-items: center; gap: 14px;
+  padding: 0 16px; height: 46px; flex: 0 0 46px;
+  background: linear-gradient(180deg, var(--bg-3), var(--bg-2));
+  border-bottom: 1px solid var(--line);
+}
+.brand { display: flex; align-items: baseline; gap: 9px; }
+.brand b {
+  font-size: 15px; letter-spacing: 2.5px; color: var(--txt);
+  text-transform: uppercase; font-weight: 700;
+}
+.brand span { font-size: 10px; letter-spacing: 1.6px; color: var(--olive-hi); text-transform: uppercase; }
+.top .spacer { flex: 1; }
+.pill {
+  font: 11px var(--mono); padding: 3px 9px; border-radius: 2px;
+  border: 1px solid var(--line-2); color: var(--txt-dim); white-space: nowrap;
+}
+.pill.ok   { color: var(--olive-hi); border-color: #4a5a2a; background: #232a18; }
+.pill.warn { color: var(--amber);     border-color: #6b5324; background: #2a2317; }
+.pill.bad  { color: var(--red);       border-color: #6b2f28; background: #2a1a18; }
+
+/* ---- layout ---- */
+.wrap { flex: 1; display: flex; min-height: 0; }
+.side {
+  width: 232px; flex: 0 0 232px; background: var(--bg-2);
+  border-right: 1px solid var(--line); padding: 14px 12px;
+  display: flex; flex-direction: column; gap: 16px; overflow-y: auto;
+}
+.main { flex: 1; display: flex; flex-direction: column; min-width: 0; padding: 14px 16px; overflow-y: auto; }
+
+h2 {
+  margin: 0 0 9px; font-size: 10px; letter-spacing: 1.8px; text-transform: uppercase;
+  color: var(--txt-faint); font-weight: 700;
+  border-bottom: 1px solid var(--line); padding-bottom: 5px;
+}
+h3 { margin: 0 0 7px; font-size: 11px; letter-spacing: 1.2px; text-transform: uppercase; color: var(--txt-dim); font-weight: 600; }
+
+/* ---- form ---- */
+label { display: block; font-size: 10px; letter-spacing: 1.1px; text-transform: uppercase; color: var(--txt-faint); margin: 0 0 4px; }
+input[type=text], input[type=password], input[type=number], select {
+  width: 100%; padding: 7px 9px; background: #101315; color: var(--txt);
+  border: 1px solid var(--line); border-radius: 2px; outline: none;
+  font: 12px var(--mono);
+}
+input:focus, select:focus { border-color: var(--olive); box-shadow: 0 0 0 1px rgba(107,122,58,.25); }
+input::placeholder { color: #454e57; }
+.field { margin-bottom: 11px; }
+.row { display: flex; gap: 8px; }
+.row > * { flex: 1; min-width: 0; }
+
+/* ---- buttons ---- */
+button {
+  padding: 8px 13px; background: var(--bg-3); color: var(--txt);
+  border: 1px solid var(--line-2); border-radius: 2px; cursor: pointer;
+  font: 11px/1 "Segoe UI", Tahoma, sans-serif; letter-spacing: 1.2px;
+  text-transform: uppercase; font-weight: 600; transition: background .12s, border-color .12s;
+}
+button:hover:not(:disabled) { background: #2c333a; border-color: #5a646d; }
+button:active:not(:disabled) { background: #1a1e22; }
+button:disabled { opacity: .4; cursor: not-allowed; }
+button.primary { background: var(--olive); border-color: var(--olive-hi); color: #eef2e0; }
+button.primary:hover:not(:disabled) { background: var(--olive-hi); }
+button.danger { border-color: #6b2f28; color: #d98880; }
+button.danger:hover:not(:disabled) { background: #2a1a18; }
+button.wide { width: 100%; }
+.btns { display: flex; gap: 8px; margin-top: 12px; }
+
+/* ---- session list ---- */
+.slist { display: flex; flex-direction: column; gap: 5px; }
+.srow {
+  display: flex; align-items: center; gap: 10px; padding: 9px 11px;
+  background: var(--panel); border: 1px solid var(--line);
+  border-left: 3px solid var(--line-2); border-radius: 2px; cursor: pointer;
+}
+.srow:hover { background: var(--bg-3); border-left-color: var(--olive); }
+.srow.sel { background: #262b20; border-color: var(--olive); border-left-color: var(--olive-hi); }
+.srow .id { font: 12px var(--mono); color: var(--txt); flex: 1; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.srow .meta { font: 10px var(--mono); color: var(--txt-faint); white-space: nowrap; }
+.srow .cap.full { color: var(--red); }
+.lock { color: var(--amber); font-size: 11px; }
+
+/* ---- join code display ---- */
+.codebox {
+  margin: 4px 0 2px; padding: 16px 12px; text-align: center;
+  background: #101315; border: 1px solid var(--olive); border-radius: 2px;
+}
+.codebox .code {
+  font: 700 34px/1 var(--mono); letter-spacing: 9px; color: var(--olive-hi);
+  text-shadow: 0 0 14px rgba(139,156,78,.3);
+}
+.codebox .cap { font-size: 9px; letter-spacing: 2px; text-transform: uppercase; color: var(--txt-faint); margin-top: 9px; }
+.codebox.empty { border-color: var(--line); }
+.codebox.empty .code { color: var(--txt-faint); font-size: 15px; letter-spacing: 2px; text-shadow: none; }
+
+/* ---- mission params to paste into Eden ---- */
+.params { font: 11px/1.7 var(--mono); color: var(--txt-dim); background: #101315;
+  border: 1px solid var(--line); border-radius: 2px; padding: 10px; word-break: break-all; }
+.params b { color: var(--txt-faint); font-weight: 400; }
+
+/* ---- log ---- */
+.log {
+  font: 11px/1.6 var(--mono); background: #0d0f11; border: 1px solid var(--line);
+  border-radius: 2px; padding: 9px 11px; height: 190px; overflow-y: auto; white-space: pre-wrap;
+}
+.log div { padding: 1px 0; border-bottom: 1px solid rgba(255,255,255,.02); }
+.log .t { color: var(--txt-faint); }
+.log .ok { color: var(--olive-hi); }
+.log .er { color: var(--red); }
+.log .wr { color: var(--amber); }
+
+/* ---- status strip ---- */
+.status {
+  flex: 0 0 26px; display: flex; align-items: center; gap: 16px; padding: 0 16px;
+  background: var(--bg-2); border-top: 1px solid var(--line);
+  font: 10px var(--mono); color: var(--txt-faint); letter-spacing: .6px;
+}
+.status .spacer { flex: 1; }
+.status b { color: var(--txt-dim); font-weight: 400; }
+
+/* ---- misc ---- */
+.hint { font-size: 10px; line-height: 1.6; color: var(--txt-faint); margin: 7px 0 0; }
+.hint b { color: var(--amber); font-weight: 600; }
+.sep { height: 1px; background: var(--line); margin: 14px 0; }
+.chk { display: flex; align-items: center; gap: 7px; margin-bottom: 6px; }
+.chk input { accent-color: var(--olive); }
+.chk label { margin: 0; text-transform: none; letter-spacing: .3px; font-size: 11px; color: var(--txt-dim); }
+.empty { padding: 22px 12px; text-align: center; color: var(--txt-faint); font-size: 11px; }
