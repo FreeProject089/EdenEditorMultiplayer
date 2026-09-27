@@ -18,11 +18,11 @@ EEM/
 ## Quick start (Milestone 1)
 
 ```powershell
-# 1. start the server
-node server/src/index.js --port 8090
+# 1. start the server (TypeScript, runs directly on Node >= 22.18)
+node server/src/index.ts --port 8090
 
 # 2. run the protocol tests (real server + real WebSockets)
-node tests/run.js
+node tests/run.ts
 ```
 
 Arma side: `py tools/pack_pbo.py` packs `addon/` into `build/@EEM/addons/eem.pbo`
