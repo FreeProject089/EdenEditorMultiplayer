@@ -18,6 +18,7 @@ node tests/run.ts
 | `tests/lobby.test.ts` | codes, password, capacity, roles, permissions, ready, versions, mods, test flow, kick, close |
 | `tests/admin.test.ts` | `/admin/` page reachable (no redirect loop), admin JSON API, `/v1/sessions`, 404 fallback |
 | `tests/chaos.test.ts` | latency+jitter, frame duplication, reordering (gap buffer), loss (stall + repair) via `tests/relay.ts` |
+| `tests/launcher.test.ts` | launcher UI+assets served, static-route traversal blocked, create→code, health proxy, close gated by admin token, honest 400 on missing Arma |
 | `tests/restart.test.ts` | standalone: kill -9 + restart, JSONL recovery, client catch-up |
 
 ### Fault injection (`tests/relay.ts`)
@@ -70,7 +71,7 @@ must be pasted into the PR — never claimed without running.
 
 ```powershell
 cd server
-npm run typecheck   # tsc --noEmit, strict; covers server/src + tests
+npm run typecheck   # tsc --noEmit, strict; covers server/src + tests + launcher/src
 ```
 
 Runtime stays dependency-free: TypeScript runs via Node >= 22.18 native

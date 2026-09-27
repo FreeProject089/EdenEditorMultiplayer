@@ -10,9 +10,10 @@ server orders operations, keeps revisions/snapshots, and broadcasts changes.
 EEM/
 ├── addon/        SQF 3DEN adapter (identity, capture, echo-guarded apply, presence, locks, undo)
 ├── server/       zero-dependency Node session server (HTTP + WebSocket, same JSON)
+├── launcher/     Arma-styled desktop launcher (session browser, host flow, join codes)
 ├── extension/    transport-only callExtension spec (no game hooks, networking only)
 ├── tests/        protocol-level harness (real sockets) + Eden manual checklist
-└── docs/         ARCHITECTURE, PROTOCOL, 3DEN_API_AUDIT, CONFLICTS, SYNC, TESTING
+└── docs/         ARCHITECTURE, PROTOCOL, 3DEN_API_AUDIT, CONFLICTS, SYNC, TESTING, LOBBY, COMPAT, LAUNCHER
 ```
 
 ## Quick start (Milestone 1)
@@ -23,6 +24,9 @@ node server/src/index.ts --port 8090
 
 # 2. run the protocol tests (real server + real WebSockets)
 node tests/run.ts
+
+# 3. (optional) the launcher UI — http://127.0.0.1:8181
+node launcher/src/index.ts --port 8181 --server http://127.0.0.1:8090
 ```
 
 Arma side: `py tools/pack_pbo.py` packs `addon/` into `build/@EEM/addons/eem.pbo`
