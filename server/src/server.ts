@@ -30,11 +30,12 @@ const { submitOp, opsAfter }: {
   submitOp(session: SessionState, op: Op, logFn?: (sessionId: string, op: Op) => void): SubmitResult;
   opsAfter(session: SessionState, since: number): Op[];
 } = require('./operations.ts');
-const { buildSnapshot, validateSnapshot, snapshotList, foldToRevision, digestState }: {
+const { buildSnapshot, validateSnapshot, snapshotList, foldToRevision, foldOps, digestState }: {
   buildSnapshot(session: SessionState, label?: string): Snapshot;
   validateSnapshot(snap: unknown, head: number): string | null;
   snapshotList(session: SessionState): { revision: number; createdAt: number; label: string; digest: string }[];
   foldToRevision(session: SessionState, rev: number): MissionState | null;
+  foldOps(ops: Op[], fromRevision?: number): MissionState;
   digestState(state: MissionState): string;
 } = require('./snapshots.ts');
 const { updatePresence, presenceList, FANOUT_INTERVAL_MS }: {
@@ -61,6 +62,21 @@ const {
   checkJoin(store: SessionStoreLike, msg: WsMessage): JoinCheck;
   checkRoleChange(session: SessionState, actorId: string | null, targetId: string, role: unknown): string | null;
 } = require('./lobby.ts');
+const {
+  MAIN, branchOf, validBranchName, branchList, branchOps, branchState, diffStates, revertOps, mergeStates
+}: {
+  MAIN: string;
+  branchOf(op: Op): string;
+  validBranchName(name: unknown): name is string;
+  branchList(session: SessionState): {
+    name: string; base: number; head: number; merged: boolean; commits: number; createdAt: number; by: string; label: string;
+  }[];
+  branchOps(session: SessionState, name: string): Op[];
+  branchState(session: SessionState, name: string, foldOps: (ops: Op[], from?: number) => MissionState): MissionState;
+  diffStates(a: MissionState, b: MissionState): import('./types.ts').StateDiff;
+  revertOps(from: MissionState, to: MissionState, entityId?: string): Op[];
+  mergeStates(base: MissionState, ours: MissionState, theirs: MissionState, strategy?: string): import('./types.ts').MergeResult;
+} = require('./gitops.ts');
 import type {
   EventLogEntry, MissionState, ModEntry, Op, Permissions, PresenceEntry, Role,
   SessionState, SessionStoreLike, SettingsInput, Snapshot, SocketLike, WsMessage
@@ -272,6 +288,28 @@ function createServer(opts?: ServerOpts): {
     }
   }
 
+  /** Branch-scoped broadcast (Phase 12): only peers currently editing `branch`
+   *  receive the frame. Clients on another branch must not see it. */
+  function broadcastBranch(session: SessionState, obj: WsMessage, branch: string, exceptPeer: Peer | null): void {
+    let frame: Buffer | null = null;
+    for (const peer of peers) {
+      if (peer === exceptPeer) continue;
+      if (peer.sessionId !== session.sessionId || !peer.alive) continue;
+      const rec = peer.clientId ? session.clients.get(peer.clientId) : null;
+      const pb = (rec && rec.branch) || MAIN;
+      if (pb !== branch) continue;
+      if (!frame) frame = encodeServerFrame(JSON.stringify(obj));
+      peer.sendFrame(frame);
+    }
+  }
+
+  /** Which branch a client is currently on (defaults to main). */
+  function branchOfClient(session: SessionState, clientId: string | null): string {
+    if (!clientId) return MAIN;
+    const rec = session.clients.get(clientId);
+    return (rec && rec.branch) || MAIN;
+  }
+
   function sessionStateFor(session: SessionState, since: number): { ops: Op[]; needsResync: boolean } {
     const ops = opsAfter(session, since);
     const needsResync = since < session.compactedBefore;
@@ -432,6 +470,17 @@ function createServer(opts?: ServerOpts): {
         // Authoritative attribution: a missing op.clientId defaults to the
         // sender's connection identity instead of failing validation.
         if (msg.op && !msg.op.clientId) msg.op.clientId = peer.clientId;
+        // Branch attribution (Phase 12): an op without a branch lands on the
+        // sender's current branch, never on an arbitrary client-supplied one.
+        const meRec = peer.clientId ? session.clients.get(peer.clientId) : null;
+        const wantBranch = (msg.op && typeof msg.op.branch === 'string' && msg.op.branch)
+          ? msg.op.branch
+          : (meRec && meRec.branch) || MAIN;
+        if (!session.branches.has(wantBranch)) {
+          peer.send({ v: 1, kind: 'error', code: 'unknown-branch', detail: wantBranch });
+          break;
+        }
+        if (msg.op) msg.op.branch = wantBranch;
         const need = OP_PERMISSION[(msg.op && msg.op.type) || ''] || 'edit';
         if (!canDo(session, peer.clientId, need)) {
           peer.send({ v: 1, kind: 'error', code: 'op-denied', detail: `role ${roleOf(session, peer.clientId)} lacks ${need}` });
@@ -447,9 +496,222 @@ function createServer(opts?: ServerOpts): {
         const stamped = res.op;
         const clientRec = session.clients.get(stamped.clientId);
         if (clientRec) clientRec.lastAck = stamped.revision;
-        peer.send({ v: 1, kind: 'op.ack', operationId: stamped.operationId, revision: stamped.revision });
-        broadcast(session, { v: 1, kind: 'op.broadcast', op: stamped }, null);
+        // NOTE: the branch head ref and the dense per-branch seq are advanced
+        // inside submitOp (the single authority choke point).
+        peer.send({ v: 1, kind: 'op.ack', operationId: stamped.operationId, revision: stamped.revision, seq: stamped.seq, branch: wantBranch });
+        // Delivery is branch-scoped: peers on other branches must not see it.
+        broadcastBranch(session, { v: 1, kind: 'op.broadcast', op: stamped }, wantBranch, null);
         if (session.ops.length % 100 === 0) takeSnapshot(session, 'auto');
+        break;
+      }
+
+      // ---- Phase 12: git-like history (diff / revert / branches / merge) ----
+
+      case 'branch.list': {
+        const session = sessionsMap.get(msg.sessionId || peer.sessionId);
+        if (!session) { peer.send({ v: 1, kind: 'error', code: 'unknown-session' }); break; }
+        const you = peer.clientId ? session.clients.get(peer.clientId) : null;
+        peer.send({
+          v: 1, kind: 'branch.list', sessionId: session.sessionId,
+          branches: branchList(session), current: (you && you.branch) || MAIN
+        });
+        break;
+      }
+
+      case 'branch.create': {
+        const session = sessionsMap.get(msg.sessionId || peer.sessionId);
+        if (!session) { peer.send({ v: 1, kind: 'error', code: 'unknown-session' }); break; }
+        if (!canDo(session, peer.clientId, 'edit')) {
+          peer.send({ v: 1, kind: 'error', code: 'op-denied', detail: 'branching needs edit' });
+          break;
+        }
+        if (!validBranchName(msg.name)) {
+          peer.send({ v: 1, kind: 'error', code: 'bad-branch-name', detail: String(msg.name || '') });
+          break;
+        }
+        if (session.branches.has(msg.name)) {
+          peer.send({ v: 1, kind: 'error', code: 'branch-exists', detail: msg.name });
+          break;
+        }
+        // Fork from main's current head (or an explicit revision on main).
+        const mainHead = (session.branches.get(MAIN) || { head: 0 }).head;
+        let from = mainHead;
+        if (Number.isInteger(msg.from)) {
+          from = msg.from as number;
+          if (from < 0 || from > session.revision) {
+            peer.send({ v: 1, kind: 'error', code: 'bad-revision', detail: String(msg.from) });
+            break;
+          }
+        }
+        const b = {
+          name: msg.name as string, base: from, head: from, seq: 0, merged: false,
+          createdAt: Date.now(), by: peer.clientId || '',
+          label: typeof msg.label === 'string' ? msg.label.slice(0, 80) : ''
+        };
+        session.branches.set(b.name, b);
+        logEvent('branch-create', `${b.name} from ${b.base}`, session.sessionId, peer.clientId);
+        peer.send({
+          v: 1, kind: 'branch.state', sessionId: session.sessionId, branch: b.name,
+          state: branchState(session, b.name, foldOps), base: b.base, revision: b.head, seq: 0, created: true
+        });
+        broadcast(session, { v: 1, kind: 'branch.list', sessionId: session.sessionId, branches: branchList(session), current: branchOfClient(session, peer.clientId) }, peer);
+        break;
+      }
+
+      case 'branch.switch': {
+        const session = sessionsMap.get(msg.sessionId || peer.sessionId);
+        if (!session) { peer.send({ v: 1, kind: 'error', code: 'unknown-session' }); break; }
+        const name = typeof msg.name === 'string' ? msg.name : '';
+        if (!session.branches.has(name)) {
+          peer.send({ v: 1, kind: 'error', code: 'unknown-branch', detail: name });
+          break;
+        }
+        const rec = peer.clientId ? session.clients.get(peer.clientId) : null;
+        if (!rec) { peer.send({ v: 1, kind: 'error', code: 'not-joined' }); break; }
+        rec.branch = name;
+        // Hand the switcher that branch's whole folded state: it is switching
+        // away from whatever it was on, so a tail replay would be wrong.
+        const br = session.branches.get(name)!;
+        const st = branchState(session, name, foldOps);
+        peer.send({
+          v: 1, kind: 'branch.state', sessionId: session.sessionId, branch: name,
+          state: st, base: br.base, revision: br.head, seq: br.seq, switched: true
+        });
+        logEvent('branch-switch', `${peer.clientId} -> ${name}`, session.sessionId, peer.clientId);
+        broadcast(session, { v: 1, kind: 'branch.list', sessionId: session.sessionId, branches: branchList(session), current: branchOfClient(session, peer.clientId) }, null);
+        break;
+      }
+
+      case 'branch.delete': {
+        const session = sessionsMap.get(msg.sessionId || peer.sessionId);
+        if (!session) { peer.send({ v: 1, kind: 'error', code: 'unknown-session' }); break; }
+        const name = typeof msg.name === 'string' ? msg.name : '';
+        if (name === MAIN) { peer.send({ v: 1, kind: 'error', code: 'cannot-delete-main' }); break; }
+        if (!session.branches.has(name)) { peer.send({ v: 1, kind: 'error', code: 'unknown-branch', detail: name }); break; }
+        if (!isPrivileged(session, peer.clientId) && !session.branches.get(name)!.by) {
+          peer.send({ v: 1, kind: 'error', code: 'role-denied', detail: 'only the author or host/admin can delete' });
+          break;
+        }
+        // Clients sitting on the deleted branch fall back to main.
+        for (const c of session.clients.values()) if (c.branch === name) c.branch = MAIN;
+        session.branches.delete(name);
+        logEvent('branch-delete', name, session.sessionId, peer.clientId);
+        broadcast(session, { v: 1, kind: 'branch.list', sessionId: session.sessionId, branches: branchList(session), current: MAIN }, null);
+        break;
+      }
+
+      case 'branch.merge': {
+        const session = sessionsMap.get(msg.sessionId || peer.sessionId);
+        if (!session) { peer.send({ v: 1, kind: 'error', code: 'unknown-session' }); break; }
+        if (!isPrivileged(session, peer.clientId)) {
+          peer.send({ v: 1, kind: 'error', code: 'role-denied', detail: 'merging is host/admin only' });
+          break;
+        }
+        const name = typeof msg.name === 'string' ? msg.name : '';
+        const br = session.branches.get(name);
+        if (!br) { peer.send({ v: 1, kind: 'error', code: 'unknown-branch', detail: name }); break; }
+        if (br.merged) { peer.send({ v: 1, kind: 'error', code: 'already-merged', detail: name }); break; }
+        const strategy = msg.strategy === 'theirs' || msg.strategy === 'fail' ? msg.strategy : 'ours';
+
+        // Three-way merge at the state level: base = the fork point,
+        // ours = main now, theirs = the branch as it stands.
+        const prefix = session.ops.filter((o) => branchOf(o) === MAIN && o.revision <= br.base);
+        const baseState = foldOps(prefix, 0);
+        const oursState = foldOps(session.ops.filter((o) => branchOf(o) === MAIN), 0);
+        const theirsState = foldOps(prefix.concat(branchOps(session, name)), 0);
+        const mr = mergeStates(baseState, oursState, theirsState, strategy);
+        if (strategy === 'fail' && mr.conflicts.length) {
+          peer.send({
+            v: 1, kind: 'branch.mergeFailed', sessionId: session.sessionId, branch: name,
+            conflicts: mr.conflicts, conflictedEntities: mr.conflictedEntities
+          });
+          logEvent('branch-merge', `${name} FAILED: ${mr.conflicts.length} conflicts`, session.sessionId, peer.clientId);
+          break;
+        }
+        // Replay main -> merged state as fresh main revisions. Append-only:
+        // the log is never rewritten and the branch's own ops stay put.
+        const replay = revertOps(oursState, mr.state);
+        const applied: Op[] = [];
+        for (const op of replay) {
+          op.sessionId = session.sessionId;
+          op.branch = MAIN;
+          if (typeof msg.clientId === 'string' && msg.clientId) op.clientId = msg.clientId;
+          const r = submitOp(session, op, (sid, o) => fileLog.append(sid, o));
+          if (r.status === 'applied') applied.push(r.op);
+        }
+        // submitOp already advanced main's head ref and seq for these.
+        br.merged = true;
+        logEvent('branch-merge', `${name} -> main: ${applied.length} op(s), ${mr.conflicts.length} conflict(s)`, session.sessionId, peer.clientId);
+
+        // The merged content is main's now, so every branch peer's state is
+        // covered by the main snapshot below — no per-branch fan-out needed.
+        broadcast(session, {
+          v: 1, kind: 'branch.merged', sessionId: session.sessionId, branch: name,
+          applied: applied.length, conflicts: mr.conflicts, conflictedEntities: mr.conflictedEntities
+        }, null);
+        for (const o of applied) broadcastBranch(session, { v: 1, kind: 'op.broadcast', op: o }, MAIN, null);
+        broadcast(session, {
+          v: 1, kind: 'branch.list', sessionId: session.sessionId,
+          branches: branchList(session), current: MAIN
+        }, null);
+        break;
+      }
+
+      case 'diff.get': {
+        const session = sessionsMap.get(msg.sessionId || peer.sessionId);
+        if (!session) { peer.send({ v: 1, kind: 'error', code: 'unknown-session' }); break; }
+        const to = Number.isInteger(msg.to) ? msg.to as number : session.revision;
+        const from = Number.isInteger(msg.from) ? msg.from as number : 0;
+        if (from < 0 || to < 0 || to > session.revision) {
+          peer.send({ v: 1, kind: 'error', code: 'bad-revision', detail: `${from}..${to}` });
+          break;
+        }
+        const a = foldToRevision(session, from);
+        const b = foldToRevision(session, to);
+        if (!a || !b) {
+          peer.send({ v: 1, kind: 'error', code: 'resync-required', detail: 'revision predates retained history' });
+          break;
+        }
+        const d = diffStates(a, b);
+        peer.send({ v: 1, kind: 'diff.state', sessionId: session.sessionId, from, to, diff: d });
+        break;
+      }
+
+      case 'session.revert': {
+        const session = sessionsMap.get(msg.sessionId || peer.sessionId);
+        if (!session) { peer.send({ v: 1, kind: 'error', code: 'unknown-session' }); break; }
+        if (!canDo(session, peer.clientId, 'restore')) {
+          peer.send({ v: 1, kind: 'error', code: 'op-denied', detail: 'revert needs the restore permission' });
+          break;
+        }
+        const to = Number.isInteger(msg.to) ? msg.to as number : 0;
+        if (to < 0 || to > session.revision) {
+          peer.send({ v: 1, kind: 'error', code: 'bad-revision', detail: String(to) });
+          break;
+        }
+        const head = foldToRevision(session, session.revision);
+        const target = foldToRevision(session, to);
+        if (!head || !target) {
+          peer.send({ v: 1, kind: 'error', code: 'resync-required', detail: 'revision predates retained history' });
+          break;
+        }
+        const me = peer.clientId ? session.clients.get(peer.clientId) : null;
+        const onBranch = (me && me.branch) || MAIN;
+        const ops = revertOps(head, target);
+        const applied: Op[] = [];
+        for (const op of ops) {
+          op.sessionId = session.sessionId;
+          op.branch = onBranch;
+          if (typeof msg.clientId === 'string' && msg.clientId) op.clientId = msg.clientId;
+          const r = submitOp(session, op, (sid, o) => fileLog.append(sid, o));
+          if (r.status === 'applied') applied.push(r.op);
+        }
+        // submitOp already advanced this branch's head ref and seq.
+        logEvent('revert', `to rev ${to}: ${applied.length} op(s)`, session.sessionId, peer.clientId);
+        peer.send({ v: 1, kind: 'revert.done', sessionId: session.sessionId, to, applied: applied.length, branch: onBranch });
+        // unlike op.submit, the requester did NOT apply these locally (the
+        // server synthesised them), so the sender is NOT excluded here.
+        for (const o of applied) broadcastBranch(session, { v: 1, kind: 'op.broadcast', op: o }, onBranch, null);
         break;
       }
 

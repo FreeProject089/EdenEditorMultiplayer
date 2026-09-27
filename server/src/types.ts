@@ -59,6 +59,8 @@ export interface ClientRecord {
   eemVersion: string;
   armaVersion: string;
   mods: ModEntry[];
+  /** Branch this client is currently editing (Phase 12). Default 'main'. */
+  branch: string;
 }
 
 /** Ephemeral presence entry (camera/selection), never persisted. */
@@ -82,6 +84,14 @@ export interface Op {
   payload?: Record<string, unknown> | unknown[];
   timestamp: number;
   conflict?: { withRevision: number };
+  /** Branch this op belongs to. Absent == 'main' (back-compat with v1 clients
+   *  that predate branching). Revisions stay globally monotonic across all
+   *  branches; only delivery is branch-scoped. */
+  branch?: string;
+  /** Dense per-branch sequence (1,2,3... no holes). Stamped by the server.
+   *  A client on branch B gap-buffers on `seq`, never on the global
+   *  `revision`, which is interleaved with other branches. */
+  seq?: number;
   v?: unknown;
   kind?: unknown;
 }
@@ -124,6 +134,77 @@ export interface Snapshot {
   state: MissionState;
 }
 
+/** Branch head pointer, conceptually a movable Git ref.
+ *  `base` is the main revision the branch forked from; `head` is its own tip. */
+export interface Branch {
+  name: string;
+  /** Revision on main where this branch forked. */
+  base: number;
+  /** Highest revision carrying this branch name. */
+  head: number;
+  /** Per-branch dense sequence counter (1,2,3... with no holes).
+   *  Global `revision` is interleaved across branches, so it cannot be used
+   *  as a per-branch watermark — `seq` is. See docs/BRANCHES.md. */
+  seq: number;
+  /** True once the branch's ops have been replayed onto main. */
+  merged: boolean;
+  createdAt: number;
+  by: string;
+  label: string;
+}
+
+/** One entity-level difference between two folded states. */
+export interface EntityDiff {
+  entityId: string;
+  change: 'created' | 'deleted' | 'modified';
+  /** Field names that differ (only for 'modified'). */
+  fields: string[];
+  before: MissionEntity | null;
+  after: MissionEntity | null;
+}
+
+/** One mission-attribute difference. */
+export interface MissionAttrDiff {
+  key: string;
+  before: unknown;
+  after: unknown;
+}
+
+/** One connection difference. */
+export interface ConnectionDiff {
+  connection: string;
+  from: string;
+  to: string;
+  change: 'added' | 'removed';
+}
+
+/** Structured difference between two folded mission states. */
+export interface StateDiff {
+  entities: EntityDiff[];
+  connections: ConnectionDiff[];
+  mission: MissionAttrDiff[];
+  /** Convenience counts so the UI need not walk the arrays. */
+  counts: { created: number; deleted: number; modified: number; connections: number; mission: number };
+}
+
+/** A single unresolved 3-way merge conflict. */
+export interface MergeConflict {
+  kind: 'entity' | 'connection' | 'mission';
+  id: string;
+  /** What the fork point looked like (null when the item did not exist yet). */
+  base: unknown;
+  ours: unknown;
+  theirs: unknown;
+}
+
+/** Outcome of a 3-way merge. */
+export interface MergeResult {
+  state: MissionState;
+  conflicts: MergeConflict[];
+  /** Entities where both sides changed the same entity differently. */
+  conflictedEntities: string[];
+}
+
 /** Authoritative in-memory session state. */
 export interface SessionState {
   sessionId: string;
@@ -143,6 +224,7 @@ export interface SessionState {
   settings: SessionSettings;
   hostId: string | null;
   testProposal: TestProposal | null;
+  branches: Map<string, Branch>;
   createdAt: number;
 }
 
@@ -227,7 +309,9 @@ export interface SimEdenLike {
   ws: WsClientLike;
   state: MissionState;
   lastApplied: number;
-  pending: Map<number, Op>;
+  /** Per-branch gap-buffer watermark: the dense `seq` of the last applied op. */
+  lastSeq: number;
+  pending: Map<string, Op>;
   seen: Set<string>;
   appliedRemote: number;
   appliedOwn: number;

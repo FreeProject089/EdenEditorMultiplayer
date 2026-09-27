@@ -35,7 +35,11 @@ function applyOpToState(state: MissionState, op: Op): MissionState {
     case 'entity.attribute':
       if (!state.entities[id] || state.entities[id].deleted) break;
       state.entities[id].attrs = state.entities[id].attrs || {};
-      state.entities[id].attrs![p.key as string] = p.value;
+      // { key, remove: true } clears an attribute. Needed so a revert can
+      // reproduce "absent" exactly — setting a value can never remove a key,
+      // which would otherwise leave a phantom attribute in the fold.
+      if (p.remove === true) delete state.entities[id].attrs![p.key as string];
+      else state.entities[id].attrs![p.key as string] = p.value;
       state.entities[id].rev = op.revision;
       break;
     case 'entity.type':

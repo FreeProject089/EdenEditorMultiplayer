@@ -2,6 +2,7 @@
 // Session registry: create/join/leave/close + client records + lobby state.
 const crypto = require('crypto');
 const { CODE_ALPHABET, DEFAULT_PERMISSIONS }: { CODE_ALPHABET: string; DEFAULT_PERMISSIONS: Permissions } = require('./protocol.ts');
+const { createBranchStore }: { createBranchStore(): Map<string, import('./types.ts').Branch> } = require('./gitops.ts');
 import type { ClientRecord, Permissions, SessionSettings, SessionState } from './types.ts';
 
 /** Generate a 6-char join code from the CODE_ALPHABET (no 0/O/1/I/L). */
@@ -65,6 +66,7 @@ function createSessionState(sessionId: string): SessionState {
     settings: defaultSettings(),
     hostId: null,              // clientId of host (first joiner)
     testProposal: null,        // active MP test proposal or null
+    branches: createBranchStore(), // git-like branches; 'main' always present
     createdAt: Date.now()
   };
 }
@@ -112,7 +114,7 @@ class SessionStore {
     session.clients.set(clientId, Object.assign({
       ws: null, name: 'anon', role: 'editor', ready: false, connected: true,
       lastAck: 0, lastSeen: Date.now(), connectedAt: Date.now(),
-      eemVersion: '', armaVersion: '', mods: []
+      eemVersion: '', armaVersion: '', mods: [], branch: 'main'
     }, info) as ClientRecord);
     if (!session.hostId) session.hostId = clientId;
   }

@@ -24,7 +24,10 @@ const CLIENT_KINDS: Set<string> = new Set([
   'snapshot.create', 'snapshot.list', 'snapshot.restore', 'sync.verify',
   'presence.update', 'lock.request', 'lock.release', 'ping',
   'lobby.update', 'lobby.settings', 'lobby.role', 'lobby.kick',
-  'test.propose', 'test.vote', 'test.start', 'test.return'
+  'test.propose', 'test.vote', 'test.start', 'test.return',
+  // Phase 12: git-like history.
+  'diff.get', 'session.revert',
+  'branch.create', 'branch.list', 'branch.switch', 'branch.delete', 'branch.merge'
 ]);
 
 const OP_TYPES: Set<string> = new Set([
@@ -58,6 +61,9 @@ const OP_PERMISSION: Record<string, keyof Permissions> = {
 // 6-char unambiguous codes (no 0/O/1/I/L).
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const CODE_RE = /^[A-Z2-9]{4,8}$/;
+
+// Branch names (Phase 12). 'main' is reserved (see gitops.ts).
+const BRANCH_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/;
 
 function isObject(x: unknown): x is Record<string, unknown> {
   return x !== null && typeof x === 'object' && !Array.isArray(x);
@@ -151,6 +157,11 @@ function validateOp(op: unknown): string | null {
   if (op.revision !== 0 && op.revision !== undefined) return 'op-revision-must-be-0';
   if (op.payload !== undefined && !isObject(op.payload) && !Array.isArray(op.payload)) return 'op-bad-payload';
   if (op.baseRevision !== undefined && (!Number.isInteger(op.baseRevision) || (op.baseRevision as number) < 0)) return 'op-bad-baseRevision';
+  // Branch tag (Phase 12). Optional: absent means 'main', so v1 clients that
+  // predate branching keep working untouched.
+  if (op.branch !== undefined) {
+    if (typeof op.branch !== 'string' || !BRANCH_RE.test(op.branch) || op.branch.length > 40) return 'op-bad-branch';
+  }
   if (typeof op.timestamp !== 'number') return 'op-missing-timestamp';
   return null;
 }
@@ -163,7 +174,7 @@ function errorFrame(code: string, detail?: string): string {
 module.exports = {
   PROTOCOL_VERSION, EEM_VERSION, eemMajor, CLIENT_KINDS, OP_TYPES,
   ROLES, DEFAULT_PERMISSIONS, OP_PERMISSION,
-  CODE_ALPHABET, CODE_RE,
+  CODE_ALPHABET, CODE_RE, BRANCH_RE,
   validateEnvelope, validateOp, errorFrame, isObject,
   normalizeCode, validCode, validRole, sanitizeSettings, sanitizeModList, missingMods
 };

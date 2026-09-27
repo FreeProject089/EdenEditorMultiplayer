@@ -76,6 +76,7 @@ native type-stripping (`node server/src/index.ts`, Node >= 22.18).
 | `server/src/protocol.ts` | message envelope validation, version negotiation (`protocolVersion: 1`) |
 | `server/src/store.ts` | pluggable persistence (default: in-memory + JSONL file log) |
 | `server/src/lobby.ts` | roles, permissions, join/code/capacity/mod checks (pure logic) |
+| `server/src/gitops.ts` | Phase 12: state diff, revert, branch refs, three-way merge (pure logic) |
 | `server/src/admin.ts` | web admin console + JSON API |
 | `server/src/types.ts` | shared domain types (runtime-free) |
 
