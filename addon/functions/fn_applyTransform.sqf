@@ -1,7 +1,13 @@
     params ["_uuid", "_payload"];
     private _ent = [_uuid] call EEM_fnc_edenOfUuid;
-    if (isNull _ent) exitWith {};
+    if (isNull _ent) exitWith {
+        // Silent exit here is what made AT6c fail without a trace: the gap
+        // buffer advanced lastApplied while the transform silently did nothing.
+        diag_log text format ["[EEM] applyTransform SKIP uuid=%1 (entity unresolved)", _uuid];
+    };
     private _pos = _payload getOrDefault ["position", nil];
     private _rot = _payload getOrDefault ["rotation", nil];
     if (!isNil "_pos") then { [_ent, "position", _pos] call EEM_fnc_setAttrSafe; };
     if (!isNil "_rot") then { [_ent, "rotation", _rot] call EEM_fnc_setAttrSafe; };
+    private _now = [_ent, "position"] call EEM_fnc_getAttr;
+    diag_log text format ["[EEM] applyTransform uuid=%1 want=%2 now=%3", _uuid, _pos, _now];

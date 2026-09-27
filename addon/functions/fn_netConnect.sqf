@@ -16,11 +16,16 @@
     // never actually exercised. isNil guards: a stripped/missing config entry
     // must not turn into "undefined" (see fn_autotest AT16b).
     private _eemVer = "";
-    private _cfg = configFile >> "CfgPatches" >> "EEM";
-    if (!isNil "_cfg") then {
-        if ((_cfg isEqualType configFile) && {(_cfg >> "versionStr") isEqualType ""}) then {
-            _eemVer = _cfg >> "versionStr";
-        };
+    private _leaf = configFile >> "CfgPatches" >> "EEM" >> "versionStr";
+    // A config ENTRY is typeName "CONFIG" and stringifies to its PATH, so `>>`
+    // alone hands back "bin\config.bin/CfgPatches/EEM/versionStr" rather than
+    // the value. getText pulls the leaf's string out (ENGINE-VERIFIED
+    // 2026-09-27: the earlier isEqualType configFile guard silently reported
+    // 0.0.0). The probe is logged so a future failure is diagnosable.
+    private _v = getText _leaf;
+    diag_log text format ["[EEM] versionStr probe entry=%1 value=%2", _leaf, _v];
+    if (!isNil "_v") then {
+        if ((_v isEqualType "") && {_v != ""}) then { _eemVer = _v; };
     };
     if (_eemVer == "") then { _eemVer = "0.0.0"; };
     private _armaVer = "0.0.0";

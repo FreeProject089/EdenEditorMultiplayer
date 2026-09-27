@@ -62,12 +62,12 @@ Latest real run:
 ```
 
 `skip=1` is AT17, which skips when no second client is attached. **Three checks
-still fail** — current diagnosis in `docs/3DEN_API_AUDIT.md` §11, which also
-records the seven engine defects this session found and fixed (`sort` is not
-SQF, `set3DENMissionAttribute` section must be a string, `private _x = nil`
-makes `_x` undefined, `sleep` is illegal in the unscheduled autotest body, `"\"`
-is not an escape in either the config parser or SQF, 1-arg `getVariable` is
-unreliable unscheduled, and the "own create is order-only" shortcut breaks redo).
+still fail** — current diagnosis in `docs/3DEN_API_AUDIT.md` §11/§11b, which
+records the seven engine defects found so far plus the most damaging one:
+`EEM_fnc_setAttrSafe` threw on `if (_this select 3)` (nil when called with three
+arguments), so every remote transform and attribute was silently a no-op. The
+engine itself is fine — AT18 sets a position by raw `set3DENAttribute` and
+passes, AT18b does the same through the wrapper and fails.
 
 Covers: AT1 create · AT2 getAttr+unwrap · AT3 setAttr · AT4/AT4b snapshot+shape ·
 AT5 delete · AT6a–e ordered remote apply incl. gap buffering, idempotency,

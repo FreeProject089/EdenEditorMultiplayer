@@ -308,6 +308,14 @@
     // "Suspending not allowed in this context" (ENGINE-VERIFIED 2026-09-27).
     // The summary moves in with it so DONE is still the last line.
     [] spawn {
+    // The peer's ops are real ops with REAL (low) revisions. AT16 just left
+    // EEM_lastApplied at 900, so every incoming peer op would be dropped as
+    // "stale" and AT17 could never pass. Reset the ordering state to match a
+    // fresh client before waiting for the peer.
+    missionNamespace setVariable ["EEM_lastApplied", 0];
+    missionNamespace setVariable ["EEM_pendingOps", createHashMap];
+    missionNamespace setVariable ["EEM_seenOpIds", []];
+    diag_log "[EEM-AT] AT17 reset lastApplied=0 pendingOps={} seen=[]";
     private _cmd17 = "";
     private _wait17 = time + 25;
     while {time < _wait17} do {
@@ -389,6 +397,40 @@
         "Scenario" set3DENMissionAttribute ["EEM_pair_cmd", ""];
         "Scenario" set3DENMissionAttribute ["EEM_pair_pos", ""];
     };
+
+    // AT18 — ISOLATION: is set3DENAttribute ["position", ...] effective at
+    // all, or is it EEM_fnc_setAttrSafe / the apply path at fault?
+    //
+    // AT6c fails with "lastApplied=3 but the position never moved", and the
+    // applyTransform diagnostic shows want=[4126,4096,0] now=[4111,4096,0]
+    // (the create position). The BI documentation states setting the position
+    // attribute DOES move the entity, so this runs the raw command with no
+    // EEM wrapper at all: if AT18 passes the engine is fine and the bug is in
+    // our path; if it fails, the command genuinely does not apply here.
+    private _e18 = create3DENEntity ["Object", "B_Soldier_F", [10] call EEM_fnc_atPos];
+    private _p18 = [11] call EEM_fnc_atPos;
+    private _ret18 = false;
+    if (!isNull _e18) then { _ret18 = _e18 set3DENAttribute ["position", _p18]; };
+    private _got18 = [];
+    if (!isNull _e18) then { _got18 = [_e18, "position"] call EEM_fnc_getAttr; };
+    private _rawOk = false;
+    if ((_got18 isEqualType []) && {(count _got18) == 3}) then {
+        _rawOk = (abs ((_got18 select 0) - (_p18 select 0)) < 1);
+    };
+    ["AT18.rawSetPosition", _rawOk, format ["ret=%1 want=%2 got=%3", _ret18, _p18, _got18]] call EEM_fnc_atCheck;
+    // Same entity, now through the EEM wrapper, to separate the two paths.
+    private _want18b = [12] call EEM_fnc_atPos;
+    private _wOk = false;
+    if (!isNull _e18) then {
+        [_e18, "position", _want18b] call EEM_fnc_setAttrSafe;
+        private _gotw = [_e18, "position"] call EEM_fnc_getAttr;
+        diag_log text format ["[EEM-AT] AT18b raw want=%1 got=%2", _want18b, _gotw];
+        if ((_gotw isEqualType []) && {(count _gotw) == 3}) then {
+            _wOk = (abs ((_gotw select 0) - (_want18b select 0)) < 1);
+        };
+    };
+    ["AT18b.wrapperSetPosition", _wOk, format ["want=%1", _want18b]] call EEM_fnc_atCheck;
+    if (!isNull _e18) then { delete3DENEntities [_e18]; };
 
     // Summary
     private _p = missionNamespace getVariable ["EEM_atPass", 0];

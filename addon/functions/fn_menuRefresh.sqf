@@ -65,6 +65,12 @@
     lbClear _list;
     private _me = missionNamespace getVariable ["EEM_clientId", "?"];
     private _rows = [];
+    // You are always row 0, even alone: seeing your own selection is the point
+    // of the panel, and a solo client must not see an empty list.
+    private _mySel = missionNamespace getVariable ["EEM_selectionCache", []];
+    private _mine = format ["%1  <t color='#8B9C4E'>[you]</t>", _me];
+    if ((count _mySel) > 0) then { _mine = _mine + format ["  ·  %1 selected", count _mySel]; };
+    _rows pushBack _mine;
     {
         private _cid = "?";
         private _sel = [];
@@ -79,19 +85,20 @@
                 if ((count _x) > 1) then { _name = _x select 1; };
             };
         };
-        private _isMe = (_cid == _me);
-        private _label = _cid;
-        if (_name != "") then { _label = format ["%1 (%2)", _name, _cid]; };
-        private _selTxt = "";
-        if ((count _sel) > 0) then { _selTxt = format ["  ·  %1 selected", count _sel]; };
-        private _tag = "";
-        if (_isMe) then { _tag = "  <t color='#8B9C4E'>[you]</t>"; };
-        _rows pushBack (format ["%1%2%3", _label, _tag, _selTxt]);
+        // Skip our own row: it is already shown above with live selection.
+        if (_cid != _me) then {
+            private _label = _cid;
+            if (_name != "") then { _label = format ["%1 (%2)", _name, _cid]; };
+            private _selTxt = "";
+            if ((count _sel) > 0) then { _selTxt = format ["  ·  %1 selected", count _sel]; };
+            _rows pushBack (format ["%1%2", _label, _selTxt]);
+        };
     } forEach _presence;
 
-    if ((count _rows) == 0) then {
+    if ((count _presence) == 0) then {
         _empty ctrlShow true;
+        _empty ctrlSetText "no other collaborators reported yet";
     } else {
         _empty ctrlShow false;
-        { _list lbAdd _x; } forEach _rows;
     };
+    { _list lbAdd _x; } forEach _rows;
