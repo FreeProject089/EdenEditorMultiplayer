@@ -44,6 +44,13 @@ mission attrs, `OnHistoryChange`-fires-on-scripted-edit). Engine-corrected
 API details are in `docs/3DEN_API_AUDIT.md` §9–10. Remaining manual checklist:
 `tests/eden_manual/EDEN_MANUAL_TESTS.md`.
 
+That autotest is single-client (it feeds remote ops in synthetically). **AT17**
+is the pair test: one real Eden instance plus `node tests/eden_pair.ts` acting
+as a real client, proving a genuine peer can change the engine's mission.
+Procedure: `docs/PAIR_TEST.md`. The harness half is covered automatically by
+`tests/pair_harness.test.ts`; the engine half needs a human to launch Arma and
+is UNVERIFIED here.
+
 ## Milestone 1 scope
 
 Client A: create → move → rotate → attribute → delete. Client B reproduces all

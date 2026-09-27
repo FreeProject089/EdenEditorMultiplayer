@@ -18,6 +18,7 @@ node tests/run.ts
 | `tests/lobby.test.ts` | codes, password, capacity, roles, permissions, ready, versions, mods, test flow, kick, close |
 | `tests/admin.test.ts` | `/admin/` page reachable (no redirect loop), admin JSON API, `/v1/sessions`, 404 fallback |
 | `tests/chaos.test.ts` | latency+jitter, frame duplication, reordering (gap buffer), loss (stall + repair) via `tests/relay.ts` |
+| `tests/pair_harness.test.ts` | the AT17 pair-test channel (`EEM_pair_cmd`/`_pos`/`_result`) against a stand-in engine |
 | `tests/launcher.test.ts` | launcher UI+assets served, static-route traversal blocked, create→code, health proxy, close gated by admin token, honest 400 on missing Arma |
 | `tests/restart.test.ts` | standalone: kill -9 + restart, JSONL recovery, client catch-up |
 
@@ -59,6 +60,18 @@ AT8 selection filters · AT9 Sync add/remove (+Group-link finding) · AT10
 `OnHistoryChange`-fires-on-scripted-edit. Production `@EEM` ships the same
 file inert (runs only if mission attr `EEM_autotest == 1`).
 
+### AT17 — pair test (real second client)
+
+The autotest above is **single-client**: it feeds remote ops in synthetically.
+AT17 is the one step that needs a real peer — one Eden instance plus
+`node tests/eden_pair.ts`. It waits for a peer to publish `EEM_pair_cmd`, then
+checks that the engine applied that peer's `entity.create`, that the position
+round-tripped, and that the op was not echoed back. It reports `SKIP` (never
+`FAIL`) on a solo run, so a plain autotest still ends at `pass=16 fail=0`.
+
+Full procedure, channel contract and the verified/unverified split:
+`docs/PAIR_TEST.md`.
+
 ## 3. Manual Eden runtime (requires Arma 3)
 
 Checklist + snippets: `tests/eden_manual/EDEN_MANUAL_TESTS.md`.
@@ -66,6 +79,10 @@ T1 create/move/rotate/delete round-trip · T2 echo-loop (remote apply emits no
 local op) · T3 drag coalescing · T4 undo labeling · T5 reconnect · T6
 connections · T7 mission attributes. Each snippet prints PASS/FAIL; results
 must be pasted into the PR — never claimed without running.
+
+These still require a human driving **two** Eden GUIs (drag, Ctrl+Z, network
+disconnect). AT17 automates the part that can be automated; T1–T7 remain
+manual by nature.
 
 ## 4. Typecheck (no Arma, no sockets)
 
