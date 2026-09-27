@@ -16,7 +16,31 @@ node tests/run.ts
 | `tests/conflicts.test.ts` | concurrent transform (LWW determinism); delete-vs-modify (delete wins, undo resurrects); attr-vs-transform merge |
 | `tests/snapshot.test.ts` | snapshot + incremental ops == full op replay (fold equivalence) |
 | `tests/lobby.test.ts` | codes, password, capacity, roles, permissions, ready, versions, mods, test flow, kick, close |
+| `tests/admin.test.ts` | `/admin/` page reachable (no redirect loop), admin JSON API, `/v1/sessions`, 404 fallback |
+| `tests/chaos.test.ts` | latency+jitter, frame duplication, reordering (gap buffer), loss (stall + repair) via `tests/relay.ts` |
 | `tests/restart.test.ts` | standalone: kill -9 + restart, JSONL recovery, client catch-up |
+
+### Fault injection (`tests/relay.ts`)
+
+A TCP-level WebSocket relay sits between client and server and schedules each
+direction's frames independently. Faults are provably applied — every scenario
+asserts on the relay's own counters (`stats.duplicated > 0`, `stats.dropped > 0`,
+genuine out-of-order arrival) so a scenario can never silently degenerate into
+a no-op.
+
+Honest framing, per Note.md Phase 13:
+
+| Fault | Physical over TCP? | What the test actually proves |
+|---|---|---|
+| latency + jitter | yes | 3 clients converge at 40 ms ± 60 ms one-way; no loop-freedom regression |
+| reordering | **no** (TCP is ordered) | The client's **gap buffer** really reorders a genuinely out-of-order arrival and converges |
+| duplication | **no** | Idempotence: a duplicated `op.submit` does not create a 2nd revision (server `operationId` dedupe); a duplicated `op.broadcast` is not applied twice (client seen-set) |
+| loss | **no** (TCP retransmits) | **Documented boundary**: the protocol has no repair/NACK path, so a lost `op.broadcast` *stalls* that client at `lastApplied` with the op stuck in `pending`. The test asserts the stall, then asserts that a `sync.request` tail-fetch repairs it. |
+
+The loss boundary is not academic: the Eden client is **not** a TCP stream — it
+polls through `callExtension` (`EEM_fnc_netPollTick`), so gaps are plausible
+there. Closing that gap would need a `sync.required`/NACK on a stalled
+`lastApplied`, which does not exist yet.
 
 All tests use **real sockets** against the real server (protocol-level truth).
 Simulated Eden adapters implement the exact client rules from
