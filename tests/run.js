@@ -14,7 +14,7 @@ async function main() {
   const port = httpServer.address().port;
   console.log(`[EEM tests] server on :${port}`);
 
-  const files = ['sync.test.js', 'echo_loop.test.js', 'reconnect.test.js', 'conflicts.test.js', 'snapshot.test.js', 'maintenance.test.js'];
+  const files = ['sync.test.js', 'echo_loop.test.js', 'reconnect.test.js', 'conflicts.test.js', 'snapshot.test.js', 'maintenance.test.js', 'lobby.test.js'];
   const results = [];
   let failed = 0;
   for (const f of files) {
@@ -28,6 +28,28 @@ async function main() {
       failed += 1;
       results.push({ file: f, ok: false, msg: String(e && e.stack || e), ms: Date.now() - t0 });
       console.log(`FAIL ${f}: ${e && e.message}`);
+    }
+  }
+
+  // restart.test.js is self-contained (spawns its own server on :8093 so it
+  // can kill it) — run it as a child process and record the outcome.
+  {
+    const t0 = Date.now();
+    const code = await new Promise((resolve) => {
+      const child = require('child_process').spawn(
+        process.execPath, [path.join(__dirname, 'restart.test.js')],
+        { stdio: 'inherit' }
+      );
+      child.on('error', () => resolve(2));
+      child.on('close', (c) => resolve(c));
+    });
+    if (code === 0) {
+      results.push({ file: 'restart.test.js', ok: true, msg: 'restart recovery OK', ms: Date.now() - t0 });
+      console.log('PASS restart.test.js: restart recovery OK');
+    } else {
+      failed += 1;
+      results.push({ file: 'restart.test.js', ok: false, msg: `child exit code ${code}`, ms: Date.now() - t0 });
+      console.log(`FAIL restart.test.js: child exit code ${code}`);
     }
   }
 

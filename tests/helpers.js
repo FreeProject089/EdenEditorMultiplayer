@@ -79,6 +79,7 @@ class WsClient {
     }
   }
   _push(msg) {
+    this._seq = (this._seq || 0) + 1;
     if (this.waiters.length) {
       const w = this.waiters.shift();
       clearTimeout(w.timer);
@@ -106,21 +107,28 @@ class WsClient {
   // Next frame of a given kind (skips others into inbox handling via predicate loop)
   async nextKind(kind, timeoutMs) {
     const deadline = Date.now() + (timeoutMs || 5000);
-    // first drain inbox
-    for (let i = 0; i < this.inbox.length; i++) {
-      if (this.inbox[i].kind === kind) return this.inbox.splice(i, 1)[0];
-    }
-    while (Date.now() < deadline) {
-      const msg = await this.next(deadline - Date.now());
-      if (msg.kind === kind) return msg;
-      this.inbox.push(msg); // park non-matching; re-scan below
+    for (;;) {
       for (let i = 0; i < this.inbox.length; i++) {
         if (this.inbox[i].kind === kind) return this.inbox.splice(i, 1)[0];
       }
+      if (Date.now() >= deadline) throw new Error('timeout waiting for kind=' + kind);
+      const seq = this._seq || 0;
+      const msg = await this.next(Math.max(1, deadline - Date.now()));
+      if (msg.kind === kind) return msg;
+      this.inbox.push(msg);
+      if ((this._seq || 0) === seq) {
+        // next() recycled parked mail without any new arrival: yield to the
+        // event loop so socket I/O keeps flowing (else microtask livelock
+        // starves the in-process server).
+        await new Promise((r) => setTimeout(r, 5));
+      }
     }
-    throw new Error('timeout waiting for kind=' + kind);
   }
-  close() { try { this.socket.destroy(); } catch (_) {} }
+  close() {
+    // Graceful FIN (not destroy): lets the server observe the departure
+    // via 'end' and free capacity/presence deterministically.
+    try { this.socket.end(); } catch (_) {}
+  }
 }
 
 // ---- Simulated Eden endpoint (mirrors fn_applyRemote.sqf) ----

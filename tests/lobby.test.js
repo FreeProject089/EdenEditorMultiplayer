@@ -23,6 +23,20 @@ async function expectError(ws, code, timeoutMs) {
   return msg;
 }
 
+// Wait for a lobby.state satisfying pred. Broadcasts park in the inbox, so
+// the first match may be stale — keep consuming until pred passes.
+async function nextLobbyState(ws, pred, timeoutMs) {
+  const deadline = Date.now() + (timeoutMs || 5000);
+  for (;;) {
+    const remain = deadline - Date.now();
+    if (remain <= 0) throw new Error('timeout waiting for matching lobby.state');
+    const st = await ws.nextKind('lobby.state', remain);
+    if (pred(st)) return st;
+  }
+}
+
+function clientIn(st, id) { return (st.clients || []).find((c) => c.clientId === id) || {}; }
+
 async function test(port) {
   // ---- create with settings -> code ----
   const host = await joinAs(port, { clientId: 'cli_host', join: { kind: 'session.create', sessionId: 'sess_lobby', password: 's3cret', maxPlayers: 4, name: 'Host' } });
@@ -50,15 +64,15 @@ async function test(port) {
 
   // ---- capacity ----
   host.ws.send({ v: 1, kind: 'lobby.settings', sessionId: 'sess_lobby', settings: { maxPlayers: 2 } });
-  await host.ws.nextKind('lobby.state', 5000);
+  await nextLobbyState(host.ws, (s) => s.maxPlayers === 2);
   const full = await joinAs(port, { clientId: 'cli_full', join: { code: created.code, password: 's3cret', name: 'Full' } });
   await expectError(full.ws, 'session-full'); full.ws.close();
   host.ws.send({ v: 1, kind: 'lobby.settings', sessionId: 'sess_lobby', settings: { maxPlayers: 4 } });
-  await host.ws.nextKind('lobby.state', 5000);
+  await nextLobbyState(host.ws, (s) => s.maxPlayers === 4);
 
   // ---- roles: grant admin, editor denied, transfer ----
   host.ws.send({ v: 1, kind: 'lobby.role', sessionId: 'sess_lobby', clientId: 'cli_ed', role: 'admin' });
-  const ls1 = await host.ws.nextKind('lobby.state', 5000);
+  const ls1 = await nextLobbyState(host.ws, (s) => clientIn(s, 'cli_ed').role === 'admin');
   assert.strictEqual(ls1.clients.find((c) => c.clientId === 'cli_ed').role, 'admin');
   ed.ws.send({ v: 1, kind: 'lobby.role', sessionId: 'sess_lobby', clientId: 'cli_ed', role: 'host' });
   await expectError(ed.ws, 'role-denied'); // admin cannot grant host... (self-promote)
@@ -74,26 +88,34 @@ async function test(port) {
   assert.strictEqual(denyVw.code, 'op-denied');
   ed.ws.send({ v: 1, kind: 'op.submit', op: makeOp({ sessionId: 'sess_lobby', entityId: newEntId(), type: 'entity.create', payload: {} }) });
   await ed.ws.nextKind('op.ack', 5000);
+  // demote ed back to editor: permission flags gate editors (host/admin bypass by design)
+  host.ws.send({ v: 1, kind: 'lobby.role', sessionId: 'sess_lobby', clientId: 'cli_ed', role: 'editor' });
+  await nextLobbyState(host.ws, (s) => clientIn(s, 'cli_ed').role === 'editor');
   // revoke edit for editors -> denied
   host.ws.send({ v: 1, kind: 'lobby.settings', sessionId: 'sess_lobby', settings: { permissions: { edit: false } } });
-  await host.ws.nextKind('lobby.state', 5000);
+  await nextLobbyState(host.ws, (s) => s.settings.permissions.edit === false);
   ed.ws.send({ v: 1, kind: 'op.submit', op: makeOp({ sessionId: 'sess_lobby', entityId: newEntId(), type: 'entity.create', payload: {} }) });
   await expectError(ed.ws, 'op-denied');
   // host bypasses permission flags
   host.ws.send({ v: 1, kind: 'op.submit', op: makeOp({ sessionId: 'sess_lobby', entityId: newEntId(), type: 'entity.create', payload: {} }) });
   await host.ws.nextKind('op.ack', 5000);
   host.ws.send({ v: 1, kind: 'lobby.settings', sessionId: 'sess_lobby', settings: { permissions: { edit: true } } });
-  await host.ws.nextKind('lobby.state', 5000);
+  await nextLobbyState(host.ws, (s) => s.settings.permissions.edit !== false);
 
   // ---- ready state ----
   ed.ws.send({ v: 1, kind: 'lobby.update', sessionId: 'sess_lobby', ready: true });
-  const ls2 = await ed.ws.nextKind('lobby.state', 5000);
+  const ls2 = await nextLobbyState(ed.ws, (s) => clientIn(s, 'cli_ed').ready === true);
   assert.strictEqual(ls2.clients.find((c) => c.clientId === 'cli_ed').ready, true);
 
   // ---- versions: legacy (absent) allowed; wrong major denied ----
-  const leg = await joinAs(port, { clientId: 'cli_leg', join: { code: created.code, password: 's3cret', name: 'Leg' } });
+  // leg carries a different arma build so the later mixed-version check is real
+  const leg = await joinAs(port, { clientId: 'cli_leg', join: { code: created.code, password: 's3cret', name: 'Leg', armaVersion: '2.18.1' } });
   await leg.ws.nextKind('session.state', 5000);
+  // two-phase: first observe the join (drains stale pre-join states), then the departure
+  await nextLobbyState(host.ws, (s) => clientIn(s, 'cli_leg').connected === true);
   leg.ws.close();
+  // slot frees only once the server processes the disconnect — wait for it
+  await nextLobbyState(host.ws, (s) => clientIn(s, 'cli_leg').connected !== true);
   const newMaj = await joinAs(port, { clientId: 'cli_new', join: { code: created.code, password: 's3cret', name: 'New', eemVersion: '99.0.0' } });
   const verr = await newMaj.ws.nextKind('error', 5000);
   assert.strictEqual(verr.code, 'incompatible-eem');
@@ -105,14 +127,16 @@ async function test(port) {
 
   // ---- mods: warn by default, deny when enforced ----
   host.ws.send({ v: 1, kind: 'lobby.settings', sessionId: 'sess_lobby', settings: { requiredMods: [{ name: 'ace_main', workshopId: '463939057' }] } });
-  await host.ws.nextKind('lobby.state', 5000);
+  await nextLobbyState(host.ws, (s) => (s.settings.requiredMods || []).length === 1);
   const modw = await joinAs(port, { clientId: 'cli_modw', join: { code: created.code, password: 's3cret', name: 'ModW', mods: [{ name: 'other' }] } });
   const stModw = await modw.ws.nextKind('session.state', 5000);
   assert.strictEqual(stModw.missingMods.length, 1, 'missing mod warned');
   assert.strictEqual(stModw.missingMods[0].workshopId, '463939057', 'workshop id passes through');
+  await nextLobbyState(host.ws, (s) => clientIn(s, 'cli_modw').connected === true);
   modw.ws.close();
+  await nextLobbyState(host.ws, (s) => clientIn(s, 'cli_modw').connected !== true);
   host.ws.send({ v: 1, kind: 'lobby.settings', sessionId: 'sess_lobby', settings: { enforceMods: true } });
-  await host.ws.nextKind('lobby.state', 5000);
+  await nextLobbyState(host.ws, (s) => s.settings.enforceMods === true);
   const modd = await joinAs(port, { clientId: 'cli_modd', join: { code: created.code, password: 's3cret', name: 'ModD', mods: [] } });
   const merr = await modd.ws.nextKind('error', 5000);
   assert.strictEqual(merr.code, 'missing-mods');
@@ -122,7 +146,7 @@ async function test(port) {
   await modok.ws.nextKind('session.state', 5000);
   modok.ws.close();
   host.ws.send({ v: 1, kind: 'lobby.settings', sessionId: 'sess_lobby', settings: { enforceMods: false, requiredMods: [] } });
-  await host.ws.nextKind('lobby.state', 5000);
+  await nextLobbyState(host.ws, (s) => s.settings.enforceMods === false);
 
   // ---- MP test flow: propose (auto-snapshot) -> vote -> start ----
   host.ws.send({ v: 1, kind: 'test.propose', sessionId: 'sess_lobby', mode: 'mp-preview', joinHint: '127.0.0.1:2302' });
@@ -149,7 +173,7 @@ async function test(port) {
   host.ws.send({ v: 1, kind: 'lobby.kick', sessionId: 'sess_lobby', clientId: 'cli_vw' });
   const kicked = await vw.ws.nextKind('kicked', 5000);
   assert.strictEqual(kicked.sessionId, 'sess_lobby');
-  const ls3 = await host.ws.nextKind('lobby.state', 5000);
+  const ls3 = await nextLobbyState(host.ws, (s) => !s.clients.find((c) => c.clientId === 'cli_vw'));
   assert.ok(!ls3.clients.find((c) => c.clientId === 'cli_vw'), 'kicked client removed');
   vw.ws.close();
   ed.ws.send({ v: 1, kind: 'session.close', sessionId: 'sess_lobby' });

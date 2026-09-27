@@ -83,6 +83,7 @@ function createServer(opts) {
   const sessions = new SessionStore();
   const fileLog = new FileLogStore(opts.dataDir);
   const peers = new Set();
+  let shuttingDown = false;
 
   // ---- Event log (in-memory ring, exposed via web admin API) ----
   const eventLog = [];
@@ -308,37 +309,36 @@ function createServer(opts) {
 
       case 'session.leave': {
         const s = sessionsMap.get(msg.sessionId || peer.sessionId);
-        if (s && peer.clientId) sessionsMap.leave(s, peer.clientId);
+        if (s && peer.clientId) {
+          sessionsMap.leave(s, peer.clientId);
+          broadcastLobby(s);
+        }
         peer.sessionId = null;
         break;
       }
 
       case 'op.submit': {
         const session = sessionsMap.get(msg.op && msg.op.sessionId);
-        if (process.env.EEM_DEBUG) console.error('[DBG-submit] S1 sessionFound=', !!session);
         if (!session) { peer.send({ v: 1, kind: 'error', code: 'unknown-session' }); break; }
-        if (process.env.EEM_DEBUG) console.error('[DBG-submit] S2 checks done');
+        // Authoritative attribution: a missing op.clientId defaults to the
+        // sender's connection identity instead of failing validation.
+        if (msg.op && !msg.op.clientId) msg.op.clientId = peer.clientId;
         const need = OP_PERMISSION[(msg.op && msg.op.type) || ''] || 'edit';
         if (!canDo(session, peer.clientId, need)) {
           peer.send({ v: 1, kind: 'error', code: 'op-denied', detail: `role ${roleOf(session, peer.clientId)} lacks ${need}` });
           logEvent('op-denied', `${need} for ${roleOf(session, peer.clientId)}`, session.sessionId, peer.clientId);
           break;
         }
-        if (process.env.EEM_DEBUG) console.error('[DBG-submit] S3 submitting');
         const res = submitOp(session, msg.op, (sid, op) => fileLog.append(sid, op));
-        if (process.env.EEM_DEBUG) console.error('[DBG-submit] S4 status=', res.status);
         if (res.status === 'invalid') { peer.send({ v: 1, kind: 'error', code: res.reason }); break; }
         if (res.status === 'duplicate') {
-          if (process.env.EEM_DEBUG) console.error('[DBG-submit] S4b dup ack: alive=', peer.alive, 'destroyed=', peer.socket && peer.socket.destroyed, 'writable=', peer.socket && peer.socket.writable, 'wlenBefore=', peer.socket && peer.socket.writableLength);
           peer.send({ v: 1, kind: 'op.ack', operationId: msg.op.operationId, revision: res.revision, duplicate: true });
-          if (process.env.EEM_DEBUG) console.error('[DBG-submit] S4c after send, wlen=', peer.socket && peer.socket.writableLength);
           break;
         }
         const stamped = res.op;
         const clientRec = session.clients.get(stamped.clientId);
         if (clientRec) clientRec.lastAck = stamped.revision;
         peer.send({ v: 1, kind: 'op.ack', operationId: stamped.operationId, revision: stamped.revision });
-        if (process.env.EEM_DEBUG) console.error('[DBG-submit] S5 ack sent');
         broadcast(session, { v: 1, kind: 'op.broadcast', op: stamped }, null);
         if (session.ops.length % 100 === 0) takeSnapshot(session, 'auto');
         break;
@@ -779,9 +779,6 @@ function createServer(opts) {
           try { msg = JSON.parse(fr.data.toString('utf8')); }
           catch (_) { dbg(`bad json ${peerLabel}: ${fr.data.toString('utf8').slice(0, 120)}`); peer.send({ v: 1, kind: 'error', code: 'bad-json' }); continue; }
           dbg(`msg ${peerLabel}: kind=${msg && msg.kind}`);
-          if (process.env.EEM_DEBUG && msg && msg.kind === 'op.submit') {
-            console.error('[DBG-dispatch] kindCodes=', JSON.stringify(msg.kind), 'hasOp=', !!msg.op, 'keys=', msg.op && Object.keys(msg.op).join(','));
-          }
           try { handleMessage(peer, msg, sessions); }
           catch (e) { peer.send({ v: 1, kind: 'error', code: 'internal', detail: String(e && e.message || e) }); }
         }
@@ -789,6 +786,9 @@ function createServer(opts) {
     });
     socket.on('close', () => detachPeer(peer));
     socket.on('error', () => detachPeer(peer));
+    // NOTE: on some stacks a graceful FIN surfaces as 'end' with no 'close'
+    // following (observed on upgraded sockets). Treat it as a departure too.
+    socket.on('end', () => { detachPeer(peer); try { socket.destroy(); } catch (_) {} });
   });
 
   function detachPeer(peer) {
@@ -805,6 +805,8 @@ function createServer(opts) {
           for (const [ent, lock] of s.locks) {
             if (lock.clientId === peer.clientId) s.locks.delete(ent);
           }
+          // Tell survivors: membership/presence changed (unless shutting down).
+          if (!shuttingDown) { try { broadcastLobby(s); } catch (_) {} }
         }
       }
     } catch (_) {}
@@ -825,6 +827,7 @@ function createServer(opts) {
   if (autoTimer.unref) autoTimer.unref();
 
   function close() {
+    shuttingDown = true;
     try { clearInterval(autoTimer); } catch (_) {}
     for (const p of peers) { try { p.close(); } catch (_) {} }
     peers.clear();
