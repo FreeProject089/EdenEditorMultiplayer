@@ -108,34 +108,15 @@ python tools\pack_pbo.py --install || set FAILED=1
 python tools\pack_pbo.py --force-autotest --install || set FAILED=1
 
 REM ------------------------------------------------------------ 3. manifest
+REM In Node, not here. The first version was a `for /f` over `node -e "..."`
+REM with a `git log --pretty=format:` inside it, and cmd took the word `format`
+REM for an object name: "fatal: invalid object name 'format'". Batch quoting,
+REM JavaScript quoting and a format string all want to own the same character,
+REM and the fix is to take the job away from cmd rather than add escaping.
 echo.
 echo   manifeste
-if not exist dist mkdir dist
-set MANIFEST=dist\MANIFEST.txt
-> %MANIFEST% echo EEM release manifest
->> %MANIFEST% echo generated: %DATE% %TIME%
->> %MANIFEST% echo.
-for /f "skip=1 tokens=* delims=" %%L in ('git log -1 --pretty=format:"commit : %%H%nsubject: %%s"') do >> %MANIFEST% echo %%L
->> %MANIFEST% echo.
-for /f "tokens=2 delims==" %%v in ('node -e "const c=require('fs').readFileSync('addon/config.cpp','utf8');const m=/versionStr\s*=\s*\"([^\"]+)\"/.exec(c);console.log('addon='+(m?m[1]:'?'))"') do >> %MANIFEST% echo addon: %%v
-for /f "tokens=2 delims==" %%v in ('node -e "const s=require('fs').readFileSync('server/src/index.ts','utf8');const m=/SERVER_VERSION\s*=\s*'([^']+)'/.exec(s);console.log('server='+(m?m[1]:'?'))"') do >> %MANIFEST% echo server: %%v
-for /f "tokens=2 delims==" %%v in ('node -e "const s=require('fs').readFileSync('launcher/src/index.ts','utf8');const m=/LAUNCHER_VERSION\s*=\s*'([^']+)'/.exec(s);console.log('launcher='+(m?m[1]:'?'))"') do >> %MANIFEST% echo launcher: %%v
->> %MANIFEST% echo.
->> %MANIFEST% echo artefacts ^(sha256^) :
-for %%F in ("build\@EEM\addons\eem.pbo" "build\@EEM-TEST\addons\eem.pbo") do (
-  if exist "%%F" (
-    for /f "skip=1 tokens=1" %%H in ('certutil -hashfile "%%F" SHA256 ^| findstr /r /v /c:"hash CertUtil"') do >> %MANIFEST% echo   %%H  %%~nxF
-  ) else (
-    >> %MANIFEST% echo   MANQUANT  %%~nxF
-    set FAILED=1
-  )
-)
->> %MANIFEST% echo.
->> %MANIFEST% echo signature : AUCUNE. Workshop exige une cle, voir docs\WORKSHOP.md.
-
-type %MANIFEST%
-echo.
-echo   -> %MANIFEST%
+node tools\make_manifest.mjs
+if errorlevel 1 set FAILED=1
 
 :summary
 echo.
