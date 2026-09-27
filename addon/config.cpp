@@ -1,0 +1,269 @@
+class CfgPatches {
+    class EEM {
+        name = "Eden Editor Multiplayer";
+        author = "EEM";
+        requiredVersion = 1.0;
+        requiredAddons[] = {"3DEN"}; // per Eden Editor: Modding guide — load after the 3DEN addon
+        is3DENmod = 1; // marks missions saved with this editor mod (warns on unmodded Eden)
+        units[] = {};
+        weapons[] = {};
+    };
+};
+
+class CfgFunctions {
+    class EEM {
+        // One class per function (engine-managed globals: resolvable from
+        // every scope — scheduled spawns, display EHs, menu actions).
+        // ENGINE-VERIFIED 2026-09-27: manual `call compile` assignment files
+        // only define scope-local globals, which silently breaks spawns/EHs.
+        class Core {
+            file = "\eem\functions";
+            class preInit { preInit = 1; };
+        };
+        class Identity {
+            file = "\eem\functions";
+            class newUuid {};
+            class registerEntity {};
+            class forgetEntity {};
+            class uuidOfEden {};
+            class edenOfUuid {};
+            class rebuildIdentityFromSnapshot {};
+            class dumpOfUuid {};
+            class kindAt {};
+        };
+        class Snapshot {
+            file = "\eem\functions";
+            class getAttr {};
+            class hashEntity {};
+            class resolveEnt {};
+            class snapshotLocal {};
+            class milliStr {};
+            class djb2hex {};
+            class stateDigest {};
+        };
+        class Capture {
+            file = "\eem\functions";
+            class captureOnHistory {};
+            class captureTick {};
+            class captureDiff {};
+            class makeCreateOp {};
+            class makeUpdateOps {};
+            class makeDeleteOp {};
+            class newOpId {};
+        };
+        class Apply {
+            file = "\eem\functions";
+            class applyRemoteOp {};
+            class applySingle {};
+            class drainInbox {};
+            class onSessionState {};
+            class applyCreate {};
+            class applyDelete {};
+            class applyTransform {};
+            class applyAttribute {};
+            class applyType {};
+            class applyConnAdd {};
+            class applyConnRemove {};
+            class applyMissionAttr {};
+            class restoreSnapshot {};
+            class setAttrSafe {};
+        };
+        class Presence {
+            file = "\eem\functions";
+            class selectedAll {};
+            class presenceTick {};
+            class sendPresence {};
+            class onPresenceState {};
+            class drawPresence {};
+            class shortId {};
+        };
+        class Locks {
+            file = "\eem\functions";
+            class lockRequest {};
+            class lockRelease {};
+            class onLockState {};
+        };
+        class Menu {
+            file = "\eem\functions";
+            class menuStatus {};
+            class menuRefresh {};
+            class menuOnLoad {};
+            class menuConnect {};
+            class menuDisconnect {};
+            class menuReconnect {};
+            class menuSaveSnapshot {};
+            class menuRestore {};
+            class menuVerify {};
+            class menuSnapshots {};
+        };
+        class Undo {
+            file = "\eem\functions";
+            class invertOp {};
+            class undoMyLast {};
+            class redoMyLast {};
+            class submitInverse {};
+        };
+        class Json {
+            file = "\eem\functions";
+            class jsonEscape {};
+            class jpSkipWs {};
+            class jpPeek {};
+            class jpNext {};
+            class jpHexVal {};
+            class jpString {};
+            class jpNumber {};
+            class jpLiteral {};
+            class jpValue {};
+            class jpObject {};
+            class jpArray {};
+            class jsonParse {};
+        };
+        class Net {
+            file = "\eem\functions";
+            class opToJson {};
+            class hashToJson {};
+            class valToJson {};
+            class msgToJson {};
+            class sendOp {};
+            class extCall {};
+            class requestSync {};
+            class requestSnapshot {};
+            class sendVerify {};
+            class netConnect {};
+            class netPollTick {};
+            class onNetFrame {};
+            class dispatchMsg {};
+        };
+        class Test {
+            file = "\eem\functions";
+            class atStep {};
+            class atCheck {};
+            class autotest {};
+            class atPos {};
+        };
+    };
+};
+
+class Cfg3DEN {
+    class EventHandlers {
+        class EEM {
+            init = "call compile preprocessFileLineNumbers '\eem\scripts\init3DEN.sqf'";
+        };
+    };
+};
+
+// Sync menu: Tools section (per Eden Editor: Configuring Menu Bar guide).
+// += extends the inherited arrays; class names are EEM_-tagged.
+class ctrlMenuStrip;
+class display3DEN {
+    class Controls {
+        class MenuStrip : ctrlMenuStrip {
+            class Items {
+                class Tools {
+                    items[] += { "EEM_Folder" };
+                };
+                class EEM_Folder {
+                    text = "Eden Multiplayer (EEM)";
+                    items[] = { "EEM_Status", "EEM_Connect", "EEM_Disconnect", "EEM_UndoMine", "EEM_RedoMine", "EEM_SnapSave", "EEM_SnapRestore", "EEM_Verify" };
+                };
+                class EEM_Status {
+                    text = "EEM Sync status...";
+                    opensNewWindow = 1;
+                    action = "[] call EEM_fnc_menuStatus;";
+                };
+                class EEM_Connect {
+                    text = "EEM Connect";
+                    action = "[] call EEM_fnc_menuConnect;";
+                };
+                class EEM_Disconnect {
+                    text = "EEM Disconnect";
+                    action = "[] call EEM_fnc_menuDisconnect;";
+                };
+                class EEM_UndoMine {
+                    text = "EEM Undo my last change";
+                    action = "[] call EEM_fnc_undoMyLast;";
+                };
+                class EEM_RedoMine {
+                    text = "EEM Redo";
+                    action = "[] call EEM_fnc_redoMyLast;";
+                };
+                class EEM_SnapSave {
+                    text = "EEM Save snapshot";
+                    action = "[] call EEM_fnc_menuSaveSnapshot;";
+                };
+                class EEM_SnapRestore {
+                    text = "EEM Restore latest snapshot";
+                    action = "[] call EEM_fnc_menuRestore;";
+                };
+                class EEM_Verify {
+                    text = "EEM Verify sync";
+                    action = "[] call EEM_fnc_menuVerify;";
+                };
+            };
+        };
+    };
+};
+
+// Sync status dialog (opened from the menu above).
+class RscText;
+class RscButton;
+class RscListBox;
+class RscStructuredText;
+class RscDisplayEEM {
+    idd = 313831;
+    movingEnable = 1;
+    onLoad = "[] call EEM_fnc_menuOnLoad;";
+    class Controls {
+        class EEM_Background : RscText {
+            idc = 10;
+            colorBackground[] = {0, 0, 0, 0.88};
+            x = 0.3; y = 0.18; w = 0.4; h = 0.64;
+        };
+        class EEM_Title : RscText {
+            idc = 11;
+            text = "Eden Editor Multiplayer — Sync";
+            colorText[] = {1, 1, 1, 1};
+            sizeEx = 0.035;
+            x = 0.32; y = 0.20; w = 0.36; h = 0.045;
+        };
+        class EEM_Info : RscStructuredText {
+            idc = 20;
+            sizeEx = 0.028;
+            x = 0.32; y = 0.25; w = 0.36; h = 0.16;
+        };
+        class EEM_Users : RscListBox {
+            idc = 30;
+            colorText[] = {1, 1, 1, 1};
+            colorSelect[] = {1, 1, 1, 1};
+            colorSelectBackground[] = {0.35, 0.35, 0.35, 1};
+            colorBackground[] = {0.08, 0.08, 0.08, 0.9};
+            sizeEx = 0.028;
+            x = 0.32; y = 0.42; w = 0.36; h = 0.22;
+        };
+        class EEM_BtnClose : RscButton {
+            idc = 40;
+            text = "Close";
+            x = 0.32; y = 0.66; w = 0.068; h = 0.05;
+        };
+        class EEM_BtnRefresh : RscButton {
+            idc = 41;
+            text = "Refresh";
+            x = 0.394; y = 0.66; w = 0.068; h = 0.05;
+        };
+        class EEM_BtnReconnect : RscButton {
+            idc = 42;
+            text = "Reconnect";
+            x = 0.468; y = 0.66; w = 0.068; h = 0.05;
+        };
+        class EEM_BtnUndo : RscButton {
+            idc = 43;
+            text = "Undo mine";
+            x = 0.542; y = 0.66; w = 0.068; h = 0.05;
+        };
+        class EEM_BtnRedo : RscButton {
+            idc = 44;
+            text = "Redo";
+            x = 0.616; y = 0.66; w = 0.068; h = 0.05;
+        };
+    };
+};

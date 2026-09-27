@@ -1,0 +1,35 @@
+    params ["_kind", "_rec"];
+    // _rec: [uuid, hash, dump, entity]; dump: [pos, rot, class, name, desc, init]
+    private _uuid = _rec select 0;
+    private _dump = _rec select 2;
+    private _entity = _rec select 3;
+    // Real kind from the snapshot category index (digest + replay fidelity for
+    // markers/triggers/etc. depend on it — no more hardcoded "Object").
+    private _edenKind = "Object";
+    if ((count _rec) >= 5) then { _edenKind = [(_rec select 4)] call EEM_fnc_kindAt; };
+    private _op = createHashMap;
+    _op set ["operationId", call EEM_fnc_newOpId];
+    _op set ["clientId", missionNamespace getVariable ["EEM_clientId", ""]];
+    _op set ["sessionId", missionNamespace getVariable ["EEM_sessionId", ""]];
+    _op set ["revision", 0];
+    _op set ["entityId", _uuid];
+    _op set ["baseRevision", missionNamespace getVariable ["EEM_lastApplied", 0]];
+    _op set ["type", "entity.create"];
+    _op set ["timestamp", floor diag_tickTime * 1000];
+    private _payload = createHashMap;
+    _payload set ["kind", _edenKind];
+    _payload set ["class", _dump select 2];
+    _payload set ["position", _dump select 0];
+    _payload set ["rotation", _dump select 1];
+    // Digest rule: [] means "absent" on both sides — never send it as a value
+    // (server would fold name=[] while SQF skips it → permanent mismatch).
+    private _attrs = createHashMap;
+    {
+        private _v = _dump select (_x select 1);
+        if (!(_v isEqualTo [])) then { _attrs set [_x select 0, _v]; };
+    } forEach [["name", 3], ["description", 4], ["init", 5]];
+    _payload set ["attrs", _attrs];
+    _op set ["payload", _payload];
+    // Preimage for per-user undo: a create has none (did not exist before).
+    _op set ["_pre", []];
+    _op

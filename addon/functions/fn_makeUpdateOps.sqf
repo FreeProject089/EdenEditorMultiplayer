@@ -1,0 +1,43 @@
+    params ["_tag", "_old", "_new"];
+    // Compare dump arrays field-by-field; emit transform vs attribute ops.
+    private _out = [];
+    private _oldDump = (_old select 2);
+    private _newDump = (_new select 2);
+    private _uuid = (_new select 0);
+    private _baseRev = missionNamespace getVariable ["EEM_lastApplied", 0];
+    if ((_oldDump select 0) isNotEqualTo (_newDump select 0) || {(_oldDump select 1) isNotEqualTo (_newDump select 1)}) then {
+        private _op = createHashMap;
+        _op set ["operationId", call EEM_fnc_newOpId];
+        _op set ["clientId", missionNamespace getVariable ["EEM_clientId", ""]];
+        _op set ["sessionId", missionNamespace getVariable ["EEM_sessionId", ""]];
+        _op set ["revision", 0];
+        _op set ["entityId", _uuid];
+        _op set ["baseRevision", _baseRev];
+        _op set ["type", "entity.transform"];
+        _op set ["timestamp", floor diag_tickTime * 1000];
+        _op set ["payload", createHashMapFromArray [["position", _newDump select 0], ["rotation", _newDump select 1]]];
+        // Preimage for per-user undo: the pre-edit dump (pos/rot at 0/1).
+        _op set ["_pre", _oldDump];
+        _out pushBack _op;
+    };
+    // name/description/init as attribute ops (first differing key; rest next window).
+    // A new [] value means "removed" — not representable as set-attribute: skip.
+    private _keys = ["name", "description", "init"];
+    {
+        private _i = 3 + _forEachIndex;
+        if (((_oldDump select _i) isNotEqualTo (_newDump select _i)) && {!(((_newDump select _i) isEqualTo []))}) then {
+            private _op = createHashMap;
+            _op set ["operationId", call EEM_fnc_newOpId];
+            _op set ["clientId", missionNamespace getVariable ["EEM_clientId", ""]];
+            _op set ["sessionId", missionNamespace getVariable ["EEM_sessionId", ""]];
+            _op set ["revision", 0];
+            _op set ["entityId", _uuid];
+            _op set ["baseRevision", _baseRev];
+            _op set ["type", "entity.attribute"];
+            _op set ["timestamp", floor diag_tickTime * 1000];
+            _op set ["payload", createHashMapFromArray [["key", _x], ["value", _newDump select _i]]];
+            _op set ["_pre", _oldDump];
+            _out pushBack _op;
+        };
+    } forEach _keys;
+    _out
