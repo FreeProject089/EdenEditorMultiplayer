@@ -37,9 +37,10 @@ const { buildSnapshot, validateSnapshot, snapshotList, foldToRevision, digestSta
   foldToRevision(session: SessionState, rev: number): MissionState | null;
   digestState(state: MissionState): string;
 } = require('./snapshots.ts');
-const { updatePresence, presenceList }: {
+const { updatePresence, presenceList, FANOUT_INTERVAL_MS }: {
   updatePresence(session: SessionState, clientId: string, presence: WsMessage, now?: number): { status: string };
   presenceList(session: SessionState): (PresenceEntry & { name: string; role: string })[];
+  FANOUT_INTERVAL_MS: number;
 } = require('./presence.ts');
 const { FileLogStore }: {
   FileLogStore: new (dir?: string) => FileLogStoreLike;
@@ -137,7 +138,14 @@ class Peer {
   send(obj: WsMessage): void {
     if (!this.alive) return;
     try {
-      if (this.isWs) this.socket.write(encodeServerFrame(JSON.stringify(obj)));
+      if (this.isWs) this.sendFrame(encodeServerFrame(JSON.stringify(obj)));
+    } catch (_) {}
+  }
+  /** Write a pre-encoded frame (broadcast path encodes once for all peers). */
+  sendFrame(frame: Buffer): void {
+    if (!this.alive) return;
+    try {
+      if (this.isWs) this.socket.write(frame);
     } catch (_) {}
   }
   close(): void { this.alive = false; try { this.socket.destroy(); } catch (_) {} }
@@ -180,6 +188,10 @@ function createServer(opts?: ServerOpts): {
 
   // Build + persist + announce a snapshot. Single choke point for all
   // snapshot creation (100-op rule, autosave timer, manual, test flow).
+  /**
+   * Build a snapshot (fold op log), persist it, announce it
+   * (snapshot.saved to all members) and log the event.
+   * Single choke point for all snapshot creation paths. */
   function takeSnapshot(session: SessionState, label?: string): Snapshot {
     const snap = buildSnapshot(session, label);
     saveSnapshots(session);
@@ -215,6 +227,9 @@ function createServer(opts?: ServerOpts): {
     if (s.enforceMods !== undefined) session.settings.enforceMods = s.enforceMods;
   }
 
+  /**
+   * Sanitized public representation of a session for lobby.state
+   * broadcasts. No password material, ever. */
   function extendedSessionState(session: SessionState, clientId: string, ops: Op[], missing: ModEntry[]): WsMessage {
     const armaVersions: string[] = [];
     for (const c of session.clients.values()) {
@@ -241,10 +256,19 @@ function createServer(opts?: ServerOpts): {
     };
   }
 
+  /**
+   * Broadcast obj to every alive peer in session (except exceptPeer).
+   * Serializes once via JSON.stringify + encodeServerFrame then shares
+   * the Buffer across all recipients. */
   function broadcast(session: SessionState, obj: WsMessage, exceptPeer: Peer | null): void {
+    // Serialize once: N peers used to mean N JSON.stringify + N frame allocs.
+    let frame: Buffer | null = null;
     for (const peer of peers) {
       if (peer === exceptPeer) continue;
-      if (peer.sessionId === session.sessionId && peer.alive) peer.send(obj);
+      if (peer.sessionId === session.sessionId && peer.alive) {
+        if (!frame) frame = encodeServerFrame(JSON.stringify(obj));
+        peer.sendFrame(frame);
+      }
     }
   }
 
@@ -254,8 +278,10 @@ function createServer(opts?: ServerOpts): {
     return { ops, needsResync };
   }
 
-  // NOTE: msg is intentionally dynamic (any) — wire JSON validated at runtime
-  // by validateEnvelope + per-kind guards below, not by static types.
+  /**
+   * Handle one incoming wire message for peer. Runtime-validated
+   * (validateEnvelope + per-kind guards); intentionally typed as
+   * `any` for the JSON.parse site. */
   function handleMessage(peer: Peer, msg: any, sessionsMap: SessionStoreLike): void {
     const bad = validateEnvelope(msg);
     if (bad) { peer.send({ v: 1, kind: 'error', code: bad }); return; }
@@ -655,9 +681,15 @@ function createServer(opts?: ServerOpts): {
       case 'presence.update': {
         const session = sessionsMap.get(peer.sessionId || '');
         if (!session || !peer.clientId) break;
-        const r = updatePresence(session, peer.clientId, msg, Date.now());
+        const now = Date.now();
+        const r = updatePresence(session, peer.clientId, msg, now);
         if (r.status === 'ok') {
-          broadcast(session, { v: 1, kind: 'presence.state', clients: presenceList(session) }, null);
+          // Fan-out at most every FANOUT_INTERVAL_MS: presence is ephemeral,
+          // dropping faster-than-fanout updates is correct (and N²-cheap).
+          if (now - session.presenceFanoutAt >= FANOUT_INTERVAL_MS) {
+            session.presenceFanoutAt = now;
+            broadcast(session, { v: 1, kind: 'presence.state', clients: presenceList(session) }, null);
+          }
         }
         break;
       }
@@ -810,7 +842,10 @@ function createServer(opts?: ServerOpts): {
 
     // Web admin console (page + JSON API). Async handler: fire and forget
     // (it ends the response itself when it handles the route).
-    if (url.pathname === '/admin/' || url.pathname === '/admin') {
+    // Only the slash-less form redirects — '/admin/' is the real page route and
+    // must fall through to the startsWith() branch below (redirecting it here
+    // would loop 302 -> '/admin/' -> 302 forever).
+    if (url.pathname === '/admin') {
       res.writeHead(302, { Location: '/admin/' });
       res.end();
       return;
@@ -850,7 +885,8 @@ function createServer(opts?: ServerOpts): {
     peers.add(peer);
     socket.on('data', (chunk: Buffer) => {
       dbg(`data ${peerLabel}: ${chunk.length} bytes (buffered ${peer.buf.length})`);
-      peer.buf = Buffer.concat([peer.buf, chunk]);
+      // Fast path: adopt the chunk when nothing is buffered (saves an alloc+copy).
+      peer.buf = peer.buf.length ? Buffer.concat([peer.buf, chunk]) : chunk;
       for (;;) {
         const parsed = parseClientFrame(peer.buf);
         if (!parsed) break;

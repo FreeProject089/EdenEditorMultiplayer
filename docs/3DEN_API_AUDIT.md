@@ -151,7 +151,7 @@ naively — the apply would look exactly like a local edit. EEM therefore:
 3. Belt and braces: the server drops `operationId` duplicates, and clients drop
    ops they originated (`clientId` match) even if echoed back.
 
-Loop-freedom is verified at the protocol level by `tests/echo_loop.test.js`
+Loop-freedom is verified at the protocol level by `tests/echo_loop.test.ts`
 (simulated Eden adapters); engine-level handler behavior remains UNVERIFIED —
 requires Arma 3 Eden runtime test.
 

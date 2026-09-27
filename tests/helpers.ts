@@ -87,7 +87,8 @@ class WsClient {
     });
   }
   _onData(chunk: Buffer): void {
-    this.buf = Buffer.concat([this.buf, chunk]);
+    // Fast path: adopt the chunk when nothing is buffered (saves an alloc+copy).
+    this.buf = this.buf.length ? Buffer.concat([this.buf, chunk]) : chunk;
     for (;;) {
       if (this.buf.length < 2) return;
       const b0 = this.buf[0], b1 = this.buf[1];

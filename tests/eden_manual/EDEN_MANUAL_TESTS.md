@@ -5,7 +5,7 @@ These cannot run in CI here. On a machine with Arma 3, load the EEM addon
 Record PASS/FAIL with RPT excerpts in the PR. Do not claim engine behavior
 without running these.
 
-Start server first: `node server/src/index.js --port 8090`.
+Start server first: `node server/src/index.ts --port 8090`.
 
 ## T1 — create/move/rotate/delete round-trip
 

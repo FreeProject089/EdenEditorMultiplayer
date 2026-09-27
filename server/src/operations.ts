@@ -9,8 +9,8 @@ export type SubmitResult =
   | { status: 'duplicate'; revision: number }
   | { status: 'invalid'; reason: string };
 
-// Detect conflict of an incoming op against per-entity head revisions.
-// Returns null when clean, or { withRevision } when concurrent.
+/** Detect conflict of an incoming op against per-entity head revisions.
+ *  Returns null when clean, or { withRevision } when concurrent. */
 function detectConflict(session: SessionState, op: Op): { withRevision: number } | null {
   const head = session.entityHead[op.entityId];
   if (head === undefined) return null;
@@ -19,8 +19,8 @@ function detectConflict(session: SessionState, op: Op): { withRevision: number }
   return { withRevision: head };
 }
 
-// Submit a client op: returns { status: 'applied', op } |
-// { status: 'duplicate', revision } | { status: 'invalid', reason }
+/** Submit a client op: returns { status: 'applied', op } |
+ *  { status: 'duplicate', revision } | { status: 'invalid', reason }. */
 function submitOp(session: SessionState, op: Op, logFn?: (sessionId: string, op: Op) => void): SubmitResult {
   const bad = validateOp(op);
   if (bad) return { status: 'invalid', reason: bad };
@@ -40,6 +40,7 @@ function submitOp(session: SessionState, op: Op, logFn?: (sessionId: string, op:
   return { status: 'applied', op: stamped };
 }
 
+/** Return ops after `since` (or empty when trimmed). */
 function opsAfter(session: SessionState, since: number): Op[] {
   return session.ops.filter((o) => o.revision > since);
 }

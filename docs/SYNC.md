@@ -3,7 +3,7 @@
 ## 1. Revision model
 
 - Per-session monotonic integer, starts at 1, assigned only by the server at
-  `op.submit` time (`operations.js`). `revision: 0` = unassigned.
+  `op.submit` time (`operations.ts`). `revision: 0` = unassigned.
 - Broadcast order = revision order. Clients apply strictly in order, buffering
   gaps (`pendingByRevision` map). Deterministic convergence:
   `state = fold(snapshot, ops[snapshot.revision+1 .. head])`.
@@ -16,7 +16,7 @@
 
 ## 2. Snapshots
 
-- `snapshots.js`: `build(session)` folds the op log into
+- `snapshots.ts`: `build(session)` folds the op log into
   `{ revision: head, entities: { uuid: { kind, class, pos, rot, attrs, deleted } }, mission: {...} }`.
 - Auto-snapshot every 100 ops or 5 min; manual via `snapshot.request` with
   `kind: "snapshot.create"`.
@@ -43,7 +43,7 @@ cannot prove contiguity, it must resnapshot.
 
 ## 4. Presence channel
 
-`presence.js`: in-memory map, 10 Hz per-client inbound cap, 2 Hz outbound
+`presence.ts`: in-memory map, 10 Hz per-client inbound cap, 2 Hz outbound
 fan-out, never persisted. Fields: selection, editing, camera, locks hint.
 Dropped on disconnect.
 
