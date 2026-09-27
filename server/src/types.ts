@@ -135,6 +135,7 @@ export interface SessionState {
   entityHead: Record<string, number>;
   clients: Map<string, ClientRecord>;
   presence: Map<string, PresenceEntry>;
+  presenceFanoutAt: number; // last presence.state fan-out (ms epoch)
   locks: Map<string, { clientId: string; since: number }>;
   snapshot: Snapshot | null;
   snapshots: Snapshot[];

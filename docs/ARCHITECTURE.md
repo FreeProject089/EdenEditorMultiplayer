@@ -62,17 +62,22 @@ safely.
 
 ### 3. Server (`server/`)
 
-Zero-dependency Node.js (`node server/src/index.js`). Modules:
+Zero-dependency Node.js runtime, strict TypeScript sources run directly via
+native type-stripping (`node server/src/index.ts`, Node >= 22.18).
+`npm run typecheck` in `server/` runs `tsc --noEmit`. Modules:
 
 | Module | Responsibility |
 |---|---|
-| `server/src/server.js` | HTTP + RFC6455 WebSocket upgrade, routing, static file serving for dev UI |
-| `server/src/session.js` | session create/join/leave/close, client records, roles |
-| `server/src/operations.js` | validation, `operationId` dedupe, monotonic revision assignment, op log |
-| `server/src/snapshots.js` | snapshot build (fold ops), restore, validation, compaction |
-| `server/src/presence.js` | ephemeral presence fan-out (no persistence, 10 Hz cap per client) |
-| `server/src/protocol.js` | message envelope validation, version negotiation (`protocolVersion: 1`) |
-| `server/src/store.js` | pluggable persistence (default: in-memory + JSONL file log) |
+| `server/src/server.ts` | HTTP + RFC6455 WebSocket upgrade, routing, static file serving for dev UI |
+| `server/src/session.ts` | session create/join/leave/close, client records, roles |
+| `server/src/operations.ts` | validation, `operationId` dedupe, monotonic revision assignment, op log |
+| `server/src/snapshots.ts` | snapshot build (fold ops), restore, validation, compaction |
+| `server/src/presence.ts` | ephemeral presence fan-out (10 Hz cap per client in, 2 Hz fan-out) |
+| `server/src/protocol.ts` | message envelope validation, version negotiation (`protocolVersion: 1`) |
+| `server/src/store.ts` | pluggable persistence (default: in-memory + JSONL file log) |
+| `server/src/lobby.ts` | roles, permissions, join/code/capacity/mod checks (pure logic) |
+| `server/src/admin.ts` | web admin console + JSON API |
+| `server/src/types.ts` | shared domain types (runtime-free) |
 
 Authoritative rules:
 - Only the server assigns `revision` (monotonic per session, starts at 1).

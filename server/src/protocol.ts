@@ -1,14 +1,14 @@
 'use strict';
-// EEM protocol v1 — validation + envelope helpers. No dependencies.
-//
-// Additive lobby/version/test layer (still v1 on the wire):
-// - short session codes, password, capacity
-// - roles (host/admin/editor/viewer) + per-action permissions
-// - client version handshake (EEM addon + Arma) + mod manifest check
-// - multiplayer test proposal flow
-
+/** Protocol version 1 — validation + envelope helpers. Zero dependencies.
+ *
+ * Additive lobby/version/test layer (still v1 on the wire):
+ * - short session codes, password, capacity
+ * - roles (host/admin/editor/viewer) + per-action permissions
+ * - client version handshake (EEM addon + Arma) + mod manifest check
+ * - multiplayer test proposal flow */
 import type { ModEntry, Permissions, Role, SettingsInput } from './types.ts';
 
+/** Wire protocol version negotiated on every connect. */
 const PROTOCOL_VERSION = 1;
 
 // Must match addon CfgPatches EEM versionStr (see docs/COMPAT.md).
@@ -66,11 +66,13 @@ function isNonEmptyString(x: unknown): x is string {
   return typeof x === 'string' && x.length > 0;
 }
 
+/** Resolve a join-code string to uppercase; returns '' for non-strings. */
 function normalizeCode(code: unknown): string {
   if (typeof code !== 'string') return '';
   return code.trim().toUpperCase();
 }
 
+/** Check whether a code matches the 6-char unambiguous alphabet. */
 function validCode(code: unknown): boolean {
   return CODE_RE.test(normalizeCode(code));
 }
@@ -130,6 +132,7 @@ function missingMods(required: ModEntry[] | undefined, clientMods: ModEntry[] | 
   return (required || []).filter((r) => !have.has(String(r.name || '').toLowerCase()));
 }
 
+/** Validate the wire envelope (v + kind). Returns an error code or null. */
 function validateEnvelope(msg: unknown): string | null {
   if (!isObject(msg)) return 'not-an-object';
   if (msg.v !== PROTOCOL_VERSION) return 'version-mismatch';
@@ -138,7 +141,7 @@ function validateEnvelope(msg: unknown): string | null {
   return null;
 }
 
-// Client-submitted op must have revision 0 (server stamps authority).
+/** Validate a client-submitted op frame; returns error code or null. */
 function validateOp(op: unknown): string | null {
   if (!isObject(op)) return 'op-not-an-object';
   for (const f of ['operationId', 'clientId', 'sessionId', 'type', 'entityId']) {
@@ -152,6 +155,7 @@ function validateOp(op: unknown): string | null {
   return null;
 }
 
+/** Build a JSON wire frame for an error response (server -> client). */
 function errorFrame(code: string, detail?: string): string {
   return JSON.stringify({ v: PROTOCOL_VERSION, kind: 'error', code, detail: detail || '' });
 }

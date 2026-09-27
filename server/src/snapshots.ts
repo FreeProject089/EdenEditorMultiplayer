@@ -6,7 +6,7 @@ function emptyMissionState(): MissionState {
   return { entities: {}, mission: {} };
 }
 
-// Apply one stamped op to a folded state (pure function on the state object).
+/** Apply one stamped op to a folded state (mutates + returns `state`). */
 function applyOpToState(state: MissionState, op: Op): MissionState {
   const id = op.entityId;
   const p: Record<string, unknown> = (op.payload && typeof op.payload === 'object' && !Array.isArray(op.payload)
@@ -79,6 +79,7 @@ function str(v: unknown, fallback: string): string {
   return typeof v === 'string' ? v : fallback;
 }
 
+/** Fold ops (above fromRevision) into a fresh mission state. */
 function foldOps(ops: Op[], fromRevision?: number): MissionState {
   const state = emptyMissionState();
   for (const op of ops) {
@@ -87,6 +88,7 @@ function foldOps(ops: Op[], fromRevision?: number): MissionState {
   return state;
 }
 
+/** Fold the full op log into a snapshot at head revision (ring of 10). */
 function buildSnapshot(session: SessionState, label?: string): Snapshot {
   const state = foldOps(session.ops, 0);
   const snap: Snapshot = {
@@ -137,10 +139,12 @@ function djb2(str: string): string {
   return ('0000000' + h.toString(16)).slice(-8);
 }
 
+/** DJB2-32 digest of a mission state (matches SQF EEM_fnc_stateDigest). */
 function digestState(state: MissionState): string {
   return djb2(canonicalState(state));
 }
 
+/** Metadata-only view of the snapshot ring (no folded state). */
 function snapshotList(session: SessionState): { revision: number; createdAt: number; label: string; digest: string }[] {
   return (session.snapshots || []).map((s) => ({
     revision: s.revision, createdAt: s.createdAt, label: s.label, digest: s.digest
@@ -159,6 +163,7 @@ function foldToRevision(session: SessionState, rev: number): MissionState | null
   return state;
 }
 
+/** Validate a client-supplied snapshot against the head revision. */
 function validateSnapshot(snap: unknown, head: number): string | null {
   if (!snap || typeof snap !== 'object') return 'snapshot-not-an-object';
   const s = snap as Record<string, unknown>;
@@ -169,7 +174,7 @@ function validateSnapshot(snap: unknown, head: number): string | null {
   return null;
 }
 
-// Trim ops at/under snapshot revision but keep the last `keepTail` ops for catch-up.
+/** Trim ops at/under snapshot revision but keep the last `keepTail` ops for catch-up. */
 function compact(session: SessionState, keepTail?: number): { compacted: number; compactedBefore?: number } {
   keepTail = keepTail === undefined ? 500 : keepTail;
   if (session.ops.length <= keepTail) return { compacted: 0 };
