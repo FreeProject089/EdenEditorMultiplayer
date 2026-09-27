@@ -1,0 +1,509 @@
+# AGENTS.md — conventions pour les agents qui travaillent sur EEM
+
+Ce fichier s'adresse à un agent (ou un humain) qui reprend le projet sans
+contexte. Ce qui suit n'est pas négociable : les pièges listés ici ont tous
+coûté du temps réel.
+
+---
+
+## 1. Projet en une phrase
+
+EEM est un mod Arma 3 pour l'éditeur Eden qui synchronise plusieurs
+collaborateurs en temps réel :属性, objets, attributs de mission, undo/redo,
+présence, et un modèle de branches façon Git. Un serveur Node fait autorité.
+
+## 2. Les quatre interdits
+
+1. **Ne pas modifier le protocole `v:1` de façon cassante.** Unknown → ignoré.
+   Ajouter est correct, retirer ou renommer ne l'est pas.
+2. **Ne pas faire confiance au client pour l'état.** Le serveur est
+   autoritatif ; un client ne propose qu'une intention.
+3. **Ne pas ajouter de dépendance runtime.** Zéro paquet npm en production.
+4. **Ne pas commiter de secret, ni signer quoi que ce soit** sans demande
+   explicite. Pas de `.pem`. Pas de `Co-Authored-By`.
+
+## 3. TypeScript : le piège du type stripping
+
+Node >= 22.18 exécute le TypeScript en **retirant les types**, pas en
+transpilation. Conséquences non évidentes :
+
+| Interdit | Pourquoi | Alternative |
+|---|---|---|
+| `export interface` dans un fichier exécuté |oki, erase-only, mais mélange des formes | voir ci-dessous |
+| `export const x` / `export class` | **SyntaxError** : rien n'est retiré, et rien ne peut être ré-exporté en valeur depuis un module exécuté directement | `const x = …; export { x }` non — utiliser CJS `exports` |
+| `import x = require('y')` | le retrait de types ne gère pas `import =` | `import … from` + `import type` |
+| `enum` | transforme en code → rien à retirer proprement | unions de types |
+| `namespace` | idem | un fichier par module |
+
+**Le motif du dépôt : CJS à l'exécution, `import type` pour les types.**
+
+```ts
+// ✅ ce que fait le dépôt
+import type { Session } from './types';
+const server = require('node:http').createServer(…);
+exports.start = function (opts) { … };
+```
+
+C'est inhabituel, et c'est délibéré : c'est la seule forme qui fonctionne à la
+fois sous `tsc --noEmit` et sous `node fichier.ts` sans build.
+
+**Ces deux erreurs ont été commises trois fois en une seule session**
+(`logging.ts`, `discover.ts`, `armamods.ts`), chacune coûtant un échec
+déroutant. `tsc --noEmit` les accepte toutes, donc la règle est vérifiée
+mécaniquement :
+
+```bash
+node tools/module_shape.cjs    # attrape import de valeur, import =, export runtime
+```
+
+## 4. SQF : les cinq erreurs déjà commises
+
+Toutes ont été trouvées en exécution réelle, pas en relecture. Les内存.
+
+### 4.1 `sort` n'a pas de forme Command
+
+```sqf
+// ❌ compile, ne fait rien
+_array = sort _array;
+// ✅ la seule forme
+_array = _array sort true;
+```
+
+Trouvé 3 fois dans `fn_stateDigest.sqf`. Le digest d'état était donc du code
+mort : `verify` ne vérifiait rien.
+
+### 4.2 `get3DENMissionAttribute` renvoie `nil`, pas `""`
+
+```sqf
+// ❌ lève une erreur de type si l'attribut n'existe pas
+if ((get3DENMissionAttribute _attr) != "") then { … };
+// ✅
+private _v = get3DENMissionAttribute _attr;
+if (!isNil "_v") then { … };
+```
+
+`nil` dans un `if` est une erreur, pas un faux.
+
+### 4.3 `\"` n'est pas un échappement en SQF
+
+```sqf
+// ❌ la chaîne contient littéralement un antislash
+_tip = "Sets a \"quoted\" value";
+// ✅ on double, ou on utilise les guillemets simples
+_tip = "Sets a ""quoted"" value";
+```
+
+Présent dans `addon/config.cpp` et `fn_menuBranchMerge.sqf`.
+
+### 4.4 `if (_this select 3)` n'est pas un test booléen
+
+```sqf
+// ❌ 1 == true, mais 0 == false, et 2 == true… et surtout 0 traîne
+if (_this select 3) then { _doRemove = true; };
+// ✅
+_doRemove = ((_this select 3) isEqualTo true);
+```
+
+C'est le bug le plus coûteux de la session : **toute** transformation ou
+attribut distant était un no-op silencieux, parce que `_doRemove` restait
+`false` et que le wrapper ne faisait rien. Un test vert ne l'avait pas vu :
+`fn_setAttrSafe.sqf` était correct, l'appelant ne lui passait pas un booléen.
+
+→ Règle générale : ne jamais passer un flag par `select` sans `isEqualTo true`.
+
+### 4.5 `sleep` est interdit hors d'un thread schedulé
+
+```sqf
+// ❌ error "sleep not allowed" en contexte non schedulé
+sleep 2;
+// ✅
+[] spawn { sleep 2; … };
+```
+
+C'est pour ça qu'AT17 a dû être déplacé dans un `spawn`.
+
+### 4.6 `set3DENMissionAttribute` prend une section, pas un tableau
+
+Le piège est asymétrique et c'est ce qui le rend vicieux :
+
+| Sens de lecture | Ce qu'il faut passer |
+|---|---|
+| attribut → valeur | **tableau** `[section, value]` |
+| valeur → attribut | **chaîne** `"section"` |
+
+Écrire un tableau à l'envers est silencieusement accepté. Résultat : l'écriture
+échouait sans erreur, l'attribut restait à sa défaut. Trouvé en
+`fn_restoreSnapshot.sqf` et manifesté par AT16b.
+
+### 4.11 Le dialogue ne s'activait pas du tout (cause racine du "rien ne marche")
+
+Trois fautes empilees, chacune invisible sans une capture ou un log RPT. Ce
+sont elles, dans l'ordre, que le bouton Close ne faisait rien :
+
+1. **`findDisplay <idd>` ne fonctionne PAS dans le `onLoad` d'un display.**
+   Le display n'est pas enregistre au moment ou l'attribut `onLoad` s'execute.
+   Le vieux code faisait `if (isNull _d) exitWith {};` : sortie **silencieuse**,
+   aucun handler attache, aucun log. Et l'autotest passait parce qu'il appelait
+   les fonctions directement au lieu de cliquer.
+   -> `EEM_fnc_menuStatus` fait le `createDialog` puis cable dans un
+      `[] spawn { waitUntil { !isNull (findDisplay 313831) }; ... }`.
+
+2. **`createDialog` retourne un BOOLEEN, pas le display.** L'ecrire
+   `private _d = createDialog ...; if (isNull _d) ...` donne :
+   `Error isnull: Type Booléen, Objet, ..., Display (dialog) ... attendu`.
+   -> ne jamais passer le retour de `createDialog` a `isNull`.
+
+3. **Un `format` avec plus de `%N` que d'arguments leve**, et l'exception
+   remonte la chaine d'appels. Ici : 7 placeholders pour 6 arguments dans
+   `fn_menuAbout`, ce qui interrompait `menuTab` **avant** la fin du
+   changement d'onglet et laissait les trois panneaux empiles.
+   -> compter les `%N` a la main ne suffit pas ; le mettre en test.
+
+Leonk est invisible en relecture. Ce qui l'a revele : le log dit
+`menuWire: controls wired` alors que l'ecran montrait encore les trois
+panneaux, donc l'echappement etait plus loin. Un `diag_log` de "je suis
+arrive ici" vaut mieux qu'un `exitWith {}`.
+
+**Corollaire pour les tests :** un test qui appelle une fonction
+directement ne prouve pas que l'interface est cablee. `AT12`/`AT13` le
+verifient désormais en passant par `createDialog`, et `AT13` verifie le
+CONTRAT (les 17 controles attendus existent) au lieu d'un `lbSize` sur un idc
+qui changeait a chaque refonte. Un test couple a une numerotation casse des que
+le layout bouge — c'est l'inverse de l'usage d'un test de non-regression.
+
+### 4.10 `config.cpp` : trois pièges du parseur, tous mesurés en jeu
+
+Le parseur de config d'Arma ne dit pas **où** est l'erreur : il dit ce qu'il a
+compris, ce qui est souvent trompeur.
+
+| Erreur | Message du moteur | Correctif |
+|---|---|---|
+| `class RscText;` déclaré deux fois | `.RscText: Member already defined` | une seule déclaration, juste avant `RscDisplayEEM` |
+| accolade fermée par `]` au lieu de `}` | `/Controls/EEM_Pass/EEM_HostTopic/…/: Missing '}'` — un chemin de nesting, 20 lignes après la faute | `node tools/config_lint.cjs` |
+| `RscCombo` avec `class Items` imbriqué | `Config: 'c' after class Items` | évité : deux boutons **Public / Private** (idc 47 / 78) |
+
+Le deuxième est le pire : **onze occurrences** de la même faute, introduites
+d'un coup, et le moteur ne désignait qu'un chemin de nesting.
+`tools/config_lint.cjs` compte les accolades du bloc `RscDisplayEEM` en
+ignorant commentaires et chaînes, et signale le déséquilibre.
+
+Le choix des deux boutons n'est pas qu'un contournement. Un choix à deux états
+en boutons est plus lisible qu'un combo, et surtout l'état devient **explicite**
+(`EEM_hostVisibility`, posé par `EEM_fnc_menuSetVisibility`) au lieu d'être
+déduit de `lbCurSel`. Un état qu'on lit est vérifiable ; un état qu'on déduit ne
+l'est pas.
+
+
+## 4.12 Le balisage `RscStructuredText` est refuse par le moteur
+
+Mesure en run reel le 2026-09-27, sur l'onglet ABOUT :
+
+```
+21:38:04 XML parsing error: empty attribute name in tag 'size',
+         code: <size=1.15>ABOUT EEM</size><br/>...
+21:38:04 XML parsing error: empty attribute name in tag 'color',
+         code: <color='0.545,0.584,0.608'>...
+```
+
+Une erreur **par balise**, et le rendu affiche le texte brut. La forme du wiki
+n'est pas ce que ce moteur accepte. Le seul tag suruve : `<br/>`.
+
+Corollaire : `<color=...>` etant refuse, **une couleur par ligne est
+impossible dans un seul controle**. D'ou la refonte de ABOUT en 14 `RscText`
+(50, 100-103, 110-114, 120-124), chacun avec son `colorText[]`. C'est moins
+elegant qu'une chaine unique et c'est la seule forme qui rend.
+
+Et surtout : `EEM_lbcdontload` est une **directive de preprocesseur**. Ecrire
+son nom dans une chaine ne produit aucun saut de ligne a l'execution. Il n'y a
+pas de constante `newline` en SQF ; un retour a la ligne se fait par un
+controle, ou par un caractere reel insere dans la chaine.
+
+-> Regle : dans un `.sqf`, une couleur ou une taille passe par les proprietes
+du controle, jamais par du balisage. Raison measurable en RPT, pas une
+preference.
+
+## 4.13 Chercher `};` dans un bloc de config : le piege du `index()`
+
+```python
+k = text.index('};', j) + 2   # ❌ coupe le bloc en plein milieu
+```
+
+Chaque valeur d'un bloc de config **se termine par `};`** :
+`colorText[] = {0.761, 0.788, 0.804, 1};`. Donc `index('};')` trouve la
+**premiere ligne de couleur** de la classe, pas sa fin. Le resultat : la
+classe perd son `{`, il reste un `};` orphelin, et `config_lint` accuse
+`min depth -1`. C'est exactement le symptome du §4.10, ligne 2, et il revient
+parce que la meme idee（「 chercher le `};` de fin de bloc」) est fausse dans
+ce contexte.
+
+-> Compter les accolades pour extraire une classe, et mettre des `{}` (ou des
+`()`) autour de tout `index()`/`substring()` quand le separateur peut
+apparaitre a l'interieur.
+
+## 4.14 Un checker doit distinguer « affiche » de « cable »
+
+`tools/check_dialog.cjs` detecte les boutons qui rendent mais ne font rien
+(le bug « Close ne fait rien »). En ajoutant les 8 pastilles de couleur, la
+recherche litterale `displayCtrl 90` a signale 8 boutons morts alors qu'ils
+etaient cables par une boucle `displayCtrl (90 + _i)`. Deux fautes successives,
+ instructive :
+
+1. **`buttons` venait d'une regexp, donc ses entrees etaient des chaines ;
+   `expandLoopedIdcs` produisait des nombres.** `Set.has` compare en
+   SameValueZero : `has("90")` est `false` contre un `Set` contenant `90`. Les
+   deux codes « fonctionnaient » et le resultat etait faux dans les deux sens.
+   -> `Number()` des deux cotes, jamais faire confiance a l'appelant.
+2. **Compter un `displayCtrl` dans une boucle comme un cablage.** C'etait
+   trop laxiste : `fn_menuShowYou` repint les memes pastilles pour montrer
+   laquelle est choisie, donc supprimer le vrai handler de fil passait quand
+   meme. Une boucle ne compte que si elle contient `ctrlAddEventHandler`.
+
+Le test negatif compte autant que le test positif : `for "_i" from 0 to 6` doit
+faire echouer le checker sur l'idc 97. Un checker qu'on n'a jamais vu
+echouer est un checker qu'on ne peut pas croire.
+
+## 4.15 Le `foreach` SQF expose un parametre nomme `_x`
+
+```sqf
+{ private _cid = _x getOrDefault [...]; ... } forEach _cache;
+```
+
+Donc dans le corps, `_x` est le **courant**, pas la variable exterieure. Si
+le `forEach` fournit un nom, l'element est `_x` par defaut. Ecrire `forEach
+_c` et puis utiliser `_c` dans le corps lit la mauvaise variable — ou, si
+`_c` n'existe pas, leve `Variable undefined`.
+
+-> Ne pas nommer un `forEach` et utiliser un autre nom dans le corps. Le
+`for "_i" from ... to ...` avec `ctrlAddEventHandler` n'a pas ce probleme :
+`_this` y est le controle, ce qui est ce qu'on veut.
+
+
+Quatre de ces bugs étaient invisibles à la lecture et visibles à l'exécution.
+La règle :
+
+```bash
+# 1. tests protocolaires — rapide, à faire systématiquement
+node tests/run.ts
+
+# 2. typecheck
+cd server; ./node_modules/.bin/tsc --noEmit -p tsconfig.json
+
+# 3. les tests de sécurité
+node security/gate.test.mjs
+node security/semgrep-sqf.test.mjs
+
+# 3b. forme des modules exécutables (CJS + import type, cf §3)
+node tools/module_shape.cjs
+
+# 3c. structure SQF (parenthèses, accolades — cf §4.7)
+node tools/sqf_lint.cjs
+
+# 4. structure config (accolades du dialogue)
+node tools/config_lint.cjs
+
+# 5. packer
+python tools/pack_pbo.py
+
+# 6. build de test : SEULE façon de déclencher l'autotest
+python tools/pack_pbo.py --force-autotest
+
+# 7. dans Arma : ouvrir Eden (le build @EEM-TEST lance l'autotest tout seul)
+#    NE PAS utiliser -exec EEM_test_run : cette fonction n'existe pas.
+```
+
+**`EEM_test_run` n'existe pas dans l'addon.** Aucune commande ne peut l'appeler.
+Le seul déclencheur est l'ouverture d'Eden avec le build `@EEM-TEST`, qui force
+le crochet de `init3DEN.sqf` à `if (true) then`. C'est aussi pour ça qu'Eden
+s'ouvre tout seul sur cette machine : le profil de test le mémorise. Sinon il
+faut naviguer par l'interface.
+
+Ne pas conclure qu'un correctif SQF marche parce qu'il « a l'air correct ».
+`AT18b` a isolé le bug `setAttrSafe` ; sans lui, la cause était introuvable.
+
+## 6. L'autotest est la source de vérité du moteur
+
+`fn_autotest.sqf` couvre AT1 → AT18c. Chaque test écrit son résultat dans le
+log et incrémente `pass`/`fail`/`skip`. Le compte final est ce qu'on regarde en
+premier.
+
+État au 2026-09-27, **run réel le plus récent** :
+
+```
+DONE pass=27 fail=1 skip=2
+  AT15b redone                                     <- seul vrai défaut restant
+  AT16b missionRestore   SKIP   (voir §4.7, limite moteur mesurée)
+  AT17  pair             SKIP   (aucun pair attaché)
+```
+
+Progression mesurée depuis `pass=24 fail=4 skip=1`. Ce qui a changé :
+
+| Test | Avant | Cause |
+|---|---|---|
+| AT6c `gapOrder` | FAIL → **PASS** | wrapper `setAttrSafe` corrigé |
+| AT18b `wrapperSetPosition` | FAIL → **PASS** | idem — c'est le bug critique |
+| AT18c `varArrayMatchesLiteral` | nouveau → **PASS** | tableau de variables == littéral |
+| AT16b `missionRestore` | FAIL → **SKIP** | le moteur ne persiste pas, voir §4.7 |
+
+AT15b `redone` reste un vrai défaut : le redo est soumis mais l'état ne revient
+pas. Non diagnostiqué.
+
+**Ce qui n'est PAS verifie au 2026-09-27 (ne pas lire `27/1/2` comme couvrant
+tout) :** le run de reference ci-dessus date d'avant l'ajout du 4e onglet `YOU`
+(pastilles de couleur, pseudo) et avant la refonte d'ABOUT en 14 `RscText`. Le
+dernier lancement a confirme ce qui pouvait l'etre sans ouvrir Eden :
+
+```
+21:44:16 @EEM-TEST\addons\eem.pbo charge
+21:44:23 [EEM] preInit: defaults ready
+0 erreur, 0 "XML parsing error"
+```
+
+L'autotest n'a pas demarre parce que **le monde n'a pas ete ouvert** — Eden ne
+s'ouvre pas tout seul sur ce poste, et un clic automate atterrit sur le
+selecteur de monde (§4.11). Donc pour l'onglet `YOU` et ABOUT : config et SQF
+valides au chargement, **rendu non confirme**. Ne pas ecrire « ca marche » tant
+qu'un `DONE` et une capture ne sont pas la.
+
+## 6b. Ce qui reste ouvert, et dans quel ordre
+
+| Item | Etat | Note |
+|---|---|---|
+| `AT15b redone` | FAIL | seul vrai defaut moteur connu |
+| i18n FR/EN | absent | pas de table de traduction ; tout est en anglais en dur |
+| couleur par utilisateur | fait, non verifie en jeu | `theme/tokens.json` `peerColors`, `fn_colorPick`, `server/src/presence.ts` `sanitizeColor` |
+| pseudo par utilisateur | fait, non verifie | `fn_menuApplyYou`, `EEM_name` |
+| diffs / activite par utilisateur en Eden | absent | la presence ne dessine que position + edition |
+| onglet `YOU` en 4 onglets | non verifie | cf. ci-dessus |
+| `launcher/src/ui/launcher.css` redeminit `:root` | ouvert | `theme.css` est genere mais.ecrase ; le theme n'est donc pas encore la source unique effective |
+
+
+## 4.7 Le piège le plus cher : un abort SILENCIEUX
+
+`fn_setAttrSafe.sqf` était un **no-op silencieux** : aucune erreur, aucun log,
+aucun attribut écrit. Toute transformation et tout attribut distants
+disparaissaient. `AT18` (la même commande moteur appelée directement) passait,
+`AT18b` (via le wrapper) échouait — c'est ce couple qui a isolé la cause.
+
+Trois corrections ont échoué avant la bonne, chacune avec un symptôme
+différent :
+
+| Version | Symptôme observé |
+|---|---|
+| `if (_this select 3) then` | `if (nil)` lève, l'instruction est abandonnée |
+| `private _doRemove = …;` puis `if (_doRemove)` | `Variable undefined: _doremove` |
+| `if (isNil "_key") exitWith {}` sur un param | `isNil` ne voit pas le local → le garde part à chaque appel, bloc vide donc **aucune trace** |
+| **inlining, sans `if/else`, sans `isNil` sur un param** | **fonctionne** |
+
+Règles, valables pour tout le SQF du dépôt :
+
+1. **Ne lis jamais un local déclaré sur la ligne précédente.** Le
+   preprocesseur d'un fichier `CfgFunctions` est traité ligne par ligne et
+   cette frontière n'est pas fiable. Écris l'expression entière sur une ligne.
+2. **Pas de `isNil` sur un nom lié par `params`.** Teste `(count _this) < N`.
+3. **Pas de `if/else` autour d'une écriture.** Utilise des `exitWith` précoces,
+   chacun avec un corps qui journalise.
+4. **Toute sortie doit laisser une trace.** Un `exitWith {}` vide est interdit :
+   c'est un no-op sans preuve.
+
+**Symptôme clé :** si un `step NN` disparaît du log (25 puis 27, sans 26), le
+code entre les deux ne s'exécute pas. C'est la signature de cet abort, pas un
+problème de synchronisation.
+
+Corollaire : **une seule instruction invalide dans un `.sqf` fait échouer la
+compilation du fichier entier.** L'autotest s'arrête complètement, sans aucune
+ligne FAIL, et l'erreur n'apparaît qu'au chargement du mod, ~20 s avant
+l'ouverture d'Eden. Mesuré le 2026-09-27 avec une forme à trois éléments
+involontaire de `set3DENMissionAttribute`, puis avec une parenthèse manquante.
+`node tools/sqf_lint.cjs` attrape le cas mécaniquement.
+
+## 4.8 `atCheck` : le 4e argument est une chaîne
+
+```sqf
+// ❌ silencieusement ignoré, produit un FAIL qui paraît un vrai bug
+["AT16b.x", false, "detail", true] call EEM_fnc_atCheck;
+
+// ✅
+["AT16b.x", false, "detail", "raison du skip"] call EEM_fnc_atCheck;
+```
+
+Le test interne est `isEqualType ""`. Un booléen passe droit et le skip est
+raté — coûteux : `pass=27 fail=1` est devenu `pass=27 fail=2` pendant un cycle.
+
+## 4.9 `set3DENMissionAttribute` ne persiste pas
+
+Mesuré deux fois en run réel : écrire un attribut personnalisé de mission
+retourne `null` et la relecture est vide, **aussi bien** avec une section
+littérale qu'avec une section variable. Donc la session Eden non sauvegardée ne
+conserve pas ces attributs.
+
+Conséquences :
+
+- `AT16b` est reported SKIP avec la raison, pas FAIL. Un FAIL renvoyait vers
+  `fn_restoreSnapshot` pendant des heures alors que le moteur est la contrainte.
+- **`AT17` (le test pair) utilise ce même canal** via `EEM_pair_cmd`. Il n'a
+  encore jamais été validé en conditions réelles : `SKIP` tant qu'aucun pair
+  n'est attaché. Si le canal ne persiste pas, AT17 ne pourra jamais passer tant
+  que la mission n'est pas sauvegardée. **À traiter avant de croire AT17 vert.**
+- `init3DEN` lit `EEM_url` et retombe sur le défaut : la lecture « fonctionnait »
+  seulement parce que le défaut la masquait. Ne pas s'en servir comme preuve
+  que l'attribut existe.
+
+
+## 7. Fichiers à ne pas éditer à la main
+
+| Fichier | Pourquoi |
+|---|---|
+| `build/` | généré par `tools/pack_pbo.py` |
+| `security/reports/*` | généré par les workflows, sauf `.gitkeep` |
+| `server/node_modules/` | dépendances dev |
+| `tests/RESULTS.md` | généré par `node tests/run.ts` ; ne pas commiter les modifications |
+| `*.pbo` | binaire |
+
+## 8. Conventions de commit
+
+- Un sujet, un changement. Le style du dépôt est impératif, sans point final.
+- Pas de `Co-Authored-By`.
+- Pas de `git commit` / `push` / `merge` sans demande explicite.
+- Corps du commit : **pourquoi**, pas *quoi*. Le diff montre le quoi.
+
+## 9. Où regarder en premier
+
+| Question | Fichier |
+|---|---|
+| Comment construire et installer | `docs/BUILD.md` |
+| Syntaxe SQF / TypeScript / config, avec sources | `docs/REFERENCE.md` |
+| Comment le flux fonctionne | `docs/ARCHITECTURE.md` |
+| Format de message | `docs/PROTOCOL.md` |
+| Résolution de conflits | `docs/CONFLICTS.md` |
+| Branches, merge | `docs/BRANCHES.md` |
+| Ce qui est vérifié et comment | `docs/TESTING.md` |
+| Journal des runs Arma réels | `docs/3DEN_API_AUDIT.md` |
+| Sécurité, pipeline | `docs/ci-cd.md` |
+| Signer et publier | `docs/WORKSHOP.md` |
+| Installer le launcher | `docs/LAUNCHER.md` |
+
+## 10. La porte de sécurité se teste elle-même
+
+```bash
+node security/gate.test.mjs        # 23 tests
+node security/semgrep-sqf.test.mjs # 24 tests
+```
+
+`security/gate.mjs` décide seul si une PR passe. Aucun scanner ne décide, et
+aucune IA : les règles sont du code lu ligne par ligne, versionné, testé.
+
+Les règles SQF sont un cas particulier à comprendre avant d'y toucher.
+Semgrep **n'a pas de langage SQF** (la liste officielle ne contient ni `sqf` ni
+aucun dialecte similaire) ; écrire `languages: [sqf]` fait échouer le fichier
+entier, donc l'étape SAST entière. D'où `languages: [generic]` +
+`pattern-regex`, qui sont des règles **texte** : elles ont des faux positifs et
+des angles morts, tous documentés dans `security/semgrep-sqf.yml` et dans
+`docs/ci-cd.md` §12.
+
+Conséquence à retenir : un jeu de règles qui ne signale rien est
+indiscernable d'un jeu de règles cassé. D'où `semgrep-sqf.test.mjs`, qui
+vérifie **les deux sens** — la règle doit tirer sur le bug réellement commité et
+rester silencieuse sur la forme corrigée. Il a déjà attrapé deux erreurs
+réelles : un lecteur YAML de test qui ne retirait pas les guillemets simples
+(donc aucune règle ne matchait), et une règle inversée qui signalait les 9
+appels corrects de `set3DENMissionAttribute`.

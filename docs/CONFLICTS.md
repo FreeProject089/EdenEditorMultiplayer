@@ -39,7 +39,7 @@ Native `do3DENAction "Undo"` is local-only and would revert whatever the local
 history top is — possibly someone else's just-applied remote op. Forbidden as
 a sync mechanism.
 
-Implemented (`addon/functions/fn_undo.sqf`, ENGINE-VERIFIED):
+Implemented (`addon/functions/fn_undoMyLast.sqf`, ENGINE-VERIFIED):
 1. `OnUndo`/`OnRedo` fires locally → re-diff (same path as capture) to discover
    what the engine actually reverted → published as the user's own op (correct
    attribution even when native undo hits a remote op).

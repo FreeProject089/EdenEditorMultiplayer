@@ -10,25 +10,34 @@ server orders operations, keeps revisions/snapshots, and broadcasts changes.
 EEM/
 ├── addon/        SQF 3DEN adapter (identity, capture, echo-guarded apply, presence, locks, undo, branches)
 ├── server/       zero-dependency Node session server (HTTP + WebSocket, same JSON)
-├── launcher/     Arma-styled desktop launcher (session browser, host flow, install panel)
+├── launcher/     Arma-styled web launcher (session browser, host flow, install panel)
 ├── extension/    transport-only callExtension spec (no game hooks, networking only)
 ├── tests/        protocol-level harness (real sockets) + Eden manual checklist
-└── docs/         ARCHITECTURE, PROTOCOL, 3DEN_API_AUDIT, CONFLICTS, SYNC, TESTING,
-                  LOBBY, COMPAT, LAUNCHER, BRANCHES, PAIR_TEST, WORKSHOP
+├── security/     dependency-free security gate + DAST surface definition
+└── docs/         BUILD, REFERENCE, ARCHITECTURE, PROTOCOL, 3DEN_API_AUDIT, CONFLICTS,
+                  SYNC, TESTING, LOBBY, COMPAT, LAUNCHER, BRANCHES, PAIR_TEST,
+                  WORKSHOP, ci-cd
 ```
 
-## Quick start (Milestone 1)
+## Quick start
 
 ```powershell
-# 1. start the server (TypeScript, runs directly on Node >= 22.18)
+# 1. build the addon (Arma 3 -> build\@EEM)
+python tools/pack_pbo.py
+
+# 2. start the server (TypeScript, runs directly on Node >= 22.18)
 node server/src/index.ts --port 8090
 
-# 2. run the protocol tests (real server + real WebSockets)
+# 3. run the protocol tests (real server + real WebSockets)
 node tests/run.ts
 
-# 3. (optional) the launcher UI — http://127.0.0.1:8181
+# 4. (optional) the launcher UI — http://127.0.0.1:8181
 node launcher/src/index.ts --port 8181 --server http://127.0.0.1:8090
 ```
+
+Full build, install and troubleshooting: **`docs/BUILD.md`**.
+Syntax and API reference with sources: **`docs/REFERENCE.md`**.
+Conventions and the traps already paid for: **`AGENTS.md`**.
 
 The launcher's **Install** panel detects a local Arma 3, installs/updates
 `@EEM` (PBO + `mod.cpp`), and initialises the server data directory.
@@ -40,27 +49,43 @@ signed, and this repo ships no keys. Everything else is in place (`$PBOPREFIX$`,
 `mod.cpp`, `versionStr`, `requiredAddons[]={"3DEN"}`, `is3DENmod=1`). Steps and
 the key-rotation rules: `docs/WORKSHOP.md`.
 
-Arma side: `py tools/pack_pbo.py` packs `addon/` into `build/@EEM/addons/eem.pbo`
+Arma side: `python tools/pack_pbo.py` packs `addon/` into `build/@EEM/addons/eem.pbo`
 (+ `tools/mod.cpp`); copy `build/@EEM` next to the game as `@EEM`, launch with
-`-mod=@EEM`, open Eden. `py tools/pack_pbo.py --force-autotest` builds the
+`-mod=@EEM`, open Eden. `python tools/pack_pbo.py --force-autotest` builds the
 `@EEM-TEST` variant that runs the engine self-test on every Eden open.
 Set mission attributes `EEM_url` (default `ws://127.0.0.1:8090`) and
-`EEM_session` before sharing the mission file.
+`EEM_session` before sharing the mission file. Details: `docs/BUILD.md`.
 
 ### Engine verification (Arma 3 2.22.154045, 2026-09-27)
 
-PBO loads clean (no config/compile errors). `@EEM-TEST` autotest was **run in a
-real Eden session** and reports:
+PBO loads clean, zero SQF errors in the RPT. The `@EEM-TEST` autotest was
+**run in a real Eden session** and reports:
 
 ```text
-[EEM-AT] DONE pass=23 fail=3 skip=1 failed=["AT6c.gapOrder","AT15b.redone","AT16b.missionRestore"]
+[EEM-AT] DONE pass=27 fail=1 skip=2 failed=["AT15b.redone"]
+[EEM-AT] SKIP AT16b.missionRestore AT16c measured: engine does not persist set3DENMissionAttribute in an unsaved Eden session
+[EEM-AT] SKIP AT17.pair no peer published EEM_pair_cmd within 25s
 ```
 
-`skip=1` is AT17 (the pair test), which correctly SKIPs when no second client is
-attached. **Three engine checks are still failing** — see
-`docs/3DEN_API_AUDIT.md` §11 for the current diagnosis. The extension transport
-is confirmed working in-engine: `%TEMP%\EEM_traffic.log` shows live
-`presence.state` / `presence.update` exchange between Eden and the server.
+`pass=27` is up from `pass=24` at the start of this work. The critical fix was
+`fn_setAttrSafe.sqf`, which was a **silent no-op**: no error, no log, nothing
+written, so every remote transform and every remote attribute silently
+vanished. Three earlier attempts to fix it failed with three different symptoms
+before the cause was found. `AT6c` and `AT18b` now pass; `AT18c` was added to
+prove a variable attribute array behaves like a literal one.
+
+Two skips are both **measured engine limitations, not code defects**:
+`set3DENMissionAttribute` does not persist a custom attribute in an unsaved
+Eden session (probed both ways), and `AT17` needs a real peer. The one genuine
+defect left is `AT15b.redone`. Details and the full diagnostic trail:
+`docs/3DEN_API_AUDIT.md` and `AGENTS.md` §4.7.
+
+> There is no `EEM_test_run` command. `-exec EEM_test_run` cannot work; the
+> only trigger is opening Eden with the `@EEM-TEST` build.
+
+The extension transport is confirmed working in-engine: `%TEMP%\EEM_traffic.log`
+shows live `presence.state` / `presence.update` exchange between Eden and the
+server.
 
 Engine-corrected API details are in `docs/3DEN_API_AUDIT.md` §9–11. Remaining
 manual checklist: `tests/eden_manual/EDEN_MANUAL_TESTS.md`.
@@ -78,6 +103,28 @@ Client A: create → move → rotate → attribute → delete. Client B reproduc
 steps. Server: sessions, client IDs, monotonic revisions, broadcast, dedupe,
 basic snapshot, reconnect catch-up. Convergence without echo loops is verified
 at protocol level by `tests/`; engine-level verification is manual (T1–T7).
+
+## Security
+
+A dependency-free gate plus DAST, no AI anywhere in the decision path:
+
+```powershell
+node security/gate.test.mjs    # 23 tests — run these before trusting the gate
+node security/gate.mjs         # decide against reports in security/reports/
+```
+
+Secrets, SAST (semgrep), dependencies and config (trivy fs), container image
+(trivy, documented stub — the project builds no image), and DAST (nuclei +
+OWASP ZAP, passive). Every scanner image is pinned by tag **and** digest, read
+from the registry API rather than guessed. One job decides: HIGH and CRITICAL
+block, MEDIUM is configurable, LOW and INFO never block, a missing report is a
+failure rather than a pass.
+
+`.github/workflows/security.yml` and the reusable `.github/workflows/dast.yml`
+cannot actually run yet — this repository has **no Git remote**, so there is
+nothing to trigger Actions. The digests were verified against the registry;
+the images were never executed. Details, including the known gaps:
+`docs/ci-cd.md`.
 
 ## Key design decisions
 
