@@ -37,13 +37,23 @@ Arma side: `py tools/pack_pbo.py` packs `addon/` into `build/@EEM/addons/eem.pbo
 Set mission attributes `EEM_url` (default `ws://127.0.0.1:8090`) and
 `EEM_session` before sharing the mission file.
 
-Engine verification (Arma 3 2.22, local, 2026-09-27): PBO loads clean (no
-config/compile errors in RPT); `@EEM-TEST` autotest **16/16 PASS** in a real
-Eden session (create/move/rotate/attribute/delete, ordered remote apply with
-gap buffering + idempotency + no-echo, Sync connections, selection filters,
-mission attrs, `OnHistoryChange`-fires-on-scripted-edit). Engine-corrected
-API details are in `docs/3DEN_API_AUDIT.md` §9–10. Remaining manual checklist:
-`tests/eden_manual/EDEN_MANUAL_TESTS.md`.
+### Engine verification (Arma 3 2.22.154045, 2026-09-27)
+
+PBO loads clean (no config/compile errors). `@EEM-TEST` autotest was **run in a
+real Eden session** and reports:
+
+```text
+[EEM-AT] DONE pass=23 fail=3 skip=1 failed=["AT6c.gapOrder","AT15b.redone","AT16b.missionRestore"]
+```
+
+`skip=1` is AT17 (the pair test), which correctly SKIPs when no second client is
+attached. **Three engine checks are still failing** — see
+`docs/3DEN_API_AUDIT.md` §11 for the current diagnosis. The extension transport
+is confirmed working in-engine: `%TEMP%\EEM_traffic.log` shows live
+`presence.state` / `presence.update` exchange between Eden and the server.
+
+Engine-corrected API details are in `docs/3DEN_API_AUDIT.md` §9–11. Remaining
+manual checklist: `tests/eden_manual/EDEN_MANUAL_TESTS.md`.
 
 That autotest is single-client (it feeds remote ops in synthetically). **AT17**
 is the pair test: one real Eden instance plus `node tests/eden_pair.ts` acting

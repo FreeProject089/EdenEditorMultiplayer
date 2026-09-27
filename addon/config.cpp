@@ -228,7 +228,11 @@ class display3DEN {
                 };
                 class EEM_BranchMerge {
                     text = "EEM Merge branch into main";
-                    tooltip = "Host/admin. Needs a name: [] call EEM_fnc_menuBranchMerge; \"name\"; \"ours|theirs|fail\";";
+                    // ENGINE-VERIFIED 2026-09-27: the config parser does NOT
+                    // understand \" escapes -- it reads the backslash as a
+                    // string terminator and the whole addon fails to load. Keep
+                    // tooltips free of double quotes.
+                    tooltip = "Host/admin. Needs a branch name; optional strategy: ours (default), theirs, fail";
                     action = "[] call EEM_fnc_menuBranchMerge;";
                 };
             };

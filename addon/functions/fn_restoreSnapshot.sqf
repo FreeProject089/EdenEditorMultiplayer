@@ -63,7 +63,17 @@
         {
             private _dot = _x find ".";
             if (_dot > 0) then {
-                ((_x select [0, _dot])) set3DENMissionAttribute [[_x select [_dot + 1]], _y];
+                // ENGINE-VERIFIED 2026-09-27: set3DENMissionAttribute takes
+                // [section, value] where section is a STRING. Passing
+                // (_x select [_dot+1]) (an array) threw
+                // "Type Array, String expected" and silently dropped every
+                // mission attribute on restore.
+                private _rest = _x select [_dot + 1];
+                if (_rest isEqualType []) then {
+                    if ((count _rest) > 0) then {
+                        ((_x select [0, _dot])) set3DENMissionAttribute [_rest select 0, _y];
+                    };
+                };
             };
         } forEach _miss;
     };

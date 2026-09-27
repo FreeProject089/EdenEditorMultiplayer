@@ -277,11 +277,14 @@
     private _restOk = (!(isNull _ra16)) && {(isNull _rb16)} && {((missionNamespace getVariable ["EEM_lastApplied", -1]) == 900)};
     ["AT16.restore", _restOk, format ["a=%1 bGone=%2 last=%3", !isNull _ra16, isNull _rb16, missionNamespace getVariable ["EEM_lastApplied", -1]]] call EEM_fnc_atCheck;
     // Throw-proof compare (never feed possibly-nil into isEqualTo/|| — the
-    // exotic-bool trap): narrow by isEqualType first, compare strings with ==.
+    // exotic-bool trap, and `private _x = nil` makes _x UNDEFINED so a bare
+    // isEqualType on it throws). Narrow with isNil, then compare strings.
     private _mp16 = "Scenario" get3DENMissionAttribute "EEM_probe16";
     private _mpOk = false;
-    if ((_mp16 isEqualType "") && {(_mp16 == "hi16")}) then { _mpOk = true; };
-    if ((_mp16 isEqualType []) && {(_mp16 isEqualTo ["hi16"])}) then { _mpOk = true; };
+    if (!isNil "_mp16") then {
+        if ((_mp16 isEqualType "") && {(_mp16 == "hi16")}) then { _mpOk = true; };
+        if ((_mp16 isEqualType []) && {(_mp16 isEqualTo ["hi16"])}) then { _mpOk = true; };
+    };
     ["AT16b.missionRestore", _mpOk, format ["probe=%1", _mp16]] call EEM_fnc_atCheck;
     // Cleanup: remove the restored soldier + probe attr, leave no residue.
     private _ca = [_u16a] call EEM_fnc_edenOfUuid;
@@ -299,13 +302,28 @@
     // exercises the full round trip: peer -> server -> engine.
     //
     // Solo runs (no peer) must SKIP, never FAIL. See EEM_fnc_atCheck's 4th arg.
+    //
+    // It runs in a SPAWNED SCHEDULED thread: the autotest body is UNSCHEDULED
+    // (AT6 needs collect3DENHistory), and `sleep` is illegal there —
+    // "Suspending not allowed in this context" (ENGINE-VERIFIED 2026-09-27).
+    // The summary moves in with it so DONE is still the last line.
+    [] spawn {
     private _cmd17 = "";
     private _wait17 = time + 25;
     while {time < _wait17} do {
         private _probe = "Scenario" get3DENMissionAttribute "EEM_pair_cmd";
-        if (_probe isEqualType "") then {
-            if (_probe != "") then { _cmd17 = _probe; break; };
+        // ENGINE-VERIFIED 2026-09-27: get3DENMissionAttribute returns nil for
+        // an UNKNOWN attribute, and `private _x = nil` leaves _x UNDEFINED in
+        // SQF — so `_probe isEqualType ""` then throws
+        // "Variable undefined in expression". Must test isNil first; this is
+        // the same guard init3DEN uses for EEM_url.
+        private _got = false;
+        if (!isNil "_probe") then {
+            if (_probe isEqualType "") then {
+                if (_probe != "") then { _cmd17 = _probe; _got = true; };
+            };
         };
+        if (_got) then { break; };
         sleep 0.25;
     };
     if (_cmd17 == "") then {
@@ -316,10 +334,12 @@
         // must be compared against what the peer actually sent.
         private _want17 = [];
         private _wprobe = "Scenario" get3DENMissionAttribute "EEM_pair_pos";
-        if (_wprobe isEqualType "") then {
-            private _parts = _wprobe splitString ",";
-            if ((count _parts) == 3) then {
-                _want17 = [parseNumber (_parts select 0), parseNumber (_parts select 1), parseNumber (_parts select 2)];
+        if (!isNil "_wprobe") then {
+            if (_wprobe isEqualType "") then {
+                private _parts = _wprobe splitString ",";
+                if ((count _parts) == 3) then {
+                    _want17 = [parseNumber (_parts select 0), parseNumber (_parts select 1), parseNumber (_parts select 2)];
+                };
             };
         };
         if (!(_want17 isEqualType []) || {(count _want17) != 3}) then { _want17 = [0, 0, 0]; };
@@ -377,3 +397,4 @@
     private _sk = missionNamespace getVariable ["EEM_atSkipNames", []];
     diag_log text format ["[EEM-AT] DONE pass=%1 fail=%2 skip=%3 failed=%4", _p, _f, count _sk, _fn];
     systemChat format ["[EEM-AT] DONE pass=%1 fail=%2", _p, _f];
+    };

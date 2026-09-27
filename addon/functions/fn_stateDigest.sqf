@@ -11,7 +11,10 @@
             };
         };
     } forEach _base;
-    sort _uuids;
+    // ENGINE-VERIFIED 2026-09-27: `sort _uuids;` is Command Script, not SQF,
+    // and made this whole function fail to compile (so the digest — and with
+    // it sync.verify — was dead). The SQF form applies sort TO the array.
+    _uuids sort true;
     private _lines = [];
     {
         private _dc = [_x] call EEM_fnc_dumpOfUuid;
@@ -28,7 +31,7 @@
                         _ap pushBack ((_x select 0) + "=" + ([_av] call EEM_fnc_valToJson));
                     };
                 } forEach [["description", 4], ["init", 5], ["name", 3]];
-                sort _ap;
+                _ap sort true;
                 _lines pushBack (_x + "|" + ([_ci] call EEM_fnc_kindAt) + "|" + _class + "|" + ([_dump select 0] call EEM_fnc_milliStr) + "|" + ([_dump select 1] call EEM_fnc_milliStr) + "|" + (_ap joinString ";"));
             };
         };
@@ -49,5 +52,5 @@
             };
         } forEach (_x select 1);
     } forEach (missionNamespace getVariable ["EEM_lastConns", []]);
-    sort _cl;
+    _cl sort true;
     ([(_lines joinString ";") + "#" + (_cl joinString ";")] call EEM_fnc_djb2hex)
