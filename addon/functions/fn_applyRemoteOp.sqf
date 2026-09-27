@@ -55,7 +55,13 @@
 
     diag_log text format ["[EEM] apply rev=%1 type=%2 uuid=%3 own=%4", _rev, (_op get "type"), (_op get "entityId"), _isOwn];
     if (_isOwn && {(_op get "type") == "entity.create"}) then {
-        // Order-only: entity already exists from the local gesture.
+        // Order-only: the entity already exists from the local gesture, and
+        // creating it again would duplicate it. But a REDO re-submits the same
+        // create AFTER undo removed the entity — so the shortcut must only
+        // apply when the entity really is present. ENGINE-VERIFIED
+        // 2026-09-27: unconditional skip made AT15.redone fail.
+        private _existing = [(_op get "entityId")] call EEM_fnc_edenOfUuid;
+        if (isNull _existing) then { [_op] call EEM_fnc_applySingle; };
     } else {
         [_op] call EEM_fnc_applySingle;
     };
