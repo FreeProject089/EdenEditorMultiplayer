@@ -1,0 +1,40 @@
+# Normalise text files to LF in the repository, and only LF in the working
+# tree. Sourced from the plan's requirement: scripts and deployment files must
+# have Unix line endings, because a CRLF in a shell script makes the shell
+# treat the '\r' as part of the last argument (a real failure mode, e.g.
+# `#!/bin/sh\r` is not executable).
+#
+# The Windows checkout converts LF to CRLF (core.autocrlf), which is fine for
+# the addon's CRLF-terminated .sqf files but wrong for every script and
+# workflow, so each class below pins its own eol.
+
+* text=auto eol=lf
+
+# Arma PBO: the packer writes binary content.
+*.pbo binary
+*.key text eol=lf
+*.bikey text eol=lf
+*.pbo.* binary
+
+# Workflows and CI
+*.yml text eol=lf
+*.yaml text eol=lf
+.github/** text eol=lf
+
+# Scripts: must stay LF or they break
+*.sh text eol=lf
+*.ps1 text eol=lf
+*.cjs text eol=lf
+*.mjs text eol=lf
+*.js text eol=lf
+tools/** text eol=lf
+security/** text eol=lf
+tests/** text eol=lf
+
+# SQF and C++ sources: LF everywhere; the packer handles the rest.
+*.sqf text eol=lf
+*.cpp text eol=lf
+*.h text eol=lf
+
+# Windows-only native sources
+*.rc text eol=crlf

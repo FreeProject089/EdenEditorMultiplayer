@@ -1,0 +1,22 @@
+# Semgrep exclusions (versioned, with a reason for every entry).
+#
+# Semgrep reads .semgrepignore for PATHS to skip, one glob per line. It does
+# not read rule exclusions, so rule-level tuning belongs in the ruleset passed
+# to `--config`; this file is about not wasting time on generated or
+# non-source trees.
+#
+# CURRENTLY EMPTY ON PURPOSE: nothing is excluded. The point of running Semgrep
+# is to look at everything that ships, and a skipped path is a blind spot that
+# nobody reviews.
+#
+# Legitimate candidates, each with its justification:
+#   - build/          # generated PBO binaries, not source
+#   - node_modules/   # third-party, audited by trivy fs instead
+#   - addon/          # NOT excludable: it is the product's real source code.
+#                     SQF is the surface that has produced the most defects, so
+#                     excluding it would defeat the purpose of the SAST job.
+#
+# Note: addon/ has no Semgrep ruleset here yet. The SQF bugs this session found
+# (a `sort` used in Command Script form, an `if (nil)` that throws, a
+# backslash "escape" that does not exist) are exactly what a custom rule would
+# catch. See docs/ci-cd.md "Known gaps".

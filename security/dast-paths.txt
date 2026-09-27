@@ -1,0 +1,42 @@
+# Paths scanned by DAST. Versioned on purpose: the scan surface is a security
+# decision, not a runtime detail, so it must be reviewable in a diff.
+#
+# RULES
+# -----
+# * Only non-mutating routes. Every entry is a GET that changes nothing.
+# * No route that creates, closes, kicks, submits an op, installs a file or
+#   launches a process may ever appear here. The DAST jobs cannot POST.
+# * Absolute paths, one per line. Lines starting with # or / (other than a
+#   leading-path) are comments; blank lines are ignored.
+#
+# WHAT IS SAFE HERE
+# -----------------
+# Both services are read-only surfaces at these paths:
+#   EEM server  : /health, /v1/sessions          (public, no secrets)
+#   EEM admin   : /admin/, /admin/api/*         (token-gated in production;
+#                                                  open by default in dev, which
+#                                                  is why the DAST host guard
+#                                                  exists at all)
+#   EEM launcher: /, /launcher.css, /launcher.js (static UI)
+#
+# WHAT IS DELIBERATELY ABSENT
+# ---------------------------
+#   POST /v1/session           creates a session
+#   POST /v1/send             submits an operation
+#   GET  /v1/poll              state-dependent, not interesting
+#   POST /admin/api/close      destroys a session
+#   POST /admin/api/snapshot   writes a snapshot
+#   POST /admin/api/kick       evicts a client
+#   POST /api/install          WRITES FILES on the machine running the launcher
+#   POST /api/launch           SPAWNS A PROCESS
+# A crawler that reached any of those would either destroy data or, for
+# /api/install and /api/launch, execute code. They are reachable, so the
+# protection is the crawler never being pointed at them: a passive spider only
+# follows GET links from the entry point, and the entry points below expose
+# none of them as links.
+
+/health
+/v1/sessions
+/admin/
+/launcher.css
+/launcher.js

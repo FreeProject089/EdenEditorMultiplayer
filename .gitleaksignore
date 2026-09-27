@@ -1,0 +1,22 @@
+# Gitleaks allow-list (versioned, with a reason for every entry).
+#
+# Format: one fingerprint per line, optionally followed by a comment.
+# Get a fingerprint with:
+#   gitleaks detect --source . --report-format json --redact
+#   # then: jq -r '.[] | .Fingerprint' gitleaks.json
+#
+# Review rule: an entry is justified only if the match is a FALSE POSITIVE or a
+# value that is public by design. Never add an entry to silence a real secret —
+# rotate the credential instead, then add the fingerprint so the history scan
+# is green.
+#
+# CURRENTLY EMPTY ON PURPOSE.
+# A full-history scan (scheduled job) found no credential-shaped string in the
+# 15 commits of this repository, and the working tree is clean too, so there is
+# nothing to allow. This file exists so the workflow can point at a stable path
+# and so the first genuine false positive has an obvious home.
+#
+# Candidates you may need later, each with its justification:
+#   - Documentation showing a fake token shape, e.g.
+#       docs/REFERENCE.md:AKIAIOSFODNN7EXAMPLE: AWS's own documentation key
+#   - security/gate.test.mjs fixtures: a synthetic finding, not a credential

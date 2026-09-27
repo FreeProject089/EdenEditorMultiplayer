@@ -1,0 +1,172 @@
+# Semgrep rules for the EEM SQF addon.
+#
+# Written to catch the defect classes this project has already paid for. Every
+# rule below exists because the pattern produced a real bug that survived
+# review, and in three cases survived a green test run.
+#
+# Run as an EXTRA ruleset alongside --config auto:
+#   semgrep ci --config auto --config security/semgrep-sqf.yml ...
+#
+# WHY `generic` AND REGEX
+# ------------------------
+# Semgrep has no SQF language. The supported list is C, C++, C#, Go, Java,
+# JavaScript, TypeScript, Python, Ruby, PHP, Rust, generic, and a set of
+# experimental ones; SQF is not among them
+# (https://semgrep.dev/docs/supported-languages/). So:
+#
+#   * `languages: [sqf]` would make semgrep reject the whole file, and the
+#     SAST step would fail for a reason unrelated to the code;
+#   * `languages: [generic]` with `pattern-regex` and a `paths.include` scope
+#     is the only form that actually works.
+#
+# Consequence, stated plainly: these are TEXT rules, not AST rules. They have
+# false positives and they have blind spots. They are a cheap net under the
+# engine autotest, not a replacement for it. See docs/ci-cd.md section 12.
+#
+# STATUS: this ruleset has NEVER BEEN EXECUTED. Semgrep is not installed
+# locally and this repository has no Git remote, so no CI run has happened.
+# Treat rule tuning as unverified until the first real run.
+
+rules:
+  # ---------------------------------------------------------------- 2.2
+  # get3DENMissionAttribute returns nil when absent, and nil in a condition is
+  # an ERROR, not a false. Cause of AT16b.
+  - id: eem-sqf-mission-attr-in-condition
+    languages: [generic]
+    severity: ERROR
+    message: >-
+      get3DENMissionAttribute returns nil when the attribute is absent, and nil
+      in a condition is a type error, not a false. Extract it into a variable
+      and test with isNil:
+        private _v = get3DENMissionAttribute _attr;
+        if (!isNil "_v") then { ... };
+      See docs/REFERENCE.md section 2.2.
+    paths:
+      include: ["addon/"]
+    pattern-regex: 'if\s*\([^;\n]*get3DENMissionAttribute'
+
+  # ---------------------------------------------------------------- 2.4
+  # if ($x select N) is a zero test, not a boolean test. Most expensive bug of
+  # the project: every remote transform and attribute was a silent no-op.
+  - id: eem-sqf-select-as-boolean
+    languages: [generic]
+    severity: ERROR
+    message: >-
+      if ($X select N) is a zero test, not a boolean test. If the argument is a
+      flag, compare strictly: _b = (($this select N) isEqualTo true);
+      Never pass a flag through select without isEqualTo true.
+      See docs/REFERENCE.md section 2.4 and AGENTS.md section 4.4.
+    paths:
+      include: ["addon/"]
+    # No pattern-not-regex: the regex already cannot match the correct form,
+    # because `if ((_this select 3) isEqualTo true) then` has `isEqualTo true)`
+    # between the select's paren and `then`. A negative pattern would be applied
+    # to the WHOLE FILE in generic mode, so one correct call site would silence
+    # the rule for every bad one in the same file.
+    #
+    # SQF has no `$` sigil: the keyword is `this`, and `params ["_this"]` binds
+    # it as `_this`. Both spellings are accepted here.
+    #
+    # KNOWN BLIND SPOT: a flag passed as a differently named argument, e.g.
+    # `if (_args select 2) then`, is not matched. Broadening the pattern to any
+    # `X select N` would fire on the legitimate `if (_arr select 0) != ""` idiom,
+    # and generic mode cannot express "not followed by a comparison".
+    pattern-regex: 'if\s*\(\s*\(?\s*_?\$?this\s+select\s+\d+\s*\)*\s*then'
+
+  # ---------------------------------------------------------------- 2.1
+  # sort is a unary operator, not a command. `sort _array` compiles and does
+  # nothing. Found three times in fn_stateDigest.sqf, which made the state
+  # digest dead code and made verify check nothing.
+  - id: eem-sqf-sort-command-form
+    languages: [generic]
+    severity: ERROR
+    message: >-
+      sort is a unary operator; the only correct form is
+      `_array = _array sort true;`. `sort _array` parses as a call to an
+      unknown function and is silently ignored.
+      See docs/REFERENCE.md section 2.1.
+    paths:
+      include: ["addon/"]
+    pattern-regex: '(=\s*sort\s+\$?\w)|(^\s*sort\s+\$?\w)'
+
+  # ---------------------------------------------------------------- 2.5
+  # sleep outside a scheduled thread is an engine error. AT17 had to be moved
+  # into a spawn for this reason.
+  #
+  # SCOPED DELIBERATELY to addon/scripts and config.cpp. A text rule cannot
+  # prove the absence of a wrapping spawn, so applied to addon/functions it
+  # fires on all 7 legitimate sleeps in fn_autotest.sqf (AT17 is inside a
+  # spawn). Those are the highest-noise false positives a rule set can have:
+  # they teach people to ignore the tool. The real risk is a sleep in a script
+  # or in a config action string, which cannot be wrapped in a spawn at all.
+  # A precise version needs an SQF grammar, which semgrep does not have.
+  - id: eem-sqf-sleep-unscheduled
+    languages: [generic]
+    severity: WARNING
+    message: >-
+      sleep is not allowed outside a scheduled thread (event handler, UI
+      callback, config action) and raises an engine error. Wrap the body in
+      `[] spawn { ... }`. Scoped to scripts/ and config.cpp on purpose; see
+      this file's header. See docs/REFERENCE.md section 2.5.
+    paths:
+      include:
+        - addon/scripts/
+        - addon/config.cpp
+    pattern-regex: '^\s*sleep\s+[0-9]'
+
+  # ---------------------------------------------------------------- 2.3
+  # SQF has no backslash escape. In config.cpp it is worse than a stray
+  # backslash: the parser reads it as a string terminator and the WHOLE addon
+  # fails to load.
+  - id: eem-sqf-backslash-escape
+    languages: [generic]
+    severity: ERROR
+    message: >-
+      SQF and the Arma config parser have no backslash escape. Double the quote
+      (`""`) or use single quotes ('...'). In config.cpp a stray backslash stops
+      the entire addon from loading. See docs/REFERENCE.md sections 2.3 and 3.1.
+    paths:
+      include: ["addon/"]
+    pattern-regex: '\\"'
+
+  # ---------------------------------------------------------------- 2.6
+  # set3DENMissionAttribute is asymmetric. The canonical form used throughout
+  # this repo is the BINARY one, with the array as the VALUE:
+  #     _section set3DENMissionAttribute [class, value]
+  # so flagging the array there would hit every correct call site. The defect
+  # is passing the ARRAY where the section belongs, or using the unary command
+  # form. That is what these two patterns catch.
+  #
+  # Verified against the tree: the inverted version of this rule produced 9
+  # findings on correct code, which is how the mistake was caught.
+  - id: eem-sqf-set-mission-attr-wrong-shape
+    languages: [generic]
+    severity: ERROR
+    message: >-
+      Wrong shape for set3DENMissionAttribute. The correct form is
+      `_section set3DENMissionAttribute [class, value]` (binary operator, array
+      is the value). An array on the LEFT of the operator, or the unary command
+      form set3DENMissionAttribute [section, value], is silently accepted and
+      the attribute is simply not written. See docs/REFERENCE.md section 2.6.
+    paths:
+      include: ["addon/"]
+    pattern-regex: '\[[^\]]*\]\s*set3DENMissionAttribute|^\s*(?:private\s+_\w+\s*=\s*)?set3DENMissionAttribute\s*\['
+    pattern-not-regex: '^\s*//'
+
+  # ---------------------------------------------------------------- 4.2
+  # A user-supplied string interpolated raw into a JSON body produces
+  # malformed JSON, and the frame is dropped SILENTLY. The unescaped branch
+  # name in fn_menuBranchMerge.sqf did exactly this.
+  - id: eem-sqf-raw-interp-into-json
+    languages: [generic]
+    severity: WARNING
+    message: >-
+      A variable is interpolated raw into a JSON body. Any quote or control
+      character in it makes the JSON malformed and the frame is dropped without
+      an error. Escape it first:
+        format [',"name":"%1"', ([_name] call EEM_fnc_jsonEscape)]
+      See docs/REFERENCE.md section 4.2.
+    paths:
+      include: ["addon/"]
+    pattern-regex: '"(name|strategy|value|sessionId)"\s*:\s*"%1"'
+    pattern-not-regex: 'jsonEscape'

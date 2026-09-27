@@ -1,0 +1,25 @@
+# Trivy allow-list (versioned, with a reason for every entry).
+#
+# Format:
+#   <id>            e.g. CVE-2026-1234
+#   <id> <target>   e.g. CVE-2026-1234 server/package.json
+#
+# Review rule: an entry means "we accept this risk". Write down WHY and WHO
+# decided. An accepted CVE is not a free pass: prefer upgrading, and record the
+# upgrade window if you must defer.
+#
+# CURRENTLY EMPTY ON PURPOSE.
+# This project has no runtime dependency (see server/package.json: the deployed
+# runtime is plain Node with zero npm packages). The only packages are dev-only
+# (typescript, @types/node) and never ship. Trivy fs is kept because it also
+# scans misconfiguration, which is the part that has actually found things.
+#
+# What would legitimately land here, with an example justification:
+#   - A CVE with no upstream fix, dev-only, not reachable at runtime:
+#       CVE-2026-XXXX  server/package.json   # dev-only, no fix published
+#   - A misconfiguration the project deliberately accepts, e.g. running the
+#     launcher bound to 0.0.0.0. See docs/LAUNCHER.md "Configuration".
+#
+# `--ignore-unfixed` is deliberately NOT set globally: the gate reports
+# unfixed findings as advisories and SECURITY_BLOCK_UNFIXED decides whether
+# they block, which keeps the choice visible instead of hidden in a flag.
