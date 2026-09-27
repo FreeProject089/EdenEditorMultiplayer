@@ -1,1 +1,6 @@
 .Note.md
+node_modules/
+tests/.tmp-data*/
+server-8090.*
+*.log
+.DS_Store
