@@ -46,6 +46,53 @@
             systemChat format ["[EEM] %1 snapshots known (see RPT)", count _norm];
         };
         case "resync.required": { [] call EEM_fnc_requestSnapshot; };
+        // ---- Phase 12: git-like history (docs/BRANCHES.md) ----
+        case "branch.state": {
+            // A branch handover carries that branch's WHOLE folded state, not
+            // a tail: the client is leaving whatever it was on, so a replay
+            // from `since` would be wrong. Rebuild exactly like a restore.
+            private _bn = _m getOrDefault ["branch", "main"];
+            private _bs = _m getOrDefault ["state", nil];
+            if (isNil "_bs") then {
+                diag_log text format ["[EEM] branch %1 state missing", _bn];
+            } else {
+                diag_log text format ["[EEM] switching to branch %1 (rev %2)", _bn, _m getOrDefault ["revision", 0]];
+                systemChat format ["[EEM] branch -> %1", _bn];
+                [_bs] call EEM_fnc_restoreSnapshot;
+                missionNamespace setVariable ["EEM_branch", _bn];
+                missionNamespace setVariable ["EEM_lastSeq", _m getOrDefault ["seq", 0]];
+            };
+        };
+        case "branch.list": {
+            private _rows = [];
+            {
+                if (_x isEqualType createHashMap) then {
+                    _rows pushBack [_x getOrDefault ["name", "?"], _x getOrDefault ["base", 0], _x getOrDefault ["seq", 0], _x getOrDefault ["merged", false]];
+                };
+            } forEach (_m getOrDefault ["branches", []]);
+            missionNamespace setVariable ["EEM_branches", _rows];
+            diag_log text format ["[EEM] branches: %1 (current %2)", _rows, _m getOrDefault ["current", "main"]];
+        };
+        case "branch.merged": {
+            private _mn = _m getOrDefault ["branch", "?"];
+            private _mc = count (_m getOrDefault ["conflicts", []]);
+            systemChat format ["[EEM] merged %1 (%2 op(s)%3)", _mn, _m getOrDefault ["applied", 0], if (_mc > 0) then { format [" — %1 conflict(s) resolved to main", _mc] } else { "" }];
+            diag_log text format ["[EEM] branch.merged %1 applied=%2 conflicts=%3 entities=%4", _mn, _m getOrDefault ["applied", 0], _mc, _m getOrDefault ["conflictedEntities", []]];
+        };
+        case "branch.mergeFailed": {
+            private _fc = _m getOrDefault ["conflicts", []];
+            systemChat format ["[EEM] merge REFUSED — %1 conflict(s); main untouched", count _fc];
+            diag_log text format ["[EEM] branch.mergeFailed %1 conflicts=%2", _m getOrDefault ["branch", "?"], _fc];
+        };
+        case "diff.state": {
+            private _df = _m getOrDefault ["diff", createHashMap];
+            missionNamespace setVariable ["EEM_lastDiff", _df];
+            private _c = _df getOrDefault ["counts", createHashMap];
+            diag_log text format ["[EEM] diff %1..%2 created=%3 deleted=%4 modified=%5", _m getOrDefault ["from", 0], _m getOrDefault ["to", 0], _c getOrDefault ["created", 0], _c getOrDefault ["deleted", 0], _c getOrDefault ["modified", 0]];
+        };
+        case "revert.done": {
+            systemChat format ["[EEM] reverted to rev %1 (%2 op(s))", _m getOrDefault ["to", 0], _m getOrDefault ["applied", 0]];
+        };
         case "error": {
             diag_log text format ["[EEM] server error: %1 %2", _m getOrDefault ["code", "?"], _m getOrDefault ["detail", ""]];
         };

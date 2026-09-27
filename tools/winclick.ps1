@@ -1,0 +1,57 @@
+param(
+  [string]$ProcessName = "arma3_x64",
+  [int]$RX = -1,          # click X relative to the window rect (0..width)
+  [int]$RY = -1,          # click Y relative to the window rect
+  [string]$Keys = "",     # keys to send after the click, e.g. "{ENTER}" or "dd"
+  [int]$PostDelayMs = 0
+)
+$proc = Get-Process -Name $ProcessName -ErrorAction SilentlyContinue | Select-Object -First 1
+if (-not $proc) { Write-Output "process '$ProcessName' not running"; exit 1 }
+$proc.Refresh()
+$h = $proc.MainWindowHandle
+if ($h -eq 0) { Write-Output "no main window"; exit 1 }
+
+$sig = @"
+using System;
+using System.Runtime.InteropServices;
+public class Inp {
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int n);
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, IntPtr e);
+  [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint f, IntPtr e);
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+  public const uint LEFTDOWN = 0x02, LEFTUP = 0x04;
+  public static string Click(IntPtr h, int rx, int ry) {
+    RECT r; GetWindowRect(h, out r);
+    int ax = r.Left + rx, ay = r.Top + ry;
+    SetForegroundWindow(h);
+    System.Threading.Thread.Sleep(400);
+    SetCursorPos(ax, ay);
+    System.Threading.Thread.Sleep(250);
+    mouse_event(LEFTDOWN, 0, 0, 0, IntPtr.Zero);
+    System.Threading.Thread.Sleep(80);
+    mouse_event(LEFTUP, 0, 0, 0, IntPtr.Zero);
+    return "clicked abs(" + ax + "," + ay + ") win(" + r.Left + "," + r.Top + ")";
+  }
+  public static void Key(string ks) {
+    for (int i = 0; i < ks.Length; i++) {
+      char c = ks[i];
+      if (c == ' ') continue;
+      byte vk = (byte)System.Char.ToUpperInvariant(c);
+      keybd_event(vk, 0, 0, IntPtr.Zero);
+      System.Threading.Thread.Sleep(60);
+      keybd_event(vk, 0, 2, IntPtr.Zero);
+      System.Threading.Thread.Sleep(120);
+    }
+  }
+}
+"@
+if (-not ("Inp" -as [type])) { Add-Type -TypeDefinition $sig -ReferencedAssemblies System.Runtime.InteropServices }
+
+[void][Inp]::ShowWindow($h, 9)
+Start-Sleep -Milliseconds 300
+if ($RX -ge 0) { Write-Output ([Inp]::Click($h, $RX, $RY)) } else { [void][Inp]::SetForegroundWindow($h); Write-Output "focused only" }
+if ($Keys -ne "") { Start-Sleep -Milliseconds 500; [Inp]::Key($Keys); Write-Output "keys sent: $Keys" }
+if ($PostDelayMs -gt 0) { Start-Sleep -Milliseconds $PostDelayMs }

@@ -268,3 +268,87 @@ T1 create/move/rotate/delete round-trip; T2 echo-loop check (apply remote op,
 assert no new local op emitted); T3 drag coalescing; T4 undo labeling;
 T5 reconnect catch-up; T6 connection add/remove; T7 mission attribute.
 Each snippet logs PASS/FAIL to the Eden status bar and RPT.
+
+## 11. Engine verification log — session 2 (Arma 3 2.22.154045, 2026-09-27)
+
+Method: `tools/pack_pbo.py --force-autotest` -> installed to
+`Arma 3/@EEM-TEST`, launched with
+`-mod=@EEM-TEST -nosplash -skipIntro -noPause -window -name=EEMTest`, Eden
+opened from the main menu ("ÉDITEUR"). Driver scripts: `tools/wincap.ps1`
+(`PrintWindow` with `PW_RENDERFULLCONTENT` — a plain GDI screen capture of an
+accelerated window comes back white) and `tools/winclick.ps1` (absolute click
+from window-relative coordinates). Run with **no EEM server listening**: a live
+server on :8090 perturbs the synthetic-op autotest, which must stay hermetic.
+
+Result:
+
+```text
+[EEM-AT] DONE pass=23 fail=3 skip=1 failed=["AT6c.gapOrder","AT15b.redone","AT16b.missionRestore"]
+```
+
+`skip=1` is AT17 (pair test) skipping correctly with no peer attached.
+
+### Defects found and fixed in this session
+
+1. **`sort _array;` is not SQF.** `sort` is a command that applies *to* an
+   array (`_array sort true;`); the prefix form is Command Script. It made
+   `fn_stateDigest.sqf` fail to compile on all three of its occurrences, so
+   `EEM_fnc_stateDigest` was **dead** — and with it `sync.verify` and the
+   server/client convergence check. Symptom in the RPT:
+   `verify sent rev=900 digest=<null>`.
+2. **`set3DENMissionAttribute` section argument must be a string.** The
+   restore path passed an *array*, throwing
+   `Type Array, String expected`, which silently dropped **every** mission
+   attribute on snapshot restore (AT16b).
+3. **`private _x = nil` leaves `_x` UNDEFINED.** `get3DENMissionAttribute`
+   returns nil for an unknown attribute, so the follow-up
+   `_x isEqualType ""` threw `Variable undefined in expression`. `init3DEN`
+   already guards this for `EEM_url`; the autotest reads did not.
+4. **`sleep` is illegal in the autotest body.** That body must stay
+   UNSCHEDULED (AT6 needs `collect3DENHistory`), and
+   `Suspending not allowed in this context` was thrown 100+ times. AT17 now
+   runs in a spawned *scheduled* thread, with the summary moved inside it.
+5. **A `\"` escape in a config string aborts addon loading.** The Arma config
+   parser reads the backslash as a string terminator, not as a C++ escape:
+   `Missing ';' at the end of line` -> the whole addon fails to load. Also,
+   SQF has no backslash escape at all (a quote is doubled, `""`), so a `\"` in
+   an SQF string terminates it early and the tail parses as code.
+6. **Identity maps: 1-argument `missionNamespace getVariable` is unreliable in
+   an unscheduled context.** `registerEntity` and `edenOfUuid` obtained
+   *different* HashMap objects — the RPT showed
+   `edenOfUuid ...: not registered (map size 0)` immediately after a
+   successful `register`. Switched to the 2-argument form, which forces the
+   corollary: **a writer must write the map back**, because the 2-arg form
+   hands out a throwaway default when the variable is unset. Missing that
+   write-back regressed AT6a once during this session.
+7. **The "own create is order-only" shortcut is wrong for a redo.** An undone
+   entity no longer exists, so a re-submitted own `entity.create` must actually
+   be applied. Now conditional on the entity really being present.
+
+Defect 1, 2, 4, 5 and 7 are all invisible to the protocol suite; only a real
+Eden run surfaces them.
+
+### Still failing (not yet diagnosed to root cause)
+
+- `AT6c.gapOrder` — `lastApplied=3` but the position is unchanged, so the
+  buffered `entity.transform` ops are not being applied. `applyTransform`
+  resolves the entity through `edenOfUuid`; the identity lookup is returning
+  null by that point. Suspect the identity map being reset between the create
+  and the transforms (a live `session.state` from a peer rebuilds it).
+- `AT15b.redone` — the redo entity is still not restored.
+- `AT16b.missionRestore` — the mission attribute is still null after restore,
+  even with defect 2 fixed, so a second cause remains in the write path.
+
+### Transport: now VERIFIED, not UNVERIFIED
+
+§8 and §1 previously listed in-engine `callExtension` framing as UNVERIFIED.
+`%TEMP%\EEM_traffic.log` from a real Eden session shows the extension
+connected (`transport connect rc=0 res=["ok",0,0]`) and exchanging live frames
+with the server in both directions:
+
+```text
+RECV {"v":1,"kind":"presence.state","clients":[{"clientId":"ent_...","name":"EEMTest","role":"editor",...}]}
+SEND {"v":1,"kind":"presence.update","selection":[],"editing":"","camera":[[5212.92,4218.15,135.639],260.709]}
+```
+
+Presence arrives, is parsed, and is drawn. The framing works.

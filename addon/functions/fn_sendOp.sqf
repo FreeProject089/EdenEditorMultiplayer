@@ -17,6 +17,11 @@
     _preMap set [_opId, _pre];
     missionNamespace setVariable ["EEM_myPreimages", _preMap];
     if (_hasPre) then { _op deleteAt "_pre"; };
+    // Phase 12: tag the op with the branch this client is editing. The server
+    // re-attributes it authoritatively (it never trusts a client-supplied
+    // branch), but sending it keeps the op log readable and lets a client be
+    // honest about intent. See docs/BRANCHES.md.
+    _op set ["branch", missionNamespace getVariable ["EEM_branch", "main"]];
     // Record own ids for echo suppression + per-user undo stack
     private _seen = missionNamespace getVariable ["EEM_seenOpIds", []];
     _seen pushBack _opId;
