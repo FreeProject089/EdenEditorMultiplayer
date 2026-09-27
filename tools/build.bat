@@ -1,0 +1,126 @@
+@echo off
+REM ===========================================================================
+REM  EEM - build the addon and install it next to Arma 3.
+REM
+REM  Run this before opening the game. It builds @EEM, installs it, and with
+REM  --test builds the autotest variant @EEM-TEST.
+REM
+REM  WHY --install IS NOT OPTIONAL
+REM  ------------------------------
+REM  pack_pbo.py writes build\@EEM and stops. Arma loads its OWN copy from the
+REM  game folder. Without the install step a run tests whatever was already
+REM  there: a full autotest run passed against a PBO from an hour earlier, and
+REM  the only symptom in the RPT was an XML error for markup deleted two commits
+REM  before. The install prints the byte count it wrote, and this script then
+REM  compares the two files, so a stale install is visible BEFORE a run.
+REM
+REM  Options:
+REM     build.bat            build + install @EEM
+REM     build.bat --test     also build @EEM-TEST (enables the autotest hook)
+REM     build.bat --clean    remove build\ first
+REM
+REM  A batch file must not be edited with a blind find-and-replace. A stray
+REM  "echo." in this file was replaced by "endlocal & exit /b %FAILED%" on every
+REM  occurrence at once, which corrupted all of them. Read it, or rewrite it.
+REM ===========================================================================
+setlocal enabledelayedexpansion
+cd /d "%~dp0.."
+
+set FAILED=0
+set DO_TEST=0
+set DO_CLEAN=0
+for %%a in (%*) do (
+  if /i "%%a"=="--test"  set DO_TEST=1
+  if /i "%%a"=="--clean" set DO_CLEAN=1
+)
+
+echo.
+echo ============================================================================
+echo   EEM  -  build
+echo ============================================================================
+echo.
+
+where python >nul 2>&1
+if errorlevel 1 (
+  echo   FATAL: python not on PATH
+  endlocal & exit /b 1
+)
+
+set ARMA_DIR=C:\Program Files (x86)\Steam\steamapps\common\Arma 3
+if not "%EEM_ARMA_DIR%"=="" set ARMA_DIR=%EEM_ARMA_DIR%
+
+if not exist "!ARMA_DIR!" (
+  echo   ATTENTION : dossier Arma introuvable
+  echo     !ARMA_DIR!
+  echo   Definissez EEM_ARMA_DIR, par exemple :
+  echo     set EEM_ARMA_DIR=D:\SteamLibrary\steamapps\common\Arma 3
+  echo   Le build continuera, mais rien ne sera installe.
+  echo.
+)
+
+if "%DO_CLEAN%"=="1" (
+  echo   --clean : suppression de build\
+  if exist build rmdir /s /q build
+)
+
+echo [1/3] regeneration des fichiers derives
+node tools\gen_theme.cjs
+if errorlevel 1 set FAILED=1
+node tools\gen_i18n.cjs
+if errorlevel 1 set FAILED=1
+
+echo.
+echo [2/3] build + install de @EEM
+python tools\pack_pbo.py --install
+if errorlevel 1 set FAILED=1
+
+echo.
+echo [3/3] build + install de @EEM-TEST
+if "%DO_TEST%"=="1" (
+  python tools\pack_pbo.py --force-autotest --install
+  if errorlevel 1 set FAILED=1
+) else (
+  echo   ignore ^(passez --test pour l'autotest^)
+)
+
+REM ------------------------------------------------------------------ verify
+REM The point of --install is that both copies are the same file, so compare
+REM them. A first version parsed `dir` output with findstr and reported "nothing
+REM installed" on a run where the install had just printed a byte count - a
+REM check that cries wolf gets ignored, which is worse than no check.
+REM %%~zF is the size in bytes: no parsing, no locale, no findstr.
+echo.
+echo   verification : le fichier installe correspond-il au build ?
+set BUILT=0
+set INSTALLED=0
+if exist "build\@EEM\addons\eem.pbo" for %%F in ("build\@EEM\addons\eem.pbo") do set BUILT=%%~zF
+if exist "!ARMA_DIR!\@EEM\addons\eem.pbo" for %%F in ("!ARMA_DIR!\@EEM\addons\eem.pbo") do set INSTALLED=%%~zF
+
+if "!BUILT!"=="0" (
+  echo   ECHEC - build\@EEM\addons\eem.pbo introuvable
+  set FAILED=1
+) else if "!INSTALLED!"=="0" (
+  echo   ECHEC - rien d installe, voir le message du packer
+  set FAILED=1
+) else if "!BUILT!"=="!INSTALLED!" (
+  echo   OK  -  build et installation concordent ^(!BUILT! octets^)
+) else (
+  echo   ECHEC - build=!BUILT! octets, installe=!INSTALLED! octets
+  echo           Arma chargerait une version differente de celle que vous venez
+  echo           de compiler. C'est exactement ce que --install evite.
+  set FAILED=1
+)
+
+echo.
+echo ============================================================================
+if "%FAILED%"=="0" (
+  echo   Pour tester dans le jeu : -mod=@EEM-TEST, puis ouvrez Eden.
+  echo   Dans le RPT, cherchez   DONE pass=^<n^> fail=^<n^> skip=^<n^>
+  echo   Une ligne DONE sans "Error" : c'est le seul "ca marche" valable.
+) else (
+  echo   REFUS - une etape a echoue ^(voir ci-dessus^)
+)
+echo ============================================================================
+echo.
+
+endlocal & exit /b %FAILED%

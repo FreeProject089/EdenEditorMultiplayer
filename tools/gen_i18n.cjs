@@ -97,7 +97,7 @@ for (const [k, v] of tables.en) {
 // the line numbers in an error do not match the source - and an 11-element
 // params left _lang unbound, giving:
 //
-//     Error Variable ind��finie dans une expression: _lang
+//     Error Variable indfinie dans une expression: _lang
 //     File eem\functions\fn_tr.sqf..., line 18
 //
 // which cost a full engine run to read. Reading `this` by index has no such

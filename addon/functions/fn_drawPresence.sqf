@@ -42,12 +42,21 @@
                 };
             };
             if ((_sel isEqualType []) && {(count _sel) > 0} && {(count _sel) <= 20}) then {
+                // Their selection is drawn in THEIR colour, not a fixed green.
+                //
+                // The green halo was a placeholder for "someone else's
+                // selection", which answers "is anybody here" but not "which one".
+                // Colour is already in the presence frame and is already used
+                // for the name marker, so the selection is the same signal in a
+                // second place - and the two cannot disagree, because both read
+                // the same _col.
                 {
                     private _sent = [_x] call EEM_fnc_edenOfUuid;
                     if (!isNull _sent) then {
                         private _sp = [_sent, "position"] call EEM_fnc_getAttr;
                         if ((_sp isEqualType []) && {(count _sp) == 3}) then {
-                            drawIcon3D ["#(argb,8,8,3)color(0.5,1,0.5,0.8)", [1, 1, 1, 1], _sp, 0.7, 0.7, 0, "", 0, 0.03, "RobotoCondensed"];
+                            private _srgb = format ["%1,%2,%3,0.8", _col select 0, _col select 1, _col select 2];
+                            drawIcon3D ["#(argb,8,8,3)color(" + _srgb + ")", [1, 1, 1, 1], _sp, 0.9, 0.9, 0, "", 0, 0.035, "RobotoCondensed"];
                         };
                     };
                 } forEach _sel;

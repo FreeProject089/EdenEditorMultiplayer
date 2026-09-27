@@ -9,7 +9,7 @@ coûté du temps réel.
 ## 1. Projet en une phrase
 
 EEM est un mod Arma 3 pour l'éditeur Eden qui synchronise plusieurs
-collaborateurs en temps réel :属性, objets, attributs de mission, undo/redo,
+collaborateurs en temps réel : proprietes, objets, attributs de mission, undo/redo,
 présence, et un modèle de branches façon Git. Un serveur Node fait autorité.
 
 ## 2. Les quatre interdits
@@ -58,9 +58,9 @@ node tools/module_shape.cjs    # attrape import de valeur, import =, export runt
 
 ## 4. SQF : les cinq erreurs déjà commises
 
-Toutes ont été trouvées en exécution réelle, pas en relecture. Les内存.
-
-### 4.1 `sort` n'a pas de forme Command
+Toutes ont été trouvées en exécution réelle, pas en relecture. Lesmemoire.
+Toutes ont ete trouvees en execution reelle, pas en relecture. Les cinq erreurs ci-dessous
+sont toutes de la meme famille : un code qui compile, qui se charge, et qui ne fait rien.
 
 ```sqf
 // ❌ compile, ne fait rien

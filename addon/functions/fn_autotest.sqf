@@ -307,16 +307,56 @@
     ["AT14c.undone", isNull ([_uuid14] call EEM_fnc_edenOfUuid), ""] call EEM_fnc_atCheck;
 
     // AT15 — redo: resubmit the original effect, apply, entity is back.
+    //
+    // This is the last failing test and the detail used to be `back=false`, which
+    // says nothing about WHY. Every intermediate state is now measured and
+    // reported, so the next run names the step that failed instead of making
+    // someone re-read four functions to guess. The whole point of a FAIL message
+    // is to be the diagnosis.
+    private _gone = isNull ([_uuid14] call EEM_fnc_edenOfUuid);
+    ["AT15a.goneAfterUndo", _gone, format ["back-before-redo=%1", _gone]] call EEM_fnc_atCheck;
+
     [] call EEM_fnc_redoMyLast;
     private _myRedo = missionNamespace getVariable ["EEM_myOps", []];
     private _re15 = _myRedo select ((count _myRedo) - 1);
     private _isCreate = ((_re15 getOrDefault ["type", ""]) == "entity.create");
-    ["AT15a.redoSubmitted", _isCreate, ""] call EEM_fnc_atCheck;
-    _re15 set ["revision", (missionNamespace getVariable ["EEM_lastApplied", 0]) + 1];
+    private _rePayload = _re15 getOrDefault ["payload", createHashMap];
+    private _reClass = _rePayload getOrDefault ["class", "<none>"];
+    private _reUuid = _re15 getOrDefault ["entityId", "<none>"];
+    [
+        "AT15b.redoSubmitted",
+        _isCreate && {_reClass isEqualType ""} && {_reClass != "<none>"},
+        format ["type=%1 class=%2 uuidMatches=%3", (_re15 getOrDefault ["type", "?"]), _reClass, _reUuid == _uuid14]
+    ] call EEM_fnc_atCheck;
+
+    private _rev15 = (missionNamespace getVariable ["EEM_lastApplied", 0]) + 1;
+    _re15 set ["revision", _rev15];
+    // Apply on a copy: the op under test is the one in EEM_myOps, and reading
+    // it back afterwards is part of the diagnosis.
     [_re15] call EEM_fnc_applyRemoteOp;
+
+    // Where exactly does it stop? Three distinct questions, in order.
+    //
+    // Presence in a HashMap is tested with a SENTINEL, not nil: getOrDefault
+    // with a nil default plus isNil is always false - isNil takes a variable
+    // name, not a value - so the first version of this check reported "the uuid
+    // is in the map" unconditionally and would have been read as a real signal.
+    private _u2e15 = missionNamespace getVariable ["EEM_uuidToEden", createHashMap];
+    private _mapHas = ((_u2e15 getOrDefault [_uuid14, "absent"]) isEqualTo "absent") == false;
     private _back15 = [_uuid14] call EEM_fnc_edenOfUuid;
     private _backOk = (!(isNull _back15)) && {(typeOf _back15) == "B_Soldier_F"};
-    ["AT15b.redone", _backOk, format ["back=%1", !isNull _back15]] call EEM_fnc_atCheck;
+    [
+        "AT15c.redone",
+        _backOk,
+        format [
+            "rev=%1 appliedTo=%2 mapHas=%3 resolved=%4 type=%5",
+            _rev15,
+            missionNamespace getVariable ["EEM_lastApplied", 0],
+            _mapHas,
+            !isNull _back15,
+            if (isNull _back15) then { "null" } else { typeOf _back15 }
+        ]
+    ] call EEM_fnc_atCheck;
     // Leave the scenario clean for the operator.
     private _cl = [_uuid14] call EEM_fnc_edenOfUuid;
     if (!isNull _cl) then { delete3DENEntities [_cl]; [_uuid14] call EEM_fnc_forgetEntity; };
