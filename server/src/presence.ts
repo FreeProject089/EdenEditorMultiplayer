@@ -1,24 +1,17 @@
 'use strict';
 // Presence: ephemeral per-client state, throttled, never persisted.
 import type { PresenceEntry, SessionState, WsMessage } from './types.ts';
+const { peerPalette } = require('./palette.ts');
 
 const INBOUND_MIN_INTERVAL_MS = 100; // 10 Hz cap per client
 const FANOUT_INTERVAL_MS = 500;      // 2 Hz fan-out
 
-/** Peer marker colours, as [r,g,b] in 0..1. Mirrors peerColors in
- *  theme/tokens.json so a client's chosen marker matches the palette the
- *  launcher and the Eden dialog use. Kept here as well because the server must
- *  be able to REJECT a colour it did not offer, and it cannot read the JSON. */
-const PEER_COLORS: [number, number, number][] = [
-  [0.910, 0.773, 0.278], // #e8c547
-  [0.290, 0.639, 0.878], // #4aa3e0
-  [0.878, 0.416, 0.290], // #e06a4a
-  [0.494, 0.851, 0.341], // #7ed957
-  [0.753, 0.478, 0.878], // #c07ae0
-  [0.290, 0.878, 0.753], // #4ae0c0
-  [0.878, 0.373, 0.659], // #e05fa8
-  [0.627, 0.627, 0.290]  // #a0a04a
-];
+// The 40 colours the picker offers (8 hues x 5 tones), generated into
+// palette.ts from theme/tokens.json by tools/gen_theme.cjs. The server has to
+// be able to REJECT a colour it did not offer, and it cannot read the JSON, so
+// the list is emitted rather than duplicated by hand - a hand copy is exactly
+// how the eight-colour version drifted from the dialog without anyone noticing.
+const PEER_COLORS: number[][] = peerPalette();
 
 /**
  * Validate a client-chosen marker colour.
@@ -26,11 +19,11 @@ const PEER_COLORS: [number, number, number][] = [
  * This is a CLOSED set on purpose, not a free RGB triple. A marker is drawn
  * over someone else's terrain: accepting arbitrary values would let a client
  * paint the whole map cyan, and would let it send a 4KB array where a colour
- * belongs. Matching against the palette (tolerance 0.02, since the SQF side
- * rounds) means "unknown" is impossible and the index is recoverable, which is
- * what the draw side actually wants.
+ * belongs. Matching against the generated palette (tolerance 0.02, since the
+ * SQF side rounds) means "unknown" is impossible and the index is recoverable,
+ * which is what the draw side actually wants.
  */
-function sanitizeColor(input: unknown): [number, number, number] | null {
+function sanitizeColor(input: unknown): number[] | null {
   if (!Array.isArray(input) || input.length < 3) return null;
   const r = Number(input[0]);
   const g = Number(input[1]);

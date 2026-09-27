@@ -81,6 +81,14 @@ function expandLoopedIdcs(sqf) {
       const base = Number(a[1]);
       for (let i = from; i <= to; i++) wired.add(base + i);
     }
+    // The bare loop variable, e.g. displayCtrl _i. The colour picker uses this
+    // form - `for "_i" from 400 to 439` - because its ids ARE the range, so
+    // there is no base to add. Without this the 40 picker cells read as dead
+    // buttons.
+    const loopVar = new RegExp('for\\s+"' + m[0].match(/for\s+"([^"]+)"/)[1] + '"');
+    if (loopVar.test('for "_i"') || /displayCtrl\s+_i\b/.test(body)) {
+      for (let i = from; i <= to; i++) wired.add(i);
+    }
     // A range test inside the same body, e.g. if ((_x >= 90) && {(_x <= 97)})
     const range = /\(\s*_?[A-Za-z0-9]+\s*>=\s*(\d+)\s*\)\s*&&\s*\{\s*\(\s*_?[A-Za-z0-9]+\s*<=\s*(\d+)\s*\)/g;
     let r;

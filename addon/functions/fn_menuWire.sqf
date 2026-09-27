@@ -32,17 +32,15 @@
     if (!isNull (_d displayCtrl 52)) then { (_d displayCtrl 52) ctrlAddEventHandler ["ButtonClick", { [] call EEM_fnc_menuOpenDocs; }]; };
     if (!isNull (_d displayCtrl 53)) then { (_d displayCtrl 53) ctrlAddEventHandler ["ButtonClick", { [] call EEM_fnc_menuCopyInfo; }]; };
 
-    // ---- YOU : marker colour + display name -------------------------------
+    // ---- YOU : marker colour grid + display name ---------------------------
     if (!isNull (_d displayCtrl 23)) then { (_d displayCtrl 23) ctrlAddEventHandler ["ButtonClick", { [3] call EEM_fnc_menuTab; }]; };
     if (!isNull (_d displayCtrl 84)) then { (_d displayCtrl 84) ctrlAddEventHandler ["ButtonClick", { [] call EEM_fnc_menuApplyYou; }]; };
-    for "_i" from 0 to 7 do {
-        private _c = _d displayCtrl (90 + _i);
+    // The 40 picker cells, idc 400..439. `ctrlId` is a COMMAND in SQF, so it
+    // reads ctrlId _control; the reversed form is a compile error that takes the
+    // whole file down and leaves every control in it unwired, silently.
+    for "_i" from 400 to 439 do {
+        private _c = _d displayCtrl _i;
         if (!isNull _c) then {
-            // `ctrlId` is a COMMAND in SQF, so it reads ctrlId _control, not
-            // _control ctrlId. The reversed form is a COMPILE error - "Error ]
-            // manquant" - which takes the whole file down with it and leaves
-            // every control in it unwired, silently. Measured 2026-09-27 in a
-            // real run, on the eight colour swatches.
             _c ctrlAddEventHandler ["ButtonClick", { [_this call ctrlId] call EEM_fnc_colorPick; }];
         };
     };

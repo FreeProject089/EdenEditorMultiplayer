@@ -31,6 +31,6 @@
     [] call EEM_fnc_presenceTick;
 
     private _state = _d displayCtrl 86;
-    if (!isNull _state) then { _state ctrlSetText (["you.colourState", (missionNamespace getVariable ["EEM_myColorIndex", 0]) + 1] call EEM_fnc_tr); };
+    if (!isNull _state) then { _state ctrlSetText (["you.colourState", (missionNamespace getVariable ["EEM_myColorIndex", 12]) + 1, 40] call EEM_fnc_tr); };
     diag_log text format ["[EEM] display name set to %1", _clean];
     systemChat (["msg.nameSet", _clean] call EEM_fnc_tr);

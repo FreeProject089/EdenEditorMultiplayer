@@ -5,10 +5,10 @@
     private _color = missionNamespace getVariable ["EEM_myColor", []];
     if !(_color isEqualType []) then { _color = [] };
     if ((count _color) != 3) then {
-        // Index 0 of theme/tokens.json peerColors. Hardcoded here only because a
-        // CfgFunction cannot read the generated map without a lookup, and the
-        // default has to exist before the dialog has ever been opened.
-        _color = [0.91, 0.773, 0.278];
+        // A mid-tone of the first hues: inside the generated 40-colour picker, so the
+        // server accepts it without falling back. Only because a CfgFunction cannot
+        // read tokens.picker without a lookup, and the default must exist before the
+        _color = [0.263, 0.478, 0.133];
         missionNamespace setVariable ["EEM_myColor", _color];
     };
     private _msg = createHashMapFromArray [

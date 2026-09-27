@@ -31,7 +31,8 @@
   --offline: #5d666b;
   --online: #a3bf35;
 
-  /* peer marker colours, index 0 is the default for a client that sent none */
+  /* peer marker colours: the 8 defaults, then the 40 picker cells
+     (8 hues x 5 tones), derived from tokens.picker rather than listed. */
   --peer-0: #e8c547;
   --peer-1: #4aa3e0;
   --peer-2: #e06a4a;
@@ -40,6 +41,46 @@
   --peer-5: #4ae0c0;
   --peer-6: #e05fa8;
   --peer-7: #a0a04a;
+  --pick-0: #290f0b;
+  --pick-1: #521f17;
+  --pick-2: #7a2e22;
+  --pick-3: #a33d2e;
+  --pick-4: #cc4d39;
+  --pick-5: #29250b;
+  --pick-6: #524b17;
+  --pick-7: #7a7022;
+  --pick-8: #a3952e;
+  --pick-9: #ccbb39;
+  --pick-10: #16290b;
+  --pick-11: #2c5217;
+  --pick-12: #437a22;
+  --pick-13: #59a32e;
+  --pick-14: #6fcc39;
+  --pick-15: #0b2917;
+  --pick-16: #17522d;
+  --pick-17: #227a44;
+  --pick-18: #2ea35b;
+  --pick-19: #39cc71;
+  --pick-20: #0b2529;
+  --pick-21: #174a52;
+  --pick-22: #226f7a;
+  --pick-23: #2e94a3;
+  --pick-24: #39b8cc;
+  --pick-25: #0b0f29;
+  --pick-26: #171e52;
+  --pick-27: #222d7a;
+  --pick-28: #2e3ba3;
+  --pick-29: #394acc;
+  --pick-30: #1e0b29;
+  --pick-31: #3c1752;
+  --pick-32: #5a227a;
+  --pick-33: #782ea3;
+  --pick-34: #9639cc;
+  --pick-35: #290b1e;
+  --pick-36: #52173b;
+  --pick-37: #7a2259;
+  --pick-38: #a32e76;
+  --pick-39: #cc3994;
 
   /* type scale. See the header: the SQF fractions are a different unit. */
   --type-display: clamp(38px, 6.2vw, 78px);

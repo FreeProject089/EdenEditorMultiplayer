@@ -200,11 +200,15 @@
     // present, which it never is during a solo autotest run.
     //
     // The list is derived from what the dialog actually is now: four tabs, a
-    // control from each panel, the About label/value pairs, and the footer. It
-    // listed idc 51 for a long time after 51 stopped existing - the About tab
-    // became fourteen RscText controls - so AT13 logged
-    //   FAIL missing ["idc 51"]
-    // on every run and nobody noticed, for the reason in the next paragraph.
+    // control from each panel, the About label/value pairs, the picker grid
+    // sampled across its range, and the footer.
+    //
+    // It listed idc 51 for a long time after 51 stopped existing - the About tab
+    // became fourteen RscText controls - and then 90 and 97 after the eight colour
+    // swatches became a forty-cell picker at 400..439. Both times the test
+    // reported `FAIL missing [...]` and the summary said fail=1, because these
+    // two tests were not reaching the tally at all. Both problems are fixed; the
+    // second one is described at the bottom of this block.
     private _atDialogDone = false;
     [] spawn {
         waitUntil { !isNull (findDisplay 313) };
@@ -223,7 +227,8 @@
                 30, 32, 35, 37, 38, 79,
                 40, 47, 48, 62, 78,
                 50, 52, 53, 100, 101, 102, 103, 110, 111, 112, 113, 114, 120, 124,
-                80, 82, 83, 84, 85, 86, 90, 97,
+                80, 82, 83, 84, 85, 86, 88, 89,
+                400, 407, 415, 423, 431, 439,
                 74, 75, 76, 77
             ];
             {
@@ -257,9 +262,10 @@
         //
         // They used to bare diag_log a line "standalone after DONE (async by
         // necessity)" and be counted nowhere. That is how `FAIL missing
-        // ["idc 51"]` could appear in the log on every single run while the
-        // summary said pass=27 fail=1. A test that cannot fail the run is not
-        // a test. The DONE line now waits for this flag, see the bottom.
+        // ["idc 51"]` - and later `["idc 90","idc 97"]` - could appear in the log
+        // on every single run while the summary said fail=1. A test that cannot
+        // fail the run is not a test. The DONE line now waits for this flag, see
+        // the bottom.
         if (_res12 == "open-ok") then {
             ["AT12.menuDialog", true, "dialog opened, tabs switched, close took"] call EEM_fnc_atCheck;
         } else {

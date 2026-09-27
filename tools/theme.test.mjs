@@ -214,6 +214,98 @@ t('every var() in launcher.css is defined by the generated theme', () => {
   assert(missing.length === 0, `undefined custom properties: ${missing.join(', ')}`);
 });
 
+t('the picker palette is derived, and the server copy matches it', () => {
+  // The 40 picker colours are NOT listed in tokens.json - they come from
+  // picker.hues x picker.tones, and gen_theme.cjs emits them to the CSS and to
+  // server/src/palette.ts. A hand-written copy of 40 hexes is 40 things to keep
+  // in step, and the eight-colour version this replaced did drift silently.
+  const css = committedCss();
+  const hueN = tokens.picker.hues.length;
+  const toneN = tokens.picker.tones.length;
+  const want = hueN * toneN;
+  assert(want >= 24, `the picker grid should be a real grid, got ${hueN}x${toneN}`);
+
+  const picked = [...css.matchAll(/^\s*--pick-(\d+):\s*(#[0-9a-f]{6});/gm)];
+  assert(picked.length === want, `theme.css declares ${picked.length} --pick-* but the grid is ${want}`);
+  for (let i = 0; i < picked.length; i++) {
+    assert(picked[i][1] === String(i), `--pick-* ids must be dense from 0; found ${picked[i][1]} at position ${i}`);
+  }
+
+  // The server copy, which cannot read the JSON and has to be emitted.
+  const pal = fs.readFileSync(path.join(root, 'server', 'src', 'palette.ts'), 'utf8');
+  const m = pal.match(/PEER_PALETTE\s*=\s*(\[[^\]]*\])/);
+  assert(m, 'server/src/palette.ts has no PEER_PALETTE');
+  const server = JSON.parse(m[1]);
+  assert(server.length === want, `the server palette has ${server.length} colours, the grid has ${want}`);
+  for (let i = 0; i < want; i++) {
+    assert(
+      server[i] === picked[i][2],
+      `cell ${i}: server has ${server[i]}, theme.css has ${picked[i][2]}; they must be the same cell`
+    );
+  }
+
+  // And the config's cells must be the same values, since an Arma config cannot
+  // call SQF and the number is inlined there by the generator that writes it.
+  const cfg = fs.readFileSync(path.join(root, 'addon', 'config.cpp'), 'utf8');
+  let checked = 0;
+  for (const cm of cfg.matchAll(/class EEM_Cell(\d+) : RscButton \{[^}]*?colorBackground\[\] = \{([\d.]+), ([\d.]+), ([\d.]+), 1\};/g)) {
+    const i = Number(cm[1]);
+    const hex2 = [Number(cm[2]), Number(cm[3]), Number(cm[4])]
+      .map((v) => Math.round(v * 255).toString(16).padStart(2, '0')).join('');
+    assert(
+      '#' + hex2 === server[i],
+      `config cell ${i} is #${hex2}, the palette says ${server[i]}; the dialog would show a colour the server rejects`
+    );
+    checked++;
+  }
+  assert(checked === want, `checked ${checked} config cells, expected ${want}`);
+});
+
+t('every button in the dialog has the same font, size and text colour', () => {
+  // The screenshots showed near-black bold text on the buttons that fill with the
+  // accent, next to near-white text on the buttons that fill dark. Same family,
+  // different apparent weight, and it read as two different typefaces. The fix is
+  // one pairing everywhere, so it is asserted rather than left to taste.
+  //
+  // Two rules, not one, because the picker cells are a real exception and
+  // lumping them in hid a bug: their colorText[] IS the selection indicator and
+  // varies by design, so the text-colour rule skips them - but their font and
+  // size must still match, and a first version that filtered the cells out
+  // entirely stopped catching a cell that had reverted to another typeface.
+  const cfg = fs.readFileSync(path.join(root, 'addon', 'config.cpp'), 'utf8');
+  const all = [...cfg.matchAll(/class\s+(\w+)\s*:\s*RscButton\s*\{(.*?)\n        \};/gs)]
+    .map((m) => [m[1], m[2]]);
+  assert(all.length > 8, `expected the button set, found ${all.length}`);
+
+  const fonts = new Map();
+  const sizes = new Map();
+  for (const [name, body] of all) {
+    const f = body.match(/font\s*=\s*"([^"]*)"/);
+    const s = body.match(/sizeEx\s*=\s*([0-9.]+)/);
+    assert(f, `${name} declares no font`);
+    assert(s, `${name} declares no sizeEx`);
+    fonts.set(name, f[1]);
+    sizes.set(name, s[1]);
+  }
+  assert(new Set(fonts.values()).size === 1,
+    `buttons use ${new Set(fonts.values()).size} fonts: ${[...new Set(fonts.values())].join(', ')}` +
+    (new Set(fonts.values()).size > 1 ? ` (e.g. ${[...fonts].find(([, v]) => v !== [...fonts.values()][0])?.[0]})` : ''));
+  assert(new Set(sizes.values()).size === 1,
+    `buttons use ${new Set(sizes.values()).size} sizes: ${[...new Set(sizes.values())].join(', ')}`);
+
+  // Text colour: uniform on every labelled button. The cells are excluded
+  // because theirs is the selection marker.
+  const labelled = all.filter(([name]) => !/^EEM_Cell\d+$/.test(name));
+  const texts = new Map();
+  for (const [name, body] of labelled) {
+    const c = body.match(/colorText\[\]\s*=\s*(\{[^}]*\})/);
+    assert(c, `${name} declares no colorText[]`);
+    texts.set(name, c[1]);
+  }
+  assert(new Set(texts.values()).size === 1,
+    `buttons use ${new Set(texts.values()).size} text colours: ${[...new Set(texts.values())].join(' | ')}`);
+});
+
 t('the generated CSS type scale is not carrying SQF sizeEx fractions', () => {
   // This is a real bug that shipped once. gen_theme.cjs emitted the SQF
   // sizeEx fractions with a 'rem' suffix, giving --type-display: 0.042rem - a

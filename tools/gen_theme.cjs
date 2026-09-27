@@ -58,6 +58,76 @@ const colors = flatColors();
 const sizes = Object.entries(t.type).filter(([, v]) => typeof v === 'number');
 const layout = Object.entries(t.layout).filter(([, v]) => typeof v === 'number');
 
+// ---------------------------------------------------------------- the picker
+//
+// The colour picker is 8 hues x 5 tones. The 40 values are DERIVED here rather
+// than listed in tokens.json, because a list of 40 hexes is a list of 40 things
+// to keep in step across the config, the CSS and the server - and the config
+// already went wrong that way once, when the swatch classes copied a generator
+// loop variable instead of carrying their own value.
+//
+// Deriving it means adding a tone is one line in tokens.json and everything
+// downstream follows.
+const hsvToRgb = (h, s, v) => {
+  const c = v * s;
+  const hp = (((h % 360) + 360) % 360) / 60;
+  const x = c * (1 - Math.abs((hp % 2) - 1));
+  let r = 0, g = 0, b = 0;
+  if (hp < 1) [r, g, b] = [c, x, 0];
+  else if (hp < 2) [r, g, b] = [x, c, 0];
+  else if (hp < 3) [r, g, b] = [0, c, x];
+  else if (hp < 4) [r, g, b] = [0, x, c];
+  else if (hp < 5) [r, g, b] = [x, 0, c];
+  else [r, g, b] = [c, 0, x];
+  const m = v - c;
+  const f = (n) => Number((n + m).toFixed(3));
+  return [f(r), f(g), f(b), 1];
+};
+const hex = (rgb) => '#' + rgb.slice(0, 3)
+  .map((n) => Math.round(n * 255).toString(16).padStart(2, '0')).join('');
+
+const PICKER = [];
+for (const hue of t.picker.hues) {
+  for (const tone of t.picker.tones) {
+    PICKER.push({ hue, tone, rgb: hsvToRgb(hue, t.picker.saturation, tone) });
+  }
+}
+const PICKER_HEX = PICKER.map((p) => hex(p.rgb));
+
+// The server validates a claimed marker colour against a closed set, so it needs
+// the same 40. It cannot read this file, so the list is emitted next to it.
+const OUT_PALETTE = path.join(ROOT, 'server', 'src', 'palette.ts');
+const paletteTs = [
+  '// GENERATED FILE - do not edit.',
+  '// Source: theme/tokens.json (picker.hues / picker.tones / picker.saturation)',
+  '// Regenerate: node tools/gen_theme.cjs',
+  '//',
+  '// The colours a client is allowed to claim for its marker. Closed on purpose:',
+  '// a marker is drawn over somebody else\'s terrain, so an unvalidated value',
+  '// would let one client paint the map, and would let it send a 4KB array where',
+  '// a colour belongs. tools/theme.test.mjs fails if this drifts from the tokens.',
+  "'use strict';",
+  '',
+  `const PEER_PALETTE = ${JSON.stringify(PICKER_HEX)};`,
+  '',
+  '/** "#a3bf35" -> [0.639, 0.749, 0.208] (alpha is added by the caller). */',
+  'function hexToRgb(h: string): number[] | null {',
+  "  const s = String(h).replace('#', '');",
+  "  if (!/^[0-9a-fA-F]{6}$/.test(s)) return null;",
+  '  return [0, 2, 4].map((i) => Number((parseInt(s.slice(i, i + 2), 16) / 255).toFixed(3)));',
+  '}',
+  '',
+  '/** The 40 allowed colours, as [r,g,b] triples. */',
+  'function peerPalette(): number[][] {',
+  '  return PEER_PALETTE.map((h) => hexToRgb(h)).filter((c): c is number[] => c !== null);',
+  '}',
+  '',
+  'module.exports = { PEER_PALETTE, peerPalette, hexToRgb };',
+  ''
+].join('\n');
+fs.mkdirSync(path.dirname(OUT_PALETTE), { recursive: true });
+fs.writeFileSync(OUT_PALETTE, paletteTs, 'utf8');
+
 // The alpha placeholder has to become a runtime expression, not a literal.
 // Simpler and clearer: emit each entry with a small runtime alpha fix instead.
 const sqfReal = [
@@ -158,8 +228,10 @@ const css = [
   `  --offline: ${t.state.offline};`,
   `  --online: ${t.state.online};`,
   '',
-  '  /* peer marker colours, index 0 is the default for a client that sent none */',
+  '  /* peer marker colours: the 8 defaults, then the 40 picker cells',
+  '     (8 hues x 5 tones), derived from tokens.picker rather than listed. */',
   ...t.peerColors.list.map((c, i) => `  --peer-${i}: ${c};`),
+  ...PICKER_HEX.map((c, i) => `  --pick-${i}: ${c};`),
   '',
   '  /* type scale. See the header: the SQF fractions are a different unit. */',
   ...cssPx.map(([k, v]) => `  --type-${kebab(k)}: ${v};`),
