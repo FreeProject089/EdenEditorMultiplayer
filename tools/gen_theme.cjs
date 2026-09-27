@@ -93,11 +93,44 @@ fs.mkdirSync(path.dirname(OUT_SQF), { recursive: true });
 fs.writeFileSync(OUT_SQF, sqfReal, 'utf8');
 
 // ---------------------------------------------------------------- CSS
+//
+// The CSS side needs its OWN numbers, not the SQF ones with a unit swapped in.
+// Two unit systems describe two different coordinate spaces:
+//
+//   sizeEx 0.028   a fraction of screen HEIGHT  (Arma config / draw space)
+//   17px           a pixel on a desktop app     (CSS space)
+//
+// The first version of this file emitted the SQF fractions with a 'rem' suffix,
+// which produced --type-display: 0.042rem - a font size of essentially zero,
+// since rem resolves against the root font size rather than the screen height.
+// A token shared across two spaces has to be a shared ROLE, not a shared
+// number, so type (SQF) and typeCssPx (CSS) are separate blocks and each is
+// emitted with the unit its space actually uses.
+const kebab = (k) => k.replace(/([A-Z])/g, '-$1').toLowerCase();
+
+// A CSS value can start with a digit (20px), a dot (.92em), a minus, or a
+// function name (clamp(38px, 6.2vw, 78px)). The first version of this line
+// required a leading digit or dot, which silently dropped --type-display: the
+// hero ended up referencing a custom property that was never emitted, and the
+// hero is the first thing anyone sees.
+const cssPx = Object.entries(t.typeCssPx).filter(([k, v]) => !k.startsWith('$') && typeof v === 'string' && v.trim() !== '');
+// $comment is a documentation key living beside the real values, so it has to
+// be filtered out of every group. The first version of this file did not, and
+// emitted `--sp-$comment: Spacing steps, px. Same reasoning as shape.px;` into
+// the stylesheet: a custom property whose name is not a valid identifier, from a
+// comment. Nothing failed, the CSS simply had one more junk declaration.
+const shape = Object.entries(t.shape).filter(([k, v]) => !k.startsWith('$') && typeof v === 'number');
+const space = Object.entries(t.space).filter(([k, v]) => !k.startsWith('$') && typeof v === 'number');
+const shadow = Object.entries(t.shadow).filter(([k, v]) => !k.startsWith('$') && typeof v === 'string');
+const motion = Object.entries(t.motion).filter(([k, v]) => !k.startsWith('$') && typeof v === 'number');
+
 const css = [
   '/* GENERATED FILE - do not edit.',
   '   Source: theme/tokens.json   Regenerate: node tools/gen_theme.cjs',
-  '   Keep this file FIRST in the launcher stylesheet so the hand-written rules',
-  '   below it can reference the tokens and never hardcode a colour. */',
+  '   theme.css must stay FIRST in the launcher stylesheet: a later :root would',
+  '   silently win, and 28 of these properties used to be redefined by hand in',
+  '   launcher.css, which made this file inert. tools/theme.test.mjs fails on',
+  '   any :root or colour literal in launcher.css. */',
   ':root {',
   `  /* ${t.name} theme v${t.version} */`,
   `  --accent: ${t.accent.base};`,
@@ -125,22 +158,46 @@ const css = [
   `  --offline: ${t.state.offline};`,
   `  --online: ${t.state.online};`,
   '',
-  '  /* peer cursor colours, index 0 is the local player */',
-  '  --peer-0: ' + t.peerColors.list[0] + ';',
-  ...t.peerColors.list.slice(1).map((c, i) => `  --peer-${i + 1}: ${c};`),
+  '  /* peer marker colours, index 0 is the default for a client that sent none */',
+  ...t.peerColors.list.map((c, i) => `  --peer-${i}: ${c};`),
   '',
-  '  /* type scale, shared with the Eden dialog */',
-  ...sizes.map(([k, v]) => `  --type-${k.replace(/([A-Z])/g, '-$1').toLowerCase()}: ${v}rem;`),
+  '  /* type scale. See the header: the SQF fractions are a different unit. */',
+  ...cssPx.map(([k, v]) => `  --type-${kebab(k)}: ${v};`),
   '',
-  '  /* layout, shared with the Eden dialog */',
-  ...layout.map(([k, v]) => `  --layout-${k.replace(/([A-Z])/g, '-$1').toLowerCase()}: ${v}em;`),
+  `  --font: ${t.font.sans};`,
+  `  --mono: ${t.font.mono};`,
+  '',
+  '  /* shape and spacing, px */',
+  ...shape.map(([k, v]) => `  --r-${kebab(k)}: ${v}px;`),
+  ...space.map(([k, v]) => `  --sp-${kebab(k)}: ${v}px;`),
+  '',
+  '  /* elevation and motion */',
+  ...shadow.map(([k, v]) => `  --shadow-${kebab(k)}: ${v};`),
+  ...motion.map(([k, v]) => `  --t-${kebab(k)}: ${v}ms cubic-bezier(.4,0,.2,1);`),
+  '',
+  '  /* interaction and overlay values; see the effect group in tokens.json */',
+  ...Object.entries(t.effect)
+    .filter(([k, v]) => !k.startsWith('$') && typeof v === 'string')
+    .map(([k, v]) => `  --${kebab(k)}: ${v};`),
+  '',
+  '  /* the decorative backdrop behind the whole app */',
+  ...Object.entries(t.backdrop)
+    .filter(([k, v]) => !k.startsWith('$') && typeof v === 'string')
+    .map(([k, v]) => `  --bd-${kebab(k)}: ${v};`),
   '}',
+  '',
+  '/* t.layout is deliberately NOT emitted here. Those are fractions of the screen',
+  '   (an Arma config x/y/w/h is a fraction), so 0.46 as a CSS length is 0.46em',
+  '   of the current font size and has nothing to do with the dialog width. The',
+  '   dialog dimensions live in config.cpp; tools/theme.test.mjs checks them',
+  '   there. A token that means one thing in SQF and another in CSS is two',
+  '   tokens with one name, which is worse than having none. */',
   ''
 ].join('\n');
 
 fs.mkdirSync(path.dirname(OUT_CSS), { recursive: true });
 fs.writeFileSync(OUT_CSS, css, 'utf8');
 
-console.log(`gen_theme: ${colors.length} colours, ${sizes.length} sizes, ${layout.length} layout values`);
+console.log(`gen_theme: ${colors.length} colours, ${sizes.length} SQF sizes, ${cssPx.length} CSS sizes`);
 console.log(`  -> ${path.relative(ROOT, OUT_SQF)}`);
 console.log(`  -> ${path.relative(ROOT, OUT_CSS)}`);

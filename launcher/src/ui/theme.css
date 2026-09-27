@@ -1,7 +1,9 @@
 /* GENERATED FILE - do not edit.
    Source: theme/tokens.json   Regenerate: node tools/gen_theme.cjs
-   Keep this file FIRST in the launcher stylesheet so the hand-written rules
-   below it can reference the tokens and never hardcode a colour. */
+   theme.css must stay FIRST in the launcher stylesheet: a later :root would
+   silently win, and 28 of these properties used to be redefined by hand in
+   launcher.css, which made this file inert. tools/theme.test.mjs fails on
+   any :root or colour literal in launcher.css. */
 :root {
   /* EEM theme v1 */
   --accent: #a3bf35;
@@ -29,7 +31,7 @@
   --offline: #5d666b;
   --online: #a3bf35;
 
-  /* peer cursor colours, index 0 is the local player */
+  /* peer marker colours, index 0 is the default for a client that sent none */
   --peer-0: #e8c547;
   --peer-1: #4aa3e0;
   --peer-2: #e06a4a;
@@ -39,21 +41,68 @@
   --peer-6: #e05fa8;
   --peer-7: #a0a04a;
 
-  /* type scale, shared with the Eden dialog */
-  --type-display: 0.042rem;
-  --type-title: 0.032rem;
-  --type-heading: 0.03rem;
-  --type-body: 0.028rem;
-  --type-label: 0.026rem;
-  --type-small: 0.024rem;
-  --type-micro: 0.022rem;
+  /* type scale. See the header: the SQF fractions are a different unit. */
+  --type-display: clamp(38px, 6.2vw, 78px);
+  --type-title: 20px;
+  --type-heading: 17px;
+  --type-body: 15px;
+  --type-label: 14px;
+  --type-small: 13px;
+  --type-micro: 12px;
+  --type-tiny: 11px;
+  --type-nano: 10.5px;
 
-  /* layout, shared with the Eden dialog */
-  --layout-width: 0.46em;
-  --layout-height: 0.62em;
-  --layout-pad-x: 0.016em;
-  --layout-pad-y: 0.014em;
-  --layout-tab-height: 0.04em;
-  --layout-field-height: 0.034em;
-  --layout-button-height: 0.036em;
+  --font: 'Roboto Condensed', 'Segoe UI', system-ui, sans-serif;
+  --mono: 'Cascadia Mono', Consolas, 'SF Mono', ui-monospace, monospace;
+
+  /* shape and spacing, px */
+  --r-sm: 4px;
+  --r-md: 6px;
+  --r-lg: 10px;
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 18px;
+  --sp-5: 28px;
+
+  /* elevation and motion */
+  --shadow-1: 0 1px 2px rgba(0,0,0,.4);
+  --shadow-2: 0 8px 28px rgba(0,0,0,.55);
+  --t-fast: 110ms cubic-bezier(.4,0,.2,1);
+
+  /* interaction and overlay values; see the effect group in tokens.json */
+  --hover-bg: #2b3237;
+  --hover-line: #3b444a;
+  --focus-bg: #060708;
+  --scroll-thumb-hover: #333b40;
+  --text-shadow: 0 3px 0 rgba(0,0,0,.5);
+  --scrim-panel: rgba(8,9,10,.72);
+  --scrim-bar-a: rgba(8,9,10,.92);
+  --scrim-bar-b: rgba(8,9,10,.55);
+  --scrim-bar-c: rgba(8,9,10,.88);
+  --scrim-bar-d: rgba(8,9,10,.95);
+  --scrim-modal: rgba(4,5,6,.72);
+  --scrim-toast: rgba(8,9,10,.85);
+  --accent-a12: rgba(163,191,53,.12);
+  --err-a14: rgba(217,97,78,.14);
+  --ok-a50: rgba(111,191,74,.5);
+  --err-a50: rgba(217,97,78,.5);
+  --warn-a50: rgba(224,168,58,.5);
+  --ok-a60: rgba(111,191,74,.6);
+  --err-a60: rgba(217,97,78,.6);
+  --warn-a60: rgba(224,168,58,.6);
+
+  /* the decorative backdrop behind the whole app */
+  --bd-glow-a: #23301f;
+  --bd-glow-b: #1a222b;
+  --bd-base-a: #10140f;
+  --bd-base-b: #0a0c0e;
+  --bd-base-c: #0d1114;
 }
+
+/* t.layout is deliberately NOT emitted here. Those are fractions of the screen
+   (an Arma config x/y/w/h is a fraction), so 0.46 as a CSS length is 0.46em
+   of the current font size and has nothing to do with the dialog width. The
+   dialog dimensions live in config.cpp; tools/theme.test.mjs checks them
+   there. A token that means one thing in SQF and another in CSS is two
+   tokens with one name, which is worse than having none. */
