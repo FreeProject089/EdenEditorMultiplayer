@@ -27,6 +27,28 @@ function get(port: number, path: string): Promise<Res> {
   });
 }
 
+function post(port: number, path: string, body: unknown): Promise<Res> {
+  return new Promise((resolve, reject) => {
+    const payload = JSON.stringify(body);
+    const req = http.request({
+      host: '127.0.0.1', port, path, method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) }
+    }, (res: import('http').IncomingMessage) => {
+      let out = '';
+      res.on('data', (c: Buffer) => { out += c.toString('utf8'); });
+      res.on('end', () => resolve({
+        status: res.statusCode || 0,
+        location: String(res.headers.location || ''),
+        body: out,
+        type: String(res.headers['content-type'] || '')
+      }));
+    });
+    req.on('error', reject);
+    req.setTimeout(5000, () => { req.destroy(new Error('http-timeout')); });
+    req.end(payload);
+  });
+}
+
 async function test(port: number): Promise<string> {
   const A = new SimEden('cli_admin', 'sess_admin');
   await A.connect(port);
@@ -44,14 +66,50 @@ async function test(port: number): Promise<string> {
   assert.strictEqual(bare.location, '/admin/', 'redirect target is /admin/, got ' + bare.location);
   assert.notStrictEqual(bare.location, '/admin', 'redirect must not target itself');
 
-  // Public discovery endpoint.
+  // Public discovery endpoint. The key is `lobbies` (not `sessions`) since the
+  // discovery change, and the payload must never carry a join code.
   const list = await get(port, '/v1/sessions');
   assert.strictEqual(list.status, 200, '/v1/sessions is 200');
-  const parsed = JSON.parse(list.body) as { sessions: { sessionId: string; players: number }[] };
-  assert.ok(Array.isArray(parsed.sessions), 'sessions is an array');
-  const mine = parsed.sessions.find((s) => s.sessionId === 'sess_admin');
+  const parsed = JSON.parse(list.body) as {
+    v: number;
+    lobbies: { sessionId: string; players: number; code?: string; visibility: string }[];
+  };
+  assert.ok(Array.isArray(parsed.lobbies), 'lobbies is an array');
+  const mine = parsed.lobbies.find((s) => s.sessionId === 'sess_admin');
   assert.ok(mine, 'joined session is listed');
   assert.strictEqual(mine && mine.players, 1, 'one connected player');
+  // SECURITY: the join code is the only credential a private lobby has, so the
+  // discovery payload must not publish it.
+  assert.ok(
+    parsed.lobbies.every((l) => !('code' in l)),
+    'discovery payload leaks a join code'
+  );
+
+  // Private lobbies are not discoverable at all.
+  const admin = JSON.parse((await get(port, '/admin/api/overview')).body) as {
+    sessions: { sessionId: string; code: string }[];
+  };
+  const victim = admin.sessions.find((s) => s.sessionId);
+  assert.ok(victim, 'overview lists a session to work with');
+  await post(port, '/v1/session', { sessionId: 'sess_hidden', code: '', visibility: 'private', title: 'secret room' });
+  const afterPrivate = JSON.parse((await get(port, '/v1/sessions')).body) as { lobbies: { sessionId: string }[] };
+  assert.ok(
+    !afterPrivate.lobbies.some((l) => l.sessionId === 'sess_hidden'),
+    'a private lobby must not appear in discovery'
+  );
+  assert.ok(
+    !JSON.stringify(afterPrivate).includes('secret room'),
+    'a private lobby title must not leak'
+  );
+
+  // Version endpoint: what the launcher and the Eden About tab display.
+  const ver = await get(port, '/v1/version');
+  assert.strictEqual(ver.status, 200, '/v1/version is 200');
+  const v = JSON.parse(ver.body) as { server: string; protocol: number; eem: string; node: string; uptimeSec: number };
+  assert.ok(v.server && v.eem, 'version reports server and eem versions');
+  assert.strictEqual(typeof v.protocol, 'number', 'protocol version is a number');
+  assert.ok(v.node.startsWith('v'), 'node version looks like a version string');
+  assert.ok(v.uptimeSec >= 0, 'uptime is present');
 
   // Admin API answers JSON (token-gated endpoints included).
   const overview = await get(port, '/admin/api/overview');
