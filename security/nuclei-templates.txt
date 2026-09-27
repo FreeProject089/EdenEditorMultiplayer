@@ -1,0 +1,27 @@
+# Nuclei template list for the EEM DAST job.
+#
+# Each line is passed to `nuclei -list`. Only NON-INTRUSIVE templates belong
+# here; the job additionally excludes the tags dos, fuzz, intrusive,
+# bruteforce, rce, sqli and headless, so a careless addition here is caught a
+# second time before anything runs.
+#
+# The templates below are safe against a small self-hosted Node service:
+#   - http/technologies  passive fingerprinting, GET only
+#   - http/misconfiguration  fetches a well-known path and reads the answer
+#   - http/headers        reads response headers of the entry point
+#   - http/exposures/configs  GETs a config path and looks for a pattern
+#
+# NOT included, and why:
+#   - anything under http/cves that needs a payload: this project is not
+#     internet-facing, and a payload is exactly the "intrusive" category.
+#   - http/fuzzing, dos, bruteforce: destructive or noisy on a dev instance.
+#   - ssl/ (tls) checks: the local target is plain HTTP; there is no TLS to
+#     test, and probing TLS against the runner is out of scope.
+
+http/technologies/
+
+http/misconfiguration/
+
+http/headers/
+
+http/exposures/configs/

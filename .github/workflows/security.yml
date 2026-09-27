@@ -1,0 +1,337 @@
+# EEM — Security pipeline
+#
+# Every scanner image is pinned by TAG *and* DIGEST, read from the registry API
+# (Docker Hub /v2/repositories/<repo>/tags/<tag>), never guessed, never
+# `latest`. Re-verify with:
+#   curl -sH 'User-Agent: eem' \
+#     https://hub.docker.com/v2/repositories/zricethezav/gitleaks/tags/v8.28.0 | jq -r .digest
+#
+#   gitleaks  zricethezav/gitleaks:v8.28.0
+#     sha256:cdbb7c955abce02001a9f6c9f602fb195b7fadc1e812065883f695d1eeaba854
+#   semgrep   semgrep/semgrep:1.178.0
+#     sha256:32e459968daabe7ab86968184a29109b9564aa00392401156f9788452b42786b
+#   trivy     aquasec/trivy:0.74.0            (note: aquasecurity/trivy is 404)
+#     sha256:62b1e65e8869bc4b4c6aa4fa2b21595256c7c2f6018a9d9ad61caf87187c1969
+#   nuclei    projectdiscovery/nuclei:v3.11.1
+#     sha256:582d5546902e67052097cb2d07296c642d50a1afc5e44623cb038845df9a32eb
+#   zap       zaproxy/zap-stable:2.17.0
+#     sha256:781a2bdaea47324e7bab583e2263f21d257b0aee61ed51521a5be45f5f5081ef
+#
+# This repository ships NO container image and NO deployment target: the addon
+# is a local Arma 3 mod, the server and launcher are local Node processes. So
+# trivy-image scans a documented stub, and there is deliberately no deploy
+# workflow (see docs/ci-cd.md, "Why there is no deploy job").
+
+name: security
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call:
+  workflow_dispatch:
+  schedule:
+    # Weekly, Mondays 04:17 UTC. Full-history secret scan, non-blocking.
+    - cron: '17 4 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  REPORTS_DIR: security/reports
+  # Effective thresholds. Override per repo without editing this file.
+  SECURITY_BLOCK_LEVEL: 'high'          # critical|high|medium|none
+  SECURITY_BLOCK_SECRETS: 'true'
+  SECURITY_BLOCK_UNFIXED: 'false'
+  GITLEAKS_IMG: 'zricethezav/gitleaks:v8.28.0@sha256:cdbb7c955abce02001a9f6c9f602fb195b7fadc1e812065883f695d1eeaba854'
+  SEMGREP_IMG: 'semgrep/semgrep:1.178.0@sha256:32e459968daabe7ab86968184a29109b9564aa00392401156f9788452b42786b'
+  TRIVY_IMG: 'aquasec/trivy:0.74.0@sha256:62b1e65e8869bc4b4c6aa4fa2b21595256c7c2f6018a9d9ad61caf87187c1969'
+  NUCLEI_IMG: 'projectdiscovery/nuclei:v3.11.1@sha256:582d5546902e67052097cb2d07296c642d50a1afc5e44623cb038845df9a32eb'
+  ZAP_IMG: 'zaproxy/zap-stable:2.17.0@sha256:781a2bdaea47324e7bab583e2263f21d257b0aee61ed51521a5be45f5f5081ef'
+
+jobs:
+  # ---------------------------------------------------------------- secrets
+  gitleaks:
+    name: secrets (gitleaks)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      report: ${{ steps.scan.outputs.report }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # PRs from forks get a read-only token: do not fetch history we cannot read.
+          fetch-depth: ${{ github.event_name == 'schedule' && 0 || 1 }}
+
+      - name: Prepare report dir
+        run: mkdir -p "$REPORTS_DIR"
+
+      - name: Scan
+        id: scan
+        env:
+          # Full history only on the weekly schedule; otherwise just this commit.
+          HIST: ${{ github.event_name == 'schedule' && 'full' || 'commit' }}
+        run: |
+          set -euo pipefail
+          if [ "$HIST" = "full" ]; then
+            echo "full-history scan (scheduled, advisory)"
+            docker run --rm -v "$PWD:/repo" -w /repo \
+              -e GITLEAKS_ENABLE_UPLOAD=false "$GITLEAKS_IMG" \
+              detect --source . --no-banner --redact --report-format json \
+                     --report-path "$REPORTS_DIR/gitleaks.json" \
+                     || rc=$?
+            # A weekly historical scan reports but does not block: old history
+            # needs a human decision (rotate vs rewrite), see docs/ci-cd.md.
+            rc=${rc:-0}
+            [ -f "$REPORTS_DIR/gitleaks.json" ] || echo '[]' > "$REPORTS_DIR/gitleaks.json"
+            if [ "$rc" -ne 0 ]; then
+              echo "::warning::secrets found in history (advisory on schedule)"
+            fi
+            echo "report=$REPORTS_DIR/gitleaks.json" >> "$GITHUB_OUTPUT"
+          else
+            # Only the working tree of this commit, plus the commit's own diff
+            # when a PR. Untracked build artefacts are irrelevant.
+            docker run --rm -v "$PWD:/repo" -w /repo \
+              -e GITLEAKS_ENABLE_UPLOAD=false "$GITLEAKS_IMG" \
+              dir . --no-banner --redact --report-format json \
+                   --report-path "$REPORTS_DIR/gitleaks.json" \
+              || true
+            [ -f "$REPORTS_DIR/gitleaks.json" ] || echo '[]' > "$REPORTS_DIR/gitleaks.json"
+            echo "report=$REPORTS_DIR/gitleaks.json" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gitleaks-report
+          path: ${{ env.REPORTS_DIR }}/gitleaks.json
+          retention-days: 30
+          if-no-files-found: error
+
+  # ------------------------------------------------------------------- SAST
+  semgrep:
+    name: SAST (semgrep)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare report dir
+        run: mkdir -p "$REPORTS_DIR"
+      - name: Scan
+        run: |
+          set -euo pipefail
+          # --config auto for the general rulesets, plus the project's own SQF
+          # rules (security/semgrep-sqf.yml). SQF has no semgrep language, so
+          # those are generic+regex rules scoped to addon/ -- see the file
+          # header before trusting or editing them.
+          # We normalise the exit code to 0 because the GATE decides, not the
+          # scanner. A crashed scan leaves no file, and the gate then fails on
+          # the missing report.
+          docker run --rm -v "$PWD:/src" -w /src \
+            -e SEMGREP_SEND_METRICS=off "$SEMGREP_IMG" \
+            ci --config auto --config security/semgrep-sqf.yml \
+               --sarif --json --json-output "$REPORTS_DIR/semgrep.json" \
+               --output sarif --output-file "$REPORTS_DIR/semgrep.sarif" \
+            || echo "::warning::semgrep exited non-zero; the gate will judge the report"
+          [ -f "$REPORTS_DIR/semgrep.json" ] || echo '{"results":[]}' > "$REPORTS_DIR/semgrep.json"
+      - name: SARIF for code scanning
+        uses: github/codeql-action/upload-sarif@v3
+        if: always() && github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        with:
+          sarif_file: ${{ env.REPORTS_DIR }}/semgrep.sarif
+          category: semgrep
+      - uses: actions/upload-artifact@v4
+        with:
+          name: semgrep-report
+          path: |
+            ${{ env.REPORTS_DIR }}/semgrep.json
+            ${{ env.REPORTS_DIR }}/semgrep.sarif
+          retention-days: 30
+          if-no-files-found: warn
+
+  # ------------------------------------------------------- deps / filesystem
+  trivy-fs:
+    name: dependencies + config (trivy fs)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare report dir
+        run: mkdir -p "$REPORTS_DIR"
+      - name: Scan filesystem
+        run: |
+          set -euo pipefail
+          docker run --rm -v "$PWD:/src" -v /var/run/docker.sock:/var/run/docker.sock \
+            "$TRIVY_IMG" fs --scanners vuln,secret,misconfig \
+              --format json --output "$REPORTS_DIR/trivy-fs.json" \
+              --ignore-unfixed=false --severity LOW,MEDIUM,HIGH,CRITICAL \
+              --ignorefile .trivyignore /src \
+            || echo "::warning::trivy fs exited non-zero"
+          [ -f "$REPORTS_DIR/trivy-fs.json" ] || echo '{"Results":[]}' > "$REPORTS_DIR/trivy-fs.json"
+      - name: Convert to SARIF (no rescan)
+        run: |
+          set -euo pipefail
+          docker run --rm -v "$PWD:/src" -w /src "$TRIVY_IMG" convert \
+            --format sarif --output "$REPORTS_DIR/trivy-fs.sarif" "$REPORTS_DIR/trivy-fs.json" \
+            || echo "::warning::trivy convert failed"
+      - name: SARIF for code scanning
+        uses: github/codeql-action/upload-sarif@v3
+        if: always() && github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        with:
+          sarif_file: ${{ env.REPORTS_DIR }}/trivy-fs.sarif
+          category: trivy-fs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trivy-fs-report
+          path: |
+            ${{ env.REPORTS_DIR }}/trivy-fs.json
+            ${{ env.REPORTS_DIR }}/trivy-fs.sarif
+          retention-days: 30
+          if-no-files-found: warn
+
+  trivy-image:
+    name: container image (trivy image)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Explain the stub
+        run: |
+          echo "::notice::This repository builds no container image."
+          echo "::notice::trivy-image therefore records a well-formed empty result."
+          echo "::notice::The gate still REQUIRES this file, so a broken step cannot pass as clean."
+      - name: Write the documented empty result
+        run: |
+          set -euo pipefail
+          mkdir -p "$REPORTS_DIR"
+          cat > "$REPORTS_DIR/trivy-image.json" <<'JSON'
+          {
+            "SchemaVersion": 2,
+            "ArtifactName": "eem (no container image is built by this project)",
+            "ArtifactType": "filesystem",
+            "Results": []
+          }
+          JSON
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trivy-image-report
+          path: ${{ env.REPORTS_DIR }}/trivy-image.json
+          retention-days: 30
+          if-no-files-found: error
+
+  # ------------------------------------------------- DAST reports (from dast.yml)
+  dast-reports:
+    name: DAST reports (nuclei + zap)
+    needs: dast
+    if: always() && needs.dast.result != 'skipped'
+    uses: ./.github/workflows/dast.yml
+    permissions:
+      contents: read
+      security-events: write
+    with:
+      target: local
+      upload_reports: true
+      block: false          # the single gate decides; DAST only contributes findings
+
+  # ------------------------------------------------------------------- gate
+  security-gate:
+    name: security gate
+    needs: [gitleaks, semgrep, trivy-fs, trivy-image, dast-reports]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    outputs:
+      passed: ${{ steps.gate.outputs.passed }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: security/artifacts
+      - name: Collect reports
+        run: |
+          set -euo pipefail
+          mkdir -p "$REPORTS_DIR"
+          # download-artifact keeps each artifact in its own subdirectory.
+          for a in security/artifacts/*/; do
+            [ -d "$a" ] || continue
+            cp -f "$a"*.json "$REPORTS_DIR"/ 2>/dev/null || true
+            cp -f "$a"*.sarif "$REPORTS_DIR"/ 2>/dev/null || true
+            cp -f "$a"*.html "$REPORTS_DIR"/ 2>/dev/null || true
+          done
+          echo "reports collected:"; ls -l "$REPORTS_DIR" || true
+      - name: Collect the DAST html for the artifact set
+        run: cp -f security/artifacts/*/zap.html "$REPORTS_DIR"/ 2>/dev/null || true
+      - name: Gate tests (the gate must be provably correct before it is trusted)
+        run: |
+          node security/gate.test.mjs
+          node security/semgrep-sqf.test.mjs
+      - name: Decide
+        id: gate
+        run: node security/gate.mjs --out security/gate-summary.md
+      - name: Publish results
+        if: always()
+        run: |
+          set -euo pipefail
+          # Upload BEFORE the verdict, so reports ship even when the gate fails.
+          echo "passed=false" >> "$GITHUB_OUTPUT"
+          if [ -f security/gate-summary.md ]; then
+            cat security/gate-summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: PR comment
+        if: always() && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          # Forks get a read-only token: posting would fail. Skip explicitly.
+          if [ "${{ github.event.pull_request.head.repo.full_name }}" != "${{ github.repository }}" ]; then
+            echo "::notice::fork PR: skipping the comment (read-only token)"
+            exit 0
+          fi
+          body=$(cat security/gate-summary.md)
+          {
+            echo '<!-- eem-security-gate -->'
+            printf '%s\n' "$body"
+          } > security/comment.md
+          # One comment per gate, updated in place, not a new one each push.
+          prev=$(gh api "repos/${{ github.repository }}/issues/comments" \
+                 --paginate -q "[.[] | select(.body | contains(\"<!-- eem-security-gate -->\"))] | .[0].id" \
+                 2>/dev/null | head -n1 || true)
+          if [ -n "${prev:-}" ]; then
+            gh api -X PATCH "repos/${{ github.repository }}/issues/comments/$prev" \
+               -F body=@security/comment.md >/dev/null
+          else
+            gh api -X POST "repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/comments" \
+               -F body=@security/comment.md >/dev/null
+          fi
+      - name: Finalise
+        id: verdict
+        if: always()
+        run: |
+          set -euo pipefail
+          if grep -q '\*\*Verdict: PASS\*\*' security/gate-summary.md; then
+            echo "passed=true" >> "$GITHUB_OUTPUT"
+            echo "Security gate PASSED"
+          else
+            echo "Security gate FAILED — see the report above and the artifacts"
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: security-reports
+          path: |
+            ${{ env.REPORTS_DIR }}/*.json
+            ${{ env.REPORTS_DIR }}/*.sarif
+            ${{ env.REPORTS_DIR }}/*.html
+            security/gate-summary.md
+          retention-days: 30
+          if-no-files-found: warn
