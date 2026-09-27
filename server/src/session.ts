@@ -4,6 +4,7 @@ const crypto = require('crypto');
 const { CODE_ALPHABET, DEFAULT_PERMISSIONS }: { CODE_ALPHABET: string; DEFAULT_PERMISSIONS: Permissions } = require('./protocol.ts');
 import type { ClientRecord, Permissions, SessionSettings, SessionState } from './types.ts';
 
+/** Generate a 6-char join code from the CODE_ALPHABET (no 0/O/1/I/L). */
 function makeCode(): string {
   const bytes: Buffer = crypto.randomBytes(6);
   let s = '';
@@ -26,7 +27,7 @@ function defaultSettings(): SessionSettings {
   };
 }
 
-// Public (safe to broadcast) projection of settings — no password material.
+/** Public (safe to broadcast) projection of settings — strips the password. */
 function publicSettings(session: SessionState): {
   maxPlayers: number;
   hasPassword: boolean;
@@ -44,6 +45,7 @@ function publicSettings(session: SessionState): {
   };
 }
 
+/** Allocate a fresh SessionState (revision 0, no host, no code). */
 function createSessionState(sessionId: string): SessionState {
   return {
     sessionId,
@@ -76,6 +78,7 @@ class SessionStore {
     this.byCode = new Map();
   }
 
+  /** Look up or create a session by id. */
   getOrCreate(sessionId: string): SessionState {
     let s = this.sessions.get(sessionId);
     if (!s) { s = createSessionState(sessionId); this.sessions.set(sessionId, s); }
@@ -84,11 +87,13 @@ class SessionStore {
 
   get(sessionId: string): SessionState | undefined { return this.sessions.get(sessionId); }
 
+  /** Resolve a join code to a live session, or null. */
   getByCode(code: string): SessionState | null {
     const id = this.byCode.get(code);
     return id ? this.sessions.get(id) || null : null;
   }
 
+  /** Assign a unique 6-char join code to a session (idempotent). */
   assignCode(session: SessionState): string {
     if (session.code) return session.code;
     for (let i = 0; i < 50; i++) {
@@ -102,6 +107,7 @@ class SessionStore {
     throw new Error('code-space-exhausted');
   }
 
+  /** Record a client joining a session (first joiner becomes host). */
   join(session: SessionState, clientId: string, info: Partial<ClientRecord>): void {
     session.clients.set(clientId, Object.assign({
       ws: null, name: 'anon', role: 'editor', ready: false, connected: true,
@@ -111,6 +117,8 @@ class SessionStore {
     if (!session.hostId) session.hostId = clientId;
   }
 
+  /** Remove a client from a session; promote new host if needed;
+   *  broadcast a lobby.state to survivors (called by server.ts). */
   leave(session: SessionState, clientId: string): void {
     session.clients.delete(clientId);
     session.presence.delete(clientId);
@@ -135,6 +143,7 @@ class SessionStore {
     }
   }
 
+  /** Delete a session by id and its join-code index entry. */
   close(sessionId: string): void {
     const s = this.sessions.get(sessionId);
     if (s && s.code) this.byCode.delete(s.code);

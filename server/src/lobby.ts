@@ -17,6 +17,7 @@ const {
 } = protocol;
 import type { ClientRecord, ModEntry, Permissions, Role, SessionSettings, SessionState, SettingsInput, WsMessage } from './types.ts';
 
+/** Result of checkJoin when the join is allowed. */
 export interface JoinOk {
   ok: true;
   session: SessionState | null;
@@ -25,6 +26,7 @@ export interface JoinOk {
   mods: ModEntry[];
   missing: ModEntry[];
 }
+/** Result of checkJoin when the join is denied. */
 export interface JoinFail {
   ok: false;
   code: string;
@@ -32,8 +34,10 @@ export interface JoinFail {
   session?: SessionState | null;
   missing?: ModEntry[];
 }
+/** Return type of checkJoin: either a successful or failed join. */
 export type JoinCheck = JoinOk | JoinFail;
 
+/** Role of clientId in session, or null if unknown/absent. */
 function roleOf(session: SessionState, clientId: string | null): Role | null {
   if (!clientId) return null;
   const c: ClientRecord | undefined = session.clients.get(clientId);
@@ -61,6 +65,7 @@ function connectedCount(session: SessionState): number {
   return n;
 }
 
+/** Sanitized lobby.state broadcast payload (no password material). */
 function publicLobbyState(session: SessionState): WsMessage {
   const { publicSettings }: {
     publicSettings(session: SessionState): {
@@ -91,7 +96,8 @@ function publicLobbyState(session: SessionState): WsMessage {
 }
 
 // Validate a join/create request. Returns { ok: true, … } or { ok: false, code, detail }.
-// Does NOT mutate (mutation happens in server.ts after success).
+/** Pure admission check: resolves by code/id, then applies the version gate,
+ *  password, capacity and mod checks. Does NOT mutate (server.ts does that). */
 function checkJoin(store: { get(id: string): SessionState | undefined; getByCode(code: string): SessionState | null }, msg: WsMessage): JoinCheck {
   const code = normalizeCode(msg.code || '');
   let session: SessionState | null = null;
@@ -149,7 +155,7 @@ function checkJoin(store: { get(id: string): SessionState | undefined; getByCode
   return { ok: true, session: null, isNew: true, sessionId, mods, missing: [] };
 }
 
-// Validate role assignment. Returns null if allowed, else error code string.
+/** Validate a role assignment. Returns null if allowed, else error code string. */
 function checkRoleChange(session: SessionState, actorId: string | null, targetId: string, role: unknown): string | null {
   if (!validRole(role)) return 'bad-role';
   if (!session.clients.has(targetId)) return 'unknown-client';

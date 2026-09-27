@@ -188,6 +188,10 @@ function createServer(opts?: ServerOpts): {
 
   // Build + persist + announce a snapshot. Single choke point for all
   // snapshot creation (100-op rule, autosave timer, manual, test flow).
+  /**
+   * Build a snapshot (fold op log), persist it, announce it
+   * (snapshot.saved to all members) and log the event.
+   * Single choke point for all snapshot creation paths. */
   function takeSnapshot(session: SessionState, label?: string): Snapshot {
     const snap = buildSnapshot(session, label);
     saveSnapshots(session);
@@ -223,6 +227,9 @@ function createServer(opts?: ServerOpts): {
     if (s.enforceMods !== undefined) session.settings.enforceMods = s.enforceMods;
   }
 
+  /**
+   * Sanitized public representation of a session for lobby.state
+   * broadcasts. No password material, ever. */
   function extendedSessionState(session: SessionState, clientId: string, ops: Op[], missing: ModEntry[]): WsMessage {
     const armaVersions: string[] = [];
     for (const c of session.clients.values()) {
@@ -249,6 +256,10 @@ function createServer(opts?: ServerOpts): {
     };
   }
 
+  /**
+   * Broadcast obj to every alive peer in session (except exceptPeer).
+   * Serializes once via JSON.stringify + encodeServerFrame then shares
+   * the Buffer across all recipients. */
   function broadcast(session: SessionState, obj: WsMessage, exceptPeer: Peer | null): void {
     // Serialize once: N peers used to mean N JSON.stringify + N frame allocs.
     let frame: Buffer | null = null;
@@ -267,8 +278,10 @@ function createServer(opts?: ServerOpts): {
     return { ops, needsResync };
   }
 
-  // NOTE: msg is intentionally dynamic (any) — wire JSON validated at runtime
-  // by validateEnvelope + per-kind guards below, not by static types.
+  /**
+   * Handle one incoming wire message for peer. Runtime-validated
+   * (validateEnvelope + per-kind guards); intentionally typed as
+   * `any` for the JSON.parse site. */
   function handleMessage(peer: Peer, msg: any, sessionsMap: SessionStoreLike): void {
     const bad = validateEnvelope(msg);
     if (bad) { peer.send({ v: 1, kind: 'error', code: bad }); return; }
