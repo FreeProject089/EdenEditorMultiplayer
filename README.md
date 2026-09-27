@@ -13,7 +13,8 @@ EEM/
 ├── launcher/     Arma-styled desktop launcher (session browser, host flow, join codes)
 ├── extension/    transport-only callExtension spec (no game hooks, networking only)
 ├── tests/        protocol-level harness (real sockets) + Eden manual checklist
-└── docs/         ARCHITECTURE, PROTOCOL, 3DEN_API_AUDIT, CONFLICTS, SYNC, TESTING, LOBBY, COMPAT, LAUNCHER
+└── docs/         ARCHITECTURE, PROTOCOL, 3DEN_API_AUDIT, CONFLICTS, SYNC, TESTING,
+                  LOBBY, COMPAT, LAUNCHER, BRANCHES, PAIR_TEST
 ```
 
 ## Quick start (Milestone 1)
@@ -66,3 +67,6 @@ at protocol level by `tests/`; engine-level verification is manual (T1–T7).
 - UUID ⇄ EdenID identity maps; local IDs never leave the machine.
 - Counter-based echo guard (`EEM_applyDepth` + suspend window + seen-op filter).
 - Server is the only revision authority; undo = new inverse ops, never forwarded Ctrl+Z.
+- Git-like history (Phase 12): `diff`, `revert`, `branches`, three-way `merge`.
+  The op log stays append-only — a branch labels a subset of it and a merge
+  replays onto `main` as fresh revisions. See `docs/BRANCHES.md`.
