@@ -4,17 +4,32 @@
 
 const http = require('http');
 const crypto = require('crypto');
-const { SessionStore, hashPassword, publicSettings }: {
+// `import os = require('node:os')` is forbidden (type stripping, AGENTS.md 3).
+const os = require('node:os');
+const log = require('./logging.ts');
+const { listLobbies, versionInfo }: {
+  listLobbies(sessions: Iterable<SessionState>, q?: { visibility?: 'public' | 'all'; search?: string; hideEmpty?: boolean }): PublicLobby[];
+  versionInfo(eem: string, protocol: number, server: string, startedAt: number, count: number, node: string, platform: string): { server: string; protocol: number; eem: string; node: string; platform: string; uptimeSec: number; sessions: number; startedAt: string };
+} = require('./discover.ts');
+
+/** Server build version. Distinct from EEM_VERSION, which is the ADDON version
+ *  the wire protocol expects: the two move independently, and the launcher
+ *  shows both so a mismatch is diagnosable without a RPT. */
+const SERVER_VERSION = '0.2.0';
+
+const { SessionStore, hashPassword, publicSettings, applySettings }: {
   SessionStore: new () => SessionStoreLike;
   hashPassword(password: string, salt: string): string;
+  applySettings(session: SessionState, s: SettingsInput): void;
   publicSettings(session: SessionState): {
     maxPlayers: number; hasPassword: boolean; permissions: Permissions;
     requiredMods: ModEntry[]; enforceMods: boolean;
+    visibility: Visibility; title: string; topic: string;
   };
 } = require('./session.ts');
 const {
   PROTOCOL_VERSION, EEM_VERSION, validateEnvelope, errorFrame, OP_PERMISSION,
-  sanitizeSettings, sanitizeModList, missingMods, normalizeCode
+  sanitizeSettings, sanitizeModList, missingMods, normalizeCode, validCode
 }: {
   PROTOCOL_VERSION: number;
   EEM_VERSION: string;
@@ -25,6 +40,7 @@ const {
   sanitizeModList(input: unknown): ModEntry[];
   missingMods(required: ModEntry[] | undefined, clientMods: ModEntry[] | undefined): ModEntry[];
   normalizeCode(code: unknown): string;
+  validCode(code: unknown): boolean;
 } = require('./protocol.ts');
 const { submitOp, opsAfter }: {
   submitOp(session: SessionState, op: Op, logFn?: (sessionId: string, op: Op) => void): SubmitResult;
@@ -78,8 +94,9 @@ const {
   mergeStates(base: MissionState, ours: MissionState, theirs: MissionState, strategy?: string): import('./types.ts').MergeResult;
 } = require('./gitops.ts');
 import type {
-  EventLogEntry, MissionState, ModEntry, Op, Permissions, PresenceEntry, Role,
-  SessionState, SessionStoreLike, SettingsInput, Snapshot, SocketLike, WsMessage
+  EventLogEntry, MissionState, ModEntry, Op, Permissions, PresenceEntry, PublicLobby,
+  Role, SessionState, SessionStoreLike, SettingsInput, Snapshot, SocketLike,
+  Visibility, WsMessage
 } from './types.ts';
 import type { SubmitResult } from './operations.ts';
 import type { JoinCheck } from './lobby.ts';
@@ -229,18 +246,7 @@ function createServer(opts?: ServerOpts): {
         { password: msg.password, maxPlayers: msg.maxPlayers } : {},
       msg.settings || {}
     ));
-    if (s.password !== undefined) {
-      if (s.password) {
-        const salt = crypto.randomBytes(8).toString('hex');
-        session.settings.password = { salt, hash: hashPassword(s.password, salt) };
-      } else {
-        session.settings.password = null;
-      }
-    }
-    if (s.maxPlayers !== undefined) session.settings.maxPlayers = s.maxPlayers;
-    if (s.permissions) Object.assign(session.settings.permissions, s.permissions);
-    if (s.requiredMods) session.settings.requiredMods = s.requiredMods;
-    if (s.enforceMods !== undefined) session.settings.enforceMods = s.enforceMods;
+    applySettings(session, s);
   }
 
   /**
@@ -750,6 +756,143 @@ function createServer(opts?: ServerOpts): {
         break;
       }
 
+      case 'lobby.list': {
+        // Discovery for the Eden "Join" tab. Answered to the REQUESTING client
+        // only, and deliberately without any join code: the code is the only
+        // credential a private lobby has, so putting it in a list that every
+        // client can pull would make the password decorative.
+        //
+        // No session is required: a player who has not joined anything yet has
+        // no session, and that is exactly the state the Join tab is for. So
+        // unlike branch.list / snapshot.list, this case does NOT look up a
+        // session first.
+        const q: { visibility?: 'public' | 'all'; search?: string; hideEmpty?: boolean } = {};
+        if (typeof msg.search === 'string') q.search = msg.search.slice(0, 64);
+        peer.send({
+          v: 1,
+          kind: 'lobby.list',
+          lobbies: listLobbies(sessionsMap.sessions.values(), q),
+          at: Date.now()
+        });
+        log.info('lobby.requested', { clientId: peer.clientId || '', search: !!q.search });
+        break;
+      }
+
+      case 'lobby.join': {
+        // Join from the Eden dialog. Two ways in, with DIFFERENT rules, and
+        // the difference is the whole point:
+        //
+        //   by CODE     -- the full path. Password is checked.
+        //   by sessionId-- only for a PUBLIC lobby that has NO password.
+        //
+        // The second case exists because the discovery list deliberately does
+        // not publish join codes: publishing them would make the password
+        // decorative. So a client that clicked a row in the list has no code,
+        // and refusing it would mean "public lobby" cannot be joined from the
+        // list at all. What may be joined by id is exactly what a code is not
+        // protecting: public and password-free. A private or password-bearing
+        // lobby is refused here with a code that tells the user to use the code
+        // box, so the failure is actionable instead of a generic rejection.
+        const byCode = normalizeCode(msg.code || '');
+        const byId = typeof msg.sessionId === 'string' ? msg.sessionId.slice(0, 64) : '';
+        if (!byCode && !byId) {
+          peer.send({ v: 1, kind: 'lobby.joined', ok: false, code: 'join-missing-ids', detail: 'need a code or a sessionId' });
+          break;
+        }
+
+        const target = byCode
+          ? (validCode(byCode) ? sessionsMap.getByCode(byCode) : null)
+          : (sessionsMap.get(byId) || null);
+
+        if (!target) {
+          peer.send({
+            v: 1, kind: 'lobby.joined', ok: false,
+            code: byCode ? 'unknown-code' : 'unknown-session',
+            detail: byCode ? 'no lobby with that code' : 'no such session'
+          });
+          break;
+        }
+
+        if (!byCode) {
+          // Id-only join: only for a lobby a code was never protecting.
+          if (target.settings.password) {
+            peer.send({
+              v: 1, kind: 'lobby.joined', ok: false, code: 'code-required',
+              detail: 'this lobby has a password: use the code box in the JOIN tab'
+            });
+            break;
+          }
+          if (target.settings.visibility !== 'public') {
+            peer.send({
+              v: 1, kind: 'lobby.joined', ok: false, code: 'code-required',
+              detail: 'this lobby is private: use the code box in the JOIN tab'
+            });
+            break;
+          }
+        }
+
+        const chk = checkJoin(sessionsMap, {
+          v: 1, kind: 'lobby.join', code: byCode, sessionId: byId,
+          password: msg.password,
+          eemVersion: msg.eemVersion, mods: msg.mods, clientId: msg.clientId
+        } as unknown as WsMessage);
+        if (!chk.ok) {
+          peer.send({ v: 1, kind: 'lobby.joined', ok: false, code: chk.code, detail: chk.detail });
+          break;
+        }
+        const got = chk.session;
+        if (!got) {
+          peer.send({ v: 1, kind: 'lobby.joined', ok: false, code: 'unknown-session', detail: 'session vanished' });
+          break;
+        }
+        const clientId = typeof msg.clientId === 'string' && msg.clientId ? msg.clientId : (peer.clientId || ('cli_' + crypto.randomBytes(8).toString('hex')));
+        sessionsMap.join(got, clientId, {
+          name: typeof msg.name === 'string' ? msg.name.slice(0, 48) : 'player',
+          mods: chk.mods,
+          eemVersion: typeof msg.eemVersion === 'string' ? msg.eemVersion : '',
+          armaVersion: typeof msg.armaVersion === 'string' ? msg.armaVersion : ''
+        });
+        peer.sessionId = got.sessionId;
+        peer.clientId = clientId;
+        peer.send({
+          v: 1, kind: 'lobby.joined', ok: true, sessionId: got.sessionId,
+          code: got.code || '', revision: got.revision, isNew: false,
+          via: byCode ? 'code' : 'list', missing: chk.missing || []
+        });
+        log.info('lobby.joined', { sessionId: got.sessionId, clientId, via: byCode ? 'code' : 'list' });
+        break;
+      }
+
+      case 'lobby.create': {
+        // Host from the Eden dialog. Settings go through the same sanitizer and
+        // the same applySettings as every other path, so `visibility` and
+        // `password` cannot behave differently here.
+        const sessionId = typeof msg.sessionId === 'string' && msg.sessionId
+          ? msg.sessionId.slice(0, 64)
+          : 'sess_' + crypto.randomBytes(4).toString('hex');
+        const created = sessionsMap.getOrCreate(sessionId);
+        const clientId = typeof msg.clientId === 'string' && msg.clientId ? msg.clientId : (peer.clientId || ('cli_' + crypto.randomBytes(8).toString('hex')));
+        sessionsMap.join(created, clientId, {
+          name: typeof msg.name === 'string' ? msg.name.slice(0, 48) : 'host',
+          role: 'host',
+          eemVersion: typeof msg.eemVersion === 'string' ? msg.eemVersion : ''
+        });
+        created.hostId = clientId;
+        applySettings(created, sanitizeSettings(msg.settings || {}));
+        if (!created.code) sessionsMap.assignCode(created);
+        peer.sessionId = created.sessionId;
+        peer.clientId = clientId;
+        peer.send({
+          v: 1, kind: 'lobby.created', ok: true, sessionId: created.sessionId,
+          code: created.code, revision: created.revision
+        });
+        log.info('lobby.created', {
+          sessionId: created.sessionId, clientId,
+          visibility: created.settings.visibility, hasPassword: !!created.settings.password
+        });
+        break;
+      }
+
       case 'snapshot.list': {
         const session = sessionsMap.get(msg.sessionId || peer.sessionId);
         if (!session) { peer.send({ v: 1, kind: 'error', code: 'unknown-session' }); break; }
@@ -804,18 +947,7 @@ function createServer(opts?: ServerOpts): {
         if (!session || !peer.clientId) { peer.send({ v: 1, kind: 'error', code: 'unknown-session' }); break; }
         if (!isPrivileged(session, peer.clientId)) { peer.send({ v: 1, kind: 'error', code: 'lobby-denied', detail: 'host/admin only' }); break; }
         const s = sanitizeSettings(msg.settings || msg);
-        if (s.password !== undefined) {
-          if (s.password) {
-            const salt = crypto.randomBytes(8).toString('hex');
-            session.settings.password = { salt, hash: hashPassword(s.password, salt) };
-          } else {
-            session.settings.password = null;
-          }
-        }
-        if (s.maxPlayers !== undefined) session.settings.maxPlayers = s.maxPlayers;
-        if (s.permissions) Object.assign(session.settings.permissions, s.permissions);
-        if (s.requiredMods) session.settings.requiredMods = s.requiredMods;
-        if (s.enforceMods !== undefined) session.settings.enforceMods = s.enforceMods;
+    applySettings(session, s);
         logEvent('lobby-settings', `by ${peer.clientId}`, session.sessionId, peer.clientId);
         broadcastLobby(session);
         break;
@@ -984,7 +1116,42 @@ function createServer(opts?: ServerOpts): {
   }
 
   const adminToken = opts.adminToken || process.env.EEM_ADMIN_TOKEN || '';
-  if (!adminToken) console.warn('[EEM] no admin token configured (EEM_ADMIN_TOKEN): /admin/api is open');
+  if (!adminToken) log.warn('admin.token_missing', { detail: '/admin/api is open' });
+
+  // Bootstrap the structured logger and the crash handlers. The context
+  // getter lets a crash dump name the sessions that were live, which is the
+  // difference between "the server died" and "the server died with these three
+  // sessions in it".
+  log.init({ dataDir: opts.dataDir || process.env.EEM_DATA });
+  log.installCrashHandlers(() => ({
+    sessions: Array.from(sessions.sessions.values()).map((s) => ({
+      id: s.sessionId,
+      revision: s.revision,
+      clients: s.clients.size,
+      branches: s.branches ? s.branches.size : 0
+    }))
+  }));
+  const startedAt = Date.now();
+  log.info('server.boot', {
+    port: opts.port,
+    serverVersion: SERVER_VERSION,
+    eemVersion: EEM_VERSION,
+    protocolVersion: PROTOCOL_VERSION,
+    node: process.version,
+    dataDir: log.filePath() || '(console only)'
+  });
+
+  /** Constant-time-ish token check for the privileged `?all=1` listing. */
+  const isAdmin = (req: import('http').IncomingMessage): boolean => {
+    if (!adminToken) return true; // no token configured: already fully open
+    const h = req.headers['x-eem-admin'];
+    const given = Array.isArray(h) ? h[0] : h;
+    if (typeof given !== 'string' || given.length !== adminToken.length) return false;
+    let diff = 0;
+    for (let i = 0; i < adminToken.length; i += 1) diff |= adminToken.charCodeAt(i) ^ given.charCodeAt(i);
+    return diff === 0;
+  };
+
   const admin = createAdmin({
     sessions, peers, takeSnapshot, broadcast, eventLog,
     getToken: () => adminToken
@@ -1063,21 +1230,13 @@ function createServer(opts?: ServerOpts): {
         const { hashPassword: hashCreatePassword }: {
           hashPassword(password: string, salt: string): string;
         } = require('./session.ts');
-        const s = sanitizeCreateSettings(Object.assign({}, msg.settings || {},
-          (typeof msg.password === 'string' || Number.isInteger(msg.maxPlayers)) ?
-            { password: msg.password, maxPlayers: msg.maxPlayers } : {}));
-        if (s.password !== undefined) {
-          if (s.password) {
-            const salt = crypto.randomBytes(8).toString('hex');
-            session.settings.password = { salt, hash: hashCreatePassword(s.password, salt) };
-          } else {
-            session.settings.password = null;
-          }
-        }
-        if (s.maxPlayers !== undefined) session.settings.maxPlayers = s.maxPlayers;
-        if (s.permissions) Object.assign(session.settings.permissions, s.permissions);
-        if (s.requiredMods) session.settings.requiredMods = s.requiredMods;
-        if (s.enforceMods !== undefined) session.settings.enforceMods = s.enforceMods;
+        // The whole body is passed through the sanitizer, which ignores keys it
+        // does not know: that way `visibility`, `title` and `topic` work at the
+        // top level exactly like they do inside `settings`, and a new field
+        // needs no change here. `settings` still wins on conflict, because it is
+        // the more explicit of the two.
+        const s = sanitizeCreateSettings(Object.assign({}, msg, msg.settings || {}));
+        applySettings(session, s);
         if (!session.code) sessions.assignCode(session);
         logEvent('session-create', `code ${session.code} via HTTP`, sessionId, '');
         res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -1086,19 +1245,38 @@ function createServer(opts?: ServerOpts): {
       return;
     }
 
-    // Public session browser (no codes, no password material).
+    // Public lobby discovery for the Eden "Join" tab.
+    //
+    // Only `visibility: 'public'` sessions appear, never their join code: the
+    // code is the only credential a private lobby has, so publishing it would
+    // make the password check decorative. See discover.ts.
     if (url.pathname === '/v1/sessions' && req.method === 'GET') {
+      const q: { visibility?: 'public' | 'all'; search?: string; hideEmpty?: boolean } = {};
+      if (url.searchParams.get('all') === '1' && isAdmin(req)) q.visibility = 'all';
+      const search = url.searchParams.get('q');
+      if (search) q.search = search.slice(0, 64);
+      const lobbies = listLobbies(sessions.sessions.values(), q);
+      log.info('lobby.discovery', { count: lobbies.length, filtered: !!q.search, all: !!q.visibility });
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({
-        sessions: Array.from(sessions.sessions.values()).map((s) => ({
-          sessionId: s.sessionId,
-          players: connectedCount(s),
-          maxPlayers: s.settings.maxPlayers,
-          hasPassword: !!s.settings.password,
-          revision: s.revision,
-          createdAt: s.createdAt
-        }))
-      }));
+      res.end(JSON.stringify({ v: 1, lobbies, server: EEM_VERSION }));
+      return;
+    }
+
+    // Version handshake, shown by the launcher and the Eden About tab. Reports
+    // the SERVER side of the compatibility check, so a user can compare it with
+    // their own addon version without reading the RPT.
+    if (url.pathname === '/v1/version' && req.method === 'GET') {
+      const info: ReturnType<typeof versionInfo> = versionInfo(
+        EEM_VERSION,
+        PROTOCOL_VERSION,
+        SERVER_VERSION,
+        startedAt,
+        sessions.sessions.size,
+        process.version,
+        `${os.platform()} ${os.arch()}`
+      );
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify(info));
       return;
     }
 

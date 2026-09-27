@@ -28,6 +28,9 @@ export interface PasswordMaterial {
   hash: string;
 }
 
+/** Who may discover a session in the public list. */
+export type Visibility = 'public' | 'private';
+
 /** Mutable lobby/membership settings of a session. */
 export interface SessionSettings {
   password: PasswordMaterial | null;
@@ -35,6 +38,14 @@ export interface SessionSettings {
   permissions: Permissions;
   requiredMods: ModEntry[];
   enforceMods: boolean;
+  /** 'public' sessions appear in the discovery list; 'private' ones do not,
+   *  and can only be joined by code. Default 'public' for back-compat with v1
+   *  clients that do not send the field. */
+  visibility: Visibility;
+  /** Human-readable lobby name, shown in the Eden Join tab. */
+  title: string;
+  /** Free-form topic line, also shown in the Join tab. */
+  topic: string;
 }
 
 /** Sanitized subset accepted from clients on create/settings. */
@@ -44,6 +55,29 @@ export interface SettingsInput {
   permissions?: Partial<Permissions>;
   requiredMods?: ModEntry[];
   enforceMods?: boolean;
+  visibility?: Visibility;
+  title?: string;
+  topic?: string;
+}
+
+/** One entry of the public discovery list (GET /v1/sessions).
+ *  Contains no password material and no code: a private lobby must be
+ *  unreachable without its code, so the code is not leaked here. */
+export interface PublicLobby {
+  sessionId: string;
+  title: string;
+  topic: string;
+  visibility: Visibility;
+  hostName: string;
+  players: number;
+  maxPlayers: number;
+  hasPassword: boolean;
+  revision: number;
+  createdAt: number;
+  requiredMods: ModEntry[];
+  enforceMods: boolean;
+  eemVersion: string;
+  branches: number;
 }
 
 /** Per-client session membership record. */
@@ -69,6 +103,10 @@ export interface PresenceEntry {
   selection: string[];
   camera: unknown;
   editing: unknown;
+  /** Peer marker colour, validated against the palette (see presence.ts). */
+  color?: number[];
+  /** Index in that palette, so a client can show the swatch as selected. */
+  colorIndex?: number;
   updatedAt: number;
 }
 

@@ -1,0 +1,59 @@
+/* GENERATED FILE - do not edit.
+   Source: theme/tokens.json   Regenerate: node tools/gen_theme.cjs
+   Keep this file FIRST in the launcher stylesheet so the hand-written rules
+   below it can reference the tokens and never hardcode a colour. */
+:root {
+  /* EEM theme v1 */
+  --accent: #a3bf35;
+  --accent-strong: #c3e04a;
+  --accent-dim: #6d8023;
+  --accent-ink: #0d1005;
+
+  --bg-0: #08090a;
+  --bg-1: #101315;
+  --bg-2: #171b1e;
+  --bg-3: #21272b;
+  --line: #2c3338;
+  --scrim: #5d666b;
+
+  --fg-0: #f2f4f5;
+  --fg-1: #c2c9cd;
+  --fg-2: #8b959b;
+  --fg-3: #5d666b;
+
+  --ok: #6fbf4a;
+  --warn: #e0a83a;
+  --err: #d9614e;
+  --info: #4a9ec9;
+
+  --offline: #5d666b;
+  --online: #a3bf35;
+
+  /* peer cursor colours, index 0 is the local player */
+  --peer-0: #e8c547;
+  --peer-1: #4aa3e0;
+  --peer-2: #e06a4a;
+  --peer-3: #7ed957;
+  --peer-4: #c07ae0;
+  --peer-5: #4ae0c0;
+  --peer-6: #e05fa8;
+  --peer-7: #a0a04a;
+
+  /* type scale, shared with the Eden dialog */
+  --type-display: 0.042rem;
+  --type-title: 0.032rem;
+  --type-heading: 0.03rem;
+  --type-body: 0.028rem;
+  --type-label: 0.026rem;
+  --type-small: 0.024rem;
+  --type-micro: 0.022rem;
+
+  /* layout, shared with the Eden dialog */
+  --layout-width: 0.46em;
+  --layout-height: 0.62em;
+  --layout-pad-x: 0.016em;
+  --layout-pad-y: 0.014em;
+  --layout-tab-height: 0.04em;
+  --layout-field-height: 0.034em;
+  --layout-button-height: 0.036em;
+}
