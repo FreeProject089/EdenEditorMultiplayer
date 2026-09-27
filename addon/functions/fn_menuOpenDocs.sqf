@@ -16,7 +16,7 @@
 
     diag_log text format ["[EEM] docs.open %1 -> %2", _doc, _status];
     if (_status != "" && {_status != "no answer from the launcher"}) then {
-        systemChat format ["[EEM] documentation opened in the launcher (%1)", _doc];
+        systemChat (["msg.docsOpened", _doc] call EEM_fnc_tr);
     } else {
-        systemChat format ["[EEM] launcher not reachable. Docs: docs\%1.md in the repository", _doc];
+        systemChat (["msg.docsUnavailable", _doc] call EEM_fnc_tr);
     };

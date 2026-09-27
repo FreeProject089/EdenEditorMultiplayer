@@ -6,7 +6,7 @@
     if (isNull _d) exitWith { diag_log "[EEM] menuJoinSelected: dialog not found"; };
     private _sel = lbCurSel (_d displayCtrl 32);
     if (_sel < 0) exitWith {
-        systemChat "[EEM] pick a lobby first";
+        systemChat ("[EEM] " + (["msg.pickLobby"] call EEM_fnc_tr));
     };
     if (_sel >= (count _rows)) exitWith {
         diag_log text format ["[EEM] menuJoinSelected: row %1 out of range (%2 rows)", _sel, count _rows];
@@ -20,7 +20,7 @@
     // here and point at the box, rather than letting the server answer
     // 'code-required' with a message the user has to interpret.
     if (_l select 4) exitWith {
-        systemChat "[EEM] that lobby is locked: enter its code and password in the JOIN tab";
+        systemChat ("[EEM] " + (["msg.lobbyLocked"] call EEM_fnc_tr));
     };
 
     private _map = createHashMapFromArray [
@@ -35,4 +35,4 @@
     ];
     ["EEM", "send", [([_map] call EEM_fnc_msgToJson)]] call EEM_fnc_extCall;
     diag_log text format ["[EEM] lobby.join by id for %1", _l select 6];
-    systemChat format ["[EEM] joining %1...", _l select 0];
+    systemChat (["msg.joining", _l select 0] call EEM_fnc_tr);

@@ -30,5 +30,5 @@
     };
 
     private _state = _d displayCtrl 86;
-    if (!isNull _state) then { _state ctrlSetText format ["marker colour %1 of 8", _idx + 1]; };
+    if (!isNull _state) then { _state ctrlSetText (["you.colourState", _idx + 1] call EEM_fnc_tr); };
     diag_log text format ["[EEM] menuShowYou: colour %1", _idx];

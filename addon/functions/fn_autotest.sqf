@@ -187,7 +187,6 @@
     // AT12/AT13 — sync menu dialog (DEFERRED: createDialog during Eden init
     // fails because display 313 is still loading — ENGINE-VERIFIED).
     // Single serialized flow (two parallel dialog tests raced each other).
-    // Logs standalone lines after DONE (async by necessity).
     //
     // AT13 used to assert `lbSize (displayCtrl 30) >= 1`, i.e. the OLD
     // collaborator listbox. It broke the moment the dialog was rebuilt with
@@ -199,6 +198,14 @@
     // must exist and be creatable. That is layout-independent, catches a
     // genuinely missing control, and does not depend on lobby data being
     // present, which it never is during a solo autotest run.
+    //
+    // The list is derived from what the dialog actually is now: four tabs, a
+    // control from each panel, the About label/value pairs, and the footer. It
+    // listed idc 51 for a long time after 51 stopped existing - the About tab
+    // became fourteen RscText controls - so AT13 logged
+    //   FAIL missing ["idc 51"]
+    // on every run and nobody noticed, for the reason in the next paragraph.
+    private _atDialogDone = false;
     [] spawn {
         waitUntil { !isNull (findDisplay 313) };
         sleep 1;
@@ -211,8 +218,14 @@
             _res12 = "open-ok";
             [] call EEM_fnc_menuRefresh;
             private _missing = [];
-            // tabs, then one control per tab, then the footer actions
-            private _want = [20, 21, 22, 32, 35, 37, 38, 47, 78, 62, 51, 52, 53, 74, 75, 76, 77];
+            private _want = [
+                20, 21, 22, 23,
+                30, 32, 35, 37, 38, 79,
+                40, 47, 48, 62, 78,
+                50, 52, 53, 100, 101, 102, 103, 110, 111, 112, 113, 114, 120, 124,
+                80, 82, 83, 84, 85, 86, 90, 97,
+                74, 75, 76, 77
+            ];
             {
                 if (isNull (_d displayCtrl _x)) then { _missing pushBack format ["idc %1", _x]; };
             } forEach _want;
@@ -225,17 +238,39 @@
             // window would be indistinguishable from a crash to the user.
             [1] call EEM_fnc_menuTab;
             [2] call EEM_fnc_menuTab;
+            [3] call EEM_fnc_menuTab;
             [0] call EEM_fnc_menuTab;
             sleep 0.2;
             if (isNull (findDisplay 313831)) then { _res12 = "FAIL tabs closed the dialog"; };
             closeDialog 0;
             sleep 0.5;
-            if (!((isNull (findDisplay 313831)) && {_res13 == "PASS"})) then { _res12 = "FAIL close did not take"; };
+            // AT12 and AT13 are SEPARATE results. They used to be folded into
+            // one condition, so an AT13 failure reported itself as
+            // "close did not take", which sends you to look at closeDialog when
+            // the dialog was never the problem.
+            if (!(isNull (findDisplay 313831))) then { _res12 = "FAIL close did not take"; };
+        } else {
+            _res12 = "FAIL dialog never opened";
         };
-        diag_log text format ["[EEM-AT] %1 AT12.menuDialog", _res12];
-        systemChat format ["[EEM-AT] %1 AT12.menuDialog", _res12];
-        diag_log text format ["[EEM-AT] %1 AT13.menuContent", _res13];
-        systemChat format ["[EEM-AT] %1 AT13.menuContent", _res13];
+
+        // Through atCheck, so the two land in the pass/fail tally.
+        //
+        // They used to bare diag_log a line "standalone after DONE (async by
+        // necessity)" and be counted nowhere. That is how `FAIL missing
+        // ["idc 51"]` could appear in the log on every single run while the
+        // summary said pass=27 fail=1. A test that cannot fail the run is not
+        // a test. The DONE line now waits for this flag, see the bottom.
+        if (_res12 == "open-ok") then {
+            ["AT12.menuDialog", true, "dialog opened, tabs switched, close took"] call EEM_fnc_atCheck;
+        } else {
+            ["AT12.menuDialog", false, _res12] call EEM_fnc_atCheck;
+        };
+        if (_res13 == "PASS") then {
+            ["AT13.menuContent", true, format ["%1 controls present", count _want]] call EEM_fnc_atCheck;
+        } else {
+            ["AT13.menuContent", false, _res13] call EEM_fnc_atCheck;
+        };
+        missionNamespace setVariable ["EEM_atDialogDone", true];
     };
 
     // AT14 — per-user undo: capture a create as my own op, undo it (inverse
@@ -520,6 +555,20 @@
     };
 
     // Summary
+    //
+    // Wait for the dialog test first. AT12/AT13 run in a spawn because the Eden
+    // display is not ready during init, so the summary used to be printed while
+    // they were still pending: their result landed in the log AFTER the DONE
+    // line and outside the tally, which is how a failing contract could be
+    // reported on every run while the summary claimed fail=1. Reading the tally
+    // is only meaningful if it includes everything.
+    private _t = diag_tickTime;
+    waitUntil {
+        diag_tickTime - _t > 60 || {(missionNamespace getVariable ["EEM_atDialogDone", false])};
+    };
+    if (!(missionNamespace getVariable ["EEM_atDialogDone", false])) then {
+        ["AT12.menuDialog", false, "dialog test did not finish within 60s"] call EEM_fnc_atCheck;
+    };
     private _p = missionNamespace getVariable ["EEM_atPass", 0];
     private _f = missionNamespace getVariable ["EEM_atFail", 0];
     private _fn = missionNamespace getVariable ["EEM_atFailNames", []];

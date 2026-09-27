@@ -38,7 +38,12 @@
     for "_i" from 0 to 7 do {
         private _c = _d displayCtrl (90 + _i);
         if (!isNull _c) then {
-            _c ctrlAddEventHandler ["ButtonClick", { [_this ctrlId] call EEM_fnc_colorPick; }];
+            // `ctrlId` is a COMMAND in SQF, so it reads ctrlId _control, not
+            // _control ctrlId. The reversed form is a COMPILE error - "Error ]
+            // manquant" - which takes the whole file down with it and leaves
+            // every control in it unwired, silently. Measured 2026-09-27 in a
+            // real run, on the eight colour swatches.
+            _c ctrlAddEventHandler ["ButtonClick", { [_this call ctrlId] call EEM_fnc_colorPick; }];
         };
     };
 

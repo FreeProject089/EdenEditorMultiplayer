@@ -25,4 +25,4 @@
 
     copyToClipboard _txt;
     diag_log text format ["[EEM] info copied: %1", _txt];
-    systemChat "[EEM] version info copied to the clipboard - paste it in the report";
+    systemChat ("[EEM] " + (["msg.copied"] call EEM_fnc_tr));

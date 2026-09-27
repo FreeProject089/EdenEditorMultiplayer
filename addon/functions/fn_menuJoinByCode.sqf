@@ -9,7 +9,7 @@
     // caught locally with a clear message instead of as 'bad-code'.
     _code = (toUpper (toString _code)) trim [0];
     if (_code == "") exitWith {
-        systemChat "[EEM] type a session code first";
+        systemChat ("[EEM] " + (["msg.typeCode"] call EEM_fnc_tr));
     };
 
     private _map = createHashMapFromArray [
@@ -23,4 +23,4 @@
     ];
     ["EEM", "send", [([_map] call EEM_fnc_msgToJson)]] call EEM_fnc_extCall;
     diag_log text format ["[EEM] lobby.join sent for code %1 (password %2)", _code, if (_pass == "") then { "no" } else { "yes" }];
-    systemChat format ["[EEM] joining %1...", _code];
+    systemChat (["msg.joining", _code] call EEM_fnc_tr);

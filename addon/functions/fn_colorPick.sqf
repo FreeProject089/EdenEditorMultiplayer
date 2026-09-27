@@ -48,4 +48,4 @@
     // the change is visible without waiting for a rejoin.
     [] call EEM_fnc_presenceTick;
     diag_log text format ["[EEM] colour %1 chosen: %2", _index, _color];
-    systemChat format ["[EEM] marker colour changed"];
+    systemChat (["msg.colourChanged"] call EEM_fnc_tr);

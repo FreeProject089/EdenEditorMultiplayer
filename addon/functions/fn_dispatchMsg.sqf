@@ -22,7 +22,7 @@
         case "sync.mismatch": {
             // Diverged: warn loudly, keep editing (gap-fill continues), offer
             // restore — NEVER auto-wipe a live scenario.
-            systemChat "[EEM] DESYNC detected vs server — open EEM menu to restore a snapshot";
+            systemChat ("[EEM] " + (["msg.desync"] call EEM_fnc_tr));
             diag_log text format ["[EEM] mismatch rev=%1 expected=%2", _m getOrDefault ["revision", -1], _m getOrDefault ["expected", "?"]];
             missionNamespace setVariable ["EEM_desyncAt", diag_tickTime];
         };
@@ -31,7 +31,7 @@
             _cache pushBack [_m getOrDefault ["revision", 0], _m getOrDefault ["label", ""], _m getOrDefault ["digest", ""]];
             if ((count _cache) > 10) then { _cache = _cache select [(count _cache) - 10, 10]; };
             missionNamespace setVariable ["EEM_snapshots", _cache];
-            systemChat format ["[EEM] snapshot saved rev %1 (%2)", _m getOrDefault ["revision", 0], _m getOrDefault ["label", ""]];
+            systemChat (["msg.snapshotSaved", _m getOrDefault ["revision", 0], _m getOrDefault ["label", ""]] call EEM_fnc_tr);
         };
         case "snapshot.list": {
             // Normalize to [revision, label, digest] rows (same as .saved).
@@ -43,7 +43,7 @@
             } forEach (_m getOrDefault ["snapshots", []]);
             missionNamespace setVariable ["EEM_snapshots", _norm];
             diag_log text format ["[EEM] snapshots: %1", _norm];
-            systemChat format ["[EEM] %1 snapshots known (see RPT)", count _norm];
+            systemChat (["msg.snapshotsKnown", count _norm] call EEM_fnc_tr);
         };
         // ---- lobby discovery / hosting (three-tab dialog) ----------------
         // Normalized to positional rows for the listbox: [title, host, players,
@@ -78,13 +78,13 @@
                 private _miss = _m getOrDefault ["missing", []];
                 diag_log text format ["[EEM] lobby.joined ok sid=%1 via=%2 missingMods=%3", _sid, _m getOrDefault ["via", "?"], count _miss];
                 if ((count _miss) > 0) then {
-                    systemChat format ["[EEM] joined %1 - missing mods: %2", _sid, _miss];
+                    systemChat (["msg.joinedMissingMods", _sid, _miss] call EEM_fnc_tr);
                 } else {
-                    systemChat format ["[EEM] joined %1 (session %2)", _sid, _m getOrDefault ["code", "no code"]];
+                    systemChat (["msg.joined", _sid, _m getOrDefault ["code", "no code"]] call EEM_fnc_tr);
                 };
             } else {
                 diag_log text format ["[EEM] lobby.joined refused: %1 (%2)", _m getOrDefault ["code", "?"], _m getOrDefault ["detail", ""]];
-                systemChat format ["[EEM] join refused: %1", _m getOrDefault ["detail", _m getOrDefault ["code", "unknown reason"]]];
+                systemChat (["msg.joinRefused", _m getOrDefault ["detail", _m getOrDefault ["code", "unknown reason"]]] call EEM_fnc_tr);
             };
             private _d = findDisplay 313831;
             if (isNull _d) exitWith {};
@@ -103,7 +103,7 @@
             private _ok = _m getOrDefault ["ok", false];
             private _d = findDisplay 313831;
             if (isNull _d) exitWith {
-                systemChat format ["[EEM] session created: %1", _m getOrDefault ["sessionId", "?"]];
+                systemChat (["msg.sessionCreated", _m getOrDefault ["sessionId", "?"]] call EEM_fnc_tr);
             };
             private _res = _d displayCtrl 63;
             if (!isNull _res) then {
@@ -131,7 +131,7 @@
                 diag_log text format ["[EEM] branch %1 state missing", _bn];
             } else {
                 diag_log text format ["[EEM] switching to branch %1 (rev %2)", _bn, _m getOrDefault ["revision", 0]];
-                systemChat format ["[EEM] branch -> %1", _bn];
+                systemChat (["msg.branchSwitched", _bn] call EEM_fnc_tr);
                 [_bs] call EEM_fnc_restoreSnapshot;
                 missionNamespace setVariable ["EEM_branch", _bn];
                 missionNamespace setVariable ["EEM_lastSeq", _m getOrDefault ["seq", 0]];
@@ -150,12 +150,12 @@
         case "branch.merged": {
             private _mn = _m getOrDefault ["branch", "?"];
             private _mc = count (_m getOrDefault ["conflicts", []]);
-            systemChat format ["[EEM] merged %1 (%2 op(s)%3)", _mn, _m getOrDefault ["applied", 0], if (_mc > 0) then { format [" — %1 conflict(s) resolved to main", _mc] } else { "" }];
+            systemChat (["msg.merged", _mn, _m getOrDefault ["applied", 0], if (_mc > 0) then { format [" — %1 conflict(s) resolved to main", _mc] } else { "" }] call EEM_fnc_tr);
             diag_log text format ["[EEM] branch.merged %1 applied=%2 conflicts=%3 entities=%4", _mn, _m getOrDefault ["applied", 0], _mc, _m getOrDefault ["conflictedEntities", []]];
         };
         case "branch.mergeFailed": {
             private _fc = _m getOrDefault ["conflicts", []];
-            systemChat format ["[EEM] merge REFUSED — %1 conflict(s); main untouched", count _fc];
+            systemChat (["msg.mergeRefused", count _fc] call EEM_fnc_tr);
             diag_log text format ["[EEM] branch.mergeFailed %1 conflicts=%2", _m getOrDefault ["branch", "?"], _fc];
         };
         case "diff.state": {
@@ -165,7 +165,7 @@
             diag_log text format ["[EEM] diff %1..%2 created=%3 deleted=%4 modified=%5", _m getOrDefault ["from", 0], _m getOrDefault ["to", 0], _c getOrDefault ["created", 0], _c getOrDefault ["deleted", 0], _c getOrDefault ["modified", 0]];
         };
         case "revert.done": {
-            systemChat format ["[EEM] reverted to rev %1 (%2 op(s))", _m getOrDefault ["to", 0], _m getOrDefault ["applied", 0]];
+            systemChat (["msg.reverted", _m getOrDefault ["to", 0], _m getOrDefault ["applied", 0]] call EEM_fnc_tr);
         };
         case "error": {
             diag_log text format ["[EEM] server error: %1 %2", _m getOrDefault ["code", "?"], _m getOrDefault ["detail", ""]];

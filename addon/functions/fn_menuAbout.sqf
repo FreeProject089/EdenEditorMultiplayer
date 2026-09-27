@@ -36,27 +36,44 @@
     // source, the RPT then showed the parse errors.
     private _lab = [0.639, 0.749, 0.208, 1];
     private _dim = [0.545, 0.584, 0.608, 1];
-    private _set = {
-        params ["_idc", "_text"];
-        private _c = _d displayCtrl _idc;
-        if (!isNull _c) then { _c ctrlSetText _text; };
-    };
+    // One line, no `params`, and the DISPLAY passed in explicitly.
+    //
+    // Three measurements got here, all of them compile errors that named
+    // displayCtrl and not the real cause:
+    //   Error displayctrl: Type Control, Nombre attendu
+    //   Error displayctrl: Type Chaîne, Display (dialog) attendu
+    //
+    // The first was a `params` two lines above the use, which the line-based
+    // CfgFunctions preprocessor does not carry into the nested block. The second
+    // was the two arguments the wrong way round: displayCtrl reads
+    // control = _display displayctrl _id. The third was reaching for a `private`
+    // _d from inside the closure, which is why fn_menuWire - where _d is a
+    // params binding - had always worked. So the display is now an argument.
+    private _set = { private _c = (_this select 0) displayCtrl (_this select 1); if (!isNull _c) then { _c ctrlSetText (_this select 2); }; };
 
-    [_body, "ABOUT EEM"] call _set;
-    [100, "Real-time collaborative Eden Editor for Arma 3."] call _set;
-    [101, "The server is authoritative. Clients propose changes, the server orders them, and every change lands at a revision. Nothing is applied on trust."] call _set;
-    [102, "Public 3DEN API only. No reverse engineering, no memory hooks, no DLL injection."] call _set;
-    [103, "EEM is not affiliated with Bohemia Interactive. Arma 3 is a trademark of Bohemia Interactive."] call _set;
+    // The heading is localized by fn_menuLocalize; this only fills the body, so
+    // switching tab does not have to re-apply the title and cannot leave it stale.
+    [_d, 50, ["about.title"] call EEM_fnc_tr] call _set;
+    [_d, 100, ["about.tagline"] call EEM_fnc_tr] call _set;
+    [_d, 101, ["about.authority"] call EEM_fnc_tr] call _set;
+    [_d, 102, ["about.api"] call EEM_fnc_tr] call _set;
+    [_d, 103, ["about.legal"] call EEM_fnc_tr] call _set;
 
     // Label / value as two controls each, so a label can be accent and a value
     // dim without any inline markup.
-    private _labels = ["ADDON", "SERVER", "SESSION", "BRANCH", "STATE"];
+    private _labels = [
+        ["about.addon"] call EEM_fnc_tr,
+        ["about.server"] call EEM_fnc_tr,
+        ["about.session"] call EEM_fnc_tr,
+        ["about.branch"] call EEM_fnc_tr,
+        ["about.state"] call EEM_fnc_tr
+    ];
     private _values = [
         "v" + _ver,
         _url,
         _sid,
         _branch + "   (rev " + str _rev + ")",
-        (if (_on) then { "ONLINE" } else { "OFFLINE" })
+        (if (_on) then { ["about.online"] call EEM_fnc_tr } else { ["about.offline"] call EEM_fnc_tr })
     ];
     for "_i" from 0 to 4 do {
         private _lc = _d displayCtrl (110 + _i);
@@ -64,7 +81,7 @@
             _lc ctrlSetText (_labels select _i);
             // A disconnected session is worth a different colour: the STATE line
             // is the first thing anyone checks when a change did not arrive.
-            if (((_labels select _i) == "STATE") && {!_on}) then {
+            if (((_labels select _i) == (["about.state"] call EEM_fnc_tr)) && {!_on}) then {
                 _lc ctrlSetTextColor [0.878, 0.416, 0.29, 1];
             } else {
                 _lc ctrlSetTextColor _lab;

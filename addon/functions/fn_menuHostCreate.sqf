@@ -44,4 +44,4 @@
         _result ctrlSetTextColor [0.639, 0.749, 0.208, 1];
         _result ctrlSetText "creating...";
     };
-    systemChat format ["[EEM] creating a %1 session...", _visibility];
+    systemChat (["msg.creatingSession", _visibility] call EEM_fnc_tr);

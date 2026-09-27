@@ -18,5 +18,19 @@
 
     [] spawn {
         waitUntil { !isNull (findDisplay 313831) };
+        // Localize BEFORE wiring. A label is only ever read by a click, so the
+        // order is not observable in a screenshot, but it is observable in a
+        // log: wiring first means the About tab could be opened in French
+        // against labels still showing the config defaults for one frame.
+        [findDisplay 313831] call EEM_fnc_menuLocalize;
         [findDisplay 313831] call EEM_fnc_menuWire;
+        // Select a tab, or every panel stays visible: the config cannot express
+        // "hidden" for these controls in a way that survives, and without this
+        // the dialog opened with the Join, Host, About and You panels stacked on
+        // top of each other. Visible in a screenshot, 2026-09-27. menuLocalize
+        // and menuWire both leave visibility untouched, so this is the only
+        // place that has to do it.
+        private _open = missionNamespace getVariable ["EEM_menuTab", -1];
+        if (!(_open isEqualType 0) || {_open < 0} || {_open > 3}) then { _open = 0; };
+        [_open] call EEM_fnc_menuTab;
     };

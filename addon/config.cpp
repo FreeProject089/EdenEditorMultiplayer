@@ -108,6 +108,8 @@ class CfgFunctions {
             class menuShowYou {};
             class menuApplyYou {};
             class colorPick {};
+            class tr {};
+            class menuLocalize {};
             class menuConnect {};
             class menuDisconnect {};
             class menuReconnect {};
@@ -992,7 +994,7 @@ class RscDisplayEEM {
             x = 0.506; y = 0.478; w = 0.230; h = 0.024;
         };
         class EEM_Swatch0 : RscButton {
-            idc = 90 + i;
+            idc = 90;
             text = "";
             tooltip = "Your marker colour 1 of 8";
             colorBackground[] = {0.91, 0.773, 0.278, 1};
@@ -1005,7 +1007,7 @@ class RscDisplayEEM {
             x = 0.264; y = 0.52; w = 0.04; h = 0.034;
         };
         class EEM_Swatch1 : RscButton {
-            idc = 90 + i;
+            idc = 91;
             text = "";
             tooltip = "Your marker colour 2 of 8";
             colorBackground[] = {0.29, 0.639, 0.878, 1};
@@ -1018,7 +1020,7 @@ class RscDisplayEEM {
             x = 0.312; y = 0.52; w = 0.04; h = 0.034;
         };
         class EEM_Swatch2 : RscButton {
-            idc = 90 + i;
+            idc = 92;
             text = "";
             tooltip = "Your marker colour 3 of 8";
             colorBackground[] = {0.878, 0.416, 0.29, 1};
@@ -1031,7 +1033,7 @@ class RscDisplayEEM {
             x = 0.36; y = 0.52; w = 0.04; h = 0.034;
         };
         class EEM_Swatch3 : RscButton {
-            idc = 90 + i;
+            idc = 93;
             text = "";
             tooltip = "Your marker colour 4 of 8";
             colorBackground[] = {0.494, 0.851, 0.341, 1};
@@ -1044,7 +1046,7 @@ class RscDisplayEEM {
             x = 0.408; y = 0.52; w = 0.04; h = 0.034;
         };
         class EEM_Swatch4 : RscButton {
-            idc = 90 + i;
+            idc = 94;
             text = "";
             tooltip = "Your marker colour 5 of 8";
             colorBackground[] = {0.753, 0.478, 0.878, 1};
@@ -1057,7 +1059,7 @@ class RscDisplayEEM {
             x = 0.456; y = 0.52; w = 0.04; h = 0.034;
         };
         class EEM_Swatch5 : RscButton {
-            idc = 90 + i;
+            idc = 95;
             text = "";
             tooltip = "Your marker colour 6 of 8";
             colorBackground[] = {0.29, 0.878, 0.753, 1};
@@ -1070,7 +1072,7 @@ class RscDisplayEEM {
             x = 0.504; y = 0.52; w = 0.04; h = 0.034;
         };
         class EEM_Swatch6 : RscButton {
-            idc = 90 + i;
+            idc = 96;
             text = "";
             tooltip = "Your marker colour 7 of 8";
             colorBackground[] = {0.878, 0.373, 0.659, 1};
@@ -1083,7 +1085,7 @@ class RscDisplayEEM {
             x = 0.552; y = 0.52; w = 0.04; h = 0.034;
         };
         class EEM_Swatch7 : RscButton {
-            idc = 90 + i;
+            idc = 97;
             text = "";
             tooltip = "Your marker colour 8 of 8";
             colorBackground[] = {0.627, 0.627, 0.29, 1};

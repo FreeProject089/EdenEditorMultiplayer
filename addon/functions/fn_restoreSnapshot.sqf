@@ -1,9 +1,9 @@
     params ["_snap"];
     private _state = _snap getOrDefault ["state", nil];
     private _rev = _snap getOrDefault ["revision", 0];
-    if (isNil "_state") exitWith { systemChat "[EEM] restore: snapshot has no state"; };
+    if (isNil "_state") exitWith { systemChat ("[EEM] " + (["msg.restoreNoState"] call EEM_fnc_tr)); };
     diag_log text format ["[EEM] restore rev=%1", _rev];
-    systemChat format ["[EEM] restoring snapshot rev %1...", _rev];
+    systemChat (["msg.restoring", _rev] call EEM_fnc_tr);
     missionNamespace setVariable ["EEM_applyDepth", (missionNamespace getVariable ["EEM_applyDepth", 0]) + 1];
     // Step 1: delete everything (non-groups first, groups last), one undo step.
     collect3DENHistory {
@@ -80,6 +80,6 @@
     missionNamespace setVariable ["EEM_baseline", call EEM_fnc_snapshotLocal];
     missionNamespace setVariable ["EEM_applyDepth", (missionNamespace getVariable ["EEM_applyDepth", 0]) - 1];
     missionNamespace setVariable ["EEM_captureSuspendUntil", diag_tickTime + 0.5];
-    systemChat format ["[EEM] restored rev %1", _rev];
+    systemChat (["msg.restored", _rev] call EEM_fnc_tr);
     diag_log text format ["[EEM] restored rev=%1", _rev];
     [] call EEM_fnc_sendVerify;

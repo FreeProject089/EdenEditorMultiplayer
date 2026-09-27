@@ -6,10 +6,10 @@
         if ((_cand getOrDefault ["type", ""]) != "undo.inverse") then { _op = _cand; };
     };
     missionNamespace setVariable ["EEM_myOps", _myOps];
-    if (isNil "_op") exitWith { systemChat "[EEM] nothing of mine to undo"; };
+    if (isNil "_op") exitWith { systemChat ("[EEM] " + (["msg.nothingToUndo"] call EEM_fnc_tr)); };
     private _inner = [_op] call EEM_fnc_invertOp;
     if (isNil "_inner") exitWith {
-        systemChat "[EEM] cannot invert my last op (unsupported type) — kept";
+        systemChat ("[EEM] " + (["msg.cannotInvert"] call EEM_fnc_tr));
         _myOps pushBack _op;
         missionNamespace setVariable ["EEM_myOps", _myOps];
     };
@@ -28,5 +28,5 @@
     private _redo = missionNamespace getVariable ["EEM_redoStack", []];
     _redo pushBack [_op, _inner];
     missionNamespace setVariable ["EEM_redoStack", _redo];
-    systemChat "[EEM] undo submitted (my last change)";
+    systemChat ("[EEM] " + (["msg.undoSubmitted"] call EEM_fnc_tr));
     diag_log text format ["[EEM] undo %1 of %2", (_inv get "operationId"), (_op get "operationId")];
