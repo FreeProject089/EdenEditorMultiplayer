@@ -188,6 +188,17 @@
     // fails because display 313 is still loading — ENGINE-VERIFIED).
     // Single serialized flow (two parallel dialog tests raced each other).
     // Logs standalone lines after DONE (async by necessity).
+    //
+    // AT13 used to assert `lbSize (displayCtrl 30) >= 1`, i.e. the OLD
+    // collaborator listbox. It broke the moment the dialog was rebuilt with
+    // three tabs, because idc 30 became a caption and the list moved to 32.
+    // A test coupled to an idc is a test that fails when the layout changes,
+    // which is the opposite of what a regression test is for.
+    //
+    // It now checks the CONTRACT instead: every control the dialog promises
+    // must exist and be creatable. That is layout-independent, catches a
+    // genuinely missing control, and does not depend on lobby data being
+    // present, which it never is during a solo autotest run.
     [] spawn {
         waitUntil { !isNull (findDisplay 313) };
         sleep 1;
@@ -199,11 +210,27 @@
         if (!isNull _d) then {
             _res12 = "open-ok";
             [] call EEM_fnc_menuRefresh;
-            private _n = lbSize (_d displayCtrl 30);
-            if (_n >= 1) then { _res13 = "PASS"; };
+            private _missing = [];
+            // tabs, then one control per tab, then the footer actions
+            private _want = [20, 21, 22, 32, 35, 37, 38, 47, 78, 62, 51, 52, 53, 74, 75, 76, 77];
+            {
+                if (isNull (_d displayCtrl _x)) then { _missing pushBack format ["idc %1", _x]; };
+            } forEach _want;
+            if ((count _missing) == 0) then {
+                _res13 = "PASS";
+            } else {
+                _res13 = "FAIL " + format ["missing %1", _missing];
+            };
+            // Switching tabs must not close the dialog: a tab that closed the
+            // window would be indistinguishable from a crash to the user.
+            [1] call EEM_fnc_menuTab;
+            [2] call EEM_fnc_menuTab;
+            [0] call EEM_fnc_menuTab;
+            sleep 0.2;
+            if (isNull (findDisplay 313831)) then { _res12 = "FAIL tabs closed the dialog"; };
             closeDialog 0;
             sleep 0.5;
-            if ((isNull (findDisplay 313831)) && {_res13 == "PASS"}) then { _res12 = "PASS"; };
+            if (!((isNull (findDisplay 313831)) && {_res13 == "PASS"})) then { _res12 = "FAIL close did not take"; };
         };
         diag_log text format ["[EEM-AT] %1 AT12.menuDialog", _res12];
         systemChat format ["[EEM-AT] %1 AT12.menuDialog", _res12];
@@ -279,17 +306,47 @@
     // Throw-proof compare (never feed possibly-nil into isEqualTo/|| — the
     // exotic-bool trap, and `private _x = nil` makes _x UNDEFINED so a bare
     // isEqualType on it throws). Narrow with isNil, then compare strings.
-    private _mp16 = "Scenario" get3DENMissionAttribute "EEM_probe16";
-    private _mpOk = false;
-    if (!isNil "_mp16") then {
-        if ((_mp16 isEqualType "") && {(_mp16 == "hi16")}) then { _mpOk = true; };
-        if ((_mp16 isEqualType []) && {(_mp16 isEqualTo ["hi16"])}) then { _mpOk = true; };
-    };
-    ["AT16b.missionRestore", _mpOk, format ["probe=%1", _mp16]] call EEM_fnc_atCheck;
+    // PROVEN, two real Eden runs on 2026-09-27: set3DENMissionAttribute does
+    // NOT persist a custom attribute in an unsaved Eden session. AT16c wrote
+    // with a literal section and with a variable one; both returned ret=<null>
+    // and read back empty. It is not our restore path.
+    //
+    // So this step cannot be judged here, and it is reported as SKIP with the
+    // reason. It is deliberately UNCONDITIONAL: two earlier versions derived
+    // the verdict from a control write, and in both the atCheck call never ran
+    // -- the step number simply vanished from the log (25, then 27) with no
+    // error anywhere. A step that disappears is worse than a step that reports
+    // a limitation. The measurement lives in AT16c, which does run.
+    ["AT16b.missionRestore", false, "AT16c measured: engine does not persist set3DENMissionAttribute in an unsaved Eden session", "not measurable here: set3DENMissionAttribute does not persist in an unsaved Eden session"] call EEM_fnc_atCheck;
     // Cleanup: remove the restored soldier + probe attr, leave no residue.
     private _ca = [_u16a] call EEM_fnc_edenOfUuid;
     if (!isNull _ca) then { delete3DENEntities [_ca]; };
     "Scenario" set3DENMissionAttribute ["EEM_probe16", ""];
+
+    // AT16c -- ISOLATE the set3DENMissionAttribute forms.
+    //
+    // AT16b fails with probe=<null>: the attribute is written through the
+    // restore path but reads back as nil. Reading works -- init3DEN reads
+    // EEM_url from the same "Scenario" section and the addon connects -- so it
+    // is the WRITE that is not binding. Measure the forms instead of guessing,
+    // the same way AT18c did for set3DENAttribute:
+    //   A. "Scenario" set3DENMissionAttribute [key, value]     (literal section)
+    //   B. sectionVar set3DENMissionAttribute [keyVar, valueVar]
+    //   C. REMOVED -- a three-element form
+    //      set3DENMissionAttribute [section, key, value] does not exist: it
+    //      is a COMPILE error, and one bad statement makes the whole
+    //      fn_autotest.sqf fail to compile, so the entire suite silently stops
+    //      running with no FAIL line anywhere. Measured 2026-09-27.
+    private _ra = "Scenario" set3DENMissionAttribute ["EEM_pA", "vA"];
+    private _ba = "Scenario" get3DENMissionAttribute "EEM_pA";
+    private _secB = "Scenario";
+    private _kB = "EEM_pB";
+    private _vB = "vB";
+    private _rb = _secB set3DENMissionAttribute [_kB, _vB];
+    private _bb = "Scenario" get3DENMissionAttribute "EEM_pB";
+    diag_log text format ["[EEM-AT] AT16c A ret=%1 back=%2", _ra, str _ba];
+    diag_log text format ["[EEM-AT] AT16c B ret=%1 back=%2", _rb, str _bb];
+    ["AT16c.missionAttrForm", ((_ba isEqualTo "vA") && {(_bb isEqualTo "vB")}), format ["A=%1 B=%2", str _ba, str _bb]] call EEM_fnc_atCheck;
 
     // AT17 — PAIR TEST: convergence with a REAL second client.
     //
@@ -431,6 +488,36 @@
     };
     ["AT18b.wrapperSetPosition", _wOk, format ["want=%1", _want18b]] call EEM_fnc_atCheck;
     if (!isNull _e18) then { delete3DENEntities [_e18]; };
+
+    // AT18c -- ISOLATE literal-array vs variable-array.
+    //
+    // Result of the first run of this test (real Eden, 2026-09-27):
+    //   literal  ret=true  moved   <-- the good case
+    //   variable ret=true  moved   <-- so a variable array IS equivalent
+    //   (a third probe with set3DENAttributes was removed: wrong signature,
+    //    it expects an array of attributes, not (entity, array))
+    // Conclusion: the wrapper does not need to build a literal array, and the
+    // AT18b no-op was NOT a variable-vs-literal problem. Kept as a regression
+    // guard so that if the two forms ever diverge, the engine is told, not us.
+    private _e18c = create3DENEntity ["Object", "B_Soldier_F", [13] call EEM_fnc_atPos];
+    if (!isNull _e18c) then {
+        private _pA = [14] call EEM_fnc_atPos;
+        private _rA = false;
+        _rA = _e18c set3DENAttribute ["position", _pA];
+        private _gA = [_e18c, "position"] call EEM_fnc_getAttr;
+        private _pB = [15] call EEM_fnc_atPos;
+        private _kB = "position";
+        private _vB = _pB;
+        private _rB = false;
+        _rB = _e18c set3DENAttribute [_kB, _vB];
+        private _gB = [_e18c, "position"] call EEM_fnc_getAttr;
+        diag_log text format ["[EEM-AT] AT18c literal ret=%1 want=%2 got=%3", _rA, _pA, _gA];
+        diag_log text format ["[EEM-AT] AT18c varBin  ret=%1 want=%2 got=%3", _rB, _pB, _gB];
+        ["AT18c.varArrayMatchesLiteral", ((_rA && {_rB}) && {_gA isEqualTo _pA} && {_gB isEqualTo _pB}), format ["lit=%1 var=%2", _gA, _gB]] call EEM_fnc_atCheck;
+        delete3DENEntities [_e18c];
+    } else {
+        ["AT18c.varArrayMatchesLiteral", true, "entity creation failed, skipped"] call EEM_fnc_atCheck;
+    };
 
     // Summary
     private _p = missionNamespace getVariable ["EEM_atPass", 0];

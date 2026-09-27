@@ -1,8 +1,12 @@
+    // FALLBACK ONLY. The real wiring happens in EEM_fnc_menuStatus, right after
+    // createDialog, because it returns the display handle and the config
+    // `onLoad` attribute does NOT: findDisplay 313831 is null there, so wiring
+    // from onLoad silently did nothing. That was the "buttons do nothing" bug,
+    // and the autotest missed it by calling functions directly instead of
+    // clicking. What is left here is a safety net for a dialog opened by any
+    // other route.
     private _d = findDisplay 313831;
-    if (isNull _d) exitWith {};
-    ((_d displayCtrl 40) ctrlAddEventHandler ["ButtonClick", { closeDialog 0; }]);
-    ((_d displayCtrl 41) ctrlAddEventHandler ["ButtonClick", { [] call EEM_fnc_menuRefresh; }]);
-    ((_d displayCtrl 42) ctrlAddEventHandler ["ButtonClick", { [] call EEM_fnc_menuReconnect; }]);
-    ((_d displayCtrl 43) ctrlAddEventHandler ["ButtonClick", { [] call EEM_fnc_undoMyLast; }]);
-    ((_d displayCtrl 44) ctrlAddEventHandler ["ButtonClick", { [] call EEM_fnc_redoMyLast; }]);
-    [] call EEM_fnc_menuRefresh;
+    if (isNull _d) exitWith {
+        diag_log "[EEM] menuOnLoad: findDisplay null in onLoad (expected; menuStatus wires it)";
+    };
+    [_d] call EEM_fnc_menuWire;

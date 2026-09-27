@@ -8,7 +8,46 @@ const http = require('http');
 const path = require('path');
 const fs = require('fs');
 const { spawn }: { spawn: typeof import('child_process').spawn } = require('child_process');
+const mods: {
+  describe(dataDir: string, armaDir: string, eemFolder: string): unknown;
+  readState(dataDir: string): LauncherModState;
+  writeState(dataDir: string, st: { mods: unknown[]; extraArgs: string[] }): { ok: boolean; error?: string };
+  mergeDiscovered(st: LauncherModState, d: unknown[]): LauncherModState;
+  entriesFromPreset(mods: unknown[]): unknown[];
+  exportPreset(mods: unknown[]): string;
+  preset(content: string): { ok: boolean; mods: unknown[]; reason?: string; modCount?: number };
+} = require('./mods.ts');
 import type { IncomingMessage, ServerResponse } from 'http';
+
+/** Shape the launcher keeps for each known mod. */
+interface LauncherMod {
+  folder: string;
+  name: string;
+  workshopId: string;
+  source: string;
+  enabled: boolean;
+}
+interface LauncherModState {
+  v: 1;
+  updatedAt: number;
+  mods: LauncherMod[];
+  extraArgs: string[];
+}
+
+/** Launcher build version, independent from the addon and the server versions. */
+const LAUNCHER_VERSION = '0.3.0';
+
+/** Directory holding arma3_x64.exe, derived from the configured path when it
+ *  exists, else probed via the installer. Never writes to the game folder. */
+function armaDirFor(config: LauncherConfig): string {
+  if (fs.existsSync(config.armaPath)) return path.dirname(config.armaPath);
+  try {
+    const inst = require('./install.ts');
+    const found: { found: string } = inst.findArma();
+    if (found && found.found) return found.found;
+  } catch (_) { /* fall through */ }
+  return path.dirname(config.armaPath);
+}
 
 /** Launcher options (all fields optional; see env/CLI defaults). */
 interface LauncherOpts {
@@ -123,15 +162,21 @@ function createLauncher(opts?: LauncherOpts): {
       // deliberately code-free; when an admin token is configured we also ask
       // the token-gated admin overview so join codes become visible.
       if (p === '/api/sessions' && req.method === 'GET') {
-        let listed: { sessions?: Record<string, unknown>[] } | null = null;
+        // The server answers with `lobbies` (the discovery projection: public
+        // only, no join codes). This launcher keeps its own `sessions` key so
+        // the UI contract is unchanged, and adds the fields the new mod/session
+        // UI needs.
+        let listed: { lobbies?: Record<string, unknown>[]; sessions?: Record<string, unknown>[] } | null = null;
         try {
           const r = await callServer(config.serverUrl, 'GET', '/v1/sessions');
-          listed = r.json as { sessions?: Record<string, unknown>[] };
+          listed = r.json as { lobbies?: Record<string, unknown>[]; sessions?: Record<string, unknown>[] };
         } catch (e) {
           json(res, 502, { error: 'eem-server-unreachable', detail: e instanceof Error ? e.message : String(e) });
           return;
         }
-        const sessions = (listed && listed.sessions) || [];
+        // Tolerate either shape: a server older than the discovery change
+        // answers `sessions`, this one answers `lobbies`.
+        const sessions = (listed && (listed.lobbies || listed.sessions)) || [];
         let codes: Record<string, string> = {};
         let privileged = false;
         if (config.adminToken) {
@@ -212,6 +257,153 @@ function createLauncher(opts?: LauncherOpts): {
           json(res, 200, { ok: r.status === 200, eem: r.json });
         } catch (e) {
           json(res, 200, { ok: false, detail: e instanceof Error ? e.message : String(e) });
+        }
+        return;
+      }
+
+      // ---- version -------------------------------------------------------
+      // Client and server versions side by side. The launcher cannot know the
+      // SERVER version without asking, and a mismatch is the first thing to
+      // check in a bug report, so it is fetched live rather than guessed.
+      if (p === '/api/version' && req.method === 'GET') {
+        let server: unknown = null;
+        let reachable = false;
+        try {
+          const r = await callServer(config.serverUrl, 'GET', '/v1/version');
+          if (r.status === 200) { server = r.json; reachable = true; }
+        } catch (_) { /* reported as not reachable */ }
+        json(res, 200, { launcher: LAUNCHER_VERSION, server, reachable });
+        return;
+      }
+
+      // ---- mods ----------------------------------------------------------
+      // Everything the mods page needs: local @folders, the persisted
+      // enabled-set, and the exact -mod= value that would be used.
+      if (p === '/api/mods' && req.method === 'GET') {
+        const inst = require('./install.ts');
+        const armaDir = armaDirFor(config);
+        json(res, 200, mods.describe(inst.serverDataDir(), armaDir, config.modPath));
+        return;
+      }
+
+      // Toggle one mod, or replace the whole set from a preset.
+      if (p === '/api/mods' && req.method === 'POST') {
+        const inst = require('./install.ts');
+        const dataDir = inst.serverDataDir();
+        const body = (await readBody(req)) as {
+          preset?: unknown; enable?: unknown; all?: unknown; extraArgs?: unknown;
+          key?: unknown;
+        };
+        let st = mods.readState(dataDir);
+
+        if (typeof body.preset === 'string' && body.preset) {
+          // Identify by CONTENT, never by file name: the user must be able to
+          // drop any export from the Arma launcher, whatever it is called.
+          const parsed = mods.preset(body.preset);
+          if (!parsed.ok) { json(res, 400, parsed); return; }
+          const merged = mods.mergeDiscovered(st, mods.entriesFromPreset(parsed.mods));
+          const w = mods.writeState(dataDir, merged);
+          if (!w.ok) { json(res, 500, { error: 'persist-failed', detail: w.error }); return; }
+          json(res, 200, { ok: true, imported: parsed.mods.length, mods: merged.mods });
+          return;
+        }
+
+        if (Array.isArray(body.extraArgs)) {
+          st.extraArgs = body.extraArgs
+            .filter((a: unknown): a is string => typeof a === 'string')
+            .map((a: string) => a.trim().slice(0, 64))
+            .filter((a: string) => a.length > 0 && !/[;&|`$><]/.test(a))
+            .slice(0, 16);
+        }
+        if (typeof body.all === 'boolean') {
+          st.mods = st.mods.map((m) => ({ ...m, enabled: body.all as boolean }));
+        } else if (typeof body.key === 'string' && body.key) {
+          // Single-mod toggle. The key is matched on workshop id first, then
+          // folder, then name, so the UI does not have to know which
+          // identifier a given mod happens to have.
+          const want = body.enable === true;
+          const key = body.key;
+          let hits = 0;
+          st.mods = st.mods.map((m) => {
+            const match = (m.workshopId && m.workshopId === key) ||
+              (m.folder && m.folder.toLowerCase() === key.toLowerCase()) ||
+              (m.name && m.name === key);
+            if (match) { hits += 1; return { ...m, enabled: want }; }
+            return m;
+          });
+          if (hits === 0) { json(res, 404, { error: 'no-such-mod', detail: key }); return; }
+        } else if (typeof body.enable === 'boolean') {
+          const want = body.enable;
+          for (const m of st.mods) m.enabled = want;
+        }
+        const w = mods.writeState(dataDir, st);
+        if (!w.ok) { json(res, 500, { error: 'persist-failed', detail: w.error }); return; }
+        json(res, 200, { ok: true, mods: st.mods, extraArgs: st.extraArgs });
+        return;
+      }
+
+      // Download an Arma-launcher-compatible preset of the current set. The
+      // user drags this onto the Arma launcher to import it; we do not try to
+      // write into the launcher's undocumented binary store.
+      if (p === '/api/mods/preset' && req.method === 'GET') {
+        const inst = require('./install.ts');
+        const st = mods.readState(inst.serverDataDir());
+        const chosen = st.mods.filter((m: { enabled: boolean }) => m.enabled);
+        const html = mods.exportPreset(chosen);
+        res.writeHead(200, {
+          'Content-Type': 'text/html; charset=utf-8',
+          // The file name is advisory for the user; identification is by content.
+          'Content-Disposition': 'attachment; filename="eem-preset.html"',
+          'Cache-Control': 'no-store'
+        });
+        res.end(html);
+        return;
+      }
+
+      // ---- docs ----------------------------------------------------------
+      // The launcher and the Eden menu both need a way to reach the
+      // documentation. Served from the repo so it works offline.
+      if (p === '/api/docs' && req.method === 'GET') {
+        const repoRoot = path.resolve(__dirname, '..', '..');
+        const docsDir = path.join(repoRoot, 'docs');
+        const only = typeof url.searchParams.get('doc') === 'string' ? url.searchParams.get('doc') as string : '';
+        if (only) {
+          const target = path.resolve(docsDir, only.endsWith('.md') ? only : `${only}.md`);
+          if (!target.startsWith(path.resolve(docsDir) + path.sep) || !fs.existsSync(target)) {
+            json(res, 404, { error: 'no-such-doc', detail: only });
+            return;
+          }
+          res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+          res.end(fs.readFileSync(target, 'utf8'));
+          return;
+        }
+        let names: string[] = [];
+        try {
+          names = fs.readdirSync(docsDir).filter((f: string) => f.endsWith('.md')).sort();
+        } catch (_) { names = []; }
+        json(res, 200, { docs: names });
+        return;
+      }
+
+      if (p === '/api/docs/open' && req.method === 'POST') {
+        // Open a doc in the OS default viewer. Path is resolved inside docs/ and
+        // re-checked, so this cannot be turned into "open any file".
+        const inst = require('./install.ts');
+        const body = (await readBody(req)) as { doc?: unknown };
+        const name = typeof body.doc === 'string' ? body.doc : '';
+        const repoRoot = path.resolve(__dirname, '..', '..');
+        const docsDir = path.join(repoRoot, 'docs');
+        const target = path.resolve(docsDir, name.endsWith('.md') ? name : `${name}.md`);
+        if (!name || !target.startsWith(path.resolve(docsDir) + path.sep) || !fs.existsSync(target)) {
+          json(res, 404, { error: 'no-such-doc', detail: name });
+          return;
+        }
+        try {
+          const c = spawn('cmd.exe', ['/c', 'start', '', target], { detached: true, stdio: 'ignore', windowsHide: true });
+          c.unref();
+          json(res, 200, { ok: true, doc: path.basename(target) });
+        } catch (e) {
+          json(res, 500, { error: 'open-failed', detail: e instanceof Error ? e.message : String(e) });
         }
         return;
       }

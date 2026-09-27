@@ -1,416 +1,401 @@
-/* EEM Launcher — UI logic. Talks only to the launcher's own /api/*, which
-   proxies the EEM server. No fabricated state: every value on screen comes
-   from a live response, and failures are shown, not swallowed. */
+/* EEM launcher UI.
+ *
+ * Rule for this file: never invent state. Every value shown is fetched from the
+ * launcher API, and every failure is shown as a failure. A launcher that lies
+ * about what is installed or how many players are in a lobby is worse than no
+ * launcher, because the user trusts it.
+ */
 'use strict';
 
-var $ = function (id) { return document.getElementById(id); };
-var state = { sessions: [], selected: null, code: null, config: null, codes: {}, privileged: false, createdCodeFor: null };
+const $ = (sel) => document.querySelector(sel);
+const el = (tag, cls, text) => {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text !== undefined) n.textContent = text;
+  return n;
+};
 
-var PERMS = [
-  ['edit', 'Edit'], ['undo', 'Undo'], ['save', 'Save snapshot'],
-  ['restore', 'Restore'], ['test', 'Propose test'], ['lock', 'Locks']
-];
+const state = {
+  lobbies: [],
+  mods: [],
+  filtered: [],
+  client: { launcher: '—', server: null, reachable: false },
+  install: null,
+  config: null
+};
 
-// ---------------------------------------------------------------- utilities
-function now() {
-  var d = new Date();
-  return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2) + ':' + ('0' + d.getSeconds()).slice(-2);
+/* ── toast ─────────────────────────────────────────────────────────── */
+function toast(msg, kind) {
+  const t = el('div', 'toast' + (kind ? ' toast--' + kind : ''), msg);
+  $('#toasts').appendChild(t);
+  setTimeout(() => t.remove(), kind === 'err' ? 7000 : 3800);
 }
 
-function log(msg, cls) {
-  var box = $('log');
-  var d = document.createElement('div');
-  d.innerHTML = '<span class="t">' + now() + '</span> <span class="' + (cls || '') + '">' + escapeHtml(msg) + '</span>';
-  box.appendChild(d);
-  box.scrollTop = box.scrollHeight;
-  while (box.childNodes.length > 250) box.removeChild(box.firstChild);
-}
-
-function escapeHtml(s) {
-  return String(s).replace(/[&<>"]/g, function (c) {
-    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
-  });
-}
-
-function status(msg) { $('stMsg').textContent = msg; }
-
+/* ── api ───────────────────────────────────────────────────────────── */
 async function api(path, opts) {
-  var res = await fetch(path, opts);
-  var body = null;
-  try { body = await res.json(); } catch (e) { body = { error: 'bad-json' }; }
-  return { status: res.status, body: body };
+  const res = await fetch(path, opts);
+  const text = await res.text();
+  let body = null;
+  try { body = text ? JSON.parse(text) : null; } catch (_) { body = { error: 'bad-json' }; }
+  if (!res.ok) {
+    const detail = body && (body.detail || body.error) ? (body.detail || body.error) : 'HTTP ' + res.status;
+    const err = new Error(detail);
+    err.status = res.status;
+    err.body = body;
+    throw err;
+  }
+  return body;
 }
+const post = (p, b) => api(p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b || {}) });
 
-function toast(text) {
+/* ── versions ──────────────────────────────────────────────────────── */
+async function loadVersions() {
   try {
-    if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(text);
-  } catch (e) { /* fall through to the legacy path */ }
-  // Legacy fallback: hidden textarea + execCommand.
-  var ta = document.createElement('textarea');
-  ta.value = text;
-  ta.style.position = 'fixed';
-  ta.style.opacity = '0';
-  document.body.appendChild(ta);
-  ta.select();
-  try { document.execCommand('copy'); } catch (e) { /* clipboard unavailable */ }
-  document.body.removeChild(ta);
-  return Promise.resolve();
-}
-
-// ------------------------------------------------------------- config/health
-async function loadConfig() {
-  var r = await api('/api/config');
-  if (r.status !== 200) { log('config failed: HTTP ' + r.status, 'er'); return; }
-  state.config = r.body;
-  $('fUrl').value = r.body.serverUrl;
-  var arma = $('pillArma');
-  arma.textContent = 'arma: ' + (r.body.armaExists ? 'found' : 'missing');
-  arma.className = 'pill ' + (r.body.armaExists ? 'ok' : 'bad');
-  if (!r.body.armaExists) log('Arma 3 not found at ' + r.body.armaPath + ' — set --arma or EEM_ARMA', 'wr');
-  updateParams();
-}
-
-async function checkHealth() {
-  var pill = $('pillServer');
-  var r = await api('/api/health');
-  if (r.body && r.body.ok && r.body.eem) {
-    pill.textContent = 'server: online';
-    pill.className = 'pill ok';
-    $('stProto').textContent = r.body.eem.v !== undefined ? r.body.eem.v : '—';
-    $('stEem').textContent = r.body.eem.eem || '—';
-  } else {
-    pill.textContent = 'server: offline';
-    pill.className = 'pill bad';
-    $('stProto').textContent = '—';
-    $('stEem').textContent = '—';
-    log('EEM server unreachable — is it running? (' + ((r.body && r.body.detail) || 'no detail') + ')', 'er');
-  }
-}
-
-// ------------------------------------------------------------------ sessions
-async function refreshSessions() {
-  status('refreshing sessions…');
-  var r = await api('/api/sessions');
-  if (r.status === 502) {
-    state.sessions = [];
-    renderSessions();
-    $('stCount').textContent = 'offline';
-    status('EEM server unreachable');
-    log('session list failed: ' + (r.body && r.body.detail ? r.body.detail : r.body.error), 'er');
-    return;
-  }
-  if (r.status !== 200) { log('session list HTTP ' + r.status, 'er'); return; }
-  state.sessions = (r.body && r.body.sessions) || [];
-  state.codes = (r.body && r.body.codes) || {};
-  state.privileged = !!(r.body && r.body.privileged);
-  $('stCount').textContent = String(state.sessions.length);
-  renderSessions();
-  status(state.sessions.length + ' session(s)');
-  if (state.selected) {
-    // Keep the selection if the session is still listed.
-    var still = state.sessions.some(function (s) { return s.sessionId === state.selected.sessionId; });
-    if (still) selectSession(state.selected.sessionId);
-  }
-}
-
-function renderSessions() {
-  var box = $('slist');
-  if (!state.sessions.length) {
-    box.innerHTML = '<div class="empty">No open sessions.<br>Create one on the left.</div>';
-    return;
-  }
-  var html = '';
-  for (var i = 0; i < state.sessions.length; i++) {
-    var s = state.sessions[i];
-    var sel = state.selected && state.selected.sessionId === s.sessionId ? ' sel' : '';
-    var full = s.players >= s.maxPlayers;
-    var pct = s.maxPlayers ? Math.round(100 * s.players / s.maxPlayers) : 0;
-    html += '<div class="srow' + sel + '" data-sid="' + escapeHtml(s.sessionId) + '">' +
-      '<span class="id">' + escapeHtml(s.sessionId) + '</span>' +
-      (s.hasPassword ? '<span class="lock" title="password protected">&#128274;</span>' : '') +
-      '<span class="meta' + (full ? ' cap full' : '') + '">' + s.players + '/' + s.maxPlayers +
-      ' &middot; r' + s.revision + '</span>' +
-      '<span class="meta" style="color:var(--txt-faint)">' + pct + '%</span>' +
-      '</div>';
-  }
-  box.innerHTML = html;
-  var rows = box.querySelectorAll('.srow');
-  for (var j = 0; j < rows.length; j++) {
-    rows[j].addEventListener('click', function () { selectSession(this.getAttribute('data-sid')); });
-  }
-}
-
-function selectSession(sessionId) {
-  for (var i = 0; i < state.sessions.length; i++) {
-    if (state.sessions[i].sessionId === sessionId) { state.selected = state.sessions[i]; break; }
-  }
-  if (!state.selected) return;
-  // The public list is deliberately code-free. A code is only known when the
-  // launcher created the session, or when an admin token let us read the
-  // token-gated overview. Otherwise the UI says so instead of inventing one.
-  var code = state.codes[state.selected.sessionId] || (state.createdCodeFor === sessionId ? state.createdCodeFor : null);
-  $('fSessionId').value = state.selected.sessionId;
-  $('btnClose').disabled = false;
-  $('btnLaunch').disabled = false;
-  if (code) {
-    state.code = code;
-    $('codebox').className = 'codebox';
-    $('code').textContent = code;
-    $('codeCap').textContent = 'join code — clients can also use the session id';
-    $('btnCopy').disabled = false;
-  } else {
-    state.code = null;
-    $('codebox').className = 'codebox empty';
-    $('code').textContent = '— code hidden —';
-    $('codeCap').textContent = 'start the launcher with EEM_ADMIN_TOKEN to read join codes';
-    $('btnCopy').disabled = true;
-  }
-  renderSessions();
-  updateParams();
-  log('selected session ' + state.selected.sessionId + ' (' + state.selected.players + '/' + state.selected.maxPlayers + ')', 'ok');
-}
-
-function collectSettings() {
-  var perms = {};
-  var boxes = $('perms').querySelectorAll('input[type=checkbox]');
-  for (var i = 0; i < boxes.length; i++) perms[boxes[i].getAttribute('data-perm')] = boxes[i].checked;
-  var mods = $('fMods').value.split(/[\n,]/);
-  var list = [];
-  for (var j = 0; j < mods.length; j++) {
-    var m = mods[j].trim();
-    if (m) list.push({ name: m, version: '', workshopId: '' });
-  }
-  var out = { permissions: perms, requiredMods: list, enforceMods: $('fEnforce').checked };
-  var max = parseInt($('fMax').value, 10);
-  if (max >= 1 && max <= 64) out.maxPlayers = max;
-  var pw = $('fPass').value;
-  if (pw) out.password = pw;
-  return out;
-}
-
-async function createSession() {
-  var sid = $('fSessionId').value.trim();
-  var btn = $('btnCreate');
-  btn.disabled = true;
-  status('creating session…');
-  try {
-    var r = await api('/api/session', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sessionId: sid || undefined, settings: collectSettings() })
-    });
-    if (r.status !== 200 || !r.body || r.body.error) {
-      log('create failed: ' + ((r.body && r.body.error) || ('HTTP ' + r.status)), 'er');
-      status('create failed');
-      return;
-    }
-    state.code = r.body.code || null;
-    state.createdCodeFor = r.body.sessionId;
-    if (state.codes) state.codes[r.body.sessionId] = state.code;
-    var createdId = r.body.sessionId;
-    $('fSessionId').value = createdId;
-    log('created session ' + createdId + ' code ' + (state.code || '?'), 'ok');
-    status('session created');
-    updateParams();
-    // Refresh the list, then select the new session. selectSession shows the
-    // code because createdCodeFor/codes now carries it.
-    await refreshSessions();
-    if (state.codes[createdId] !== undefined || state.createdCodeFor === createdId) {
-      for (var i = 0; i < state.sessions.length; i++) {
-        if (state.sessions[i].sessionId === createdId) { state.sessions[i].code = state.codes[createdId]; break; }
-      }
-    }
-    selectSession(createdId);
-  } finally {
-    btn.disabled = false;
-  }
-}
-
-// ------------------------------------------------------------------- actions
-function updateParams() {
-  var url = $('fUrl').value.trim() || 'http://127.0.0.1:8090';
-  var ws = url.replace(/^http/, 'ws');
-  var sid = (state.selected && state.selected.sessionId) || $('fSessionId').value.trim() || '(session id)';
-  $('params').innerHTML = '<b>EEM_url</b> = ' + escapeHtml(ws) + '\n<b>EEM_session</b> = ' + escapeHtml(sid);
-  return { ws: ws, sid: sid };
-}
-
-async function copyCode() {
-  if (!state.code) { log('no code to copy', 'wr'); return; }
-  await toast(state.code);
-  log('join code copied', 'ok');
-  status('code copied');
-}
-
-async function copyParams() {
-  var p = updateParams();
-  await toast('EEM_url = ' + p.ws + '\nEEM_session = ' + p.sid);
-  log('Eden mission attributes copied', 'ok');
-  status('params copied');
-}
-
-async function closeSession() {
-  if (!state.selected) return;
-  var sid = state.selected.sessionId;
-  if (!window.confirm('Close session ' + sid + '?\n\nAll connected clients will be dropped and the session deleted.')) return;
-  status('closing session…');
-  var r = await api('/api/close', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ sessionId: sid })
-  });
-  if (r.status === 200 && r.body && r.body.ok) {
-    log('closed session ' + sid, 'ok');
-    state.selected = null;
-    state.code = null;
-    $('codebox').className = 'codebox empty';
-    $('code').textContent = '— no session —';
-    $('codeCap').textContent = 'create or select a session';
-    $('btnCopy').disabled = true;
-    $('btnClose').disabled = true;
-    $('btnLaunch').disabled = true;
-    status('session closed');
-    await refreshSessions();
-    return;
-  }
-  var err = (r.body && r.body.error) || ('HTTP ' + r.status);
-  log('close failed: ' + err + (r.body && r.body.detail ? ' — ' + r.body.detail : ''), 'er');
-  status('close failed');
-  if (err === 'no-admin-token') {
-    log('Closing needs a privileged token. Start the EEM server with --admin-token and the launcher with the same EEM_ADMIN_TOKEN.', 'wr');
-  }
-}
-
-function launchArma() {
-  var p = updateParams();
-  var cfg = state.config || {};
-  var url = $('fUrl').value.trim() || 'http://127.0.0.1:8090';
-  var exe = cfg.armaPath;
-  var args = ['-mod=' + (cfg.modPath || '@EEM'), '-EEM_url=' + url, '-EEM_session=' + p.sid, '-EEM_autotest=0'];
-  // Hand the mission through as a start-up parameter set; -EEM_* are read by
-  // the addon's init3DEN.sqf from the mission attributes, so a human still
-  // has to set them once per mission (the UI prints them for that).
-  log('launch: ' + exe + ' ' + args.join(' '));
-  status('launching Arma…');
-  fetch('/api/launch', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ args: args })
-  }).then(function (r) { return r.json().then(function (b) { return { status: r.status, body: b }; }); })
-    .then(function (r) {
-      if (r.status === 200 && r.body && r.body.ok) { log('Arma launched (pid ' + r.body.pid + ')', 'ok'); status('Arma running'); }
-      else { log('launch failed: ' + ((r.body && r.body.error) || ('HTTP ' + r.status)), 'er'); status('launch failed'); }
-    }).catch(function (e) { log('launch error: ' + e.message, 'er'); status('launch failed'); });
-}
-
-// --------------------------------------------------------------------- init
-function buildPerms() {
-  var box = $('perms');
-  var html = '';
-  for (var i = 0; i < PERMS.length; i++) {
-    var key = PERMS[i][0], label = PERMS[i][1];
-    var on = key === 'restore' ? '' : ' checked';
-    html += '<div class="chk" style="flex:0 0 46%"><input type="checkbox" id="p_' + key +
-      '" data-perm="' + key + '"' + on + '><label for="p_' + key + '">' + label + '</label></div>';
-  }
-  box.innerHTML = html;
-}
-
-function wire() {
-  $('btnRefresh').addEventListener('click', function () { refreshSessions(); checkHealth(); });
-  $('btnCreate').addEventListener('click', createSession);
-  $('btnCopy').addEventListener('click', copyCode);
-  $('btnCopyParams').addEventListener('click', copyParams);
-  $('btnClose').addEventListener('click', closeSession);
-  $('btnLaunch').addEventListener('click', launchArma);
-  $('fUrl').addEventListener('change', function () { updateParams(); checkHealth(); });
-  $('fSessionId').addEventListener('input', updateParams);
-  document.addEventListener('keydown', function (e) {
-    if (e.key === 'F5') { e.preventDefault(); refreshSessions(); checkHealth(); }
-  });
-}
-
-// ---------------------------------------------------------------- installer
-// Real calls to /api/install*. Nothing here pretends: each button reports the
-// server's own step list, including failures.
-async function refreshInstall() {
-  status('detecting install…');
-  var box = $('instStatus');
-  box.textContent = 'detecting…';
-  var r = await api('/api/install/status');
-  if (r.status !== 200 || !r.body || r.body.error) {
-    box.textContent = 'detect failed: ' + ((r.body && r.body.error) || ('HTTP ' + r.status));
-    $('instNote').textContent = '';
-    return;
-  }
-  var b = r.body;
-  var lines = [];
-  lines.push('<b>arma</b> = ' + (b.arma || 'NOT FOUND (pass --arma or set the path below)'));
-  lines.push('<b>mod</b> = ' + (b.mod.installed
-    ? (b.mod.outdated ? 'installed, OUTDATED' : 'installed, up to date')
-    : 'not installed')
-    + (b.mod.installedAt ? '  (' + b.mod.installedAt.slice(0, 19).replace('T', ' ') + ')' : ''));
-  lines.push('<b>source</b> = ' + (b.sourcePboExists ? 'build/@EEM/addons/eem.pbo present' : 'MISSING — run: py tools/pack_pbo.py'));
-  lines.push('<b>steam</b> = ' + (b.steam || 'registry query unavailable'));
-  lines.push('<b>data</b> = ' + b.serverData);
-  box.innerHTML = lines.join('\n');
-  var notes = [];
-  if (!b.arma) notes.push('Arma 3 not found in the standard Steam paths.');
-  if (b.mod.outdated) notes.push('Source is newer than the installed mod — press Install / update mod.');
-  if (!b.sourcePboExists) notes.push('The PBO has not been built yet.');
-  $('instNote').innerHTML = notes.join(' ');
-  status('install state known');
-  window.__eemInstall = b;
-}
-
-async function installAction(action, label) {
-  status(label + '…');
-  $('instNote').textContent = '';
-  var r = await api('/api/install', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action: action })
-  });
-  if (r.status === 200 && r.body) {
-    if (Array.isArray(r.body.steps)) {
-      var ok = r.body.steps.filter(function (s) { return s.ok; }).length;
-      log(label + ': ' + ok + '/' + r.body.steps.length + ' steps ok', r.body.ok ? 'ok' : 'er');
-      for (var i = 0; i < r.body.steps.length; i++) {
-        var s = r.body.steps[i];
-        log('  [' + (s.ok ? 'ok' : 'FAIL') + '] ' + s.name + ' — ' + s.detail, s.ok ? 'ok' : 'er');
-      }
+    const v = await api('/api/version');
+    state.client = v;
+    $('#footClient').textContent = 'launcher ' + v.launcher;
+    $('#heroVersion').textContent = 'v' + v.launcher;
+    const chip = $('#serverState');
+    if (v.reachable && v.server) {
+      chip.dataset.state = 'up';
+      chip.textContent = 'serveur v' + v.server.server;
+      $('#footServer').textContent = 'v' + v.server.server + ' · EEM ' + v.server.eem + ' · prot. ' + v.server.protocol;
     } else {
-      log(label + ': ' + (r.body.detail || 'done'), r.body.ok === false ? 'er' : 'ok');
+      chip.dataset.state = 'down';
+      chip.textContent = 'serveur injoignable';
+      $('#footServer').textContent = 'injoignable';
     }
-  } else {
-    log(label + ' failed: ' + ((r.body && (r.body.detail || r.body.error)) || ('HTTP ' + r.status)), 'er');
+  } catch (e) {
+    $('#serverState').dataset.state = 'down';
+    $('#serverState').textContent = 'serveur injoignable';
   }
-  status(label + ' done');
-  await refreshInstall();
 }
 
-function wireInstall() {
-  $('btnInstRefresh').addEventListener('click', refreshInstall);
-  $('btnInstMod').addEventListener('click', function () { installAction('install-mod', 'install mod'); });
-  $('btnInstData').addEventListener('click', function () { installAction('init-data', 'init server data'); });
-  $('btnInstUninstall').addEventListener('click', function () {
-    if (!window.confirm('Remove the @EEM mod folder from the detected Arma install?\n\nMission data and the server are NOT touched.')) return;
-    installAction('uninstall', 'uninstall mod');
+/* ── lobbies ───────────────────────────────────────────────────────── */
+function lobbyRow(l) {
+  const li = el('li', 'lobby');
+  const main = el('div', 'lobby__main');
+  const t = el('div', 'lobby__title' + (l.title ? '' : ' lobby__title--empty'), l.title || '(sans titre)');
+  const meta = el('div', 'lobby__meta');
+  const bits = [l.hostName || '?', l.players + '/' + l.maxPlayers];
+  if (l.topic) bits.push(l.topic);
+  if (l.eemVersion) bits.push('EEM ' + l.eemVersion);
+  if (l.branches) bits.push(l.branches + ' branche(s)');
+  meta.textContent = bits.join(' · ');
+  main.append(t, meta);
+
+  const right = el('div', 'lobby__right');
+  if (l.hasPassword) right.appendChild(el('span', 'lock', '🔒'));
+  right.appendChild(el('span', 'lobby__count', l.players + '/' + l.maxPlayers));
+
+  li.append(main, right);
+  li.title = l.sessionId;
+  li.addEventListener('click', () => joinLobby(l));
+  return li;
+}
+
+function renderLobbies() {
+  const list = $('#lobbyList');
+  list.replaceChildren();
+  const needle = ($('#lobbySearch').value || '').trim().toLowerCase();
+  const rows = needle
+    ? state.lobbies.filter((l) => ((l.title || '') + ' ' + (l.topic || '') + ' ' + (l.hostName || '')).toLowerCase().includes(needle))
+    : state.lobbies;
+  for (const l of rows) list.appendChild(lobbyRow(l));
+  $('#lobbyEmpty').hidden = rows.length > 0;
+}
+
+async function loadLobbies() {
+  try {
+    const r = await api('/api/sessions');
+    state.lobbies = Array.isArray(r.sessions) ? r.sessions : [];
+    renderLobbies();
+  } catch (e) {
+    toast('Lobbies indisponibles : ' + e.message, 'err');
+    state.lobbies = [];
+    renderLobbies();
+  }
+}
+
+async function joinLobby(l) {
+  // A lobby with a password needs the password before we can even try, so ask
+  // up front instead of bouncing a "wrong-password" toast at the user.
+  let password = '';
+  if (l.hasPassword) {
+    password = window.prompt('Mot de passe pour « ' + (l.title || l.sessionId) + ' »') || '';
+    if (password === '') { toast('Rejoinage annulé', 'warn'); return; }
+  }
+  try {
+    const r = await post('/api/session', { sessionId: l.sessionId, password });
+    toast('Session prête : ' + (r.code || r.sessionId), 'ok');
+  } catch (e) {
+    toast('Impossible de rejoindre : ' + e.message, 'err');
+  }
+}
+
+async function joinByCode() {
+  const code = ($('#joinCode').value || '').trim().toUpperCase();
+  if (!code) { toast('Entre un code de session', 'warn'); return; }
+  const password = ($('#joinPassword').value || '').trim();
+  try {
+    const r = await post('/api/session', { code, password });
+    toast('Session prête : ' + (r.code || r.sessionId), 'ok');
+  } catch (e) {
+    toast('Impossible de rejoindre : ' + e.message, 'err');
+    // Show the password box only after the server says it is needed, rather
+    // than for every code.
+    if (/password/i.test(e.message)) $('#passwordField').hidden = false;
+  }
+}
+
+/* ── mods ──────────────────────────────────────────────────────────── */
+function modRow(m) {
+  const li = el('label', 'mod');
+  const cb = el('input');
+  cb.type = 'checkbox';
+  cb.checked = !!m.enabled;
+  const name = el('span', 'mod__name', m.name);
+  const tag = el('span', 'mod__tag', m.source === 'steam' ? 'workshop' : 'local');
+  li.append(cb, name, tag);
+  cb.addEventListener('change', async () => {
+    const want = cb.checked;
+    // Optimistic paint, then the server's answer wins. If the write fails the
+    // checkbox is put back, because a launcher that shows a mod as enabled when
+    // it is not is worse than one that is merely slow.
+    const key = m.workshopId || m.folder || m.name;
+    try {
+      await post('/api/mods', { key, enable: want });
+      await reloadMods();
+    } catch (e) {
+      cb.checked = !want;
+      toast('Échec de l\'enregistrement : ' + e.message, 'err');
+    }
   });
+  return li;
 }
 
-async function main() {
-  buildPerms();
-  wire();
-  wireInstall();
-  log('EEM launcher starting');
-  await loadConfig();
-  await checkHealth();
-  await refreshSessions();
-  await refreshInstall();
-  setInterval(refreshSessions, 4000);
-  setInterval(checkHealth, 8000);
-  setInterval(refreshInstall, 15000);
+function renderMods() {
+  const list = $('#modList');
+  list.replaceChildren();
+  for (const m of state.filtered) list.appendChild(modRow(m));
 }
 
-main().catch(function (e) { log('fatal: ' + e.message, 'er'); status('fatal error'); });
+async function reloadMods() {
+  try {
+    const r = await api('/api/mods');
+    state.mods = Array.isArray(r.mods) ? r.mods : [];
+    state.filtered = state.mods;
+    $('#modEnabled').textContent = r.enabledCount;
+    $('#modOnCli').textContent = r.onCommandLine;
+    $('#modArg').textContent = r.modArg;
+    // The honest bit: Workshop mods are applied by the Arma launcher, not by
+    // -mod=, so a ticked set that -mod= cannot express is called out.
+    const needs = r.needsPreset || 0;
+    $('#modPresetWrap').hidden = needs === 0;
+    $('#modNeedsPreset').textContent = needs;
+    renderMods();
+  } catch (e) {
+    toast('Mods indisponibles : ' + e.message, 'err');
+  }
+}
+
+async function setAllMods(on) {
+  try {
+    await post('/api/mods', { all: on });
+    await reloadMods();
+    toast(on ? 'Tous les mods activés' : 'Tous les mods désactivés', 'ok');
+  } catch (e) {
+    toast('Échec : ' + e.message, 'err');
+  }
+}
+
+async function importPreset(file) {
+  if (!file) return;
+  // The file NAME is irrelevant: the server identifies a preset by its content,
+  // so a renamed export still imports.
+  const text = await file.text();
+  try {
+    const r = await post('/api/mods', { preset: text });
+    await reloadMods();
+    toast('Preset importé : ' + r.imported + ' mod(s) désactivés par défaut', 'ok');
+  } catch (e) {
+    toast('Preset refusé : ' + e.message, 'err');
+  }
+}
+
+/* ── install ───────────────────────────────────────────────────────── */
+async function loadInstall() {
+  try {
+    const s = await api('/api/install/status');
+    state.install = s;
+    $('#kvArma').textContent = s.arma ? 'détecté' : 'introuvable';
+    $('#kvFolder').textContent = s.arma || '—';
+    $('#footGameFolder').textContent = s.arma || '—';
+    $('#kvInstalled').textContent = s.mod.installed ? 'oui' : 'non';
+    const chip = $('#installChip');
+    if (!s.arma) { chip.dataset.state = 'down'; chip.textContent = 'Arma introuvable'; }
+    else if (!s.mod.installed) { chip.dataset.state = 'warn'; chip.textContent = 'non installé'; }
+    else if (s.mod.outdated) { chip.dataset.state = 'warn'; chip.textContent = 'obsolète'; }
+    else { chip.dataset.state = 'up'; chip.textContent = 'à jour'; }
+  } catch (e) {
+    $('#installChip').dataset.state = 'down';
+    $('#installChip').textContent = 'erreur';
+  }
+}
+
+async function doInstall() {
+  try {
+    const r = await post('/api/install', { action: 'install-mod' });
+    toast(r.ok ? 'Mod installé' : 'Échec : ' + (r.error || 'raison inconnue'), r.ok ? 'ok' : 'err');
+    await loadInstall();
+  } catch (e) { toast('Échec : ' + e.message, 'err'); }
+}
+
+async function doUninstall() {
+  if (!window.confirm('Désinstaller @EEM du dossier d\'Arma ?')) return;
+  try {
+    const r = await post('/api/install', { action: 'uninstall' });
+    toast(r.ok ? 'Mod désinstallé' : 'Échec', r.ok ? 'ok' : 'err');
+    await loadInstall();
+  } catch (e) { toast('Échec : ' + e.message, 'err'); }
+}
+
+async function doInitData() {
+  try {
+    await post('/api/install', { action: 'init-data' });
+    toast('Dossier de données prêt', 'ok');
+  } catch (e) { toast('Échec : ' + e.message, 'err'); }
+}
+
+/* ── docs ──────────────────────────────────────────────────────────── */
+async function loadDocs() {
+  try {
+    const r = await api('/api/docs');
+    const ul = $('#docList');
+    ul.replaceChildren();
+    for (const d of (r.docs || [])) {
+      const li = el('li');
+      const b = el('button', null, d);
+      b.addEventListener('click', async () => {
+        try {
+          const t = await api('/api/docs?doc=' + encodeURIComponent(d));
+          $('#docBody').textContent = t;
+          $('#docBody').hidden = false;
+        } catch (e) { toast('Doc illisible : ' + e.message, 'err'); }
+      });
+      li.appendChild(b);
+      ul.appendChild(li);
+    }
+  } catch (e) {
+    toast('Documentation indisponible : ' + e.message, 'err');
+  }
+}
+
+/* ── credits ───────────────────────────────────────────────────────── */
+function openCredits() {
+  const c = state.client;
+  const box = $('#creditsBody');
+  box.replaceChildren();
+  const h = (t) => box.appendChild(el('h3', null, t));
+  const p = (t) => box.appendChild(el('p', null, t));
+
+  h('EEM — Eden Editor Multiplayer');
+  p('Real-time collaborative Eden Editor for Arma 3. The server is authoritative: clients propose changes, the server orders them.');
+
+  h('Versions');
+  const dl = el('dl', 'kv');
+  const add = (k, v) => { dl.append(el('dt', null, k), el('dd', null, v)); };
+  add('Launcher', 'v' + c.launcher);
+  add('Serveur', c.reachable && c.server ? 'v' + c.server.server : 'injoignable');
+  add('Addon attendu', c.reachable && c.server ? 'EEM ' + c.server.eem : '—');
+  add('Protocole', c.reachable && c.server ? 'v' + c.server.protocol : '—');
+  if (c.reachable && c.server) {
+    add('Node', c.server.node);
+    add('Plateforme', c.server.platform);
+    add('Uptime', c.server.uptimeSec + ' s');
+  }
+  box.appendChild(dl);
+
+  h('Design');
+  p('Capture via OnHistoryChange + current3DENOperation, with an all3DENEntities diff. Public 3DEN API only: no reverse engineering, no memory hooks, no DLL injection into the game.');
+  p('The op log is append-only and linear. Branches label a subset of it; a merge replays onto main as fresh revisions.');
+
+  h('Mods');
+  p('EEM is not affiliated with Bohemia Interactive. Arma 3 is a trademark of Bohemia Interactive Interactive Entertainment a.s.');
+  p('Mod presets are exchanged in the Arma 3 launcher export format so a set can be moved between launchers. EEM reads the exported file and can produce one; it does not write into the Arma launcher\'s own configuration.');
+
+  h('License');
+  p('Released as-is, without warranty of any kind. Test on a copy of your mission before a real session.');
+
+  $('#credits').hidden = false;
+}
+
+/* ── wiring ────────────────────────────────────────────────────────── */
+function scrollToId(id) {
+  const n = document.getElementById(id);
+  if (n) n.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function init() {
+  $('#btnRefresh').addEventListener('click', () => { loadLobbies(); toast('Liste rafraîchie'); });
+  $('#lobbySearch').addEventListener('input', renderLobbies);
+  $('#btnJoinCode').addEventListener('click', joinByCode);
+  $('#joinCode').addEventListener('keydown', (e) => { if (e.key === 'Enter') joinByCode(); });
+  $('#joinPassword').addEventListener('keydown', (e) => { if (e.key === 'Enter') joinByCode(); });
+
+  $('#presetFile').addEventListener('change', (e) => {
+    const f = e.target.files && e.target.files[0];
+    importPreset(f);
+    e.target.value = '';
+  });
+  $('#btnModsNone').addEventListener('click', () => setAllMods(false));
+
+  $('#btnHost').addEventListener('click', async () => {
+    try {
+      const r = await post('/api/session', { settings: { visibility: 'public', title: 'Session de ' + (state.lobbies[0] ? state.lobbies[0].hostName : 'EEM') } });
+      $('#joinCode').value = r.code || '';
+      toast('Session créée : ' + r.code, 'ok');
+      await loadLobbies();
+    } catch (e) { toast('Création impossible : ' + e.message, 'err'); }
+  });
+  $('#btnPlay').addEventListener('click', () => scrollToId('panel-mods'));
+
+  $('#btnInitData').addEventListener('click', doInitData);
+  $('#btnUninstall').addEventListener('click', doUninstall);
+  $('#btnOpenFolder').addEventListener('click', async () => {
+    if (!state.install || !state.install.arma) { toast('Arma 3 introuvable', 'warn'); return; }
+    try { await post('/api/docs/open', { doc: 'LAUNCHER' }); }
+    catch (e) { toast('Ouverture impossible : ' + e.message, 'err'); }
+  });
+  $('#btnGameFolder').addEventListener('click', () => {
+    const p = window.prompt('Dossier d\'Arma 3 (contenant arma3_x64.exe)', state.install && state.install.arma ? state.install.arma : '');
+    if (p) { toast('Relance le launcher avec --arma "' + p + '" pour appliquer', 'warn'); }
+  });
+
+  $('#btnDocs').addEventListener('click', () => { $('#docs').hidden = false; loadDocs(); });
+  $('#btnDocs2').addEventListener('click', (e) => { e.preventDefault(); $('#docs').hidden = false; loadDocs(); });
+  $('#btnDocsClose').addEventListener('click', () => { $('#docs').hidden = true; });
+  $('#btnCredits').addEventListener('click', (e) => { e.preventDefault(); openCredits(); });
+  $('#btnCreditsClose').addEventListener('click', () => { $('#credits').hidden = true; });
+  $('#credits').addEventListener('click', (e) => { if (e.target.id === 'credits') $('#credits').hidden = true; });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { $('#docs').hidden = true; $('#credits').hidden = true; }
+  });
+
+  // Install button is the panel's primary action; the markup keeps a ghost
+  // placeholder so the panel is not empty before data arrives.
+  const installBtn = el('button', 'btn btn--primary btn--sm', 'Installer / mettre à jour');
+  installBtn.addEventListener('click', doInstall);
+  $('#panel-install .panel__foot').prepend(installBtn);
+
+  loadVersions();
+  loadLobbies();
+  reloadMods();
+  loadInstall();
+  api('/api/config').then((c) => { state.config = c; }).catch(() => {});
+  setInterval(loadLobbies, 8000);
+  setInterval(loadVersions, 20000);
+}
+
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+else init();

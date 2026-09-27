@@ -45,6 +45,80 @@
             diag_log text format ["[EEM] snapshots: %1", _norm];
             systemChat format ["[EEM] %1 snapshots known (see RPT)", count _norm];
         };
+        // ---- lobby discovery / hosting (three-tab dialog) ----------------
+        // Normalized to positional rows for the listbox: [title, host, players,
+        // max, hasPassword, eemVersion, sessionId]. The sessionId is kept
+        // out-of-band in a parallel array by fn_menuShowLobbies, because the
+        // listbox only carries display text.
+        case "lobby.list": {
+            private _rows = [];
+            {
+                private _l = _x;
+                if (_l isEqualType createHashMap) then {
+                    _rows pushBack [
+                        _l getOrDefault ["title", ""],
+                        _l getOrDefault ["hostName", "?"],
+                        _l getOrDefault ["players", 0],
+                        _l getOrDefault ["maxPlayers", 0],
+                        _l getOrDefault ["hasPassword", false],
+                        _l getOrDefault ["eemVersion", ""],
+                        _l getOrDefault ["sessionId", ""]
+                    ];
+                };
+            } forEach (_m getOrDefault ["lobbies", []]);
+            [_rows] call EEM_fnc_menuShowLobbies;
+        };
+        case "lobby.joined": {
+            if (_m getOrDefault ["ok", false]) then {
+                private _sid = _m getOrDefault ["sessionId", ""];
+                missionNamespace setVariable ["EEM_menuSession", _sid];
+                if ((_m getOrDefault ["code", ""]) != "") then {
+                    missionNamespace setVariable ["EEM_menuJoinCode", _m getOrDefault ["code", ""]];
+                };
+                private _miss = _m getOrDefault ["missing", []];
+                diag_log text format ["[EEM] lobby.joined ok sid=%1 via=%2 missingMods=%3", _sid, _m getOrDefault ["via", "?"], count _miss];
+                if ((count _miss) > 0) then {
+                    systemChat format ["[EEM] joined %1 - missing mods: %2", _sid, _miss];
+                } else {
+                    systemChat format ["[EEM] joined %1 (session %2)", _sid, _m getOrDefault ["code", "no code"]];
+                };
+            } else {
+                diag_log text format ["[EEM] lobby.joined refused: %1 (%2)", _m getOrDefault ["code", "?"], _m getOrDefault ["detail", ""]];
+                systemChat format ["[EEM] join refused: %1", _m getOrDefault ["detail", _m getOrDefault ["code", "unknown reason"]]];
+            };
+            private _d = findDisplay 313831;
+            if (isNull _d) exitWith {};
+            private _res = _d displayCtrl 63;
+            if (!isNull _res) then {
+                if (_m getOrDefault ["ok", false]) then {
+                    _res ctrlSetTextColor [0.435, 0.749, 0.290, 1];
+                    _res ctrlSetText format ["joined %1", _m getOrDefault ["sessionId", ""]];
+                } else {
+                    _res ctrlSetTextColor [0.851, 0.380, 0.306, 1];
+                    _res ctrlSetText (_m getOrDefault ["detail", "join refused"]);
+                };
+            };
+        };
+        case "lobby.created": {
+            private _ok = _m getOrDefault ["ok", false];
+            private _d = findDisplay 313831;
+            if (isNull _d) exitWith {
+                systemChat format ["[EEM] session created: %1", _m getOrDefault ["sessionId", "?"]];
+            };
+            private _res = _d displayCtrl 63;
+            if (!isNull _res) then {
+                if (_ok) then {
+                    _res ctrlSetTextColor [0.435, 0.749, 0.290, 1];
+                    _res ctrlSetText format ["session %1  -  code %2   (share this code)", _m getOrDefault ["sessionId", ""], _m getOrDefault ["code", ""]];
+                    missionNamespace setVariable ["EEM_menuSession", _m getOrDefault ["sessionId", ""]];
+                } else {
+                    _res ctrlSetTextColor [0.851, 0.380, 0.306, 1];
+                    _res ctrlSetText (_m getOrDefault ["detail", "create refused"]);
+                };
+            };
+            diag_log text format ["[EEM] lobby.created ok=%1 sid=%2", _ok, _m getOrDefault ["sessionId", ""]];
+        };
+
         case "resync.required": { [] call EEM_fnc_requestSnapshot; };
         // ---- Phase 12: git-like history (docs/BRANCHES.md) ----
         case "branch.state": {
