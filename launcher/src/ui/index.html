@@ -134,6 +134,39 @@
         </div>
       </section>
 
+      <!-- LOGS -->
+      <section class="panel" id="panel-logs">
+        <header class="panel__head">
+          <h2>Journaux</h2>
+          <span class="chip" id="logsChip" data-state="unknown">—</span>
+          <div class="panel__tools">
+            <button class="btn btn--ghost btn--sm" id="btnLogsRefresh">Actualiser</button>
+          </div>
+        </header>
+
+        <p class="note">
+          Où tout est écrit. Le addon parle dans le <strong>rapport Arma</strong>
+          (<code>diag_log</code> et les erreurs SQF), le serveur et ce launcher
+          ont chacun leur fichier. Pour un rapport de bug, c'est le rapport Arma
+          qui compte.
+        </p>
+
+        <ul class="loglist" id="logList"></ul>
+
+        <div class="logtail" id="logTail" hidden>
+          <header class="logtail__head">
+            <span class="logtail__name" id="logTailName">—</span>
+            <button class="btn btn--icon btn--sm" id="btnLogTailClose" aria-label="Fermer">?</button>
+          </header>
+          <pre class="logtail__body" id="logTailBody"></pre>
+        </div>
+
+        <div class="admin__actions">
+          <button class="btn btn--ghost btn--sm" id="btnOpenDataDir">Ouvrir le dossier des données</button>
+          <button class="btn btn--ghost btn--sm" id="btnOpenRptDir">Ouvrir le dossier des rapports Arma</button>
+        </div>
+      </section>
+
       <!-- ADMIN: for whoever runs the sessions, not for everyone.
            The launcher already proxies the token-gated routes; this is the door,
            and it says plainly when no token is configured rather than failing

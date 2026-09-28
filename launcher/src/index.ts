@@ -5,7 +5,10 @@
 // The launcher owns NO collaboration state: it only talks to the EEM server
 // over /v1/*. Everything it shows is fetched live, nothing is faked.
 const http = require('http');
-const path = require('path');
+  const path = require('path');
+  // The launcher's own log. Required, not imported, because this file is
+  // executed directly by Node with type stripping (AGENTS section 3).
+  const log = require('./logging.ts');
 const fs = require('fs');
 const { spawn }: { spawn: typeof import('child_process').spawn } = require('child_process');
 const mods: {
@@ -394,6 +397,86 @@ function createLauncher(opts?: LauncherOpts): {
         return;
       }
 
+      // ---- diagnostics ----------------------------------------------------
+      // Where every log is, in one answer. Read-only: this stats files and
+      // returns bounded tails, and the panel it feeds is the answer to "where
+      // does the log save".
+      if (p === '/api/diagnostics' && req.method === 'GET') {
+        const di = require('./diagnostics.ts');
+        const inst2 = require('./install.ts');
+        const only = url.searchParams.get('log');
+        if (typeof only === 'string' && only) {
+          const t = di.readOne(only, inst2.serverDataDir());
+          json(res, t && t.error ? 404 : 200, t);
+          return;
+        }
+        json(res, 200, di.collect({
+          dataDir: inst2.serverDataDir(),
+          armaDir: config.armaPath ? path.dirname(config.armaPath) : '',
+          serverUrl: config.serverUrl
+        }));
+        return;
+      }
+
+      // Download any log, for pasting into a bug report. Only the four known
+      // names, only whole files, and the filename is ours rather than the
+      // request's, so nothing here can be steered at an arbitrary path.
+      if (p === '/api/diagnostics/download' && req.method === 'GET') {
+        const di = require('./diagnostics.ts');
+        const inst3 = require('./install.ts');
+        const which = String(url.searchParams.get('log') || 'launcher');
+        const info = di.collect({
+          dataDir: inst3.serverDataDir(),
+          armaDir: '',
+          serverUrl: config.serverUrl
+        });
+        let file = '';
+        let name = 'eem-log.txt';
+        if (which === 'launcher') { file = info.launcherLog; name = 'eem-launcher.log'; }
+        else if (which === 'server') { file = String(info.files[1] ? info.files[1].path : ''); name = 'eem-server.log'; }
+        else if (which === 'rpt') { file = String(info.armaRptNewest || ''); name = 'arma-report.rpt'; }
+        if (!file || !fs.existsSync(file)) {
+          json(res, 404, { error: 'no-such-log', detail: which });
+          return;
+        }
+        res.writeHead(200, {
+          'Content-Type': 'text/plain; charset=utf-8',
+          'Content-Disposition': `attachment; filename="${name}"`,
+          'Cache-Control': 'no-store'
+        });
+        res.end(fs.readFileSync(file, 'utf8'));
+        return;
+      }
+
+      // Open one of the two KNOWN folders in the file manager.
+      //
+      // The browser cannot do this and the launcher must not become "open
+      // anything on disk": the request chooses between two names that are
+      // resolved here, and neither is a path.
+      if (p === '/api/diagnostics/open' && req.method === 'POST') {
+        const di = require('./diagnostics.ts');
+        const inst4 = require('./install.ts');
+        const body = (await readBody(req)) as { which?: unknown };
+        const which = body.which === 'rpt' ? 'rpt' : 'data';
+        const dir = which === 'rpt'
+          ? (di.armaRpt() || {}).dir
+          : inst4.serverDataDir();
+        if (!dir || !fs.existsSync(dir)) {
+          json(res, 404, { error: 'no-such-folder', detail: which });
+          return;
+        }
+        try {
+          // Explorer.exe with the path as its own argv entry: no shell, so
+          // nothing in `dir` can be interpreted as a command.
+          spawn('explorer.exe', [String(dir)], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+          log.info('diagnostics.folder_opened', { which, dir });
+          json(res, 200, { ok: true, dir });
+        } catch (e) {
+          json(res, 500, { error: 'open-failed', detail: e instanceof Error ? e.message : String(e) });
+        }
+        return;
+      }
+
       // ---- docs ----------------------------------------------------------
       // The launcher and the Eden menu both need a way to reach the
       // documentation. Served from the repo so it works offline.
@@ -519,15 +602,41 @@ function createLauncher(opts?: LauncherOpts): {
 }
 
 // Standalone entry: node launcher/src/index.ts [--port 8181] [--server URL]
-if (require.main === module) {
-  const port = parseInt(arg('--port', process.env.EEM_LAUNCHER_PORT || '8181') || '8181', 10);
-  const { httpServer, config } = createLauncher();
-  httpServer.listen(port, () => {
-    console.log(`[EEM launcher] UI      http://127.0.0.1:${port}`);
-    console.log(`[EEM launcher] server  ${config.serverUrl}`);
-    console.log(`[EEM launcher] admin   ${config.adminToken ? 'token set' : 'no token (close disabled)'}`);
-    console.log(`[EEM launcher] arma    ${config.armaPath}${fs.existsSync(config.armaPath) ? '' : '  (NOT FOUND)'}`);
-  });
+  if (require.main === module) {
+    const port = parseInt(arg('--port', process.env.EEM_LAUNCHER_PORT || '8181') || '8181', 10);
+    // Logging comes first, before anything that can fail. A launcher whose log
+    // is initialised after the first route is served has already lost the record
+    // of whatever went wrong while starting up.
+    const inst = require('./install.ts');
+    log.init(inst.serverDataDir());
+    log.installCrashHandlers();
+    const { httpServer, config } = createLauncher();
+    httpServer.listen(port, () => {
+      // Through the logger, not console.log: a launcher window that is closed
+      // takes stdout with it, and the whole point is being able to read what
+      // happened after the fact.
+      log.info('launcher.listening', {
+        ui: `http://127.0.0.1:${port}`,
+        server: config.serverUrl,
+        // Whether a token exists is worth recording; the token itself never is.
+        // The key is adminTokenState and not adminToken on purpose: the redactor
+        // matches on the KEY NAME, so a field called adminToken had its perfectly
+        // safe "set"/"absent" value replaced with [redacted], losing the only part
+        // that was informative.
+        adminTokenState: config.adminToken ? 'set' : 'absent',
+        arma: config.armaPath,
+        armaFound: fs.existsSync(config.armaPath),
+        dataDir: log.dir() || null,
+        logFile: log.filePath() || null
+      });
+      // Still on stdout, because a launcher started from a terminal is usually
+      // being watched in one, and hiding the URL would be unhelpful.
+      console.log(`[EEM launcher] UI      http://127.0.0.1:${port}`);
+      console.log(`[EEM launcher] server  ${config.serverUrl}`);
+      console.log(`[EEM launcher] admin   ${config.adminToken ? 'token set' : 'no token (close disabled)'}`);
+      console.log(`[EEM launcher] arma    ${config.armaPath}${fs.existsSync(config.armaPath) ? '' : '  (NOT FOUND)'}`);
+      console.log(`[EEM launcher] log     ${log.filePath() || '(console only)'}`);
+    });
 }
 
 module.exports = { createLauncher };

@@ -201,6 +201,129 @@ async function reloadMods() {
   }
 }
 
+/* ── logs ──────────────────────────────────────────────────────────────
+   The question this panel exists for is "where does the log save". The
+   answer is four places, three of them inside Arma's own folder, and until
+   now nothing in the product said so. */
+function humanSize(n) {
+  if (!n) return '0 o';
+  if (n < 1024) return `${n} o`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} Ko`;
+  return `${(n / 1024 / 1024).toFixed(1)} Mo`;
+}
+
+function when(ms) {
+  if (!ms) return 'jamais';
+  const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
+  if (s < 60) return `il y a ${s} s`;
+  if (s < 3600) return `il y a ${Math.round(s / 60)} min`;
+  if (s < 86400) return `il y a ${Math.round(s / 3600)} h`;
+  return new Date(ms).toLocaleString();
+}
+
+async function loadLogs() {
+  const list = $('#logList');
+  const chip = $('#logsChip');
+  list.replaceChildren();
+  let d;
+  try {
+    d = await api('/api/diagnostics');
+  } catch (e) {
+    chip.textContent = 'INDISPONIBLE';
+    chip.dataset.state = 'err';
+    return;
+  }
+  state.diag = d;
+
+  const rows = [
+    ...d.files,
+    {
+      path: d.armaRptNewest, what: 'Rapport Arma : diag_log du addon, erreurs SQF, résumé du test',
+      exists: !!d.armaRptNewest, size: 0, mtime: 0, isRpt: true
+    }
+  ];
+
+  let any = false;
+  for (const f of rows) {
+    if (f.exists) any = true;
+    const li = el('li', 'logrow' + (f.exists ? '' : ' logrow--missing'));
+    const head = el('div', 'logrow__head');
+    head.append(el('span', 'logrow__what', f.what || ''));
+    const meta = el('span', 'logrow__meta');
+    if (!f.exists) {
+      meta.textContent = 'introuvable';
+    } else if (f.isRpt) {
+      meta.textContent = `${d.armaRptCount} rapport(s), le plus récent`;
+    } else {
+      meta.textContent = `${humanSize(f.size)}${f.empty ? ', vide' : ''} · ${when(f.mtime)}`;
+    }
+    head.append(meta);
+    li.append(head, el('code', 'logrow__path', f.path || '—'));
+
+    const actions = el('div', 'logrow__actions');
+    const view = el('button', 'btn btn--ghost btn--sm', 'Voir la fin');
+    view.type = 'button';
+    view.disabled = !f.exists;
+    view.addEventListener('click', () => showLogTail(f.isRpt ? 'rpt' : (f.path === d.launcherLog ? 'launcher' : 'server')));
+    actions.append(view);
+    if (f.exists) {
+      const dl = el('a', 'btn btn--ghost btn--sm', 'Télécharger');
+      dl.href = `/api/diagnostics/download?log=${f.isRpt ? 'rpt' : (f.path === d.launcherLog ? 'launcher' : 'server')}`;
+      actions.append(dl);
+    }
+    li.append(actions);
+    list.append(li);
+  }
+  chip.textContent = any ? 'OK' : 'AUCUN';
+  chip.dataset.state = any ? 'ok' : 'warn';
+
+  // The crash count is the one number worth shouting about, and only when it
+  // is not zero.
+  if (d.crashCount > 0) {
+    const li = el('li', 'logrow logrow--crash');
+    li.append(el('div', 'logrow__head', `${d.crashCount} rapport(s) de crash dans ${d.crashDir || 'crash/'}`));
+    const ul = el('ul', 'logrow__crashes');
+    for (const c of d.crashes.slice(0, 5)) {
+      ul.append(el('li', '', `${c.path.split(/[\\/]/).pop()} · ${when(c.mtime)}`));
+    }
+    li.append(ul);
+    list.append(li);
+  }
+}
+
+async function showLogTail(which) {
+  const wrap = $('#logTail');
+  const body = $('#logTailBody');
+  wrap.hidden = false;
+  body.textContent = 'Chargement…';
+  try {
+    const t = await api('/api/diagnostics?log=' + encodeURIComponent(which));
+    $('#logTailName').textContent = `${which} — ${(t.lines || []).length} dernières lignes`;
+    if (t.exists === false) {
+      body.textContent = 'Ce fichier n\'existe pas encore. Rien n\'a encore été écrit dedans.';
+    } else {
+      body.textContent = (t.lines || []).join('\n') || '(vide)';
+    }
+  } catch (e) {
+    body.textContent = 'Illisible : ' + e.message;
+  }
+}
+
+function openFolder(kind) {
+  const d = state.diag;
+  if (!d) return;
+  const target = kind === 'rpt' ? d.armaRptDir : d.dataDir;
+  if (!target) { toast('Chemin inconnu', 'err'); return; }
+  // The launcher cannot open a folder from a browser page on its own, so the
+  // server does it. Nothing is taken from the request beyond which of the two
+  // KNOWN folders to open.
+  post('/api/diagnostics/open', { which: kind })
+    .then(() => toast('Ouvert : ' + target, 'ok'))
+    // Double quotes, because the message contains an apostrophe and a single
+    // quoted one ended the string: "SyntaxError: missing ) after argument list".
+    .catch((e) => toast("Impossible d'ouvrir : " + e.message, 'err'));
+}
+
 /* ── admin ──────────────────────────────────────────────────────────────
    The launcher already proxies the token-gated routes; this panel is the door
    to them and says, without being clicked, whether a token exists. A button
@@ -551,13 +674,18 @@ function init() {
     importPreset(f);
     e.target.value = '';
   });
-  #btnModsAll.addEventListener('click', () => setAllMods(true));
-  #btnModsNone.addEventListener('click', () => setAllMods(false));
-  #btnModsInvert.addEventListener('click', invertMods);
-  #btnSetSave.addEventListener('click', saveSet);
-  #setName.addEventListener('keydown', (e) => { if (e.key === 'Enter') saveSet(); });
-  #btnAdminRefresh.addEventListener('click', loadAdmin);
+  $('#btnModsAll').addEventListener('click', () => setAllMods(true));
+  $('#btnModsNone').addEventListener('click', () => setAllMods(false));
+  $('#btnModsInvert').addEventListener('click', invertMods);
+  $('#btnSetSave').addEventListener('click', saveSet);
+  $('#setName').addEventListener('keydown', (e) => { if (e.key === 'Enter') saveSet(); });
+  $('#btnAdminRefresh').addEventListener('click', loadAdmin);
+  $('#btnLogsRefresh').addEventListener('click', loadLogs);
+  $('#btnLogTailClose').addEventListener('click', () => { $('#logTail').hidden = true; });
+  $('#btnOpenDataDir').addEventListener('click', () => openFolder('data'));
+  $('#btnOpenRptDir').addEventListener('click', () => openFolder('rpt'));
   loadAdmin();
+  loadLogs();
 
   $('#btnHost').addEventListener('click', async () => {
     try {
