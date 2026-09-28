@@ -262,7 +262,56 @@ Le test negatif compte autant que le test positif : `for "_i" from 0 to 6` doit
 faire echouer le checker sur l'idc 97. Un checker qu'on n'a jamais vu
 echouer est un checker qu'on ne peut pas croire.
 
-## 4.15 Le `foreach` SQF expose un parametre nomme `_x`
+
+## 4.15 Ce que le preprocesseur SQF refuse vraiment, mesure en sept builds
+
+Toutes ces formes ont ete ecrites, empaquetees, et **refusees a la compilation**
+avec le meme message : `Error in expression` puis `Error ; manquant`, et le
+fichier entier ne charge pas. Le RPT est la seule source de verite ici : aucune
+relecture ne les distingue de code correct.
+
+Le contournement, dans tous les cas, est le meme : **calculer sur une ligne, puis
+utiliser sur la suivante.**
+
+```sqf
+// ❌ refuse, sept fois de suite
+private _m = ["  ", "* "] select (_n == _cur);   // litterEAU cible d'un select
+lbSetText _lbB _i ("* " + _n);                    // litterEAU cible d'un +
+private _t = format ["%1", _n];                   // litterEAU en argument d un private
+lbAdd _lbB (format ["%1", if (_x) then {1} else {0}]);  // if comme expression
+lbAdd _lbB (format ["%1", (_x select 0)]);        // select parenthese entre virgules
+private _i = lbAdd _lbB _t;                       // commande a deux operandes
+lbAdd _lbB (format ["%1 %2", _a, _b] );           // sur plusieurs lignes
+
+// ✅ la forme qui passe, et c est celle du depot
+_m = format ["%1", _n];            // affectation simple, litterEAU en argument
+lbAdd _lbB _m;                     // la commande recoit un operande simple
+if (_n == _cur) then { _m = "* " }; // if en INSTRUCTION, pas en expression
+```
+
+Trois distinctions qui expliquent pourquoi le code existant marche et le nouveau
+non :
+
+1. `private _d = findDisplay 313831;` fonctionne partout. `private _t = format
+   [...]` echoue. La difference n est pas la commande, c est **le littereau entre
+   crochets comme argument d une affectation `private`**.
+2. Une commande a un seul operande (`findDisplay`, `toUpper`) s assigne bien. Une
+   commande a deux operandes (`lbAdd _lbB _t`) ne s assigne pas a un `private`.
+3. `fn_menuBranches` du depot fait `_line = _line + format [...]` : une
+   affectation sans `private`, avec le litterEAU comme argument. C est exactement
+   la forme qui marche, et c est pourquoi le code existant n a jamais bute la.
+
+**Le piege qui fait perdre une session entiere :** `sqf_lint` ne voit aucun de
+ces cas, `tsc` ne voit pas le SQF, et l autotest ne voit que ce qu il teste. Le
+dialogue peut avoir 95 idc distincts, une geometrie verifiee, un DIALOG OK et
+une fonction morte. **Rien ne l apprendra tant qu un run reel n aura pas charge
+le fichier.** Le RPT, lui, dit `File eem\functions\fn_X.sqf..., line 57` a chaque
+essai - c est la seule sortie qui distingue une forme valide d une forme refusee.
+
+-> Ecrire le SQF des controles de liste comme ci-dessus, et **lire le RPT apres
+chaque build**. Sept tentatives pour connaitre ces formes, c est trop cher pour
+le reproduire.
+## 4.16 The SQF `foreach` exposes a parameter named `_x`
 
 ```sqf
 { private _cid = _x getOrDefault [...]; ... } forEach _cache;
