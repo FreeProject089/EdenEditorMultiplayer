@@ -71,11 +71,6 @@
     } forEach _tabs;
 
     missionNamespace setVariable ["EEM_menuTab", _tab];
-    // Hand the active panel's ids to the audit rather than passing them: the
-    // audit runs after this function returns, and a list in missionNamespace is
-    // the one thing that survives that.
-    missionNamespace setVariable ["EEM_menuTabOwned", _panels select _tab];
-    [_tab] call EEM_fnc_menuTabAudit;
 
     // The Join tab is the one that shows live data, so ask for it on entry
     // rather than making the user press Refresh to see an empty list.

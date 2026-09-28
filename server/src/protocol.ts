@@ -24,6 +24,10 @@ const CLIENT_KINDS: Set<string> = new Set([
   'snapshot.create', 'snapshot.list', 'snapshot.restore', 'sync.verify',
   'presence.update', 'lock.request', 'lock.release', 'ping',
   'lobby.update', 'lobby.settings', 'lobby.role', 'lobby.kick',
+  // Opens the web control surface in the OS browser. The Eden dialog does not
+  // render it - there is no webview control in RscDisplayEEM - so the client
+  // asks the launcher to, and the launcher is already serving the HTML.
+  'ui.open',
   'test.propose', 'test.vote', 'test.start', 'test.return',
   // Phase 12: git-like history.
   'diff.get', 'session.revert',

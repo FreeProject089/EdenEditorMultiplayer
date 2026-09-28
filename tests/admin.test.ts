@@ -287,8 +287,40 @@ async function test(port: number): Promise<string> {
   const bounded = JSON.parse((await get(port, '/v1/sessions')).body) as { lobbies: { sessionId: string; map?: string }[] };
   assert.strictEqual(bounded.lobbies.find((l) => l.sessionId === sid)!.map!.length, 64, 'the terrain is bounded at 64, got ' + bounded.lobbies.find((l) => l.sessionId === sid)!.map!.length);
 
+  // ---- ui.open: the button that gets you out of the engine --------------
+  // Eden cannot render HTML, so the full interface opens in the OS browser
+  // instead. The chain is addon -> server -> launcher -> browser, and this
+  // tests the middle of it: the request is queued, the client is told, and the
+  // launcher can read it with a cursor.
+  const uiEmpty = JSON.parse((await get(port, '/v1/ui?since=0')).body) as { events: unknown[] };
+  assert.deepStrictEqual(uiEmpty.events, [], 'no ui event before one is asked for');
+
+  A.ws.send({ v: 1, kind: 'ui.open', view: 'git', sessionId: sid });
+  const ack = await A.waitFor('ui.opened', 4000);
+  assert.strictEqual(ack.view, 'git', 'the client is told which view opened');
+
+  const uiOnce = JSON.parse((await get(port, '/v1/ui?since=0')).body) as { events: { seq: number; view: string; sessionId: string }[] };
+  assert.strictEqual(uiOnce.events.length, 1, 'exactly one event queued');
+  assert.strictEqual(uiOnce.events[0].view, 'git', 'the view is recorded');
+  assert.strictEqual(uiOnce.events[0].sessionId, sid, 'the session is recorded');
+
+  // The launcher polls with a cursor, so a second read must not repeat what it
+  // already saw. A queue that ignores `since` opens a browser window on every
+  // poll, which is the kind of bug that only shows up as annoyance.
+  const uiCursor = JSON.parse((await get(port, '/v1/ui?since=' + uiOnce.events[0].seq)).body) as { events: unknown[] };
+  assert.deepStrictEqual(uiCursor.events, [], 'since= is honoured, an event is delivered once');
+
+  // The view name reaches a shell command on the launcher side, so it is
+  // validated as a bare token and a bad one falls back rather than travelling.
+  A.ws.send({ v: 1, kind: 'ui.open', view: 'a; rm -rf /', sessionId: sid });
+  await new Promise((r) => setTimeout(r, 300));
+  const uiInj = JSON.parse((await get(port, '/v1/ui?since=0')).body) as { events: { view: string }[] };
+  const lastView = uiInj.events[uiInj.events.length - 1].view;
+  assert.ok(/^[a-z0-9_-]{1,24}$/.test(lastView), 'the view is a bare token, got ' + JSON.stringify(lastView));
+  assert.strictEqual(lastView, 'git', 'a rejected view falls back to the default');
+
   A.close();
-  return 'admin: /admin/ page served, API 200, git view matches v:1, activity feed readable, lobby map published and bounded, 404 fallback OK';
+  return 'admin: /admin/ page served, API 200, git view matches v:1, activity feed readable, lobby map published and bounded, ui.open queued and validated, 404 fallback OK';
 }
 
 module.exports = { test };

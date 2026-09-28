@@ -97,10 +97,6 @@ class CfgFunctions {
             class menuWire {};
             class menuArm {};
               class menuTab {};
-              // The audit is its own function because the inline version needed
-              // for -> if -> forEach and the preprocessor reported a missing
-              // brace on a balanced line. See fn_menuTabAudit.sqf.
-              class menuTabAudit {};
             class menuRequestLobbies {};
             class menuShowLobbies {};
             class menuJoinByCode {};
@@ -110,6 +106,7 @@ class CfgFunctions {
               // Re-reports the terrain so a host who changes map after creating
               // the room does not leave the lobby list claiming the old one.
               class lobbyReportMap {};
+              class openWebUi {};
             class menuAbout {};
             class menuOpenDocs {};
             class menuCopyInfo {};
@@ -1374,6 +1371,21 @@ class RscDisplayEEM {
             font = "RobotoCondensed";
             sizeEx = 0.024;
             x = 0.503; y = 0.688; w = 0.1135; h = 0.036;
+        };
+        // The escape hatch. Eden cannot render HTML, so the full interface opens
+        // in the OS browser instead. See fn_openWebUi.sqf.
+        class EEM_WebUi : RscButton {
+            idc = 96;
+            text = "WEB UI";
+            colorBackground[] = {0.129, 0.153, 0.169, 1};
+            colorFocused[] = {0.173, 0.204, 0.224, 1};
+            colorPressed[] = {0.031, 0.035, 0.039, 1};
+            colorText[] = {0.949, 0.957, 0.961, 1};
+            colorDisabled[] = {0.365, 0.4, 0.42, 1};
+            style = 1;
+            font = "RobotoCondensed";
+            sizeEx = 0.024;
+            x = 0.6185; y = 0.688; w = 0.1135; h = 0.036;
         };
         class EEM_History : RscButton {
             idc = 77;

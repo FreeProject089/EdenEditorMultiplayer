@@ -314,6 +314,13 @@ function createServer(opts?: ServerOpts): {
   }
 
   /** Which branch a client is currently on (defaults to main). */
+
+  // Server -> launcher events. One consumer, polled, so this is the entire
+  // transport. Trimmed rather than grown: 32 is far more than a person asks
+  // for in a session, and an unbounded array behind a poll is a slow leak.
+  let uiEventSeq = 0;
+  const uiEvents: { seq: number; at: number; view: string; sessionId: string }[] = [];
+
   function branchOfClient(session: SessionState, clientId: string | null): string {
     if (!clientId) return MAIN;
     const rec = session.clients.get(clientId);
@@ -757,6 +764,27 @@ function createServer(opts?: ServerOpts): {
         const label = typeof msg.label === 'string' ? msg.label.slice(0, 80) : 'manual';
         const snap = buildSnapshot(session, label);
         broadcast(session, { v: 1, kind: 'snapshot.saved', sessionId: session.sessionId, revision: snap.revision, label: snap.label, digest: snap.digest }, null);
+        break;
+      }
+
+      case 'ui.open': {
+        // "open the real UI, in a window that is not Arma".
+        //
+        // Eden cannot render HTML: there is no webview control in
+        // RscDisplayEEM, so a browser is the only place a stylesheet can
+        // exist. The launcher already serves that page and already speaks HTTP
+        // to this server, so the request is relayed rather than rebuilt.
+        //
+        // Not addressable per client. The event goes to whichever launcher is
+        // polling, and a launcher serves one machine; adding a handshake to
+        // route it would be a protocol change for a case that is one window on
+        // one desktop.
+        const s2 = sessionsMap.get(msg.sessionId || peer.sessionId || '');
+        const view = typeof msg.view === 'string' && /^[a-z0-9_-]{1,24}$/.test(msg.view) ? msg.view : 'git';
+        uiEvents.push({ seq: ++uiEventSeq, at: Date.now(), view, sessionId: (s2 && s2.sessionId) || '' });
+        if (uiEvents.length > 32) uiEvents.splice(0, uiEvents.length - 32);
+        logEvent('ui-open', view, (s2 && s2.sessionId) || '', peer.clientId);
+        peer.send({ v: 1, kind: 'ui.opened', view, sessionId: (s2 && s2.sessionId) || '' });
         break;
       }
 
@@ -1288,6 +1316,19 @@ const admin = createAdmin({
       );
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify(info));
+      return;
+    }
+
+    // Server -> launcher events, for the button that opens the web UI in a
+    // browser. Read-only and untokened on purpose: it carries a view name and
+    // the session the caller is already in, and it says nothing about anyone
+    // else. The launcher polls it, so the whole transport is a bounded array
+    // and a monotonic counter - no socket, no subscription, nothing to
+    // reconnect after a restart.
+    if (req.method === 'GET' && url.pathname === '/v1/ui') {
+      const since = parseInt(url.searchParams.get('since') || '0', 10) || 0;
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify({ events: uiEvents.filter((e) => e.seq > since) }));
       return;
     }
 

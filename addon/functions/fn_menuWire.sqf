@@ -8,6 +8,8 @@
     if (!isNull (_d displayCtrl 75)) then { (_d displayCtrl 75) ctrlAddEventHandler ["ButtonClick", { [] call EEM_fnc_menuReconnect; }]; };
     if (!isNull (_d displayCtrl 76)) then { (_d displayCtrl 76) ctrlAddEventHandler ["ButtonClick", { [] call EEM_fnc_menuRequestLobbies; }]; };
     if (!isNull (_d displayCtrl 77)) then { (_d displayCtrl 77) ctrlAddEventHandler ["ButtonClick", { [] call EEM_fnc_undoMyLast; }]; };
+    if (!isNull (_d displayCtrl 96)) then { (_d displayCtrl 96) ctrlAddEventHandler ["ButtonClick", { ["git"] call EEM_fnc_openWebUi; }]; };
+    (_d displayCtrl 96) ctrlSetTooltip (["ui.tooltip"] call EEM_fnc_tr);
 
     // ---- tabs -------------------------------------------------------------
     if (!isNull (_d displayCtrl 20)) then { (_d displayCtrl 20) ctrlAddEventHandler ["ButtonClick", { [0] call EEM_fnc_menuTab; }]; };

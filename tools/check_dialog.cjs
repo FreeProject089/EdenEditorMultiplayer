@@ -146,7 +146,7 @@ const menuTab = fs.readFileSync(path.join('addon', 'functions', 'fn_menuTab.sqf'
 const CHROME = [
   10, 11, 12, 13, 14, 15, 19,   // frame, logo, title, status LED, status text, accent
   20, 21, 22, 23, 24,           // the five tab buttons
-  70, 71, 72, 73, 74, 75, 76, 77 // footer: frame, hint, version, collaborators, buttons
+  70, 71, 72, 73, 74, 75, 76, 77, 96 // footer: frame, hint, version, collaborators, buttons, web UI
 ];
 
 const panelsBlock = menuTab.match(/private _panels = \[([\s\S]*?)\n    \];/);

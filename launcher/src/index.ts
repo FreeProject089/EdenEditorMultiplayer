@@ -205,6 +205,35 @@ function createLauncher(opts?: LauncherOpts): {
         return;
       }
 
+      // Server -> launcher events, polled. The Eden dialog cannot open a browser
+      // itself, so it asks the server, and the server tells us. Opened in the
+      // OS default browser, which is the only place the HTML lives.
+      if (p === '/api/ui' && req.method === 'GET') {
+        const since = String(url.searchParams.get('since') || '0').replace(/\D/g, '').slice(0, 12) || '0';
+        try {
+          const r = await callServer(config.serverUrl, 'GET', `/v1/ui?since=${since}`);
+          const body = (r.json || {}) as { events?: { seq: number; view: string; sessionId: string }[] };
+          const events = Array.isArray(body.events) ? body.events : [];
+          let opened = 0;
+          for (const ev of events) {
+            // Only one browser per poll: two clicks in a row should not stack two
+            // windows on top of each other.
+            if (opened > 0) break;
+            opened++;
+            const view = /^[a-z0-9_-]{1,24}$/.test(ev.view) ? ev.view : 'git';
+            const url2 = `http://127.0.0.1:${config.port || 4871}/#${view}`;
+            try {
+              const c = spawn('cmd.exe', ['/c', 'start', '', url2], { detached: true, stdio: 'ignore', windowsHide: true });
+              c.unref();
+            } catch (e) { /* the event is still acknowledged; the URL is in the reply */ }
+          }
+          json(res, 200, { events, opened, url: `http://127.0.0.1:${config.port || 4871}/` });
+        } catch (e) {
+          json(res, 502, { error: 'eem-server-unreachable', detail: e instanceof Error ? e.message : String(e) });
+        }
+        return;
+      }
+
       // The activity feed and the presence list, same relay as everything else.
       if ((p === '/api/activity' || p === '/api/presence') && req.method === 'GET') {
         const sid = String(url.searchParams.get('sessionId') || '').slice(0, 64);
