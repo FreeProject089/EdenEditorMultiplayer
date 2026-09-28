@@ -298,8 +298,28 @@ non :
 2. Une commande a un seul operande (`findDisplay`, `toUpper`) s assigne bien. Une
    commande a deux operandes (`lbAdd _lbB _t`) ne s assigne pas a un `private`.
 3. `fn_menuBranches` du depot fait `_line = _line + format [...]` : une
-   affectation sans `private`, avec le litterEAU comme argument. C est exactement
+   affectation sans `private`, avec le littereau comme argument. C est exactement
    la forme qui marche, et c est pourquoi le code existant n a jamais bute la.
+4. **Une commande a deux operandes, dans un bloc `then`, echoue aussi.**
+
+```sqf
+// ❌ deux operandes dans un bloc
+if (_at >= 0) then { lbCurSel _lbB _at; };
+// ✅ une seule, comme dans fn_menuShowLobbies
+if (!isNull _list) then { lbClear _list; };
+```
+
+5. **Un `private` ecrit APRES un bloc n est pas fiable.** La meme ligne passe
+   en tete de fonction et echoue apres un `forEach`.
+
+```sqf
+private _at = -1;                                   // en tete : scope fiable
+_at = missionNamespace getVariable ["EEM_gitAt", -1];   // apres un bloc : refuse
+```
+
+-> Les seules listes SQF qui ont compile dans ce depot sont celles qui ecrivent
+`_list lbAdd format [...];` sur une seule instruction. Reprendre ce gabarit
+tel quel plutot que d inventer une variante.
 
 **Le piege qui fait perdre une session entiere :** `sqf_lint` ne voit aucun de
 ces cas, `tsc` ne voit pas le SQF, et l autotest ne voit que ce qu il teste. Le
