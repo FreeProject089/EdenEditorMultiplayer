@@ -4,6 +4,10 @@ node_modules/
 # generated .key DO belong in the repo. See docs/WORKSHOP.md.
 *.pem
 tests/.tmp-data*/
+bench/.tmp-load*/
+tests/.tmp-load*/
+tests/.tmp-debug*/
+tests/.tmp-cliff*/
 tests/.tmp-launcher*/
 server/data/
 data/
