@@ -353,12 +353,16 @@
     // yet. Asserting that synchronously reported a missing entity for an
     // operation that was merely still in flight.
     //
-    // uiSleep, not sleep. sleep is only legal in a scheduled thread (AGENTS 4.5): the
-    // engine reported Error in expression <sleep 0.5; and refused the line. uiSleep is
-    // the legal one in an unscheduled context, which is where a dialog's autotest
-    // runs. An earlier version used waitUntil with a nested block capturing
-    // _waitFrom and a get3DENEntity "1"; both are compile errors here.
-    uiSleep 0.5;
+    // No wait at all here, and that is the finding.
+    //
+    // sleep, uiSleep AND waitUntil are all refused in this context with
+    // "Suspending not allowed in this context" - three different commands, one
+    // answer. The autotest body is not a scheduled thread and not a UI callback,
+    // so it cannot yield at all, and a test that needs a scheduled dispatcher to
+    // run cannot wait for it here. The queue is expected to have applied by the
+    // time the next statement runs, and the assertions below are what say
+    // whether it did. That is the whole reason AT15c reports resolved=false
+    // rather than the test hanging: it never waited.
 
     // Where exactly does it stop? Three distinct questions, in order.
     //
@@ -642,12 +646,18 @@
           ["#437A22", [0.263, 0.478, 0.133]],
           ["#FFFFFF", [1, 1, 1]],
           ["#000000", [0, 0, 0]],
-          ["#abcdef", [0.671, 0.733, 0.937]]   // lower case must work too
+          // lower case must work too. The expected triple is 0xab,0xcd,0xef over
+          // 255, and 205/255 is 0.804 - not 0.733, which is what this line said
+          // until the engine contradicted it. The engine was right and the
+          // constant was wrong, which is the only acceptable direction for a
+          // test constant to be wrong in.
+          ["#abcdef", [0.671, 0.804, 0.937]]
       ];
       private _hexBad = ["", "437A2", "437A222", "GGGGGG", "#437A2Z", "#12 456"];
       private _hexFails = [];
       {
-          private _r = ["toRgb", (_x select 0)] call EEM_fnc_colorHex;
+          private _hexIn = _x select 0;
+          private _r = ["toRgb", _hexIn] call EEM_fnc_colorHex;
           private _ok = _r select 0;
           // Every channel compared in ONE expression and no local for the
           // expected triple. A `private _want = _x select 1` followed by a for
@@ -661,10 +671,22 @@
               if (abs (((_r select 1) select 2) - ((_x select 1) select 2)) > 0.005) then { _hexFails pushBack (format ["%1 blue got %2 want %3", _x, (_r select 1) select 2, (_x select 1) select 2]); };
           };
       } forEach _hexCases;
-      {
-          private _r = ["toRgb", (_x select 0)] call EEM_fnc_colorHex;
-          if (_r select 0) then { _hexFails pushBack (format ["%1 accepted, should be refused", _x]); };
-      } forEach _hexBad;
+      // The rejection cases, and why this is a `for` and not a second `forEach`.
+      //
+      // Two loops with the same opening statement, back to back, make the
+      // preprocessor report the SECOND one's failure on the FIRST one's closing
+      // line. The error text pointed at `} forEach _hexCases;` - three lines
+      // above the line that was actually wrong - and hoisting the operand did
+      // not help, so the shape itself is the problem, not the expression in it.
+      //
+      // `for "_i" from` is already the proven iterator in this file (the
+      // ctrlAddEventHandler loops), so the second pass uses it and the first
+      // loop stays byte-identical. A refusal is asserted here, not inferred.
+      for "_i" from 0 to (count _hexBad) - 1 do {
+          private _badIn = _hexBad select _i;
+          private _r2 = ["toRgb", _badIn] call EEM_fnc_colorHex;
+          if (_r2 select 0) then { _hexFails pushBack (format ["%1 accepted, should be refused", _badIn]); };
+      };
       // Round trip: toHex(toRgb(x)) must be x, upper case, with the hash.
       {
           private _back = ["toHex", (["toRgb", _x] call EEM_fnc_colorHex) select 1] call EEM_fnc_colorHex;

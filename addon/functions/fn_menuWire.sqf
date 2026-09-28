@@ -37,6 +37,15 @@
 
     // ---- YOU : marker colour grid + display name ---------------------------
     if (!isNull (_d displayCtrl 23)) then { (_d displayCtrl 23) ctrlAddEventHandler ["ButtonClick", { [3] call EEM_fnc_menuTab; }]; };
+    if (!isNull (_d displayCtrl 24)) then { (_d displayCtrl 24) ctrlAddEventHandler ["ButtonClick", { [4] call EEM_fnc_menuTab; }]; };
+    // The nine GIT actions, all through ONE dispatcher, so a mistyped idc cannot
+    // leave a button that looks clickable and does nothing.
+    for "_i" from 136 to 143 do {
+        private _c = _d displayCtrl _i;
+        if (!isNull _c) then {
+            _c ctrlAddEventHandler ["ButtonClick", { [_this call ctrlId] call EEM_fnc_gitAction; }];
+        };
+    };
     if (!isNull (_d displayCtrl 84)) then { (_d displayCtrl 84) ctrlAddEventHandler ["ButtonClick", { [] call EEM_fnc_menuApplyYou; }]; };
     // The eight remembered defaults, idc 200..207. A click fills the hex field;
     // Apply is what commits it. `ctrlId` is a COMMAND in SQF, so it reads

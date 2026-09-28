@@ -1,5 +1,9 @@
     params ["_tab"];
     if (!(_tab isEqualType 0)) then { _tab = 0; };
+    // Upper bound, and it has to exist: _panels is indexed by _tab, and a value
+    // past the end selects nothing rather than failing, so every panel would
+    // stay on screen - the exact symptom the panel list exists to prevent.
+    if ((_tab < 0) || {_tab > 4}) then { _tab = 0; };
 
     private _d = findDisplay 313831;
     if (isNull _d) exitWith {
@@ -25,7 +29,11 @@
         [30, 31, 32, 33, 34, 35, 36, 37, 38, 79],
         [40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 60, 61, 62, 63],
         [50, 52, 53, 100, 101, 102, 103, 110, 111, 112, 113, 114, 120, 121, 122, 123, 124],
-        [80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 200, 201, 202, 203, 204, 205, 206, 207]
+        [80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 200, 201, 202, 203, 204, 205, 206, 207],
+        // The GIT tab, every idc of every one of its controls. An idc that is wired
+        // but missing from this list is a control that is never hidden, which is
+        // how four panels ended up drawn on top of each other.
+        [129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143]
     ];
     for "_i" from 0 to (count _panels) - 1 do {
         {
@@ -41,7 +49,7 @@
     // iteration, so the first button ended the run. The remaining buttons kept
     // the config's colour and everything below this loop - the per-tab refresh,
     // the lobby request - never executed. An if/then is the whole difference.
-    private _tabs = [20, 21, 22, 23];
+    private _tabs = [20, 21, 22, 23, 24];
     {
         private _c = _d displayCtrl _x;
         if (!isNull _c) then {
@@ -60,3 +68,6 @@
     if (_tab == 0) then { [] call EEM_fnc_menuRequestLobbies; };
     if (_tab == 2) then { [] call EEM_fnc_menuAbout; };
     if (_tab == 3) then { [] call EEM_fnc_menuShowYou; };
+    // The GIT tab asks for a fresh list as well as rendering the cache: a branch
+    // list that is stale when you open the panel is worse than no list.
+    if (_tab == 4) then { [] call EEM_fnc_gitShow; [] call EEM_fnc_menuBranches; [] call EEM_fnc_menuSnapshots; };

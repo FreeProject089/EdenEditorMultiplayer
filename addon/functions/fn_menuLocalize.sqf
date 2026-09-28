@@ -36,6 +36,17 @@
         [52, "about.docs"], [53, "about.copy"],
         [80, "you.title"], [81, "you.hint"], [82, "you.name"],
         [84, "action.apply"], [88, "you.colour"], [85, "you.presets"],
+        // ---- GIT tab ----------------------------------------------------
+        // The tab button and every label and action of the fifth tab. A key
+        // declared but not referenced here is a dead key and tools/i18n.test.mjs
+        // fails on it - and without these the panel would keep the config's
+        // English defaults for ever, which is what it looks like when the
+        // language is English.
+        [24, "tab.git"],
+        [129, "git.title"], [130, "git.hint"],
+        [131, "git.branches"], [132, "git.snapshots"],
+        [136, "git.new"], [137, "git.switch"], [138, "git.merge"], [139, "git.refresh"],
+        [140, "git.save"], [141, "git.restore"], [142, "git.verify"], [143, "git.copy"],
         [73, "tools.solo"], [71, "tools.title"],
         [74, "action.close"], [75, "action.reconnect"], [76, "action.refresh"],
         [77, "action.undoRedo"]

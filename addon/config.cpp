@@ -112,6 +112,8 @@ class CfgFunctions {
     class colorHex {};
     class colorValidate {};
     class menuClose {};
+    class gitShow {};
+    class gitAction {};
     class menuShowLobbyHint {};
             class tr {};
             class menuLocalize {};
@@ -480,7 +482,7 @@ class RscDisplayEEM {
             style = 1;
             font = "RobotoCondensed";
             sizeEx = 0.024;
-            x = 0.264; y = 0.213; w = 0.1135; h = 0.036;
+            x = 0.2640; y = 0.213; w = 0.0932; h = 0.036;
         };
         class EEM_TabHost : RscButton {
             idc = 21;
@@ -493,7 +495,7 @@ class RscDisplayEEM {
             style = 1;
             font = "RobotoCondensed";
             sizeEx = 0.024;
-            x = 0.3835; y = 0.213; w = 0.1135; h = 0.036;
+            x = 0.3632; y = 0.213; w = 0.0932; h = 0.036;
         };
         class EEM_TabAbout : RscButton {
             idc = 22;
@@ -506,7 +508,7 @@ class RscDisplayEEM {
             style = 1;
             font = "RobotoCondensed";
             sizeEx = 0.024;
-            x = 0.503; y = 0.213; w = 0.1135; h = 0.036;
+            x = 0.4624; y = 0.213; w = 0.0932; h = 0.036;
         };
 
         // ================= TAB 1 : JOIN ===================================
@@ -781,8 +783,21 @@ class RscDisplayEEM {
             style = 1;
             font = "RobotoCondensed";
             sizeEx = 0.024;
-            x = 0.6225; y = 0.213; w = 0.1135; h = 0.036;
+            x = 0.5616; y = 0.213; w = 0.0932; h = 0.036;
+        }        class EEM_TabGit : RscButton {
+            idc = 24;
+            text = "GIT";
+            colorBackground[] = {0.129, 0.153, 0.169, 1};
+            colorFocused[] = {0.063, 0.075, 0.082, 1};
+            colorPressed[] = {0.031, 0.035, 0.039, 1};
+            colorText[] = {0.949, 0.957, 0.961, 1};
+            colorDisabled[] = {0.365, 0.4, 0.42, 1};
+            style = 1;
+            font = "RobotoCondensed";
+            sizeEx = 0.024;
+            x = 0.6608; y = 0.213; w = 0.0932; h = 0.036;
         };
+;
         class EEM_AboutTitle : RscText {
             idc = 50;
             text = "ABOUT EEM";
@@ -1118,6 +1133,172 @@ class RscDisplayEEM {
             sizeEx = 0.024;
             x = 0.698; y = 0.534; w = 0.058; h = 0.026;
         };
+        // ---- TAB 5 : GIT ------------------------------------------------
+        class EEM_GitTitle : RscText {
+            idc = 129;
+            text = "HISTORY OF THIS SCENARIO";
+            colorText[] = {0.761, 0.788, 0.804, 1};
+            style = 1;
+            sizeEx = 0.026;
+            x = 0.2640; y = 0.265; w = 0.4900; h = 0.028;
+        };
+        class EEM_GitHint : RscText {
+            idc = 130;
+            text = "Branches are like git: a named copy of the scenario you can switch to or merge back. Snapshots are saved states.";
+            colorText[] = {0.365, 0.4, 0.42, 1};
+            style = 1;
+            sizeEx = 0.020;
+            x = 0.2640; y = 0.293; w = 0.4900; h = 0.040;
+        };
+        class EEM_GitBranchCaption : RscText {
+            idc = 131;
+            text = "BRANCHES";
+            colorText[] = {0.545, 0.584, 0.612, 1};
+            style = 1;
+            sizeEx = 0.022;
+            x = 0.2640; y = 0.345; w = 0.2390; h = 0.024;
+        };
+        class EEM_GitSnapCaption : RscText {
+            idc = 132;
+            text = "SNAPSHOTS";
+            colorText[] = {0.545, 0.584, 0.612, 1};
+            style = 1;
+            sizeEx = 0.022;
+            x = 0.5150; y = 0.345; w = 0.2390; h = 0.024;
+        };
+        class EEM_GitList133 : RscListBox {
+            idc = 133;
+            colorBackground[] = {0.031, 0.035, 0.039, 1};
+            colorText[] = {0.949, 0.957, 0.961, 1};
+            colorSelect[] = {0.063, 0.075, 0.082, 1};
+            colorSelect2[] = {0.063, 0.075, 0.082, 1};
+            colorSelectBackground[] = {0.639, 0.749, 0.208, 1};
+            colorSelectBackground2[] = {0.639, 0.749, 0.208, 1};
+            style = 16;
+            font = "RobotoCondensed";
+            sizeEx = 0.024;
+            rowHeight = 0.028;
+            x = 0.2640; y = 0.369; w = 0.2390; h = 0.150;
+        };
+        class EEM_GitList134 : RscListBox {
+            idc = 134;
+            colorBackground[] = {0.031, 0.035, 0.039, 1};
+            colorText[] = {0.949, 0.957, 0.961, 1};
+            colorSelect[] = {0.063, 0.075, 0.082, 1};
+            colorSelect2[] = {0.063, 0.075, 0.082, 1};
+            colorSelectBackground[] = {0.639, 0.749, 0.208, 1};
+            colorSelectBackground2[] = {0.639, 0.749, 0.208, 1};
+            style = 16;
+            font = "RobotoCondensed";
+            sizeEx = 0.024;
+            rowHeight = 0.028;
+            x = 0.5150; y = 0.369; w = 0.2390; h = 0.150;
+        };
+        class EEM_GitStatus : RscText {
+            idc = 135;
+            text = "";
+            colorText[] = {0.639, 0.749, 0.208, 1};
+            style = 1;
+            sizeEx = 0.022;
+            x = 0.2640; y = 0.527; w = 0.4900; h = 0.026;
+        };
+        class EEM_GitBtn136 : RscButton {
+            idc = 136;
+            text = "New";
+            colorBackground[] = {0.129, 0.153, 0.169, 1};
+            colorFocused[] = {0.063, 0.075, 0.082, 1};
+            colorPressed[] = {0.031, 0.035, 0.039, 1};
+            colorText[] = {0.949, 0.957, 0.961, 1};
+            style = 1;
+            font = "RobotoCondensed";
+            sizeEx = 0.024;
+            x = 0.2640; y = 0.557; w = 0.1155; h = 0.030;
+        };
+        class EEM_GitBtn137 : RscButton {
+            idc = 137;
+            text = "Switch";
+            colorBackground[] = {0.129, 0.153, 0.169, 1};
+            colorFocused[] = {0.063, 0.075, 0.082, 1};
+            colorPressed[] = {0.031, 0.035, 0.039, 1};
+            colorText[] = {0.949, 0.957, 0.961, 1};
+            style = 1;
+            font = "RobotoCondensed";
+            sizeEx = 0.024;
+            x = 0.3875; y = 0.557; w = 0.1155; h = 0.030;
+        };
+        class EEM_GitBtn138 : RscButton {
+            idc = 138;
+            text = "Merge";
+            colorBackground[] = {0.129, 0.153, 0.169, 1};
+            colorFocused[] = {0.063, 0.075, 0.082, 1};
+            colorPressed[] = {0.031, 0.035, 0.039, 1};
+            colorText[] = {0.949, 0.957, 0.961, 1};
+            style = 1;
+            font = "RobotoCondensed";
+            sizeEx = 0.024;
+            x = 0.2640; y = 0.591; w = 0.1155; h = 0.030;
+        };
+        class EEM_GitBtn139 : RscButton {
+            idc = 139;
+            text = "Refresh";
+            colorBackground[] = {0.129, 0.153, 0.169, 1};
+            colorFocused[] = {0.063, 0.075, 0.082, 1};
+            colorPressed[] = {0.031, 0.035, 0.039, 1};
+            colorText[] = {0.949, 0.957, 0.961, 1};
+            style = 1;
+            font = "RobotoCondensed";
+            sizeEx = 0.024;
+            x = 0.3875; y = 0.591; w = 0.1155; h = 0.030;
+        };
+        class EEM_GitBtn140 : RscButton {
+            idc = 140;
+            text = "Save";
+            colorBackground[] = {0.129, 0.153, 0.169, 1};
+            colorFocused[] = {0.063, 0.075, 0.082, 1};
+            colorPressed[] = {0.031, 0.035, 0.039, 1};
+            colorText[] = {0.949, 0.957, 0.961, 1};
+            style = 1;
+            font = "RobotoCondensed";
+            sizeEx = 0.024;
+            x = 0.5150; y = 0.557; w = 0.1155; h = 0.030;
+        };
+        class EEM_GitBtn141 : RscButton {
+            idc = 141;
+            text = "Restore";
+            colorBackground[] = {0.129, 0.153, 0.169, 1};
+            colorFocused[] = {0.063, 0.075, 0.082, 1};
+            colorPressed[] = {0.031, 0.035, 0.039, 1};
+            colorText[] = {0.949, 0.957, 0.961, 1};
+            style = 1;
+            font = "RobotoCondensed";
+            sizeEx = 0.024;
+            x = 0.6385; y = 0.557; w = 0.1155; h = 0.030;
+        };
+        class EEM_GitBtn142 : RscButton {
+            idc = 142;
+            text = "Verify sync";
+            colorBackground[] = {0.129, 0.153, 0.169, 1};
+            colorFocused[] = {0.063, 0.075, 0.082, 1};
+            colorPressed[] = {0.031, 0.035, 0.039, 1};
+            colorText[] = {0.949, 0.957, 0.961, 1};
+            style = 1;
+            font = "RobotoCondensed";
+            sizeEx = 0.024;
+            x = 0.5150; y = 0.591; w = 0.1155; h = 0.030;
+        };
+        class EEM_GitBtn143 : RscButton {
+            idc = 143;
+            text = "Copy report";
+            colorBackground[] = {0.129, 0.153, 0.169, 1};
+            colorFocused[] = {0.063, 0.075, 0.082, 1};
+            colorPressed[] = {0.031, 0.035, 0.039, 1};
+            colorText[] = {0.949, 0.957, 0.961, 1};
+            style = 1;
+            font = "RobotoCondensed";
+            sizeEx = 0.024;
+            x = 0.6385; y = 0.591; w = 0.1155; h = 0.030;
+        };
+
         // ---- footer ------------------------------------------------------
         class EEM_Footer : RscText {
             idc = 70;
