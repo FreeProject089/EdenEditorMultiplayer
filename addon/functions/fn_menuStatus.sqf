@@ -30,5 +30,5 @@
             if (!(_open isEqualType 0) || {_open < 0} || {_open > 3}) then { _open = 0 };
             missionNamespace setVariable ["EEM_menuTab", -1];
             [_open] call EEM_fnc_menuTab;
-        };
+                };
     };

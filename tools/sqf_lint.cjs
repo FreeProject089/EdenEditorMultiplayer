@@ -77,9 +77,38 @@ function strip(line) {
   return out;
 }
 
-let errors = 0;
-let warnings = 0;
-const files = walk(root).sort();
+  let errors = 0;
+  let warnings = 0;
+  const files = walk(root).sort();
+
+  // The $-typo rule below is worth nothing if its pattern silently stops
+  // matching, and a linter that reports nothing looks exactly like a clean
+  // file. So the rule is exercised on a string it cannot reach by accident.
+  // The negative test that first tried to prove this used a shell -e argument,
+  // and PowerShell plus JavaScript ate the dollar signs, so the "probe" tested
+  // clean text and the rule looked broken. Written here instead.
+  if (process.argv.includes('--selftest')) {
+    const RE = /(?<![$\w])\$([A-Za-z_]\w*)/g;
+    const cases = [
+      ['if (!isNull ($d displayCtrl 74)) then { hint $d; };', 2, 'a $local reference'],
+      ['private _a = 1;', 0, 'a plain private declaration'],
+      ['_hint = format ["%1", _x];', 0, 'a format with a real positional'],
+      ['private _s = "$PBOPREFIX$";', 1, 'a PBO prefix is a real dollar usage'],
+    ];
+    let bad = 0;
+    for (const [src, want, why] of cases) {
+      const got = (src.match(RE) || []).length;
+      if (got !== want) {
+        console.log(`  FAIL  ${why}: expected ${want} match(es), got ${got} in ${src}`);
+        bad += 1;
+      }
+    }
+    console.log(bad === 0
+      ? `sqf_lint selftest: ${cases.length} cases pass, the $-typo rule can fail`
+      : `sqf_lint selftest: ${bad} case(s) failed`);
+    process.exit(bad === 0 ? 0 : 1);
+  }
+
 
 for (const file of files) {
   const raw = fs.readFileSync(file, 'utf-8');
@@ -108,9 +137,30 @@ for (const file of files) {
       }
     }
 
-    const priv = code.match(/\bprivate\s+(\w+)\s*=/);
-    if (priv) privateAt.set(priv[1], (privateAt.get(priv[1]) || 0) + 1);
-  });
+      const priv = code.match(/\bprivate\s+(\w+)\s*=/);
+      if (priv) privateAt.set(priv[1], (privateAt.get(priv[1]) || 0) + 1);
+
+      // A `$name` reference where this repository writes `_name`.
+      //
+      // Every local in this codebase is `private _x`, so a bare `$x` is a typo
+      // and a fatal one: the engine reports "Error in expression" and refuses to
+      // compile THAT WHOLE FILE, which leaves every other function in it dead
+      // while the rest of the addon keeps working. Measured twice in one
+      // session, both times in fn_menuWire.sqf, both times with everything green
+      // on the command line: the four dialog panels stayed stacked on top of
+      // each other because the wiring function did not exist as far as the
+      // engine was concerned, and a "$" is invisible in a screenshot.
+      //
+      // It is reported as an ERROR, not a warning, because the failure it causes
+      // is not a style problem: it is a file that does not load.
+      const dollars = code.match(/(?<![$\w])\$([A-Za-z_]\w*)/g);
+      if (dollars) {
+        for (const d of dollars) {
+          console.log(`  ${path.relative(path.join(__dirname, '..'), file)}:${lineNo}  ${d} — locals are _name, a $name will not compile`);
+          errors += 1;
+        }
+      }
+    });
 
   if (stack.length > 0) {
     const unclosed = stack.map(([c, l]) => `${c}@${l}`).join(' ');

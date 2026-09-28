@@ -4,7 +4,7 @@
     };
 
     // ---- footer: the four actions ---------------------------------------
-    if (!isNull (_d displayCtrl 74)) then { ($d displayCtrl 74) ctrlAddEventHandler ["ButtonClick", { [] call EEM_fnc_menuClose; }]; };
+    if (!isNull (_d displayCtrl 74)) then { (_d displayCtrl 74) ctrlAddEventHandler ["ButtonClick", { [] call EEM_fnc_menuClose; }]; };
     if (!isNull (_d displayCtrl 75)) then { (_d displayCtrl 75) ctrlAddEventHandler ["ButtonClick", { [] call EEM_fnc_menuReconnect; }]; };
     if (!isNull (_d displayCtrl 76)) then { (_d displayCtrl 76) ctrlAddEventHandler ["ButtonClick", { [] call EEM_fnc_menuRequestLobbies; }]; };
     if (!isNull (_d displayCtrl 77)) then { (_d displayCtrl 77) ctrlAddEventHandler ["ButtonClick", { [] call EEM_fnc_undoMyLast; }]; };
@@ -24,7 +24,7 @@
     // The lobby list had an EMPTY LBSelChanged handler: a control that reacts to
     // a click and then does nothing, which reads as a broken dialog. Selecting a
     // lobby now updates the Join button, so the list is visibly live.
-    if (!isNull ($d displayCtrl 32)) then { ($d displayCtrl 32) ctrlAddEventHandler ["LBSelChanged", { [] call EEM_fnc_menuShowLobbyHint; }]; };
+    if (!isNull (_d displayCtrl 32)) then { (_d displayCtrl 32) ctrlAddEventHandler ["LBSelChanged", { [] call EEM_fnc_menuShowLobbyHint; }]; };
 
     // ---- HOST --------------------------------------------------------------
     if (!isNull (_d displayCtrl 62)) then { (_d displayCtrl 62) ctrlAddEventHandler ["ButtonClick", { [] call EEM_fnc_menuHostCreate; }]; };
@@ -53,7 +53,7 @@
     // when Apply is pressed, so a user typing "#437" sees nothing at all and
     // cannot tell an ignored keystroke from a rejected colour.
     if (!isNull (_d displayCtrl 87)) then {
-        (_d displayCtrl 87) ctrlAddEventHandler ["StringChanged", { [] call EEM_fnc_colorValidate; }];
+        (_d displayCtrl 87) ctrlAddEventHandler ["Char", { [] call EEM_fnc_colorValidate; }];
     };
 
     // ---- stop the clicks going through to the editor underneath -------------
@@ -70,12 +70,15 @@
     // exactly where the stray clicks land.
     _d displayAddEventHandler ["MouseButtonDown", { true }];
     _d displayAddEventHandler ["MouseButtonUp", { true }];
-    _d displayAddEventHandler ["MouseMove", { true }];
+    // MouseMove" - and it does not need blocking: a move selects nothing. A
     _d displayAddEventHandler ["KeyDown", { true }];
-    // Wheel and double click are separate event names, and the wheel is how a
+    // Exactly four display events exist and all four are here: the engine
+    // rejects MouseMove, MouseWheel, MouseDblClick and Unfocused with "Unknown
+    // enum value" and drops the statement. A rejected shield line is a hole, and
+    // it looked like the fix was in place because the lines around it compiled.
+    // Char is the one control event used for the hex field, and it is valid.
+    _d displayAddEventHandler ["KeyUp", { true }];
     // user scrolls the attribute list behind the dialog.
-    _d displayAddEventHandler ["MouseWheel", { true }];
-    _d displayAddEventHandler ["MouseDblClick", { true }];
     _d displayAddEventHandler ["KeyUp", { true }];
 
     diag_log "[EEM] menuWire: controls wired, event shield up";

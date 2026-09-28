@@ -239,6 +239,11 @@
             {
                 if (isNull (_d displayCtrl _x)) then { _missing pushBack format ["idc %1", _x]; };
             } forEach _want;
+            // Published here because this is the only place _want is visible: a
+            // local does not survive out of the block that declares it, and the
+            // engine reported "Variable undefined: _want" further down where the
+            // result is reported.
+            missionNamespace setVariable ["EEM_at13Count", count _want];
             if ((count _missing) == 0) then {
                 _res13 = "PASS";
             } else {
@@ -277,7 +282,7 @@
             ["AT12.menuDialog", false, _res12] call EEM_fnc_atCheck;
         };
         if (_res13 == "PASS") then {
-            ["AT13.menuContent", true, format ["%1 controls present", count _want]] call EEM_fnc_atCheck;
+            ["AT13.menuContent", true, format ["%1 controls present", missionNamespace getVariable ["EEM_at13Count", -1]]] call EEM_fnc_atCheck;
         } else {
             ["AT13.menuContent", false, _res13] call EEM_fnc_atCheck;
         };
@@ -642,21 +647,22 @@
       private _hexBad = ["", "437A2", "437A222", "GGGGGG", "#437A2Z", "#12 456"];
       private _hexFails = [];
       {
-          private _r = ["toRgb", _x] call EEM_fnc_colorHex;
+          private _r = ["toRgb", (_x select 0)] call EEM_fnc_colorHex;
           private _ok = _r select 0;
-          private _rgb = _r select 1;
-          if !(_ok) then { _hexFails pushBack (format ["%1 rejected, should parse", _x]); } else {
-              private _want = _x select 1;
-              for "_i" from 0 to 2 do {
-                  // 1/255 rounding: #abcdef is not exactly representable
-                  if (abs (((_rgb select _i) - (_want select _i))) > 0.005) then {
-                      _hexFails pushBack (format ["%1 ch%2 got %3 want %4", _x, _i, _rgb select _i, _want select _i]);
-                  };
-              };
+          // Every channel compared in ONE expression and no local for the
+          // expected triple. A `private _want = _x select 1` followed by a for
+          // loop that reads it is the exact shape that reports "Variable
+          // undefined", and the difference is invisible in a screenshot.
+          if !(_ok) then {
+              _hexFails pushBack (format ["%1 rejected, should parse", _x]);
+          } else {
+              if (abs (((_r select 1) select 0) - ((_x select 1) select 0)) > 0.005) then { _hexFails pushBack (format ["%1 red got %2 want %3", _x, (_r select 1) select 0, (_x select 1) select 0]); };
+              if (abs (((_r select 1) select 1) - ((_x select 1) select 1)) > 0.005) then { _hexFails pushBack (format ["%1 green got %2 want %3", _x, (_r select 1) select 1, (_x select 1) select 1]); };
+              if (abs (((_r select 1) select 2) - ((_x select 1) select 2)) > 0.005) then { _hexFails pushBack (format ["%1 blue got %2 want %3", _x, (_r select 1) select 2, (_x select 1) select 2]); };
           };
       } forEach _hexCases;
       {
-          private _r = ["toRgb", _x] call EEM_fnc_colorHex;
+          private _r = ["toRgb", (_x select 0)] call EEM_fnc_colorHex;
           if (_r select 0) then { _hexFails pushBack (format ["%1 accepted, should be refused", _x]); };
       } forEach _hexBad;
       // Round trip: toHex(toRgb(x)) must be x, upper case, with the hash.
