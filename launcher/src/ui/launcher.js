@@ -687,6 +687,7 @@ function init() {
   loadAdmin();
   loadLogs();
   initGit();
+  initAct();
 
   $('#btnHost').addEventListener('click', async () => {
     try {
@@ -901,4 +902,176 @@ function initGit() {
     if (git.auto) git.timer = setInterval(loadGit, 3000);
   });
   fillGitSessions().then(loadGit);
+}
+
+/* -- activity: who did what ---------------------------------------------- */
+/* The one view Eden cannot offer.
+ *
+ * Presence is drawn in the 3D world, so you can see who is where and nothing
+ * else. There is no scrollback: a player moves something, closes Arma, and an
+ * hour later the question has no answer in the product. The server already
+ * keeps every answer - the op log IS the authoritative history, the same one
+ * the replay engine reads - so this renders that log rather than keeping a
+ * second one.
+ *
+ * Sharing the session with the Git panel is not a convenience. Both views are
+ * about the same question from different angles, and a user comparing them
+ * needs the same session selected in both. So one poll, one timer, one session
+ * id, and the two panels cannot show different moments.
+ */
+
+const act = {
+  sessionId: '',
+  timer: 0,
+  lastGood: null,
+  seen: new Set()
+};
+
+function actAgo(ms) {
+  if (!ms) return '';
+  const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
+  if (s < 60) return s + ' s';
+  if (s < 3600) return Math.round(s / 60) + ' min';
+  if (s < 86400) return Math.round(s / 3600) + ' h';
+  return Math.round(s / 86400) + ' j';
+}
+
+/** The sentence arrives as a plain string from the server, deliberately: one
+ *  description function, one place where an op type can be worded wrongly, and
+ *  no way for the browser and a future client to phrase the same edit
+ *  differently. The entity id is the one token worth pulling out, because it
+ *  is the thing a reader scans for. */
+function actText(row) {
+  const li = el('li', 'act__text');
+  li.appendChild(el('b', null, row.author));
+  li.appendChild(document.createTextNode(' '));
+  li.appendChild(document.createTextNode(row.text));
+  li.appendChild(document.createTextNode(' '));
+  li.appendChild(el('span', 'act__when', actAgo(row.at)));
+  return li;
+}
+
+function renderAct(d) {
+  act.lastGood = d;
+  const feed = $('#actFeed');
+  const entries = d.entries || [];
+
+  if (!entries.length) {
+    feed.replaceChildren();
+    const li = el('li', 'git__empty', 'aucune operation');
+    feed.appendChild(li);
+  } else {
+    feed.replaceChildren();
+    for (const row of entries) {
+      const li = el('li', 'act__row');
+      if (row.branch && row.branch !== 'main') li.classList.add('act__row--branch');
+      if (row.conflict) li.classList.add('act__row--conflict');
+      li.appendChild(el('span', 'act__rev', 'r' + row.revision));
+      li.appendChild(actText(row));
+      li.title = row.type + ' on ' + (row.entityId || '?') + (row.branch && row.branch !== 'main' ? ' [' + row.branch + ']' : '');
+      feed.appendChild(li);
+    }
+  }
+
+  const who = $('#actWho');
+  const ps = d.presence || [];
+  who.replaceChildren();
+  if (!ps.length) who.appendChild(el('div', 'act__peer', 'personne connectee'));
+  for (const p of ps) {
+    const row = el('div', 'act__peer');
+    const dot = el('span', 'act__dot');
+    if (p.color) dot.style.background = p.color;
+    row.appendChild(dot);
+    row.appendChild(el('b', null, p.name));
+    row.appendChild(el('span', null, p.role));
+    who.appendChild(row);
+  }
+
+  const ab = $('#actAuthors');
+  const au = d.authors || [];
+  $('#actAuthorsH').hidden = au.length === 0;
+  ab.replaceChildren();
+  for (const a of au) {
+    const tr = el('tr');
+    tr.appendChild(el('td', null, a.name));
+    tr.appendChild(el('td', 'num', String(a.ops)));
+    tr.appendChild(el('td', 'num', String(a.entities)));
+    ab.appendChild(tr);
+  }
+
+  const chip = $('#actChip');
+  chip.dataset.state = 'up';
+  chip.textContent = (d.total || 0) + ' ops';
+  $('#actRev').textContent = 'rev. ' + d.revision + ' / ' + (d.entries || []).length + ' affichees / ' + ps.length + ' present(s)';
+}
+
+function actFail(msg) {
+  const chip = $('#actChip');
+  chip.dataset.state = 'down';
+  chip.textContent = msg;
+  if (!act.lastGood) {
+    const feed = $('#actFeed');
+    feed.replaceChildren();
+    feed.appendChild(el('li', 'git__empty', msg));
+  }
+}
+
+async function loadAct() {
+  if (!act.sessionId) { actFail('aucune session'); return; }
+  try {
+    renderAct(await api('/api/activity?sessionId=' + encodeURIComponent(act.sessionId) + '&limit=80'));
+  } catch (e) {
+    actFail(e.status === 403 ? 'jeton requis' : 'indisponible');
+  }
+}
+
+/** Same session list, same element, shared with the Git panel. A second
+ *  dropdown is a second place to pick the wrong session. */
+async function fillActSessions() {
+  const sel = $('#actSession');
+  const wanted = sel.value;
+  try {
+    const d = await api('/api/sessions');
+    const list = d.sessions || [];
+    sel.replaceChildren();
+    const none = el('option', null, list.length ? 'Choisir une session...' : 'aucune session ouverte');
+    none.value = '';
+    sel.appendChild(none);
+    for (const s of list) {
+      const o = el('option', null, (s.title || s.sessionId || '?') + ' / ' + (s.players ?? 0) + '/' + (s.maxPlayers ?? '?'));
+      o.value = s.sessionId;
+      sel.appendChild(o);
+    }
+    if (wanted && list.some((s) => s.sessionId === wanted)) sel.value = wanted;
+    else if (list.length === 1) sel.value = list[0].sessionId;
+    act.sessionId = sel.value;
+  } catch (e) {
+    actFail('serveur injoignable');
+  }
+}
+
+function initAct() {
+  $('#actSession').addEventListener('change', (e) => { act.sessionId = e.target.value; loadAct(); });
+  $('#actAuto').addEventListener('change', (e) => {
+    if (act.timer) { clearInterval(act.timer); act.timer = 0; }
+    if (e.target.checked) act.timer = setInterval(loadAct, 2500);
+  });
+  // Follow whatever the Git panel has selected, and start there. Two panels
+  // showing two different sessions of the same scenario is exactly the kind of
+  // wrong that nobody catches, because both are individually plausible.
+  $('#gitSession').addEventListener('change', (e) => {
+    $('#actSession').value = e.target.value;
+    act.sessionId = e.target.value;
+    loadAct();
+  });
+  const sync = setInterval(() => {
+    const cur = $('#gitSession').value;
+    if (cur && cur !== $('#actSession').value) {
+      $('#actSession').value = cur;
+      act.sessionId = cur;
+      loadAct();
+    }
+  }, 4000);
+  fillActSessions().then(loadAct);
+  return sync;
 }

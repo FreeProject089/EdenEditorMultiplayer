@@ -4,8 +4,8 @@
 // 302 loop that made the console unreachable in a browser.
 const assert = require('assert');
 const http = require('http');
-import type { SimEdenLike } from '../server/src/types.ts';
-const { SimEden }: { SimEden: new (clientId: string, sessionId: string) => SimEdenLike } = require('./helpers.ts');
+import type { Op, SimEdenLike } from '../server/src/types.ts';
+const { SimEden, makeOp }: { SimEden: new (clientId: string, sessionId: string) => SimEdenLike; makeOp(o: unknown): Op } = require('./helpers.ts');
 
 interface Res { status: number; location: string; body: string; type: string }
 
@@ -191,8 +191,71 @@ async function test(port: number): Promise<string> {
   const ghost = JSON.parse((await get(port, '/admin/api/git?sessionId=nope')).body) as { error?: string };
   assert.strictEqual(ghost.error, 'unknown-session', 'unknown session is reported, not faked as empty');
 
+  // ---- the activity feed ------------------------------------------------
+  // The one view Eden cannot offer: presence is drawn in 3D, and there is no
+  // scrollback anywhere, so "what changed and who did it" had no answer in the
+  // product. These ops go through the real submission path, so the feed is
+  // exercised on the same log the replay engine reads.
+  const sid = 'sess_admin';
+  const e1 = 'ent_act1';
+  A.local(makeOp({ clientId: 'cli_admin', sessionId: sid, entityId: e1, type: 'entity.create', payload: { class: 'Land_CamoBox', position: [10, 0, 20] } }));
+  await A.waitForRevision(1, 5000);
+  A.local(makeOp({ clientId: 'cli_admin', sessionId: sid, entityId: e1, type: 'entity.attribute', payload: { key: 'description', value: 'poste de comando' } }));
+  await A.waitForRevision(2, 5000);
+  A.local(makeOp({ clientId: 'cli_admin', sessionId: sid, entityId: e1, type: 'entity.transform', payload: { position: [11.5, 0, 21] } }));
+  await A.waitForRevision(3, 5000);
+
+  const actRes = await get(port, '/admin/api/activity?sessionId=' + sid);
+  assert.strictEqual(actRes.status, 200, '/admin/api/activity is 200');
+  const a = JSON.parse(actRes.body) as {
+    total: number;
+    entries: { revision: number; author: string; text: string; type: string; branch: string }[];
+    authors: { clientId: string; name: string; ops: number; entities: number }[];
+    presence: { clientId: string; name: string }[];
+  };
+  assert.ok(a.total >= 3, 'the feed counts the submitted ops, got ' + a.total);
+  // Newest first, because the reader is working and the latest action must be
+  // on screen without a scroll. Descending revisions is the assertion.
+  const revs = a.entries.map((e) => e.revision);
+  assert.deepStrictEqual(revs.slice().sort((x, y) => y - x), revs, 'the feed must be newest first');
+  assert.ok(revs.length <= 80, 'the feed honours its limit, got ' + revs.length);
+
+  const byType = (t: string) => a.entries.find((e) => e.type === t);
+  assert.ok(byType('entity.create'), 'the create is in the feed');
+  assert.match(String(byType('entity.create')!.text), /created Land_CamoBox/, 'create reads as a sentence, got ' + byType('entity.create')!.text);
+  assert.match(String(byType('entity.attribute')!.text), /description/, 'the attribute name is in the sentence');
+  // A rounded coordinate, not 11.500000000000002 and not 11.5.000.
+  assert.match(String(byType('entity.transform')!.text), /11\.5 0 21/, 'the new position is readable, got ' + byType('entity.transform')!.text);
+  assert.ok(a.entries.every((e) => typeof e.text === 'string' && e.text.length > 0), 'every entry has a sentence');
+  assert.ok(a.entries.every((e) => e.branch === 'main' || typeof e.branch === 'string'), 'every entry names a branch');
+
+  // The author is resolved to a display name, not a clientId, and the same
+  // resolver serves the per-author totals.
+  assert.ok(a.entries.every((e) => e.author === 'cli_admin'), 'the author is the display name, got ' + JSON.stringify(a.entries.map((e) => e.author)));
+  const me = a.authors.find((x) => x.clientId === 'cli_admin' || x.name === 'cli_admin');
+  assert.ok(me, 'the author appears in the totals');
+  assert.ok(me!.ops >= 3, 'the author total counts their ops, got ' + me!.ops);
+  assert.strictEqual(me!.entities, 1, 'one entity touched across three ops, got ' + me!.entities);
+
+  // presence: the same projection Eden receives, so a browser and a client
+  // cannot disagree about who is in the session. It has to be sent first:
+  // presence is opt-in per client, and an empty array is the honest answer for
+  // a client that has never reported one.
+  assert.deepStrictEqual(a.presence, [], 'a client that never reported presence is absent, not invented');
+  A.presence([e1], { x: 5, y: 0, z: 6 });
+  await new Promise((r) => setTimeout(r, 300));
+  const presAfter = JSON.parse((await get(port, '/admin/api/presence?sessionId=' + sid)).body) as {
+    presence: { clientId: string; name: string; role: string; selection?: unknown }[];
+  };
+  assert.ok(presAfter.presence.some((p) => p.clientId === 'cli_admin'), 'the client is present once it reports', JSON.stringify(presAfter.presence));
+  assert.ok(presAfter.presence[0].name === 'cli_admin', 'presence carries the display name');
+  assert.ok(presAfter.presence[0].role, 'presence carries a role');
+
+  const actGhost = JSON.parse((await get(port, '/admin/api/activity?sessionId=nope')).body) as { error?: string };
+  assert.strictEqual(actGhost.error, 'unknown-session', 'activity reports an unknown session');
+
   A.close();
-  return 'admin: /admin/ page served (no redirect loop), API 200, /v1/sessions lists session, git view matches v:1, 404 fallback OK';
+  return 'admin: /admin/ page served (no redirect loop), API 200, /v1/sessions lists session, git view matches v:1, activity feed readable, 404 fallback OK';
 }
 
 module.exports = { test };

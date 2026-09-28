@@ -205,6 +205,25 @@ function createLauncher(opts?: LauncherOpts): {
         return;
       }
 
+      // The activity feed and the presence list, same relay as everything else.
+      if ((p === '/api/activity' || p === '/api/presence') && req.method === 'GET') {
+        const sid = String(url.searchParams.get('sessionId') || '').slice(0, 64);
+        if (!sid) { json(res, 400, { error: 'sessionId-required' }); return; }
+        if (!config.adminToken) { json(res, 403, { error: 'admin-token-required' }); return; }
+        const limit = String(url.searchParams.get('limit') || '80').replace(/\D/g, '').slice(0, 4) || '80';
+        try {
+          const r = await callServer(
+            config.serverUrl, 'GET',
+            `${p === '/api/activity' ? '/admin/api/activity' : '/admin/api/presence'}?sessionId=${encodeURIComponent(sid)}&limit=${limit}`,
+            undefined, config.adminToken
+          );
+          json(res, r.status, r.json);
+        } catch (e) {
+          json(res, 502, { error: 'eem-server-unreachable', detail: e instanceof Error ? e.message : String(e) });
+        }
+        return;
+      }
+
       // Branches and snapshots for a session, for the Git view.
       //
       // Proxied like everything else rather than reimplemented: the launcher

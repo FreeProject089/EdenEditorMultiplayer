@@ -594,3 +594,45 @@ body {
 .git__group span { color: var(--fg-2); font-size: var(--type-micro); }
 
 .git__rev { font-family: var(--mono); font-size: var(--type-micro); color: var(--fg-3); }
+
+/* ---------------------------------------------------------------------------
+   ACTIVITY panel.
+
+   A feed, not a table. A table wants aligned columns and a row per op; a feed
+   wants a sentence and a timestamp, because the reader is asking "what just
+   happened" and the answer is a clause, not a field. The author sits on the
+   line rather than in a column for the same reason: attributing a change is
+   half of what makes it useful.
+
+   Only tokens, no literals, as everywhere in this file.
+   --------------------------------------------------------------------------- */
+.act__cols { display: grid; grid-template-columns: 1fr 260px; gap: var(--sp-4); padding: var(--sp-3) var(--sp-4); }
+@media (max-width: 1000px) { .act__cols { grid-template-columns: 1fr; } }
+.act__col { min-width: 0; }
+.act__col--side { display: flex; flex-direction: column; gap: var(--sp-2); }
+
+.act__list { list-style: none; margin: 0; padding: 0; max-height: 420px; overflow: auto; }
+.act__row {
+  display: grid; grid-template-columns: 52px 1fr; gap: var(--sp-2);
+  padding: 4px var(--sp-1); border-bottom: 1px solid var(--line);
+  font-size: var(--type-small); line-height: 1.4;
+}
+.act__row:hover { background: var(--hover-bg); }
+.act__rev { font-family: var(--mono); color: var(--fg-3); font-size: var(--type-nano); text-align: right; }
+.act__text { color: var(--fg-1); overflow-wrap: anywhere; }
+.act__text b { color: var(--fg-0); font-weight: 600; }
+.act__text code { font-family: var(--mono); color: var(--accent); font-size: var(--type-micro); }
+.act__row--branch { border-left: 2px solid var(--accent-dim); }
+.act__row--conflict .act__text { color: var(--warn); }
+.act__when { color: var(--fg-3); font-size: var(--type-nano); }
+
+.act__who { display: flex; flex-direction: column; gap: var(--sp-1); margin-bottom: var(--sp-2); }
+.act__peer {
+  display: flex; align-items: center; gap: var(--sp-2);
+  padding: 3px var(--sp-2); background: var(--bg-0);
+  border: 1px solid var(--line); border-radius: var(--r-sm);
+  font-size: var(--type-micro);
+}
+.act__dot { width: 8px; height: 8px; border-radius: var(--r-sm); flex: 0 0 auto; background: var(--fg-3); }
+.act__peer b { color: var(--fg-0); font-weight: 600; }
+.act__peer span { color: var(--fg-3); margin-left: auto; font-family: var(--mono); }

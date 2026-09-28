@@ -294,6 +294,56 @@
       </footer>
     </section>
 
+    <!-- ACTIVITY: the one view Eden cannot offer. Presence is drawn in the 3D
+         world, so you can see who is where, but there is no scrollback: a
+         player moves something, closes Arma, and an hour later nobody can say
+         what changed or who did it. Here it is, with the author on every line.
+         Everything the Eden dialog shows about presence is here too, in text,
+         which is what makes it usable when the 3D view cannot be read. -->
+    <section class="panel" id="panel-activity">
+      <header class="panel__head">
+        <h2>Activit&eacute;</h2>
+        <span class="chip" id="actChip" data-state="unknown">&mdash;</span>
+      </header>
+
+      <p class="note">
+        Qui a fait quoi, dans l'ordre. Le m&ecirc;me journal que le serveur rejoue,
+        en phrases. Lecture seule&nbsp;: rien ici ne touche &agrave; la mission.
+      </p>
+
+      <div class="git__bar">
+        <label class="git__label" for="actSession">Session</label>
+        <select class="input input--sm" id="actSession">
+          <option value="">Choisir une session&hellip;</option>
+        </select>
+        <label class="git__auto">
+          <input type="checkbox" id="actAuto" checked /> suivre
+        </label>
+      </div>
+
+      <div class="act__cols">
+        <div class="act__col">
+          <h3 class="git__h">Journal</h3>
+          <ol class="act__list" id="actFeed">
+            <li class="git__empty">aucune session</li>
+          </ol>
+        </div>
+        <div class="act__col act__col--side">
+          <h3 class="git__h">Qui est l&agrave;</h3>
+          <div class="act__who" id="actWho"></div>
+          <h3 class="git__h" id="actAuthorsH">Auteurs</h3>
+          <table class="git__table">
+            <thead><tr><th>nom</th><th class="num">ops</th><th class="num">objets</th></tr></thead>
+            <tbody id="actAuthors"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <footer class="panel__foot">
+        <span class="git__rev" id="actRev">&mdash;</span>
+      </footer>
+    </section>
+
   </div>
 </main>
 

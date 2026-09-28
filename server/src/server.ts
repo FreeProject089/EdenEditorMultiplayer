@@ -92,7 +92,11 @@ const {
   diffStates(a: MissionState, b: MissionState): import('./types.ts').StateDiff;
   revertOps(from: MissionState, to: MissionState, entityId?: string): Op[];
   mergeStates(base: MissionState, ours: MissionState, theirs: MissionState, strategy?: string): import('./types.ts').MergeResult;
-} = require('./gitops.ts');
+  } = require('./gitops.ts');
+const { activityFeed, authorStats }: {
+  activityFeed(session: SessionState, limit: number, nameOf: (clientId: string) => { name: string; role: string }): unknown[];
+  authorStats(session: SessionState, nameOf: (clientId: string) => { name: string; role: string }): unknown[];
+} = require('./activity.ts');
 import type {
   EventLogEntry, MissionState, ModEntry, Op, Permissions, PresenceEntry, PublicLobby,
   Role, SessionState, SessionStoreLike, SettingsInput, Snapshot, SocketLike,
@@ -1157,7 +1161,11 @@ const admin = createAdmin({
   getToken: () => adminToken,
   // The same projections `v:1` sends, so the browser view and the Eden dialog
   // cannot show two different branch lists for one session.
-  listBranches: branchList, listSnapshots: snapshotList
+  listBranches: branchList, listSnapshots: snapshotList,
+  // The activity feed renders the same op log the replay engine consumes; the
+  // presence list is the same projection the Eden clients receive, so a browser
+  // and a client cannot disagree about who is in the session.
+  feed: activityFeed, authors: authorStats, presenceOf: presenceList
 });
 
   const httpServer: import('http').Server = http.createServer(
