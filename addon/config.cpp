@@ -426,17 +426,17 @@ class RscDisplayEEM {
         class EEM_Background : RscText {
             idc = 10;
             colorBackground[] = {0.031, 0.035, 0.039, 1};
-            x = 0.25; y = 0.16; w = 0.5; h = 0.56;
+            x = 0.250; y = 0.160; w = 0.518; h = 0.576;
         };
         class EEM_Accent : RscText {
-            idc = 100;
+            idc = 19;
             colorBackground[] = {0.639, 0.749, 0.208, 1};
-            x = 0.25; y = 0.16; w = 0.5; h = 0.003;
+            x = 0.25; y = 0.16; w = 0.518; h = 0.003;
         };
         class EEM_Header : RscText {
             idc = 11;
             colorBackground[] = {0.063, 0.075, 0.082, 1};
-            x = 0.25; y = 0.163; w = 0.5; h = 0.050;
+            x = 0.25; y = 0.163; w = 0.518; h = 0.050;
         };
         class EEM_Logo : RscText {
             idc = 15;
@@ -1122,7 +1122,7 @@ class RscDisplayEEM {
         class EEM_Footer : RscText {
             idc = 70;
             colorBackground[] = {0.063, 0.075, 0.082, 1};
-            x = 0.25; y = 0.638; w = 0.5; h = 0.082;
+            x = 0.25; y = 0.638; w = 0.518; h = 0.082;
         };
         class EEM_Collaborators : RscText {
             idc = 73;

@@ -56,6 +56,10 @@ node tools\config_lint.cjs || set FAILED=1
 echo.
 echo [6/9] dialog wiring
 node tools\check_dialog.cjs || set FAILED=1
+REM Two controls sharing one idc is invisible in a screenshot and ambiguous in
+REM the engine: displayCtrl returns one of them and the other is unreachable.
+REM The repo had this - EEM_Accent and EEM_AboutT100 both claimed idc 100.
+node tools\check_idc.cjs || set FAILED=1
 
 echo.
 echo [7/9] theme and translations
