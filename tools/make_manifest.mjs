@@ -68,10 +68,17 @@ const LANGS = Object.keys(i18n).filter(
 );
 const keyCount = i18n.en ? Object.keys(i18n.en).length : 0;
 
-L.push('versions');
-L.push(`  addon    : ${versionOf('addon/config.cpp', 'versionStr')}`);
-L.push(`  server   : ${versionOf('server/src/server.ts', 'SERVER_VERSION')}`);
-L.push(`  launcher : ${versionOf('launcher/src/index.ts', 'LAUNCHER_VERSION')}`);
+  L.push('versions');
+  // Read from version.json, not by scraping four files. The manifest is what
+  // someone reads when a build is broken and they need to know what was built,
+  // and a manifest that reports whatever the regexes happened to find is a
+  // report about the regexes.
+  const vj = JSON.parse(readIf('version.json') || '{}');
+  L.push(`  source   : version.json`);
+  L.push(`  addon    : ${vj.addon ?? '?'}`);
+  L.push(`  server   : ${vj.server ?? '?'}`);
+  L.push(`  launcher : ${vj.launcher ?? '?'}`);
+  L.push(`  protocol : v${vj.protocol ?? '?'}`);
 L.push(`  theme    : v${JSON.parse(readIf('theme/tokens.json') || '{}').version ?? '?'}`);
 L.push(`  i18n     : ${keyCount} keys x ${LANGS.length} language(s)${LANGS.length ? ` (${LANGS.join(', ')})` : ''}`);
 L.push('');
