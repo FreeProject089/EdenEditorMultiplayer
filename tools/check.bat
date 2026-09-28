@@ -55,6 +55,7 @@ node tools\config_lint.cjs || set FAILED=1
 
 echo.
 echo [6/9] dialog wiring
+node tools\check_protocol_kinds.cjs
 node tools\check_dialog.cjs || set FAILED=1
 REM Two controls sharing one idc is invisible in a screenshot and ambiguous in
 REM the engine: displayCtrl returns one of them and the other is unreachable.

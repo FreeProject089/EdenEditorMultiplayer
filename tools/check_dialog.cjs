@@ -138,29 +138,46 @@ for (const m of cfg.matchAll(/".*\\".*/g)) {
 // Invariant 3: panel ownership. A control nobody hides draws over the tab.
 const menuTab = fs.readFileSync(path.join('addon', 'functions', 'fn_menuTab.sqf'), 'utf8');
 
-const flatBlock = (name) => {
-  const m = menuTab.match(new RegExp(`private ${name} = \\[([\\s\\S]*?)\\];`));
-  if (!m) return null;
-  return m[1].split(',').map((s) => s.trim()).filter(Boolean).map(Number);
-};
+// The chrome, declared here rather than in the SQF. These are the controls that
+// are MEANT to stay on screen on every tab - the frame, the logo, the title,
+// the tab strip and the footer. fn_menuTab deliberately does not touch them, so
+// this list is the complete statement of "intentionally unowned", and it lives
+// in the check because that is what a check is for.
+const CHROME = [
+  10, 11, 12, 13, 14, 15, 19,   // frame, logo, title, status LED, status text, accent
+  20, 21, 22, 23, 24,           // the five tab buttons
+  70, 71, 72, 73, 74, 75, 76, 77 // footer: frame, hint, version, collaborators, buttons
+];
 
-const owned = flatBlock('_owned');
-if (!owned) {
-  console.error('fn_menuTab.sqf has no `_owned` array -> panel ownership cannot be checked');
+const panelsBlock = menuTab.match(/private _panels = \[([\s\S]*?)\n    \];/);
+if (!panelsBlock) {
+  console.error('fn_menuTab.sqf has no `_panels` array -> panel ownership cannot be checked');
   bad++;
 } else {
+  const groups = panelsBlock[1].match(/\[([^\]]*)\]/g) || [];
+  const owned = [];
+  for (const g of groups) for (const n of g.match(/\d+/g) || []) owned.push(Number(n));
+
   const seen = new Map();
-  for (const n of owned) seen.set(n, (seen.get(n) || 0) + 1);
+  for (const n of [...owned, ...CHROME]) seen.set(n, (seen.get(n) || 0) + 1);
   for (const [n, c] of [...seen].sort((a, b) => a[0] - b[0])) {
     if (c > 1) {
-      console.error(`_owned lists idc ${n} ${c} times -> ownership is ambiguous`);
+      console.error(`idc ${n} is claimed ${c} times (a panel or the chrome list) -> ownership is ambiguous`);
       bad++;
     }
   }
-  for (const n of owned) {
+  for (const n of seen.keys()) {
     if (!idc.has(String(n))) {
-      console.error(`_owned lists idc ${n} which config.cpp does NOT define -> stale entry`);
+      console.error(`ownership list names idc ${n} which config.cpp does NOT define -> stale entry`);
       bad++;
+    }
+  }
+  for (const g of groups) {
+    for (const n of g.match(/\d+/g) || []) {
+      if (!idc.has(n)) {
+        console.error(`a panel lists idc ${n} which config.cpp does NOT define -> stale entry, and the control it replaced is never hidden`);
+        bad++;
+      }
     }
   }
   for (const n of [...idc].sort((a, b) => Number(a) - Number(b))) {
@@ -169,16 +186,12 @@ if (!owned) {
       bad++;
     }
   }
-  console.log(`ownership: ${owned.length} idc owned (${idc.size} defined), ${[...seen.keys()].sort((a, b) => a - b).join(',')}`);
-}
+  console.log(`ownership: ${seen.size} idc owned (${idc.size} defined, ${groups.length} panels + ${CHROME.length} chrome)`);
 
-// The tab strip must have exactly as many buttons as there are panels, and
-// `if (_tab > N)` in menuTab must agree. A mismatch means the last tab is
-// unreachable or the clamp is off by one, and neither shows up in a test that
-// only opens tab 0.
-const panelsBlock = menuTab.match(/private _panels = \[([\s\S]*?)\n    \];/);
-if (panelsBlock) {
-  const groups = panelsBlock[1].match(/\[([^\]]*)\]/g) || [];
+  // The tab strip must have exactly as many buttons as there are panels, and
+  // `if (_tab > N)` in menuTab must agree. A mismatch means the last tab is
+  // unreachable or the clamp is off by one, and neither shows up in a test that
+  // only opens tab 0.
   const tabBtns = (menuTab.match(/private _tabs = \[([^\]]*)\]/) || [, ''])[1]
     .split(',').map((s) => s.trim()).filter(Boolean);
   if (groups.length !== tabBtns.length) {
@@ -189,14 +202,6 @@ if (panelsBlock) {
   if (clamp && Number(clamp[1]) !== groups.length - 1) {
     console.error(`fn_menuTab.sqf clamps _tab to ${clamp[1]} but there are ${groups.length} panels -> the upper bound should be ${groups.length - 1}`);
     bad++;
-  }
-  for (const g of groups) {
-    for (const n of g.match(/\d+/g) || []) {
-      if (!idc.has(n)) {
-        console.error(`a panel lists idc ${n} which config.cpp does NOT define -> stale entry, and the control it replaced is never hidden`);
-        bad++;
-      }
-    }
   }
   console.log(`panels: ${groups.length} groups, tab buttons ${tabBtns.join(',')}`);
 }

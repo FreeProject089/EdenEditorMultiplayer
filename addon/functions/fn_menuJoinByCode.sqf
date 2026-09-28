@@ -14,7 +14,7 @@
 
     private _map = createHashMapFromArray [
         ["v", 1],
-        ["kind", "lobby.join"],
+        ["kind", "session.join"],
         ["code", _code],
         ["password", _pass],
         ["name", profileName],

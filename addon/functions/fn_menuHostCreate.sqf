@@ -45,7 +45,7 @@
         ([_pass] call EEM_fnc_jsonEscape),
         ([_map] call EEM_fnc_jsonEscape)];
 
-    private _body = format ['{"v":1,"kind":"lobby.create","settings":{%1},"name":"%2","eemVersion":"%3","clientId":"%4"}',
+    private _body = format ['{"v":1,"kind":"session.create","settings":{%1},"name":"%2","eemVersion":"%3","clientId":"%4"}',
         _settings,
         ([profileName] call EEM_fnc_jsonEscape),
         ([missionNamespace getVariable ["EEM_eemVersion", ""]] call EEM_fnc_jsonEscape),
