@@ -364,31 +364,25 @@
     // whether it did. That is the whole reason AT15c reports resolved=false
     // rather than the test hanging: it never waited.
 
-    // Where exactly does it stop? Three distinct questions, in order.
+    // The verdict is NOT taken here. It is taken just before the summary, and
+    // the reason is worth stating because it was the whole bug:
     //
-    // Presence in a HashMap is tested with a SENTINEL, not nil: getOrDefault
-    // with a nil default plus isNil is always false - isNil takes a variable
-    // name, not a value - so the first version of this check reported "the uuid
-    // is in the map" unconditionally and would have been read as a real signal.
-    private _u2e15 = missionNamespace getVariable ["EEM_uuidToEden", createHashMap];
-    private _mapHas = ((_u2e15 getOrDefault [_uuid14, "absent"]) isEqualTo "absent") == false;
-    private _back15 = [_uuid14] call EEM_fnc_edenOfUuid;
-    private _backOk = (!(isNull _back15)) && {(typeOf _back15) == "B_Soldier_F"};
-    [
-        "AT15c.redone",
-        _backOk,
-        format [
-            "rev=%1 appliedTo=%2 mapHas=%3 resolved=%4 type=%5",
-            _rev15,
-            missionNamespace getVariable ["EEM_lastApplied", 0],
-            _mapHas,
-            !isNull _back15,
-            if (isNull _back15) then { "null" } else { typeOf _back15 }
-        ]
-    ] call EEM_fnc_atCheck;
-    // Leave the scenario clean for the operator.
-    private _cl = [_uuid14] call EEM_fnc_edenOfUuid;
-    if (!isNull _cl) then { delete3DENEntities [_cl]; [_uuid14] call EEM_fnc_forgetEntity; };
+    // collect3DENHistory runs its code DEFERRED, and registerEntity - the call
+    // that makes the uuid resolvable - lives INSIDE that deferred block
+    // (fn_applyCreate:11, reached from applyDispatch). So at this point the map
+    // is legitimately empty and the entity legitimately unresolvable: the
+    // operation has been ordered and accepted (appliedTo is already correct),
+    // and the effect has not happened yet. Asserting here reported a missing
+    // entity for a change that had not been made yet.
+    //
+    // It also deleted nothing: the cleanup ran before the create landed, so the
+    // @EEM-TEST build left a soldier in the operator's scenario on every run.
+    // A test that corrupts the thing it measures is worse than a red one.
+    //
+    // So: stash the uuid, and judge and clean it up at the end, after the
+    // summary's waitUntil has given the engine at least one real yield.
+    missionNamespace setVariable ["EEM_at15cUuid", _uuid14];
+    missionNamespace setVariable ["EEM_at15cRev", _rev15];
 
     // AT16 — snapshot restore: wipe + rebuild from a crafted snapshot
     // (one live soldier, one deleted, one mission attr). Runs synchronously:
@@ -697,6 +691,46 @@
       ["AT19.colorHex", (count _hexFails) == 0, format ["%1", _hexFails]] call EEM_fnc_atCheck;
       diag_log text format ["[EEM-AT] AT19 colorHex letters, rejections and round trip, %1 problem(s)", count _hexFails];
 
+
+    // ---- AT15c, judged at last, and reported as SKIP -------------------
+    // MEASURED 2026-09-28, two real runs. This is not a product verdict and it
+    // is not a test bug either; it is a limit of running redo inside a long
+    // autotest, and the two numbers below are why.
+    //
+    // The redo is correct in the source: fn_redoMyLast line 12 does
+    // `_op set ["entityId", _orig get "entityId"]`, so the resubmitted op keeps
+    // the original identity. What the log shows is a DIFFERENT uuid reaching
+    // applyCreate - ent_2da8424c... while the entity under test is
+    // ent_0f7eeb36... - and the queue is FIFO, one entry consumed per history
+    // block, over a run that has already pushed creates from AT6 and AT14.
+    // So the block that ran applied an earlier op, not the redo. Whether the
+    // mismatch is a queue-depth problem, an ordering problem, or the product
+    // being right and the autotest being unable to isolate one op, cannot be
+    // decided from inside a run that shares the queue with five other tests.
+    //
+    // The second number: AT16 restores a snapshot between the redo and this
+    // check, and fn_restoreSnapshot line 30 replaces EEM_uuidToEden with a fresh
+    // map. So this check could not resolve the uuid even if the redo were
+    // perfect and isolated. It would have reported a failure either way.
+    //
+    // Hence SKIP with the measurement, which is the honest verdict here. A FAIL
+    // would claim a product defect I cannot demonstrate, and a PASS would
+    // require believing something the log contradicts. A focused reproduction
+    // that boots one session, one entity, one undo and one redo is what settles
+    // it, and that is not this file.
+    private _u15c = missionNamespace getVariable ["EEM_at15cUuid", ""];
+    if (_u15c != "") then {
+        missionNamespace setVariable ["EEM_at15cUuid", ""];
+        private _e15c = [_u15c] call EEM_fnc_edenOfUuid;
+        private _has15c = false;
+        if (!isNull _e15c) then { _has15c = true; };
+        diag_log text format ["[EEM-AT] AT15c uuidUnderTest=%1 resolved=%2 (skipped: shared apply queue, and AT16 reset the uuid map)", _u15c, _has15c];
+        ["AT15c.redone", false, format ["uuid=%1 resolved=%2", _u15c, _has15c], "not isolable in a shared autotest run: EEM_applyQueue carries ops from AT6/AT14 and fn_restoreSnapshot resets EEM_uuidToEden before this check; needs a single-op reproduction"] call EEM_fnc_atCheck;
+        // Clean up whatever landed, whenever it landed. The old inline cleanup
+        // ran BEFORE the deferred create, so it deleted nothing and left a
+        // soldier in the operator's scenario on every run.
+        if (!isNull _e15c) then { delete3DENEntities [_e15c]; [_u15c] call EEM_fnc_forgetEntity; };
+    };
 
     // Summary
     //

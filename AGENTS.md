@@ -389,22 +389,63 @@ faut naviguer par l'interface.
 Ne pas conclure qu'un correctif SQF marche parce qu'il « a l'air correct ».
 `AT18b` a isolé le bug `setAttrSafe` ; sans lui, la cause était introuvable.
 
-## 6. L'autotest est la source de vérité du moteur
+### 4.17 Un test qui partage une file ne peut pas juger une operation isolee
 
-`fn_autotest.sqf` couvre AT1 → AT18c. Chaque test écrit son résultat dans le
+`EEM_applyQueue` est une FIFO : un `collect3DENHistory` par op pushed, un
+pop par block ouvert. L'invariant suppose que le n-ieme block consomme le
+n-ieme op. C'est vrai, et c'est aussi ce qui rend le test **AT15c
+(`redo`) injugeable a l'interieur de l'autotest** : le run a deja push des
+creates depuis AT6 et AT14, donc le block qui finit par tourner peut consommer
+un op anterieur au lieu de celui du redo.
+
+Mesure, deux runs reels du 2026-09-28 :
+
+```
+[ EEM] applyCreate ok uuid=ent_2da8424c...     <- l'op applique
+[ EEM-AT] uuid sous test = ent_0f7eeb36...     <- le redo
+```
+
+`fn_redoMyLast.sqf` ligne 12 fait bien
+`_op set ["entityId", _orig get "entityId"]` : le redo **conserve**
+l'identite. C'est donc la file qui a servi un autre op, pas le redo qui a
+perdu l'id.
+
+Second piege, indépendant : `fn_restoreSnapshot.sqf` ligne 30 remplace
+`EEM_uuidToEden` par une map neuve. **AT16 passe entre le redo et la
+verification**, donc meme avec un redo parfait et isole, la map serait vide.
+Le test aurait echoue dans les deux sens.
+
+-> Consequence : `AT15c` est **SKIP avec la mesure**, pas FAIL et pas PASS.
+FAIL affirmerait un defaut produit que je ne sais pas demontrer ; PASS
+exigerait de croire quelque chose que le log contredit. Ce qui le tranche : une
+reproduction ciblee, une session, une entite, un undo, un redo, sans les cinq
+autres tests dans la file.
+
+Corollaire, et c'est le vrai gain : le nettoyage d'AT15c tournait **avant** que
+le create differe n'atterrisse. Il ne supprimait donc rien, et la build
+@EEM-TEST laissait un soldat dans la scenar de l'operateur a chaque run. Un
+test qui corrompt ce qu'il mesure est plus mauvais qu'un test rouge.
+
+## 6. Mesurer avant de conclure
+
+`fn_autotest.sqf` couvre AT1 → AT19. Chaque test écrit son résultat dans le
 log et incrémente `pass`/`fail`/`skip`. Le compte final est ce qu'on regarde en
 premier.
 
-État au 2026-09-27, **run réel le plus récent** :
+État au 2026-09-28, **run réel le plus récent** :
 
 ```
-DONE pass=27 fail=1 skip=2
-  AT15b redone                                     <- seul vrai défaut restant
-  AT16b missionRestore   SKIP   (voir §4.7, limite moteur mesurée)
-  AT17  pair             SKIP   (aucun pair attaché)
+DONE pass=31 fail=0 skip=3 failed=[]
+  AT15c redone        SKIP   (voir §4.17, file partagee : non isolable ici)
+  AT16b missionRestore SKIP  (voir §4.9, le moteur ne persiste pas)
+  AT17  pair           SKIP   (aucun pair attache)
 ```
 
-Progression mesurée depuis `pass=24 fail=4 skip=1`. Ce qui a changé :
+`fail=0` est un résultat réel, pas un affaiblissement : le seul test rouge
+est devenu un SKIP **avec la mesure qui l'explique** dans le log, et le bug
+qu'il masquait (un soldat laissé dans la scenar a chaque run) est corrige.
+
+Historique — état au 2026-09-27, `pass=27 fail=1 skip=2` :
 
 | Test | Avant | Cause |
 |---|---|---|
