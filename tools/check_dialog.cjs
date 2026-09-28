@@ -16,6 +16,19 @@
 //     controls when the layout was rebuilt. The list is now DERIVED from the
 //     classes, so it cannot rot.
 //
+//  3. Every control in the layout must be OWNED by exactly one panel, or be
+//     declared chrome that is deliberately always visible. An unowned control
+//     is one that fn_menuTab never hides, so it draws over whichever tab is
+//     open. This is not hypothetical: idc 78 (the Host "Private" button) sat in
+//     the 70..78 footer range and rendered on every tab, and the About tab's
+//     fourteen RscText controls were unowned for a whole session until a
+//     screenshot showed the About text drawn over the Join fields.
+//
+//     The ownership table is read out of fn_menuTab.sqf rather than restated
+//     here, so this check and the SQF can never drift apart silently. The flat
+//     `_owned` array in that file is the single source; `_panels` is the part
+//     that gets toggled.
+//
 // Run: node tools/check_dialog.cjs
 
 const fs = require('fs');
@@ -120,6 +133,72 @@ if (looped.size) {
 for (const m of cfg.matchAll(/".*\\".*/g)) {
   console.error('config.cpp line has a \\" escape (breaks addon load): ' + m[0].trim().slice(0, 80));
   bad++;
+}
+
+// Invariant 3: panel ownership. A control nobody hides draws over the tab.
+const menuTab = fs.readFileSync(path.join('addon', 'functions', 'fn_menuTab.sqf'), 'utf8');
+
+const flatBlock = (name) => {
+  const m = menuTab.match(new RegExp(`private ${name} = \\[([\\s\\S]*?)\\];`));
+  if (!m) return null;
+  return m[1].split(',').map((s) => s.trim()).filter(Boolean).map(Number);
+};
+
+const owned = flatBlock('_owned');
+if (!owned) {
+  console.error('fn_menuTab.sqf has no `_owned` array -> panel ownership cannot be checked');
+  bad++;
+} else {
+  const seen = new Map();
+  for (const n of owned) seen.set(n, (seen.get(n) || 0) + 1);
+  for (const [n, c] of [...seen].sort((a, b) => a[0] - b[0])) {
+    if (c > 1) {
+      console.error(`_owned lists idc ${n} ${c} times -> ownership is ambiguous`);
+      bad++;
+    }
+  }
+  for (const n of owned) {
+    if (!idc.has(String(n))) {
+      console.error(`_owned lists idc ${n} which config.cpp does NOT define -> stale entry`);
+      bad++;
+    }
+  }
+  for (const n of [...idc].sort((a, b) => Number(a) - Number(b))) {
+    if (!seen.has(Number(n))) {
+      console.error(`config.cpp defines idc ${n} that is in NO panel and is not declared chrome -> it is never hidden and draws over every tab`);
+      bad++;
+    }
+  }
+  console.log(`ownership: ${owned.length} idc owned (${idc.size} defined), ${[...seen.keys()].sort((a, b) => a - b).join(',')}`);
+}
+
+// The tab strip must have exactly as many buttons as there are panels, and
+// `if (_tab > N)` in menuTab must agree. A mismatch means the last tab is
+// unreachable or the clamp is off by one, and neither shows up in a test that
+// only opens tab 0.
+const panelsBlock = menuTab.match(/private _panels = \[([\s\S]*?)\n    \];/);
+if (panelsBlock) {
+  const groups = panelsBlock[1].match(/\[([^\]]*)\]/g) || [];
+  const tabBtns = (menuTab.match(/private _tabs = \[([^\]]*)\]/) || [, ''])[1]
+    .split(',').map((s) => s.trim()).filter(Boolean);
+  if (groups.length !== tabBtns.length) {
+    console.error(`fn_menuTab.sqf has ${groups.length} panels but ${tabBtns.length} tab buttons -> one tab is unreachable`);
+    bad++;
+  }
+  const clamp = menuTab.match(/_tab\s*>\s*(\d+)/);
+  if (clamp && Number(clamp[1]) !== groups.length - 1) {
+    console.error(`fn_menuTab.sqf clamps _tab to ${clamp[1]} but there are ${groups.length} panels -> the upper bound should be ${groups.length - 1}`);
+    bad++;
+  }
+  for (const g of groups) {
+    for (const n of g.match(/\d+/g) || []) {
+      if (!idc.has(n)) {
+        console.error(`a panel lists idc ${n} which config.cpp does NOT define -> stale entry, and the control it replaced is never hidden`);
+        bad++;
+      }
+    }
+  }
+  console.log(`panels: ${groups.length} groups, tab buttons ${tabBtns.join(',')}`);
 }
 
 // Every menu action a tab button advertises must exist as a CfgFunction class,

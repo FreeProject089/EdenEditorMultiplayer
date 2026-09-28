@@ -25,9 +25,18 @@
     // the tab carried a forty-cell grid; the hex field (87) replaced the grid and
     // the numbers went with it. A stale entry here is not a harmless leftover:
     // the control no longer exists, so the cell is in no panel and never hidden.
+    //
+    // idc 78, the "Private" visibility button, sat in the 70..78 chrome range and
+    // was therefore in no panel: it rendered on top of whichever tab was open.
+    // It is in the Host group below. A control that is in no group at all is a
+    // control nobody ever hides, which is the whole class of bug here, so
+    // tools/check_dialog.cjs now fails the build on it instead of leaving it to
+    // a screenshot. The deliberately always-visible controls - chrome 10-15, 19,
+    // the tab strip 20-24 and the footer 70-77 - are listed in that check as
+    // _chrome, so "unowned" has no accidental case left.
     private _panels = [
         [30, 31, 32, 33, 34, 35, 36, 37, 38, 79],
-        [40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 60, 61, 62, 63],
+        [40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 60, 61, 62, 63, 78],
         [50, 52, 53, 100, 101, 102, 103, 110, 111, 112, 113, 114, 120, 121, 122, 123, 124],
         [80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 200, 201, 202, 203, 204, 205, 206, 207],
         // The GIT tab, every idc of every one of its controls. An idc that is wired
@@ -40,6 +49,35 @@
             private _c = _d displayCtrl _x;
             if (!isNull _c) then { _c ctrlShow (_i == _tab); };
         } forEach (_panels select _i);
+    };
+
+    // A panel switch is the only moment where the question "is anything on
+    // screen that does not belong to this tab" has an answer, so it is asked
+    // here. A control that nobody hides simply draws over the tab and nothing
+    // logs anything, which is why the overlap was reported as "the visual is
+    // still broken" with no idc attached to it.
+    //
+    // _owned is the flat union: every panel plus the chrome that is meant to
+    // stay on. It is written out rather than computed with nested forEach
+    // because the preprocessor does not reliably accept the nested form, and a
+    // table the reader can check by eye is worth more here than four lines
+    // saved. tools/check_dialog.cjs holds the same table and fails the build if
+    // the two ever disagree.
+    private _owned = [
+        10, 11, 12, 13, 14, 15, 19, 20, 21, 22, 23, 24, 70, 71, 72, 73, 74, 75, 76, 77,
+        30, 31, 32, 33, 34, 35, 36, 37, 38, 79,
+        40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 60, 61, 62, 63, 78,
+        50, 52, 53, 100, 101, 102, 103, 110, 111, 112, 113, 114, 120, 121, 122, 123, 124,
+        80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 200, 201, 202, 203, 204, 205, 206, 207,
+        129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143
+    ];
+    _owned sort true;
+    for "_i" from 10 to 143 do {
+        private _o = _i;
+        if (_owned find _o < 0) then {
+            private _c = _d displayCtrl _o;
+            if (!isNull _c) then { diag_log format ["[EEM] menuTab: idc %1 is on screen and in NO panel", _o]; };
+        };
     };
 
     // Tab buttons: the active one reads bright, the others dim.
