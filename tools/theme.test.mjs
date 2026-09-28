@@ -244,21 +244,34 @@ t('the picker palette is derived, and the server copy matches it', () => {
     );
   }
 
-  // And the config's cells must be the same values, since an Arma config cannot
-  // call SQF and the number is inlined there by the generator that writes it.
-  const cfg = fs.readFileSync(path.join(root, 'addon', 'config.cpp'), 'utf8');
-  let checked = 0;
-  for (const cm of cfg.matchAll(/class EEM_Cell(\d+) : RscButton \{[^}]*?colorBackground\[\] = \{([\d.]+), ([\d.]+), ([\d.]+), 1\};/g)) {
-    const i = Number(cm[1]);
-    const hex2 = [Number(cm[2]), Number(cm[3]), Number(cm[4])]
-      .map((v) => Math.round(v * 255).toString(16).padStart(2, '0')).join('');
-    assert(
-      '#' + hex2 === server[i],
-      `config cell ${i} is #${hex2}, the palette says ${server[i]}; the dialog would show a colour the server rejects`
-    );
-    checked++;
-  }
-  assert(checked === want, `checked ${checked} config cells, expected ${want}`);
+    // And the config's DEFAULTS must be the same values, since an Arma config
+    // cannot call SQF and the number is inlined there by the generator that
+    // writes it.
+    //
+    // This checked the forty grid cells. The grid is gone: the picker is a hex
+    // field, so the config carries eight remembered defaults instead, and the
+    // agreement that matters is "the eight buttons the dialog shows are the
+    // eight colours tokens.peerColors names". The forty-cell CSS/server
+    // agreement above is still checked, because the CSS and the server still
+    // generate the full palette - a smaller dialog does not make the generated
+    // table smaller, and silently narrowing that check would be the one way to
+    // make it pass while proving nothing.
+    const cfg = fs.readFileSync(path.join(root, 'addon', 'config.cpp'), 'utf8');
+    let checked = 0;
+    const peer = tokens.peerColors.list;
+    for (const cm of cfg.matchAll(/class EEM_Preset(\d+) : RscButton \{[^}]*?colorBackground\[\] = \{([\d.]+), ([\d.]+), ([\d.]+), 1\};/g)) {
+      const i = Number(cm[1]);
+      assert(i < peer.length,
+        `config has EEM_Preset${i} but tokens.peerColors.list has only ${peer.length}`);
+      const got = '#' + [Number(cm[2]), Number(cm[3]), Number(cm[4])]
+        .map((v) => Math.round(v * 255).toString(16).padStart(2, '0')).join('');
+      assert(
+        got === peer[i],
+        `config preset ${i} is ${got}, tokens.peerColors.list says ${peer[i]}; the button would show a colour that is not the one it stands for`
+      );
+      checked++;
+    }
+    assert(checked === peer.length, `checked ${checked} config presets, expected ${peer.length}`);
 });
 
 t('every button in the dialog has the same font, size and text colour', () => {
@@ -293,9 +306,12 @@ t('every button in the dialog has the same font, size and text colour', () => {
   assert(new Set(sizes.values()).size === 1,
     `buttons use ${new Set(sizes.values()).size} sizes: ${[...new Set(sizes.values())].join(', ')}`);
 
-  // Text colour: uniform on every labelled button. The cells are excluded
-  // because theirs is the selection marker.
-  const labelled = all.filter(([name]) => !/^EEM_Cell\d+$/.test(name));
+    // Text colour: uniform on every labelled button. The colour swatches are
+    // excluded because theirs is a contrast decision against the swatch itself -
+    // it was the forty grid cells' selection marker, and it is now the eight
+    // defaults' own fill. They carry no text, so the exclusion costs nothing
+    // visible and keeping them in would make the rule false rather than strict.
+    const labelled = all.filter(([name]) => !/^EEM_(Cell|Preset)\d+$/.test(name));
   const texts = new Map();
   for (const [name, body] of labelled) {
     const c = body.match(/colorText\[\]\s*=\s*(\{[^}]*\})/);

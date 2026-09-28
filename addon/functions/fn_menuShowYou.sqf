@@ -1,6 +1,6 @@
-    // Pre-fill the YOU tab: current display name, the selected cell, and the hex
-    // readout. Runs on tab entry, so it always reflects reality even if the
-    // colour was changed by presence state or a restored snapshot.
+    // Pre-fill the YOU tab: current display name, current colour as hex, and the
+    // swatch showing it. Runs on tab entry, so it always reflects reality even if
+    // the colour was changed by presence state or a restored snapshot.
     private _d = findDisplay 313831;
     if (isNull _d) exitWith {
         diag_log "[EEM] menuShowYou: dialog not found";
@@ -13,39 +13,28 @@
         if ((ctrlText _edit) == "") then { _edit ctrlSetText (if (_name == "") then { profileName } else { _name }); };
     };
 
-    private _cell = missionNamespace getVariable ["EEM_myColorIndex", -1];
-    if !(_cell isEqualType 0) then { _cell = -1 };
-    if ((_cell < 0) || {_cell > 39}) then { _cell = 12 };
-    missionNamespace setVariable ["EEM_myColorIndex", _cell];
-
-    for "_i" from 0 to 39 do {
-        private _c = _d displayCtrl (400 + _i);
-        if (!isNull _c) exitWith {
-            if (_i == _cell) then {
-                _c ctrlSetTextColor [0.949, 0.957, 0.961, 1];
-            } else {
-                _c ctrlSetTextColor [0.055, 0.063, 0.071, 1];
-            };
-        };
-    };
-
-    private _state = _d displayCtrl 86;
-    if (!isNull _state) then { _state ctrlSetText (["you.colourState", _cell + 1, 40] call EEM_fnc_tr); };
-
-    // The hex readout is recomputed from the stored colour rather than kept
-    // alongside it, so the two cannot disagree. One helper, used by the picker
-    // and by this, because two implementations of a hex conversion is one too
-    // many and the disagreement would only show up in a screenshot.
+    // The hex is RECOMPUTED from the stored colour rather than kept alongside
+    // it, so the two cannot drift apart. fn_colorHex owns that conversion,
+    // because the picker, this and the presence frame all need it and one
+    // implementation is the only way they agree.
     private _col = missionNamespace getVariable ["EEM_myColor", []];
-    if ((_col isEqualType []) && {(count _col) == 3}) then {
-        private _digits = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "A", "B", "C", "D", "E", "F"];
-        private _hex = "";
-        for "_i" from 0 to 2 do {
-            private _n = round ((_col select _i) * 255);
-            private _hi = floor (_n / 16);
-            _hex = _hex + (_digits select _hi) + (_digits select (_n - (_hi * 16)));
-        };
-        private _readout = _d displayCtrl 89;
-        if (!isNull _readout) then { _readout ctrlSetText ("#" + _hex); };
+    if !((_col isEqualType []) && {(count _col) == 3}) then {
+        _col = [0.263, 0.478, 0.133];
     };
-    diag_log text format ["[EEM] menuShowYou: cell %1 of 40", _cell];
+    missionNamespace setVariable ["EEM_myColor", _col];
+
+    private _converted = ["toHex", _col] call EEM_fnc_colorHex;
+    private _ok = _converted select 0;
+    private _hex = "#437A22";
+    if _ok then { _hex = _converted select 1; };
+
+    private _field = _d displayCtrl 87;
+    if (!isNull _field) then { _field ctrlSetText _hex; };
+    private _swatch = _d displayCtrl 89;
+    if (!isNull _swatch) then { _swatch ctrlSetBackgroundColor (_col + [1]); };
+    private _state = _d displayCtrl 86;
+    if (!isNull _state) then {
+        _state ctrlSetTextColor [0.639, 0.749, 0.208, 1];
+        _state ctrlSetText (["you.colourSet", _hex] call EEM_fnc_tr);
+    };
+    diag_log text format ["[EEM] menuShowYou: name %1, colour %2", _name, _hex];

@@ -16,26 +16,36 @@ const PEER_COLORS: number[][] = peerPalette();
 /**
  * Validate a client-chosen marker colour.
  *
- * This is a CLOSED set on purpose, not a free RGB triple. A marker is drawn
- * over someone else's terrain: accepting arbitrary values would let a client
- * paint the whole map cyan, and would let it send a 4KB array where a colour
- * belongs. Matching against the generated palette (tolerance 0.02, since the
- * SQF side rounds) means "unknown" is impossible and the index is recoverable,
- * which is what the draw side actually wants.
+ * This was a CLOSED set: the 40 generated picker colours, matched with a 0.02
+ * tolerance because the SQF side rounds. The dialog now has a hex field, so the
+ * picker is gone, and a closed set stopped being validation and started being a
+ * silent no-op: a user typed #8A2BE2, Apply succeeded locally, the swatch moved,
+ * and the server dropped the value and drew the default green. The two halves of
+ * the feature disagreed, and nothing said so.
+ *
+ * What actually needs protecting is not the hue, it is the SHAPE and the RANGE:
+ * a colour is three finite numbers between 0 and 1. Everything that made the
+ * closed set worth having is still enforced - a 4KB array, a string, NaN, a
+ * number outside 0..1, a two-element array are all rejected - and the tolerance
+ * is kept as a clamp so a value that arrived through a couple of HSV round trips
+ * lands on the edge instead of being thrown away.
+ *
+ * PEER_COLORS is still generated and still used, for the fallback and for
+ * `colorIndex`, which the draw side uses to pick a label. A custom colour gets
+ * -1, which every reader already treats as "no cell", rather than a lie.
  */
 function sanitizeColor(input: unknown): number[] | null {
-  if (!Array.isArray(input) || input.length < 3) return null;
+  if (!Array.isArray(input) || input.length !== 3) return null;
   const r = Number(input[0]);
   const g = Number(input[1]);
   const b = Number(input[2]);
   if (![r, g, b].every((n) => typeof n === 'number' && Number.isFinite(n) && n >= -0.02 && n <= 1.02)) {
     return null;
   }
-  const near = (a: number, c: number) => Math.abs(a - c) <= 0.02;
-  for (const p of PEER_COLORS) {
-    if (near(r, p[0]) && near(g, p[1]) && near(b, p[2])) return p;
-  }
-  return null;
+  // Snap to a whole 8-bit step. Storing 0.26347593 and drawing it is a
+  // different colour on every peer that rounds differently.
+  const q = (n: number) => Math.round(Math.min(1, Math.max(0, n)) * 255) / 255;
+  return [q(r), q(g), q(b)];
 }
 
 /** Update presence for clientId; return 'throttled' if within INBOUND_MIN_INTERVAL_MS. */

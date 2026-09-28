@@ -108,7 +108,11 @@ class CfgFunctions {
             class menuCopyInfo {};
             class menuShowYou {};
             class menuApplyYou {};
-            class colorPick {};
+    class colorPick {};
+    class colorHex {};
+    class colorValidate {};
+    class menuClose {};
+    class menuShowLobbyHint {};
             class tr {};
             class menuLocalize {};
             class menuConnect {};
@@ -977,525 +981,143 @@ class RscDisplayEEM {
             sizeEx = 0.024;
             x = 0.506; y = 0.369; w = 0.230; h = 0.034;
         };
-        class EEM_SwatchCaption : RscText {
-            idc = 85;
-            text = "MARKER COLOUR";
-            colorText[] = {0.365, 0.4, 0.42, 1};
-            style = 1;
-            sizeEx = 0.020;
-            x = 0.264; y = 0.478; w = 0.230; h = 0.024;
-        };
-        class EEM_SwatchState : RscText {
-            idc = 86;
-            text = "";
-            colorText[] = {0.639, 0.749, 0.208, 1};
-            style = 1;
-            align = "right";
-            sizeEx = 0.020;
-            x = 0.506; y = 0.478; w = 0.230; h = 0.024;
-        };
 
 
         // ================= PICKER ======================================
-        class EEM_PickCaption : RscText {
+
+        // ================= PICKER : un champ hex, un apercu, 8 defauts =====
+        class EEM_HexCaption : RscText {
             idc = 88;
             text = "MARKER COLOUR";
             colorText[] = {0.761, 0.788, 0.804, 1};
             style = 1;
             sizeEx = 0.020;
-            x = 0.264; y = 0.498; w = 0.300; h = 0.022;
+            x = 0.264; y = 0.478; w = 0.200; h = 0.022;
         };
-        class EEM_PickHex : RscText {
+        class EEM_HexField : RscEdit {
+            idc = 87;
+            colorBackground[] = {0.031, 0.035, 0.039, 1};
+            colorText[] = {0.949, 0.957, 0.961, 1};
+            colorSelection[] = {0.031, 0.035, 0.039, 1};
+            colorSelectionBackground[] = {0.639, 0.749, 0.208, 1};
+            text = "";
+            style = 1;
+            font = "RobotoCondensed";
+            sizeEx = 0.022;
+            x = 0.264; y = 0.500; w = 0.170; h = 0.030;
+        };
+        class EEM_HexSwatch : RscText {
             idc = 89;
+            text = "";
+            colorBackground[] = {0.263, 0.478, 0.133, 1};
+            style = 1;
+            x = 0.440; y = 0.500; w = 0.038; h = 0.030;
+        };
+        class EEM_HexStatus : RscText {
+            idc = 86;
             text = "";
             colorText[] = {0.639, 0.749, 0.208, 1};
             style = 1;
-            align = "right";
-            font = "RobotoCondensed";
-            sizeEx = 0.022;
-            x = 0.380; y = 0.498; w = 0.356; h = 0.022;
+            sizeEx = 0.020;
+            x = 0.484; y = 0.500; w = 0.252; h = 0.030;
         };
-        class EEM_Cell0 : RscButton {
-            idc = 400;
+        class EEM_PresetCaption : RscText {
+            idc = 85;
+            text = "DEFAULTS";
+            colorText[] = {0.365, 0.4, 0.42, 1};
+            style = 1;
+            sizeEx = 0.018;
+            x = 0.264; y = 0.564; w = 0.300; h = 0.020;
+        };
+        class EEM_Preset0 : RscButton {
+            idc = 200;
             text = "";
-            colorBackground[] = {0.160, 0.060, 0.045, 1};
-            colorFocused[] = {0.160, 0.060, 0.045, 1};
+            colorBackground[] = {0.910, 0.773, 0.278, 1};
+            colorFocused[] = {0.910, 0.773, 0.278, 1};
             colorPressed[] = {0.031, 0.035, 0.039, 1};
-            colorText[] = {0.949, 0.957, 0.961, 1};
+            colorText[] = {0.055, 0.063, 0.071, 1};
             style = 1;
             font = "RobotoCondensed";
             sizeEx = 0.024;
-            x = 0.264; y = 0.522; w = 0.049999999999999996; h = 0.024;
-        };
-        class EEM_Cell1 : RscButton {
-            idc = 401;
+            x = 0.264; y = 0.534; w = 0.058; h = 0.026;
+        };        class EEM_Preset1 : RscButton {
+            idc = 201;
             text = "";
-            colorBackground[] = {0.320, 0.120, 0.090, 1};
-            colorFocused[] = {0.320, 0.120, 0.090, 1};
+            colorBackground[] = {0.290, 0.639, 0.878, 1};
+            colorFocused[] = {0.290, 0.639, 0.878, 1};
             colorPressed[] = {0.031, 0.035, 0.039, 1};
-            colorText[] = {0.949, 0.957, 0.961, 1};
+            colorText[] = {0.055, 0.063, 0.071, 1};
             style = 1;
             font = "RobotoCondensed";
             sizeEx = 0.024;
-            x = 0.316; y = 0.522; w = 0.049999999999999996; h = 0.024;
-        };
-        class EEM_Cell2 : RscButton {
-            idc = 402;
+            x = 0.326; y = 0.534; w = 0.058; h = 0.026;
+        };        class EEM_Preset2 : RscButton {
+            idc = 202;
             text = "";
-            colorBackground[] = {0.480, 0.180, 0.134, 1};
-            colorFocused[] = {0.480, 0.180, 0.134, 1};
+            colorBackground[] = {0.878, 0.416, 0.290, 1};
+            colorFocused[] = {0.878, 0.416, 0.290, 1};
             colorPressed[] = {0.031, 0.035, 0.039, 1};
-            colorText[] = {0.949, 0.957, 0.961, 1};
+            colorText[] = {0.055, 0.063, 0.071, 1};
             style = 1;
             font = "RobotoCondensed";
             sizeEx = 0.024;
-            x = 0.368; y = 0.522; w = 0.049999999999999996; h = 0.024;
-        };
-        class EEM_Cell3 : RscButton {
-            idc = 403;
+            x = 0.388; y = 0.534; w = 0.058; h = 0.026;
+        };        class EEM_Preset3 : RscButton {
+            idc = 203;
             text = "";
-            colorBackground[] = {0.640, 0.241, 0.179, 1};
-            colorFocused[] = {0.640, 0.241, 0.179, 1};
+            colorBackground[] = {0.494, 0.851, 0.341, 1};
+            colorFocused[] = {0.494, 0.851, 0.341, 1};
             colorPressed[] = {0.031, 0.035, 0.039, 1};
-            colorText[] = {0.949, 0.957, 0.961, 1};
+            colorText[] = {0.055, 0.063, 0.071, 1};
             style = 1;
             font = "RobotoCondensed";
             sizeEx = 0.024;
-            x = 0.42; y = 0.522; w = 0.049999999999999996; h = 0.024;
-        };
-        class EEM_Cell4 : RscButton {
-            idc = 404;
+            x = 0.45; y = 0.534; w = 0.058; h = 0.026;
+        };        class EEM_Preset4 : RscButton {
+            idc = 204;
             text = "";
-            colorBackground[] = {0.800, 0.301, 0.224, 1};
-            colorFocused[] = {0.800, 0.301, 0.224, 1};
+            colorBackground[] = {0.753, 0.478, 0.878, 1};
+            colorFocused[] = {0.753, 0.478, 0.878, 1};
             colorPressed[] = {0.031, 0.035, 0.039, 1};
-            colorText[] = {0.949, 0.957, 0.961, 1};
+            colorText[] = {0.055, 0.063, 0.071, 1};
             style = 1;
             font = "RobotoCondensed";
             sizeEx = 0.024;
-            x = 0.472; y = 0.522; w = 0.049999999999999996; h = 0.024;
-        };
-        class EEM_Cell5 : RscButton {
-            idc = 405;
+            x = 0.512; y = 0.534; w = 0.058; h = 0.026;
+        };        class EEM_Preset5 : RscButton {
+            idc = 205;
             text = "";
-            colorBackground[] = {0.160, 0.147, 0.045, 1};
-            colorFocused[] = {0.160, 0.147, 0.045, 1};
+            colorBackground[] = {0.290, 0.878, 0.753, 1};
+            colorFocused[] = {0.290, 0.878, 0.753, 1};
             colorPressed[] = {0.031, 0.035, 0.039, 1};
-            colorText[] = {0.949, 0.957, 0.961, 1};
+            colorText[] = {0.055, 0.063, 0.071, 1};
             style = 1;
             font = "RobotoCondensed";
             sizeEx = 0.024;
-            x = 0.524; y = 0.522; w = 0.049999999999999996; h = 0.024;
-        };
-        class EEM_Cell6 : RscButton {
-            idc = 406;
+            x = 0.574; y = 0.534; w = 0.058; h = 0.026;
+        };        class EEM_Preset6 : RscButton {
+            idc = 206;
             text = "";
-            colorBackground[] = {0.320, 0.293, 0.090, 1};
-            colorFocused[] = {0.320, 0.293, 0.090, 1};
+            colorBackground[] = {0.878, 0.373, 0.659, 1};
+            colorFocused[] = {0.878, 0.373, 0.659, 1};
             colorPressed[] = {0.031, 0.035, 0.039, 1};
-            colorText[] = {0.949, 0.957, 0.961, 1};
+            colorText[] = {0.055, 0.063, 0.071, 1};
             style = 1;
             font = "RobotoCondensed";
             sizeEx = 0.024;
-            x = 0.576; y = 0.522; w = 0.049999999999999996; h = 0.024;
-        };
-        class EEM_Cell7 : RscButton {
-            idc = 407;
+            x = 0.636; y = 0.534; w = 0.058; h = 0.026;
+        };        class EEM_Preset7 : RscButton {
+            idc = 207;
             text = "";
-            colorBackground[] = {0.480, 0.440, 0.134, 1};
-            colorFocused[] = {0.480, 0.440, 0.134, 1};
+            colorBackground[] = {0.627, 0.627, 0.290, 1};
+            colorFocused[] = {0.627, 0.627, 0.290, 1};
             colorPressed[] = {0.031, 0.035, 0.039, 1};
-            colorText[] = {0.949, 0.957, 0.961, 1};
+            colorText[] = {0.055, 0.063, 0.071, 1};
             style = 1;
             font = "RobotoCondensed";
             sizeEx = 0.024;
-            x = 0.628; y = 0.522; w = 0.049999999999999996; h = 0.024;
+            x = 0.698; y = 0.534; w = 0.058; h = 0.026;
         };
-        class EEM_Cell8 : RscButton {
-            idc = 408;
-            text = "";
-            colorBackground[] = {0.640, 0.586, 0.179, 1};
-            colorFocused[] = {0.640, 0.586, 0.179, 1};
-            colorPressed[] = {0.031, 0.035, 0.039, 1};
-            colorText[] = {0.949, 0.957, 0.961, 1};
-            style = 1;
-            font = "RobotoCondensed";
-            sizeEx = 0.024;
-            x = 0.264; y = 0.548; w = 0.049999999999999996; h = 0.024;
-        };
-        class EEM_Cell9 : RscButton {
-            idc = 409;
-            text = "";
-            colorBackground[] = {0.800, 0.733, 0.224, 1};
-            colorFocused[] = {0.800, 0.733, 0.224, 1};
-            colorPressed[] = {0.031, 0.035, 0.039, 1};
-            colorText[] = {0.949, 0.957, 0.961, 1};
-            style = 1;
-            font = "RobotoCondensed";
-            sizeEx = 0.024;
-            x = 0.316; y = 0.548; w = 0.049999999999999996; h = 0.024;
-        };
-        class EEM_Cell10 : RscButton {
-            idc = 410;
-            text = "";
-            colorBackground[] = {0.087, 0.160, 0.045, 1};
-            colorFocused[] = {0.087, 0.160, 0.045, 1};
-            colorPressed[] = {0.031, 0.035, 0.039, 1};
-            colorText[] = {0.949, 0.957, 0.961, 1};
-            style = 1;
-            font = "RobotoCondensed";
-            sizeEx = 0.024;
-            x = 0.368; y = 0.548; w = 0.049999999999999996; h = 0.024;
-        };
-        class EEM_Cell11 : RscButton {
-            idc = 411;
-            text = "";
-            colorBackground[] = {0.174, 0.320, 0.090, 1};
-            colorFocused[] = {0.174, 0.320, 0.090, 1};
-            colorPressed[] = {0.031, 0.035, 0.039, 1};
-            colorText[] = {0.949, 0.957, 0.961, 1};
-            style = 1;
-            font = "RobotoCondensed";
-            sizeEx = 0.024;
-            x = 0.42; y = 0.548; w = 0.049999999999999996; h = 0.024;
-        };
-        class EEM_Cell12 : RscButton {
-            idc = 412;
-            text = "";
-            colorBackground[] = {0.261, 0.480, 0.134, 1};
-            colorFocused[] = {0.261, 0.480, 0.134, 1};
-            colorPressed[] = {0.031, 0.035, 0.039, 1};
-            colorText[] = {0.949, 0.957, 0.961, 1};
-            style = 1;
-            font = "RobotoCondensed";
-            sizeEx = 0.024;
-            x = 0.472; y = 0.548; w = 0.049999999999999996; h = 0.024;
-        };
-        class EEM_Cell13 : RscButton {
-            idc = 413;
-            text = "";
-            colorBackground[] = {0.348, 0.640, 0.179, 1};
-            colorFocused[] = {0.348, 0.640, 0.179, 1};
-            colorPressed[] = {0.031, 0.035, 0.039, 1};
-            colorText[] = {0.949, 0.957, 0.961, 1};
-            style = 1;
-            font = "RobotoCondensed";
-            sizeEx = 0.024;
-            x = 0.524; y = 0.548; w = 0.049999999999999996; h = 0.024;
-        };
-        class EEM_Cell14 : RscButton {
-            idc = 414;
-            text = "";
-            colorBackground[] = {0.435, 0.800, 0.224, 1};
-            colorFocused[] = {0.435, 0.800, 0.224, 1};
-            colorPressed[] = {0.031, 0.035, 0.039, 1};
-            colorText[] = {0.949, 0.957, 0.961, 1};
-            style = 1;
-            font = "RobotoCondensed";
-            sizeEx = 0.024;
-            x = 0.576; y = 0.548; w = 0.049999999999999996; h = 0.024;
-        };
-        class EEM_Cell15 : RscButton {
-            idc = 415;
-            text = "";
-            colorBackground[] = {0.045, 0.160, 0.089, 1};
-            colorFocused[] = {0.045, 0.160, 0.089, 1};
-            colorPressed[] = {0.031, 0.035, 0.039, 1};
-            colorText[] = {0.949, 0.957, 0.961, 1};
-            style = 1;
-            font = "RobotoCondensed";
-            sizeEx = 0.024;
-            x = 0.628; y = 0.548; w = 0.049999999999999996; h = 0.024;
-        };
-        class EEM_Cell16 : RscButton {
-            idc = 416;
-            text = "";
-            colorBackground[] = {0.090, 0.320, 0.178, 1};
-            colorFocused[] = {0.090, 0.320, 0.178, 1};
-            colorPressed[] = {0.031, 0.035, 0.039, 1};
-            colorText[] = {0.949, 0.957, 0.961, 1};
-            style = 1;
-            font = "RobotoCondensed";
-            sizeEx = 0.024;
-            x = 0.264; y = 0.574; w = 0.049999999999999996; h = 0.024;
-        };
-        class EEM_Cell17 : RscButton {
-            idc = 417;
-            text = "";
-            colorBackground[] = {0.134, 0.480, 0.267, 1};
-            colorFocused[] = {0.134, 0.480, 0.267, 1};
-            colorPressed[] = {0.031, 0.035, 0.039, 1};
-            colorText[] = {0.949, 0.957, 0.961, 1};
-            style = 1;
-            font = "RobotoCondensed";
-            sizeEx = 0.024;
-            x = 0.316; y = 0.574; w = 0.049999999999999996; h = 0.024;
-        };
-        class EEM_Cell18 : RscButton {
-            idc = 418;
-            text = "";
-            colorBackground[] = {0.179, 0.640, 0.356, 1};
-            colorFocused[] = {0.179, 0.640, 0.356, 1};
-            colorPressed[] = {0.031, 0.035, 0.039, 1};
-            colorText[] = {0.949, 0.957, 0.961, 1};
-            style = 1;
-            font = "RobotoCondensed";
-            sizeEx = 0.024;
-            x = 0.368; y = 0.574; w = 0.049999999999999996; h = 0.024;
-        };
-        class EEM_Cell19 : RscButton {
-            idc = 419;
-            text = "";
-            colorBackground[] = {0.224, 0.800, 0.445, 1};
-            colorFocused[] = {0.224, 0.800, 0.445, 1};
-            colorPressed[] = {0.031, 0.035, 0.039, 1};
-            colorText[] = {0.949, 0.957, 0.961, 1};
-            style = 1;
-            font = "RobotoCondensed";
-            sizeEx = 0.024;
-            x = 0.42; y = 0.574; w = 0.049999999999999996; h = 0.024;
-        };
-        class EEM_Cell20 : RscButton {
-            idc = 420;
-            text = "";
-            colorBackground[] = {0.045, 0.145, 0.160, 1};
-            colorFocused[] = {0.045, 0.145, 0.160, 1};
-            colorPressed[] = {0.031, 0.035, 0.039, 1};
-            colorText[] = {0.949, 0.957, 0.961, 1};
-            style = 1;
-            font = "RobotoCondensed";
-            sizeEx = 0.024;
-            x = 0.472; y = 0.574; w = 0.049999999999999996; h = 0.024;
-        };
-        class EEM_Cell21 : RscButton {
-            idc = 421;
-            text = "";
-            colorBackground[] = {0.090, 0.289, 0.320, 1};
-            colorFocused[] = {0.090, 0.289, 0.320, 1};
-            colorPressed[] = {0.031, 0.035, 0.039, 1};
-            colorText[] = {0.949, 0.957, 0.961, 1};
-            style = 1;
-            font = "RobotoCondensed";
-            sizeEx = 0.024;
-            x = 0.524; y = 0.574; w = 0.049999999999999996; h = 0.024;
-        };
-        class EEM_Cell22 : RscButton {
-            idc = 422;
-            text = "";
-            colorBackground[] = {0.134, 0.434, 0.480, 1};
-            colorFocused[] = {0.134, 0.434, 0.480, 1};
-            colorPressed[] = {0.031, 0.035, 0.039, 1};
-            colorText[] = {0.949, 0.957, 0.961, 1};
-            style = 1;
-            font = "RobotoCondensed";
-            sizeEx = 0.024;
-            x = 0.576; y = 0.574; w = 0.049999999999999996; h = 0.024;
-        };
-        class EEM_Cell23 : RscButton {
-            idc = 423;
-            text = "";
-            colorBackground[] = {0.179, 0.579, 0.640, 1};
-            colorFocused[] = {0.179, 0.579, 0.640, 1};
-            colorPressed[] = {0.031, 0.035, 0.039, 1};
-            colorText[] = {0.949, 0.957, 0.961, 1};
-            style = 1;
-            font = "RobotoCondensed";
-            sizeEx = 0.024;
-            x = 0.628; y = 0.574; w = 0.049999999999999996; h = 0.024;
-        };
-        class EEM_Cell24 : RscButton {
-            idc = 424;
-            text = "";
-            colorBackground[] = {0.224, 0.723, 0.800, 1};
-            colorFocused[] = {0.224, 0.723, 0.800, 1};
-            colorPressed[] = {0.031, 0.035, 0.039, 1};
-            colorText[] = {0.949, 0.957, 0.961, 1};
-            style = 1;
-            font = "RobotoCondensed";
-            sizeEx = 0.024;
-            x = 0.264; y = 0.6; w = 0.049999999999999996; h = 0.024;
-        };
-        class EEM_Cell25 : RscButton {
-            idc = 425;
-            text = "";
-            colorBackground[] = {0.045, 0.058, 0.160, 1};
-            colorFocused[] = {0.045, 0.058, 0.160, 1};
-            colorPressed[] = {0.031, 0.035, 0.039, 1};
-            colorText[] = {0.949, 0.957, 0.961, 1};
-            style = 1;
-            font = "RobotoCondensed";
-            sizeEx = 0.024;
-            x = 0.316; y = 0.6; w = 0.049999999999999996; h = 0.024;
-        };
-        class EEM_Cell26 : RscButton {
-            idc = 426;
-            text = "";
-            colorBackground[] = {0.090, 0.116, 0.320, 1};
-            colorFocused[] = {0.090, 0.116, 0.320, 1};
-            colorPressed[] = {0.031, 0.035, 0.039, 1};
-            colorText[] = {0.949, 0.957, 0.961, 1};
-            style = 1;
-            font = "RobotoCondensed";
-            sizeEx = 0.024;
-            x = 0.368; y = 0.6; w = 0.049999999999999996; h = 0.024;
-        };
-        class EEM_Cell27 : RscButton {
-            idc = 427;
-            text = "";
-            colorBackground[] = {0.134, 0.175, 0.480, 1};
-            colorFocused[] = {0.134, 0.175, 0.480, 1};
-            colorPressed[] = {0.031, 0.035, 0.039, 1};
-            colorText[] = {0.949, 0.957, 0.961, 1};
-            style = 1;
-            font = "RobotoCondensed";
-            sizeEx = 0.024;
-            x = 0.42; y = 0.6; w = 0.049999999999999996; h = 0.024;
-        };
-        class EEM_Cell28 : RscButton {
-            idc = 428;
-            text = "";
-            colorBackground[] = {0.179, 0.233, 0.640, 1};
-            colorFocused[] = {0.179, 0.233, 0.640, 1};
-            colorPressed[] = {0.031, 0.035, 0.039, 1};
-            colorText[] = {0.949, 0.957, 0.961, 1};
-            style = 1;
-            font = "RobotoCondensed";
-            sizeEx = 0.024;
-            x = 0.472; y = 0.6; w = 0.049999999999999996; h = 0.024;
-        };
-        class EEM_Cell29 : RscButton {
-            idc = 429;
-            text = "";
-            colorBackground[] = {0.224, 0.291, 0.800, 1};
-            colorFocused[] = {0.224, 0.291, 0.800, 1};
-            colorPressed[] = {0.031, 0.035, 0.039, 1};
-            colorText[] = {0.949, 0.957, 0.961, 1};
-            style = 1;
-            font = "RobotoCondensed";
-            sizeEx = 0.024;
-            x = 0.524; y = 0.6; w = 0.049999999999999996; h = 0.024;
-        };
-        class EEM_Cell30 : RscButton {
-            idc = 430;
-            text = "";
-            colorBackground[] = {0.118, 0.045, 0.160, 1};
-            colorFocused[] = {0.118, 0.045, 0.160, 1};
-            colorPressed[] = {0.031, 0.035, 0.039, 1};
-            colorText[] = {0.949, 0.957, 0.961, 1};
-            style = 1;
-            font = "RobotoCondensed";
-            sizeEx = 0.024;
-            x = 0.576; y = 0.6; w = 0.049999999999999996; h = 0.024;
-        };
-        class EEM_Cell31 : RscButton {
-            idc = 431;
-            text = "";
-            colorBackground[] = {0.236, 0.090, 0.320, 1};
-            colorFocused[] = {0.236, 0.090, 0.320, 1};
-            colorPressed[] = {0.031, 0.035, 0.039, 1};
-            colorText[] = {0.949, 0.957, 0.961, 1};
-            style = 1;
-            font = "RobotoCondensed";
-            sizeEx = 0.024;
-            x = 0.628; y = 0.6; w = 0.049999999999999996; h = 0.024;
-        };
-        class EEM_Cell32 : RscButton {
-            idc = 432;
-            text = "";
-            colorBackground[] = {0.353, 0.134, 0.480, 1};
-            colorFocused[] = {0.353, 0.134, 0.480, 1};
-            colorPressed[] = {0.031, 0.035, 0.039, 1};
-            colorText[] = {0.949, 0.957, 0.961, 1};
-            style = 1;
-            font = "RobotoCondensed";
-            sizeEx = 0.024;
-            x = 0.264; y = 0.626; w = 0.049999999999999996; h = 0.024;
-        };
-        class EEM_Cell33 : RscButton {
-            idc = 433;
-            text = "";
-            colorBackground[] = {0.471, 0.179, 0.640, 1};
-            colorFocused[] = {0.471, 0.179, 0.640, 1};
-            colorPressed[] = {0.031, 0.035, 0.039, 1};
-            colorText[] = {0.949, 0.957, 0.961, 1};
-            style = 1;
-            font = "RobotoCondensed";
-            sizeEx = 0.024;
-            x = 0.316; y = 0.626; w = 0.049999999999999996; h = 0.024;
-        };
-        class EEM_Cell34 : RscButton {
-            idc = 434;
-            text = "";
-            colorBackground[] = {0.589, 0.224, 0.800, 1};
-            colorFocused[] = {0.589, 0.224, 0.800, 1};
-            colorPressed[] = {0.031, 0.035, 0.039, 1};
-            colorText[] = {0.949, 0.957, 0.961, 1};
-            style = 1;
-            font = "RobotoCondensed";
-            sizeEx = 0.024;
-            x = 0.368; y = 0.626; w = 0.049999999999999996; h = 0.024;
-        };
-        class EEM_Cell35 : RscButton {
-            idc = 435;
-            text = "";
-            colorBackground[] = {0.160, 0.045, 0.116, 1};
-            colorFocused[] = {0.160, 0.045, 0.116, 1};
-            colorPressed[] = {0.031, 0.035, 0.039, 1};
-            colorText[] = {0.949, 0.957, 0.961, 1};
-            style = 1;
-            font = "RobotoCondensed";
-            sizeEx = 0.024;
-            x = 0.42; y = 0.626; w = 0.049999999999999996; h = 0.024;
-        };
-        class EEM_Cell36 : RscButton {
-            idc = 436;
-            text = "";
-            colorBackground[] = {0.320, 0.090, 0.232, 1};
-            colorFocused[] = {0.320, 0.090, 0.232, 1};
-            colorPressed[] = {0.031, 0.035, 0.039, 1};
-            colorText[] = {0.949, 0.957, 0.961, 1};
-            style = 1;
-            font = "RobotoCondensed";
-            sizeEx = 0.024;
-            x = 0.472; y = 0.626; w = 0.049999999999999996; h = 0.024;
-        };
-        class EEM_Cell37 : RscButton {
-            idc = 437;
-            text = "";
-            colorBackground[] = {0.480, 0.134, 0.348, 1};
-            colorFocused[] = {0.480, 0.134, 0.348, 1};
-            colorPressed[] = {0.031, 0.035, 0.039, 1};
-            colorText[] = {0.949, 0.957, 0.961, 1};
-            style = 1;
-            font = "RobotoCondensed";
-            sizeEx = 0.024;
-            x = 0.524; y = 0.626; w = 0.049999999999999996; h = 0.024;
-        };
-        class EEM_Cell38 : RscButton {
-            idc = 438;
-            text = "";
-            colorBackground[] = {0.640, 0.179, 0.463, 1};
-            colorFocused[] = {0.640, 0.179, 0.463, 1};
-            colorPressed[] = {0.031, 0.035, 0.039, 1};
-            colorText[] = {0.949, 0.957, 0.961, 1};
-            style = 1;
-            font = "RobotoCondensed";
-            sizeEx = 0.024;
-            x = 0.576; y = 0.626; w = 0.049999999999999996; h = 0.024;
-        };
-        class EEM_Cell39 : RscButton {
-            idc = 439;
-            text = "";
-            colorBackground[] = {0.800, 0.224, 0.579, 1};
-            colorFocused[] = {0.800, 0.224, 0.579, 1};
-            colorPressed[] = {0.031, 0.035, 0.039, 1};
-            colorText[] = {0.949, 0.957, 0.961, 1};
-            style = 1;
-            font = "RobotoCondensed";
-            sizeEx = 0.024;
-            x = 0.628; y = 0.626; w = 0.049999999999999996; h = 0.024;
-        };
-
         // ---- footer ------------------------------------------------------
         class EEM_Footer : RscText {
             idc = 70;

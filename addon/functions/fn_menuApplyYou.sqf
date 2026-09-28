@@ -1,8 +1,46 @@
-    // Apply the display name from the YOU tab. The name is what collaborators
-    // see on your marker, so it goes out with the next presence frame rather than
-    // needing a rejoin.
+    // Apply the display name AND the marker colour from the YOU tab.
+    //
+    // The name is what collaborators see on your marker, so it goes out with the
+    // next presence frame rather than needing a rejoin. The colour used to be a
+    // palette cell index chosen by clicking one of forty buttons; it is now a
+    // hex value typed into a field, and this function is where an invalid one is
+    // REJECTED and reported.
     private _d = findDisplay 313831;
     if (isNull _d) exitWith { diag_log "[EEM] menuApplyYou: dialog not found" };
+
+    // ---- colour first: an invalid value must not half-apply the name --------
+    private _field = _d displayCtrl 87;
+    private _swatch = _d displayCtrl 89;
+    private _state = _d displayCtrl 86;
+    private _typed = "";
+    if (!isNull _field) then { _typed = ctrlText _field; };
+    if !(_typed isEqualType "") then { _typed = ""; };
+
+    private _parsed = ["toRgb", _typed] call EEM_fnc_colorHex;
+    private _ok = _parsed select 0;
+    private _rgb = _parsed select 1;
+
+    if !(_ok) exitWith {
+        if (!isNull _state) then { _state ctrlSetTextColor [0.945, 0.416, 0.290, 1]; };
+        if (!isNull _state) then { _state ctrlSetText (["you.badHex", _typed] call EEM_fnc_tr); };
+        diag_log text format ["[EEM] menuApplyYou: rejected colour %1", _typed];
+        // The name is left alone. A half-applied Apply is the sort of thing where
+        // the user presses it twice and gets two different results.
+    };
+
+    missionNamespace setVariable ["EEM_myColor", _rgb];
+    missionNamespace setVariable ["EEM_myColorHex", _typed];
+    // Kept because presence frames and older peers still carry a cell index; -1
+    // means "custom", and nothing treats that as a cell.
+    missionNamespace setVariable ["EEM_myColorIndex", -1];
+
+    if (!isNull _swatch) then { _swatch ctrlSetBackgroundColor (_rgb + [1]); };
+    if (!isNull _state) then {
+        _state ctrlSetTextColor [0.639, 0.749, 0.208, 1];
+        _state ctrlSetText (["you.colourSet", _typed] call EEM_fnc_tr);
+    };
+
+    // ---- name ---------------------------------------------------------------
     private _p = ctrlText (_d displayCtrl 83);
     if !(_p isEqualType "") exitWith { diag_log "[EEM] menuApplyYou: name is not text" };
 
@@ -30,7 +68,5 @@
     missionNamespace setVariable ["EEM_name", _clean];
     [] call EEM_fnc_presenceTick;
 
-    private _state = _d displayCtrl 86;
-    if (!isNull _state) then { _state ctrlSetText (["you.colourState", (missionNamespace getVariable ["EEM_myColorIndex", 12]) + 1, 40] call EEM_fnc_tr); };
-    diag_log text format ["[EEM] display name set to %1", _clean];
+    diag_log text format ["[EEM] display name %1, colour #%2", _clean, _typed];
     systemChat (["msg.nameSet", _clean] call EEM_fnc_tr);
