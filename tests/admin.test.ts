@@ -126,8 +126,73 @@ async function test(port: number): Promise<string> {
   const missing = await get(port, '/nope');
   assert.strictEqual(missing.status, 404, 'unknown path is 404, got ' + missing.status);
 
+  // ---- the git view ----------------------------------------------------
+  // This route exists for the web panel, and the whole reason it reuses
+  // branchList/snapshotList instead of reshaping anything is that the browser
+  // and the Eden dialog must not be able to disagree. So the test asserts the
+  // agreement rather than the shape: if someone ever hand-rolls a second
+  // serialisation, this fails.
+  //
+  // The two wire replies are collected FIRST, then HTTP is asked. Interleaving
+  // them deadlocks: the HTTP call materialises the first snapshot, which
+  // broadcasts, and the client then has to drain a frame it did not ask for
+  // before its own reply shows up. Asking in one direction only keeps the
+  // assertion and the inbox independent.
+  A.ws.send({ v: 1, kind: 'branch.list', sessionId: 'sess_admin' });
+  A.ws.send({ v: 1, kind: 'snapshot.list', sessionId: 'sess_admin' });
+  const overWire = await A.waitFor('branch.list', 5000);
+  const wireSnaps = await A.waitFor('snapshot.list', 5000);
+
+  const gitRes = await get(port, '/admin/api/git?sessionId=sess_admin');
+  assert.strictEqual(gitRes.status, 200, '/admin/api/git is 200');
+  const g = JSON.parse(gitRes.body) as {
+    sessionId: string; revision: number;
+    branches: { name: string; base: number; head: number; commits: number }[];
+    snapshots: { revision: number; label: string; digest: string }[];
+    byBranch: Record<string, string[]>;
+    players: { clientId: string; branch: string }[];
+  };
+  assert.strictEqual(g.sessionId, 'sess_admin', 'git view names the session');
+  assert.ok(g.branches.length > 0, 'git view lists at least main, got ' + JSON.stringify(g.branches));
+  assert.ok(Array.isArray(g.snapshots) && g.snapshots.length > 0, 'git view lists snapshots');
+  assert.ok(g.snapshots.every((s) => typeof s.digest === 'string' && s.digest.length > 0), 'every snapshot carries a digest');
+
+  // THE invariant. branch.list over the websocket is what the Eden GIT tab
+  // renders; this is what the browser renders. Same session, same moment.
+  //
+  // The non-emptiness assertions are load-bearing, not decoration. A
+  // deepStrictEqual between two empty lists passes, so without them this whole
+  // comparison would go green if both views broke in the same way - which is
+  // the failure mode it exists to catch.
+  const wireNames = (overWire.branches as { name: string }[]).map((b) => b.name).sort();
+  const httpNames = g.branches.map((b) => b.name).sort();
+  const wireRevs = (wireSnaps.snapshots as { revision: number }[]).map((s) => s.revision);
+  assert.ok(wireNames.length > 0, 'the wire branch list is not empty, or the comparison below is vacuous');
+  assert.ok(wireRevs.length > 0, 'the wire snapshot list is not empty, or the comparison below is vacuous');
+  assert.deepStrictEqual(
+    httpNames, wireNames,
+    'the web view and the Eden view disagree about the branch list'
+  );
+  assert.deepStrictEqual(
+    g.snapshots.map((s) => s.revision),
+    wireRevs,
+    'the web view and the Eden view disagree about the snapshot list'
+  );
+
+  // byBranch is a map, not a single "current": two people on main and one on a
+  // feature branch is a normal state and a single value would be a lie there.
+  assert.ok(g.byBranch && typeof g.byBranch === 'object', 'byBranch is an object');
+  const where = new Set(Object.values(g.byBranch).flat());
+  assert.ok(where.has('cli_admin'), 'byBranch places the client on a branch, got ' + JSON.stringify(g.byBranch));
+  assert.ok(g.players.every((p) => typeof p.branch === 'string' && p.branch.length > 0), 'every player reports a branch');
+
+  // An unknown session is an error in the body, not a crash and not an empty
+  // list: "no branches" and "no such session" are different answers.
+  const ghost = JSON.parse((await get(port, '/admin/api/git?sessionId=nope')).body) as { error?: string };
+  assert.strictEqual(ghost.error, 'unknown-session', 'unknown session is reported, not faked as empty');
+
   A.close();
-  return 'admin: /admin/ page served (no redirect loop), API 200, /v1/sessions lists session, 404 fallback OK';
+  return 'admin: /admin/ page served (no redirect loop), API 200, /v1/sessions lists session, git view matches v:1, 404 fallback OK';
 }
 
 module.exports = { test };

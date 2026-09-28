@@ -205,6 +205,28 @@ function createLauncher(opts?: LauncherOpts): {
         return;
       }
 
+      // Branches and snapshots for a session, for the Git view.
+      //
+      // Proxied like everything else rather than reimplemented: the launcher
+      // holds no mission state, it only relays. A second source of truth here
+      // would be a second source of wrong answers.
+      if (p === '/api/git' && req.method === 'GET') {
+        const sid = String(url.searchParams.get('sessionId') || '').slice(0, 64);
+        if (!sid) { json(res, 400, { error: 'sessionId-required' }); return; }
+        if (!config.adminToken) { json(res, 403, { error: 'admin-token-required' }); return; }
+        try {
+          const r = await callServer(
+            config.serverUrl, 'GET',
+            `/admin/api/git?sessionId=${encodeURIComponent(sid)}`,
+            undefined, config.adminToken
+          );
+          json(res, r.status, r.json);
+        } catch (e) {
+          json(res, 502, { error: 'eem-server-unreachable', detail: e instanceof Error ? e.message : String(e) });
+        }
+        return;
+      }
+
       // Host flow: create a session, get its join code back.
       if (p === '/api/session' && req.method === 'POST') {
         const body = (await readBody(req)) as { sessionId?: unknown; settings?: unknown };

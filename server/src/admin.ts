@@ -129,10 +129,20 @@ export interface AdminDeps {
   broadcast(session: SessionState, obj: WsMessage, exceptPeer: unknown): void;
   eventLog: EventLogEntry[];
   getToken(): string;
+  // The two list projections, injected rather than imported, because admin.ts
+  // must not depend on the git modules directly: the admin console is a
+  // read-only window and the dependency graph says so. Both are the very
+  // functions `v:1` uses, so the browser view and the Eden dialog cannot
+  // disagree about what a branch or a snapshot is.
+  listBranches(session: SessionState): {
+    name: string; base: number; head: number; merged: boolean;
+    commits: number; createdAt: number; by: string; label: string;
+  }[];
+  listSnapshots(session: SessionState): { revision: number; createdAt: number; label: string; digest: string }[];
 }
 
 function createAdmin(deps: AdminDeps): { handleAdmin: (req: import('http').IncomingMessage, res: import('http').ServerResponse, url: URL) => Promise<boolean> } {
-  const { sessions, peers, takeSnapshot, broadcast, eventLog, getToken } = deps;
+  const { sessions, peers, takeSnapshot, broadcast, eventLog, getToken, listBranches, listSnapshots } = deps;
   const tokenOk = (req: import('http').IncomingMessage, url: URL, body?: Record<string, unknown>): boolean =>
     !getToken() || url.searchParams.get('token') === getToken() ||
     req.headers['x-eem-admin'] === getToken() || (!!body && body.token === getToken());
@@ -162,6 +172,51 @@ function createAdmin(deps: AdminDeps): { handleAdmin: (req: import('http').Incom
       res.end(JSON.stringify({
         eem: EEM_VERSION, protocol: PROTOCOL_VERSION, uptime: process.uptime(),
         sessions: Array.from(sessions.sessions.values()).map(sessionJson)
+      }));
+      return true;
+    }
+    // The branch and snapshot view, for the web client.
+    //
+    // Read-only on purpose. Every mutation here has a side effect on a mission
+    // somebody is editing, and going through HTTP would mean a second
+    // implementation of branch switching, merging and restore - three of the
+    // operations where a subtle difference from the `v:1` path produces a wrong
+    // mission rather than an error. So this route reports, and the browser
+    // either asks a real Eden client to do it or waits for the broadcast.
+    //
+    // `current` is a list, not a single name, because branches are per client:
+    // two people on main and one on a feature branch is a normal state, and a
+    // single "current" would be a lie in the exact case that matters.
+    if (req.method === 'GET' && path === '/admin/api/git') {
+      if (!tokenOk(req, url)) { res.writeHead(403, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'admin-denied' })); return true; }
+      const id = url.searchParams.get('sessionId') || '';
+      const s = sessions.get(id);
+      if (!s) { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'unknown-session' })); return true; }
+      // The same guard the `v:1` snapshot.list handler applies, and for the same
+      // reason: a session that has never been snapshotted has no list until the
+      // first snapshot is materialised. Without this the web view shows an empty
+      // list where the Eden dialog shows one entry, and the whole point of
+      // serving branchList/snapshotList rather than reshaping them here is that
+      // the two views cannot disagree.
+      if (!s.snapshot) takeSnapshot(s);
+      const byBranch = new Map<string, string[]>();
+      for (const [cid, c] of s.clients) {
+        const b = (c && c.branch) || 'main';
+        const who = (c && c.name) || cid;
+        if (!byBranch.has(b)) byBranch.set(b, []);
+        (byBranch.get(b) as string[]).push(who);
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        sessionId: s.sessionId,
+        revision: s.revision,
+        branches: listBranches(s),
+        snapshots: listSnapshots(s),
+        byBranch: Object.fromEntries(byBranch),
+        players: Array.from(s.clients.entries()).map(([cid, c]) => ({
+          clientId: cid, name: (c && c.name) || cid, role: (c && c.role) || 'player',
+          ready: !!(c && c.ready), connected: !!(c && c.connected), branch: (c && c.branch) || 'main'
+        }))
       }));
       return true;
     }

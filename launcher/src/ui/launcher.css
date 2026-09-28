@@ -530,3 +530,67 @@ body {
   font-family: var(--mono); font-size: var(--type-micro); line-height: 1.45;
   white-space: pre-wrap; word-break: break-all;
 }
+/* ---------------------------------------------------------------------------
+   GIT panel: branches and snapshots.
+
+   The first table in the launcher. Everything else in this app is a form or a
+   list of buttons, because the Eden dialog cannot do better - so this panel is
+   also the proof that the web surface is worth having. Two columns of numbers
+   that line up is one <table> and zero idc.
+
+   Only tokens, no literals: tools/theme.test.mjs fails the build on a colour
+   written out by hand, which is what keeps the palette a single source.
+   --------------------------------------------------------------------------- */
+.git__bar {
+  display: flex; align-items: center; gap: var(--sp-2);
+  padding: var(--sp-3) var(--sp-4);
+  border-bottom: 1px solid var(--line);
+}
+.git__label { font-size: var(--type-small); color: var(--fg-2); }
+.git__auto  { font-size: var(--type-small); color: var(--fg-2); display: flex; align-items: center; gap: var(--sp-1); cursor: pointer; }
+#gitSession { flex: 1; min-width: 0; }
+
+.git__cols { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-4); padding: var(--sp-3) var(--sp-4); }
+@media (max-width: 900px) { .git__cols { grid-template-columns: 1fr; } }
+
+.git__col { min-width: 0; }
+.git__h {
+  margin: 0 0 var(--sp-2); font-size: var(--type-small); font-weight: 600;
+  text-transform: uppercase; letter-spacing: .08em; color: var(--fg-3);
+}
+
+.git__table { width: 100%; border-collapse: collapse; font-size: var(--type-small); }
+.git__table th {
+  text-align: left; font-weight: 500; color: var(--fg-3);
+  padding: 0 var(--sp-2) var(--sp-1) 0; border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+.git__table td {
+  padding: 5px var(--sp-2) 5px 0; border-bottom: 1px solid var(--line);
+  color: var(--fg-1); vertical-align: top;
+}
+.git__table .num { text-align: right; padding-right: 0; }
+.git__table td.num { text-align: right; font-family: var(--mono); color: var(--fg-2); }
+.git__table tbody tr:hover td { background: var(--hover-bg); color: var(--fg-0); }
+.git__table .mono { font-family: var(--mono); }
+
+.git__name { color: var(--fg-0); }
+.git__name--here { color: var(--accent); font-weight: 600; }
+.git__badge {
+  display: inline-block; margin-left: var(--sp-1); padding: 0 var(--sp-1);
+  border: 1px solid var(--accent-dim); border-radius: var(--r-sm);
+  color: var(--accent); font-size: var(--type-nano); text-transform: uppercase;
+}
+.git__empty td { color: var(--fg-3); text-align: center; padding: var(--sp-3) 0; }
+
+.git__people { padding: 0 var(--sp-4) var(--sp-3); }
+.git__chips { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.git__group {
+  display: flex; align-items: baseline; gap: var(--sp-2);
+  padding: var(--sp-1) var(--sp-2);
+  background: var(--bg-0); border: 1px solid var(--line); border-radius: var(--r-sm);
+}
+.git__group b { color: var(--accent); font-family: var(--mono); font-size: var(--type-small); font-weight: 600; }
+.git__group span { color: var(--fg-2); font-size: var(--type-micro); }
+
+.git__rev { font-family: var(--mono); font-size: var(--type-micro); color: var(--fg-3); }

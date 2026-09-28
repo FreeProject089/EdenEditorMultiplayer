@@ -686,6 +686,7 @@ function init() {
   $('#btnOpenRptDir').addEventListener('click', () => openFolder('rpt'));
   loadAdmin();
   loadLogs();
+  initGit();
 
   $('#btnHost').addEventListener('click', async () => {
     try {
@@ -736,3 +737,168 @@ function init() {
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
 else init();
+
+/* -- git: branches and snapshots ---------------------------------------- */
+/* Read-only, and that is a decision rather than a limitation.
+ *
+ * The first instinct was to put switch / merge / restore buttons here too. It
+ * is the wrong instinct: those three mutate a mission in progress, and the
+ * server already implements them over `v:1` with a permission check, a merge
+ * strategy and an explicit confirmation. A second implementation behind HTTP
+ * would look finished and differ only in the cases nobody notices - a stale
+ * revision, a branch deleted two seconds ago, a restore landing one revision
+ * late. A view that cannot corrupt anything is worth more than four buttons
+ * that might.
+ *
+ * Eden remains the place where you act. This panel answers "what does the
+ * session look like right now", which is the question the dialog answers badly:
+ * a listbox cannot show two columns, and two listboxes cannot reflow.
+ *
+ * ASCII only in this block. PowerShell's Add-Content rewrote the whole file in
+ * the system codepage once and turned every accented character in the
+ * pre-existing code into U+FFFD, which check_encoding caught and which would
+ * otherwise have been eleven silent changes to lines nobody was editing.
+ */
+
+const git = {
+  sessionId: '',
+  auto: false,
+  timer: 0,
+  lastGood: null
+};
+
+function gitEmpty(tbody, cols, text) {
+  tbody.replaceChildren();
+  const tr = el('tr', 'git__empty');
+  const td = el('td', null, text);
+  td.colSpan = cols;
+  tr.appendChild(td);
+  tbody.appendChild(tr);
+}
+
+function gitAgo(ms) {
+  if (!ms) return '';
+  const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
+  if (s < 60) return s + ' s';
+  if (s < 3600) return Math.round(s / 60) + ' min';
+  if (s < 86400) return Math.round(s / 3600) + ' h';
+  return Math.round(s / 86400) + ' j';
+}
+
+function renderBranches(rows, byBranch) {
+  const tb = $('#gitBranches');
+  if (!rows.length) { gitEmpty(tb, 5, 'aucune branche'); return; }
+  tb.replaceChildren();
+  for (const b of rows) {
+    const here = Array.isArray(byBranch[b.name]) && byBranch[b.name].length > 0;
+    const tr = el('tr');
+    const name = el('td', null);
+    name.appendChild(el('span', 'git__name' + (here ? ' git__name--here' : ''), b.name));
+    if (here) name.appendChild(el('span', 'git__badge', byBranch[b.name].length + ' ici'));
+    tr.appendChild(name);
+    tr.appendChild(el('td', 'num', String(b.base)));
+    tr.appendChild(el('td', 'num', String(b.head)));
+    tr.appendChild(el('td', 'num', String(b.commits)));
+    tr.appendChild(el('td', null, b.by || '-'));
+    tb.appendChild(tr);
+  }
+}
+
+function renderSnaps(rows) {
+  const tb = $('#gitSnaps');
+  if (!rows.length) { gitEmpty(tb, 4, 'aucun snapshot'); return; }
+  tb.replaceChildren();
+  // Newest first. The server lists ascending because that is the order they
+  // were taken, and a human reading this wants the latest at the top.
+  for (const s of [...rows].reverse()) {
+    const tr = el('tr');
+    tr.appendChild(el('td', 'num', 'r' + s.revision));
+    tr.appendChild(el('td', null, s.label || '-'));
+    const d = el('td', 'num', (s.digest || '').slice(0, 8));
+    d.title = s.digest || '';
+    tr.appendChild(d);
+    tr.appendChild(el('td', 'num', gitAgo(s.createdAt)));
+    tb.appendChild(tr);
+  }
+}
+
+function renderByBranch(byBranch) {
+  const box = $('#gitByBranch');
+  const wrap = $('#gitPeople');
+  const names = Object.keys(byBranch || {});
+  if (!names.length) { wrap.hidden = true; box.replaceChildren(); return; }
+  wrap.hidden = false;
+  box.replaceChildren();
+  for (const n of names.sort()) {
+    const g = el('div', 'git__group');
+    g.appendChild(el('b', null, n));
+    g.appendChild(el('span', null, (byBranch[n] || []).join(', ')));
+    box.appendChild(g);
+  }
+}
+
+function renderGit(data) {
+  git.lastGood = data;
+  renderBranches(data.branches || [], data.byBranch || {});
+  renderSnaps(data.snapshots || []);
+  renderByBranch(data.byBranch || {});
+  const chip = $('#gitChip');
+  chip.dataset.state = 'up';
+  chip.textContent = (data.branches || []).length + ' b / ' + (data.snapshots || []).length + ' s';
+  $('#gitRev').textContent = 'rev. ' + data.revision + ' / ' + (data.players || []).length + ' joueur(s)';
+}
+
+function gitFail(msg) {
+  const chip = $('#gitChip');
+  chip.dataset.state = 'down';
+  chip.textContent = msg;
+  // The previous good render stays on screen. Blanking the tables on a
+  // transient failure would make a flaky network look like a lost session.
+  if (!git.lastGood) {
+    gitEmpty($('#gitBranches'), 5, msg);
+    gitEmpty($('#gitSnaps'), 4, msg);
+  }
+}
+
+async function loadGit() {
+  if (!git.sessionId) { gitFail('aucune session'); return; }
+  try {
+    renderGit(await api('/api/git?sessionId=' + encodeURIComponent(git.sessionId)));
+  } catch (e) {
+    gitFail(e.status === 403 ? 'jeton requis' : 'indisponible');
+  }
+}
+
+async function fillGitSessions() {
+  const sel = $('#gitSession');
+  const wanted = sel.value;
+  try {
+    const d = await api('/api/sessions');
+    const list = d.sessions || [];
+    sel.replaceChildren();
+    const none = el('option', null, list.length ? 'Choisir une session...' : 'aucune session ouverte');
+    none.value = '';
+    sel.appendChild(none);
+    for (const s of list) {
+      const o = el('option', null, (s.title || s.sessionId || '?') + ' / ' + (s.players ?? 0) + '/' + (s.maxPlayers ?? '?'));
+      o.value = s.sessionId;
+      sel.appendChild(o);
+    }
+    if (wanted && list.some((s) => s.sessionId === wanted)) sel.value = wanted;
+    else if (list.length === 1) sel.value = list[0].sessionId;
+    git.sessionId = sel.value;
+  } catch (e) {
+    gitFail('serveur injoignable');
+  }
+}
+
+function initGit() {
+  $('#gitRefresh').addEventListener('click', () => { fillGitSessions(); loadGit(); });
+  $('#gitSession').addEventListener('change', (e) => { git.sessionId = e.target.value; loadGit(); });
+  $('#gitAuto').addEventListener('change', (e) => {
+    git.auto = e.target.checked;
+    if (git.timer) { clearInterval(git.timer); git.timer = 0; }
+    if (git.auto) git.timer = setInterval(loadGit, 3000);
+  });
+  fillGitSessions().then(loadGit);
+}

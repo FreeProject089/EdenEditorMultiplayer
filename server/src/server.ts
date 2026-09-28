@@ -1152,10 +1152,13 @@ function createServer(opts?: ServerOpts): {
     return diff === 0;
   };
 
-  const admin = createAdmin({
-    sessions, peers, takeSnapshot, broadcast, eventLog,
-    getToken: () => adminToken
-  });
+const admin = createAdmin({
+  sessions, peers, takeSnapshot, broadcast, eventLog,
+  getToken: () => adminToken,
+  // The same projections `v:1` sends, so the browser view and the Eden dialog
+  // cannot show two different branch lists for one session.
+  listBranches: branchList, listSnapshots: snapshotList
+});
 
   const httpServer: import('http').Server = http.createServer(
     (req: import('http').IncomingMessage, res: import('http').ServerResponse) => {

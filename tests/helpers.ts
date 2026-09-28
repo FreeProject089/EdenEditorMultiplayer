@@ -294,6 +294,31 @@ class SimEden {
     this.ws.send({ v: 1, kind: 'op.submit', op });
     return op;
   }
+  /** Poll the frames this client received for one of `kind`, oldest first.
+   *
+   * The reason this exists: SimEden runs its own read loop, and `_onFrame`
+   * routes everything into `this.broadcasts`. Reading `this.ws.inbox` or
+   * `this.ws.next()` therefore does not see replies at all - not `ping`, not
+   * `branch.list`, nothing. Which reads as "the server is silent" and costs a
+   * long detour to discover. `_findInInbox` looks in the wrong place for the
+   * same reason.
+   *
+   * Oldest-first because tests ask for the first thing that arrives after an
+   * action; a later frame of the same kind is a different fact.
+   */
+  async waitFor(kind: string, timeoutMs?: number): Promise<WsMessage> {
+    const deadline = Date.now() + (timeoutMs || 5000);
+    for (;;) {
+      for (let i = 0; i < this.broadcasts.length; i++) {
+        if (this.broadcasts[i].kind === kind) return this.broadcasts.splice(i, 1)[0];
+      }
+      if (Date.now() >= deadline) {
+        const seen = this.broadcasts.map((m) => m.kind).join(',') || 'none';
+        throw new Error(`${this.clientId}: timeout waiting for kind=${kind} (saw: ${seen})`);
+      }
+      await new Promise((r) => setTimeout(r, 20));
+    }
+  }
   async waitForRevision(rev: number, timeoutMs?: number): Promise<boolean> {
     const deadline = Date.now() + (timeoutMs || 5000);
     while (Date.now() < deadline) {

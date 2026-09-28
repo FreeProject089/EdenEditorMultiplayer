@@ -223,6 +223,77 @@
       </footer>
     </section>
 
+    <!-- GIT: branches and snapshots, the part of the product that never
+         fitted in an Eden control. Every button in the in-game dialog is a
+         native RscButton, and every one of them is limited to a label, a
+         colour and a rectangle: a list is a listbox, a listbox cannot show two
+         columns, and two listboxes cannot sit in a row that reflows. Here it is
+         a <table> and it works.
+
+         Read-only on purpose. Switching a branch, merging and restoring all
+         mutate a mission somebody is editing, and they are already implemented
+         once in the `v:1` path with a permission check and a merge strategy.
+         A second implementation behind HTTP would differ in exactly the cases
+         that are hard to notice: a stale revision, a branch that no longer
+         exists, a restore that lands one revision late. So this view reports,
+         and the change is made in Eden where the confirmation dialog already
+         lives. -->
+    <section class="panel" id="panel-git">
+      <header class="panel__head">
+        <h2>Branches &amp; snapshots</h2>
+        <span class="chip" id="gitChip" data-state="unknown">&mdash;</span>
+      </header>
+
+      <p class="note">
+        Lecture seule. Changer de branche, fusionner et restaurer se font dans
+        Eden&nbsp;: ces actions modifient une mission en cours et le serveur
+        les applique avec une v&eacute;rification de permission, une strat&eacute;gie
+        de fusion et une confirmation.
+      </p>
+
+      <div class="git__bar">
+        <label class="git__label" for="gitSession">Session</label>
+        <select class="input input--sm" id="gitSession">
+          <option value="">Choisir une session&hellip;</option>
+        </select>
+        <button class="btn btn--ghost btn--sm" id="gitRefresh">Actualiser</button>
+        <label class="git__auto">
+          <input type="checkbox" id="gitAuto" /> suivre
+        </label>
+      </div>
+
+      <div class="git__cols">
+        <div class="git__col">
+          <h3 class="git__h">Branches</h3>
+          <table class="git__table">
+            <thead>
+              <tr><th>branche</th><th>base</th><th class="num">t&ecirc;te</th><th class="num">ops</th><th>par</th></tr>
+            </thead>
+            <tbody id="gitBranches"><tr class="git__empty"><td colspan="5">aucune session</td></tr></tbody>
+          </table>
+        </div>
+
+        <div class="git__col">
+          <h3 class="git__h">Snapshots</h3>
+          <table class="git__table">
+            <thead>
+              <tr><th class="num">r&eacute;v</th><th>libell&eacute;</th><th>cr&eacute;&eacute;</th><th class="num">taille</th></tr>
+            </thead>
+            <tbody id="gitSnaps"><tr class="git__empty"><td colspan="4">aucune session</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="git__people" id="gitPeople" hidden>
+        <h3 class="git__h">Qui est sur quelle branche</h3>
+        <div class="git__chips" id="gitByBranch"></div>
+      </div>
+
+      <footer class="panel__foot">
+        <span class="git__rev" id="gitRev">&mdash;</span>
+      </footer>
+    </section>
+
   </div>
 </main>
 

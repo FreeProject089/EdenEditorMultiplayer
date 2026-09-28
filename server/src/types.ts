@@ -356,9 +356,10 @@ export interface SimEdenLike {
   allOps: Op[];
   emitted: number;
   broadcasts: WsMessage[];
-  connect(port: number, since?: number): Promise<WsMessage>;
-  local(op: Op): Op;
-  waitForRevision(rev: number, timeoutMs?: number): Promise<boolean>;
+    connect(port: number, since?: number): Promise<WsMessage>;
+    local(op: Op): Op;
+    waitFor(kind: string, timeoutMs?: number): Promise<WsMessage>;
+    waitForRevision(rev: number, timeoutMs?: number): Promise<boolean>;
   stateKey(): string;
   presence(selection?: string[], camera?: unknown): void;
   close(): void;
