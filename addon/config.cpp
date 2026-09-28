@@ -60,6 +60,7 @@ class CfgFunctions {
             file = "\eem\functions";
             class applyRemoteOp {};
             class applySingle {};
+            class applyDispatch {};
             class drainInbox {};
             class onSessionState {};
             class applyCreate {};

@@ -726,3 +726,21 @@ Server:
 The first milestone is successful only when the two clients converge to the same mission state without operation echo loops.
 
 Start by auditing the repository and the 3DEN API surface before writing the full implementation.
+
+
+
+
+
+
+
+
+
+
+
+------------------------------------------ 
+dans le menu dans eden ediot , les truc des couleur prends trop de place je pref sois couleur predef sois code hex as entrer ( si invalide sa le dis  ) et affiche la couleur du code hex dcp , ensuite les text et bouton parfois de supper pose ( image 1 - 3) et on peut tjr intéragir avec les element derriere la fentre de eem  bref tu gere faut que se sois clean visuellement , pas de addon v0.2.0 mais EEM Addon {Version} , ensuite 1 seul file ou je entre les diff version des diff truc que use eem  et sa propre version , bref tu gere! (ya des truc qui resemble as des bouton mais quand tu click sa fait rien bref améliore le tout 
+--
+ajj d'autre test et bench , puis test multi ect... un vrais test real , puis un truc pour un stress test multi et stresstest mauvaise co , bonne co mais bcp d'user , same mais avec diff lvl de co , autre test sur les perf et sync , puis opti / améliorer selon result , et ajouter un .bat qui build et lance le jeu en mode test  , ajoute au ci le truc qui lance des test ect.. d'opti et qui compare si possible avec le test précédent si ya bref tu gere!, si possible pentest ect.. bref tu gere!
+--
+maybe faire un truc comme https://github.com/doombadroid/arma-webui pour l'interface dans arma eden editor ( notre propre version du mod biensure! sans crediter le user car inutile just l'idée de base avoir un render html css js dans arma 3 avec api ou jsp trop bref tu gere! (et dcp profit en pour opti , et améliorer de fou le visuel que il sois pro et clean (et ai la doc inclue et render .md , mais aussi page about propre , et composent select couleur comme image 4)) que enbref tout sois clean et pro 
+--

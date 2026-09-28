@@ -335,6 +335,21 @@
     // it back afterwards is part of the diagnosis.
     [_re15] call EEM_fnc_applyRemoteOp;
 
+    // Wait for the deferred history block before asserting.
+    //
+    // collect3DENHistory runs its code DEFERRED, so right after applyRemoteOp the
+    // operation is accepted and ordered - `appliedTo` is already correct - but
+    // the effect has not happened and there is no `applyCreate` line in the log
+    // yet. Asserting that synchronously reported a missing entity for an
+    // operation that was merely still in flight.
+    //
+    // A plain sleep, deliberately. An earlier version used waitUntil with a
+    // nested code block capturing _waitFrom and a get3DENEntity "1"; both are
+    // compile errors here ("Type Chaine, Nombre attendu", and the same
+    // line-boundary trap as everywhere else in this repo), and a test that does
+    // not compile takes the whole file with it.
+    sleep 0.5;
+
     // Where exactly does it stop? Three distinct questions, in order.
     //
     // Presence in a HashMap is tested with a SENTINEL, not nil: getOrDefault
