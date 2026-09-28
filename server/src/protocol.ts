@@ -103,12 +103,27 @@ function cleanText(v: unknown, max: number): string | undefined {
   return t.slice(0, max);
 }
 
+const MAX_PLAYERS_PER_SESSION = 64;
+
 function sanitizeSettings(input: unknown): SettingsInput {
   const out: SettingsInput = {};
   if (!isObject(input)) return out;
   if (typeof input.password === 'string' && input.password.length <= 128) out.password = input.password;
-  if (Number.isInteger(input.maxPlayers) && (input.maxPlayers as number) >= 1 && (input.maxPlayers as number) <= 64) {
-    out.maxPlayers = input.maxPlayers as number;
+  // Clamp, do not drop.
+  //
+  // This used to be `(input.maxPlayers >= 1 && input.maxPlayers <= 64)`, so
+  // asking for 68 left the key out of the sanitised settings entirely and the
+  // session kept its DEFAULT of 16. No error, no clamp, no message: a host who
+  // typed 100 into the Eden dialog's "MAX PLAYERS" field got a 16-player room
+  // and nothing anywhere said so. Found by tests/stress.test.ts, which asked for
+  // 66 clients and was told "session-full max 16 players".
+  //
+  // Bounding is the right answer because the request is still understood: a host
+  // asking for more than the ceiling gets the ceiling, which is a room they can
+  // fill, instead of the default, which is a room they did not ask for and
+  // cannot explain.
+  if (Number.isInteger(input.maxPlayers) && (input.maxPlayers as number) >= 1) {
+    out.maxPlayers = Math.min(input.maxPlayers as number, MAX_PLAYERS_PER_SESSION);
   }
   if (isObject(input.permissions)) {
     const perms: Partial<Permissions> = {};
@@ -195,7 +210,7 @@ function errorFrame(code: string, detail?: string): string {
 module.exports = {
   PROTOCOL_VERSION, EEM_VERSION, eemMajor, CLIENT_KINDS, OP_TYPES,
   ROLES, DEFAULT_PERMISSIONS, OP_PERMISSION,
-  CODE_ALPHABET, CODE_RE, BRANCH_RE,
+  CODE_ALPHABET, CODE_RE, BRANCH_RE, MAX_PLAYERS_PER_SESSION,
   validateEnvelope, validateOp, errorFrame, isObject,
   normalizeCode, validCode, validRole, validVisibility, sanitizeSettings, sanitizeModList, missingMods
 };
