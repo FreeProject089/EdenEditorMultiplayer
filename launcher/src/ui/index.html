@@ -110,12 +110,66 @@
 
       <ul class="mods" id="modList"></ul>
 
-      <footer class="panel__foot panel__foot--row">
-        <button class="btn btn--ghost btn--sm" id="btnModsNone">Tout désactiver</button>
-        <a class="btn btn--secondary btn--sm" id="btnExportPreset" href="/api/mods/preset">Exporter le preset</a>
-        <code class="modarg" id="modArg">@EEM</code>
-      </footer>
-    </section>
+        <footer class="panel__foot panel__foot--row">
+          <div class="bulk" role="group" aria-label="Actions groupées sur les mods">
+            <button class="btn btn--ghost btn--sm" id="btnModsAll">Tout activer</button>
+            <button class="btn btn--ghost btn--sm" id="btnModsNone">Tout désactiver</button>
+            <button class="btn btn--ghost btn--sm" id="btnModsInvert">Inverser</button>
+          </div>
+          <a class="btn btn--secondary btn--sm" id="btnExportPreset" href="/api/mods/preset">Exporter le preset</a>
+          <code class="modarg" id="modArg">@EEM</code>
+        </footer>
+
+        <!-- Activation sets: "the twelve mods I actually use", saved once.
+             Separate from the Arma preset above, which is about what the GAME
+             needs rather than what the user wants loaded. -->
+        <div class="sets" id="modSets" hidden>
+          <span class="sets__label">Jeux d'activation</span>
+          <div class="sets__row">
+            <input class="sets__name" id="setName" type="text" maxlength="40"
+                   placeholder="Nom, ex. :coop" aria-label="Nom du jeu d'activation" />
+            <button class="btn btn--ghost btn--sm" id="btnSetSave">Enregistrer la sélection</button>
+          </div>
+          <ul class="sets__list" id="setList"></ul>
+        </div>
+      </section>
+
+      <!-- ADMIN: for whoever runs the sessions, not for everyone.
+           The launcher already proxies the token-gated routes; this is the door,
+           and it says plainly when no token is configured rather than failing
+           on click. -->
+      <section class="panel" id="panel-admin">
+        <header class="panel__head">
+          <h2>Administration</h2>
+          <span class="chip" id="adminChip" data-state="unknown">—</span>
+        </header>
+
+        <p class="note">
+          Pour <strong>ceux qui gèrent les sessions</strong> : codes de connexion,
+          fermeture d'une session, vue d'ensemble. Ces actions passent par le
+          serveur EEM et exigent un jeton&nbsp;— le launcher ne les invente pas.
+        </p>
+
+        <div class="admin" id="adminBox">
+          <div class="admin__row">
+            <span class="admin__k">Jeton configuré</span>
+            <span class="admin__v" id="adminTokenState">inconnu</span>
+          </div>
+          <div class="admin__row">
+            <span class="admin__k">Serveur</span>
+            <span class="admin__v mono" id="adminServer">—</span>
+          </div>
+          <div class="admin__row">
+            <span class="admin__k">Sessions ouvertes</span>
+            <span class="admin__v" id="adminSessionCount">—</span>
+          </div>
+          <div class="admin__actions">
+            <button class="btn btn--ghost btn--sm" id="btnAdminRefresh">Actualiser</button>
+            <a class="btn btn--ghost btn--sm" id="btnAdminOpen" href="#" target="_blank" rel="noopener">Ouvrir le panneau serveur</a>
+          </div>
+          <p class="note note--tight" id="adminHint" hidden></p>
+        </div>
+      </section>
 
     <!-- INSTALL -->
     <section class="panel" id="panel-install">
@@ -165,8 +219,13 @@
     <h2>Documentation</h2>
     <button class="btn btn--icon" id="btnDocsClose" aria-label="Fermer">✕</button>
   </header>
-  <ul class="doclist" id="docList"></ul>
-  <pre class="docbody" id="docBody" hidden></pre>
+    <ul class="doclist" id="docList"></ul>
+    <nav class="doctoc" id="docToc" hidden aria-label="Sommaire"></nav>
+    <!-- A div, not a pre. A pre preserves whitespace and cannot hold block
+         elements, so rendered Markdown was impossible inside it: the panel
+         needed textContent, textContent showed raw pipes and hashes, and the
+         text path produced "[object Object]". All three symptoms, one element. -->
+    <div class="docbody" id="docBody" hidden></div>
 </aside>
 
 <!-- ── credits ──────────────────────────────────────────────────────── -->
@@ -182,6 +241,6 @@
 
 <div class="toasts" id="toasts" aria-live="polite"></div>
 
-<script src="/launcher.js"></script>
+<script type="module" src="/launcher.js"></script>
 </body>
 </html>

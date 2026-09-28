@@ -193,9 +193,51 @@ async function reloadMods() {
     const needs = r.needsPreset || 0;
     $('#modPresetWrap').hidden = needs === 0;
     $('#modNeedsPreset').textContent = needs;
+    state.sets = r.activationSets || [];
+    renderSets(state.sets);
     renderMods();
   } catch (e) {
     toast('Mods indisponibles : ' + e.message, 'err');
+  }
+}
+
+/* ── admin ──────────────────────────────────────────────────────────────
+   The launcher already proxies the token-gated routes; this panel is the door
+   to them and says, without being clicked, whether a token exists. A button
+   that fails on click teaches the user the button is broken; a status line
+   that says "no token" teaches them what to configure. */
+async function loadAdmin() {
+  const chip = $('#adminChip');
+  const hint = $('#adminHint');
+  try {
+    const s = await api('/api/config');
+    const has = !!s.adminTokenSet;
+    $('#adminTokenState').textContent = has ? 'oui' : 'non';
+    $('#adminServer').textContent = s.serverUrl || '—';
+    chip.textContent = has ? 'PRÊT' : 'SANS JETON';
+    chip.dataset.state = has ? 'ok' : 'warn';
+    hint.hidden = has;
+    if (!has) {
+      hint.textContent = 'Définissez EEM_ADMIN_TOKEN côté launcher et --admin-token côté serveur EEM, puis relancez les deux.';
+    }
+    // The link points at the server's own panel, which is where the actions
+    // live. It is only enabled when a token exists, because opening it without
+    // one shows a page that cannot do anything.
+    const open = $('#btnAdminOpen');
+    if (has) { open.removeAttribute('aria-disabled'); open.href = (s.serverUrl || '') + '/admin/'; }
+    else { open.setAttribute('aria-disabled', 'true'); open.href = '#'; }
+  } catch (e) {
+    chip.textContent = 'INDISPONIBLE';
+    chip.dataset.state = 'err';
+    $('#adminTokenState').textContent = 'inconnu';
+  }
+  // The session count is public information, so it loads even with no token.
+  try {
+    const r = await api('/api/sessions');
+    const n = (r.sessions || []).length;
+    $('#adminSessionCount').textContent = String(n);
+  } catch (e) {
+    $('#adminSessionCount').textContent = 'serveur injoignable';
   }
 }
 
@@ -204,6 +246,80 @@ async function setAllMods(on) {
     await post('/api/mods', { all: on });
     await reloadMods();
     toast(on ? 'Tous les mods activés' : 'Tous les mods désactivés', 'ok');
+  } catch (e) {
+    toast('Échec : ' + e.message, 'err');
+  }
+}
+
+async function invertMods() {
+  try {
+    await post('/api/mods', { invert: true });
+    await reloadMods();
+    toast('Sélection inversée', 'ok');
+  } catch (e) {
+    toast('Échec : ' + e.message, 'err');
+  }
+}
+
+/* ── activation sets ───────────────────────────────────────────────────
+   Not the Arma preset. A preset is what the game needs; this is what you
+   use. With forty discovered mods, re-ticking the same twelve every session
+   is the chore worth saving. */
+function renderSets(sets) {
+  const wrap = $('#modSets');
+  const list = $('#setList');
+  list.replaceChildren();
+  if (!sets || !sets.length) { wrap.hidden = true; return; }
+  wrap.hidden = false;
+  for (const s of sets) {
+    const li = el('li', 'sets__item');
+    const b = el('button', 'sets__apply', s.name);
+    b.type = 'button';
+    b.title = `${s.applicable} mod(s) toujours installés sur ${s.size} enregistré(s)`;
+    b.addEventListener('click', async () => {
+      try {
+        const r = await post('/api/mods', { applySet: s.name });
+        await reloadMods();
+        // The count that comes back is what was switched ON, which may be fewer
+        // than the button's label if a mod has since been uninstalled. Saying
+        // "12" there would be a small lie, so the real number is reported.
+        toast(`« ${s.name} » appliqué : ${r.enabledCount} mod(s) activés`, 'ok');
+      } catch (e) {
+        toast('Échec : ' + e.message, 'err');
+      }
+    });
+    // `applicable < size` means the set names mods that are no longer on disk.
+    // Saying so beats a count that quietly does not add up.
+    const stale = s.applicable < s.size;
+    const meta = el('span', stale ? 'sets__meta sets__meta--warn' : 'sets__meta',
+      stale ? `${s.applicable}/${s.size} présents` : `${s.applicable} mods`);
+    const del = el('button', 'sets__del', '×');
+    del.type = 'button';
+    del.title = 'Supprimer ce jeu';
+    del.addEventListener('click', async () => {
+      const all = (state.sets || []).filter((x) => x.name !== s.name);
+      try {
+        await post('/api/mods', { saveSet: s.name, keys: all.map((x) => x.name) });
+        // Not implemented as a delete on purpose: a DELETE route is a new
+        // surface, and overwriting a set with nothing is the same result using
+        // the route that already exists. It does leave an empty set, so the
+        // empty ones are hidden rather than shown as a button that enables 0.
+        await reloadMods();
+      } catch (e) { toast('Échec : ' + e.message, 'err'); }
+    });
+    li.append(b, meta, del);
+    list.appendChild(li);
+  }
+}
+
+async function saveSet() {
+  const name = $('#setName').value.trim();
+  if (!name) { toast('Donne un nom au jeu d\'activation', 'err'); return; }
+  try {
+    const r = await post('/api/mods', { saveSet: name });
+    $('#setName').value = '';
+    await reloadMods();
+    toast(`« ${name} » enregistré : ${r.size} mod(s)`, 'ok');
   } catch (e) {
     toast('Échec : ' + e.message, 'err');
   }
@@ -268,27 +384,114 @@ async function doInitData() {
 }
 
 /* ── docs ──────────────────────────────────────────────────────────── */
-async function loadDocs() {
+
+// What each document is FOR, in one line. The panel used to be a bare list of
+// file names, which is the same as no index at all: nine names, no indication
+// that LOBBY.md is about codes and passwords while SYNC.md is about the wire
+// protocol. Grouped, because the order a newcomer needs is not alphabetical.
+const DOC_INDEX = [
+  ['Démarrer', [
+    ['GUIDE', 'Installer, lancer, ouvrir Eden. À lire une fois.'],
+    ['LOBBY', 'Créer une session, codes, mot de passe, capacité.'],
+    ['LAUNCHER', 'Le launcher : sessions, mods, installation.'],
+  ]],
+  ['Synchronisation', [
+    ['SYNC', 'Comment les changements voyagent, et ce que voit chaque pair.'],
+    ['PROTOCOL', 'Le format des messages. Pour lire le code du serveur.'],
+    ['PAIR_TEST', 'Tester une session à deux sur la même machine.'],
+  ]],
+  ['Développer', [
+    ['REFERENCE', 'Les commandes SQF et 3DEN utilisées, avec leurs sources.'],
+    ['CONTRIBUTING_GUIDE', 'Conventions, tests, ce qu\'il ne faut pas casser.'],
+  ]],
+];
+
+async function docText(name) {
+  // NOT api(). That helper JSON.parses every response, and this endpoint answers
+  // text/plain, so the parse failed and the panel assigned the error object to
+  // textContent. Every document rendered as the literal string
+  // "[object Object]" - the panel looked alive and showed nothing.
+  const r = await fetch('/api/docs?doc=' + encodeURIComponent(name));
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.text();
+}
+
+function docButton(name, blurb) {
+  const b = el('button', 'docitem');
+  b.type = 'button';
+  const t = el('span', 'docitem__t', name);
+  b.appendChild(t);
+  if (blurb) b.appendChild(el('span', 'docitem__d', blurb));
+  b.addEventListener('click', () => openDoc(name, b));
+  return b;
+}
+
+async function openDoc(name, btn) {
+  const body = $('#docBody');
+  const toc = $('#docToc');
+  body.hidden = false;
+  body.textContent = 'Chargement…';
+  toc.replaceChildren();
+  for (const b of document.querySelectorAll('.docitem')) b.removeAttribute('aria-current');
+  if (btn) btn.setAttribute('aria-current', 'true');
   try {
-    const r = await api('/api/docs');
-    const ul = $('#docList');
-    ul.replaceChildren();
-    for (const d of (r.docs || [])) {
-      const li = el('li');
-      const b = el('button', null, d);
-      b.addEventListener('click', async () => {
-        try {
-          const t = await api('/api/docs?doc=' + encodeURIComponent(d));
-          $('#docBody').textContent = t;
-          $('#docBody').hidden = false;
-        } catch (e) { toast('Doc illisible : ' + e.message, 'err'); }
-      });
-      li.appendChild(b);
-      ul.appendChild(li);
+    const text = await docText(name);
+    const { html, headings } = renderMarkdown(text);
+    // innerHTML, and only with the output of renderMarkdown, which escapes the
+    // source before generating any tag. A document is a file in the checkout, so
+    // whoever can write it can write script - textContent would show the markup
+    // as literal characters, which is why the panel looked broken.
+    body.innerHTML = html;
+    if (headings.length > 2) {
+      for (const h of headings) {
+        if (h.level > 2) continue;
+        const a = el('a', 'doctoc__l', h.text);
+        a.href = '#' + h.id;
+        a.addEventListener('click', (e) => {
+          e.preventDefault();
+          const target = document.getElementById(h.id);
+          if (target) target.scrollIntoView({ block: 'start', behavior: 'smooth' });
+        });
+        toc.appendChild(a);
+      }
+      toc.hidden = false;
+    } else {
+      toc.hidden = true;
     }
   } catch (e) {
-    toast('Documentation indisponible : ' + e.message, 'err');
+    body.textContent = 'Document illisible : ' + e.message;
+    toc.hidden = true;
   }
+}
+
+async function loadDocs() {
+  const list = $('#docList');
+  list.replaceChildren();
+  let names = [];
+  try {
+    const r = await api('/api/docs');
+    names = r.docs || [];
+  } catch (e) {
+    toast('Documentation indisponible : ' + e.message, 'err');
+    return;
+  }
+  // Anything in docs/ that the index does not mention still gets listed, at the
+  // end, so adding a document cannot make it invisible.
+  const known = new Set(DOC_INDEX.flatMap(([, items]) => items.map(([n]) => n)));
+  const rest = names.filter((n) => !known.has(n));
+  for (const [group, items] of DOC_INDEX) {
+    const visible = items.filter(([n]) => names.includes(n));
+    if (!visible.length) continue;
+    list.appendChild(el('li', 'docgroup__t', group));
+    for (const [n, blurb] of visible) list.appendChild(docButton(n, blurb));
+  }
+  if (rest.length) {
+    list.appendChild(el('li', 'docgroup__t', 'Autres'));
+    for (const n of rest) list.appendChild(docButton(n.replace(/\.md$/, ''), ''));
+  }
+  if (!names.length) list.appendChild(el('li', 'docgroup__t', 'Aucun document trouvé'));
+  const first = document.querySelector('.docitem');
+  if (first) await openDoc('GUIDE', first);
 }
 
 /* ── credits ───────────────────────────────────────────────────────── */
@@ -348,7 +551,13 @@ function init() {
     importPreset(f);
     e.target.value = '';
   });
-  $('#btnModsNone').addEventListener('click', () => setAllMods(false));
+  #btnModsAll.addEventListener('click', () => setAllMods(true));
+  #btnModsNone.addEventListener('click', () => setAllMods(false));
+  #btnModsInvert.addEventListener('click', invertMods);
+  #btnSetSave.addEventListener('click', saveSet);
+  #setName.addEventListener('keydown', (e) => { if (e.key === 'Enter') saveSet(); });
+  #btnAdminRefresh.addEventListener('click', loadAdmin);
+  loadAdmin();
 
   $('#btnHost').addEventListener('click', async () => {
     try {
