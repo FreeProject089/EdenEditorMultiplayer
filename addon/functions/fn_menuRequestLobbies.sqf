@@ -12,3 +12,7 @@
     private _empty = _d displayCtrl 33;
     if (!isNull _empty) exitWith { _empty ctrlSetText "loading lobbies..."; };
     diag_log "[EEM] lobby.list requested";
+    // The lobby list is about to be on screen, so it is the moment the terrain
+    // is re-asserted. Cheap (it only sends on a change) and it keeps the list
+    // honest for a host who switched map after creating the room.
+    [] call EEM_fnc_lobbyReportMap;

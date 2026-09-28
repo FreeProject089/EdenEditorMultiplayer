@@ -22,15 +22,28 @@
     if (_max < 1) then { _max = 8; };
     if (_max > 64) then { _max = 64; };
 
+    // The terrain, read from `worldName`, which is a 3DEN global. It is the only
+    // honest source: the client knows what it is editing and the server does
+    // not, and a terrain is exactly the kind of custom string (CUP, private mod)
+    // that a whitelist would reject.
+    //
+    // Sent at creation AND re-sent on every lobby refresh by fn_menuReportMap,
+    // because the host can switch terrain after creating the room and a lobby
+    // list that still says Altis is worse than one that says nothing.
+    private _map = worldName;
+    if !(_map isEqualType "") then { _map = ""; };
+    missionNamespace setVariable ["EEM_mapName", _map];
+
     // Every value is escaped on the way into the JSON body: a title containing
     // a quote would otherwise produce malformed JSON and a frame dropped with
     // no error at all. That is the same defect that hit fn_menuBranchMerge.sqf.
-    private _settings = format [',"title":"%1","topic":"%2","visibility":"%3","maxPlayers":%4,"password":"%5"',
+    private _settings = format [',"title":"%1","topic":"%2","visibility":"%3","maxPlayers":%4,"password":"%5","map":"%6"',
         ([_name] call EEM_fnc_jsonEscape),
         ([_topic] call EEM_fnc_jsonEscape),
         _visibility,
         _max,
-        ([_pass] call EEM_fnc_jsonEscape)];
+        ([_pass] call EEM_fnc_jsonEscape),
+        ([_map] call EEM_fnc_jsonEscape)];
 
     private _body = format ['{"v":1,"kind":"lobby.create","settings":{%1},"name":"%2","eemVersion":"%3","clientId":"%4"}',
         _settings,

@@ -96,13 +96,20 @@ class CfgFunctions {
             class menuOnLoad {};
             class menuWire {};
             class menuArm {};
-            class menuTab {};
+              class menuTab {};
+              // The audit is its own function because the inline version needed
+              // for -> if -> forEach and the preprocessor reported a missing
+              // brace on a balanced line. See fn_menuTabAudit.sqf.
+              class menuTabAudit {};
             class menuRequestLobbies {};
             class menuShowLobbies {};
             class menuJoinByCode {};
             class menuJoinSelected {};
             class menuSetVisibility {};
-            class menuHostCreate {};
+              class menuHostCreate {};
+              // Re-reports the terrain so a host who changes map after creating
+              // the room does not leave the lobby list claiming the old one.
+              class lobbyReportMap {};
             class menuAbout {};
             class menuOpenDocs {};
             class menuCopyInfo {};

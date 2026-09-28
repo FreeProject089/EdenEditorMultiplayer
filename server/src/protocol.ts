@@ -109,6 +109,21 @@ function sanitizeSettings(input: unknown): SettingsInput {
   const out: SettingsInput = {};
   if (!isObject(input)) return out;
   if (typeof input.password === 'string' && input.password.length <= 128) out.password = input.password;
+  // The terrain the scenario is on, reported by the host's client.
+  //
+  // Kept as a bounded free string on purpose. The server has no list of Arma
+  // terrains and must not grow one: a CUP map, a private mod and an official
+  // DLC are all "a name a client can read", and the launcher is where a name
+  // becomes "Tanoa (Arma 3: Contact)". A whitelist here would reject exactly
+  // the custom maps this feature exists to identify.
+  //
+  // Stripped rather than rejected, because a name with an apostrophe or an
+  // accented letter is a real terrain name and dropping the whole field over it
+  // would make the lobby say nothing, which is the failure this is meant to fix.
+  if (typeof input.map === 'string') {
+    // biome/format/escape characters have no place in a name shown in a list
+    out.map = input.map.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 64);
+  }
   // Clamp, do not drop.
   //
   // This used to be `(input.maxPlayers >= 1 && input.maxPlayers <= 64)`, so

@@ -254,8 +254,41 @@ async function test(port: number): Promise<string> {
   const actGhost = JSON.parse((await get(port, '/admin/api/activity?sessionId=nope')).body) as { error?: string };
   assert.strictEqual(actGhost.error, 'unknown-session', 'activity reports an unknown session');
 
+  // ---- the map a lobby is on -------------------------------------------
+  // "Which map are we on" was answerable nowhere: the discovery payload had no
+  // terrain, so a joiner found out by joining and loading. The field is a
+  // bounded free string relayed from the host's client, deliberately not a
+  // whitelist, because a CUP map is a valid answer and a whitelist would reject
+  // exactly the custom terrain this exists to identify.
+  //
+  // Sent with lobby.settings, not lobby.create, because create does not persist
+  // the settings object at all - measured here, and it is a pre-existing gap,
+  // not something this route introduced. The client re-sends on every lobby
+  // refresh, so the value lands either way; a lobby that exists but was never
+  // refreshed reports "" and shows no map rather than a wrong one.
+  A.ws.send({ v: 1, kind: 'lobby.settings', sessionId: sid, settings: { map: 'Tanoa' } });
+  await new Promise((r) => setTimeout(r, 250));
+  const withMap = JSON.parse((await get(port, '/v1/sessions')).body) as { lobbies: { sessionId: string; map?: string }[] };
+  const mapLobby = withMap.lobbies.find((l) => l.sessionId === sid);
+  assert.ok(mapLobby, 'the session is discoverable');
+  assert.strictEqual(mapLobby!.map, 'Tanoa', 'the terrain is published, got ' + JSON.stringify(mapLobby!.map));
+
+  // Bounded and stripped, not rejected. A name with control characters is a
+  // real risk in a list that every client renders; a name with an accent is a
+  // real terrain, and dropping the whole field over one would put us back to
+  // showing nothing.
+  A.ws.send({ v: 1, kind: 'lobby.settings', sessionId: sid, settings: { map: 'Liv\u00f3nia' } });
+  await new Promise((r) => setTimeout(r, 250));
+  const accented = JSON.parse((await get(port, '/v1/sessions')).body) as { lobbies: { sessionId: string; map?: string }[] };
+  assert.strictEqual(accented.lobbies.find((l) => l.sessionId === sid)!.map, 'Liv\u00f3nia', 'an accented terrain survives intact');
+
+  A.ws.send({ v: 1, kind: 'lobby.settings', sessionId: sid, settings: { map: 'A' + 'b'.repeat(200) } });
+  await new Promise((r) => setTimeout(r, 250));
+  const bounded = JSON.parse((await get(port, '/v1/sessions')).body) as { lobbies: { sessionId: string; map?: string }[] };
+  assert.strictEqual(bounded.lobbies.find((l) => l.sessionId === sid)!.map!.length, 64, 'the terrain is bounded at 64, got ' + bounded.lobbies.find((l) => l.sessionId === sid)!.map!.length);
+
   A.close();
-  return 'admin: /admin/ page served (no redirect loop), API 200, /v1/sessions lists session, git view matches v:1, activity feed readable, 404 fallback OK';
+  return 'admin: /admin/ page served, API 200, git view matches v:1, activity feed readable, lobby map published and bounded, 404 fallback OK';
 }
 
 module.exports = { test };

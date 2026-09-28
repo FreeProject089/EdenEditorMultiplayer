@@ -72,16 +72,54 @@ async function loadVersions() {
 }
 
 /* ── lobbies ───────────────────────────────────────────────────────── */
+/* Official terrains and the DLC that carries them.
+ *
+ * A lookup, not a whitelist, and the direction of that matters. The server
+ * relays whatever string the host's client reported, because a CUP map or a
+ * private mod is a perfectly good answer and a whitelist would reject exactly
+ * the custom terrain this is here to identify. So the raw name always displays;
+ * this only ADDS a human label when it recognises one. A map nobody recognises
+ * is shown as itself, which is the truth.
+ */
+const DLC = {
+  altis: 'Arma 3',
+  stratis: 'Arma 3',
+  tanoa: 'Arma 3: Contact',
+  apex: 'Arma 3: Apex',
+  livonia: 'Arma 3: Livonia',
+  'sang-kuplot': 'Arma 3: Contact',
+  desert: 'Arma 3: Contact',
+  woodland: 'Arma 3: Contact',
+  csm: 'Arma 3: Global Mobilization'
+};
+
+/** Terrain name -> what to show. Falls back to the raw name, capitalised. */
+function mapLabel(raw) {
+  if (!raw) return '';
+  const key = String(raw).toLowerCase();
+  const dlc = DLC[key];
+  if (dlc) return raw + ' · ' + dlc;
+  return raw;
+}
+
 function lobbyRow(l) {
-  const li = el('li', 'lobby');
-  const main = el('div', 'lobby__main');
-  const t = el('div', 'lobby__title' + (l.title ? '' : ' lobby__title--empty'), l.title || '(sans titre)');
-  const meta = el('div', 'lobby__meta');
-  const bits = [l.hostName || '?', l.players + '/' + l.maxPlayers];
-  if (l.topic) bits.push(l.topic);
-  if (l.eemVersion) bits.push('EEM ' + l.eemVersion);
-  if (l.branches) bits.push(l.branches + ' branche(s)');
-  meta.textContent = bits.join(' · ');
+    const li = el('li', 'lobby');
+    const main = el('div', 'lobby__main');
+    const t = el('div', 'lobby__title' + (l.title ? '' : ' lobby__title--empty'), l.title || '(sans titre)');
+    const meta = el('div', 'lobby__meta');
+    const bits = [l.hostName || '?', l.players + '/' + l.maxPlayers];
+    // The terrain leads the metadata: "which map" is the first question a joiner
+    // has, and the host name does not answer it.
+    if (l.map) bits.push(mapLabel(l.map));
+    if (l.topic) bits.push(l.topic);
+    if (l.eemVersion) bits.push('EEM ' + l.eemVersion);
+    if (l.branches) bits.push(l.branches + ' branche(s)');
+    // The mods the room needs, by name. The launcher can install exactly these,
+    // so a lobby that needs a map mod says which one instead of failing at join.
+    if (l.requiredMods && l.requiredMods.length) {
+      bits.push(l.requiredMods.map((m) => m.name).join(', '));
+    }
+    meta.textContent = bits.join(' · ');
   main.append(t, meta);
 
   const right = el('div', 'lobby__right');

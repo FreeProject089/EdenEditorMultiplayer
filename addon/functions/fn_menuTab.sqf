@@ -51,35 +51,6 @@
         } forEach (_panels select _i);
     };
 
-    // A panel switch is the only moment where the question "is anything on
-    // screen that does not belong to this tab" has an answer, so it is asked
-    // here. A control that nobody hides simply draws over the tab and nothing
-    // logs anything, which is why the overlap was reported as "the visual is
-    // still broken" with no idc attached to it.
-    //
-    // _owned is the flat union: every panel plus the chrome that is meant to
-    // stay on. It is written out rather than computed with nested forEach
-    // because the preprocessor does not reliably accept the nested form, and a
-    // table the reader can check by eye is worth more here than four lines
-    // saved. tools/check_dialog.cjs holds the same table and fails the build if
-    // the two ever disagree.
-    private _owned = [
-        10, 11, 12, 13, 14, 15, 19, 20, 21, 22, 23, 24, 70, 71, 72, 73, 74, 75, 76, 77,
-        30, 31, 32, 33, 34, 35, 36, 37, 38, 79,
-        40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 60, 61, 62, 63, 78,
-        50, 52, 53, 100, 101, 102, 103, 110, 111, 112, 113, 114, 120, 121, 122, 123, 124,
-        80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 200, 201, 202, 203, 204, 205, 206, 207,
-        129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143
-    ];
-    _owned sort true;
-    for "_i" from 10 to 143 do {
-        private _o = _i;
-        if (_owned find _o < 0) then {
-            private _c = _d displayCtrl _o;
-            if (!isNull _c) then { diag_log format ["[EEM] menuTab: idc %1 is on screen and in NO panel", _o]; };
-        };
-    };
-
     // Tab buttons: the active one reads bright, the others dim.
     //
     // `if (!isNull _c) exitWith { ... }` was here and it is a trap worth naming:
@@ -100,6 +71,11 @@
     } forEach _tabs;
 
     missionNamespace setVariable ["EEM_menuTab", _tab];
+    // Hand the active panel's ids to the audit rather than passing them: the
+    // audit runs after this function returns, and a list in missionNamespace is
+    // the one thing that survives that.
+    missionNamespace setVariable ["EEM_menuTabOwned", _panels select _tab];
+    [_tab] call EEM_fnc_menuTabAudit;
 
     // The Join tab is the one that shows live data, so ask for it on entry
     // rather than making the user press Refresh to see an empty list.
