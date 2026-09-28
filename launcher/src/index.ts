@@ -16,6 +16,15 @@ const mods: {
   entriesFromPreset(mods: unknown[]): unknown[];
   exportPreset(mods: unknown[]): string;
   preset(content: string): { ok: boolean; mods: unknown[]; reason?: string; modCount?: number };
+  saveSet(
+    st: { mods: unknown[]; extraArgs: string[]; activationSets?: { name: string; keys: string[]; updatedAt: number }[] },
+    name: unknown,
+    keys: unknown
+  ): { ok: true; sets: { name: string; keys: string[]; updatedAt: number }[] } | { ok: false; error: string };
+  applySet(
+    st: { mods: { enabled: boolean; workshopId?: string; folder?: string; name?: string }[] },
+    name: unknown
+  ): { ok: true; enabled: string[] } | { ok: false; error: string };
 } = require('./mods.ts');
 import type { IncomingMessage, ServerResponse } from 'http';
 
@@ -291,8 +300,8 @@ function createLauncher(opts?: LauncherOpts): {
         const inst = require('./install.ts');
         const dataDir = inst.serverDataDir();
         const body = (await readBody(req)) as {
-          preset?: unknown; enable?: unknown; all?: unknown; extraArgs?: unknown;
-          key?: unknown;
+              preset?: unknown; enable?: unknown; all?: unknown; extraArgs?: unknown;
+              key?: unknown; invert?: unknown; saveSet?: unknown; applySet?: unknown; keys?: unknown;
         };
         let st = mods.readState(dataDir);
 
@@ -335,6 +344,31 @@ function createLauncher(opts?: LauncherOpts): {
         } else if (typeof body.enable === 'boolean') {
           const want = body.enable;
           for (const m of st.mods) m.enabled = want;
+        } else if (body.invert === true) {
+          // Flip every flag. The practical use is "start from what I have, then
+          // swap the half I do not want", which is one click instead of a
+          // re-tick of forty checkboxes.
+          for (const m of st.mods) m.enabled = !m.enabled;
+        } else if (body.saveSet !== undefined || body.applySet !== undefined) {
+          // Named activation sets. Separate from the Arma preset above: this
+          // stores WHICH mods you use, the preset stores the mods Arma needs.
+          if (body.applySet !== undefined) {
+            const applied = mods.applySet(st, body.applySet);
+            if (!applied.ok) { json(res, 404, { error: 'no-such-set', detail: applied.error }); return; }
+            const w = mods.writeState(dataDir, st);
+            if (!w.ok) { json(res, 500, { error: 'persist-failed', detail: w.error }); return; }
+            json(res, 200, { ok: true, applied: body.applySet, enabledCount: applied.enabled.length, mods: st.mods });
+            return;
+          }
+          const cur = st.mods
+            .filter((m: { enabled: boolean }) => m.enabled)
+            .map((m: { workshopId: string; folder: string; name: string }) => m.workshopId || m.folder || m.name);
+          const saved = mods.saveSet(st, body.saveSet, Array.isArray(body.keys) ? body.keys : cur);
+          if (!saved.ok) { json(res, 400, { error: 'bad-set-name', detail: saved.error }); return; }
+          const w = mods.writeState(dataDir, st);
+          if (!w.ok) { json(res, 500, { error: 'persist-failed', detail: w.error }); return; }
+          json(res, 200, { ok: true, name: body.saveSet, size: (saved.sets[0] || { keys: [] }).keys.length, sets: saved.sets });
+          return;
         }
         const w = mods.writeState(dataDir, st);
         if (!w.ok) { json(res, 500, { error: 'persist-failed', detail: w.error }); return; }

@@ -61,6 +61,10 @@ echo.
 echo [7/9] theme and translations
 node tools\theme.test.mjs || set FAILED=1
 node tools\i18n.test.mjs || set FAILED=1
+REM The docs panel renders Markdown with this. It escapes its input before
+REM generating any tag, and that is a security property, so it is checked here
+REM rather than left to be noticed in a browser.
+node --test tools\markdown.test.mjs || set FAILED=1
 
 REM ---------------------------------------------------------------- versions
 REM The four generated version constants are compared with version.json, and
