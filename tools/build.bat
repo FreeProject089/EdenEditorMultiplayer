@@ -18,6 +18,14 @@ REM  Options:
 REM     build.bat            build + install @EEM
 REM     build.bat --test     also build @EEM-TEST (enables the autotest hook)
 REM     build.bat --clean    remove build\ first
+REM     build.bat --run      after building @EEM-TEST, launch Arma with it
+REM
+REM  WHY --run IS A SEPARATE FLAG
+REM  ----------------------------
+REM  Launching the game is slow, irreversible and grabs the mouse, so it is
+REM  never implied. A "build and test" button that opens Arma every time is
+REM  unusable in CI and irritating by hand. The two steps stay separate and
+REM  --run is the one that pulls the trigger.
 REM
 REM  A batch file must not be edited with a blind find-and-replace. A stray
 REM  "echo." in this file was replaced by "endlocal & exit /b %FAILED%" on every
@@ -29,9 +37,11 @@ cd /d "%~dp0.."
 set FAILED=0
 set DO_TEST=0
 set DO_CLEAN=0
+set DO_RUN=0
 for %%a in (%*) do (
   if /i "%%a"=="--test"  set DO_TEST=1
   if /i "%%a"=="--clean" set DO_CLEAN=1
+  if /i "%%a"=="--run"   set DO_RUN=1
 )
 
 echo.
@@ -111,10 +121,31 @@ if "!BUILT!"=="0" (
   set FAILED=1
 )
 
+REM ------------------------------------------------------------------- launch
+REM Arma needs the -mod parameter to load a mod at all, and it needs the mod to
+REM be a PATH it can resolve. -mod=@EEM-TEST is relative to the game folder's
+REM parent on some installs, so the mod is passed the way the game's own
+REM launcher does it. Getting this wrong produces a run with no addon loaded and
+REM no error: the RPT simply has no EEM line in it.
+if "!DO_RUN!"=="1" (
+  echo.
+  echo   lancement d Arma avec @EEM-TEST
+  if "!DO_TEST!"=="0" echo   ATTENTION : --run sans --test, l autotest ne sera pas arme.
+  set EXE=!ARMA_DIR!\arma3_x64.exe
+  if not exist "!EXE!" set EXE=!ARMA_DIR!\arma3.exe
+  if not exist "!EXE!" (
+    echo   ECHEC - arma3_x64.exe introuvable sous !ARMA_DIR!
+    set FAILED=1
+  ) else (
+    start "" "!EXE!" -mod=@EEM-TEST -noPause -noIntro -skipIntro -windowed
+    echo   OK  - lance. Le DONE se lit dans le RPT, pas dans cette fenetre.
+  )
+)
+
 echo.
 echo ============================================================================
 if "%FAILED%"=="0" (
-  echo   Pour tester dans le jeu : -mod=@EEM-TEST, puis ouvrez Eden.
+  echo   Pour tester dans le jeu : tools\build.bat --test --run
   echo   Dans le RPT, cherchez   DONE pass=^<n^> fail=^<n^> skip=^<n^>
   echo   Une ligne DONE sans "Error" : c'est le seul "ca marche" valable.
 ) else (

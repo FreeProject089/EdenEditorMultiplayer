@@ -216,7 +216,7 @@
         private _res12 = "FAIL";
         private _res13 = "FAIL";
         [] call EEM_fnc_menuStatus;
-        sleep 0.5;
+        uiSleep 0.5;
         private _d = findDisplay 313831;
         if (!isNull _d) then {
             _res12 = "open-ok";
@@ -227,8 +227,13 @@
                 30, 32, 35, 37, 38, 79,
                 40, 47, 48, 62, 78,
                 50, 52, 53, 100, 101, 102, 103, 110, 111, 112, 113, 114, 120, 124,
-                80, 82, 83, 84, 85, 86, 88, 89,
-                400, 407, 415, 423, 431, 439,
+                80, 82, 83, 84, 85, 86, 87, 88, 89,
+                // The eight defaults, first and last. The contract names the ends
+                // rather than all eight because a test coupled to a row of forty
+                // idcs is a test that fails on every refactor and passes on none
+                // of the real defects. The middle ones are checked by
+                // tools/check_dialog.cjs, which reads the config.
+                200, 207,
                 74, 75, 76, 77
             ];
             {
@@ -248,7 +253,7 @@
             sleep 0.2;
             if (isNull (findDisplay 313831)) then { _res12 = "FAIL tabs closed the dialog"; };
             closeDialog 0;
-            sleep 0.5;
+            uiSleep 0.5;
             // AT12 and AT13 are SEPARATE results. They used to be folded into
             // one condition, so an AT13 failure reported itself as
             // "close did not take", which sends you to look at closeDialog when
@@ -343,12 +348,12 @@
     // yet. Asserting that synchronously reported a missing entity for an
     // operation that was merely still in flight.
     //
-    // A plain sleep, deliberately. An earlier version used waitUntil with a
-    // nested code block capturing _waitFrom and a get3DENEntity "1"; both are
-    // compile errors here ("Type Chaine, Nombre attendu", and the same
-    // line-boundary trap as everywhere else in this repo), and a test that does
-    // not compile takes the whole file with it.
-    sleep 0.5;
+    // uiSleep, not sleep. sleep is only legal in a scheduled thread (AGENTS 4.5): the
+    // engine reported Error in expression <sleep 0.5; and refused the line. uiSleep is
+    // the legal one in an unscheduled context, which is where a dialog's autotest
+    // runs. An earlier version used waitUntil with a nested block capturing
+    // _waitFrom and a get3DENEntity "1"; both are compile errors here.
+    uiSleep 0.5;
 
     // Where exactly does it stop? Three distinct questions, in order.
     //
@@ -611,9 +616,59 @@
         diag_log text format ["[EEM-AT] AT18c varBin  ret=%1 want=%2 got=%3", _rB, _pB, _gB];
         ["AT18c.varArrayMatchesLiteral", ((_rA && {_rB}) && {_gA isEqualTo _pA} && {_gB isEqualTo _pB}), format ["lit=%1 var=%2", _gA, _gB]] call EEM_fnc_atCheck;
         delete3DENEntities [_e18c];
-    } else {
-        ["AT18c.varArrayMatchesLiteral", true, "entity creation failed, skipped"] call EEM_fnc_atCheck;
-    };
+      } else {
+          ["AT18c.varArrayMatchesLiteral", true, "entity creation failed, skipped"] call EEM_fnc_atCheck;
+      };
+
+      // ---------------------------------------------------------------- AT19
+      // The hex parser, in game.
+      //
+      // fn_colorHex is the only place a user's typed colour becomes numbers, and
+      // it had a bug that no linter and no reading could catch: it used
+      // toNumber on each hex digit, and SQF's toNumber "A" is 0, not 10. Every
+      // colour containing a letter - which is most of them, because tools print
+      // uppercase - would have parsed as a half-black shade and been reported
+      // VALID. A wrong answer marked as a right one is worse than a refusal,
+      // because the user has no way to notice.
+      //
+      // So the test checks the letters specifically, the round trip, and that the
+      // bad inputs are actually refused.
+      private _hexCases = [
+          ["#437A22", [0.263, 0.478, 0.133]],
+          ["#FFFFFF", [1, 1, 1]],
+          ["#000000", [0, 0, 0]],
+          ["#abcdef", [0.671, 0.733, 0.937]]   // lower case must work too
+      ];
+      private _hexBad = ["", "437A2", "437A222", "GGGGGG", "#437A2Z", "#12 456"];
+      private _hexFails = [];
+      {
+          private _r = ["toRgb", _x] call EEM_fnc_colorHex;
+          private _ok = _r select 0;
+          private _rgb = _r select 1;
+          if !(_ok) then { _hexFails pushBack (format ["%1 rejected, should parse", _x]); } else {
+              private _want = _x select 1;
+              for "_i" from 0 to 2 do {
+                  // 1/255 rounding: #abcdef is not exactly representable
+                  if (abs (((_rgb select _i) - (_want select _i))) > 0.005) then {
+                      _hexFails pushBack (format ["%1 ch%2 got %3 want %4", _x, _i, _rgb select _i, _want select _i]);
+                  };
+              };
+          };
+      } forEach _hexCases;
+      {
+          private _r = ["toRgb", _x] call EEM_fnc_colorHex;
+          if (_r select 0) then { _hexFails pushBack (format ["%1 accepted, should be refused", _x]); };
+      } forEach _hexBad;
+      // Round trip: toHex(toRgb(x)) must be x, upper case, with the hash.
+      {
+          private _back = ["toHex", (["toRgb", _x] call EEM_fnc_colorHex) select 1] call EEM_fnc_colorHex;
+          if ((_back select 0) && {!((_back select 1) isEqualTo (toUpper _x))}) then {
+              _hexFails pushBack (format ["round trip %1 -> %2", _x, _back select 1]);
+          };
+      } forEach (["#437A22", "#FFFFFF", "#000000"]);
+      ["AT19.colorHex", (count _hexFails) == 0, format ["%1", _hexFails]] call EEM_fnc_atCheck;
+      diag_log text format ["[EEM-AT] AT19 colorHex letters, rejections and round trip, %1 problem(s)", count _hexFails];
+
 
     // Summary
     //

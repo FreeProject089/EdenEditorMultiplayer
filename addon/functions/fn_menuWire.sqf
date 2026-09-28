@@ -4,7 +4,7 @@
     };
 
     // ---- footer: the four actions ---------------------------------------
-    if (!isNull (_d displayCtrl 74)) then { (_d displayCtrl 74) ctrlAddEventHandler ["ButtonClick", { closeDialog 0; }]; };
+    if (!isNull (_d displayCtrl 74)) then { ($d displayCtrl 74) ctrlAddEventHandler ["ButtonClick", { [] call EEM_fnc_menuClose; }]; };
     if (!isNull (_d displayCtrl 75)) then { (_d displayCtrl 75) ctrlAddEventHandler ["ButtonClick", { [] call EEM_fnc_menuReconnect; }]; };
     if (!isNull (_d displayCtrl 76)) then { (_d displayCtrl 76) ctrlAddEventHandler ["ButtonClick", { [] call EEM_fnc_menuRequestLobbies; }]; };
     if (!isNull (_d displayCtrl 77)) then { (_d displayCtrl 77) ctrlAddEventHandler ["ButtonClick", { [] call EEM_fnc_undoMyLast; }]; };
@@ -21,7 +21,10 @@
     // LBSelDblClick raised a script error here (RPT, 2026-09-27) and, more to the
     // point, a double-click is not discoverable: there is an explicit
     // "Join selected" button next to the list instead.
-    if (!isNull (_d displayCtrl 32)) then { (_d displayCtrl 32) ctrlAddEventHandler ["LBSelChanged", {}]; };
+    // The lobby list had an EMPTY LBSelChanged handler: a control that reacts to
+    // a click and then does nothing, which reads as a broken dialog. Selecting a
+    // lobby now updates the Join button, so the list is visibly live.
+    if (!isNull ($d displayCtrl 32)) then { ($d displayCtrl 32) ctrlAddEventHandler ["LBSelChanged", { [] call EEM_fnc_menuShowLobbyHint; }]; };
 
     // ---- HOST --------------------------------------------------------------
     if (!isNull (_d displayCtrl 62)) then { (_d displayCtrl 62) ctrlAddEventHandler ["ButtonClick", { [] call EEM_fnc_menuHostCreate; }]; };
@@ -35,19 +38,46 @@
     // ---- YOU : marker colour grid + display name ---------------------------
     if (!isNull (_d displayCtrl 23)) then { (_d displayCtrl 23) ctrlAddEventHandler ["ButtonClick", { [3] call EEM_fnc_menuTab; }]; };
     if (!isNull (_d displayCtrl 84)) then { (_d displayCtrl 84) ctrlAddEventHandler ["ButtonClick", { [] call EEM_fnc_menuApplyYou; }]; };
-    // The 40 picker cells, idc 400..439. `ctrlId` is a COMMAND in SQF, so it
-    // reads ctrlId _control; the reversed form is a compile error that takes the
-    // whole file down and leaves every control in it unwired, silently.
-    for "_i" from 400 to 439 do {
+    // The eight remembered defaults, idc 200..207. A click fills the hex field;
+    // Apply is what commits it. `ctrlId` is a COMMAND in SQF, so it reads
+    // ctrlId _control; the reversed form is a compile error that takes the whole
+    // file down and leaves every control in it unwired, silently.
+    for "_i" from 200 to 207 do {
         private _c = _d displayCtrl _i;
         if (!isNull _c) then {
             _c ctrlAddEventHandler ["ButtonClick", { [_this call ctrlId] call EEM_fnc_colorPick; }];
         };
     };
 
-    diag_log "[EEM] menuWire: controls wired";
+    // The hex field, judged as it is typed. Without this the swatch only moves
+    // when Apply is pressed, so a user typing "#437" sees nothing at all and
+    // cannot tell an ignored keystroke from a rejected colour.
+    if (!isNull (_d displayCtrl 87)) then {
+        (_d displayCtrl 87) ctrlAddEventHandler ["StringChanged", { [] call EEM_fnc_colorValidate; }];
+    };
 
-    // Select the JOIN tab IMMEDIATELY, before anything can be seen with all three
-    // panels stacked on top of each other.
-    [0] call EEM_fnc_menuTab;
+    // ---- stop the clicks going through to the editor underneath -------------
+    //
+    // "I can still click the things behind the EEM window": an RscDisplay is a
+    // plain overlay, not a modal, and Arma keeps sending mouse and keyboard
+    // events to whatever is behind it. So clicking near the edge of the dialog
+    // selects or drags an Eden entity while the dialog is open, and the user
+    // finds out later that their placement moved.
+    //
+    // The fix is a display-level handler that RETURNS TRUE, which is how SQF
+    // says "handled, stop propagating". Per-control handlers cannot do this:
+    // they only see events on their own control, and the gap between controls is
+    // exactly where the stray clicks land.
+    _d displayAddEventHandler ["MouseButtonDown", { true }];
+    _d displayAddEventHandler ["MouseButtonUp", { true }];
+    _d displayAddEventHandler ["MouseMove", { true }];
+    _d displayAddEventHandler ["KeyDown", { true }];
+    // Wheel and double click are separate event names, and the wheel is how a
+    // user scrolls the attribute list behind the dialog.
+    _d displayAddEventHandler ["MouseWheel", { true }];
+    _d displayAddEventHandler ["MouseDblClick", { true }];
+    _d displayAddEventHandler ["KeyUp", { true }];
+
+    diag_log "[EEM] menuWire: controls wired, event shield up";
+
     [] call EEM_fnc_menuRefresh;

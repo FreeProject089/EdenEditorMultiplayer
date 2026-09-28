@@ -35,11 +35,11 @@
         [113, "about.branch"], [114, "about.state"],
         [52, "about.docs"], [53, "about.copy"],
         [80, "you.title"], [81, "you.hint"], [82, "you.name"],
-        [84, "action.apply"], [85, "you.colour"],
+        [84, "action.apply"], [88, "you.colour"], [85, "you.presets"],
         [73, "tools.solo"], [71, "tools.title"],
         [74, "action.close"], [75, "action.reconnect"], [76, "action.refresh"],
-        [77, "action.undoRedo"],
-        [86, "host.snapshots"]
+        [77, "action.undoRedo"]
+
     ];
 
     private _ver = "0.2.0";

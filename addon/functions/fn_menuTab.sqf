@@ -17,11 +17,15 @@
     // The list was not updated, so those fourteen were in no panel at all and
     // never hidden: the About text was drawn on top of the Join and Host fields
     // on every open. Visible in a screenshot, 2026-09-27.
+    // The eight defaults on the YOU tab are idc 200..207. They were 400..439 when
+    // the tab carried a forty-cell grid; the hex field (87) replaced the grid and
+    // the numbers went with it. A stale entry here is not a harmless leftover:
+    // the control no longer exists, so the cell is in no panel and never hidden.
     private _panels = [
         [30, 31, 32, 33, 34, 35, 36, 37, 38, 79],
         [40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 60, 61, 62, 63],
         [50, 52, 53, 100, 101, 102, 103, 110, 111, 112, 113, 114, 120, 121, 122, 123, 124],
-        [80, 81, 82, 83, 84, 85, 86, 88, 89, 400, 401, 402, 403, 404, 405, 406, 407, 408, 409, 410, 411, 412, 413, 414, 415, 416, 417, 418, 419, 420, 421, 422, 423, 424, 425, 426, 427, 428, 429, 430, 431, 432, 433, 434, 435, 436, 437, 438, 439]
+        [80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 200, 201, 202, 203, 204, 205, 206, 207]
     ];
     for "_i" from 0 to (count _panels) - 1 do {
         {

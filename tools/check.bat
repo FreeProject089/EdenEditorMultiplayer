@@ -2,7 +2,7 @@
 REM ===========================================================================
 REM  EEM - quick check. No build, no install, no game.
 REM
-REM  This is the one to run before you commit. Nine linters and four test
+REM  This is the one to run before you commit. Nine linters and five test
 REM  suites, a few seconds, and it catches the class of defect that costs the
 REM  most: something that is valid, loads, and does nothing.
 REM
@@ -29,12 +29,12 @@ echo   node    !NODEV!
 
 REM ---------------------------------------------------------------- protocol
 echo.
-echo [1/8] protocol tests
+echo [1/9] protocol tests
 node tests\run.ts || set FAILED=1
 
 REM ---------------------------------------------------------------- types
 echo.
-echo [2/8] typescript
+echo [2/9] typescript
 pushd server
 call node_modules\.bin\tsc --noEmit -p tsconfig.json
 if errorlevel 1 set FAILED=1
@@ -42,29 +42,38 @@ popd
 
 REM ---------------------------------------------------------------- linters
 echo.
-echo [3/8] module shape ^(CJS + import type^)
+echo [3/9] module shape ^(CJS + import type^)
 node tools\module_shape.cjs || set FAILED=1
 
 echo.
-echo [4/8] sqf structure ^(113 files^)
+echo [4/9] sqf structure
 node tools\sqf_lint.cjs || set FAILED=1
 
 echo.
-echo [5/8] config structure
+echo [5/9] config structure
 node tools\config_lint.cjs || set FAILED=1
 
 echo.
-echo [6/8] dialog wiring
+echo [6/9] dialog wiring
 node tools\check_dialog.cjs || set FAILED=1
 
 echo.
-echo [7/8] theme and translations
+echo [7/9] theme and translations
 node tools\theme.test.mjs || set FAILED=1
 node tools\i18n.test.mjs || set FAILED=1
 
+REM ---------------------------------------------------------------- versions
+REM The four generated version constants are compared with version.json, and
+REM the self-test breaks the config on purpose to prove the comparison can
+REM fail. A version checker that cannot fail reports "fine" for ever.
+echo.
+echo [8/9] versions
+node --test tools\version.test.mjs || set FAILED=1
+node tools\version.selftest.cjs || set FAILED=1
+
 REM ---------------------------------------------------------------- security
 echo.
-echo [8/8] security
+echo [9/9] security
 node security\gate.test.mjs || set FAILED=1
 node security\semgrep-sqf.test.mjs || set FAILED=1
 
