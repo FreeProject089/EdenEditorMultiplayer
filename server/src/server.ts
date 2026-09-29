@@ -767,6 +767,62 @@ function createServer(opts?: ServerOpts): {
         break;
       }
 
+      case 'client.join': {
+        // "Put this Eden client into that session", asked by the launcher or
+        // anything else that is not a websocket.
+        //
+        // This is the message that makes the web interface the front door. Eden
+        // has no webview, so the browser holds the session list, the branch list
+        // and the activity feed - but a client still has to JOIN the session
+        // from inside the game, because that is where collect3DENHistory and the
+        // 3DEN world live. So the browser decides and the addon obeys.
+        //
+        // Routed by clientId, not by sessionId, because that is the only thing
+        // a client has before it is in a session: peer.sessionId is null for one
+        // that is connected and browsing. Sending the join to the session
+        // instead would reach nobody at all - the whole set of clients is, by
+        // definition, the set that is not in it.
+        //
+        // admin-gated: it puts an arbitrary client into an arbitrary session.
+        const want = typeof msg.clientId === 'string' ? msg.clientId : '';
+        const code = typeof msg.code === 'string' ? msg.code : '';
+        const target = want || (peer.clientId || '');
+        if (!target) { peer.send({ v: 1, kind: 'error', code: 'join-missing-ids' }); break; }
+        let found: import('./types.ts').PeerLike | null = null;
+        for (const p of peers) {
+          if (p && p.clientId === target) { found = p; break; }
+        }
+        if (!found) {
+          peer.send({ v: 1, kind: 'error', code: 'unknown-client', detail: target });
+          logEvent('client-join', 'no such client ' + target, '', target);
+          break;
+        }
+        // The admission check runs HERE, not in the client. A client that
+        // honoured a join without the server having vetted it would be a client
+        // that can be talked into a password-protected session.
+        const chk2 = checkJoin(sessionsMap, {
+          v: 1, kind: 'session.join', sessionId: msg.sessionId, code: code || undefined
+        } as WsMessage);
+        if (!chk2.ok) {
+          found.send({ v: 1, kind: 'join.refused', code: chk2.code, detail: chk2.detail || '' });
+          peer.send({ v: 1, kind: 'error', code: chk2.code, detail: chk2.detail || '' });
+          logEvent('client-join', 'refused ' + chk2.code, target, target);
+          break;
+        }
+        const s2 = chk2.session!;
+        // `via: 'server'` rather than letting the client send its own clientId:
+        // the peer it was found on is the one that must join, or the session
+        // ends up with a client that is not attached to the connection.
+        found.send({
+          v: 1, kind: 'join.request',
+          sessionId: s2.sessionId, code: s2.code || '',
+          via: 'server', forClientId: target
+        });
+        logEvent('client-join', `${target} -> ${s2.sessionId} (asked by ${peer.clientId || '?'})`, s2.sessionId, target);
+        peer.send({ v: 1, kind: 'client.joined', sessionId: s2.sessionId, clientId: target });
+        break;
+      }
+
       case 'ui.open': {
         // "open the real UI, in a window that is not Arma".
         //
@@ -1248,6 +1304,66 @@ const admin = createAdmin({
     }
 
     // Create an empty session over HTTP (launcher host flow). Returns its code.
+    // Put a connected Eden client into a session, on the browser's say-so.
+    //
+    // Read over HTTP because the launcher is HTTP; it forwards to the same
+    // client.join message a websocket caller would send, so there is one
+    // implementation of the decision. Admin-gated: it can place any client into
+    // any session, and the admission check still runs server-side.
+    if (url.pathname === '/v1/client/join' && req.method === 'POST') {
+      let jb = '';
+      req.on('data', (c) => { jb += c; });
+      req.on('end', () => {
+        let msg: any = {};
+        try { msg = JSON.parse(jb) || {}; } catch (_) { msg = {}; }
+        // Same convention as /admin/api: open when no token is configured. This
+        // looked like a place to be stricter, and it would have been
+        // inconsistent rather than safer - a server with no admin token already
+        // answers /admin/api/overview, /admin/api/snapshot and /admin/api/kick
+        // to anyone. The protection here is the pair that is already there: a
+        // client must be connected, and checkJoin vets the session before
+        // anything is sent.
+        if (adminToken && adminToken !== url.searchParams.get('token')) {
+          res.writeHead(403, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'admin-denied' }));
+          return;
+        }
+        if (!Array.isArray(peers) && !peers) {
+          res.writeHead(500, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'no-peers' }));
+          return;
+        }
+        const want = typeof msg.clientId === 'string' ? msg.clientId : '';
+        let found: import('./types.ts').PeerLike | null = null;
+        for (const p of peers) {
+          if (p && p.clientId === want) { found = p; break; }
+        }
+        if (!found) {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'unknown-client', detail: want }));
+          return;
+        }
+        const chk3 = checkJoin(sessions, {
+          v: 1, kind: 'session.join', sessionId: msg.sessionId, code: msg.code
+        } as WsMessage);
+        if (!chk3.ok) {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: chk3.code, detail: chk3.detail || '' }));
+          return;
+        }
+        const s3 = chk3.session!;
+        found.send({
+          v: 1, kind: 'join.request',
+          sessionId: s3.sessionId, code: s3.code || '',
+          via: 'server', forClientId: want
+        });
+        logEvent('client-join', `${want} -> ${s3.sessionId} (launcher)`, s3.sessionId, want);
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, clientId: want, sessionId: s3.sessionId }));
+      });
+      return;
+    }
+
     // JOIN over HTTP, for the launcher and for anything else that is not a
     // websocket.
     //

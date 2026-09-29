@@ -28,6 +28,9 @@ const CLIENT_KINDS: Set<string> = new Set([
   // render it - there is no webview control in RscDisplayEEM - so the client
   // asks the launcher to, and the launcher is already serving the HTML.
   'ui.open',
+  // Put a connected Eden client into a session on the browser's say-so.
+  // See server.ts 'client.join' for why this is routed by clientId.
+  'client.join',
   'test.propose', 'test.vote', 'test.start', 'test.return',
   // Phase 12: git-like history.
   'diff.get', 'session.revert',

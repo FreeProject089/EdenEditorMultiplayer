@@ -346,8 +346,35 @@ async function test(port: number): Promise<string> {
   const after = JSON.parse((await get(port, '/v1/sessions')).body) as { lobbies: unknown[] };
   assert.strictEqual(after.lobbies.length, before.lobbies.length, 'a refused join creates no session');
 
+  // ---- putting a client into a session from the browser ----------------
+  // This is the message that makes the web interface the front door. Eden has
+  // no webview, so the browser holds the lists; but a client has to JOIN from
+  // inside the game, because that is where collect3DENHistory and the 3DEN
+  // world live. So the browser decides and the addon obeys.
+  //
+  // Routed by clientId, and that is not a detail: peer.sessionId is null for a
+  // client that is connected and browsing, so a join addressed to the session
+  // would reach nobody - the whole set of clients in a session is, by
+  // definition, the set that is not in it.
+  A.ws.send({ v: 1, kind: 'client.join', clientId: 'cli_admin', code: made.code });
+  const asked = await A.waitFor('join.request', 4000);
+  assert.strictEqual(asked.sessionId, 'sess_join', 'the client is told which session to join, got ' + asked.sessionId);
+  assert.strictEqual(asked.via, 'server', 'the join is issued by the server, not by the asker');
+  assert.strictEqual(asked.forClientId, 'cli_admin', 'the request names the client it is for');
+
+  // The admission check runs server-side, before the client is told anything. A
+  // client that honoured a join the server had not vetted would be a client
+  // that can be talked into a password-protected session.
+  const wrongSession = new Promise((resolve) => setTimeout(resolve, 400));
+  A.ws.send({ v: 1, kind: 'client.join', clientId: 'cli_admin', code: 'ZZZZZZ' });
+  await wrongSession;
+  assert.ok(A.broadcasts.every((m) => m.kind !== 'join.request'), 'a refused client.join never reaches the client');
+
+  const noSuch = JSON.parse((await post(port, '/v1/client/join', { clientId: 'nobody' })).body) as { error?: string };
+  assert.strictEqual(noSuch.error, 'unknown-client', 'joining a client that is not connected is refused, got ' + JSON.stringify(noSuch));
+
   A.close();
-  return 'admin: /admin/ page served, API 200, git view matches v:1, activity readable, lobby map published, ui.open queued, join over HTTP works, 404 fallback OK';
+  return 'admin: /admin/ page served, API 200, git view matches v:1, activity readable, lobby map published, ui.open queued, join over HTTP works, client.join routes to a listening client, 404 fallback OK';
 }
 
 module.exports = { test };
