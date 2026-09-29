@@ -427,7 +427,24 @@ class RscListBox;
 class RscDisplayEEM {
     idd = 313831;
     movingEnable = 1;
-    onLoad = "[] call EEM_fnc_menuOnLoad;";
+        onLoad = "[] call EEM_fnc_menuOnLoad;";
+        // The display's own onUnload, and this is the fix for the bug that made
+        // every screenshot of this dialog look like a failure.
+        //
+        // fn_menuOnLoad guards itself with EEM_menuInitialised so a dialog
+        // opened by the addon is not initialised twice. fn_menuClose cleared that
+        // flag - but only when the CLOSE BUTTON was pressed. Escape, a script
+        // calling ctrlClose, or the autotest closing the display all left the
+        // flag set, so the next open returned early: no localisation, no wiring,
+        // no tab selected. Every control then drew at its config default, which
+        // is visible, and all six panels stacked on top of each other over an
+        // unwired dialog whose buttons did nothing.
+        //
+        // Two symptoms, one cause, and both were read as "the visual is broken".
+        // Clearing the flag in onUnload is the only place that cannot be
+        // bypassed: it fires for every way a display can go away, including the
+        // ones nobody writes code for.
+        onUnload = "missionNamespace setVariable ['EEM_menuInitialised', false];";
     class Controls {
         class EEM_Background : RscText {
             idc = 10;
