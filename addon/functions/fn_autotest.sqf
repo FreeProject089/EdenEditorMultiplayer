@@ -223,18 +223,7 @@
             [] call EEM_fnc_menuRefresh;
             private _missing = [];
             private _want = [
-                20, 21, 22, 23,
-                30, 32, 35, 37, 38, 79,
-                40, 47, 48, 62, 78,
-                50, 52, 53, 100, 101, 102, 103, 110, 111, 112, 113, 114, 120, 124,
-                80, 82, 83, 84, 85, 86, 87, 88, 89,
-                // The eight defaults, first and last. The contract names the ends
-                // rather than all eight because a test coupled to a row of forty
-                // idcs is a test that fails on every refactor and passes on none
-                // of the real defects. The middle ones are checked by
-                // tools/check_dialog.cjs, which reads the config.
-                200, 207,
-                74, 75, 76, 77
+                12, 14, 15, 19, 74, 96, 98
             ];
             {
                 if (isNull (_d displayCtrl _x)) then { _missing pushBack format ["idc %1", _x]; };

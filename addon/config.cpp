@@ -445,6 +445,18 @@ class RscDisplayEEM {
         // opened by the addon is not initialised twice. fn_menuClose cleared that
         // flag - but only when the CLOSE BUTTON was pressed. Escape, a script
         // calling ctrlClose, or the autotest closing the display all left the
+        // flag set, so the next open returned early: nothing localised, nothing
+        // wired, no tab selected, every control visible at its config default.
+        // Two symptoms, one cause, both filed as "the visual is broken".
+        //
+        // This attribute had been MISSING since the panel removal: a line-slice
+        // rewrite of config.cpp cut one line too many and took onUnload with it,
+        // while the comment above it stayed and made the file look correct. AT20
+        // reported "onUnload did not clear EEM_menuInitialised" and that is what
+        // found it. The diag_log is there so the next person can tell "the
+        // attribute is absent" from "the engine does not fire it" without
+        // reading this comment and hoping.
+        onUnload = "diag_log '[EEM] onUnload fired'; missionNamespace setVariable ['EEM_menuInitialised', false];";
     class Controls {
         // ONE SCREEN. That is the whole dialog.
         //
