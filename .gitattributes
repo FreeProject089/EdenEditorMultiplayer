@@ -24,6 +24,9 @@
 # Scripts: must stay LF or they break
 *.sh text eol=lf
 *.ps1 text eol=lf
+# Windows batch: CRLF is harmless to cmd, but a repository that is consistent
+# is easier to reason about than one that is not.
+*.bat text eol=lf
 *.cjs text eol=lf
 *.mjs text eol=lf
 *.js text eol=lf

@@ -4,8 +4,8 @@
 // 302 loop that made the console unreachable in a browser.
 const assert = require('assert');
 const http = require('http');
-import type { SimEdenLike } from '../server/src/types.ts';
-const { SimEden }: { SimEden: new (clientId: string, sessionId: string) => SimEdenLike } = require('./helpers.ts');
+import type { Op, SimEdenLike } from '../server/src/types.ts';
+const { SimEden, makeOp }: { SimEden: new (clientId: string, sessionId: string) => SimEdenLike; makeOp(o: unknown): Op } = require('./helpers.ts');
 
 interface Res { status: number; location: string; body: string; type: string }
 
@@ -126,8 +126,169 @@ async function test(port: number): Promise<string> {
   const missing = await get(port, '/nope');
   assert.strictEqual(missing.status, 404, 'unknown path is 404, got ' + missing.status);
 
+  // ---- the git view ----------------------------------------------------
+  // This route exists for the web panel, and the whole reason it reuses
+  // branchList/snapshotList instead of reshaping anything is that the browser
+  // and the Eden dialog must not be able to disagree. So the test asserts the
+  // agreement rather than the shape: if someone ever hand-rolls a second
+  // serialisation, this fails.
+  //
+  // The two wire replies are collected FIRST, then HTTP is asked. Interleaving
+  // them deadlocks: the HTTP call materialises the first snapshot, which
+  // broadcasts, and the client then has to drain a frame it did not ask for
+  // before its own reply shows up. Asking in one direction only keeps the
+  // assertion and the inbox independent.
+  A.ws.send({ v: 1, kind: 'branch.list', sessionId: 'sess_admin' });
+  A.ws.send({ v: 1, kind: 'snapshot.list', sessionId: 'sess_admin' });
+  const overWire = await A.waitFor('branch.list', 5000);
+  const wireSnaps = await A.waitFor('snapshot.list', 5000);
+
+  const gitRes = await get(port, '/admin/api/git?sessionId=sess_admin');
+  assert.strictEqual(gitRes.status, 200, '/admin/api/git is 200');
+  const g = JSON.parse(gitRes.body) as {
+    sessionId: string; revision: number;
+    branches: { name: string; base: number; head: number; commits: number }[];
+    snapshots: { revision: number; label: string; digest: string }[];
+    byBranch: Record<string, string[]>;
+    players: { clientId: string; branch: string }[];
+  };
+  assert.strictEqual(g.sessionId, 'sess_admin', 'git view names the session');
+  assert.ok(g.branches.length > 0, 'git view lists at least main, got ' + JSON.stringify(g.branches));
+  assert.ok(Array.isArray(g.snapshots) && g.snapshots.length > 0, 'git view lists snapshots');
+  assert.ok(g.snapshots.every((s) => typeof s.digest === 'string' && s.digest.length > 0), 'every snapshot carries a digest');
+
+  // THE invariant. branch.list over the websocket is what the Eden GIT tab
+  // renders; this is what the browser renders. Same session, same moment.
+  //
+  // The non-emptiness assertions are load-bearing, not decoration. A
+  // deepStrictEqual between two empty lists passes, so without them this whole
+  // comparison would go green if both views broke in the same way - which is
+  // the failure mode it exists to catch.
+  const wireNames = (overWire.branches as { name: string }[]).map((b) => b.name).sort();
+  const httpNames = g.branches.map((b) => b.name).sort();
+  const wireRevs = (wireSnaps.snapshots as { revision: number }[]).map((s) => s.revision);
+  assert.ok(wireNames.length > 0, 'the wire branch list is not empty, or the comparison below is vacuous');
+  assert.ok(wireRevs.length > 0, 'the wire snapshot list is not empty, or the comparison below is vacuous');
+  assert.deepStrictEqual(
+    httpNames, wireNames,
+    'the web view and the Eden view disagree about the branch list'
+  );
+  assert.deepStrictEqual(
+    g.snapshots.map((s) => s.revision),
+    wireRevs,
+    'the web view and the Eden view disagree about the snapshot list'
+  );
+
+  // byBranch is a map, not a single "current": two people on main and one on a
+  // feature branch is a normal state and a single value would be a lie there.
+  assert.ok(g.byBranch && typeof g.byBranch === 'object', 'byBranch is an object');
+  const where = new Set(Object.values(g.byBranch).flat());
+  assert.ok(where.has('cli_admin'), 'byBranch places the client on a branch, got ' + JSON.stringify(g.byBranch));
+  assert.ok(g.players.every((p) => typeof p.branch === 'string' && p.branch.length > 0), 'every player reports a branch');
+
+  // An unknown session is an error in the body, not a crash and not an empty
+  // list: "no branches" and "no such session" are different answers.
+  const ghost = JSON.parse((await get(port, '/admin/api/git?sessionId=nope')).body) as { error?: string };
+  assert.strictEqual(ghost.error, 'unknown-session', 'unknown session is reported, not faked as empty');
+
+  // ---- the activity feed ------------------------------------------------
+  // The one view Eden cannot offer: presence is drawn in 3D, and there is no
+  // scrollback anywhere, so "what changed and who did it" had no answer in the
+  // product. These ops go through the real submission path, so the feed is
+  // exercised on the same log the replay engine reads.
+  const sid = 'sess_admin';
+  const e1 = 'ent_act1';
+  A.local(makeOp({ clientId: 'cli_admin', sessionId: sid, entityId: e1, type: 'entity.create', payload: { class: 'Land_CamoBox', position: [10, 0, 20] } }));
+  await A.waitForRevision(1, 5000);
+  A.local(makeOp({ clientId: 'cli_admin', sessionId: sid, entityId: e1, type: 'entity.attribute', payload: { key: 'description', value: 'poste de comando' } }));
+  await A.waitForRevision(2, 5000);
+  A.local(makeOp({ clientId: 'cli_admin', sessionId: sid, entityId: e1, type: 'entity.transform', payload: { position: [11.5, 0, 21] } }));
+  await A.waitForRevision(3, 5000);
+
+  const actRes = await get(port, '/admin/api/activity?sessionId=' + sid);
+  assert.strictEqual(actRes.status, 200, '/admin/api/activity is 200');
+  const a = JSON.parse(actRes.body) as {
+    total: number;
+    entries: { revision: number; author: string; text: string; type: string; branch: string }[];
+    authors: { clientId: string; name: string; ops: number; entities: number }[];
+    presence: { clientId: string; name: string }[];
+  };
+  assert.ok(a.total >= 3, 'the feed counts the submitted ops, got ' + a.total);
+  // Newest first, because the reader is working and the latest action must be
+  // on screen without a scroll. Descending revisions is the assertion.
+  const revs = a.entries.map((e) => e.revision);
+  assert.deepStrictEqual(revs.slice().sort((x, y) => y - x), revs, 'the feed must be newest first');
+  assert.ok(revs.length <= 80, 'the feed honours its limit, got ' + revs.length);
+
+  const byType = (t: string) => a.entries.find((e) => e.type === t);
+  assert.ok(byType('entity.create'), 'the create is in the feed');
+  assert.match(String(byType('entity.create')!.text), /created Land_CamoBox/, 'create reads as a sentence, got ' + byType('entity.create')!.text);
+  assert.match(String(byType('entity.attribute')!.text), /description/, 'the attribute name is in the sentence');
+  // A rounded coordinate, not 11.500000000000002 and not 11.5.000.
+  assert.match(String(byType('entity.transform')!.text), /11\.5 0 21/, 'the new position is readable, got ' + byType('entity.transform')!.text);
+  assert.ok(a.entries.every((e) => typeof e.text === 'string' && e.text.length > 0), 'every entry has a sentence');
+  assert.ok(a.entries.every((e) => e.branch === 'main' || typeof e.branch === 'string'), 'every entry names a branch');
+
+  // The author is resolved to a display name, not a clientId, and the same
+  // resolver serves the per-author totals.
+  assert.ok(a.entries.every((e) => e.author === 'cli_admin'), 'the author is the display name, got ' + JSON.stringify(a.entries.map((e) => e.author)));
+  const me = a.authors.find((x) => x.clientId === 'cli_admin' || x.name === 'cli_admin');
+  assert.ok(me, 'the author appears in the totals');
+  assert.ok(me!.ops >= 3, 'the author total counts their ops, got ' + me!.ops);
+  assert.strictEqual(me!.entities, 1, 'one entity touched across three ops, got ' + me!.entities);
+
+  // presence: the same projection Eden receives, so a browser and a client
+  // cannot disagree about who is in the session. It has to be sent first:
+  // presence is opt-in per client, and an empty array is the honest answer for
+  // a client that has never reported one.
+  assert.deepStrictEqual(a.presence, [], 'a client that never reported presence is absent, not invented');
+  A.presence([e1], { x: 5, y: 0, z: 6 });
+  await new Promise((r) => setTimeout(r, 300));
+  const presAfter = JSON.parse((await get(port, '/admin/api/presence?sessionId=' + sid)).body) as {
+    presence: { clientId: string; name: string; role: string; selection?: unknown }[];
+  };
+  assert.ok(presAfter.presence.some((p) => p.clientId === 'cli_admin'), 'the client is present once it reports', JSON.stringify(presAfter.presence));
+  assert.ok(presAfter.presence[0].name === 'cli_admin', 'presence carries the display name');
+  assert.ok(presAfter.presence[0].role, 'presence carries a role');
+
+  const actGhost = JSON.parse((await get(port, '/admin/api/activity?sessionId=nope')).body) as { error?: string };
+  assert.strictEqual(actGhost.error, 'unknown-session', 'activity reports an unknown session');
+
+  // ---- the map a lobby is on -------------------------------------------
+  // "Which map are we on" was answerable nowhere: the discovery payload had no
+  // terrain, so a joiner found out by joining and loading. The field is a
+  // bounded free string relayed from the host's client, deliberately not a
+  // whitelist, because a CUP map is a valid answer and a whitelist would reject
+  // exactly the custom terrain this exists to identify.
+  //
+  // Sent with lobby.settings, not lobby.create, because create does not persist
+  // the settings object at all - measured here, and it is a pre-existing gap,
+  // not something this route introduced. The client re-sends on every lobby
+  // refresh, so the value lands either way; a lobby that exists but was never
+  // refreshed reports "" and shows no map rather than a wrong one.
+  A.ws.send({ v: 1, kind: 'lobby.settings', sessionId: sid, settings: { map: 'Tanoa' } });
+  await new Promise((r) => setTimeout(r, 250));
+  const withMap = JSON.parse((await get(port, '/v1/sessions')).body) as { lobbies: { sessionId: string; map?: string }[] };
+  const mapLobby = withMap.lobbies.find((l) => l.sessionId === sid);
+  assert.ok(mapLobby, 'the session is discoverable');
+  assert.strictEqual(mapLobby!.map, 'Tanoa', 'the terrain is published, got ' + JSON.stringify(mapLobby!.map));
+
+  // Bounded and stripped, not rejected. A name with control characters is a
+  // real risk in a list that every client renders; a name with an accent is a
+  // real terrain, and dropping the whole field over one would put us back to
+  // showing nothing.
+  A.ws.send({ v: 1, kind: 'lobby.settings', sessionId: sid, settings: { map: 'Liv\u00f3nia' } });
+  await new Promise((r) => setTimeout(r, 250));
+  const accented = JSON.parse((await get(port, '/v1/sessions')).body) as { lobbies: { sessionId: string; map?: string }[] };
+  assert.strictEqual(accented.lobbies.find((l) => l.sessionId === sid)!.map, 'Liv\u00f3nia', 'an accented terrain survives intact');
+
+  A.ws.send({ v: 1, kind: 'lobby.settings', sessionId: sid, settings: { map: 'A' + 'b'.repeat(200) } });
+  await new Promise((r) => setTimeout(r, 250));
+  const bounded = JSON.parse((await get(port, '/v1/sessions')).body) as { lobbies: { sessionId: string; map?: string }[] };
+  assert.strictEqual(bounded.lobbies.find((l) => l.sessionId === sid)!.map!.length, 64, 'the terrain is bounded at 64, got ' + bounded.lobbies.find((l) => l.sessionId === sid)!.map!.length);
+
   A.close();
-  return 'admin: /admin/ page served (no redirect loop), API 200, /v1/sessions lists session, 404 fallback OK';
+  return 'admin: /admin/ page served, API 200, git view matches v:1, activity feed readable, lobby map published and bounded, 404 fallback OK';
 }
 
 module.exports = { test };

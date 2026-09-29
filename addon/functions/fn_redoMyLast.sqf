@@ -1,5 +1,5 @@
     private _redo = missionNamespace getVariable ["EEM_redoStack", []];
-    if (_redo isEqualTo []) exitWith { systemChat "[EEM] nothing to redo"; };
+    if (_redo isEqualTo []) exitWith { systemChat ("[EEM] " + (["msg.nothingToRedo"] call EEM_fnc_tr)); };
     private _pair = _redo deleteAt ((count _redo) - 1);
     missionNamespace setVariable ["EEM_redoStack", _redo];
     private _orig = _pair select 0;
@@ -17,5 +17,5 @@
     // Preimage for a future undo of this redo = CURRENT state (post-undo).
     _op set ["_pre", ([_orig get "entityId"] call EEM_fnc_dumpOfUuid)];
     [_op] call EEM_fnc_sendOp;
-    systemChat "[EEM] redo submitted";
+    systemChat ("[EEM] " + (["msg.redoSubmitted"] call EEM_fnc_tr));
     diag_log text format ["[EEM] redo %1", (_op get "operationId")];

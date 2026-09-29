@@ -205,6 +205,12 @@ function validBranchName(name: unknown): name is string {
   return typeof name === 'string' && name !== MAIN && BRANCH_RE.test(name) && name.toLowerCase() !== MAIN;
 }
 
+// Exported through the module.exports block at the bottom, which is how this
+// file has to expose a symbol: `export function` is a SyntaxError here, because
+// Node strips types rather than transpiling and nothing is removed from an
+// `export` - a CJS module cannot have one. The admin HTTP API reaches this
+// function by injection, not by import, so the projection the browser shows and
+// the one `v:1` sends are the same function by construction.
 function branchList(session: SessionState): {
   name: string; base: number; head: number; seq: number; merged: boolean; commits: number; createdAt: number; by: string; label: string;
 }[] {

@@ -14,4 +14,4 @@
     };
     private _escaped = format ['"%1"', ([_name] call EEM_fnc_jsonEscape)];
     ["branch.create", format [',"name":%1', _escaped]] call EEM_fnc_sendCtrl;
-    systemChat format ["[EEM] creating branch %1...", _name];
+    systemChat (["msg.creatingBranch", _name] call EEM_fnc_tr);

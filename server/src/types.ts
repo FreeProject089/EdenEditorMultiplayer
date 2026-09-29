@@ -46,9 +46,15 @@ export interface SessionSettings {
   title: string;
   /** Free-form topic line, also shown in the Join tab. */
   topic: string;
+  /** The terrain the scenario is on, as the client reported it: 'Altis',
+   *  'Tanoa', 'Apex', 'Livonia', a CUP map, anything. Shown in the lobby list
+   *  because "which map are we on" is the first question a joiner has and the
+   *  answer was previously nowhere. Free-form on purpose: the server has no list
+   *  of terrains and must not invent one, so it stores and relays a string and
+   *  the launcher is where a name gets prettified into "Tanoa (DLC)". */
+  map: string;
 }
 
-/** Sanitized subset accepted from clients on create/settings. */
 export interface SettingsInput {
   password?: string;
   maxPlayers?: number;
@@ -58,6 +64,7 @@ export interface SettingsInput {
   visibility?: Visibility;
   title?: string;
   topic?: string;
+  map?: string;
 }
 
 /** One entry of the public discovery list (GET /v1/sessions).
@@ -76,8 +83,10 @@ export interface PublicLobby {
   createdAt: number;
   requiredMods: ModEntry[];
   enforceMods: boolean;
-  eemVersion: string;
-  branches: number;
+    eemVersion: string;
+    /** Terrain the scenario is on, as reported by the host's client. */
+    map: string;
+    branches: number;
 }
 
 /** Per-client session membership record. */
@@ -356,9 +365,10 @@ export interface SimEdenLike {
   allOps: Op[];
   emitted: number;
   broadcasts: WsMessage[];
-  connect(port: number, since?: number): Promise<WsMessage>;
-  local(op: Op): Op;
-  waitForRevision(rev: number, timeoutMs?: number): Promise<boolean>;
+    connect(port: number, since?: number): Promise<WsMessage>;
+    local(op: Op): Op;
+    waitFor(kind: string, timeoutMs?: number): Promise<WsMessage>;
+    waitForRevision(rev: number, timeoutMs?: number): Promise<boolean>;
   stateKey(): string;
   presence(selection?: string[], camera?: unknown): void;
   close(): void;

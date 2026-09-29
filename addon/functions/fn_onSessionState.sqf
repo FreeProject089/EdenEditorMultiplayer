@@ -16,6 +16,6 @@
     // Explicit restore (menu "Restore latest snapshot" / snapshot.restore):
     // wipe + rebuild. NEVER automatic — only this flag triggers it.
     if ((_m getOrDefault ["restore", false]) && {!isNil "_snap"}) then {
-        systemChat "[EEM] snapshot received — restoring mission...";
+        systemChat ("[EEM] " + (["msg.snapshotReceived"] call EEM_fnc_tr));
         missionNamespace setVariable ["EEM_restorePending", _snap];
     };

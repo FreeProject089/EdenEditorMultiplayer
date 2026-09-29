@@ -1,0 +1,97 @@
+# EEM — Performance and load pipeline
+#
+# Two jobs, and the split is the whole point.
+#
+#   check   the structural checks, the same ones tools/check.bat runs. Fast, and
+#           the thing that can fail on a pull request.
+#   load    the real load scenarios against a real server, compared with the
+#           stored baseline. Slower, and it RECORDS rather than fails, because a
+#           committed baseline is a measurement of one machine on one day and a
+#           GitHub runner is not that machine. Hard-failing on a 30% slowdown
+#           there would be failing on hardware.
+#
+# That is why the load job does not use --strict: it uploads the comparison as an
+# artifact so the numbers are visible in the run, and the strict comparison is
+# what you do locally, on the machine the baseline came from.
+#
+# No container, no service, no deploy: EEM is a local Arma 3 mod plus two local
+# Node processes. The load job starts the server on an ephemeral port inside the
+# runner and nothing leaves it.
+
+name: Performance
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: perf-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: structural checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      # The typecheck needs the server's dev dependencies, and only those.
+      - name: install dev dependencies
+        working-directory: server
+        run: npm ci
+
+      - name: structural checks
+        shell: cmd
+        run: tools\check.bat
+        continue-on-error: false
+
+      - name: protocol and load suite
+        run: node tests/run.ts
+
+      - name: static budgets
+        run: node bench/bench.mjs budget
+
+  load:
+    name: load and baseline comparison
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      # No --strict on purpose: see the header. The verdict is still produced and
+      # still printed, it just does not turn a runner that is 1.5x slower than a
+      # workstation into a red X.
+      - name: measure, compare with the baseline, record
+        run: node bench/load.mjs
+
+      - name: keep the comparison readable after the job
+        if: always()
+        run: |
+          echo "### Load baseline" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          cat bench/baseline.json >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: upload the measured baseline
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: load-baseline
+          path: bench/baseline.json
+          retention-days: 30

@@ -101,6 +101,10 @@ function listLobbies(
       requiredMods: (s.settings.requiredMods || []).map((m) => ({ ...m })),
       enforceMods: !!s.settings.enforceMods,
       eemVersion: hostVersion(s),
+      // The terrain, so "which map are we on" is answered in the lobby list
+      // instead of only after joining. Free-form: the client reported it, the
+      // server relays it, the launcher prettifies it.
+      map: s.settings.map || '',
       branches: s.branches ? s.branches.size : 0
     });
   }

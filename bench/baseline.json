@@ -1,0 +1,88 @@
+{
+  "$comment": [
+    "Measured load numbers, one run, one machine. Not a specification.",
+    "Compare with:  node bench/bench.mjs load",
+    "Re-record after an intentional change:  node bench/bench.mjs load --update",
+    "A number here is a fact about the day it was taken. The budgets in",
+    "tests/stress.test.ts are the part that is meant to hold on any machine."
+  ],
+  "takenAt": "2026-09-28T19:54:10.668Z",
+  "node": "v24.14.0",
+  "platform": "win32 x64",
+  "cpus": 24,
+  "tolerance": 0.35,
+  "scenarios": [
+    {
+      "key": "4c-contention0",
+      "clients": 4,
+      "contention": 0,
+      "convergeMs": 22,
+      "throughputOpsPerSec": 1818,
+      "fanout": 0.4,
+      "converged": true
+    },
+    {
+      "key": "16c-contention0",
+      "clients": 16,
+      "contention": 0,
+      "convergeMs": 107,
+      "throughputOpsPerSec": 1196,
+      "fanout": 2,
+      "converged": true
+    },
+    {
+      "key": "32c-contention0",
+      "clients": 32,
+      "contention": 0,
+      "convergeMs": 158,
+      "throughputOpsPerSec": 1215,
+      "fanout": 5.33,
+      "converged": true
+    },
+    {
+      "key": "56c-contention0",
+      "clients": 56,
+      "contention": 0,
+      "convergeMs": 267,
+      "throughputOpsPerSec": 839,
+      "fanout": 14,
+      "converged": true
+    },
+    {
+      "key": "8c-contention0",
+      "clients": 8,
+      "contention": 0,
+      "convergeMs": 63,
+      "throughputOpsPerSec": 1016,
+      "fanout": 1,
+      "converged": true
+    },
+    {
+      "key": "8c-contention1",
+      "clients": 8,
+      "contention": 1,
+      "convergeMs": 48,
+      "throughputOpsPerSec": 1333,
+      "fanout": 0.13,
+      "converged": true
+    },
+    {
+      "key": "8c-contention2",
+      "clients": 8,
+      "contention": 2,
+      "convergeMs": 48,
+      "throughputOpsPerSec": 1333,
+      "fanout": 0.13,
+      "converged": true
+    },
+    {
+      "key": "8c-contention3",
+      "clients": 8,
+      "contention": 3,
+      "convergeMs": 2,
+      "throughputOpsPerSec": 32000,
+      "fanout": 0.13,
+      "converged": true
+    }
+  ]
+}

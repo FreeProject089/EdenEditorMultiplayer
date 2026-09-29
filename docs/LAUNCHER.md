@@ -147,3 +147,50 @@ at `%USERPROFILE%\EEM\data`.
 the browser clipboard permission prompt, and the actual `POST /api/launch`
 spawning a visible Arma 3 window. The API contract behind every button is
 tested; the pixels are not.
+
+## Where the logs are
+
+Four places, and the launcher now says where all four are instead of leaving you
+to know the layout. The **Journaux** panel lists each one with its full path, its
+size, when it was last written, a button to see the last 40 lines, and a download
+for pasting into a bug report.
+
+| What | Where | What is in it |
+|---|---|---|
+| Arma report | `%LOCALAPPDATA%\Arma 3\arma3_x64_<date>.rpt` | **This is the one for addon problems.** Every `diag_log` from the mod, every SQF compile error, and the autotest summary `DONE pass=… fail=… skip=…`. A new report per run; Arma keeps the last ten. |
+| Launcher log | `<data>\eem-launcher.log` | Every action, every failed request, every crash. JSON, one record per line. |
+| Server log | `<data>\eem-server.log` | Sessions, synchronisation, HTTP access, permission decisions. Same format. |
+| Crash dumps | `<data>\crash\crash-<timestamp>.json` | One file per crash: the error, its stack, the process, uptime, and whatever context was attached. |
+
+`<data>` is the data directory, shown at the top of the **Installation** panel
+and in the launcher's first lines of output. It defaults to
+`%USERPROFILE%\EEM\data`, or whatever `EEM_DATA` points at.
+
+Two buttons in the panel open the two folders. The launcher cannot open a folder
+from a web page by itself, so the server does it — with `explorer.exe` and the
+path as its own argument, never through a shell.
+
+### Reading them
+
+- **The launcher log is JSON, one record per line.** `level`, `event`, then the
+  fields. `event` is a stable name, so `grep launcher.listening` works.
+- **The server log is the same shape.** `EEM_LOG_JSON=1` makes stdout JSON too.
+- **The RPT is Arma's own format and is not ours.** The useful lines are tagged
+  `[EEM]` for the mod and `[EEM-AT]` for the autotest.
+- **Nothing sensitive is written.** The admin token, session passwords and join
+  codes never reach a log, and a redactor strips anything that looks like one by
+  key name. A log file gets pasted into a forum, so it is treated as public.
+
+### Tuning
+
+- `EEM_LOG_LEVEL=debug` — more detail, including every 4xx.
+- `EEM_LOG_JSON=1` — JSON on stdout as well as in the file.
+- Logs rotate at 4 MiB (launcher) or 8 MiB (server), keeping 2 and 3 files.
+
+### When something did nothing
+
+That is the case these exist for. A control that looks clickable and is not
+wired produces no error, no log line and no visible change; the only evidence is
+the RPT. So: open the panel, hit **Voir la fin** on the RPT, and look for
+`[EEM]`. Silence there means the code never ran, which is a different bug from a
+line that appears and reports a failure.

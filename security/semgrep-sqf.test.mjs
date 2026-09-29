@@ -217,12 +217,20 @@ t('the sleep rule does not include addon/functions', () => {
   assert(!inc.includes('addon/functions'), `sleep rule would scan addon/functions (${inc})`);
   assert(inc.includes('addon/scripts'), `sleep rule lost addon/scripts (${inc})`);
 });
-t('the sleeps in fn_autotest.sqf are known and out of scope', () => {
-  const f = path.join(here, '..', 'addon', 'functions', 'fn_autotest.sqf');
-  const body = fs.readFileSync(f, 'utf-8');
-  const rule = byId.get('eem-sqf-sleep-unscheduled');
-  const n = (body.match(/^\s*sleep\s+[0-9]/gm) || []).length;
-  assert(n >= 5, `expected the known sleeps to still be there, found ${n}`);
+  t('the sleeps in fn_autotest.sqf are known and out of scope', () => {
+    const f = path.join(here, '..', 'addon', 'functions', 'fn_autotest.sqf');
+    const body = fs.readFileSync(f, 'utf-8');
+    const rule = byId.get('eem-sqf-sleep-unscheduled');
+    // uiSleep counts as well as sleep, and the S is capitalised: Arma spells it
+    // uiSleep, so `(?:ui)?sleep` silently matches nothing and the count drops by
+    // exactly the number of waits that were converted. It is the legal one in an
+    // unscheduled context, which is where a dialog's autotest runs: `sleep 0.5`
+    // there gave "Error in expression <sleep 0.5;" and the engine dropped the
+    // line. This assertion guards that the file is still the one the rule was
+    // scoped away from, so "has unscheduled waits" is the property, not the
+    // spelling.
+    const n = (body.match(/^\s*(?:ui[Ss]leep|sleep)\s+[0-9]/gm) || []).length;
+    assert(n >= 5, `expected the known waits to still be there, found ${n}`);
   // The point of the scoping: the rule must not be applied to this file.
   assert(!rule.include.some((i) => i.includes('functions')), 'rule would fire on fn_autotest');
 });

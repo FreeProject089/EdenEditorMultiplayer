@@ -149,6 +149,10 @@ function digestState(state: MissionState): string {
 }
 
 /** Metadata-only view of the snapshot ring (no folded state). */
+// Exported through the module.exports block below, for the same reason
+// branchList is: an `export` keyword is a SyntaxError in a file this loader
+// requires. The web view and the Eden dialog must read the identical list, and
+// one function is the only way to guarantee it.
 function snapshotList(session: SessionState): { revision: number; createdAt: number; label: string; digest: string }[] {
   return (session.snapshots || []).map((s) => ({
     revision: s.revision, createdAt: s.createdAt, label: s.label, digest: s.digest

@@ -103,12 +103,42 @@ function cleanText(v: unknown, max: number): string | undefined {
   return t.slice(0, max);
 }
 
+const MAX_PLAYERS_PER_SESSION = 64;
+
 function sanitizeSettings(input: unknown): SettingsInput {
   const out: SettingsInput = {};
   if (!isObject(input)) return out;
   if (typeof input.password === 'string' && input.password.length <= 128) out.password = input.password;
-  if (Number.isInteger(input.maxPlayers) && (input.maxPlayers as number) >= 1 && (input.maxPlayers as number) <= 64) {
-    out.maxPlayers = input.maxPlayers as number;
+  // The terrain the scenario is on, reported by the host's client.
+  //
+  // Kept as a bounded free string on purpose. The server has no list of Arma
+  // terrains and must not grow one: a CUP map, a private mod and an official
+  // DLC are all "a name a client can read", and the launcher is where a name
+  // becomes "Tanoa (Arma 3: Contact)". A whitelist here would reject exactly
+  // the custom maps this feature exists to identify.
+  //
+  // Stripped rather than rejected, because a name with an apostrophe or an
+  // accented letter is a real terrain name and dropping the whole field over it
+  // would make the lobby say nothing, which is the failure this is meant to fix.
+  if (typeof input.map === 'string') {
+    // biome/format/escape characters have no place in a name shown in a list
+    out.map = input.map.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 64);
+  }
+  // Clamp, do not drop.
+  //
+  // This used to be `(input.maxPlayers >= 1 && input.maxPlayers <= 64)`, so
+  // asking for 68 left the key out of the sanitised settings entirely and the
+  // session kept its DEFAULT of 16. No error, no clamp, no message: a host who
+  // typed 100 into the Eden dialog's "MAX PLAYERS" field got a 16-player room
+  // and nothing anywhere said so. Found by tests/stress.test.ts, which asked for
+  // 66 clients and was told "session-full max 16 players".
+  //
+  // Bounding is the right answer because the request is still understood: a host
+  // asking for more than the ceiling gets the ceiling, which is a room they can
+  // fill, instead of the default, which is a room they did not ask for and
+  // cannot explain.
+  if (Number.isInteger(input.maxPlayers) && (input.maxPlayers as number) >= 1) {
+    out.maxPlayers = Math.min(input.maxPlayers as number, MAX_PLAYERS_PER_SESSION);
   }
   if (isObject(input.permissions)) {
     const perms: Partial<Permissions> = {};
@@ -195,7 +225,7 @@ function errorFrame(code: string, detail?: string): string {
 module.exports = {
   PROTOCOL_VERSION, EEM_VERSION, eemMajor, CLIENT_KINDS, OP_TYPES,
   ROLES, DEFAULT_PERMISSIONS, OP_PERMISSION,
-  CODE_ALPHABET, CODE_RE, BRANCH_RE,
+  CODE_ALPHABET, CODE_RE, BRANCH_RE, MAX_PLAYERS_PER_SESSION,
   validateEnvelope, validateOp, errorFrame, isObject,
   normalizeCode, validCode, validRole, validVisibility, sanitizeSettings, sanitizeModList, missingMods
 };

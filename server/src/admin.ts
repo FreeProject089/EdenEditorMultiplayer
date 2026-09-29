@@ -129,10 +129,26 @@ export interface AdminDeps {
   broadcast(session: SessionState, obj: WsMessage, exceptPeer: unknown): void;
   eventLog: EventLogEntry[];
   getToken(): string;
+  // The two list projections, injected rather than imported, because admin.ts
+  // must not depend on the git modules directly: the admin console is a
+  // read-only window and the dependency graph says so. Both are the very
+  // functions `v:1` uses, so the browser view and the Eden dialog cannot
+  // disagree about what a branch or a snapshot is.
+  listBranches(session: SessionState): {
+    name: string; base: number; head: number; merged: boolean;
+    commits: number; createdAt: number; by: string; label: string;
+  }[];
+  listSnapshots(session: SessionState): { revision: number; createdAt: number; label: string; digest: string }[];
+  // The activity feed and the presence projection, same reasoning: injected so
+  // admin.ts stays a read-only window and so the sentences are written in one
+  // place instead of in a route handler.
+  feed(session: SessionState, limit: number, nameOf: (clientId: string) => { name: string; role: string }): unknown[];
+  authors(session: SessionState, nameOf: (clientId: string) => { name: string; role: string }): unknown[];
+  presenceOf(session: SessionState): { clientId: string; name: string; role: string; position?: unknown; selection?: unknown; editing?: unknown; color?: unknown }[];
 }
 
 function createAdmin(deps: AdminDeps): { handleAdmin: (req: import('http').IncomingMessage, res: import('http').ServerResponse, url: URL) => Promise<boolean> } {
-  const { sessions, peers, takeSnapshot, broadcast, eventLog, getToken } = deps;
+  const { sessions, peers, takeSnapshot, broadcast, eventLog, getToken, listBranches, listSnapshots, feed, authors, presenceOf } = deps;
   const tokenOk = (req: import('http').IncomingMessage, url: URL, body?: Record<string, unknown>): boolean =>
     !getToken() || url.searchParams.get('token') === getToken() ||
     req.headers['x-eem-admin'] === getToken() || (!!body && body.token === getToken());
@@ -163,6 +179,89 @@ function createAdmin(deps: AdminDeps): { handleAdmin: (req: import('http').Incom
         eem: EEM_VERSION, protocol: PROTOCOL_VERSION, uptime: process.uptime(),
         sessions: Array.from(sessions.sessions.values()).map(sessionJson)
       }));
+      return true;
+    }
+    // The branch and snapshot view, for the web client.
+    //
+    // Read-only on purpose. Every mutation here has a side effect on a mission
+    // somebody is editing, and going through HTTP would mean a second
+    // implementation of branch switching, merging and restore - three of the
+    // operations where a subtle difference from the `v:1` path produces a wrong
+    // mission rather than an error. So this route reports, and the browser
+    // either asks a real Eden client to do it or waits for the broadcast.
+    //
+    // `current` is a list, not a single name, because branches are per client:
+    // two people on main and one on a feature branch is a normal state, and a
+    // single "current" would be a lie in the exact case that matters.
+    if (req.method === 'GET' && path === '/admin/api/git') {
+      if (!tokenOk(req, url)) { res.writeHead(403, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'admin-denied' })); return true; }
+      const id = url.searchParams.get('sessionId') || '';
+      const s = sessions.get(id);
+      if (!s) { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'unknown-session' })); return true; }
+      // The same guard the `v:1` snapshot.list handler applies, and for the same
+      // reason: a session that has never been snapshotted has no list until the
+      // first snapshot is materialised. Without this the web view shows an empty
+      // list where the Eden dialog shows one entry, and the whole point of
+      // serving branchList/snapshotList rather than reshaping them here is that
+      // the two views cannot disagree.
+      if (!s.snapshot) takeSnapshot(s);
+      const byBranch = new Map<string, string[]>();
+      for (const [cid, c] of s.clients) {
+        const b = (c && c.branch) || 'main';
+        const who = (c && c.name) || cid;
+        if (!byBranch.has(b)) byBranch.set(b, []);
+        (byBranch.get(b) as string[]).push(who);
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        sessionId: s.sessionId,
+        revision: s.revision,
+        branches: listBranches(s),
+        snapshots: listSnapshots(s),
+        byBranch: Object.fromEntries(byBranch),
+        players: Array.from(s.clients.entries()).map(([cid, c]) => ({
+          clientId: cid, name: (c && c.name) || cid, role: (c && c.role) || 'player',
+          ready: !!(c && c.ready), connected: !!(c && c.connected), branch: (c && c.branch) || 'main'
+        }))
+      }));
+      return true;
+    }
+    // Who is here, what they did, and who is where.
+    //
+    // The Eden view draws presence in the 3D world, which answers "where is
+    // that person" and nothing else. There is no scrollback anywhere: a player
+    // moves something, closes Arma, and an hour later the question "what
+    // changed and who did it" has no answer in the product. The op log holds
+    // every answer already - it is the authoritative history - so this route
+    // renders it instead of inventing a second log.
+    //
+    // Read-only, as the git route is: a feed that could not corrupt anything is
+    // safe to serve to a browser with no permissions of its own.
+    if (req.method === 'GET' && (path === '/admin/api/activity' || path === '/admin/api/presence')) {
+      if (!tokenOk(req, url)) { res.writeHead(403, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'admin-denied' })); return true; }
+      const s = sessions.get(url.searchParams.get('sessionId') || '');
+      if (!s) { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'unknown-session' })); return true; }
+      // One resolver for every name in the payload. A feed that shows a raw
+      // clientId next to a display name somewhere else in the same response is
+      // a bug report about the feed.
+      const nameOf = (cid: string) => {
+        const c = cid ? s.clients.get(cid) : undefined;
+        return { name: (c && c.name) || cid || '?', role: (c && c.role) || 'editor' };
+      };
+      const limit = parseInt(url.searchParams.get('limit') || '80', 10) || 80;
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      if (path === '/admin/api/presence') {
+        res.end(JSON.stringify({ sessionId: s.sessionId, revision: s.revision, presence: presenceOf(s) }));
+      } else {
+        res.end(JSON.stringify({
+          sessionId: s.sessionId,
+          revision: s.revision,
+          total: (s.ops || []).length,
+          entries: feed(s, limit, nameOf),
+          authors: authors(s, nameOf),
+          presence: presenceOf(s)
+        }));
+      }
       return true;
     }
     if (req.method === 'GET' && path === '/admin/api/log') {

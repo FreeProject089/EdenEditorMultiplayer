@@ -12,8 +12,10 @@ Unsigned PBOs load fine in local Eden/SP; servers with verifySignatures=2
 require .bisign (use Arma 3 Tools DSSignFile for release builds).
 """
 import os
+import shutil
 import struct
 import sys
+import time
 
 HEADER = struct.Struct('<5I')  # packing, origsize, reserved, timestamp, datasize
 
@@ -85,13 +87,53 @@ def build(addon_dir, out_pbo, force_autotest=False):
         shutil.rmtree(stage, ignore_errors=True)
 
 
+def install(out, mod_name, game_dir=None):
+    """Copy the built @mod folder next to the game.
+
+    This step was manual (a Copy-Item line in docs/BUILD.md) and that is exactly
+    why a whole engine run was spent testing a build from an hour earlier: the
+    packer wrote build/, Arma loaded its own copy, and nothing compared the two.
+    The RPT showed `<size=1.15>` errors for markup that had been deleted from the
+    source two commits earlier, which is the only reason the mismatch was noticed
+    at all. A build you have to remember to install is a build you will forget to
+    install.
+    """
+    game_dir = game_dir or os.environ.get('EEM_ARMA_DIR') or \
+        r'C:\Program Files (x86)\Steam\steamapps\common\Arma 3'
+    if not os.path.isdir(game_dir):
+        print('install: game dir not found, set EEM_ARMA_DIR  (%s)' % game_dir)
+        return False
+    # out is build/<mod>/addons/eem.pbo, so two dirnames up is build/<mod>.
+    # Three would give build/<mod>/<mod>, which is what an extra level here
+    # produced: the copy silently reported "has not been built" and installed
+    # nothing, which looks exactly like the staleness it was meant to prevent.
+    src = os.path.dirname(os.path.dirname(out))
+    dst = os.path.join(game_dir, os.path.basename(src))
+    if not os.path.isdir(src):
+        print('install: %s has not been built' % mod_name)
+        return False
+    if os.path.isdir(dst):
+        shutil.rmtree(dst, ignore_errors=True)
+    shutil.copytree(src, dst)
+    pbo = os.path.join(dst, 'addons', 'eem.pbo')
+    stamp = ''
+    if os.path.isfile(pbo):
+        stamp = '  (%d bytes, %s)' % (os.path.getsize(pbo),
+                                      time.strftime('%H:%M:%S', time.localtime(os.path.getmtime(pbo))))
+    print('install: %s -> %s%s' % (mod_name, dst, stamp))
+    return True
+
+
 if __name__ == '__main__':
     base = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     args = [a for a in sys.argv[1:] if not a.startswith('--')]
     force_at = '--force-autotest' in sys.argv
+    want_install = '--install' in sys.argv
     addon = args[0] if len(args) > 0 else os.path.join(base, 'addon')
     if force_at:
         out = args[1] if len(args) > 1 else os.path.join(base, 'build', '@EEM-TEST', 'addons', 'eem.pbo')
     else:
         out = args[1] if len(args) > 1 else os.path.join(base, 'build', '@EEM', 'addons', 'eem.pbo')
     build(addon, out, force_at)
+    if want_install:
+        install(out, '@EEM-TEST' if force_at else '@EEM')
