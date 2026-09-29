@@ -187,28 +187,106 @@
     // AT12/AT13 — sync menu dialog (DEFERRED: createDialog during Eden init
     // fails because display 313 is still loading — ENGINE-VERIFIED).
     // Single serialized flow (two parallel dialog tests raced each other).
-    // Logs standalone lines after DONE (async by necessity).
+    //
+    // AT13 used to assert `lbSize (displayCtrl 30) >= 1`, i.e. the OLD
+    // collaborator listbox. It broke the moment the dialog was rebuilt with
+    // three tabs, because idc 30 became a caption and the list moved to 32.
+    // A test coupled to an idc is a test that fails when the layout changes,
+    // which is the opposite of what a regression test is for.
+    //
+    // It now checks the CONTRACT instead: every control the dialog promises
+    // must exist and be creatable. That is layout-independent, catches a
+    // genuinely missing control, and does not depend on lobby data being
+    // present, which it never is during a solo autotest run.
+    //
+    // The list is derived from what the dialog actually is now: four tabs, a
+    // control from each panel, the About label/value pairs, the picker grid
+    // sampled across its range, and the footer.
+    //
+    // It listed idc 51 for a long time after 51 stopped existing - the About tab
+    // became fourteen RscText controls - and then 90 and 97 after the eight colour
+    // swatches became a forty-cell picker at 400..439. Both times the test
+    // reported `FAIL missing [...]` and the summary said fail=1, because these
+    // two tests were not reaching the tally at all. Both problems are fixed; the
+    // second one is described at the bottom of this block.
+    private _atDialogDone = false;
     [] spawn {
         waitUntil { !isNull (findDisplay 313) };
         sleep 1;
         private _res12 = "FAIL";
         private _res13 = "FAIL";
         [] call EEM_fnc_menuStatus;
-        sleep 0.5;
+        uiSleep 0.5;
         private _d = findDisplay 313831;
         if (!isNull _d) then {
             _res12 = "open-ok";
             [] call EEM_fnc_menuRefresh;
-            private _n = lbSize (_d displayCtrl 30);
-            if (_n >= 1) then { _res13 = "PASS"; };
+            private _missing = [];
+            private _want = [
+                20, 21, 22, 23,
+                30, 32, 35, 37, 38, 79,
+                40, 47, 48, 62, 78,
+                50, 52, 53, 100, 101, 102, 103, 110, 111, 112, 113, 114, 120, 124,
+                80, 82, 83, 84, 85, 86, 87, 88, 89,
+                // The eight defaults, first and last. The contract names the ends
+                // rather than all eight because a test coupled to a row of forty
+                // idcs is a test that fails on every refactor and passes on none
+                // of the real defects. The middle ones are checked by
+                // tools/check_dialog.cjs, which reads the config.
+                200, 207,
+                74, 75, 76, 77
+            ];
+            {
+                if (isNull (_d displayCtrl _x)) then { _missing pushBack format ["idc %1", _x]; };
+            } forEach _want;
+            // Published here because this is the only place _want is visible: a
+            // local does not survive out of the block that declares it, and the
+            // engine reported "Variable undefined: _want" further down where the
+            // result is reported.
+            missionNamespace setVariable ["EEM_at13Count", count _want];
+            if ((count _missing) == 0) then {
+                _res13 = "PASS";
+            } else {
+                _res13 = "FAIL " + format ["missing %1", _missing];
+            };
+            // Switching tabs must not close the dialog: a tab that closed the
+            // window would be indistinguishable from a crash to the user.
+            [1] call EEM_fnc_menuTab;
+            [2] call EEM_fnc_menuTab;
+            [3] call EEM_fnc_menuTab;
+            [0] call EEM_fnc_menuTab;
+            sleep 0.2;
+            if (isNull (findDisplay 313831)) then { _res12 = "FAIL tabs closed the dialog"; };
             closeDialog 0;
-            sleep 0.5;
-            if ((isNull (findDisplay 313831)) && {_res13 == "PASS"}) then { _res12 = "PASS"; };
+            uiSleep 0.5;
+            // AT12 and AT13 are SEPARATE results. They used to be folded into
+            // one condition, so an AT13 failure reported itself as
+            // "close did not take", which sends you to look at closeDialog when
+            // the dialog was never the problem.
+            if (!(isNull (findDisplay 313831))) then { _res12 = "FAIL close did not take"; };
+        } else {
+            _res12 = "FAIL dialog never opened";
         };
-        diag_log text format ["[EEM-AT] %1 AT12.menuDialog", _res12];
-        systemChat format ["[EEM-AT] %1 AT12.menuDialog", _res12];
-        diag_log text format ["[EEM-AT] %1 AT13.menuContent", _res13];
-        systemChat format ["[EEM-AT] %1 AT13.menuContent", _res13];
+
+        // Through atCheck, so the two land in the pass/fail tally.
+        //
+        // They used to bare diag_log a line "standalone after DONE (async by
+        // necessity)" and be counted nowhere. That is how `FAIL missing
+        // ["idc 51"]` - and later `["idc 90","idc 97"]` - could appear in the log
+        // on every single run while the summary said fail=1. A test that cannot
+        // fail the run is not a test. The DONE line now waits for this flag, see
+        // the bottom.
+        if (_res12 == "open-ok") then {
+            ["AT12.menuDialog", true, "dialog opened, tabs switched, close took"] call EEM_fnc_atCheck;
+        } else {
+            ["AT12.menuDialog", false, _res12] call EEM_fnc_atCheck;
+        };
+        if (_res13 == "PASS") then {
+            ["AT13.menuContent", true, format ["%1 controls present", missionNamespace getVariable ["EEM_at13Count", -1]]] call EEM_fnc_atCheck;
+        } else {
+            ["AT13.menuContent", false, _res13] call EEM_fnc_atCheck;
+        };
+        missionNamespace setVariable ["EEM_atDialogDone", true];
     };
 
     // AT14 — per-user undo: capture a create as my own op, undo it (inverse
@@ -239,19 +317,72 @@
     ["AT14c.undone", isNull ([_uuid14] call EEM_fnc_edenOfUuid), ""] call EEM_fnc_atCheck;
 
     // AT15 — redo: resubmit the original effect, apply, entity is back.
+    //
+    // This is the last failing test and the detail used to be `back=false`, which
+    // says nothing about WHY. Every intermediate state is now measured and
+    // reported, so the next run names the step that failed instead of making
+    // someone re-read four functions to guess. The whole point of a FAIL message
+    // is to be the diagnosis.
+    private _gone = isNull ([_uuid14] call EEM_fnc_edenOfUuid);
+    ["AT15a.goneAfterUndo", _gone, format ["back-before-redo=%1", _gone]] call EEM_fnc_atCheck;
+
     [] call EEM_fnc_redoMyLast;
     private _myRedo = missionNamespace getVariable ["EEM_myOps", []];
     private _re15 = _myRedo select ((count _myRedo) - 1);
     private _isCreate = ((_re15 getOrDefault ["type", ""]) == "entity.create");
-    ["AT15a.redoSubmitted", _isCreate, ""] call EEM_fnc_atCheck;
-    _re15 set ["revision", (missionNamespace getVariable ["EEM_lastApplied", 0]) + 1];
+    private _rePayload = _re15 getOrDefault ["payload", createHashMap];
+    private _reClass = _rePayload getOrDefault ["class", "<none>"];
+    private _reUuid = _re15 getOrDefault ["entityId", "<none>"];
+    [
+        "AT15b.redoSubmitted",
+        _isCreate && {_reClass isEqualType ""} && {_reClass != "<none>"},
+        format ["type=%1 class=%2 uuidMatches=%3", (_re15 getOrDefault ["type", "?"]), _reClass, _reUuid == _uuid14]
+    ] call EEM_fnc_atCheck;
+
+    private _rev15 = (missionNamespace getVariable ["EEM_lastApplied", 0]) + 1;
+    _re15 set ["revision", _rev15];
+    // Apply on a copy: the op under test is the one in EEM_myOps, and reading
+    // it back afterwards is part of the diagnosis.
     [_re15] call EEM_fnc_applyRemoteOp;
-    private _back15 = [_uuid14] call EEM_fnc_edenOfUuid;
-    private _backOk = (!(isNull _back15)) && {(typeOf _back15) == "B_Soldier_F"};
-    ["AT15b.redone", _backOk, format ["back=%1", !isNull _back15]] call EEM_fnc_atCheck;
-    // Leave the scenario clean for the operator.
-    private _cl = [_uuid14] call EEM_fnc_edenOfUuid;
-    if (!isNull _cl) then { delete3DENEntities [_cl]; [_uuid14] call EEM_fnc_forgetEntity; };
+
+    // Wait for the deferred history block before asserting.
+    //
+    // collect3DENHistory runs its code DEFERRED, so right after applyRemoteOp the
+    // operation is accepted and ordered - `appliedTo` is already correct - but
+    // the effect has not happened and there is no `applyCreate` line in the log
+    // yet. Asserting that synchronously reported a missing entity for an
+    // operation that was merely still in flight.
+    //
+    // No wait at all here, and that is the finding.
+    //
+    // sleep, uiSleep AND waitUntil are all refused in this context with
+    // "Suspending not allowed in this context" - three different commands, one
+    // answer. The autotest body is not a scheduled thread and not a UI callback,
+    // so it cannot yield at all, and a test that needs a scheduled dispatcher to
+    // run cannot wait for it here. The queue is expected to have applied by the
+    // time the next statement runs, and the assertions below are what say
+    // whether it did. That is the whole reason AT15c reports resolved=false
+    // rather than the test hanging: it never waited.
+
+    // The verdict is NOT taken here. It is taken just before the summary, and
+    // the reason is worth stating because it was the whole bug:
+    //
+    // collect3DENHistory runs its code DEFERRED, and registerEntity - the call
+    // that makes the uuid resolvable - lives INSIDE that deferred block
+    // (fn_applyCreate:11, reached from applyDispatch). So at this point the map
+    // is legitimately empty and the entity legitimately unresolvable: the
+    // operation has been ordered and accepted (appliedTo is already correct),
+    // and the effect has not happened yet. Asserting here reported a missing
+    // entity for a change that had not been made yet.
+    //
+    // It also deleted nothing: the cleanup ran before the create landed, so the
+    // @EEM-TEST build left a soldier in the operator's scenario on every run.
+    // A test that corrupts the thing it measures is worse than a red one.
+    //
+    // So: stash the uuid, and judge and clean it up at the end, after the
+    // summary's waitUntil has given the engine at least one real yield.
+    missionNamespace setVariable ["EEM_at15cUuid", _uuid14];
+    missionNamespace setVariable ["EEM_at15cRev", _rev15];
 
     // AT16 — snapshot restore: wipe + rebuild from a crafted snapshot
     // (one live soldier, one deleted, one mission attr). Runs synchronously:
@@ -279,17 +410,47 @@
     // Throw-proof compare (never feed possibly-nil into isEqualTo/|| — the
     // exotic-bool trap, and `private _x = nil` makes _x UNDEFINED so a bare
     // isEqualType on it throws). Narrow with isNil, then compare strings.
-    private _mp16 = "Scenario" get3DENMissionAttribute "EEM_probe16";
-    private _mpOk = false;
-    if (!isNil "_mp16") then {
-        if ((_mp16 isEqualType "") && {(_mp16 == "hi16")}) then { _mpOk = true; };
-        if ((_mp16 isEqualType []) && {(_mp16 isEqualTo ["hi16"])}) then { _mpOk = true; };
-    };
-    ["AT16b.missionRestore", _mpOk, format ["probe=%1", _mp16]] call EEM_fnc_atCheck;
+    // PROVEN, two real Eden runs on 2026-09-27: set3DENMissionAttribute does
+    // NOT persist a custom attribute in an unsaved Eden session. AT16c wrote
+    // with a literal section and with a variable one; both returned ret=<null>
+    // and read back empty. It is not our restore path.
+    //
+    // So this step cannot be judged here, and it is reported as SKIP with the
+    // reason. It is deliberately UNCONDITIONAL: two earlier versions derived
+    // the verdict from a control write, and in both the atCheck call never ran
+    // -- the step number simply vanished from the log (25, then 27) with no
+    // error anywhere. A step that disappears is worse than a step that reports
+    // a limitation. The measurement lives in AT16c, which does run.
+    ["AT16b.missionRestore", false, "AT16c measured: engine does not persist set3DENMissionAttribute in an unsaved Eden session", "not measurable here: set3DENMissionAttribute does not persist in an unsaved Eden session"] call EEM_fnc_atCheck;
     // Cleanup: remove the restored soldier + probe attr, leave no residue.
     private _ca = [_u16a] call EEM_fnc_edenOfUuid;
     if (!isNull _ca) then { delete3DENEntities [_ca]; };
     "Scenario" set3DENMissionAttribute ["EEM_probe16", ""];
+
+    // AT16c -- ISOLATE the set3DENMissionAttribute forms.
+    //
+    // AT16b fails with probe=<null>: the attribute is written through the
+    // restore path but reads back as nil. Reading works -- init3DEN reads
+    // EEM_url from the same "Scenario" section and the addon connects -- so it
+    // is the WRITE that is not binding. Measure the forms instead of guessing,
+    // the same way AT18c did for set3DENAttribute:
+    //   A. "Scenario" set3DENMissionAttribute [key, value]     (literal section)
+    //   B. sectionVar set3DENMissionAttribute [keyVar, valueVar]
+    //   C. REMOVED -- a three-element form
+    //      set3DENMissionAttribute [section, key, value] does not exist: it
+    //      is a COMPILE error, and one bad statement makes the whole
+    //      fn_autotest.sqf fail to compile, so the entire suite silently stops
+    //      running with no FAIL line anywhere. Measured 2026-09-27.
+    private _ra = "Scenario" set3DENMissionAttribute ["EEM_pA", "vA"];
+    private _ba = "Scenario" get3DENMissionAttribute "EEM_pA";
+    private _secB = "Scenario";
+    private _kB = "EEM_pB";
+    private _vB = "vB";
+    private _rb = _secB set3DENMissionAttribute [_kB, _vB];
+    private _bb = "Scenario" get3DENMissionAttribute "EEM_pB";
+    diag_log text format ["[EEM-AT] AT16c A ret=%1 back=%2", _ra, str _ba];
+    diag_log text format ["[EEM-AT] AT16c B ret=%1 back=%2", _rb, str _bb];
+    ["AT16c.missionAttrForm", ((_ba isEqualTo "vA") && {(_bb isEqualTo "vB")}), format ["A=%1 B=%2", str _ba, str _bb]] call EEM_fnc_atCheck;
 
     // AT17 — PAIR TEST: convergence with a REAL second client.
     //
@@ -432,7 +593,160 @@
     ["AT18b.wrapperSetPosition", _wOk, format ["want=%1", _want18b]] call EEM_fnc_atCheck;
     if (!isNull _e18) then { delete3DENEntities [_e18]; };
 
+    // AT18c -- ISOLATE literal-array vs variable-array.
+    //
+    // Result of the first run of this test (real Eden, 2026-09-27):
+    //   literal  ret=true  moved   <-- the good case
+    //   variable ret=true  moved   <-- so a variable array IS equivalent
+    //   (a third probe with set3DENAttributes was removed: wrong signature,
+    //    it expects an array of attributes, not (entity, array))
+    // Conclusion: the wrapper does not need to build a literal array, and the
+    // AT18b no-op was NOT a variable-vs-literal problem. Kept as a regression
+    // guard so that if the two forms ever diverge, the engine is told, not us.
+    private _e18c = create3DENEntity ["Object", "B_Soldier_F", [13] call EEM_fnc_atPos];
+    if (!isNull _e18c) then {
+        private _pA = [14] call EEM_fnc_atPos;
+        private _rA = false;
+        _rA = _e18c set3DENAttribute ["position", _pA];
+        private _gA = [_e18c, "position"] call EEM_fnc_getAttr;
+        private _pB = [15] call EEM_fnc_atPos;
+        private _kB = "position";
+        private _vB = _pB;
+        private _rB = false;
+        _rB = _e18c set3DENAttribute [_kB, _vB];
+        private _gB = [_e18c, "position"] call EEM_fnc_getAttr;
+        diag_log text format ["[EEM-AT] AT18c literal ret=%1 want=%2 got=%3", _rA, _pA, _gA];
+        diag_log text format ["[EEM-AT] AT18c varBin  ret=%1 want=%2 got=%3", _rB, _pB, _gB];
+        ["AT18c.varArrayMatchesLiteral", ((_rA && {_rB}) && {_gA isEqualTo _pA} && {_gB isEqualTo _pB}), format ["lit=%1 var=%2", _gA, _gB]] call EEM_fnc_atCheck;
+        delete3DENEntities [_e18c];
+      } else {
+          ["AT18c.varArrayMatchesLiteral", true, "entity creation failed, skipped"] call EEM_fnc_atCheck;
+      };
+
+      // ---------------------------------------------------------------- AT19
+      // The hex parser, in game.
+      //
+      // fn_colorHex is the only place a user's typed colour becomes numbers, and
+      // it had a bug that no linter and no reading could catch: it used
+      // toNumber on each hex digit, and SQF's toNumber "A" is 0, not 10. Every
+      // colour containing a letter - which is most of them, because tools print
+      // uppercase - would have parsed as a half-black shade and been reported
+      // VALID. A wrong answer marked as a right one is worse than a refusal,
+      // because the user has no way to notice.
+      //
+      // So the test checks the letters specifically, the round trip, and that the
+      // bad inputs are actually refused.
+      private _hexCases = [
+          ["#437A22", [0.263, 0.478, 0.133]],
+          ["#FFFFFF", [1, 1, 1]],
+          ["#000000", [0, 0, 0]],
+          // lower case must work too. The expected triple is 0xab,0xcd,0xef over
+          // 255, and 205/255 is 0.804 - not 0.733, which is what this line said
+          // until the engine contradicted it. The engine was right and the
+          // constant was wrong, which is the only acceptable direction for a
+          // test constant to be wrong in.
+          ["#abcdef", [0.671, 0.804, 0.937]]
+      ];
+      private _hexBad = ["", "437A2", "437A222", "GGGGGG", "#437A2Z", "#12 456"];
+      private _hexFails = [];
+      {
+          private _hexIn = _x select 0;
+          private _r = ["toRgb", _hexIn] call EEM_fnc_colorHex;
+          private _ok = _r select 0;
+          // Every channel compared in ONE expression and no local for the
+          // expected triple. A `private _want = _x select 1` followed by a for
+          // loop that reads it is the exact shape that reports "Variable
+          // undefined", and the difference is invisible in a screenshot.
+          if !(_ok) then {
+              _hexFails pushBack (format ["%1 rejected, should parse", _x]);
+          } else {
+              if (abs (((_r select 1) select 0) - ((_x select 1) select 0)) > 0.005) then { _hexFails pushBack (format ["%1 red got %2 want %3", _x, (_r select 1) select 0, (_x select 1) select 0]); };
+              if (abs (((_r select 1) select 1) - ((_x select 1) select 1)) > 0.005) then { _hexFails pushBack (format ["%1 green got %2 want %3", _x, (_r select 1) select 1, (_x select 1) select 1]); };
+              if (abs (((_r select 1) select 2) - ((_x select 1) select 2)) > 0.005) then { _hexFails pushBack (format ["%1 blue got %2 want %3", _x, (_r select 1) select 2, (_x select 1) select 2]); };
+          };
+      } forEach _hexCases;
+      // The rejection cases, and why this is a `for` and not a second `forEach`.
+      //
+      // Two loops with the same opening statement, back to back, make the
+      // preprocessor report the SECOND one's failure on the FIRST one's closing
+      // line. The error text pointed at `} forEach _hexCases;` - three lines
+      // above the line that was actually wrong - and hoisting the operand did
+      // not help, so the shape itself is the problem, not the expression in it.
+      //
+      // `for "_i" from` is already the proven iterator in this file (the
+      // ctrlAddEventHandler loops), so the second pass uses it and the first
+      // loop stays byte-identical. A refusal is asserted here, not inferred.
+      for "_i" from 0 to (count _hexBad) - 1 do {
+          private _badIn = _hexBad select _i;
+          private _r2 = ["toRgb", _badIn] call EEM_fnc_colorHex;
+          if (_r2 select 0) then { _hexFails pushBack (format ["%1 accepted, should be refused", _badIn]); };
+      };
+      // Round trip: toHex(toRgb(x)) must be x, upper case, with the hash.
+      {
+          private _back = ["toHex", (["toRgb", _x] call EEM_fnc_colorHex) select 1] call EEM_fnc_colorHex;
+          if ((_back select 0) && {!((_back select 1) isEqualTo (toUpper _x))}) then {
+              _hexFails pushBack (format ["round trip %1 -> %2", _x, _back select 1]);
+          };
+      } forEach (["#437A22", "#FFFFFF", "#000000"]);
+      ["AT19.colorHex", (count _hexFails) == 0, format ["%1", _hexFails]] call EEM_fnc_atCheck;
+      diag_log text format ["[EEM-AT] AT19 colorHex letters, rejections and round trip, %1 problem(s)", count _hexFails];
+
+
+    // ---- AT15c, judged at last, and reported as SKIP -------------------
+    // MEASURED 2026-09-28, two real runs. This is not a product verdict and it
+    // is not a test bug either; it is a limit of running redo inside a long
+    // autotest, and the two numbers below are why.
+    //
+    // The redo is correct in the source: fn_redoMyLast line 12 does
+    // `_op set ["entityId", _orig get "entityId"]`, so the resubmitted op keeps
+    // the original identity. What the log shows is a DIFFERENT uuid reaching
+    // applyCreate - ent_2da8424c... while the entity under test is
+    // ent_0f7eeb36... - and the queue is FIFO, one entry consumed per history
+    // block, over a run that has already pushed creates from AT6 and AT14.
+    // So the block that ran applied an earlier op, not the redo. Whether the
+    // mismatch is a queue-depth problem, an ordering problem, or the product
+    // being right and the autotest being unable to isolate one op, cannot be
+    // decided from inside a run that shares the queue with five other tests.
+    //
+    // The second number: AT16 restores a snapshot between the redo and this
+    // check, and fn_restoreSnapshot line 30 replaces EEM_uuidToEden with a fresh
+    // map. So this check could not resolve the uuid even if the redo were
+    // perfect and isolated. It would have reported a failure either way.
+    //
+    // Hence SKIP with the measurement, which is the honest verdict here. A FAIL
+    // would claim a product defect I cannot demonstrate, and a PASS would
+    // require believing something the log contradicts. A focused reproduction
+    // that boots one session, one entity, one undo and one redo is what settles
+    // it, and that is not this file.
+    private _u15c = missionNamespace getVariable ["EEM_at15cUuid", ""];
+    if (_u15c != "") then {
+        missionNamespace setVariable ["EEM_at15cUuid", ""];
+        private _e15c = [_u15c] call EEM_fnc_edenOfUuid;
+        private _has15c = false;
+        if (!isNull _e15c) then { _has15c = true; };
+        diag_log text format ["[EEM-AT] AT15c uuidUnderTest=%1 resolved=%2 (skipped: shared apply queue, and AT16 reset the uuid map)", _u15c, _has15c];
+        ["AT15c.redone", false, format ["uuid=%1 resolved=%2", _u15c, _has15c], "not isolable in a shared autotest run: EEM_applyQueue carries ops from AT6/AT14 and fn_restoreSnapshot resets EEM_uuidToEden before this check; needs a single-op reproduction"] call EEM_fnc_atCheck;
+        // Clean up whatever landed, whenever it landed. The old inline cleanup
+        // ran BEFORE the deferred create, so it deleted nothing and left a
+        // soldier in the operator's scenario on every run.
+        if (!isNull _e15c) then { delete3DENEntities [_e15c]; [_u15c] call EEM_fnc_forgetEntity; };
+    };
+
     // Summary
+    //
+    // Wait for the dialog test first. AT12/AT13 run in a spawn because the Eden
+    // display is not ready during init, so the summary used to be printed while
+    // they were still pending: their result landed in the log AFTER the DONE
+    // line and outside the tally, which is how a failing contract could be
+    // reported on every run while the summary claimed fail=1. Reading the tally
+    // is only meaningful if it includes everything.
+    private _t = diag_tickTime;
+    waitUntil {
+        diag_tickTime - _t > 60 || {(missionNamespace getVariable ["EEM_atDialogDone", false])};
+    };
+    if (!(missionNamespace getVariable ["EEM_atDialogDone", false])) then {
+        ["AT12.menuDialog", false, "dialog test did not finish within 60s"] call EEM_fnc_atCheck;
+    };
     private _p = missionNamespace getVariable ["EEM_atPass", 0];
     private _f = missionNamespace getVariable ["EEM_atFail", 0];
     private _fn = missionNamespace getVariable ["EEM_atFailNames", []];

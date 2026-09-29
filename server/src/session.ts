@@ -30,7 +30,8 @@ function defaultSettings(): SessionSettings {
     // every session was listed. Hosts who want privacy set it explicitly.
     visibility: 'public',
     title: '',
-    topic: ''
+    topic: '',
+    map: ''
   };
 }
 
@@ -41,10 +42,11 @@ function publicSettings(session: SessionState): {
   permissions: SessionSettings['permissions'];
   requiredMods: SessionSettings['requiredMods'];
   enforceMods: boolean;
-  visibility: SessionSettings['visibility'];
-  title: string;
-  topic: string;
-} {
+    visibility: SessionSettings['visibility'];
+    title: string;
+    topic: string;
+    map: string;
+  } {
   const s = session.settings;
   return {
     maxPlayers: s.maxPlayers,
@@ -53,9 +55,10 @@ function publicSettings(session: SessionState): {
     requiredMods: (s.requiredMods || []).map((m) => Object.assign({}, m)),
     enforceMods: !!s.enforceMods,
     visibility: s.visibility,
-    title: s.title || '',
-    topic: s.topic || ''
-  };
+      title: s.title || '',
+      topic: s.topic || '',
+      map: s.map || ''
+    };
 }
 
 /** Allocate a fresh SessionState (revision 0, no host, no code). */
@@ -192,7 +195,8 @@ function applySettings(session: SessionState, s: SettingsInput): void {
   if (s.enforceMods !== undefined) session.settings.enforceMods = s.enforceMods;
   if (s.visibility !== undefined) session.settings.visibility = s.visibility;
   if (s.title !== undefined) session.settings.title = s.title;
-  if (s.topic !== undefined) session.settings.topic = s.topic;
-}
+    if (s.topic !== undefined) session.settings.topic = s.topic;
+    if (s.map !== undefined) session.settings.map = s.map;
+  }
 
 module.exports = { SessionStore, createSessionState, makeCode, hashPassword, defaultSettings, publicSettings, applySettings };

@@ -1,142 +1,400 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="fr">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>EEM — Eden Editor Multiplayer</title>
-<link rel="stylesheet" href="launcher.css">
+<link rel="stylesheet" href="/theme.css" />
+<link rel="stylesheet" href="/launcher.css" />
 </head>
 <body>
 
-<div class="top">
-  <div class="brand"><b>EEM</b><span>Eden Editor Multiplayer</span></div>
-  <div class="spacer"></div>
-  <div class="pill" id="pillServer">server: …</div>
-  <div class="pill" id="pillArma">arma: …</div>
-  <button id="btnRefresh" title="Refresh the session list">Refresh</button>
+<!-- LOGO PLACEHOLDER
+     Replace this inline SVG with the real EEM mark. It is 1:1, uses
+     currentColor so it follows the theme, and has no external dependency. -->
+<svg class="eem-logo" viewBox="0 0 64 64" role="img" aria-label="EEM logo">
+  <title>EEM</title>
+  <rect x="2" y="2" width="60" height="60" rx="10" fill="none" stroke="currentColor" stroke-width="3" />
+  <path d="M16 22h32M16 32h32M16 42h20" stroke="currentColor" stroke-width="4" stroke-linecap="square" />
+</svg>
+
+<!-- BACKGROUND PLACEHOLDER
+     A layered gradient stands in for the Eden screenshot until real art is
+     supplied. It is a <div>, not a CSS background on body, so the overlay
+     can sit above it without z-index guesswork. -->
+<div class="bg" aria-hidden="true">
+  <div class="bg__image"></div>
+  <div class="bg__scrim"></div>
 </div>
 
-<div class="wrap">
-
-  <!-- ============ left: session browser ============ -->
-  <div class="side">
-    <div>
-      <h2>Server</h2>
-      <div class="field">
-        <label for="fUrl">EEM server</label>
-        <input type="text" id="fUrl" value="http://127.0.0.1:8090" spellcheck="false">
-      </div>
-      <div class="field">
-        <label for="fSessionId">Session id</label>
-        <input type="text" id="fSessionId" placeholder="sess_my_mission" spellcheck="false">
-      </div>
-      <button class="wide" id="btnCreate">Create session</button>
-    </div>
-
-    <div>
-      <h2>Sessions</h2>
-      <div class="slist" id="slist"><div class="empty">Loading…</div></div>
-    </div>
-
-    <div style="margin-top:auto">
-      <h2>Log</h2>
-      <div class="log" id="log"></div>
-    </div>
+<header class="topbar">
+  <div class="topbar__brand">
+    <svg class="eem-logo eem-logo--sm" viewBox="0 0 64 64" aria-hidden="true">
+      <rect x="2" y="2" width="60" height="60" rx="10" fill="none" stroke="currentColor" stroke-width="3" />
+      <path d="M16 22h32M16 32h32M16 42h20" stroke="currentColor" stroke-width="4" stroke-linecap="square" />
+    </svg>
+    <span class="topbar__name">EEM</span>
+    <span class="chip" id="serverState" data-state="unknown">serveur —</span>
   </div>
+  <div class="topbar__actions">
+    <button class="btn btn--ghost" id="btnDocs">Documentation</button>
+    <a class="btn btn--ghost" id="btnCredits" href="#credits">Crédits</a>
+  </div>
+</header>
 
-  <!-- ============ right: details ============ -->
-  <div class="main">
+<main class="shell">
 
-    <div>
-      <h2>Join code</h2>
-      <div class="codebox empty" id="codebox">
-        <div class="code" id="code">— no session —</div>
-        <div class="cap" id="codeCap">create or select a session</div>
-      </div>
-      <div class="btns">
-        <button id="btnCopy" disabled>Copy code</button>
-        <button id="btnCopyParams" disabled>Copy Eden params</button>
-        <button class="danger" id="btnClose" disabled>Close session</button>
-      </div>
+  <!-- ── hero ───────────────────────────────────────────────────────── -->
+  <section class="hero">
+    <h1 class="hero__title">EDEN<span>EDITOR</span>MULTIPLAYER</h1>
+    <p class="hero__tag">Real-time collaborative Eden Editor for Arma 3.<br />
+      An authoritative server orders every change, so two people never fight over the same object.</p>
+    <p class="hero__mod">by EEM — <span id="heroVersion">v—</span></p>
+
+    <div class="hero__cta">
+      <button class="btn btn--primary" id="btnHost" data-nav="join">Host a session</button>
+      <button class="btn btn--secondary" id="btnPlay" data-nav="mods">Play with my mods</button>
     </div>
+  </section>
 
-    <div class="sep"></div>
+  <!-- ── right column: the three work areas ─────────────────────────── -->
+  <div class="panels">
 
-    <div>
-      <h2>Session settings</h2>
-      <div class="row">
-        <div class="field">
-          <label for="fName">Display name</label>
-          <input type="text" id="fName" placeholder="(optional)" spellcheck="false">
+    <!-- SESSIONS -->
+    <section class="panel" id="panel-sessions">
+      <header class="panel__head">
+        <h2>Sessions</h2>
+        <div class="panel__tools">
+          <input class="input input--sm" id="lobbySearch" type="search" placeholder="Filtrer…" autocomplete="off" />
+          <button class="btn btn--icon" id="btnRefresh" title="Rafraîchir la liste">⟳</button>
         </div>
-        <div class="field">
-          <label for="fPass">Password</label>
-          <input type="password" id="fPass" placeholder="(none)" spellcheck="false">
+      </header>
+      <ul class="lobbies" id="lobbyList"></ul>
+      <p class="empty" id="lobbyEmpty" hidden>Aucun lobby public. Hébergez-en un, ou rejoignez avec un code.</p>
+      <footer class="panel__foot">
+        <label class="field">
+          <span>Code de session</span>
+          <input class="input" id="joinCode" placeholder="ABC123" maxlength="12" autocomplete="off" />
+        </label>
+        <label class="field" id="passwordField" hidden>
+          <span>Mot de passe</span>
+          <input class="input" id="joinPassword" type="password" placeholder="••••" autocomplete="off" />
+        </label>
+        <button class="btn btn--primary btn--wide" id="btnJoinCode">Rejoindre avec le code</button>
+      </footer>
+    </section>
+
+    <!-- MODS -->
+    <section class="panel" id="panel-mods">
+      <header class="panel__head">
+        <h2>Mods</h2>
+        <div class="panel__tools">
+          <label class="filebtn">
+            Importer un preset Arma
+            <input type="file" id="presetFile" accept=".html,.htm,text/html" hidden />
+          </label>
         </div>
-        <div class="field" style="max-width:110px">
-          <label for="fMax">Max players</label>
-          <input type="number" id="fMax" value="16" min="1" max="64">
+      </header>
+
+      <p class="note" id="modNote">
+        Les mods <strong>locaux</strong> (@dossiers) vont sur la ligne de commande.
+        Les mods <strong>Workshop</strong> sont appliqués par le launcher Arma : exporte le preset et
+        glisse-le sur la fenêtre du launcher.
+      </p>
+
+      <div class="modstats">
+        <span><b id="modEnabled">0</b> activés</span>
+        <span><b id="modOnCli">0</b> sur la ligne <code>-mod=</code></span>
+        <span class="warn" id="modPresetWrap" hidden><b id="modNeedsPreset">0</b> nécessitent le preset</span>
+      </div>
+
+      <ul class="mods" id="modList"></ul>
+
+        <footer class="panel__foot panel__foot--row">
+          <div class="bulk" role="group" aria-label="Actions groupées sur les mods">
+            <button class="btn btn--ghost btn--sm" id="btnModsAll">Tout activer</button>
+            <button class="btn btn--ghost btn--sm" id="btnModsNone">Tout désactiver</button>
+            <button class="btn btn--ghost btn--sm" id="btnModsInvert">Inverser</button>
+          </div>
+          <a class="btn btn--secondary btn--sm" id="btnExportPreset" href="/api/mods/preset">Exporter le preset</a>
+          <code class="modarg" id="modArg">@EEM</code>
+        </footer>
+
+        <!-- Activation sets: "the twelve mods I actually use", saved once.
+             Separate from the Arma preset above, which is about what the GAME
+             needs rather than what the user wants loaded. -->
+        <div class="sets" id="modSets" hidden>
+          <span class="sets__label">Jeux d'activation</span>
+          <div class="sets__row">
+            <input class="sets__name" id="setName" type="text" maxlength="40"
+                   placeholder="Nom, ex. :coop" aria-label="Nom du jeu d'activation" />
+            <button class="btn btn--ghost btn--sm" id="btnSetSave">Enregistrer la sélection</button>
+          </div>
+          <ul class="sets__list" id="setList"></ul>
+        </div>
+      </section>
+
+      <!-- LOGS -->
+      <section class="panel" id="panel-logs">
+        <header class="panel__head">
+          <h2>Journaux</h2>
+          <span class="chip" id="logsChip" data-state="unknown">—</span>
+          <div class="panel__tools">
+            <button class="btn btn--ghost btn--sm" id="btnLogsRefresh">Actualiser</button>
+          </div>
+        </header>
+
+        <p class="note">
+          Où tout est écrit. Le addon parle dans le <strong>rapport Arma</strong>
+          (<code>diag_log</code> et les erreurs SQF), le serveur et ce launcher
+          ont chacun leur fichier. Pour un rapport de bug, c'est le rapport Arma
+          qui compte.
+        </p>
+
+        <ul class="loglist" id="logList"></ul>
+
+        <div class="logtail" id="logTail" hidden>
+          <header class="logtail__head">
+            <span class="logtail__name" id="logTailName">—</span>
+            <button class="btn btn--icon btn--sm" id="btnLogTailClose" aria-label="Fermer">?</button>
+          </header>
+          <pre class="logtail__body" id="logTailBody"></pre>
+        </div>
+
+        <div class="admin__actions">
+          <button class="btn btn--ghost btn--sm" id="btnOpenDataDir">Ouvrir le dossier des données</button>
+          <button class="btn btn--ghost btn--sm" id="btnOpenRptDir">Ouvrir le dossier des rapports Arma</button>
+        </div>
+      </section>
+
+      <!-- ADMIN: for whoever runs the sessions, not for everyone.
+           The launcher already proxies the token-gated routes; this is the door,
+           and it says plainly when no token is configured rather than failing
+           on click. -->
+      <section class="panel" id="panel-admin">
+        <header class="panel__head">
+          <h2>Administration</h2>
+          <span class="chip" id="adminChip" data-state="unknown">—</span>
+        </header>
+
+        <p class="note">
+          Pour <strong>ceux qui gèrent les sessions</strong> : codes de connexion,
+          fermeture d'une session, vue d'ensemble. Ces actions passent par le
+          serveur EEM et exigent un jeton&nbsp;— le launcher ne les invente pas.
+        </p>
+
+        <div class="admin" id="adminBox">
+          <div class="admin__row">
+            <span class="admin__k">Jeton configuré</span>
+            <span class="admin__v" id="adminTokenState">inconnu</span>
+          </div>
+          <div class="admin__row">
+            <span class="admin__k">Serveur</span>
+            <span class="admin__v mono" id="adminServer">—</span>
+          </div>
+          <div class="admin__row">
+            <span class="admin__k">Sessions ouvertes</span>
+            <span class="admin__v" id="adminSessionCount">—</span>
+          </div>
+          <div class="admin__actions">
+            <button class="btn btn--ghost btn--sm" id="btnAdminRefresh">Actualiser</button>
+            <a class="btn btn--ghost btn--sm" id="btnAdminOpen" href="#" target="_blank" rel="noopener">Ouvrir le panneau serveur</a>
+          </div>
+          <p class="note note--tight" id="adminHint" hidden></p>
+        </div>
+      </section>
+
+    <!-- INSTALL -->
+    <section class="panel" id="panel-install">
+      <header class="panel__head">
+        <h2>Installation</h2>
+        <span class="chip" id="installChip" data-state="unknown">—</span>
+      </header>
+      <dl class="kv">
+        <dt>Arma 3</dt><dd id="kvArma">—</dd>
+        <dt>@EEM installé</dt><dd id="kvInstalled">—</dd>
+        <dt>Version installée</dt><dd id="kvVersion">—</dd>
+        <dt>Dossier de jeu</dt><dd id="kvFolder" class="mono">—</dd>
+      </dl>
+      <footer class="panel__foot panel__foot--row">
+        <button class="btn btn--secondary btn--sm" id="btnOpenFolder">Ouvrir le dossier</button>
+        <button class="btn btn--ghost btn--sm" id="btnInitData">Préparer les données</button>
+        <button class="btn btn--danger btn--sm" id="btnUninstall">Désinstaller</button>
+      </footer>
+    </section>
+
+    <!-- GIT: branches and snapshots, the part of the product that never
+         fitted in an Eden control. Every button in the in-game dialog is a
+         native RscButton, and every one of them is limited to a label, a
+         colour and a rectangle: a list is a listbox, a listbox cannot show two
+         columns, and two listboxes cannot sit in a row that reflows. Here it is
+         a <table> and it works.
+
+         Read-only on purpose. Switching a branch, merging and restoring all
+         mutate a mission somebody is editing, and they are already implemented
+         once in the `v:1` path with a permission check and a merge strategy.
+         A second implementation behind HTTP would differ in exactly the cases
+         that are hard to notice: a stale revision, a branch that no longer
+         exists, a restore that lands one revision late. So this view reports,
+         and the change is made in Eden where the confirmation dialog already
+         lives. -->
+    <section class="panel" id="panel-git">
+      <header class="panel__head">
+        <h2>Branches &amp; snapshots</h2>
+        <span class="chip" id="gitChip" data-state="unknown">&mdash;</span>
+      </header>
+
+      <p class="note">
+        Lecture seule. Changer de branche, fusionner et restaurer se font dans
+        Eden&nbsp;: ces actions modifient une mission en cours et le serveur
+        les applique avec une v&eacute;rification de permission, une strat&eacute;gie
+        de fusion et une confirmation.
+      </p>
+
+      <div class="git__bar">
+        <label class="git__label" for="gitSession">Session</label>
+        <select class="input input--sm" id="gitSession">
+          <option value="">Choisir une session&hellip;</option>
+        </select>
+        <button class="btn btn--ghost btn--sm" id="gitRefresh">Actualiser</button>
+        <label class="git__auto">
+          <input type="checkbox" id="gitAuto" /> suivre
+        </label>
+      </div>
+
+      <div class="git__cols">
+        <div class="git__col">
+          <h3 class="git__h">Branches</h3>
+          <table class="git__table">
+            <thead>
+              <tr><th>branche</th><th>base</th><th class="num">t&ecirc;te</th><th class="num">ops</th><th>par</th></tr>
+            </thead>
+            <tbody id="gitBranches"><tr class="git__empty"><td colspan="5">aucune session</td></tr></tbody>
+          </table>
+        </div>
+
+        <div class="git__col">
+          <h3 class="git__h">Snapshots</h3>
+          <table class="git__table">
+            <thead>
+              <tr><th class="num">r&eacute;v</th><th>libell&eacute;</th><th>cr&eacute;&eacute;</th><th class="num">taille</th></tr>
+            </thead>
+            <tbody id="gitSnaps"><tr class="git__empty"><td colspan="4">aucune session</td></tr></tbody>
+          </table>
         </div>
       </div>
-      <div class="row">
-        <div class="chk"><input type="checkbox" id="fEnforce"><label for="fEnforce">Enforce required mods</label></div>
-        <div class="field" style="flex:2">
-          <label for="fMods">Required mods (one per line)</label>
-          <input type="text" id="fMods" placeholder="ACE_MAIN&#10;task_force_radio" spellcheck="false">
+
+      <div class="git__people" id="gitPeople" hidden>
+        <h3 class="git__h">Qui est sur quelle branche</h3>
+        <div class="git__chips" id="gitByBranch"></div>
+      </div>
+
+      <footer class="panel__foot">
+        <span class="git__rev" id="gitRev">&mdash;</span>
+      </footer>
+    </section>
+
+    <!-- ACTIVITY: the one view Eden cannot offer. Presence is drawn in the 3D
+         world, so you can see who is where, but there is no scrollback: a
+         player moves something, closes Arma, and an hour later nobody can say
+         what changed or who did it. Here it is, with the author on every line.
+         Everything the Eden dialog shows about presence is here too, in text,
+         which is what makes it usable when the 3D view cannot be read. -->
+    <section class="panel" id="panel-activity">
+      <header class="panel__head">
+        <h2>Activit&eacute;</h2>
+        <span class="chip" id="actChip" data-state="unknown">&mdash;</span>
+      </header>
+
+      <p class="note">
+        Qui a fait quoi, dans l'ordre. Le m&ecirc;me journal que le serveur rejoue,
+        en phrases. Lecture seule&nbsp;: rien ici ne touche &agrave; la mission.
+      </p>
+
+      <div class="git__bar">
+        <label class="git__label" for="actSession">Session</label>
+        <select class="input input--sm" id="actSession">
+          <option value="">Choisir une session&hellip;</option>
+        </select>
+        <label class="git__auto">
+          <input type="checkbox" id="actAuto" checked /> suivre
+        </label>
+      </div>
+
+      <div class="act__cols">
+        <div class="act__col">
+          <h3 class="git__h">Journal</h3>
+          <ol class="act__list" id="actFeed">
+            <li class="git__empty">aucune session</li>
+          </ol>
+        </div>
+        <div class="act__col act__col--side">
+          <h3 class="git__h">Qui est l&agrave;</h3>
+          <div class="act__who" id="actWho"></div>
+          <h3 class="git__h" id="actAuthorsH">Auteurs</h3>
+          <table class="git__table">
+            <thead><tr><th>nom</th><th class="num">ops</th><th class="num">objets</th></tr></thead>
+            <tbody id="actAuthors"></tbody>
+          </table>
         </div>
       </div>
-      <h3>Permissions <span style="text-transform:none;letter-spacing:0;color:var(--txt-faint);font-weight:400">(what an EDITOR may do)</span></h3>
-      <div class="row" id="perms" style="flex-wrap:wrap"></div>
-    </div>
 
-    <div class="sep"></div>
-
-    <div>
-      <h2>Eden mission attributes</h2>
-      <p class="hint">Set these in Eden (Attribute → Scenario) before sharing the mission file, so clients know where to connect.</p>
-      <div class="params" id="params"><b>EEM_url</b> = ws://127.0.0.1:8090
-<b>EEM_session</b> = (session id)</div>
-    </div>
-
-    <div class="sep"></div>
-
-    <div>
-      <h2>Install</h2>
-      <p class="hint">Players on Steam Workshop only need the mod &mdash; subscribe and pass
-      <b>-mod=@EEM</b>. This panel is for <b>hosts</b>: it puts the mod in a local Arma install and
-      prepares the server data folder.</p>
-
-      <div class="params" id="instStatus">checking&hellip;</div>
-      <div class="btns">
-        <button id="btnInstRefresh">Detect</button>
-        <button class="primary" id="btnInstMod">Install / update mod</button>
-        <button id="btnInstData">Init server data</button>
-        <button class="danger" id="btnInstUninstall">Uninstall mod</button>
-      </div>
-      <p class="hint" id="instNote"></p>
-    </div>
-
-    <div class="sep"></div>
-
-    <div>
-      <h2>Launch</h2>
-      <p class="hint">Starts Arma 3 with <b>-mod=@EEM</b> and the generated <b>-EEM_url</b> / <b>-EEM_session</b> parameters. The addon reads the same values from the mission attributes, so the parameters are a convenience for a fresh profile.</p>
-      <div class="btns">
-        <button class="primary" id="btnLaunch" disabled>Launch Arma 3 (Eden)</button>
-      </div>
-    </div>
+      <footer class="panel__foot">
+        <span class="git__rev" id="actRev">&mdash;</span>
+      </footer>
+    </section>
 
   </div>
-</div>
+</main>
 
-<div class="status">
-  <span><b>proto</b> <span id="stProto">—</span></span>
-  <span><b>eem</b> <span id="stEem">—</span></span>
-  <span><b>sessions</b> <span id="stCount">—</span></span>
-  <div class="spacer"></div>
-  <span id="stMsg">ready</span>
-</div>
+<!-- ── bottom bar ──────────────────────────────────────────────────── -->
+<footer class="bottombar">
+  <div class="bottombar__group">
+    <span class="bottombar__label">VOTRE JEU</span>
+    <span class="bottombar__value mono" id="footGameFolder">—</span>
+    <button class="btn btn--ghost btn--sm" id="btnGameFolder">Changer</button>
+  </div>
+  <div class="bottombar__group">
+    <span class="bottombar__label">CLIENT</span>
+    <span class="bottombar__value" id="footClient">—</span>
+  </div>
+  <div class="bottombar__group">
+    <span class="bottombar__label">SERVEUR</span>
+    <span class="bottombar__value" id="footServer">—</span>
+  </div>
+  <div class="bottombar__group bottombar__group--end">
+    <a class="btn btn--ghost btn--sm" id="btnDocs2" href="#docs">Ouvrir la doc</a>
+  </div>
+</footer>
 
-<script src="launcher.js"></script>
+<!-- ── docs drawer ──────────────────────────────────────────────────── -->
+<aside class="drawer" id="docs" hidden>
+  <header class="drawer__head">
+    <h2>Documentation</h2>
+    <button class="btn btn--icon" id="btnDocsClose" aria-label="Fermer">✕</button>
+  </header>
+    <ul class="doclist" id="docList"></ul>
+    <nav class="doctoc" id="docToc" hidden aria-label="Sommaire"></nav>
+    <!-- A div, not a pre. A pre preserves whitespace and cannot hold block
+         elements, so rendered Markdown was impossible inside it: the panel
+         needed textContent, textContent showed raw pipes and hashes, and the
+         text path produced "[object Object]". All three symptoms, one element. -->
+    <div class="docbody" id="docBody" hidden></div>
+</aside>
+
+<!-- ── credits ──────────────────────────────────────────────────────── -->
+<section class="modal" id="credits" hidden>
+  <div class="modal__box">
+    <header class="modal__head">
+      <h2>Crédits</h2>
+      <button class="btn btn--icon" id="btnCreditsClose" aria-label="Fermer">✕</button>
+    </header>
+    <div class="modal__body" id="creditsBody"></div>
+  </div>
+</section>
+
+<div class="toasts" id="toasts" aria-live="polite"></div>
+
+<script type="module" src="/launcher.js"></script>
 </body>
 </html>

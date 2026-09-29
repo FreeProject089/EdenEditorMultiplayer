@@ -144,7 +144,7 @@ Consequence: **echo loops are the default outcome** if remote ops are applied
 naively — the apply would look exactly like a local edit. EEM therefore:
 
 1. Sets an apply-guard (`EEM_applyingRemote` counter + capture suspension,
-   see `addon/functions/fn_applyRemote.sqf`) around every scripted apply.
+   see `addon/functions/fn_applyRemoteOp.sqf`) around every scripted apply.
 2. The capture layer (`fn_capture.sqf`) drops any diff observed while the guard
    is held, and additionally drops ops whose `operationId` / `(entityId, hash)`
    matches a just-applied remote op (idempotency filter).
@@ -181,7 +181,7 @@ implementation in `server/`) exposing:
 
 The extension is transport-only: it never reads/writes game memory, never
 hooks the engine. If a future Arma build adds native sockets, the SQF adapter
-(`addon/scripts/net.sqf`) can swap transports without changing the op protocol.
+(`addon/functions/fn_netConnect.sqf`) can swap transports without changing the op protocol.
 Extension wire behavior is covered by `tests/` against the real server;
 in-engine `callExtension` framing is UNVERIFIED — requires Arma 3 Eden runtime
 test.
@@ -190,7 +190,7 @@ test.
 
 Method: PBO-packed `@EEM` (`tools/pack_pbo.py`, unsigned) loaded via
 `-mod=@EEM`; errors read from `%LOCALAPPDATA%\\Arma 3\\arma3_x64_*.rpt`;
-Eden autotests in `addon/scripts/autotest.sqf` (`[EEM-AT]` RPT lines).
+Eden autotests in `addon/functions/fn_autotest.sqf` (`[EEM-AT]` RPT lines).
 Run 1 findings (all fixed same day):
 1. `CfgFunctions` maps one class → one `fn_<name>.sqf` file: combined
    `fn_presence_locks_undo.sqf` produced 3× "Script not found" → split into
