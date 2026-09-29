@@ -10,6 +10,56 @@
                 missionNamespace setVariable ["EEM_inbox", _box];
             };
         };
+        // "You are being put into this session." The browser decided; the game
+        // obeys. This is the whole point of the listen mode in fn_netConnect:
+        // the client is already on the wire, so a join needs no dialog and no
+        // user gesture inside Eden.
+        //
+        // via is checked, not trusted blindly: only the server may place a
+        // client. A relayed or replayed join.request from anywhere else is
+        // ignored rather than obeyed, because obeying one would mean a client
+        // could be moved into a session by something that is not the authority.
+        case "join.request": {
+            private _via = _m getOrDefault ["via", ""];
+            if (_via isEqualTo "server") then {
+                private _sid = _m getOrDefault ["sessionId", ""];
+                private _cd = _m getOrDefault ["code", ""];
+                if (_sid isEqualType "") then {
+                    if (_sid != "") then {
+                        // Ask the server for the whole state, exactly as the
+                        // dialog used to. One code path for joining, whoever
+                        // asked for it: a second one here would be a second
+                        // set of things to forget on reconnect.
+                        missionNamespace setVariable ["EEM_sessionId", _sid];
+                        private _cid = missionNamespace getVariable ["EEM_clientId", ""];
+                        private _nm = profileName;
+                        private _ev = missionNamespace getVariable ["EEM_eemVersion", "0.0.0"];
+                        private _av = missionNamespace getVariable ["EEM_armaVersion", "0.0.0"];
+                        private _body = [createHashMapFromArray [
+                            ["v", 1], ["kind", "session.join"],
+                            ["sessionId", _sid], ["clientId", _cid],
+                            ["name", _nm], ["eemVersion", _ev], ["armaVersion", _av],
+                            ["code", _cd],
+                            ["since", missionNamespace getVariable ["EEM_lastApplied", 0]]
+                        ]] call EEM_fnc_msgToJson;
+                        ["EEM", "send", [_body]] call EEM_fnc_extCall;
+                        missionNamespace setVariable ["EEM_listening", false];
+                        diag_log text format ["[EEM] join.request: joining %1", _sid];
+                    } else {
+                        diag_log "[EEM] join.request: no sessionId, ignored";
+                    };
+                };
+            } else {
+                diag_log text format ["[EEM] join.request: via=%1 is not the server, ignored", _via];
+            };
+        };
+        // Refusal is logged, not chat: the browser asked, so the browser is
+        // where the answer belongs, and a systemChat line in Eden is the wrong
+        // place to explain a password that was wrong on the other screen.
+        case "join.refused": {
+            private _code2 = _m getOrDefault ["code", "?"];
+            diag_log text format ["[EEM] join refused: %1", _code2];
+        };
         case "session.state";
         case "snapshot.state": { [_m] call EEM_fnc_onSessionState; };
         case "presence.state": { [_m getOrDefault ["clients", []]] call EEM_fnc_onPresenceState; };

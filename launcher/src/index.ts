@@ -234,6 +234,41 @@ function createLauncher(opts?: LauncherOpts): {
         return;
       }
 
+      // Put a connected Eden client into a session. The browser decides, the
+      // game obeys: the client is already on the wire in listen mode, and this
+      // is what tells the server to send it the join. Same convention as the
+      // rest of the admin proxy - no token, because a launcher with no admin
+      // token already reaches /admin/api/*.
+      if (p === '/api/client/join' && req.method === 'POST') {
+        const body = (await readBody(req)) as { clientId?: unknown; code?: unknown; sessionId?: unknown };
+        const payload: Record<string, unknown> = {};
+        if (typeof body.clientId === 'string' && body.clientId) payload.clientId = body.clientId.slice(0, 64);
+        if (typeof body.code === 'string' && body.code) payload.code = body.code.trim().slice(0, 16);
+        if (typeof body.sessionId === 'string' && body.sessionId) payload.sessionId = body.sessionId.slice(0, 64);
+        if (!payload.clientId) { json(res, 400, { error: 'clientId-required' }); return; }
+        const qs = config.adminToken ? '?token=' + encodeURIComponent(config.adminToken) : '';
+        try {
+          const r = await callServer(config.serverUrl, 'POST', '/v1/client/join' + qs, payload);
+          json(res, r.status, r.json);
+        } catch (e) {
+          json(res, 502, { error: 'eem-server-unreachable', detail: e instanceof Error ? e.message : String(e) });
+        }
+        return;
+      }
+
+      // Connected Eden clients, and which of them are still listening for a
+      // session. The listening ones are the ones you can place.
+      if (p === '/api/clients' && req.method === 'GET') {
+        if (!config.adminToken) { json(res, 403, { error: 'admin-token-required' }); return; }
+        try {
+          const r = await callServer(config.serverUrl, 'GET', '/admin/api/clients', undefined, config.adminToken);
+          json(res, r.status, r.json);
+        } catch (e) {
+          json(res, 502, { error: 'eem-server-unreachable', detail: e instanceof Error ? e.message : String(e) });
+        }
+        return;
+      }
+
       // The activity feed and the presence list, same relay as everything else.
       if ((p === '/api/activity' || p === '/api/presence') && req.method === 'GET') {
         const sid = String(url.searchParams.get('sessionId') || '').slice(0, 64);

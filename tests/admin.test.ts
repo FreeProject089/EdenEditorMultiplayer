@@ -373,8 +373,28 @@ async function test(port: number): Promise<string> {
   const noSuch = JSON.parse((await post(port, '/v1/client/join', { clientId: 'nobody' })).body) as { error?: string };
   assert.strictEqual(noSuch.error, 'unknown-client', 'joining a client that is not connected is refused, got ' + JSON.stringify(noSuch));
 
+  // ---- the clients you can place ----------------------------------------
+  // A client in listen mode is in NO session, so it is in no session's presence
+  // list: the set of clients in a session is by definition the set that is not
+  // listening. That is why this list cannot be derived from the presence data
+  // the browser already had - the one client you need to see is the one that
+  // data cannot show.
+  const clientsRes = JSON.parse((await get(port, '/admin/api/clients')).body) as {
+    clients: { clientId: string; sessionId: string; listening: boolean }[];
+  };
+  const mine2 = clientsRes.clients.find((c) => c.clientId === 'cli_admin');
+  assert.ok(mine2, 'the connected client is listed, got ' + JSON.stringify(clientsRes.clients));
+  // A is in sess_admin, its own session, and never actually joined sess_join -
+  // the client.join test sent a join.request and this client answered nothing.
+  // So the invariant is "placed somewhere, therefore not listening", not a
+  // particular session id. Asserting sess_join here would be asserting that a
+  // test client behaves like a real one.
+  assert.strictEqual(mine2!.listening, false, 'a client that holds a session is not reported as listening');
+  assert.ok(typeof mine2!.sessionId === 'string' && mine2!.sessionId.length > 0,
+    'and it reports the session it holds, got ' + JSON.stringify(mine2!.sessionId));
+
   A.close();
-  return 'admin: /admin/ page served, API 200, git view matches v:1, activity readable, lobby map published, ui.open queued, join over HTTP works, client.join routes to a listening client, 404 fallback OK';
+  return 'admin: /admin/ page served, API 200, git view matches v:1, activity readable, lobby map published, ui.open queued, join over HTTP works, client.join routes, clients list reports placement, 404 fallback OK';
 }
 
 module.exports = { test };

@@ -1077,6 +1077,15 @@ function renderAct(d) {
     row.appendChild(dot);
     row.appendChild(el('b', null, p.name));
     row.appendChild(el('span', null, p.role));
+    // Only for a client that is connected and not already placed. The server
+    // refuses the second case anyway; not offering the button says so without
+    // a round trip and without an error toast for a click that was pointless.
+    if (p.branch === 'listening') {
+      const code = ($('#actJoinCode') || {}).value || '';
+      const b = el('button', 'btn btn--ghost btn--sm', 'Rejoindre');
+      b.addEventListener('click', () => clientToJoin(p.clientId, code.trim(), p.name));
+      row.appendChild(b);
+    }
     who.appendChild(row);
   }
 
@@ -1143,6 +1152,65 @@ async function fillActSessions() {
   }
 }
 
+/** Put a connected Eden client into a session.
+ *
+ *  The half that makes the web interface the front door. The list of connected
+ *  Eden clients comes from the presence endpoint; clicking one sends its id and
+ *  the code, and the server does the admission check and tells the client to
+ *  join. The client is already on the wire in listen mode, so nothing has to
+ *  happen inside the game - which is the point, since the game no longer has a
+ *  dialog to do it from.
+ */
+async function clientToJoin(clientId, code, label) {
+  try {
+    const r = await post('/api/client/join', { clientId, code });
+    if (r && r.ok) toast(label + ' rejoint ' + (r.sessionId || ''), 'ok');
+    else toast('Refus : ' + ((r && (r.detail || r.error)) || 'raison inconnue'), 'err');
+  } catch (e) {
+    toast('Impossible de le joindre : ' + e.message, 'err');
+  }
+}
+
+const actClients = { list: [] };
+
+/** Render the connected Eden clients.
+ *
+ *  Separate from the presence list on purpose: a client in listen mode belongs
+ *  to no session, so it is in no session's presence list. Showing it here is the
+ *  only way it can be seen at all, and it is exactly the client you need.
+ */
+function renderClients(list) {
+  const box = $('#actClients');
+  if (!box) return;
+  actClients.list = list || [];
+  box.replaceChildren();
+  if (!actClients.list.length) {
+    box.appendChild(el('div', 'act__peer', 'aucun client connecte'));
+    return;
+  }
+  for (const c of actClients.list) {
+    const row = el('div', 'act__peer');
+    row.appendChild(el('b', null, c.clientId));
+    row.appendChild(el('span', null, c.listening ? 'en ecoute' : (c.sessionId || 'place')));
+    if (c.listening) {
+      const code = ($('#actJoinCode') || {}).value || '';
+      const b = el('button', 'btn btn--ghost btn--sm', 'Placer');
+      b.addEventListener('click', () => clientToJoin(c.clientId, code.trim(), c.clientId));
+      row.appendChild(b);
+    }
+    box.appendChild(row);
+  }
+}
+
+async function loadClients() {
+  try {
+    const d = await api('/api/clients');
+    renderClients(d.clients);
+  } catch (e) {
+    renderClients([]);
+  }
+}
+
 function initAct() {
   $('#actSession').addEventListener('change', (e) => { act.sessionId = e.target.value; loadAct(); });
   $('#actAuto').addEventListener('change', (e) => {
@@ -1166,5 +1234,7 @@ function initAct() {
     }
   }, 4000);
   fillActSessions().then(loadAct);
+  loadClients();
+  setInterval(loadClients, 4000);
   return sync;
 }

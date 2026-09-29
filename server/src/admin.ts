@@ -264,6 +264,29 @@ function createAdmin(deps: AdminDeps): { handleAdmin: (req: import('http').Incom
       }
       return true;
     }
+    // Every connected peer, and whether it is placed.
+    //
+    // A client in listen mode is in NO session, so it appears in no session's
+    // presence list - the set of clients in a session is by definition the set
+    // that is not listening. That is why this list exists and why it cannot be
+    // derived from the per-session presence the browser already had: the one
+    // client you most need to see is the one that per-session data cannot show.
+    if (req.method === 'GET' && path === '/admin/api/clients') {
+      if (!tokenOk(req, url)) { res.writeHead(403, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'admin-denied' })); return true; }
+      const out: { clientId: string; sessionId: string; listening: boolean; connected: boolean }[] = [];
+      for (const pr of peers) {
+        if (!pr || !pr.clientId) continue;
+        out.push({
+          clientId: pr.clientId,
+          sessionId: pr.sessionId || '',
+          listening: !pr.sessionId,
+          connected: true
+        });
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ clients: out }));
+      return true;
+    }
     if (req.method === 'GET' && path === '/admin/api/log') {
       if (!tokenOk(req, url)) { res.writeHead(403, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'admin-denied' })); return true; }
       const since = parseInt(url.searchParams.get('since') || '0', 10) || 0;

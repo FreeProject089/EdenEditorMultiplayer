@@ -33,5 +33,29 @@
     missionNamespace setVariable ["EEM_eemVersion", _eemVer];
     missionNamespace setVariable ["EEM_armaVersion", _armaVer];
     diag_log text format ["[EEM] version handshake eem=%1 arma=%2", _eemVer, _armaVer];
-    // Join (request full state)
-    ["EEM", "send", [([createHashMapFromArray [["v", 1], ["kind", "session.join"], ["sessionId", _sessionId], ["clientId", _clientId], ["name", _name], ["eemVersion", _eemVer], ["armaVersion", _armaVer], ["since", missionNamespace getVariable ["EEM_lastApplied", 0]]]] call EEM_fnc_msgToJson)]] call EEM_fnc_extCall;
+
+    // Listen mode: connected, but not in a session.
+    //
+    // An empty sessionId means "sit on the wire and wait", and that is the mode
+    // the web interface needs. It holds the session list, the branch list and
+    // the activity feed, because Eden has no webview - but a client still has to
+    // JOIN from inside the game, since that is where collect3DENHistory and the
+    // 3DEN world live. So the browser decides and the addon obeys: it connects
+    // with no session, asks what there is, and waits for a join.request.
+    //
+    // Sending session.join with an empty id used to be the behaviour, and the
+    // server answered unknown-session, so the client was connected and silent.
+    //
+    // if/else, not an early exitWith: an empty exitWith block in the middle of a
+    // function is a shape the preprocessor refuses, and the error is reported on
+    // the line BEFORE it, which is the diag_log above.
+    if (_sessionId == "") then {
+        missionNamespace setVariable ["EEM_listening", true];
+        private _q = [createHashMapFromArray [["v", 1], ["kind", "session.list"]]] call EEM_fnc_msgToJson;
+        ["EEM", "send", [_q]] call EEM_fnc_extCall;
+        diag_log "[EEM] listening: connected, not joined, waiting for a join.request";
+    } else {
+        missionNamespace setVariable ["EEM_listening", false];
+        // Join (request full state)
+        ["EEM", "send", [([createHashMapFromArray [["v", 1], ["kind", "session.join"], ["sessionId", _sessionId], ["clientId", _clientId], ["name", _name], ["eemVersion", _eemVer], ["armaVersion", _armaVer], ["since", missionNamespace getVariable ["EEM_lastApplied", 0]]]] call EEM_fnc_msgToJson)]] call EEM_fnc_extCall;
+    };
