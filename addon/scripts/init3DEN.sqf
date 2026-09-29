@@ -19,8 +19,17 @@ missionNamespace setVariable ["EEM_branches", []];
 // return nil (no config needed for reading) → fall back to defaults.
 private _url = "Scenario" get3DENMissionAttribute "EEM_url";
 if (isNil "_url" || {_url == ""}) then { _url = "ws://127.0.0.1:8090"; };
+// The session to join, or EMPTY to listen.
+//
+// This used to default to "default", which meant every Eden opened joined a
+// session called "default" whether anyone wanted it or not - and it meant the
+// listen mode added in fn_netConnect could never trigger, because the id was
+// never empty. The browser is the front door now: a client opens Eden, sits on
+// the wire, and is placed into a session when somebody clicks. A mission file
+// that carries EEM_session still overrides that, which is the sharing case and
+// the one that must keep working.
 private _sessionId = "Scenario" get3DENMissionAttribute "EEM_session";
-if (isNil "_sessionId" || {_sessionId == ""}) then { _sessionId = "default"; };
+if (isNil "_sessionId" || {_sessionId == ""}) then { _sessionId = ""; };
 // Stored for the sync menu (reconnect reuses them).
 missionNamespace setVariable ["EEM_menuUrl", _url];
 missionNamespace setVariable ["EEM_menuSession", _sessionId];
@@ -110,7 +119,7 @@ addMissionEventHandler ["Draw3D", {
     call EEM_fnc_drawPresence;
 }];
 
-systemChat format ["[EEM] connected as %1 (%2) session %3", _name, _clientId, _sessionId];
+systemChat format ["[EEM] %1 as %2 - session %3", _name, _clientId, if (_sessionId == "") then { "en ecoute (placement depuis le navigateur)" } else { _sessionId }];
 
 // Engine autotest hook. Production: only when mission attr EEM_autotest == 1
 // (shipped inert otherwise). Test builds force it via --force-autotest.
