@@ -340,6 +340,20 @@ function createServer(opts?: ServerOpts): {
   function handleMessage(peer: Peer, msg: any, sessionsMap: SessionStoreLike): void {
     const bad = validateEnvelope(msg);
     if (bad) { peer.send({ v: 1, kind: 'error', code: bad }); return; }
+    // Adopt a clientId from any message that carries one, before the switch.
+    //
+    // A client that is connected but not in a session has no identity at all:
+    // peer.clientId is set when it joins, and joining is exactly what it has not
+    // done. The listen-mode session.list is the message that carries the id, and
+    // it arrives here, so taking it makes a listening client addressable - which
+    // is the whole precondition for the browser being able to place it.
+    //
+    // It only ever fills an empty slot. A client that is already known cannot
+    // rename itself, so a forged id on an established connection changes nothing.
+    if (!peer.clientId && typeof msg.clientId === 'string' && msg.clientId) {
+      peer.clientId = msg.clientId.slice(0, 64);
+      dbg('peer adopted clientId ' + peer.clientId);
+    }
     // Liveness heartbeat for lobby presence/capacity accounting.
     try {
       if (peer.clientId && peer.sessionId) {

@@ -51,9 +51,16 @@
     // the line BEFORE it, which is the diag_log above.
     if (_sessionId == "") then {
         missionNamespace setVariable ["EEM_listening", true];
-        private _q = [createHashMapFromArray [["v", 1], ["kind", "session.list"]]] call EEM_fnc_msgToJson;
+        // clientId goes in here too, and that is not decoration. The server
+        // keys listening clients by clientId - there is no other handle on a
+        // client that is in no session - and it only learns the id from a
+        // message that carries one. A session.list without it leaves the peer
+        // with a null clientId, and a listening client then cannot be seen,
+        // cannot be named, and cannot be placed. Measured: the upgrade happened,
+        // the messages arrived, and /admin/api/clients reported zero.
+        private _q = [createHashMapFromArray [["v", 1], ["kind", "session.list"], ["clientId", _clientId], ["name", _name]]] call EEM_fnc_msgToJson;
         ["EEM", "send", [_q]] call EEM_fnc_extCall;
-        diag_log "[EEM] listening: connected, not joined, waiting for a join.request";
+        diag_log text format ["[EEM] listening: connected as %1, not joined, waiting for a join.request", _clientId];
     } else {
         missionNamespace setVariable ["EEM_listening", false];
         // Join (request full state)
