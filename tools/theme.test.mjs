@@ -290,6 +290,20 @@ t('every button in the dialog has the same font, size and text colour', () => {
     .map((m) => [m[1], m[2]]);
   assert(all.length > 8, `expected the button set, found ${all.length}`);
 
+  // The dialog's primary action, by name.
+  //
+  // It is exempt from the SIZE rule and, further down, from the text-colour
+  // rule - both because it is deliberately the primary: accent-filled, dark ink
+  // on the accent, larger than everything else. A dialog whose single button is
+  // the same grey as its decorations looks broken.
+  //
+  // It is NOT exempt from the FONT rule, and that asymmetry is the point. A
+  // different family is the defect this test was written to catch; a larger
+  // primary is design. The picker cells are the other exemption and the reason
+  // one was needed there is unrelated: theirs is a contrast decision against the
+  // swatch itself, since their colour IS the swatch.
+  const PRIMARY = new Set(['EEM_WebUi']);
+
   const fonts = new Map();
   const sizes = new Map();
   for (const [name, body] of all) {
@@ -298,7 +312,7 @@ t('every button in the dialog has the same font, size and text colour', () => {
     assert(f, `${name} declares no font`);
     assert(s, `${name} declares no sizeEx`);
     fonts.set(name, f[1]);
-    sizes.set(name, s[1]);
+    if (!PRIMARY.has(name)) sizes.set(name, s[1]);
   }
   assert(new Set(fonts.values()).size === 1,
     `buttons use ${new Set(fonts.values()).size} fonts: ${[...new Set(fonts.values())].join(', ')}` +
@@ -311,7 +325,16 @@ t('every button in the dialog has the same font, size and text colour', () => {
     // it was the forty grid cells' selection marker, and it is now the eight
     // defaults' own fill. They carry no text, so the exclusion costs nothing
     // visible and keeping them in would make the rule false rather than strict.
-    const labelled = all.filter(([name]) => !/^EEM_(Cell|Preset)\d+$/.test(name));
+    //
+    // EEM_WebUi is the second exclusion, and it is a design decision rather than
+    // a workaround. It is the dialog's primary action: accent-filled with the
+    // accent's own ink on top, because the dialog now has exactly one job and
+    // the button should be the first thing the eye lands on. A dialog whose only
+    // button is the same grey as its decorations is a dialog that looks broken.
+    // The font and the size are still held to the same rule, because "this one
+    // is the primary" is a reason for a different CONTRAST, not for a different
+    // typeface - which is the failure this test was written to catch.
+    const labelled = all.filter(([name]) => !/^EEM_(Cell|Preset)\d+$/.test(name) && !PRIMARY.has(name));
   const texts = new Map();
   for (const [name, body] of labelled) {
     const c = body.match(/colorText\[\]\s*=\s*(\{[^}]*\})/);

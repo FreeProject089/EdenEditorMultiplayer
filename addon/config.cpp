@@ -446,19 +446,31 @@ class RscDisplayEEM {
         // ones nobody writes code for.
         onUnload = "missionNamespace setVariable ['EEM_menuInitialised', false];";
     class Controls {
+        // The card.
+        //
+        // The previous palette was one flat dark grey everywhere, a 3px accent
+        // sliver along the top, and a title at the same weight as a button
+        // label. Nothing said what was a heading, what was the action, and what
+        // was decoration. The values below are theme/tokens.json - bg1 for the
+        // card, bg3 for the header band, line for the separator, accent for the
+        // one thing that is clickable - so the dialog and the launcher are the
+        // same product rather than two grey rectangles.
         class EEM_Background : RscText {
             idc = 10;
-            colorBackground[] = {0.031, 0.035, 0.039, 1};
+            colorBackground[] = {0.063, 0.075, 0.082, 1};
             x = 0.250; y = 0.160; w = 0.518; h = 0.576;
         };
+        // A full-width accent rule under the header. It was 0.003 of the screen
+        // high, which at 1440p is four pixels of nothing; 0.0045 and a separate
+        // band read as an edge instead of as an artefact.
         class EEM_Accent : RscText {
             idc = 19;
             colorBackground[] = {0.639, 0.749, 0.208, 1};
-            x = 0.25; y = 0.16; w = 0.518; h = 0.003;
+            x = 0.25; y = 0.2130; w = 0.518; h = 0.0045;
         };
         class EEM_Header : RscText {
             idc = 11;
-            colorBackground[] = {0.063, 0.075, 0.082, 1};
+            colorBackground[] = {0.086, 0.102, 0.114, 1};
             x = 0.25; y = 0.163; w = 0.518; h = 0.050;
         };
         class EEM_Logo : RscText {
@@ -466,21 +478,25 @@ class RscDisplayEEM {
             colorText[] = {0.639, 0.749, 0.208, 1};
             text = "EEM";
             style = 1;
-            sizeEx = 0.03;
-            x = 0.264; y = 0.172; w = 0.080; h = 0.032;
+            sizeEx = 0.032;
+            x = 0.264; y = 0.174; w = 0.080; h = 0.030;
         };
         class EEM_Title : RscText {
             idc = 12;
             colorText[] = {0.949, 0.957, 0.961, 1};
             text = "Eden Editor Multiplayer";
             style = 1;
-            sizeEx = 0.028;
-            x = 0.358; y = 0.174; w = 0.240; h = 0.030;
+            sizeEx = 0.030;
+            x = 0.358; y = 0.176; w = 0.250; h = 0.030;
         };
+        // A pill, not a square. `r` is the config corner radius; without it the
+        // LED is a bare 12x20 rectangle, which is what makes a status indicator
+        // read as a stray element rather than as a state.
         class EEM_Led : RscText {
             idc = 13;
             colorBackground[] = {0.365, 0.4, 0.42, 1};
-            x = 0.615; y = 0.18; w = 0.012; h = 0.020;
+            r = 6;
+            x = 0.615; y = 0.181; w = 0.024; h = 0.018;
         };
         class EEM_Status : RscText {
             idc = 14;
@@ -488,8 +504,8 @@ class RscDisplayEEM {
             text = "OFFLINE";
             style = 1;
             align = "right";
-            sizeEx = 0.022;
-            x = 0.618; y = 0.176; w = 0.118; h = 0.026;
+            sizeEx = 0.023;
+            x = 0.618; y = 0.177; w = 0.118; h = 0.026;
         };
 
         class EEM_TabJoin : RscButton {
@@ -1405,47 +1421,55 @@ class RscDisplayEEM {
         class EEM_HomeTitle : RscText {
             idc = 97;
             text = "EDEN EDITOR MULTIPLAYER";
-            colorText[] = {0.761, 0.788, 0.804, 1};
+            colorText[] = {0.949, 0.957, 0.961, 1};
             style = 1;
-            sizeEx = 0.030;
-            x = 0.2640; y = 0.3000; w = 0.4900; h = 0.0300;
+            sizeEx = 0.038;
+            x = 0.2640; y = 0.2950; w = 0.4900; h = 0.0400;
         };
         class EEM_HomeHint : RscText {
             idc = 98;
             text = "The control window is the full interface: branches, snapshots, activity, players.";
-            colorText[] = {0.365, 0.4, 0.42, 1};
+            colorText[] = {0.545, 0.584, 0.608, 1};
             style = 1;
-            sizeEx = 0.020;
-            x = 0.2640; y = 0.3350; w = 0.4900; h = 0.0260;
+            sizeEx = 0.022;
+            x = 0.2640; y = 0.3400; w = 0.4900; h = 0.0300;
+        };
+        // THE HERO.
+        //
+        // The dialog now has one job, so its one button is the largest, brightest
+        // thing on screen: accent-filled, centred, dark ink on the accent. That
+        // inverts the pairing every other button uses, and tools/theme.test.mjs
+        // is told about it by name rather than by weakening the rule - the rule
+        // exists so buttons do not read as different typefaces, and a deliberate
+        // primary/secondary distinction is the opposite of that.
+        class EEM_WebUi : RscButton {
+            idc = 96;
+            text = "OPEN CONTROL WINDOW";
+            colorBackground[] = {0.639, 0.749, 0.208, 1};
+            colorFocused[] = {0.765, 0.878, 0.290, 1};
+            colorPressed[] = {0.427, 0.502, 0.141, 1};
+            colorText[] = {0.051, 0.063, 0.020, 1};
+            colorDisabled[] = {0.365, 0.4, 0.42, 1};
+            style = 1;
+            font = "RobotoCondensed"
+            sizeEx = 0.028;
+            x = 0.3390; y = 0.4150; w = 0.3000; h = 0.0580;
         };
         class EEM_HomeInGame : RscButton {
             idc = 99;
             text = "In-game panels";
-            colorBackground[] = {0.129, 0.153, 0.169, 1};
-            colorFocused[] = {0.173, 0.204, 0.224, 1};
-            colorPressed[] = {0.031, 0.035, 0.039, 1};
-            // Same pairing as every other button, asserted by tools/theme.test.mjs.
-            // A dimmer text here read as a second, disabled control on the one
-            // panel whose only job is to offer the way in.
-            colorText[] = {0.949, 0.957, 0.961, 1};
-            colorDisabled[] = {0.365, 0.4, 0.42, 1};
-            style = 1;
-            font = "RobotoCondensed";
-            sizeEx = 0.024;
-            x = 0.4180; y = 0.6200; w = 0.1830; h = 0.0360;
-        };
-        class EEM_WebUi : RscButton {
-            idc = 96;
-            text = "WEB UI";
-            colorBackground[] = {0.129, 0.153, 0.169, 1};
+            colorBackground[] = {0.086, 0.102, 0.114, 1};
             colorFocused[] = {0.173, 0.204, 0.224, 1};
             colorPressed[] = {0.031, 0.035, 0.039, 1};
             colorText[] = {0.949, 0.957, 0.961, 1};
             colorDisabled[] = {0.365, 0.4, 0.42, 1};
             style = 1;
             font = "RobotoCondensed";
+            // Same size as every other secondary button, and that is the whole
+            // point: this one is a way IN, not the thing itself. The accent rule
+            // above it is what says which is which.
             sizeEx = 0.024;
-            x = 0.6185; y = 0.688; w = 0.1135; h = 0.036;
+            x = 0.4180; y = 0.6250; w = 0.1830; h = 0.0340;
         };
         class EEM_History : RscButton {
             idc = 77;
