@@ -100,56 +100,7 @@
         // max, hasPassword, eemVersion, sessionId]. The sessionId is kept
         // out-of-band in a parallel array by fn_menuShowLobbies, because the
         // listbox only carries display text.
-        case "lobby.list": {
-            private _rows = [];
-            {
-                private _l = _x;
-                if (_l isEqualType createHashMap) then {
-                    _rows pushBack [
-                        _l getOrDefault ["title", ""],
-                        _l getOrDefault ["hostName", "?"],
-                        _l getOrDefault ["players", 0],
-                        _l getOrDefault ["maxPlayers", 0],
-                        _l getOrDefault ["hasPassword", false],
-                        _l getOrDefault ["eemVersion", ""],
-                        _l getOrDefault ["sessionId", ""]
-                    ];
-                };
-            } forEach (_m getOrDefault ["lobbies", []]);
-            [_rows] call EEM_fnc_menuShowLobbies;
-        };
-        case "lobby.joined": {
-            if (_m getOrDefault ["ok", false]) then {
-                private _sid = _m getOrDefault ["sessionId", ""];
-                missionNamespace setVariable ["EEM_menuSession", _sid];
-                if ((_m getOrDefault ["code", ""]) != "") then {
-                    missionNamespace setVariable ["EEM_menuJoinCode", _m getOrDefault ["code", ""]];
-                };
-                private _miss = _m getOrDefault ["missing", []];
-                diag_log text format ["[EEM] lobby.joined ok sid=%1 via=%2 missingMods=%3", _sid, _m getOrDefault ["via", "?"], count _miss];
-                if ((count _miss) > 0) then {
-                    systemChat (["msg.joinedMissingMods", _sid, _miss] call EEM_fnc_tr);
-                } else {
-                    systemChat (["msg.joined", _sid, _m getOrDefault ["code", "no code"]] call EEM_fnc_tr);
-                };
-            } else {
-                diag_log text format ["[EEM] lobby.joined refused: %1 (%2)", _m getOrDefault ["code", "?"], _m getOrDefault ["detail", ""]];
-                systemChat (["msg.joinRefused", _m getOrDefault ["detail", _m getOrDefault ["code", "unknown reason"]]] call EEM_fnc_tr);
-            };
-            private _d = findDisplay 313831;
-            if (isNull _d) exitWith {};
-            private _res = controlNull;
-            if (!isNull _res) then {
-                if (_m getOrDefault ["ok", false]) then {
-                    _res ctrlSetTextColor [0.435, 0.749, 0.290, 1];
-                    _res ctrlSetText format ["joined %1", _m getOrDefault ["sessionId", ""]];
-                } else {
-                    _res ctrlSetTextColor [0.851, 0.380, 0.306, 1];
-                    _res ctrlSetText (_m getOrDefault ["detail", "join refused"]);
-                };
-            };
-        };
-        case "lobby.created": {
+        case "session.created": {
             private _ok = _m getOrDefault ["ok", false];
             private _d = findDisplay 313831;
             if (isNull _d) exitWith {
@@ -166,7 +117,7 @@
                     _res ctrlSetText (_m getOrDefault ["detail", "create refused"]);
                 };
             };
-            diag_log text format ["[EEM] lobby.created ok=%1 sid=%2", _ok, _m getOrDefault ["sessionId", ""]];
+            diag_log text format ["[EEM] session.created ok=%1 sid=%2", _ok, _m getOrDefault ["sessionId", ""]];
         };
 
         case "resync.required": { [] call EEM_fnc_requestSnapshot; };
