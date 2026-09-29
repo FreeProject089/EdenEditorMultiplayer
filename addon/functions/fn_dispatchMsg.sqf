@@ -88,7 +88,7 @@
             };
             private _d = findDisplay 313831;
             if (isNull _d) exitWith {};
-            private _res = _d displayCtrl 63;
+            private _res = controlNull;
             if (!isNull _res) then {
                 if (_m getOrDefault ["ok", false]) then {
                     _res ctrlSetTextColor [0.435, 0.749, 0.290, 1];
@@ -105,7 +105,7 @@
             if (isNull _d) exitWith {
                 systemChat (["msg.sessionCreated", _m getOrDefault ["sessionId", "?"]] call EEM_fnc_tr);
             };
-            private _res = _d displayCtrl 63;
+            private _res = controlNull;
             if (!isNull _res) then {
                 if (_ok) then {
                     _res ctrlSetTextColor [0.435, 0.749, 0.290, 1];

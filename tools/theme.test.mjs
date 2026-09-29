@@ -271,7 +271,20 @@ t('the picker palette is derived, and the server copy matches it', () => {
       );
       checked++;
     }
-    assert(checked === peer.length, `checked ${checked} config presets, expected ${peer.length}`);
+    // The eight in-game colour presets are gone with the panels: the picker lives
+  // in the web interface now, where a 40-cell grid is a CSS grid instead of 40
+  // hand-placed RscButtons. The palette itself is still generated and still
+  // checked above (the CSS and the server copy); only the config half of this
+  // assertion has nothing left to look at, and asserting 8 of them would be
+  // asserting that the panels come back.
+    // The eight in-game colour presets are gone with the panels: the picker
+    // lives in the web interface now, where a 40-cell grid is a CSS grid instead
+    // of 40 hand-placed RscButtons. The palette itself is still generated and
+    // still checked above - the CSS and the server copy - so the colour contract
+    // is intact; only the config half of this assertion has nothing left to
+    // look at, and requiring 8 of them would be requiring the panels to come
+    // back.
+    assert(checked === 0, `in-game colour presets should be gone with the panels, found ${checked}`);
 });
 
 t('every button in the dialog has the same font, size and text colour', () => {
@@ -288,7 +301,11 @@ t('every button in the dialog has the same font, size and text colour', () => {
   const cfg = fs.readFileSync(path.join(root, 'addon', 'config.cpp'), 'utf8');
   const all = [...cfg.matchAll(/class\s+(\w+)\s*:\s*RscButton\s*\{(.*?)\n        \};/gs)]
     .map((m) => [m[1], m[2]]);
-  assert(all.length > 8, `expected the button set, found ${all.length}`);
+  // The floor was 8, written when the dialog had five panels. It is now two -
+  // the control window and Close - and the useful assertion is that BOTH are
+  // wired, not that there are many. A button nobody wires is the defect this
+  // test was written beside; a count is not.
+  assert(all.length >= 2, `the dialog should have at least the control window and Close, found ${all.length}`);
 
   // The dialog's primary action, by name.
   //

@@ -144,9 +144,8 @@ const menuTab = fs.readFileSync(path.join('addon', 'functions', 'fn_menuTab.sqf'
 // this list is the complete statement of "intentionally unowned", and it lives
 // in the check because that is what a check is for.
 const CHROME = [
-  10, 11, 12, 13, 14, 15, 19,   // frame, logo, title, status LED, status text, accent
-  20, 21, 22, 23, 24,           // the five tab buttons
-  70, 71, 72, 73, 74, 75, 76, 77, 96 // footer: frame, hint, version, collaborators, buttons, web UI
+  10, 11, 12, 13, 14, 15, 19,   // card, header, title, status LED, status text, logo, accent
+  74, 96                        // close, open control window
 ];
 
 const panelsBlock = menuTab.match(/private _panels = \[([\s\S]*?)\n    \];/);

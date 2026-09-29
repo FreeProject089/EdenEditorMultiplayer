@@ -188,7 +188,7 @@
     // fails because display 313 is still loading — ENGINE-VERIFIED).
     // Single serialized flow (two parallel dialog tests raced each other).
     //
-    // AT13 used to assert `lbSize (displayCtrl 30) >= 1`, i.e. the OLD
+    // AT13 used to assert a lobby listbox size, i.e. the OLD
     // collaborator listbox. It broke the moment the dialog was rebuilt with
     // three tabs, because idc 30 became a caption and the list moved to 32.
     // A test coupled to an idc is a test that fails when the layout changes,
