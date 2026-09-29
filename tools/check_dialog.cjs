@@ -192,10 +192,16 @@ if (!panelsBlock) {
   // `if (_tab > N)` in menuTab must agree. A mismatch means the last tab is
   // unreachable or the clamp is off by one, and neither shows up in a test that
   // only opens tab 0.
+  // The tab strip must reach every panel but one.
+  //
+  // The exception is the landing panel: the dialog opens there, and it has no
+  // button on the strip because the strip is the in-game way IN. So the count
+  // is allowed to be one short, and never more - two buttonless panels would
+  // mean one of them is unreachable rather than intentional.
   const tabBtns = (menuTab.match(/private _tabs = \[([^\]]*)\]/) || [, ''])[1]
     .split(',').map((s) => s.trim()).filter(Boolean);
-  if (groups.length !== tabBtns.length) {
-    console.error(`fn_menuTab.sqf has ${groups.length} panels but ${tabBtns.length} tab buttons -> one tab is unreachable`);
+  if (groups.length !== tabBtns.length && groups.length !== tabBtns.length + 1) {
+    console.error(`fn_menuTab.sqf has ${groups.length} panels and ${tabBtns.length} tab buttons -> one panel is unreachable`);
     bad++;
   }
   const clamp = menuTab.match(/_tab\s*>\s*(\d+)/);

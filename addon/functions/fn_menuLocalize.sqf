@@ -49,7 +49,7 @@
         [140, "git.save"], [141, "git.restore"], [142, "git.verify"], [143, "git.copy"],
         [73, "tools.solo"], [71, "tools.title"],
         [74, "action.close"], [75, "action.reconnect"], [76, "action.refresh"],
-        [77, "action.undoRedo"], [96, "ui.title"]
+        [77, "action.undoRedo"], [96, "ui.title"], [97, "home.title"], [98, "home.hint"], [99, "home.inGame"]
 
     ];
 

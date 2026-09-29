@@ -1374,6 +1374,49 @@ class RscDisplayEEM {
         };
         // The escape hatch. Eden cannot render HTML, so the full interface opens
         // in the OS browser instead. See fn_openWebUi.sqf.
+        // HOME, the landing panel.
+        //
+        // The dialog opens here rather than on JOIN because the web interface
+        // does the work: Eden has no webview, so the browser is the surface
+        // that can actually render a table, and the dialog's job is now to say
+        // you are connected and to hand you the window.
+        //
+        // Nothing was deleted. The five panels below are still there and still
+        // wired, behind one button, because in a file where one invalid line
+        // stops the whole addon from loading, a reversible change is worth more
+        // than a tidier tree.
+        class EEM_HomeTitle : RscText {
+            idc = 97;
+            text = "EDEN EDITOR MULTIPLAYER";
+            colorText[] = {0.761, 0.788, 0.804, 1};
+            style = 1;
+            sizeEx = 0.030;
+            x = 0.2640; y = 0.3000; w = 0.4900; h = 0.0300;
+        };
+        class EEM_HomeHint : RscText {
+            idc = 98;
+            text = "The control window is the full interface: branches, snapshots, activity, players.";
+            colorText[] = {0.365, 0.4, 0.42, 1};
+            style = 1;
+            sizeEx = 0.020;
+            x = 0.2640; y = 0.3350; w = 0.4900; h = 0.0260;
+        };
+        class EEM_HomeInGame : RscButton {
+            idc = 99;
+            text = "In-game panels";
+            colorBackground[] = {0.129, 0.153, 0.169, 1};
+            colorFocused[] = {0.173, 0.204, 0.224, 1};
+            colorPressed[] = {0.031, 0.035, 0.039, 1};
+            // Same pairing as every other button, asserted by tools/theme.test.mjs.
+            // A dimmer text here read as a second, disabled control on the one
+            // panel whose only job is to offer the way in.
+            colorText[] = {0.949, 0.957, 0.961, 1};
+            colorDisabled[] = {0.365, 0.4, 0.42, 1};
+            style = 1;
+            font = "RobotoCondensed";
+            sizeEx = 0.024;
+            x = 0.4180; y = 0.6200; w = 0.1830; h = 0.0360;
+        };
         class EEM_WebUi : RscButton {
             idc = 96;
             text = "WEB UI";

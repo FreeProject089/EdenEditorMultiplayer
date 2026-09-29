@@ -3,7 +3,7 @@
     // Upper bound, and it has to exist: _panels is indexed by _tab, and a value
     // past the end selects nothing rather than failing, so every panel would
     // stay on screen - the exact symptom the panel list exists to prevent.
-    if ((_tab < 0) || {_tab > 4}) then { _tab = 0; };
+    if ((_tab < 0) || {_tab > 5}) then { _tab = 0; };
 
     private _d = findDisplay 313831;
     if (isNull _d) exitWith {
@@ -42,7 +42,11 @@
         // The GIT tab, every idc of every one of its controls. An idc that is wired
         // but missing from this list is a control that is never hidden, which is
         // how four panels ended up drawn on top of each other.
-        [129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143]
+        [129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143],
+        // Home, the landing panel. It has no tab button on purpose: the tab
+        // strip is the in-game way in, and Home is where you land before you
+        // choose to use it.
+        [97, 98, 99]
     ];
     for "_i" from 0 to (count _panels) - 1 do {
         {
@@ -74,6 +78,8 @@
 
     // The Join tab is the one that shows live data, so ask for it on entry
     // rather than making the user press Refresh to see an empty list.
+    // Home asks for nothing: it is a window into a window, and refreshing it
+    // from the server would be a request whose answer it cannot show.
     if (_tab == 0) then { [] call EEM_fnc_menuRequestLobbies; };
     if (_tab == 2) then { [] call EEM_fnc_menuAbout; };
     if (_tab == 3) then { [] call EEM_fnc_menuShowYou; };
