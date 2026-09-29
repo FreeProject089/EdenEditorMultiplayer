@@ -102,6 +102,47 @@ function mapLabel(raw) {
   return raw;
 }
 
+/** Enable every discovered mod whose name matches what a lobby requires, and
+ *  report the ones that are not installed at all.
+ *
+ *  Matched by NAME, not by rebuilding a -mod string. The launcher already
+ *  discovered the local mods with their real paths, and `POST /api/mods
+ *  {preset}` expects an Arma-launcher export, whose format is not ours to
+ *  guess. A name match is honest: it either finds a local mod and enables it,
+ *  or it says the mod is missing. It never claims a mod is installed because a
+ *  string was accepted.
+ *
+ *  This is the "auto install" for a map mod, and it is deliberately not a
+ *  download: the launcher does not fetch Workshop content, it activates what is
+ *  on the machine. Saying so is the difference between a feature and a promise.
+ */
+async function installRequiredMods(required, lobbyLabel) {
+  const wanted = (required || []).map((m) => String(m.name || '')).filter(Boolean);
+  if (!wanted.length) return { ok: true, enabled: [], missing: [] };
+  let st;
+  try {
+    st = await api('/api/mods');
+  } catch (e) {
+    return { ok: false, error: e.message, enabled: [], missing: wanted };
+  }
+  const local = new Set((st.mods || []).map((m) => String(m.name || '').toLowerCase()));
+  const enabled = [];
+  const missing = [];
+  for (const name of wanted) {
+    if (local.has(name.toLowerCase())) {
+      try {
+        await post('/api/mods', { key: name, enable: true });
+        enabled.push(name);
+      } catch (e) { missing.push(name); }
+    } else {
+      missing.push(name);
+    }
+  }
+  if (enabled.length) toast(lobbyLabel + ' : ' + enabled.length + ' mod(s) active(s)', 'ok');
+  if (missing.length) toast('Non installe(s) : ' + missing.join(', '), 'warn');
+  return { ok: true, enabled, missing };
+}
+
 function lobbyRow(l) {
     const li = el('li', 'lobby');
     const main = el('div', 'lobby__main');
@@ -126,8 +167,22 @@ function lobbyRow(l) {
   if (l.hasPassword) right.appendChild(el('span', 'lock', '🔒'));
   right.appendChild(el('span', 'lobby__count', l.players + '/' + l.maxPlayers));
 
-  li.append(main, right);
-  li.title = l.sessionId;
+    li.append(main, right);
+    // Only when the room actually declares requirements. A button on every row
+    // that does nothing on 90% of them is a button nobody clicks on the 10% that
+    // matter.
+    if (l.requiredMods && l.requiredMods.length) {
+      const bar = el('div', 'lobby__mods');
+      bar.appendChild(el('span', 'lobby__modslabel', 'Mods requis : ' + l.requiredMods.map((m) => m.name).join(', ')));
+      const b = el('button', 'btn btn--ghost btn--sm', 'Activer');
+      b.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        installRequiredMods(l.requiredMods, l.title || l.sessionId);
+      });
+      bar.appendChild(b);
+      li.appendChild(bar);
+    }
+    li.title = l.sessionId;
   li.addEventListener('click', () => joinLobby(l));
   return li;
 }
