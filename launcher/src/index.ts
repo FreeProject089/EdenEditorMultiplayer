@@ -275,6 +275,28 @@ function createLauncher(opts?: LauncherOpts): {
         return;
       }
 
+      // Join, which is not the same thing as create.
+      //
+      // Both used to post to /api/session, which proxies /v1/session and that
+      // endpoint only creates. Joining by code therefore made a brand new empty
+      // session, and joining a lobby from the list answered `session-exists` -
+      // two broken paths that read like flaky networking. They now have their
+      // own route, so the two verbs cannot be confused again.
+      if (p === '/api/join' && req.method === 'POST') {
+        const body = (await readBody(req)) as { code?: unknown; sessionId?: unknown; password?: unknown };
+        const payload: Record<string, unknown> = {};
+        if (typeof body.code === 'string' && body.code) payload.code = body.code.trim().slice(0, 16);
+        if (typeof body.sessionId === 'string' && body.sessionId) payload.sessionId = body.sessionId.slice(0, 64);
+        if (typeof body.password === 'string') payload.password = body.password;
+        try {
+          const r = await callServer(config.serverUrl, 'POST', '/v1/join', payload);
+          json(res, r.status, r.json);
+        } catch (e) {
+          json(res, 502, { error: 'eem-server-unreachable', detail: e instanceof Error ? e.message : String(e) });
+        }
+        return;
+      }
+
       // Host flow: create a session, get its join code back.
       if (p === '/api/session' && req.method === 'POST') {
         const body = (await readBody(req)) as { sessionId?: unknown; settings?: unknown };

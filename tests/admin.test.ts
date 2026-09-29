@@ -319,8 +319,35 @@ async function test(port: number): Promise<string> {
   assert.ok(/^[a-z0-9_-]{1,24}$/.test(lastView), 'the view is a bare token, got ' + JSON.stringify(lastView));
   assert.strictEqual(lastView, 'git', 'a rejected view falls back to the default');
 
+  // ---- joining over HTTP ------------------------------------------------
+  // There was no join route. The launcher posted its joins to /v1/session, which
+  // only creates, so joining by code silently made a brand new empty session and
+  // joining a lobby from the list answered `session-exists`. Two broken paths
+  // that both looked like flaky networking.
+  const made = JSON.parse((await post(port, '/v1/session', { sessionId: 'sess_join', settings: { title: 'ops' } })).body) as {
+    sessionId: string; code: string;
+  };
+  assert.ok(made.code, 'a created session hands back a code, got ' + JSON.stringify(made));
+
+  const byCode = JSON.parse((await post(port, '/v1/join', { code: made.code })).body) as { ok: boolean; sessionId: string; code: string };
+  assert.strictEqual(byCode.ok, true, 'joining by code works, got ' + JSON.stringify(byCode));
+  assert.strictEqual(byCode.sessionId, 'sess_join', 'joining by code resolves the right session');
+  assert.strictEqual(byCode.code, made.code, 'the code comes back so the launcher can show it');
+
+  const byId = JSON.parse((await post(port, '/v1/join', { sessionId: 'sess_join' })).body) as { ok: boolean; sessionId: string };
+  assert.strictEqual(byId.ok, true, 'joining a lobby by id works, got ' + JSON.stringify(byId));
+
+  // A bad code is refused with a reason, and - the part that matters - it does
+  // NOT create anything. Creating a session on a failed join is what made the
+  // old path so confusing: the user got a code back and a room with nobody in it.
+  const before = JSON.parse((await get(port, '/v1/sessions')).body) as { lobbies: unknown[] };
+  const bad = JSON.parse((await post(port, '/v1/join', { code: 'ZZZZZZ' })).body) as { error: string };
+  assert.strictEqual(bad.error, 'bad-code', 'a wrong code is refused, got ' + JSON.stringify(bad));
+  const after = JSON.parse((await get(port, '/v1/sessions')).body) as { lobbies: unknown[] };
+  assert.strictEqual(after.lobbies.length, before.lobbies.length, 'a refused join creates no session');
+
   A.close();
-  return 'admin: /admin/ page served, API 200, git view matches v:1, activity feed readable, lobby map published and bounded, ui.open queued and validated, 404 fallback OK';
+  return 'admin: /admin/ page served, API 200, git view matches v:1, activity readable, lobby map published, ui.open queued, join over HTTP works, 404 fallback OK';
 }
 
 module.exports = { test };

@@ -1248,6 +1248,47 @@ const admin = createAdmin({
     }
 
     // Create an empty session over HTTP (launcher host flow). Returns its code.
+    // JOIN over HTTP, for the launcher and for anything else that is not a
+    // websocket.
+    //
+    // It did not exist, and the launcher was posting its joins to /v1/session,
+    // which is creation only. The result was that joining by code silently
+    // created a brand new empty session, and joining a lobby from the list
+    // answered `session-exists` - two paths that both looked like a network
+    // problem and were neither.
+    //
+    // Same admission check as the websocket path, on purpose: password, version
+    // gate, capacity and required mods, in that order, and the same codes. A
+    // second set of rules here would be a second set of bugs.
+    if (url.pathname === '/v1/join' && req.method === 'POST') {
+      let jb = '';
+      req.on('data', (c) => { jb += c; });
+      req.on('end', () => {
+        let msg: any = {};
+        try { msg = JSON.parse(jb) || {}; } catch (_) { msg = {}; }
+        // `sessions` here, not `sessionsMap`: this is the HTTP scope, where the
+        // websocket's per-message store is not in view. Same object.
+        const chk = checkJoin(sessions, {
+          v: 1, kind: 'session.join', sessionId: msg.sessionId, code: msg.code, password: msg.password
+        } as WsMessage);
+        if (!chk.ok) {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: chk.code, detail: chk.detail || '', missing: chk.missing || [] }));
+          return;
+        }
+        const s = chk.session!;
+        // The launcher needs the code to show the user, and it is the only
+        // credential, so it is returned to the caller and never published in
+        // the discovery list. Untokened because a join code IS the credential.
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({
+          ok: true, sessionId: s.sessionId, code: s.code || '',
+          players: connectedCount(s), maxPlayers: s.settings.maxPlayers
+        }));
+      });
+      return;
+    }
+
     if (url.pathname === '/v1/session' && req.method === 'POST') {
       let body = '';
       req.on('data', (c) => { body += c; });

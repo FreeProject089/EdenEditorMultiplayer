@@ -164,7 +164,7 @@ async function joinLobby(l) {
     if (password === '') { toast('Rejoinage annulé', 'warn'); return; }
   }
   try {
-    const r = await post('/api/session', { sessionId: l.sessionId, password });
+    const r = await post('/api/join', { sessionId: l.sessionId, password });
     toast('Session prête : ' + (r.code || r.sessionId), 'ok');
   } catch (e) {
     toast('Impossible de rejoindre : ' + e.message, 'err');
@@ -176,7 +176,7 @@ async function joinByCode() {
   if (!code) { toast('Entre un code de session', 'warn'); return; }
   const password = ($('#joinPassword').value || '').trim();
   try {
-    const r = await post('/api/session', { code, password });
+    const r = await post('/api/join', { code, password });
     toast('Session prête : ' + (r.code || r.sessionId), 'ok');
   } catch (e) {
     toast('Impossible de rejoindre : ' + e.message, 'err');
