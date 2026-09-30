@@ -15,6 +15,15 @@ All messages: `{ "v": 1, "kind": "<kind>", ... }`. Unknown fields are ignored
 ```
 - `since`: last revision the client has (0 = needs full state).
 - Server replies `session.state` (snapshot + catch-up ops) or `resync.required`.
+- `resumeToken` (optional, additive): the secret returned by an earlier join of
+  this `clientId`. See "Identity" below.
+- `caps` (optional, additive): capabilities the client understands, e.g.
+  `["frag"]`. May ride any message; unknown capabilities are ignored.
+- `sessionId` must match `^[A-Za-z0-9_-]{1,64}$` and `clientId` is at most 64
+  printable characters (`bad-session-id` / `bad-client-id`).
+- A joiner may ask for a role of `viewer` (less), never for more: any other
+  requested role is ignored and the joiner is an `editor` (or `host` when it
+  opens an empty session).
 
 ### `op.submit`
 ```json
@@ -47,9 +56,48 @@ All messages: `{ "v": 1, "kind": "<kind>", ... }`. Unknown fields are ignored
 ```json
 { "v": 1, "kind": "presence.update", "clientId": "cli_alice",
   "selection": ["ent_8f2e91ab"], "camera": { "pos": [0,0,0], "dir": 0 },
-  "editing": "ent_8f2e91ab" }
+  "editing": "ent_8f2e91ab",
+  "color": "#a1b2c3", "name": "Alice" }
 ```
+- `color` (optional): `"#rrggbb"` in any case (normalised to lower case, stored
+  as an `[r,g,b]` triple snapped to 8-bit steps) or the older `[r,g,b]` array
+  in 0..1. Anything else is ignored and the previous/default colour stays.
+- `name` (optional, additive): a display-name change. Control characters are
+  stripped, whitespace collapsed, at most 48 characters; an empty result is
+  ignored. A rename is fanned out immediately (not throttled) and persisted.
 ### `lock.request` / `lock.release` `{ entityId }` → `lock.state` fan-out (soft locks)
+- `lock.request` needs the `lock` permission (`op-denied` otherwise). A request
+  for an entity held by someone else is answered with
+  `lock.denied { entityId, holder }` to the requester only; `lock.state` is
+  broadcast only when the table actually changed. At most 64 locks per client,
+  `entityId` at most 64 chars. A lock expires 30 s after its holder was last
+  heard from (`lock.request` refresh or any `presence.update`).
+
+### `ui.query` (contract C1) → `ui.result`
+Read-only views for the in-game panel.
+```json
+{ "v": 1, "kind": "ui.query", "reqId": 7, "view": "status",
+  "params": { "sessionId": "sess_abc", "limit": 80 } }
+```
+`view` is one of `status`, `sessions`, `git`, `activity`, `clients`.
+`params.sessionId` defaults to the caller's session; `limit` (activity) is
+clamped to 1..500. Answer, always with the same `reqId`:
+`{ "v": 1, "kind": "ui.result", "reqId": 7, "ok": true, "data": ... }` or
+`{ "v": 1, "kind": "ui.result", "reqId": 7, "ok": false, "error": "<code>" }`.
+
+| view | `data` |
+|---|---|
+| `status` | `{ serverVersion, protocol, sessionId, revision, clients: [{ clientId, name, color: [r,g,b], role }] }` |
+| `sessions` | identical to `GET /v1/sessions`: `{ v, lobbies, server }` (public lobbies) |
+| `git` | identical to `GET /admin/api/git`: `{ sessionId, revision, branches, snapshots, byBranch, players }` |
+| `activity` | identical to `GET /admin/api/activity`: `{ sessionId, revision, total, entries, authors, presence }` |
+| `clients` | `{ sessionId, clients: [{ clientId, name, role, connected, branch, sessionId }] }` (host/admin only) |
+
+Error codes: `bad-request` (no integer `reqId`; `reqId` is then `null`),
+`bad-view`, `unknown-session`, `forbidden`. A **member** of the session may
+query it. A **non-member** may only query a session that is public and has no
+password; otherwise `forbidden`. `clients` is `forbidden` unless the caller is
+host or admin of that session.
 
 ## Server → Client
 
@@ -62,7 +110,74 @@ All messages: `{ "v": 1, "kind": "<kind>", ... }`. Unknown fields are ignored
   "clients": [ { "clientId": "...", "name": "...", "role": "..." } ] }
 ```
 ### `snapshot.state`, `presence.state`, `lock.state`, `error { code, detail }`
+- `snapshot.state.revision` is the revision the **payload** is at (not the
+  head): apply the snapshot, then the `op.broadcast` tail that follows it. The
+  exception is `restore: true` (a client-local rewind), which keeps `revision`
+  at the head.
 ### `op.ack { operationId, revision }` — confirms the submitter's op
+### `frag` (contract C2) — fragmented frame
+A client that advertised `caps: ["frag"]` receives any server frame whose JSON
+text is longer than 7000 characters as `n` frames instead:
+```json
+{ "v": 1, "kind": "frag", "fragId": "a1b2c3d4e5f6", "i": 0, "n": 3, "part": "{\"v\":1,..." }
+```
+Concatenating `part` in `i` order (0..n-1) yields the original JSON text, which
+is then handled as if it had arrived whole. Frames of different `fragId` may
+interleave. Each `frag` frame itself stays under 7000 characters. Clients
+without the capability receive the frame whole, as before.
+### Other additive server frames
+`lock.denied { entityId, holder }`; `error { code: "replaced" }` (sent to the
+previous connection when its `clientId` is re-adopted with the resume token);
+`session.created` and `session.state.you` carry `resumeToken` (see below).
+
+## Identity (resume token)
+
+The server binds a connection to a `clientId` **only** by a successful
+`session.join`/`session.create`. Nothing in a message body (`msg.clientId`,
+`op.clientId`) confers identity: every op is stamped with the identity of the
+connection that sent it, and every session-scoped message from a connection
+that has not joined that session is answered `error { code: "not-joined" }`.
+
+- On the first join of a `clientId` the server issues a random `resumeToken`
+  (256 bit, hex) in `session.created.resumeToken` and
+  `session.state.you.resumeToken`. It is a per-client secret: it appears in no
+  broadcast, and only its hash is stored.
+- To re-adopt that `clientId` (reconnect, new socket) the client sends
+  `resumeToken` in `session.join`. The previous connection is sent
+  `error { code: "replaced" }` and closed.
+- Without the token: a **new** `clientId` works exactly as before (old clients
+  keep working). An existing `clientId` that is currently connected is refused
+  (`clientid-in-use`); a wrong token is refused (`bad-resume-token`); a
+  host/admin slot is refused (`resume-token-required`); a non-privileged slot
+  nobody holds may be re-taken by a legacy client, which is then issued a fresh
+  token.
+- The token also authorises `POST /v1/send` (`clientId` + `resumeToken` in the
+  body, or `x-eem-token` header; `401` otherwise, except for the join/list/ping/
+  `ui.query` kinds) and `GET /v1/poll` of a password-protected session
+  (`clientId` + `token` query, `403` otherwise).
+- `client.join` (place a client into a session) requires the admin token
+  (`adminToken` field; with no server token configured the caller must be
+  host/admin of a session) and never reveals the join code of a private lobby
+  that the asker did not already know.
+
+## Limits
+
+WebSocket message ≤ 1 MiB (`close 1009`), fragmented WebSocket messages are
+reassembled under the same cap; HTTP body ≤ 256 KiB (`413`); one op ≤ 32 KiB
+serialised. Per connection a token bucket (200 msg/s, burst 1500) drops the
+excess with `error { code: "rate-limited" }` and closes a flooding peer. The
+server pings every 30 s and drops a connection silent for 75 s. Failed
+password/code guesses are limited per source (`rate-limited`). Browser
+requests with a foreign `Origin` are refused (`403`, also for the WebSocket
+upgrade); sessions ≤ 1000, branches ≤ 32 per session.
+
+Op payloads are validated per type (`op-bad-position`, `op-bad-rotation`,
+`op-bad-attrs`, `op-bad-payload`, `op-bad-inverse`, `op-too-large`,
+`op-too-long-*`): positions/rotations are 3 finite numbers, ids ≤ 64 chars,
+attribute/connection names ≤ 128, at most 64 attrs, JSON nesting ≤ 6, and an
+`undo.inverse` wraps exactly one non-`undo.inverse` op on the same `entityId`.
+An `undo.inverse` also needs the `edit` permission and may only invert an op of
+the same caller (`payload.undoes`), else `op-denied`.
 
 ## Operation types (v1)
 
@@ -86,15 +201,109 @@ Both sides fold state to the same canonical string and compare DJB2 hex digests:
 - entities: live only, sorted by UUID, `id|kind|class|posMilli|rotMilli|sorted-k=v`
   (`;`-joined); positions/rotations as milli-integers (no float-format hazards).
 - connections: `type|from|to` sorted (no revisions — SQF doesn't track them).
+- the `init` attribute is **excluded** from the entity attribute list: the addon
+  refuses remote init text unless `EEM_allowInit` is on, so a peer that refused
+  it could never agree with one that applied it. (Chosen over a per-session
+  `allowInit` flag in `session.state`: one rule, no negotiation. SQF
+  `EEM_fnc_stateDigest` must skip `["init", 5]` too.)
 - mission attributes excluded (M1); groups excluded (Phase 11).
 - `snapshot.digest` is computed at build; `sync.verify` compares at any revision
   the server still retains (else `resync.required`). A mismatch warns loudly
   and suggests restore — it never auto-wipes a live mission.
 
+## HTTP admin gating
+
+Admin-gated routes (`/v1/client/join`, `GET /v1/sessions?all=1`, `/admin/api/*`)
+take the token in the `x-eem-admin` header. `?token=` (and `token` in an
+`/admin/api` body) still work for one release; a call that is authorised only
+through the URL logs a `http.deprecated_query_token` warning. With no admin
+token configured these routes are open. `GET /v1/poll` on a private or
+password-protected session needs `clientId` plus the resume token
+(`x-eem-token` header, or `?token=`).
+
+## Ids and prototype safety
+
+Entity ids and attribute keys are client input. `__proto__`, `constructor` and
+`prototype` are refused (`op-bad-entityId` / `op-bad-attrs`); every other id,
+including `toString` and `hasOwnProperty`, is an ordinary id: the server keeps
+folded state in prototype-less maps, so an id can never resolve to an inherited
+member.
+
 ## Evolution rules
 
-- Additive only within v1: new op types, new optional payload keys.
+- Additive only within v1: new op types, new optional payload keys, new
+  client kinds (`ui.query`), new server kinds (`ui.result`, `frag`,
+  `lock.denied`), new optional fields (`resumeToken`, `caps`, `adminToken`).
 - Breaking changes require `v: 2` and version negotiation; server keeps a
   per-session `minVersion`/`maxVersion`.
 - Clients MUST ignore unknown op types for rendering but MUST still advance
   `lastApplied` past them (convergence over completeness).
+
+## Recovering a host/admin slot after a lost resumeToken (additive)
+
+`session.join` may carry `adminToken` (the operator's server token). If it matches, the
+clientId's slot is re-adopted even when a live socket holds it, and the slot's resume
+token is rotated (the new one comes back in `session.state.you.resumeToken`). Without an
+admin token configured on the server, a host/admin slot that has been silent for 60 s may
+be reclaimed by a bare clientId. Otherwise a tokenless rejoin of a host/admin slot is
+refused with `resume-token-required`. The resync path now also ends with a `session.state`
+frame (carrying `you.resumeToken`). `GET /v1/poll` needs clientId + token for any session
+that is password-protected or not `public`, and is rate limited per address (429).
+
+## Collaboration contracts K1-K5 (additive, `v:1`)
+
+Everything here is an addition: an older client ignores the new fields.
+
+### K1 - session metadata
+`session.create` accepts, at the top level or inside `settings` (`settings`
+wins): `title`, `visibility` (`public`|`private`), `password`, `maxPlayers`,
+`world` (worldName, at most 64 printable chars), `requiredMods:
+[{ mod, classes }]` (`name` is accepted as a spelling of `mod`; at most 128).
+`session.state.settings`, `lobby.state` and the `session.list` rows carry
+`title`, `visibility`, `world`, `requiredMods`, so a client can decide before
+joining. A joiner states its own `world` on `session.join`; if the session has a
+world and the two differ the join is refused with
+`error { code: "world-mismatch", detail, world, requiredMods }` and the client
+must tell the user which terrain (and mods) to load. An absent `world` on the
+joiner (older client) is not checked.
+
+### K2 - missing content
+`entity.create` payload may carry `mod` (configSourceMod of the class, `''` for
+vanilla; at most 64 printable chars, else `op-bad-payload`). The server relays
+and folds it, keeps it in snapshots and replays, and never trusts it for
+anything else. Parking a class the client lacks is client behaviour: the op is
+not dropped, later transform/attribute/delete ops for that uuid apply to the
+parked record.
+
+### K3 - presence
+`presence.update { camera: [[x,y,z],[dx,dy,dz]], selection: [uuid...] (max 64),
+editing: uuid|'', name, color: '#rrggbb'|'#rrggbbaa' }`, at most 4 Hz and only
+on change. The server sanitises every field (colour regex, name at most 32
+printable chars, bounded arrays), an absent field keeps its last value, and
+relays `presence.state { clients: [{ clientId, name, color, camera, selection,
+editing, role }] }` (fan-out throttled, trailing flush, heartbeat every 1.5 s).
+
+### K4 - activity attribution
+Every `op.broadcast` carries `by: { clientId, name, color }`. `GET
+/admin/api/activity` returns `entries` and `groups`: the same entries coalesced
+per author within 2 s ("Alice moved 3 objects").
+
+### K5 - server kinds behind the panel actions
+| Panel action | Frame | Answer |
+|---|---|---|
+| `lobby.create` / `lobby.join` / `lobby.leave` | `session.create` / `session.join` / `session.leave` | `session.state` or `error` |
+| `identity.set` | `lobby.update { name?, color? }` | `lobby.state`, `presence.state` |
+| `branch.create` | `branch.create { name, from? }` (`from` = any branch) | `branch.list`, `branch.state` |
+| `branch.switch` | `branch.switch { name }` | `branch.state` |
+| `branch.merge` | `branch.merge { from, into?, strategy: fail, ours or theirs }` (older `{name}` still means `from`; `into` defaults to `main`) | `branch.merged { from, into, strategy, applied, conflicts[], conflictedEntities[], report[], summary }`; for `fail` with conflicts `branch.mergeFailed` with the same report |
+| `branch.delete` | `branch.delete { name }` (author or host/admin; not `main`; not a branch that has children) | `branch.deleted`; clients on it fall back to main |
+| `snapshot.save` | `snapshot.create { label? }` | `snapshot.saved` (broadcast) |
+| `snapshot.list` | `snapshot.list` | `snapshot.list { head, snapshots[] }` (label, author, time, digest) |
+| `snapshot.diff` | `snapshot.diff { id or revision }` | `snapshot.diffState { diff, counts, lines[], identical }`, read-only, snapshot to head |
+| `snapshot.restore` | `snapshot.restore { id or revision }` (needs `restore`) | server-side: the ops that turn the head into the snapshot are appended and broadcast as ordinary `op.broadcast`; the head is first saved as a `pre-restore` snapshot; then `snapshot.restored { applied, verified }` to everyone. `mode: "local"` keeps the old requester-only `snapshot.state { restore: true }`. |
+
+`content.missing` and `console.open` are client-only (no server frame).
+Merging into `main` is host/admin only. Errors carry a stable `code`
+(`unknown-branch`, `role-denied`, `bad-merge`, `already-merged`,
+`branch-has-children`, `cannot-delete-main`, `no-snapshot`, `op-denied`,
+`world-mismatch`, `wrong-password`, ...).

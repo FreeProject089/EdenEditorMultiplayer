@@ -33,9 +33,28 @@ const CLIENT_KINDS: Set<string> = new Set([
   'client.join',
   'test.propose', 'test.vote', 'test.start', 'test.return',
   // Phase 12: git-like history.
-  'diff.get', 'session.revert',
-  'branch.create', 'branch.list', 'branch.switch', 'branch.delete', 'branch.merge'
+  'diff.get', 'session.revert', 'snapshot.diff',
+  'branch.create', 'branch.list', 'branch.switch', 'branch.delete', 'branch.merge',
+  // Read-only query for the in-game panel (contract C1): answered with a
+  // `ui.result` frame carrying the same JSON the launcher's HTTP views serve.
+  'ui.query'
 ]);
+
+// ---- Limits (hostile-input hardening) -----------------------------------------
+/** Largest WebSocket message we accept from a client (bytes). */
+const MAX_FRAME_BYTES = 1024 * 1024;
+/** Largest HTTP request body (bytes). Ops are capped far below this. */
+const MAX_HTTP_BODY_BYTES = 256 * 1024;
+/** A single op, serialised, may not exceed this many characters. */
+const MAX_OP_JSON = 32 * 1024;
+const MAX_ID_LEN = 64;
+const MAX_KEY_LEN = 128;
+const MAX_ATTRS = 64;
+/** Server->client frames longer than this are fragmented for clients that
+ *  advertised the `frag` capability (contract C2). */
+const FRAG_THRESHOLD = 7000;
+const MAX_SESSION_ID_LEN = 64;
+const SESSION_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
 const OP_TYPES: Set<string> = new Set([
   'entity.create', 'entity.delete', 'entity.transform',
@@ -154,18 +173,35 @@ function sanitizeSettings(input: unknown): SettingsInput {
     }
     out.permissions = perms;
   }
+  // K1: the terrain (worldName) a joiner must have. Same bounded free string as
+  // `map` - the server has no list of terrains - and it is mirrored into `map`
+  // so the lobby list, which has always shown `map`, shows it too.
+  if (typeof input.world === 'string') {
+    const w = input.world.replace(/[ -]/g, '').trim().slice(0, 64);
+    out.world = w;
+    if (out.map === undefined) out.map = w;
+  }
   if (Array.isArray(input.requiredMods)) {
-    out.requiredMods = input.requiredMods
-      .filter((m) => m && typeof (m as ModEntry).name === 'string' && ((m as ModEntry).name as string).length > 0 && ((m as ModEntry).name as string).length <= 128)
-      .slice(0, 128)
-      .map((m) => {
-        const mm = m as Record<string, unknown>;
-        return {
-          name: mm.name as string,
-          version: typeof mm.version === 'string' ? (mm.version as string).slice(0, 32) : '',
-          workshopId: typeof mm.workshopId === 'string' ? (mm.workshopId as string).slice(0, 32) : ''
-        };
-      });
+    // Two shapes are accepted and normalised to one that carries both spellings:
+    //  - the manifest form  {name, version, workshopId}   (client mod list, enforceMods)
+    //  - the K1 content form {mod, classes}               (what the mission uses)
+    const rm: ModEntry[] = [];
+    for (const m of input.requiredMods.slice(0, 128)) {
+      if (!m || typeof m !== 'object') continue;
+      const mm = m as Record<string, unknown>;
+      const raw = typeof mm.name === 'string' && mm.name ? mm.name : (typeof mm.mod === 'string' ? mm.mod : '');
+      const nm = raw.replace(/[ -]/g, '').trim();
+      if (nm.length === 0 || nm.length > 128) continue;
+      const e: ModEntry & { mod?: string } = {
+        name: nm,
+        mod: nm,
+        version: typeof mm.version === 'string' ? (mm.version as string).slice(0, 32) : '',
+        workshopId: typeof mm.workshopId === 'string' ? (mm.workshopId as string).slice(0, 32) : '',
+        classes: (typeof mm.classes === 'number' && Number.isInteger(mm.classes) && mm.classes >= 0) ? Math.min(mm.classes, 1000000) : 0
+      };
+      rm.push(e);
+    }
+    out.requiredMods = rm;
   }
   if (typeof input.enforceMods === 'boolean') out.enforceMods = input.enforceMods;
   if (validVisibility(input.visibility)) out.visibility = input.visibility;
@@ -205,12 +241,109 @@ function validateEnvelope(msg: unknown): string | null {
   return null;
 }
 
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function boundedString(x: unknown, max: number): x is string {
+  return typeof x === 'string' && x.length <= max;
+}
+function isVec3(x: unknown): boolean {
+  return Array.isArray(x) && x.length === 3 && x.every((n) => typeof n === 'number' && Number.isFinite(n));
+}
+/** JSON value nesting depth check (values arrive from JSON.parse, so they are
+ *  acyclic; the cap is what stops a deep chain overflowing a recursive fold). */
+function depthOk(v: unknown, left: number): boolean {
+  if (v === null || typeof v !== 'object') return true;
+  if (left <= 0) return false;
+  if (Array.isArray(v)) return v.every((x) => depthOk(x, left - 1));
+  for (const k of Object.keys(v as object)) {
+    if (FORBIDDEN_KEYS.has(k)) return false;
+    if (!depthOk((v as Record<string, unknown>)[k], left - 1)) return false;
+  }
+  return true;
+}
+function optString(p: Record<string, unknown>, k: string, max: number): boolean {
+  return p[k] === undefined || boundedString(p[k], max);
+}
+
+/** Per-type payload validation. `inner` is true for the op wrapped by an
+ *  undo.inverse: that inner op may not itself be an undo.inverse, which is
+ *  what bounds the recursion. Returns an error code or null. */
+function validatePayload(type: string, payload: unknown, inner?: boolean): string | null {
+  if (payload === undefined) payload = {};
+  if (type === 'entity.delete') {
+    return (isObject(payload) || Array.isArray(payload)) ? null : 'op-bad-payload';
+  }
+  if (!isObject(payload)) return 'op-bad-payload';
+  const p = payload as Record<string, unknown>;
+  if (!depthOk(p, 6)) return 'op-bad-payload';
+  switch (type) {
+    case 'entity.create': {
+      if (!optString(p, 'kind', 32) || !optString(p, 'class', MAX_KEY_LEN)) return 'op-bad-payload';
+      // K2: the mod the class comes from ('' = vanilla). Relayed to peers who
+      // may not have it, so it is bounded and free of control characters.
+      if (p.mod !== undefined && (!boundedString(p.mod, 64) || /[ -]/.test(p.mod))) return 'op-bad-payload';
+      if (p.position !== undefined && !isVec3(p.position)) return 'op-bad-position';
+      if (p.rotation !== undefined && !isVec3(p.rotation)) return 'op-bad-rotation';
+      if (p.attrs !== undefined) {
+        if (!isObject(p.attrs)) return 'op-bad-attrs';
+        const keys = Object.keys(p.attrs);
+        if (keys.length > MAX_ATTRS) return 'op-bad-attrs';
+        for (const k of keys) if (k.length === 0 || k.length > MAX_KEY_LEN || FORBIDDEN_KEYS.has(k)) return 'op-bad-attrs';
+      }
+      return null;
+    }
+    case 'entity.transform': {
+      if (p.position !== undefined && !isVec3(p.position)) return 'op-bad-position';
+      if (p.rotation !== undefined && !isVec3(p.rotation)) return 'op-bad-rotation';
+      if (p.scale !== undefined && !(typeof p.scale === 'number' && Number.isFinite(p.scale))) return 'op-bad-payload';
+      return null;
+    }
+    case 'entity.attribute': {
+      if (!boundedString(p.key, MAX_KEY_LEN) || p.key.length === 0 || FORBIDDEN_KEYS.has(p.key)) return 'op-bad-attrs';
+      if (p.remove !== undefined && typeof p.remove !== 'boolean') return 'op-bad-payload';
+      return null;
+    }
+    case 'entity.type': {
+      for (const k of ['objectType', 'logicType']) {
+        const v = p[k];
+        if (v !== undefined && v !== null && !boundedString(v, MAX_KEY_LEN) && typeof v !== 'number') return 'op-bad-payload';
+      }
+      return null;
+    }
+    case 'connection.add':
+    case 'connection.remove': {
+      for (const k of ['connection', 'from', 'to']) {
+        if (!boundedString(p[k], MAX_KEY_LEN) || (p[k] as string).length === 0) return 'op-bad-payload';
+      }
+      return null;
+    }
+    case 'mission.attribute': {
+      if (p.section !== undefined && !boundedString(p.section, 64)) return 'op-bad-payload';
+      if (!boundedString(p.key, MAX_KEY_LEN) || p.key.length === 0 || FORBIDDEN_KEYS.has(p.key)) return 'op-bad-attrs';
+      return null;
+    }
+    case 'undo.inverse': {
+      if (inner) return 'op-bad-payload'; // never nested
+      if (p.undoes !== undefined && !boundedString(p.undoes, MAX_ID_LEN)) return 'op-bad-payload';
+      const inv = p.inverse;
+      if (!isObject(inv)) return 'op-bad-inverse';
+      if (typeof inv.type !== 'string' || !OP_TYPES.has(inv.type) || inv.type === 'undo.inverse') return 'op-bad-inverse';
+      if (inv.entityId !== undefined && !boundedString(inv.entityId, MAX_ID_LEN)) return 'op-bad-inverse';
+      return validatePayload(inv.type, inv.payload, true);
+    }
+    default:
+      return 'op-unknown-type';
+  }
+}
+
 /** Validate a client-submitted op frame; returns error code or null. */
 function validateOp(op: unknown): string | null {
   if (!isObject(op)) return 'op-not-an-object';
   for (const f of ['operationId', 'clientId', 'sessionId', 'type', 'entityId']) {
     if (!isNonEmptyString(op[f])) return `op-missing-${f}`;
+    if ((op[f] as string).length > MAX_ID_LEN) return `op-too-long-${f}`;
   }
+  if (FORBIDDEN_KEYS.has(op.entityId as string)) return 'op-bad-entityId';
   if (!OP_TYPES.has(op.type as string)) return 'op-unknown-type';
   if (op.revision !== 0 && op.revision !== undefined) return 'op-revision-must-be-0';
   if (op.payload !== undefined && !isObject(op.payload) && !Array.isArray(op.payload)) return 'op-bad-payload';
@@ -220,7 +353,17 @@ function validateOp(op: unknown): string | null {
   if (op.branch !== undefined) {
     if (typeof op.branch !== 'string' || !BRANCH_RE.test(op.branch) || op.branch.length > 40) return 'op-bad-branch';
   }
-  if (typeof op.timestamp !== 'number') return 'op-missing-timestamp';
+  if (typeof op.timestamp !== 'number' || !Number.isFinite(op.timestamp)) return 'op-missing-timestamp';
+  const bad = validatePayload(op.type as string, op.payload);
+  if (bad) return bad;
+  if (op.type === 'undo.inverse') {
+    // The inverse acts on the entity the wrapper names: nothing else.
+    const inv = (op.payload as Record<string, unknown>).inverse as Record<string, unknown>;
+    if (inv.entityId !== undefined && inv.entityId !== op.entityId) return 'op-bad-inverse';
+  }
+  let size = 0;
+  try { size = JSON.stringify(op).length; } catch (_) { return 'op-not-serializable'; }
+  if (size > MAX_OP_JSON) return 'op-too-large';
   return null;
 }
 
@@ -231,8 +374,10 @@ function errorFrame(code: string, detail?: string): string {
 
 module.exports = {
   PROTOCOL_VERSION, EEM_VERSION, eemMajor, CLIENT_KINDS, OP_TYPES,
+  MAX_FRAME_BYTES, MAX_HTTP_BODY_BYTES, MAX_OP_JSON, MAX_ID_LEN, FRAG_THRESHOLD, MAX_SESSION_ID_LEN, SESSION_ID_RE,
+  validatePayload, FORBIDDEN_KEYS,
   ROLES, DEFAULT_PERMISSIONS, OP_PERMISSION,
   CODE_ALPHABET, CODE_RE, BRANCH_RE, MAX_PLAYERS_PER_SESSION,
-  validateEnvelope, validateOp, errorFrame, isObject,
+  validateEnvelope, validateOp, errorFrame, isObject, cleanText,
   normalizeCode, validCode, validRole, validVisibility, sanitizeSettings, sanitizeModList, missingMods
 };

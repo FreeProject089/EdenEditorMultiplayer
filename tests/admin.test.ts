@@ -4,14 +4,18 @@
 // 302 loop that made the console unreachable in a browser.
 const assert = require('assert');
 const http = require('http');
+const vm = require('vm');
+const path = require('path');
+const fs = require('fs');
+const { createServer }: { createServer(o?: Record<string, unknown>): { httpServer: import('http').Server; close(): Promise<void> } } = require('../server/src/server.ts');
 import type { Op, SimEdenLike } from '../server/src/types.ts';
 const { SimEden, makeOp }: { SimEden: new (clientId: string, sessionId: string) => SimEdenLike; makeOp(o: unknown): Op } = require('./helpers.ts');
 
 interface Res { status: number; location: string; body: string; type: string }
 
-function get(port: number, path: string): Promise<Res> {
+function get(port: number, path: string, headers?: Record<string, string>): Promise<Res> {
   return new Promise((resolve, reject) => {
-    const req = http.request({ host: '127.0.0.1', port, path, method: 'GET' }, (res: import('http').IncomingMessage) => {
+    const req = http.request({ host: '127.0.0.1', port, path, method: 'GET', headers: headers || {} }, (res: import('http').IncomingMessage) => {
       let body = '';
       res.on('data', (c: Buffer) => { body += c.toString('utf8'); });
       res.on('end', () => resolve({
@@ -393,8 +397,73 @@ async function test(port: number): Promise<string> {
   assert.ok(typeof mine2!.sessionId === 'string' && mine2!.sessionId.length > 0,
     'and it reports the session it holds, got ' + JSON.stringify(mine2!.sessionId));
 
+  // ---- the console landing ---------------------------------------------
+  // The page is what the in-game button opens on a machine with no launcher, so
+  // it has to stand alone: no external request, every nav target a real view,
+  // and the view hash (the contract with the addon) has to resolve.
+  const html = page.body;
+  assert.ok(!/(src|href)\s*=\s*["']?(https?:)?\/\//i.test(html), 'the console loads nothing from another origin');
+  assert.ok(!/@import|<link\b|url\(\s*["']?https?:/i.test(html), 'the console has no external stylesheet, font or import');
+  assert.ok(/#ffb000/i.test(html) && /#12140f/i.test(html) && /#ece5d2/i.test(html), 'the console carries the ACETATE palette');
+  const navViews = Array.from(html.matchAll(/<a href="#([a-z]+)" data-v="([a-z]+)">/g)).map((m) => [m[1], m[2]]);
+  assert.deepStrictEqual(navViews.map((n) => n[0]), ['git', 'activity', 'sessions', 'clients'], 'four views in the nav');
+  assert.ok(navViews.every((n) => n[0] === n[1]), 'each nav link targets the view it names');
+  const fence = /\/\*VIEW-BEGIN\*\/([\s\S]*?)\/\*VIEW-END\*\//.exec(html);
+  assert.ok(fence, 'viewFromHash is fenced so it can be tested alone');
+  const viewFromHash = vm.runInNewContext((fence as RegExpExecArray)[1] + '; viewFromHash') as (h: string) => string;
+  const want: [string, string][] = [
+    ['#git', 'git'], ['#activity', 'activity'], ['#sessions', 'sessions'], ['#clients', 'clients'],
+    ['#status', 'sessions'], ['', 'git'], ['#', 'git'], ['#nope', 'git'], ['#GIT', 'git'], ['#<script>', 'git'], ['#a/b', 'git'], ['#git/x', 'git']
+  ];
+  for (const [hh, vv] of want) assert.strictEqual(viewFromHash(hh), vv, 'hash ' + JSON.stringify(hh) + ' -> ' + vv + ', got ' + viewFromHash(hh));
+  // Every token the addon can send lands on a real page.
+  for (const v of ['git', 'activity', 'clients', 'status', 'sessions']) {
+    assert.ok(['git', 'activity', 'sessions', 'clients'].includes(viewFromHash('#' + v)), 'addon view ' + v + ' lands on a real page');
+  }
+
+  // ---- a session member reads without the admin token -------------------
+  // The join code is what a player already holds. With an admin token set, the
+  // read-only views of ONE session open to that code; everything else does not.
+  const tdir = path.join(__dirname, '.tmp-data-admin-member');
+  fs.rmSync(tdir, { recursive: true, force: true });
+  const tsrv = createServer({ dataDir: tdir, adminToken: 'tok-console' });
+  await new Promise<void>((r) => tsrv.httpServer.listen(0, () => r()));
+  const tp = (tsrv.httpServer.address() as import('net').AddressInfo).port;
+  try {
+    const mk = JSON.parse((await post(tp, '/v1/session', { sessionId: 'sess_member', settings: { title: 'crew' } })).body) as { code: string };
+    assert.ok(mk.code, 'the token server made a session');
+    const codeH = { 'x-eem-code': mk.code };
+    assert.strictEqual((await get(tp, '/admin/api/git?sessionId=sess_member')).status, 403, 'no credential: git is refused');
+    assert.strictEqual((await get(tp, '/admin/api/git?sessionId=sess_member', { 'x-eem-code': 'WRONG1' })).status, 403, 'wrong code: git is refused');
+    const g = await get(tp, '/admin/api/git?sessionId=sess_member', codeH);
+    assert.strictEqual(g.status, 200, 'the session code opens git, got ' + g.status);
+    assert.strictEqual((JSON.parse(g.body) as { sessionId: string }).sessionId, 'sess_member', 'and it is that session');
+    assert.strictEqual((await get(tp, '/admin/api/activity?sessionId=sess_member', codeH)).status, 200, 'the code opens activity');
+    assert.strictEqual((await get(tp, '/admin/api/presence?sessionId=sess_member', codeH)).status, 200, 'the code opens presence');
+    const who = JSON.parse((await get(tp, '/admin/api/session', codeH)).body) as { session?: { sessionId: string } };
+    assert.strictEqual(who.session && who.session.sessionId, 'sess_member', 'a code resolves to its session');
+    // A code opens ITS session only, and reads nothing else.
+    await post(tp, '/v1/session', { sessionId: 'sess_other', settings: {} });
+    assert.strictEqual((await get(tp, '/admin/api/git?sessionId=sess_other', codeH)).status, 403, 'a code does not open another session');
+    for (const p2 of ['/admin/api/overview', '/admin/api/clients', '/admin/api/log?since=0']) {
+      assert.strictEqual((await get(tp, p2, codeH)).status, 403, 'a code does not open ' + p2);
+    }
+    const closeTry = await post(tp, '/admin/api/close', { sessionId: 'sess_member', code: mk.code });
+    assert.strictEqual(closeTry.status, 403, 'a code never authorises an action');
+    assert.strictEqual((await get(tp, '/admin/api/git?sessionId=nope')).status, 403, 'an unknown session and a wrong code look the same');
+    assert.strictEqual((await get(tp, '/admin/api/overview', { 'x-eem-admin': 'tok-console' })).status, 200, 'the admin token still opens everything');
+    // A password-protected session is not readable with the code alone.
+    await post(tp, '/v1/session', { sessionId: 'sess_locked', settings: { password: 'pw' } });
+    const lk = JSON.parse((await get(tp, '/admin/api/overview', { 'x-eem-admin': 'tok-console' })).body) as { sessions: { sessionId: string; code: string }[] };
+    const lc = (lk.sessions.find((x) => x.sessionId === 'sess_locked') || { code: '' }).code;
+    assert.strictEqual((await get(tp, '/admin/api/git?sessionId=sess_locked', { 'x-eem-code': lc })).status, 403, 'a password session is not opened by its code');
+  } finally {
+    await tsrv.close();
+    fs.rmSync(tdir, { recursive: true, force: true });
+  }
+
   A.close();
-  return 'admin: /admin/ page served, API 200, git view matches v:1, activity readable, lobby map published, ui.open queued, join over HTTP works, client.join routes, clients list reports placement, 404 fallback OK';
+  return 'admin: /admin/ page served, API 200, git view matches v:1, activity readable, lobby map published, ui.open queued, join over HTTP works, client.join routes, clients list reports placement, console landing self-contained + view hash, member code reads one session only, 404 fallback OK';
 }
 
 module.exports = { test };

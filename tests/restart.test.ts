@@ -15,10 +15,28 @@ const { SimEden, makeOp, newEntId, sleep }: {
   sleep(ms: number): Promise<void>;
 } = require('./helpers.ts');
 
-const PORT = 8093;
+const PORT = Number(process.env.EEM_TEST_PORT) || 8093;
+
+// Resolve once something accepts connections on the port (or reject on timeout).
+function waitListening(port: number, ms: number): Promise<void> {
+  const net = require('node:net');
+  const deadline = Date.now() + ms;
+  return new Promise((resolve, reject) => {
+    const attempt = (): void => {
+      const s = net.connect(port, '127.0.0.1');
+      s.once('connect', () => { s.destroy(); resolve(); });
+      s.once('error', () => {
+        s.destroy();
+        if (Date.now() > deadline) reject(new Error('server not listening on ' + port));
+        else setTimeout(attempt, 100);
+      });
+    };
+    attempt();
+  });
+}
 
 function startServer(dataDir: string): import('child_process').ChildProcess {
-  return spawn('node', ['server/src/index.ts', '--port', String(PORT), '--data', dataDir], {
+  return spawn(process.execPath, ['server/src/index.ts', '--port', String(PORT), '--data', dataDir], {
     cwd: path.join(__dirname, '..'), stdio: 'ignore'
   });
 }
@@ -26,7 +44,7 @@ function startServer(dataDir: string): import('child_process').ChildProcess {
 async function main(): Promise<void> {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'eem-restart-'));
   let srv = startServer(dataDir);
-  await sleep(2500);
+  await waitListening(PORT, 15000);
 
   const A = new SimEden('cli_A', 'sess_restart');
   await A.connect(PORT);
@@ -40,7 +58,7 @@ async function main(): Promise<void> {
   srv.kill();
   await sleep(1500);
   srv = startServer(dataDir);
-  await sleep(3000);
+  await waitListening(PORT, 15000);
 
   const B = new SimEden('cli_B', 'sess_restart');
   await B.connect(PORT, 0);
