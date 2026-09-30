@@ -6,15 +6,25 @@
   broadcasts `lock.state`. Locks are **advisory**: they tint the entity marker
   / show "LOCKED BY Alice" in the Eden status (`fn_locks.sqf`); they do not
   block scripted applies (blocking would deadlock on disconnect).
-- Auto-expiry: 30 s without `presence.update` carrying `editing`, or on
-  `session.leave`/socket close.
+- Auto-expiry (implemented, `server.ts` sweeper every 5 s): a lock is released
+  30 s after its holder was last heard from (a `lock.request` refresh or any
+  `presence.update`), or on `session.leave`/socket close. A request for a lock
+  held by someone else gets `lock.denied { entityId, holder }`; `lock.request`
+  needs the `lock` permission; max 64 locks per client.
 - Selection (`OnSelectionChange` → `presence.update.selection`) implicitly
   refreshes the lock hint; explicit `editing` field marks active drag.
 
 ## 2. Conflict detection (Phase 8, step 2 — server-assisted, M1 carries fields)
 
-Every op carries `baseRevision` (originator's `lastApplied` at capture).
-Server tracks `entityHeadRev: entityId → last revision touching it`.
+Every op carries `baseRevision` (originator's `lastApplied` at capture). The
+server clamps it to at most `head - 1` (a client cannot claim to have seen a
+revision that does not exist, which would switch detection off).
+Server tracks `entityHeadRev: key → last revision touching it`, where the key is
+**per branch** (an edit on branch B is not flagged against main's history of
+the same entity), and connection / mission ops are keyed by the connection
+triple / `section.key` they touch (they all share one `entityId`, which used to
+make every such op conflict with every other). Ops the server itself
+synthesises (merge / revert replays) are never tagged `conflict`.
 
 - If `op.baseRevision >= entityHeadRev[entityId]` → clean apply.
 - Else → **concurrent edit**: server still orders the op (availability over

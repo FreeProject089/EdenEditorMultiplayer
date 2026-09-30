@@ -39,7 +39,7 @@
         // touches visibility, and the config cannot express "hidden" for these
         // controls, so this is the only place that can.
         private _open = missionNamespace getVariable ["EEM_menuTab", -1];
-        if (!(_open isEqualType 0) || {_open < 0} || {_open > 3}) then { _open = 0 };
+        if (!(_open isEqualType 0) || {_open < 0} || {_open > 5}) then { _open = 5 };
         missionNamespace setVariable ["EEM_menuTab", -1];
         [_open] call EEM_fnc_menuTab;
             diag_log text format ["[EEM] menuOnLoad: dialog initialised, tab %1", _open];

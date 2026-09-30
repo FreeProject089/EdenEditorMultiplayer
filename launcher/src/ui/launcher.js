@@ -102,6 +102,47 @@ function mapLabel(raw) {
   return raw;
 }
 
+/** Enable every discovered mod whose name matches what a lobby requires, and
+ *  report the ones that are not installed at all.
+ *
+ *  Matched by NAME, not by rebuilding a -mod string. The launcher already
+ *  discovered the local mods with their real paths, and `POST /api/mods
+ *  {preset}` expects an Arma-launcher export, whose format is not ours to
+ *  guess. A name match is honest: it either finds a local mod and enables it,
+ *  or it says the mod is missing. It never claims a mod is installed because a
+ *  string was accepted.
+ *
+ *  This is the "auto install" for a map mod, and it is deliberately not a
+ *  download: the launcher does not fetch Workshop content, it activates what is
+ *  on the machine. Saying so is the difference between a feature and a promise.
+ */
+async function installRequiredMods(required, lobbyLabel) {
+  const wanted = (required || []).map((m) => String(m.name || '')).filter(Boolean);
+  if (!wanted.length) return { ok: true, enabled: [], missing: [] };
+  let st;
+  try {
+    st = await api('/api/mods');
+  } catch (e) {
+    return { ok: false, error: e.message, enabled: [], missing: wanted };
+  }
+  const local = new Set((st.mods || []).map((m) => String(m.name || '').toLowerCase()));
+  const enabled = [];
+  const missing = [];
+  for (const name of wanted) {
+    if (local.has(name.toLowerCase())) {
+      try {
+        await post('/api/mods', { key: name, enable: true });
+        enabled.push(name);
+      } catch (e) { missing.push(name); }
+    } else {
+      missing.push(name);
+    }
+  }
+  if (enabled.length) toast(lobbyLabel + ' : ' + enabled.length + ' mod(s) active(s)', 'ok');
+  if (missing.length) toast('Non installe(s) : ' + missing.join(', '), 'warn');
+  return { ok: true, enabled, missing };
+}
+
 function lobbyRow(l) {
     const li = el('li', 'lobby');
     const main = el('div', 'lobby__main');
@@ -126,8 +167,22 @@ function lobbyRow(l) {
   if (l.hasPassword) right.appendChild(el('span', 'lock', '🔒'));
   right.appendChild(el('span', 'lobby__count', l.players + '/' + l.maxPlayers));
 
-  li.append(main, right);
-  li.title = l.sessionId;
+    li.append(main, right);
+    // Only when the room actually declares requirements. A button on every row
+    // that does nothing on 90% of them is a button nobody clicks on the 10% that
+    // matter.
+    if (l.requiredMods && l.requiredMods.length) {
+      const bar = el('div', 'lobby__mods');
+      bar.appendChild(el('span', 'lobby__modslabel', 'Mods requis : ' + l.requiredMods.map((m) => m.name).join(', ')));
+      const b = el('button', 'btn btn--ghost btn--sm', 'Activer');
+      b.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        installRequiredMods(l.requiredMods, l.title || l.sessionId);
+      });
+      bar.appendChild(b);
+      li.appendChild(bar);
+    }
+    li.title = l.sessionId;
   li.addEventListener('click', () => joinLobby(l));
   return li;
 }
@@ -164,7 +219,7 @@ async function joinLobby(l) {
     if (password === '') { toast('Rejoinage annulé', 'warn'); return; }
   }
   try {
-    const r = await post('/api/session', { sessionId: l.sessionId, password });
+    const r = await post('/api/join', { sessionId: l.sessionId, password });
     toast('Session prête : ' + (r.code || r.sessionId), 'ok');
   } catch (e) {
     toast('Impossible de rejoindre : ' + e.message, 'err');
@@ -176,7 +231,7 @@ async function joinByCode() {
   if (!code) { toast('Entre un code de session', 'warn'); return; }
   const password = ($('#joinPassword').value || '').trim();
   try {
-    const r = await post('/api/session', { code, password });
+    const r = await post('/api/join', { code, password });
     toast('Session prête : ' + (r.code || r.sessionId), 'ok');
   } catch (e) {
     toast('Impossible de rejoindre : ' + e.message, 'err');
@@ -1022,6 +1077,15 @@ function renderAct(d) {
     row.appendChild(dot);
     row.appendChild(el('b', null, p.name));
     row.appendChild(el('span', null, p.role));
+    // Only for a client that is connected and not already placed. The server
+    // refuses the second case anyway; not offering the button says so without
+    // a round trip and without an error toast for a click that was pointless.
+    if (p.branch === 'listening') {
+      const code = ($('#actJoinCode') || {}).value || '';
+      const b = el('button', 'btn btn--ghost btn--sm', 'Rejoindre');
+      b.addEventListener('click', () => clientToJoin(p.clientId, code.trim(), p.name));
+      row.appendChild(b);
+    }
     who.appendChild(row);
   }
 
@@ -1088,6 +1152,65 @@ async function fillActSessions() {
   }
 }
 
+/** Put a connected Eden client into a session.
+ *
+ *  The half that makes the web interface the front door. The list of connected
+ *  Eden clients comes from the presence endpoint; clicking one sends its id and
+ *  the code, and the server does the admission check and tells the client to
+ *  join. The client is already on the wire in listen mode, so nothing has to
+ *  happen inside the game - which is the point, since the game no longer has a
+ *  dialog to do it from.
+ */
+async function clientToJoin(clientId, code, label) {
+  try {
+    const r = await post('/api/client/join', { clientId, code });
+    if (r && r.ok) toast(label + ' rejoint ' + (r.sessionId || ''), 'ok');
+    else toast('Refus : ' + ((r && (r.detail || r.error)) || 'raison inconnue'), 'err');
+  } catch (e) {
+    toast('Impossible de le joindre : ' + e.message, 'err');
+  }
+}
+
+const actClients = { list: [] };
+
+/** Render the connected Eden clients.
+ *
+ *  Separate from the presence list on purpose: a client in listen mode belongs
+ *  to no session, so it is in no session's presence list. Showing it here is the
+ *  only way it can be seen at all, and it is exactly the client you need.
+ */
+function renderClients(list) {
+  const box = $('#actClients');
+  if (!box) return;
+  actClients.list = list || [];
+  box.replaceChildren();
+  if (!actClients.list.length) {
+    box.appendChild(el('div', 'act__peer', 'aucun client connecte'));
+    return;
+  }
+  for (const c of actClients.list) {
+    const row = el('div', 'act__peer');
+    row.appendChild(el('b', null, c.clientId));
+    row.appendChild(el('span', null, c.listening ? 'en ecoute' : (c.sessionId || 'place')));
+    if (c.listening) {
+      const code = ($('#actJoinCode') || {}).value || '';
+      const b = el('button', 'btn btn--ghost btn--sm', 'Placer');
+      b.addEventListener('click', () => clientToJoin(c.clientId, code.trim(), c.clientId));
+      row.appendChild(b);
+    }
+    box.appendChild(row);
+  }
+}
+
+async function loadClients() {
+  try {
+    const d = await api('/api/clients');
+    renderClients(d.clients);
+  } catch (e) {
+    renderClients([]);
+  }
+}
+
 function initAct() {
   $('#actSession').addEventListener('change', (e) => { act.sessionId = e.target.value; loadAct(); });
   $('#actAuto').addEventListener('change', (e) => {
@@ -1111,5 +1234,7 @@ function initAct() {
     }
   }, 4000);
   fillActSessions().then(loadAct);
+  loadClients();
+  setInterval(loadClients, 4000);
   return sync;
 }

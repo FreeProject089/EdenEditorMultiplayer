@@ -16,6 +16,13 @@
 
 ## 2. Snapshots
 
+- Snapshots are **branch-isolated**: `build(session)` folds the ops of `main`
+  only, so a joiner on main never receives an unmerged branch's edits. Catch-up
+  (`session.state`, `sync.request`, `test.return`, `/v1/poll`) is filtered to the
+  caller's branch, and `diff.get` / `session.revert` / `sync.verify` fold the
+  caller's branch (main up to its fork point + its own ops).
+- `snapshot.state.revision` is the revision of the payload; the client then
+  applies the `op.broadcast` tail. (`restore: true` keeps the head revision.)
 - `snapshots.ts`: `build(session)` folds the op log into
   `{ revision: head, entities: { uuid: { kind, class, pos, rot, attrs, deleted } }, mission: {...} }`.
 - Auto-snapshot every 100 ops or 5 min; manual via `snapshot.request` with
@@ -30,6 +37,18 @@
   Never ships "every op since genesis".
 
 ## 3. Reconnection
+
+A reconnecting client sends the `resumeToken` it was issued at first join
+(`docs/PROTOCOL.md` "Identity"); closing the OLD socket afterwards does not
+mark the live client disconnected (only the connection that owns the record can).
+Persistence: `session-<id>.jsonl` (ops), `session-<id>.meta.json` (settings incl.
+password hash, host, roles, resume-token hashes, branches; written atomically),
+`snapshots-<id>.json`. On restart a session is reloaded on first touch with its
+password, roles and branches; branch `head`/`seq` are rebuilt from the ops so
+`seq` stays dense. A torn or unreadable JSONL line skips only that line (the
+original is kept as `.bad-<ts>`, the file is rewritten clean). `session.close`
+deletes the session's files. Sessions with nobody connected for 10 minutes are
+unloaded from memory and reload from disk on the next join.
 
 | Client `since` vs server `head` | Server response |
 |---|---|

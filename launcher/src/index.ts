@@ -205,6 +205,70 @@ function createLauncher(opts?: LauncherOpts): {
         return;
       }
 
+      // Server -> launcher events, polled. The Eden dialog cannot open a browser
+      // itself, so it asks the server, and the server tells us. Opened in the
+      // OS default browser, which is the only place the HTML lives.
+      if (p === '/api/ui' && req.method === 'GET') {
+        const since = String(url.searchParams.get('since') || '0').replace(/\D/g, '').slice(0, 12) || '0';
+        try {
+          const r = await callServer(config.serverUrl, 'GET', `/v1/ui?since=${since}`);
+          const body = (r.json || {}) as { events?: { seq: number; view: string; sessionId: string }[] };
+          const events = Array.isArray(body.events) ? body.events : [];
+          let opened = 0;
+          for (const ev of events) {
+            // Only one browser per poll: two clicks in a row should not stack two
+            // windows on top of each other.
+            if (opened > 0) break;
+            opened++;
+            const view = /^[a-z0-9_-]{1,24}$/.test(ev.view) ? ev.view : 'git';
+            const url2 = `http://127.0.0.1:${config.port || 4871}/#${view}`;
+            try {
+              const c = spawn('cmd.exe', ['/c', 'start', '', url2], { detached: true, stdio: 'ignore', windowsHide: true });
+              c.unref();
+            } catch (e) { /* the event is still acknowledged; the URL is in the reply */ }
+          }
+          json(res, 200, { events, opened, url: `http://127.0.0.1:${config.port || 4871}/` });
+        } catch (e) {
+          json(res, 502, { error: 'eem-server-unreachable', detail: e instanceof Error ? e.message : String(e) });
+        }
+        return;
+      }
+
+      // Put a connected Eden client into a session. The browser decides, the
+      // game obeys: the client is already on the wire in listen mode, and this
+      // is what tells the server to send it the join. Same convention as the
+      // rest of the admin proxy - no token, because a launcher with no admin
+      // token already reaches /admin/api/*.
+      if (p === '/api/client/join' && req.method === 'POST') {
+        const body = (await readBody(req)) as { clientId?: unknown; code?: unknown; sessionId?: unknown };
+        const payload: Record<string, unknown> = {};
+        if (typeof body.clientId === 'string' && body.clientId) payload.clientId = body.clientId.slice(0, 64);
+        if (typeof body.code === 'string' && body.code) payload.code = body.code.trim().slice(0, 16);
+        if (typeof body.sessionId === 'string' && body.sessionId) payload.sessionId = body.sessionId.slice(0, 64);
+        if (!payload.clientId) { json(res, 400, { error: 'clientId-required' }); return; }
+        const qs = config.adminToken ? '?token=' + encodeURIComponent(config.adminToken) : '';
+        try {
+          const r = await callServer(config.serverUrl, 'POST', '/v1/client/join' + qs, payload);
+          json(res, r.status, r.json);
+        } catch (e) {
+          json(res, 502, { error: 'eem-server-unreachable', detail: e instanceof Error ? e.message : String(e) });
+        }
+        return;
+      }
+
+      // Connected Eden clients, and which of them are still listening for a
+      // session. The listening ones are the ones you can place.
+      if (p === '/api/clients' && req.method === 'GET') {
+        if (!config.adminToken) { json(res, 403, { error: 'admin-token-required' }); return; }
+        try {
+          const r = await callServer(config.serverUrl, 'GET', '/admin/api/clients', undefined, config.adminToken);
+          json(res, r.status, r.json);
+        } catch (e) {
+          json(res, 502, { error: 'eem-server-unreachable', detail: e instanceof Error ? e.message : String(e) });
+        }
+        return;
+      }
+
       // The activity feed and the presence list, same relay as everything else.
       if ((p === '/api/activity' || p === '/api/presence') && req.method === 'GET') {
         const sid = String(url.searchParams.get('sessionId') || '').slice(0, 64);
@@ -239,6 +303,28 @@ function createLauncher(opts?: LauncherOpts): {
             `/admin/api/git?sessionId=${encodeURIComponent(sid)}`,
             undefined, config.adminToken
           );
+          json(res, r.status, r.json);
+        } catch (e) {
+          json(res, 502, { error: 'eem-server-unreachable', detail: e instanceof Error ? e.message : String(e) });
+        }
+        return;
+      }
+
+      // Join, which is not the same thing as create.
+      //
+      // Both used to post to /api/session, which proxies /v1/session and that
+      // endpoint only creates. Joining by code therefore made a brand new empty
+      // session, and joining a lobby from the list answered `session-exists` -
+      // two broken paths that read like flaky networking. They now have their
+      // own route, so the two verbs cannot be confused again.
+      if (p === '/api/join' && req.method === 'POST') {
+        const body = (await readBody(req)) as { code?: unknown; sessionId?: unknown; password?: unknown };
+        const payload: Record<string, unknown> = {};
+        if (typeof body.code === 'string' && body.code) payload.code = body.code.trim().slice(0, 16);
+        if (typeof body.sessionId === 'string' && body.sessionId) payload.sessionId = body.sessionId.slice(0, 64);
+        if (typeof body.password === 'string') payload.password = body.password;
+        try {
+          const r = await callServer(config.serverUrl, 'POST', '/v1/join', payload);
           json(res, r.status, r.json);
         } catch (e) {
           json(res, 502, { error: 'eem-server-unreachable', detail: e instanceof Error ? e.message : String(e) });
