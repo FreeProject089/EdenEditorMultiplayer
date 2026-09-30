@@ -1,5 +1,5 @@
 'use strict';
-// Fault-injecting WebSocket relay for the chaos suite.
+// Fault-injecting WebSocket relay for the chaos, stress and scenario suites.
 //
 // Sits at the TCP level between a test client and the real server:
 //
@@ -9,7 +9,12 @@
 // the 101 response is byte-identical and needs no re-signing). After the
 // handshake the relay splits each direction into whole WebSocket frames and
 // schedules them independently, which is what makes it possible to add
-// latency, jitter (=> genuine reordering), duplication and drops.
+// latency, jitter (=> genuine reordering), loss, duplication, bandwidth limits
+// and hard disconnects.
+//
+// One relay = one link = one client. A scenario gives every simulated user its
+// own relay and its own profile (see PROFILES), which is how mixed connection
+// quality is expressed.
 //
 // Frames are forwarded as RAW BYTES: client->server frames stay masked (the
 // server accepts any mask), server->client frames stay unmasked. The payload
@@ -33,6 +38,20 @@ interface FaultPolicy {
   dropEvery?: number;
   /** Drop data frames whose JSON 'kind' is in this list. */
   dropKinds?: string[];
+  /** Randomly drop this percentage (0..100) of data frames. Synthetic, like
+   *  dropEvery: TCP would retransmit. Draws come from the relay's seeded RNG so
+   *  a failing run can be replayed with the same seed. */
+  lossPct?: number;
+  /** Randomly duplicate this percentage (0..100) of data frames. */
+  dupPct?: number;
+  /** Hold this percentage (0..100) of frames back by reorderMs so that a later
+   *  frame overtakes them: reordering without needing a wide jitter. */
+  reorderPct?: number;
+  /** How long a held-back frame waits, ms (default 40). */
+  reorderMs?: number;
+  /** Serialise the direction through a pipe of this many KiB/s. Frames queue
+   *  behind each other, so a burst builds a backlog exactly like a slow link. */
+  bandwidthKBps?: number;
 }
 
 interface WsFrame {
@@ -45,12 +64,37 @@ const EMPTY = Buffer.alloc(0);
 
 /** Observable relay counters, so a chaos test can prove the faults were
  *  actually applied instead of silently degenerating into a no-op. */
-const S = { frames: 0, delivered: 0, dropped: 0, duplicated: 0, overtakes: 0, lastDeliverAt: 0, lastDeliverOrder: 0 };
+interface RelayStats {
+  frames: number; delivered: number; dropped: number; duplicated: number;
+  overtakes: number; bytes: number; cuts: number;
+  lastDeliverAt: number; lastDeliverOrder: number;
+}
+
+function newStats(): RelayStats {
+  return { frames: 0, delivered: 0, dropped: 0, duplicated: 0, overtakes: 0, bytes: 0, cuts: 0, lastDeliverAt: 0, lastDeliverOrder: 0 };
+}
+
+/** Process-wide counters (aggregate over every relay). chaos.test.ts reads
+ *  these; a relay also has its own `stats`, which per-client scenarios read. */
+const S: RelayStats = newStats();
 
 /** Zero the relay counters (call before each scenario). */
 function resetStats(): void {
   S.frames = 0; S.delivered = 0; S.dropped = 0; S.duplicated = 0; S.overtakes = 0;
-  S.lastDeliverAt = 0; S.lastDeliverOrder = 0;
+  S.bytes = 0; S.cuts = 0; S.lastDeliverAt = 0; S.lastDeliverOrder = 0;
+}
+
+/** Small seeded PRNG (mulberry32). Reproducible chaos: the same seed gives the
+ *  same drop/dup/reorder decisions for the same frame sequence. */
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return function (): number {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
 }
 
 /** Split as many complete frames as possible out of buf.
@@ -100,6 +144,13 @@ interface Pipe {
   count: number;
   policy: FaultPolicy;
   timers: NodeJS.Timeout[];
+  local: RelayStats;
+  rng: () => number;
+  /** Earliest time the (bandwidth-limited) link is free again. */
+  freeAt: number;
+  /** Latest scheduled delivery time so far: a frame landing earlier than this
+   *  has genuinely overtaken a frame scheduled before it. */
+  maxDeliverAt: number;
 }
 
 function startPipe(p: Pipe): void {
@@ -114,20 +165,31 @@ function startPipe(p: Pipe): void {
       p.count += 1;
       const n = p.count;
       const pol = p.policy;
-      S.frames += 1;
+      S.frames += 1; p.local.frames += 1;
 
-      if (pol.dropEvery && n % pol.dropEvery === 0) { S.dropped += 1; continue; }
-      if (pol.dropKinds && pol.dropKinds.length && pol.dropKinds.indexOf(kindOf(f.payload)) >= 0) { S.dropped += 1; continue; }
+      if (pol.dropEvery && n % pol.dropEvery === 0) { S.dropped += 1; p.local.dropped += 1; continue; }
+      if (pol.dropKinds && pol.dropKinds.length && pol.dropKinds.indexOf(kindOf(f.payload)) >= 0) { S.dropped += 1; p.local.dropped += 1; continue; }
+      if (pol.lossPct && p.rng() * 100 < pol.lossPct) { S.dropped += 1; p.local.dropped += 1; continue; }
 
+      const now = Date.now();
       const base = pol.delayMs || 0;
-      const jit = pol.jitterMs ? Math.floor(Math.random() * pol.jitterMs) : 0;
-      const wait = base + jit;
-      S.delivered += 1;
-      // Order check: a frame scheduled now that lands after a later-scheduled
-      // frame has genuinely overtaken it. Recorded in DELIVERY order.
-      S.lastDeliverAt = Date.now();
-      if (S.lastDeliverOrder > 0 && S.lastDeliverAt < S.lastDeliverOrder) S.overtakes += 1;
-      S.lastDeliverOrder = S.lastDeliverAt;
+      const jit = pol.jitterMs ? Math.floor(p.rng() * pol.jitterMs) : 0;
+      let at = now + base + jit;
+      // Bandwidth: the frame cannot leave before the link has drained what is
+      // ahead of it, and occupies the link for size/rate.
+      if (pol.bandwidthKBps && pol.bandwidthKBps > 0) {
+        const tx = (f.raw.length / (pol.bandwidthKBps * 1024)) * 1000;
+        const start = Math.max(now, p.freeAt);
+        p.freeAt = start + tx;
+        at = Math.max(at, Math.ceil(p.freeAt) + base);
+      }
+      if (pol.reorderPct && p.rng() * 100 < pol.reorderPct) at += (pol.reorderMs || 40);
+      if (at < p.maxDeliverAt) { S.overtakes += 1; p.local.overtakes += 1; }
+      if (at > p.maxDeliverAt) p.maxDeliverAt = at;
+      S.delivered += 1; p.local.delivered += 1;
+      S.bytes += f.raw.length; p.local.bytes += f.raw.length;
+      S.lastDeliverAt = at; S.lastDeliverOrder = at;
+      const wait = at - now;
       const deliver = (): void => { try { p.dst.write(f.raw); } catch (_) {} };
       if (wait <= 0) deliver();
       else {
@@ -135,9 +197,10 @@ function startPipe(p: Pipe): void {
         if (t.unref) t.unref();
         p.timers.push(t);
       }
-      if (pol.dupEvery && n % pol.dupEvery === 0) {
-        S.duplicated += 1;
-        const t2 = setTimeout(deliver, wait + 1);
+      const dupNow = (pol.dupEvery && n % pol.dupEvery === 0) || (pol.dupPct && p.rng() * 100 < pol.dupPct);
+      if (dupNow) {
+        S.duplicated += 1; p.local.duplicated += 1;
+        const t2 = setTimeout(deliver, Math.max(0, wait) + 1);
         if (t2.unref) t2.unref();
         p.timers.push(t2);
       }
@@ -149,18 +212,26 @@ function startPipe(p: Pipe): void {
   p.dst.on('close', () => { try { p.src.end(); } catch (_) {} });
 }
 
-/** A TCP-level WebSocket relay that can delay/jitter/duplicate/drop frames. */
+/** A TCP-level WebSocket relay that can delay/jitter/duplicate/drop/throttle
+ *  frames and cut the connection. */
 class WsRelay {
   server: Server;
   pipes: Pipe[];
   port: number = 0;
   _policies: { up: FaultPolicy; down: FaultPolicy };
   _sockets: Socket[];
+  /** This relay's own counters (S is the aggregate over all relays). */
+  stats: RelayStats;
+  _rng: () => number;
 
-  constructor(up: FaultPolicy, down: FaultPolicy) {
-    this._policies = { up, down };
+  constructor(up: FaultPolicy, down: FaultPolicy, opts?: { seed?: number }) {
+    // Copies: setPolicy() mutates them in place, and a shared PROFILES entry
+    // must never be modified by one client's relay.
+    this._policies = { up: Object.assign({}, up), down: Object.assign({}, down) };
     this.pipes = [];
     this._sockets = [];
+    this.stats = newStats();
+    this._rng = mulberry32(opts && typeof opts.seed === 'number' ? opts.seed : Math.floor(Math.random() * 4294967296));
     this.server = net.createServer((client) => this._onClient(client));
   }
 
@@ -197,8 +268,13 @@ class WsRelay {
         const rest = resp.subarray(i + 4);
         client.write(resp.subarray(0, i + 4));
         if (rest.length) client.write(rest);
-        startPipe({ src: client, dst: target, buf: EMPTY, count: 0, policy: this._policies.up, timers: [] });
-        startPipe({ src: target, dst: client, buf: EMPTY, count: 0, policy: this._policies.down, timers: [] });
+        const mk = (src: Socket, dst: Socket, policy: FaultPolicy): void => {
+          const p: Pipe = { src, dst, buf: EMPTY, count: 0, policy, timers: [], local: this.stats, rng: this._rng, freeAt: 0, maxDeliverAt: 0 };
+          this.pipes.push(p);
+          startPipe(p);
+        };
+        mk(client, target, this._policies.up);
+        mk(target, client, this._policies.down);
       };
       target.on('data', onResp);
       target.on('error', () => { try { client.destroy(); } catch (_) {} });
@@ -219,6 +295,28 @@ class WsRelay {
     });
   }
 
+  /** Change the fault policy of both directions while connections are live
+   *  ("the link recovers", "the link degrades"). The policy objects are shared
+   *  with the running pipes, so the change applies from the next frame. */
+  setPolicy(up: FaultPolicy, down: FaultPolicy): void {
+    const pairs: [FaultPolicy, FaultPolicy][] = [[this._policies.up, up], [this._policies.down, down]];
+    for (const [dst, src] of pairs) {
+      for (const k of Object.keys(dst)) delete (dst as Record<string, unknown>)[k];
+      Object.assign(dst, src);
+    }
+  }
+
+  /** Hard-cut every live connection, keep listening: the client can reconnect
+   *  through the same relay. Frames still in flight are discarded, which is
+   *  what a real disconnect does. */
+  cut(): void {
+    this.stats.cuts += 1; S.cuts += 1;
+    for (const p of this.pipes) for (const t of p.timers) clearTimeout(t);
+    this.pipes = [];
+    for (const s of this._sockets) { try { s.destroy(); } catch (_) {} }
+    this._sockets = [];
+  }
+
   /** Tear down every socket and stop listening. */
   stop(): Promise<void> {
     for (const p of this.pipes) for (const t of p.timers) clearTimeout(t);
@@ -227,4 +325,21 @@ class WsRelay {
   }
 }
 
-module.exports = { WsRelay, splitFrames, stats: S, resetStats };
+/**
+ * Named link-quality tiers. One tier per CLIENT: a scenario assigns a tier to
+ * each simulated user and gives each its own relay, which is how 'mixed'
+ * connection quality is expressed. `lan` is null: no relay at all, the direct
+ * connection every other tier is compared with.
+ *
+ * Numbers are one-way (RTT is about double) and typical consumer figures, not
+ * measurements of a particular ISP.
+ */
+const PROFILES: Record<string, { up: FaultPolicy; down: FaultPolicy } | null> = {
+  lan: null,
+  good: { up: { delayMs: 5, jitterMs: 3 }, down: { delayMs: 5, jitterMs: 3 } },
+  avg: { up: { delayMs: 40, jitterMs: 20, bandwidthKBps: 1024 }, down: { delayMs: 40, jitterMs: 20, bandwidthKBps: 2048 } },
+  bad: { up: { delayMs: 150, jitterMs: 100, lossPct: 5, bandwidthKBps: 64 }, down: { delayMs: 150, jitterMs: 100, lossPct: 5, bandwidthKBps: 128 } },
+  awful: { up: { delayMs: 300, jitterMs: 200, lossPct: 8, reorderPct: 10, dupPct: 2, bandwidthKBps: 32 }, down: { delayMs: 300, jitterMs: 200, lossPct: 8, reorderPct: 10, dupPct: 2, bandwidthKBps: 64 } }
+};
+
+module.exports = { WsRelay, splitFrames, stats: S, resetStats, mulberry32, PROFILES };

@@ -1,22 +1,45 @@
-# EEM — Performance and load pipeline
+# EEM - Tests, performance and load pipeline
 #
-# Two jobs, and the split is the whole point.
+# Four jobs. The split is the point.
 #
-#   check   the structural checks, the same ones tools/check.bat runs. Fast, and
-#           the thing that can fail on a pull request.
-#   load    the real load scenarios against a real server, compared with the
-#           stored baseline. Slower, and it RECORDS rather than fails, because a
-#           committed baseline is a measurement of one machine on one day and a
-#           GitHub runner is not that machine. Hard-failing on a 30% slowdown
-#           there would be failing on hardware.
+#   check-windows  tools\check.bat on a WINDOWS runner (it is a .bat: the previous
+#                  version ran it with `shell: cmd` on ubuntu, where there is no
+#                  cmd.exe, so the one job meant to gate pull requests could never
+#                  pass). Fast tier of the protocol tests, typecheck, linters,
+#                  security gate tests, budgets.
+#   tests-linux    the same node-only checks on Linux, so a path-separator or
+#                  case-sensitivity bug shows up on the platform the server will
+#                  actually be hosted on.
+#   slow-tests     the slow tier (stress + the four scenarios at full size).
+#                  main, nightly and manual runs only: it is tens of seconds and
+#                  adds nothing to a pull request that the fast tier does not.
+#   bench          the scenario bench and the load bench, 5 samples each, then a
+#                  COMPARISON WITH THE PREVIOUS RUN (bench/compare.mjs).
 #
-# That is why the load job does not use --strict: it uploads the comparison as an
-# artifact so the numbers are visible in the run, and the strict comparison is
-# what you do locally, on the machine the baseline came from.
+# HOW "PREVIOUS RUN" IS FOUND
+#   1. actions/cache: every run on main saves its measurement under
+#      bench-<os>-main-<run id>; every run restores the newest key with that
+#      prefix. Pull requests restore (read-only) what main last saved.
+#   2. Fallback when no cache entry exists (first run, or the 7-day eviction):
+#      the `bench-results` artifact of the last successful run on main, via
+#      `gh run download`.
+#   3. Neither: the run says so and becomes the reference. It never invents a
+#      baseline and never compares against a file committed from someone's
+#      workstation (that was the previous design: it uploaded the committed
+#      bench/baseline.json as if it were this run's measurement).
+#
+# WHAT FAILS THE BENCH JOB
+#   - a scenario that did not converge, lost an operation or applied one twice
+#     (correctness: no noise, no threshold), and
+#   - a metric that got more than 2x slower AND moved by more than the noise band
+#     (3 x MAD of either side) - the `fail` threshold of bench/compare.mjs.
+#   A 35-100 % slowdown is reported as a warning annotation and in the job summary
+#   table, not as a red X: a shared runner wobbles by that much, and a gate that
+#   cries wolf gets disabled. Set the repository variable BENCH_STRICT=true to make
+#   warnings fail too.
 #
 # No container, no service, no deploy: EEM is a local Arma 3 mod plus two local
-# Node processes. The load job starts the server on an ephemeral port inside the
-# runner and nothing leaves it.
+# Node processes. Everything starts on an ephemeral port inside the runner.
 
 name: Performance
 
@@ -25,28 +48,33 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  schedule:
+    # Nightly, 03:23 UTC: full-size scenarios + slow tier, and it refreshes the
+    # cache entry the next day's pull requests compare against.
+    - cron: '23 3 * * *'
 
 permissions:
   contents: read
+  actions: read   # gh run download, for the artifact fallback
 
 concurrency:
   group: perf-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  EEM_LOG_LEVEL: warn
+
 jobs:
-  check:
-    name: structural checks
-    runs-on: ubuntu-latest
+  check-windows:
+    name: checks (tools\check.bat, windows)
+    runs-on: windows-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
 
       # The typecheck needs the server's dev dependencies, and only those.
       - name: install dev dependencies
@@ -56,17 +84,23 @@ jobs:
       - name: structural checks
         shell: cmd
         run: tools\check.bat
-        continue-on-error: false
 
-      - name: protocol and load suite
-        run: node tests/run.ts
-
-      - name: static budgets
-        run: node bench/bench.mjs budget
-
-  load:
-    name: load and baseline comparison
+  tests-linux:
+    name: tests and budgets (linux)
+    # WHAT RUNS HERE AND WHAT DOES NOT
+    # install / launcher / armamods build fake Windows Arma trees (arma3_x64.exe,
+    # C:\ paths, the registry lookup in launcher/src/install.ts which returns
+    # null off win32). They are WINDOWS tests of WINDOWS behaviour and run in the
+    # check-windows job (tools\check.bat runs the whole fast tier). Here they are
+    # skipped explicitly: the point of this job is everything the server does
+    # that must also hold on the platform it is hosted on (path separators, case
+    # sensitive files, no cmd.exe): sync, chaos, scenarios, gitops, lobby, admin,
+    # the hardened HTTP surface, restart recovery.
+    # Written without a Linux run to confirm it (this repository is developed on
+    # Windows): if the first run here is red, read it as a real portability
+    # finding, not as a reason to put continue-on-error back.
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
@@ -74,24 +108,132 @@ jobs:
         with:
           node-version: '24'
 
-      # No --strict on purpose: see the header. The verdict is still produced and
-      # still printed, it just does not turn a runner that is 1.5x slower than a
-      # workstation into a red X.
-      - name: measure, compare with the baseline, record
-        run: node bench/load.mjs
+      - name: install dev dependencies
+        working-directory: server
+        run: npm ci
 
-      - name: keep the comparison readable after the job
-        if: always()
-        run: |
-          echo "### Load baseline" >> "$GITHUB_STEP_SUMMARY"
-          echo '```' >> "$GITHUB_STEP_SUMMARY"
-          cat bench/baseline.json >> "$GITHUB_STEP_SUMMARY"
-          echo '```' >> "$GITHUB_STEP_SUMMARY"
+      - name: typecheck
+        working-directory: server
+        run: ./node_modules/.bin/tsc --noEmit -p tsconfig.json
 
-      - name: upload the measured baseline
+      - name: module shape (CJS + import type)
+        run: node tools/module_shape.cjs
+
+      # run.ts fails on a hung file (per-file timeout, and a watchdog thread for a
+      # blocked event loop) and on a --skip/--only that matches nothing.
+      - name: protocol tests, fast tier (Windows-tree tests skipped, see above)
+        run: node tests/run.ts --skip=install,launcher,armamods --json=fast-tier.json
+
+      - name: keep the timings
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: load-baseline
-          path: bench/baseline.json
+          name: fast-tier-timings-linux
+          path: fast-tier.json
+          retention-days: 14
+
+      - name: watcher self-test (test_game.bat's RPT reader)
+        run: node tools/rpt_wait.test.mjs
+
+      - name: static budgets
+        run: node bench/bench.mjs budget
+
+  slow-tests:
+    name: slow tier (stress, scenarios at full size)
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: slow tier
+        run: node tests/run.ts --slow --json=slow-tier.json
+
+      - name: keep the timings
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: slow-tier-timings
+          path: slow-tier.json
+          retention-days: 14
+
+  bench:
+    name: bench, compared with the previous run
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      # 1. Previous run, from the cache. The key never matches exactly (it has no
+      #    run id), so this always falls through to the newest restore-key.
+      - name: previous measurement (cache)
+        id: prev-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: bench/prev
+          key: bench-${{ runner.os }}-none
+          restore-keys: |
+            bench-${{ runner.os }}-main-
+
+      # 2. Fallback: the artifact of the last successful run on main.
+      - name: previous measurement (artifact fallback)
+        if: steps.prev-cache.outputs.cache-matched-key == ''
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          id=$(gh run list --workflow performance.yml --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+          if [ -n "$id" ] && [ "$id" != "null" ]; then
+            mkdir -p bench/prev
+            gh run download "$id" --name bench-results --dir bench/prev
+            echo "previous measurement: artifact of run $id"
+          else
+            echo "no successful run on main yet"
+          fi
+
+      - name: scenarios (many-users-good, bad-link, mixed, flappy), 5 samples
+        run: node bench/scenarios.mjs --samples 5 --out bench/results/scenarios.json
+
+      - name: load, 5 samples
+        run: node bench/load.mjs --samples 5 --out bench/results/load.json
+
+      - name: compare with the previous run
+        env:
+          BENCH_STRICT: ${{ vars.BENCH_STRICT }}
+        run: |
+          strict=""
+          if [ "$BENCH_STRICT" = "true" ]; then strict="--strict"; fi
+          node bench/compare.mjs --prev bench/prev --cur bench/results --summary "$GITHUB_STEP_SUMMARY" $strict
+
+      - name: keep this measurement
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-results
+          path: bench/results/*.json
           retention-days: 30
+
+      # Only main writes the reference: a pull request must not become the
+      # baseline the next run is judged against.
+      - name: promote this measurement to the reference (main only)
+        if: github.ref == 'refs/heads/main' && success()
+        run: |
+          rm -rf bench/prev
+          mkdir -p bench/prev
+          cp bench/results/*.json bench/prev/
+
+      - name: save the reference (main only)
+        if: github.ref == 'refs/heads/main' && success()
+        uses: actions/cache/save@v4
+        with:
+          path: bench/prev
+          key: bench-${{ runner.os }}-main-${{ github.run_id }}

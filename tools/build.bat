@@ -78,6 +78,10 @@ node tools\gen_theme.cjs
 if errorlevel 1 set FAILED=1
 node tools\gen_i18n.cjs
 if errorlevel 1 set FAILED=1
+REM The in-Eden panel (addon\ui\panel.html) is generated from addon\ui-src; a
+REM stale one would be packed into the PBO without any message.
+node tools\gen_panel.cjs
+if errorlevel 1 set FAILED=1
 
 echo.
 echo [2/3] build + install de @EEM
@@ -137,8 +141,14 @@ if "!DO_RUN!"=="1" (
     echo   ECHEC - arma3_x64.exe introuvable sous !ARMA_DIR!
     set FAILED=1
   ) else (
-    start "" "!EXE!" -mod=@EEM-TEST -noPause -noIntro -skipIntro -windowed
+    REM -editor + -world=empty go straight into 3DEN (no menu, island or world
+    REM composition screen to click through: commit aeec4c7). -noSplash and
+    REM -skipIntro save the load screens. -noLogs is NOT passed: the RPT is where
+    REM the DONE line is written. This is the same flag set the launcher's Play
+    REM button uses (launcher DEFAULT_PLAY_FLAGS).
+    start "" "!EXE!" -mod=@EEM-TEST -noSplash -skipIntro -world=empty -editor -noPause -noPauseAudio -window -showScriptErrors
     echo   OK  - lance. Le DONE se lit dans le RPT, pas dans cette fenetre.
+    echo   Pour attendre le verdict et obtenir un code de sortie : tools\test_game.bat
   )
 )
 

@@ -3,12 +3,51 @@
 ## 1. Automated (runs here, no Arma needed)
 
 ```powershell
-node tests/run.ts
+node tests/run.ts            # FAST tier (default): what you run before every commit, ~40 s
+node tests/run.ts --slow     # SLOW tier only: stress + the four scenarios at full size, ~15 s
+node tests/run.ts --all      # both
+node tests/run.ts --only=sync,gitops   # name substrings; --skip=stress; --list shows the plan
+node tests/run.ts --json=out.json      # machine-readable timings (CI keeps them)
 ```
+
+**The file list is derived, not written down.** `run.ts` picks up every
+`tests/*.test.ts`; it used to hardcode fifteen names, so a new test file
+silently never ran. A module opts into the slow tier by exporting
+`slow: true` (a self-contained child-process file by carrying `@tier slow`).
+A filtered run (`--only`, `--skip`) does not overwrite `RESULTS.md`.
+
+**Exit codes and hang protection** (`tests/run.ts`):
+
+- `0` all files passed, `1` at least one failed, `2` nothing was run: an
+  `--only`/`--skip` token that matches no `tests/*.test.ts` file (each token is
+  checked, so `--only=sync,typo` fails), a filter that selects nothing (a slow
+  file under the fast tier says "needs --slow or --all"), or a crash.
+- **Per-file timeout**: 120 s (fast) / 900 s (slow), overridable with
+  `EEM_TEST_FILE_TIMEOUT_MS` / `EEM_TEST_SLOW_TIMEOUT_MS`. A file that exceeds it
+  is reported `FAIL ... timeout after N ms; still open: Server, Socket x2` (the
+  active handles, so the leak is named) and the run continues. A child-process
+  file is killed.
+- **Watchdog thread**: a synchronous spin or microtask livelock blocks the main
+  thread, and then no timer can fire. A worker watches a heartbeat and, after
+  20 s (`EEM_TEST_STALL_MS`) without one, prints `FAIL <file>: main thread
+  blocked...` and kills the process; it also enforces a whole-run budget.
+- `process.exit` at the end: a leaked socket or timer in one test cannot keep the
+  whole run alive.
+- No test file hardcodes a port. The shared server and every relay listen on
+  port 0; a child-process file gets a free port from the harness in
+  `EEM_TEST_PORT`.
+
+The bug that made `--only=sync`/`chaos`/`scenarios` "never exit" was not an open
+handle: `SimEden.connect` (tests/helpers.ts) put a frame that arrived before
+`session.state` (presence) back into the same inbox it was reading, so
+`ws.next()` returned it again forever, a microtask livelock that starved the
+event loop, including the in-process server. It is fixed by parking such frames
+in a local list; the watchdog above exists so the next one of this family is a
+named FAIL at 20 s instead of a killed CI job.
 
 | File | Covers |
 |---|---|
-| `tests/run.ts` | minimal runner (zero deps), starts real `server/src/index.ts` on ephemeral port |
+| `tests/run.ts` | minimal runner (zero deps), starts real `server/src/index.ts` on ephemeral port; tiers, filters, `--json` |
 | `tests/helpers.ts` | WS frame codec + client shim, op factories, `waitFor`, `assertConverged` |
 | `tests/sync.test.ts` | 2-client create→move→rotate→delete convergence; 3-client fan-out; join-during-edit; leave-during-edit |
 | `tests/echo_loop.test.ts` | self-ack not re-applied; duplicate `operationId` dropped; echo of own op never re-emitted (loop-freedom) |
@@ -22,6 +61,71 @@ node tests/run.ts
 | `tests/pair_harness.test.ts` | the AT17 pair-test channel (`EEM_pair_cmd`/`_pos`/`_result`) against a stand-in engine |
 | `tests/launcher.test.ts` | launcher UI+assets served, static-route traversal blocked, create→code, health proxy, close gated by admin token, honest 400 on missing Arma |
 | `tests/restart.test.ts` | standalone: kill -9 + restart, JSONL recovery, client catch-up |
+| `tests/scenarios.test.ts` | **fast**: the four room shapes (many-users-good, bad-link, mixed, flappy) at small size, per-client links, verdict against the server digest |
+| `tests/sync_chaos.test.ts` | **fast**: out-of-order, duplicated frames, delete-vs-modify and create-vs-delete races, several seeds each, judged against the server |
+| `tests/stress.test.ts` | **slow**: room size (4..56), contention levels, a relayed good-link control, and the four scenarios at full size (50 LAN clients; bad-link; mixed tiers; reconnect storms) |
+| `tests/scenarios.ts`, `tests/load.ts` | engines, not tests: the scenario runner and the older single-policy load harness |
+
+### Multi-client scenarios (`tests/scenarios.ts`)
+
+`tests/load.ts` applied ONE relay policy to every client, so it could not say
+"20 people on a LAN and 3 on bad hotel wifi", which is the shape of every real
+session. The scenario engine gives **each client its own link** (its own relay,
+its own tier) and judges the room, not the clients:
+
+| Scenario | Room | Link | Repair phase |
+|---|---|---|---|
+| `many-users-good` | 50 clients (16 in the fast tier) | LAN, direct, no relay | no: pure protocol convergence |
+| `bad-link` | 4 clients (3) | 300 ms + 100 ms jitter + 5 % loss, both ways | yes |
+| `mixed` | 12 clients (6): 3 LAN, 3 good, 3 avg, 2 bad, 1 awful | one tier per client | yes |
+| `flappy` | 6 clients (4), 4 of them (2) cut every ~250 ms for 80 ms | good, but reconnect storms | yes |
+
+Link tiers (`PROFILES` in `tests/relay.ts`, one-way figures): `lan` (no relay),
+`good` 5+-3 ms, `avg` 40+-20 ms with a bandwidth cap, `bad` 150+-100 ms + 5 % loss
++ 64 KiB/s up, `awful` 300+-200 ms + 8 % loss + reorder + dup + 32 KiB/s up. The
+relay implements latency, jitter, random loss (`lossPct`), duplication
+(`dupPct`), reordering (`reorderPct`), a bandwidth queue (`bandwidthKBps`),
+hard disconnects (`cut()`), and a live `setPolicy()` ("the link recovers"). Its
+RNG is seeded, so a failing scenario replays.
+
+**What every scenario asserts** (`ScenarioResult.ok`):
+
+1. **convergence**: every client's state digest equals the SERVER's digest, which
+   is the replay of the server's own op log (two equally wrong clients would
+   agree with each other and still fail this);
+2. **no lost op**: every op a client sent is in the server log;
+3. **no duplicate op**: each `operationId` appears once in the server log, and no
+   client applied one twice;
+4. **no refused op**: any `error` frame the server sent is a failure with its
+   code (a rejected op is not a slow op; the previous load harness sent
+   `entity.attribute` with the wrong payload key, `name` instead of `key`, and
+   every such op was refused while the run still "converged");
+5. **bounded time**: settled within the scenario's budget.
+
+It reports ops/s, apply latency p50/p95/p99 (origin send to remote apply),
+commit latency (origin send to origin apply), bytes in/out, dropped/duplicated/
+overtaking frames, reconnects, resubmits.
+
+**Loss and repair, honestly.** Over TCP a frame is never lost; the relay drops
+frames synthetically to model the Eden client's `callExtension` poll, which can
+miss things. SimEden has no poll, so in scenarios with `repair` the harness plays
+the part of `EEM_fnc_netPollTick` **after the link recovers**: it resubmits ops
+that were never acked (idempotent by `operationId`), asks for the tail with
+`sync.request`, and cold-rejoins on `resync.required`. A scenario that needs
+repair and does not get it FAILS: the old bad-link case ran 20 s, reported
+`converge=false` and passed; a stall is now a failure, not a footnote. Join
+happens on a clean link (loss would only test the join timeout).
+
+**SimEden limits found while building this** (harness, not product): its warm
+reconnect adopts the snapshot without resetting the per-branch gap watermark, and
+a cold join onto a snapshot with no tail leaves `lastSeq` at 0, so the next op
+looks like a gap. The harness reconnects cold and sets `lastSeq` from the
+snapshot revision (main-branch workloads, `seq == revision`). Whether
+`fn_applyRemote.sqf` has the same hole is not known: only the engine autotest can
+say.
+
+Not simulated: rendering, the Eden engine. These numbers say the SERVER
+converges; they say nothing about editor responsiveness with 40 people.
 
 ### Fault injection (`tests/relay.ts`)
 
@@ -95,6 +199,32 @@ round-tripped, and that the op was not echoed back. It reports `SKIP` (never
 Full procedure, channel contract and the verified/unverified split:
 `docs/PAIR_TEST.md`.
 
+### One command: build, launch, verdict (`tools\test_game.bat`)
+
+```powershell
+tools\test_game.bat                  # build @EEM-TEST, install, launch Arma, wait for DONE
+tools\test_game.bat --no-build --timeout 600 --isolate --verbose
+tools\test_game.bat --dry-run        # print what would run, launch nothing
+```
+
+It runs `tools\build.bat --test` (which installs and compares built vs
+installed bytes: a stale install would test yesterday's code), launches
+`arma3_x64.exe -mod=@EEM-TEST -noSplash -skipIntro -world=empty -editor -noPause
+-noPauseAudio -window -showScriptErrors`, then `tools/rpt_wait.cjs` tails the
+newest RPT until `DONE pass=N fail=N skip=N` and kills the game. Exit code 0
+means `fail=0` **and** no engine script error in the RPT (AGENTS.md: a DONE line
+without an error is the only valid "works"); 1 covers a failing check, engine
+errors, a timeout (Eden never opened / `@EEM-TEST` not armed), Arma exiting
+before DONE, and a build failure. `-editor` + `-world=empty` skip the main menu,
+island selector and world composition screen, so there is nothing to click and
+no focus to lose; `-noLogs` is deliberately NOT passed (the RPT is the verdict
+channel). `--isolate` uses a private `-profiles` dir so the run does not touch
+your own profile or RPT. It does not start the EEM server (the autotest must
+stay hermetic, and AT17 SKIPs). `tools/rpt_wait.test.mjs` proves the watcher can
+produce every exit code without launching anything (`check.bat` runs it).
+**This script has not been run against a real Arma here** (no display, and it
+was not launched).
+
 ## 3. Manual Eden runtime (requires Arma 3)
 
 Checklist + snippets: `tests/eden_manual/EDEN_MANUAL_TESTS.md`.
@@ -123,6 +253,7 @@ CommonJS `require` kept). `typescript` + `@types/node` are devDependencies.
 ```powershell
 node security/gate.test.mjs        # 23 tests
 node security/semgrep-sqf.test.mjs # 24 tests
+node security/pentest.mjs          # active protocol abuse test, see 5c
 ```
 
 `gate.test.mjs` proves the security gate itself is correct before the gate is
@@ -142,6 +273,198 @@ unverified, and a false positive teaches people to ignore the tool. Two real
 mistakes were already caught this way: a test-side YAML reader that did not
 strip single quotes (so **no** rule matched), and an inverted rule that flagged
 the 9 correct `set3DENMissionAttribute` calls in the tree.
+
+## 5b. Benchmarks and the comparison with the previous run
+
+```powershell
+node bench/scenarios.mjs --samples 5      # the four room shapes, real server, simulated links
+node bench/load.mjs --samples 5           # scale + contention (also: node bench/bench.mjs load)
+node bench/bench.mjs budget               # static per-frame budgets (enforced)
+node bench/compare.mjs --prev <dir> --cur bench/results     # diff two measurements
+```
+
+Every result is written as JSON (`bench/results/*.json`, git-ignored, schema 2):
+per scenario and metric the **median, p95, MAD, min, max and all samples** of N
+repeated runs, after a discarded warm-up run. A single-shot sample on a shared
+box is the same order as timer and GC noise: the old bench compared one sample
+with one stored sample under a fixed +35 %, and on the machine that produced the
+baseline 6 of 7 scenarios came out as "regressions" minutes later.
+
+**The comparison rule** (`bench/stats.cjs`, `bench/compare.mjs`):
+
+- needs N >= 5 samples on both sides, otherwise "insufficient", not a verdict;
+- a change counts only if it exceeds the **noise band** (3 x MAD of either side,
+  and a per-metric floor, e.g. 50 ms for convergence) **and** the relative
+  threshold: **+35 %** = warning/regression, **+100 %** (2x) = failure;
+- correctness is not compared, it is asserted: a scenario that failed its
+  verdict, lost an op or applied one twice is a failure at any speed;
+- a previous run from a different machine class (platform or CPU count) is
+  reported but not enforced; no previous run at all is reported and the current
+  run becomes the reference.
+
+`bench/baseline.json` is a committed **per-machine** reference for local use
+(`node bench/load.mjs` compares with it, `--update` rewrites it, `--strict`
+fails on a 2x regression on the same machine class). CI does not use it: CI
+compares with the **previous CI run** (see `docs/ci-cd.md` section 14).
+
+Measured on the development machine (24 cpu, node 24), medians of 5:
+`many-users-good` 50 clients 392 ms end to end (apply p95 79 ms, p99 81 ms, 765
+ops/s, bounded by the think time of the simulated users); `bad-link` 4 clients
+1.66 s (apply p95 1.5 s: the 300 ms links plus repair after the link heals);
+`mixed` 12 clients 1.73 s (p95 1.3 s); `flappy` 6 clients 945 ms (p95 360 ms);
+load scale 56 clients ~600 ms. These are facts about
+that machine on that day; the comparison, not the number, is what CI enforces.
+
+## 5c. Active pentest (`security/pentest.mjs`)
+
+```powershell
+node security/pentest.mjs                    # 31 probes against a server it starts itself
+node security/pentest.mjs --only=P11,P12
+node security/pentest.mjs --strict           # known-open failures also exit 1
+node security/pentest.mjs --server=<path>\server\src\index.ts   # negative control
+```
+
+ZAP and Nuclei can only GET; the protocol is a WebSocket, invisible to both.
+The pentest starts a real server on 127.0.0.1 (temp data dir, admin token) and
+asserts it stays up and **refuses**: oversized frames and headers claiming a
+terabyte, malformed JSON, binary/reserved-bit/continuation frames, a JSON bomb,
+hostile kinds, pollution-shaped ops and `Object.prototype` entity ids, identity
+forgery (`op.clientId`, reusing a live member's `clientId`, adopting one without
+joining then kicking/reconfiguring), password sessions (no/wrong password,
+non-member ops, non-member `sync.request`/`snapshot.request`/`GET /v1/poll`),
+huge identifiers, two `sessionId`s sharing one log file, `ui.query` authorisation
+(contract C1), admin token gating, cross-origin `POST`, path traversal, 40 MiB
+HTTP bodies, ping/op floods, 400 idle sockets, slowloris.
+
+Statuses: `PASS`, `FAIL` (exit 1), `KNOWN-OPEN` (listed in
+`security/pentest.known-open.json`: reported every run, exit 0, fix pending),
+`ADVISORY` (a hardening suggestion, e.g. the admin token accepted in the URL),
+`FIXED?` (listed as known-open but passes: delete the entry). A probe is never
+weakened to pass; closing a gap means fixing the server and deleting the entry.
+
+**It can fail**: run against `git archive HEAD server` (the server as committed
+before the hardening work) it reports 18 FAIL of 31; against the hardened working
+tree 29 pass, 1 is known-open (`P10`: `toString`/`hasOwnProperty` accepted as
+entity ids) and 1 advisory. A pentest that never failed would prove nothing. A
+pass means these inputs were handled, not that other flaws do not exist.
+
+## 5e. Click tests and the live test with the real game
+
+### UI click tests (`tests/e2e/ui.e2e.mjs`)
+
+```bash
+node tests/e2e/ui.e2e.mjs                 # launcher + panel (minutes: every control gets a fresh page load)
+node tests/e2e/ui.e2e.mjs --launcher      # or --panel
+node tests/e2e/ui.e2e.mjs --only=regex --verbose --json=out.json --shots=dir
+```
+
+No dependencies: headless Edge or Chrome (`EEM_E2E_BROWSER=<exe>` to override;
+`EEM_E2E_ALLOW_NO_BROWSER=1` skips with exit 0 on a box without one, otherwise
+no browser is exit 2) driven through `tests/e2e/cdp.mjs`, a DevTools client over
+Node's built-in WebSocket. A real EEM server and the real launcher start on free
+ports (never 8181), the launcher pointed at a throw-away "Arma 3" folder with
+recorders for spawn / open-url / open-folder, so Play and "Open folder" are
+observable and nothing real is touched.
+
+* **Launcher**: every visible control of every screen (chrome, play, sessions,
+  console, mods, setup, logs, docs, about) is clicked in a FRESH page load and
+  must produce an observable effect: a request (a 5xx is a finding of its own),
+  a DOM change beyond idle churn, a dialog, a navigation (link targets are
+  fetched), a clipboard/storage write, a state change, or a page reload (the
+  language button). Controls that appear as a result (dialogs) are clicked too.
+  Named flows then assert the SERVER changed (host form -> a session with that
+  title/visibility/maxPlayers exists; Play -> a `-mod=@EEM` line is recorded; mods
+  enable/disable reaches the launch line; the console shows the server's branches
+  and snapshot; every docs entry opens a document). The docs list (~60 similar
+  entries) is sampled in the sweep and fully covered by that flow.
+* **Panel** (`addon/ui/panel.html`): a fake `A3API` records every `CALL name {args}`;
+  `tests/e2e/sqf_shim.mjs` plays the SQF side (K5 calls -> the same frames the
+  addon sends) against the real server. Three states are swept: offline,
+  connected without a room, inside a room. A control that declares
+  `data-act="call:NAME"` must produce that CALL.
+* A DEAD control (renders, does nothing), a BROKEN one (request 5xx / page
+  exception) or a failed flow fails the run (exit 1); a hard cap
+  (`EEM_E2E_TIMEOUT_MS`, default 20 min) kills a hung page (exit 3).
+
+What it does NOT prove: that CT_WEBBROWSER in Arma renders the panel, or that the
+real SQF answers the way the shim does. The shim is a stand-in written from the
+K5 contract; a divergence there is invisible to this suite.
+
+CI: `.github/workflows/e2e.yml` (windows-latest, Edge preinstalled).
+
+Three harness bugs that produced false findings, fixed (so a DEAD is now a real one):
+
+* the shim advertised `caps: ['frag']` on join/create, so the server answered
+  `session.state` in fragments the shim never reassembled: every "join a room"
+  flow looked dead, and the git/snapshot flows after it failed for lack of a room;
+* `__eemPick` never removed the `data-e2e=target` marker from the parent controls
+  clicked during replay, so the effect of a typed field was read from the wrong
+  element ("no value typed" on five perfectly working fields);
+* replay now waits 900 ms after a parent click (Retry connects, the view redraws).
+
+`scenarios.test.ts` "flappy did not converge": not reproducible on the current
+tree (5 consecutive runs, then 3 concurrent runs under browser load, all green);
+no server defect was demonstrated, so the test was not weakened.
+
+### Live test with the real game (`tools\test_live.bat`)
+
+```bat
+tools\test_live.bat --dry-run        REM nothing of Arma launched; a SimEden stands in for the game
+tools\test_live.bat                  REM the real thing: server + FakePeer + Arma with @EEM and -editor
+```
+
+**Without `--dry-run` (or `--no-arma`) this LAUNCHES ARMA.** `tools/test_live.cjs`
+starts the EEM server (scratch data dir, port 8090 by default because that is
+what the Eden panel offers; `--port N`, 8181 refused), starts
+`tests/e2e/fake_peer.ts`, then launches Arma with `-mod=@EEM` (the production
+mod, never `@EEM-TEST`; it refuses if `@EEM` is not installed or Arma already
+runs) and the same `-editor -world=empty ...` flags as `test_game.bat`. It does
+not build: run `tools\build.bat` first. Everything it started is stopped on exit.
+
+FakePeer joins the session the real Eden hosts (it waits for a public lobby, or
+`--session ID`), then loops: creates a crate and a soldier, moves the crate three
+times, rotates it, moves the soldier, deletes both; meanwhile it sends presence
+(orbiting camera, selection, editing marker, name FakePeer, orange) at under 4 Hz
+and prints every op and presence change it receives from the real Eden.
+**The human checks**: in Eden, Tools > EEM, host a lobby: a peer named FakePeer,
+its camera, its selection, and a crate that appears, moves and disappears.
+
+`--dry-run` runs the very same server and peer processes with a `SimEden` in place
+of Arma and asserts both directions (also `tests/live_peer.test.ts`, in the fast
+tier). It proves the harness works, so silence in the real Eden points at Eden;
+it proves nothing about Eden itself.
+
+## 5d. Every command, what it proves and what it does not
+
+| Command | Time | Proves | Does NOT prove |
+|---|---|---|---|
+| `tools\check.bat` | ~1.5 min | the whole structural gate: fast tier, `tsc`, module shape, SQF/config lint, dialog wiring (+ its self-test), idc uniqueness, theme/i18n/generated files (`gen_panel --check`), the panel bridge contract (`panel_bridge.test.mjs`), dialog geometry (`config_geometry.py`, needs python), versions, security gate tests, budgets, encoding | that the addon works in Arma. Four times out of five a green check meant "the structural checks pass" |
+| `node tests/run.ts` | ~45 s | protocol and server behaviour over real WebSockets against the real server: ordering, dedupe, conflicts, snapshot/replay equivalence, lobby, admin, hardened HTTP surface, restart recovery, launcher HTTP surface, fast scenarios (server digest is the oracle) | SQF, Eden, the panel in a real CT_WEBBROWSER, `callExtension` framing |
+| `node tests/run.ts --slow` | ~15 s | the four room shapes at full size (50 LAN clients, bad link, mixed tiers, reconnect storms) and room-size/contention sweeps converge within loose measured budgets | a fixed capacity number: budgets are measured on one machine and deliberately loose |
+| `node tests/run.ts --only=x` | seconds | one file, self-terminating; exit 2 if `x` matches nothing | the interaction with other files (they share one server) |
+| `node bench/bench.mjs budget` | <1 s | static counts that were real regressions: one table build, poll throttle, EachFrame handlers, table size, panel size | any timing |
+| `node bench/scenarios.mjs --samples 5`, `node bench/load.mjs --samples 5` | ~1-3 min | median/p95 of N runs per scenario, compared with the previous run with a noise band; correctness (converged, no lost or duplicate op) asserted at any speed | absolute performance of the mod: it measures the SERVER with simulated clients, on whatever machine ran it |
+| `node security/pentest.mjs` | ~1 min | a locally started server refuses protocol abuse (see 5c) | that other flaws do not exist; only inputs listed were tried |
+| `node security/gate.test.mjs`, `semgrep-sqf.test.mjs` | seconds | the security gate and the SQF text rules decide correctly, in both directions | that the code is secure: they test the gate, not the code |
+| `tools\test_game.bat` | 3-15 min | a real Eden loads `@EEM-TEST`, runs the autotest to its `DONE pass=N fail=N skip=N` line and the RPT holds no engine script error; exit 0/1 | that the dialog or panel RENDERS (only a screenshot says that); AT17 (pair) is SKIP without a second client; the server is not started |
+
+**The relay scenarios prove server convergence, not Eden client behaviour.**
+`tests/scenarios.ts`, `tests/sync_chaos.test.ts`, `tests/chaos.test.ts` and
+`bench/scenarios.mjs` drive `SimEden`, a Node stand-in that mirrors the gap
+buffer and dedupe of `fn_applyRemote.sqf`, through `tests/relay.ts`, whose loss,
+reordering and duplication are synthetic (TCP does neither). "Repair" is a
+stand-in for `EEM_fnc_netPollTick`. So a green scenario says: the server's log
+and digest converge under those faults and no operation is lost or applied
+twice. It says nothing about whether the real SQF client does the same; that is
+the autotest's and the manual Eden tests' job.
+
+**Where each runs.** The Windows job (`tools\check.bat`) runs everything above
+except the slow tier, bench and pentest. The Linux job runs the fast tier
+without `install`, `launcher` and `armamods` (they build fake Windows Arma trees
+and are Windows behaviour), plus `tsc`, module shape, the RPT-watcher self-test
+and the static budgets. It has not been run on Linux by the author (the
+repository is developed on Windows): a red first run there is a portability
+finding. Slow tier, bench and pentest run on `main`, nightly or on request.
 
 ## 6. What is verified in this environment vs not
 
