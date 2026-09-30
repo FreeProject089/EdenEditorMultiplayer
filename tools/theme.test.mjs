@@ -127,8 +127,22 @@ t('the SQF palette matches the tokens numerically', () => {
 
 t('the CSS carries the tokens verbatim', () => {
   const css = committedCss();
-  for (const [v, k] of [[tokens.accent.base, '--accent'], [tokens.surface.bg0, '--bg-0'], [tokens.text.fg0, '--fg-0'], [tokens.status.error, '--err']]) {
+  for (const [v, k] of [[tokens.acetate.table, '--table'], [tokens.acetate.sheet, '--sheet'], [tokens.acetate.signal, '--signal'], [tokens.acetate.stamp, '--stamp'], [tokens.acetate.fix, '--fix']]) {
     assert(css.includes(`${k}: ${v};`), `theme.css missing ${k}: ${v}`);
+  }
+});
+
+t('theme.css carries no second (olive) palette', () => {
+  // The Eden dialog identity (accent/surface/text/status in tokens.json) is
+  // generated into fn_themeColor.sqf. It used to be emitted into theme.css as
+  // well (--accent #a3bf35, --bg-0 #08090a, ...), where nothing read it and
+  // where it sat one wrong var() away from being wired into the launcher.
+  const css = committedCss();
+  for (const dead of ['--accent', '--accent-strong', '--bg-0', '--bg-1', '--fg-0', '--ok', '--warn', '--err', '--info', '--offline', '--online', '--hover-bg', '--bd-glow-a']) {
+    assert(!new RegExp('^\s*' + dead + ':', 'm').test(css), `theme.css still emits ${dead}, a legacy olive-palette property`);
+  }
+  for (const v of [tokens.accent.base, tokens.surface.bg0, tokens.surface.bg1, tokens.text.fg0]) {
+    assert(!css.toLowerCase().includes(v.toLowerCase()), `theme.css contains the olive colour ${v}`);
   }
 });
 
@@ -203,15 +217,120 @@ t('launcher.css hardcodes no colour', () => {
 });
 
 t('every var() in launcher.css is defined by the generated theme', () => {
+  // Three legitimate sources, and only these:
+  //   1. theme.css (generated from tokens.json): the identity, colours, type,
+  //      motion, textures. Everything a designer would change.
+  //   2. a component-local custom property declared in launcher.css itself
+  //      (--c on a chip, --b-bg on a button: a switch a component flips per
+  //      state). It is still colour-literal-free, by the test above, so it can
+  //      only ever point back at a token.
+  //   3. a property launcher.js sets inline from DATA (--au, the author's pencil
+  //      colour; --dot; --i, the ink-in stagger index).
+  // Anything else is a typo or a token that was never generated.
+  const raw = fs.readFileSync(path.join(root, 'launcher', 'src', 'ui', 'launcher.css'), 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '');
   const used = new Set();
-  for (const m of fs.readFileSync(path.join(root, 'launcher', 'src', 'ui', 'launcher.css'), 'utf8')
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    .matchAll(/var\((--[a-z0-9-]+)/g)) used.add(m[1]);
+  for (const m of raw.matchAll(/var\((--[a-z0-9-]+)/g)) used.add(m[1]);
   const defined = new Set();
   for (const m of committedCss().matchAll(/^\s*(--[a-z0-9-]+):/gm)) defined.add(m[1]);
-  const missing = [...used].filter((v) => !defined.has(v));
+  const local = new Set([...raw.matchAll(/(--[a-z0-9-]+)\s*:/g)].map((m) => m[1]));
+  const uiDir = path.join(root, 'launcher', 'src', 'ui');
+  const js = fs.readdirSync(uiDir).filter((f) => f.endsWith('.js')).map((f) => fs.readFileSync(path.join(uiDir, f), 'utf8')).join('\n');
+  const fromJs = new Set([...js.matchAll(/setProperty\('(--[a-z0-9-]+)'/g)].map((m) => m[1]));
+  const missing = [...used].filter((v) => !defined.has(v) && !local.has(v) && !fromJs.has(v));
   assert(used.size > 0, 'no var() found in launcher.css; the test is not looking at the real file');
   assert(missing.length === 0, `undefined custom properties: ${missing.join(', ')}`);
+  // A local property must not shadow a generated one: that is the :root bug again.
+  const shadow = [...local].filter((v) => defined.has(v));
+  assert(shadow.length === 0, `launcher.css re-declares generated properties: ${shadow.join(', ')}`);
+});
+
+t('ACETATE: every text/background pair meets WCAG AA', () => {
+  // Computed, not eyeballed. Text pairs need 4.5:1. Pairs marked LARGE are
+  // stamps, the display face and decorative marks (18px+ bold or non-text), for
+  // which AA asks 3:1. tokens.json documents why the raw accents are not in
+  // the text list: stamp red on paper is 3.8:1, amber on paper 1.3:1.
+  const lum = (hex) => {
+    const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+      .map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  };
+  const ratio = (a, b) => {
+    const [x, y] = [lum(a), lum(b)];
+    return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+  };
+  const A = tokens.acetate, X = tokens.acetateAux, T = tokens.textTable, P = tokens.textPaper;
+  const text = [
+    ['table text 1 on table', T.fg1, A.table], ['table text 2 on table', T.fg2, A.table],
+    ['table text 2 on raised', T.fg2, X.tableRaised],
+    ['paper text 1 on sheet', P.fg1, A.sheet], ['paper text 2 on sheet', P.fg2, A.sheet],
+    ['paper text 1 on sheet2', P.fg1, A.sheet2], ['paper text 2 on sheet2', P.fg2, A.sheet2],
+    ['amber on table', A.signal, A.table], ['ink on amber (PLAY, primary)', A.ink, A.signal],
+    ['stamp ink on sheet', X.stampInk, A.sheet], ['stamp ink on sheet2', X.stampInk, A.sheet2],
+    ['fix ink on sheet', X.fixInk, A.sheet], ['fix ink on sheet2', X.fixInk, A.sheet2],
+    ['good ink on sheet', X.goodInk, A.sheet], ['good ink on sheet2', X.goodInk, A.sheet2],
+    ['caution ink on sheet', X.cautionInk, A.sheet], ['caution ink on sheet2', X.cautionInk, A.sheet2],
+    ['stamp lit on table', X.stampLit, A.table], ['fix lit on table', X.fixLit, A.table],
+    ['good lit on table', X.goodLit, A.table], ['caution on table', X.caution, A.table],
+    ['on-stamp on stamp (destructive button)', X.onStamp, A.stamp],
+    ['table text 1 on ink (log body)', T.fg1, A.ink]
+  ];
+  const bad = text.filter(([, f, b]) => ratio(f, b) < 4.5)
+    .map(([n, f, b]) => `${n} ${f}/${b} = ${ratio(f, b).toFixed(2)}`);
+  assert(bad.length === 0, `below 4.5:1: ${bad.join('; ')}`);
+  const large = [
+    ['table text 3 on table (decorative)', T.fg3, A.table], ['paper text 3 on sheet (decorative)', P.fg3, A.sheet],
+    ['paper text 3 on sheet2 (decorative)', P.fg3, A.sheet2]
+  ];
+  const bad3 = large.filter(([, f, b]) => ratio(f, b) < 3)
+    .map(([n, f, b]) => `${n} = ${ratio(f, b).toFixed(2)}`);
+  assert(bad3.length === 0, `below 3:1: ${bad3.join('; ')}`);
+});
+
+t('ACETATE: the panel group is only #rrggbb and carries the shared keys', () => {
+  // tools/gen_panel.cjs merges this over addon/ui-src/acetate.json and rejects
+  // anything that is not a colour, so a stray non-colour key would break the
+  // panel build.
+  for (const k of ['table', 'sheet', 'sheet2', 'ink', 'grid', 'signal', 'stamp', 'fix']) {
+    assert(/^#[0-9a-fA-F]{6}$/.test(tokens.acetate[k] || ''), `acetate.${k} is missing or not #rrggbb`);
+  }
+  for (const [k, v] of Object.entries(tokens.acetate)) {
+    if (k.startsWith('$')) continue;
+    assert(/^#[0-9a-fA-F]{6}$/.test(v), `acetate.${k} is not #rrggbb: gen_panel.cjs would refuse it`);
+  }
+});
+
+t('ACETATE: fonts, motion and reduced motion are generated and files exist', () => {
+  const css = committedCss();
+  const faces = tokens.acetateFonts.faces;
+  assert(faces.length >= 6, 'expected latin + latin-ext faces for three families');
+  let bytes = 0;
+  for (const f of faces) {
+    const p = path.join(root, 'launcher', 'src', 'ui', 'fonts', f.file);
+    assert(fs.existsSync(p), `font file missing: ${f.file}`);
+    bytes += fs.statSync(p).size;
+    assert(css.includes(`url('/fonts/${f.file}')`), `theme.css has no @font-face for ${f.file}`);
+  }
+  assert(bytes < 400 * 1024, `fonts weigh ${bytes} bytes, budget is 400 KB`);
+  for (const lic of ['OFL-ibmplexmono.txt', 'OFL-ibmplexsanscondensed.txt', 'OFL-sairastencilone.txt']) {
+    assert(fs.existsSync(path.join(root, 'launcher', 'src', 'ui', 'fonts', lic)), `licence missing: ${lic}`);
+  }
+  // Three motions and no more: a 150ms crossfade between views, a 120ms fill
+  // on hover, a 100ms press on the PLAY stamp.
+  for (const [k, v] of Object.entries({ sheet: 150, stamp: 100, ink: 120 })) {
+    assert(tokens.acetateMotion[k] === v, `motion ${k} should be ${v}ms`);
+    assert(css.includes(`--dur-${k}: ${v}ms;`), `theme.css missing --dur-${k}`);
+  }
+  assert(/@media \(prefers-reduced-motion: reduce\)/.test(css), 'no reduced-motion block in theme.css');
+  assert(/--dur-sheet: 0ms/.test(css.slice(css.indexOf('prefers-reduced-motion: reduce) {'))), 'reduced motion does not zero the durations');
+});
+
+t('launcher.css never requests anything outside the origin', () => {
+  const code = fs.readFileSync(path.join(root, 'launcher', 'src', 'ui', 'launcher.css'), 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '');
+  assert(!/https?:\/\//.test(code) && !/@import/.test(code), 'launcher.css references an external resource; CSP is default-src self');
+  const html = fs.readFileSync(path.join(root, 'launcher', 'src', 'ui', 'index.html'), 'utf8');
+  assert(!/(src|href)="https?:\/\//.test(html), 'index.html loads an external resource');
 });
 
 t('the picker palette is derived, and the server copy matches it', () => {
@@ -481,6 +600,55 @@ t('every step of the CSS type scale is used', () => {
     if (k.startsWith('$')) continue;
     assert(css.includes(`--type-${kebab(k)}: ${v};`), `theme.css is missing --type-${kebab(k)}: ${v}`);
   }
+});
+
+t('launcher.css: no comment swallows the rule after it', () => {
+  // The header comment once contained "--tx-*/--*-lit". "*/" ends a CSS comment,
+  // so the rest of the comment was parsed as a selector and the first real rule
+  // (`*, *::before { box-sizing: border-box }`) was thrown away. Every element
+  // was content-box for the whole life of the file: inputs overflowed their
+  // fields, the rail was taller than the window and pushed the language button
+  // out of view. Nothing errored. The fix is to look at what the parser sees.
+  const css = fs.readFileSync(path.join(root, 'launcher', 'src', 'ui', 'launcher.css'), 'utf8');
+  let i = 0;
+  for (;;) {
+    const open = css.indexOf('/*', i);
+    if (open < 0) break;
+    const close = css.indexOf('*/', open + 2);
+    assert(close > 0, 'an unterminated comment in launcher.css');
+    const body = css.slice(open + 2, close);
+    assert(!body.includes('/*'), `a comment at offset ${open} contains "/*"`);
+    i = close + 2;
+  }
+  const code = css.replace(/\/\*[\s\S]*?\*\//g, '');
+  assert(/^\*,\s*\*::before,\s*\*::after\s*\{\s*box-sizing:\s*border-box/m.test(code), 'the box-sizing reset is not the first real rule');
+  assert(!code.includes('*/'), 'a stray "*/" survived outside a comment');
+});
+
+t('launcher type scale: six steps, nothing readable under 12px', () => {
+  const steps = Object.keys(tokens.typeCssPx).filter((k) => !k.startsWith('$'));
+  assert(steps.length === 6, `expected 6 steps (11/12/13/15/20/display), found ${steps.length}: ${steps.join(', ')}`);
+  const px = (k) => Number(String(tokens.typeCssPx[k]).replace(/^clamp\(\s*/, '').match(/^[\d.]+/)[0]);
+  assert(px('tiny') >= 11 && px('micro') >= 12, 'tiny must be 11px or more and micro 12px or more');
+  const css = fs.readFileSync(path.join(root, 'launcher', 'src', 'ui', 'launcher.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  // --type-tiny is for kickers and grid references only.
+  const tiny = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[2].includes('var(--type-tiny)')).map((m) => m[1].trim());
+  const allowed = ['.brand__sub', '.ruler', '.mod__tag'];
+  for (const sel of tiny) assert(allowed.some((a) => sel.startsWith(a)), `${sel} uses the 11px step, which is reserved for kickers and grid references`);
+});
+
+t('launcher motion: three motions, no hover tilt, one keyframe', () => {
+  const css = fs.readFileSync(path.join(root, 'launcher', 'src', 'ui', 'launcher.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const frames = [...css.matchAll(/@keyframes\s+([\w-]+)/g)].map((m) => m[1]);
+  assert(frames.length === 1 && frames[0] === 'sheet-in', `only the view crossfade may be a keyframe, found: ${frames.join(', ')}`);
+  // A rotation is allowed on the stamp component, the PLAY stamp and the pencil
+  // mark, and nowhere else.
+  for (const m of css.matchAll(/([^{}]+)\{[^{}]*transform:[^;{}]*rotate\([^)]*\)[^;{}]*;/g)) {
+    const sel = m[1].trim();
+    assert(/^\.(stamp|stampbtn|pencil)\b/.test(sel), `${sel} rotates: only the stamps and the pencil mark may`);
+    assert(!/:hover/.test(sel), `${sel} tilts on hover`);
+  }
+  assert(!/translateY\(-/.test(css), 'an element lifts on hover (translateY(-N)); only the PLAY stamp presses');
 });
 
 console.log(`\ntheme: ${pass} passed, ${fail} failed`);

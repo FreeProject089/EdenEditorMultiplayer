@@ -192,7 +192,89 @@ const cssPx = Object.entries(t.typeCssPx).filter(([k, v]) => !k.startsWith('$') 
 const shape = Object.entries(t.shape).filter(([k, v]) => !k.startsWith('$') && typeof v === 'number');
 const space = Object.entries(t.space).filter(([k, v]) => !k.startsWith('$') && typeof v === 'number');
 const shadow = Object.entries(t.shadow).filter(([k, v]) => !k.startsWith('$') && typeof v === 'string');
-const motion = Object.entries(t.motion).filter(([k, v]) => !k.startsWith('$') && typeof v === 'number');
+// The olive-era effect and backdrop values are for the Eden dialog and the
+// legacy surface; the ACETATE launcher reads one of them.
+const LAUNCHER_EFFECTS = ['scrollThumbHover'];
+
+// ---------------------------------------------------------------- ACETATE
+//
+// The launcher identity: a dark chart table, printed map-paper sheets on it,
+// collaborators as grease-pencil acetate overlays. The colours, fonts, motion
+// and textures live in tokens.json (acetate, acetateAux, textTable, textPaper,
+// alpha, acetateFonts, acetateMotion, texture); this section only emits them.
+// Names use the same kebab rule as tools/gen_panel.cjs (a digit starts a new
+// segment: sheet2 -> --sheet-2) so the launcher and the in-game panel agree.
+const kebabD = (k) => k.replace(/([A-Z0-9])/g, '-$1').toLowerCase();
+const hexes = (obj) => Object.entries(obj)
+  .filter(([k, v]) => !k.startsWith('$') && typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v));
+const rgbOf = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+
+const acetateLines = [
+  '',
+  '  /* ACETATE: the table and the sheets printed on it. */',
+  ...hexes(t.acetate).map(([k, v]) => `  --${kebabD(k)}: ${v};`),
+  '  /* text-safe twins of the accents, and the two extra status colours */',
+  ...hexes(t.acetateAux).map(([k, v]) => `  --${kebabD(k)}: ${v};`),
+  '  /* text on the table (tx) and on paper (pp); 3 is decorative only */',
+  ...hexes(t.textTable).map(([k, v]) => `  --tx-${k.replace(/^fg/, '')}: ${v};`),
+  ...hexes(t.textPaper).map(([k, v]) => `  --pp-${k.replace(/^fg/, '')}: ${v};`),
+  '',
+  '  /* derived tints: --<colour>-a<percent> */',
+  ...t.alpha.of.flatMap((pathStr) => {
+    const [g, k] = pathStr.split('.');
+    const hx = t[g] && t[g][k];
+    if (!hx) throw new Error('alpha.of names a missing colour: ' + pathStr);
+    const [r, gg, b] = rgbOf(hx);
+    return t.alpha.levels.map((lv) => `  --${kebabD(k)}-a${lv}: rgba(${r}, ${gg}, ${b}, ${Number((lv / 100).toFixed(2))});`);
+  }),
+  '',
+  `  --font-display: ${t.acetateFonts.display};`,
+  ...Object.entries(t.acetateMotion)
+    .filter(([k, v]) => !k.startsWith('$') && typeof v === 'number')
+    .map(([k, v]) => `  --dur-${kebabD(k)}: ${v}ms;`),
+  `  --ease: ${t.acetateMotion.easing};`,
+  '',
+  ...Object.entries(t.texture)
+    .filter(([k, v]) => !k.startsWith('$') && typeof v === 'string')
+    .map(([k, v]) => `  --tex-${kebabD(k)}: ${v};`)
+];
+
+const fontFaceCss = [
+  '/* Self-hosted fonts (SIL OFL 1.1, licences in launcher/src/ui/fonts). Latin +',
+  '   latin-ext. font-display: swap, and every stack ends in a system font, so a',
+  '   missing file degrades instead of breaking. */',
+  ...t.acetateFonts.faces.map((f) => [
+    '@font-face {',
+    `  font-family: '${f.family}';`,
+    '  font-style: normal;',
+    `  font-weight: ${f.weight};`,
+    '  font-display: swap;',
+    `  src: url('/fonts/${f.file}') format('woff2');`,
+    `  unicode-range: ${f.range};`,
+    '}'
+  ].join('\n')),
+  ''
+];
+
+const reducedMotionCss = [
+  '',
+  '/* prefers-reduced-motion: every ACETATE duration goes to zero, and anything',
+  '   still animating is cut to a single frame. Nothing in the launcher depends',
+  '   on an animation to convey state: stamps and rows are readable at frame 1. */',
+  '@media (prefers-reduced-motion: reduce) {',
+  '  :root { ' + Object.entries(t.acetateMotion)
+    .filter(([, v]) => typeof v === 'number')
+    .map(([k]) => `--dur-${kebabD(k)}: 0ms;`).join(' ') + ' }',
+  '  *, *::before, *::after {',
+  '    animation-duration: 0.001ms !important;',
+  '    animation-delay: 0ms !important;',
+  '    animation-iteration-count: 1 !important;',
+  '    transition-duration: 0.001ms !important;',
+  '    scroll-behavior: auto !important;',
+  '  }',
+  '}',
+  ''
+];
 
 const css = [
   '/* GENERATED FILE - do not edit.',
@@ -201,35 +283,15 @@ const css = [
   '   silently win, and 28 of these properties used to be redefined by hand in',
   '   launcher.css, which made this file inert. tools/theme.test.mjs fails on',
   '   any :root or colour literal in launcher.css. */',
+  ...fontFaceCss,
   ':root {',
   `  /* ${t.name} theme v${t.version} */`,
-  `  --accent: ${t.accent.base};`,
-  `  --accent-strong: ${t.accent.strong};`,
-  `  --accent-dim: ${t.accent.dim};`,
-  `  --accent-ink: ${t.accent.ink};`,
-  '',
-  `  --bg-0: ${t.surface.bg0};`,
-  `  --bg-1: ${t.surface.bg1};`,
-  `  --bg-2: ${t.surface.bg2};`,
-  `  --bg-3: ${t.surface.bg3};`,
-  `  --line: ${t.surface.line};`,
-  `  --scrim: ${t.surface.scrim};`,
-  '',
-  `  --fg-0: ${t.text.fg0};`,
-  `  --fg-1: ${t.text.fg1};`,
-  `  --fg-2: ${t.text.fg2};`,
-  `  --fg-3: ${t.text.fg3};`,
-  '',
-  `  --ok: ${t.status.ok};`,
-  `  --warn: ${t.status.warn};`,
-  `  --err: ${t.status.error};`,
-  `  --info: ${t.status.info};`,
-  '',
-  `  --offline: ${t.state.offline};`,
-  `  --online: ${t.state.online};`,
-  '',
+  '  /* The launcher paints only from the ACETATE names below. The olive palette',
+  '     (accent/bg/fg/ok/warn/err/info) is the Eden dialog identity, is generated into',
+  '     fn_themeColor.sqf, and is deliberately NOT emitted here: a second palette in',
+  '     the stylesheet is one wrong var() away from being wired in by mistake. */',
   '  /* peer marker colours: the 8 defaults, then the 40 picker cells',
-  '     (8 hues x 5 tones), derived from tokens.picker rather than listed. */',
+  "     (8 hues x 5 tones), derived from tokens.picker rather than listed. */",
   ...t.peerColors.list.map((c, i) => `  --peer-${i}: ${c};`),
   ...PICKER_HEX.map((c, i) => `  --pick-${i}: ${c};`),
   '',
@@ -243,19 +305,14 @@ const css = [
   ...shape.map(([k, v]) => `  --r-${kebab(k)}: ${v}px;`),
   ...space.map(([k, v]) => `  --sp-${kebab(k)}: ${v}px;`),
   '',
-  '  /* elevation and motion */',
+  '  /* elevation: one hairline shadow for controls, one lift for the sheets and the toast */',
   ...shadow.map(([k, v]) => `  --shadow-${kebab(k)}: ${v};`),
-  ...motion.map(([k, v]) => `  --t-${kebab(k)}: ${v}ms cubic-bezier(.4,0,.2,1);`),
   '',
-  '  /* interaction and overlay values; see the effect group in tokens.json */',
+  '  /* the scrollbar thumb is the only interaction value the launcher still reads */',
   ...Object.entries(t.effect)
-    .filter(([k, v]) => !k.startsWith('$') && typeof v === 'string')
+    .filter(([k, v]) => LAUNCHER_EFFECTS.includes(k) && typeof v === 'string')
     .map(([k, v]) => `  --${kebab(k)}: ${v};`),
-  '',
-  '  /* the decorative backdrop behind the whole app */',
-  ...Object.entries(t.backdrop)
-    .filter(([k, v]) => !k.startsWith('$') && typeof v === 'string')
-    .map(([k, v]) => `  --bd-${kebab(k)}: ${v};`),
+  ...acetateLines,
   '}',
   '',
   '/* t.layout is deliberately NOT emitted here. Those are fractions of the screen',
@@ -264,7 +321,7 @@ const css = [
   '   dialog dimensions live in config.cpp; tools/theme.test.mjs checks them',
   '   there. A token that means one thing in SQF and another in CSS is two',
   '   tokens with one name, which is worse than having none. */',
-  ''
+  ...reducedMotionCss
 ].join('\n');
 
 fs.mkdirSync(path.dirname(OUT_CSS), { recursive: true });

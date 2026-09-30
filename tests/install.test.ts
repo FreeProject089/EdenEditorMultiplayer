@@ -110,6 +110,32 @@ async function test(): Promise<string> {
     fs.rmSync(path.dirname(game), { recursive: true, force: true });
   }
 
+  // ---- mod names are confined to a plain @Folder under the game root ----
+  {
+    const game = makeRoot('conf');
+    const build = makeBuild('conf');
+    const src = path.join(build, '@EEM', 'addons', 'eem.pbo');
+    const victim = path.join(path.dirname(game), 'victim');
+    fs.mkdirSync(victim, { recursive: true });
+    fs.writeFileSync(path.join(victim, 'keep.txt'), 'keep');
+    for (const evil of ['..', '../victim', '..\victim', '@../../victim', '@..\..\victim', '.', '', '@', 'EEM', '@a/b', 'C:\Windows', '@' + 'x'.repeat(70)]) {
+      if (evil === '') continue;
+      const u = uninstallMod(game, evil);
+      assert.strictEqual(u.ok, false, 'uninstall refuses "' + evil.slice(0, 16) + '": ' + u.detail);
+      const i = installMod(game, src, evil);
+      assert.strictEqual(i.ok, false, 'install refuses "' + evil.slice(0, 16) + '"');
+      assert.strictEqual(i.steps[0].name, 'mod-name', 'the refusal is reported as the mod-name step');
+      assert.strictEqual(modStatus(game, src, evil).installed, false, 'status never looks outside the game root');
+    }
+    assert.ok(fs.existsSync(path.join(victim, 'keep.txt')), 'nothing outside the game root was touched');
+    assert.ok(fs.existsSync(path.join(game, 'arma3_x64.exe')), 'the game folder itself was not touched');
+    const okInstall = installMod(game, src, '@EEM-alt_1.2');
+    assert.strictEqual(okInstall.ok, true, 'a plain @Folder with . _ - is accepted');
+    assert.strictEqual(uninstallMod(game, '@EEM-alt_1.2').ok, true, 'and removed');
+    fs.rmSync(path.dirname(game), { recursive: true, force: true });
+    fs.rmSync(build, { recursive: true, force: true });
+  }
+
   // ---- server data dir is idempotent and separate from the mod ---------
   {
     const d = fs.mkdtempSync(path.join(os.tmpdir(), 'eem-data-'));

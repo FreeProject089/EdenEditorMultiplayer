@@ -3,404 +3,729 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
+<!-- Per-process CSRF token, substituted by the launcher when it serves this
+     page. Every mutating request must send it back in x-eem-csrf. -->
+<meta name="eem-csrf" content="__EEM_CSRF__" />
 <title>EEM — Eden Editor Multiplayer</title>
 <link rel="stylesheet" href="/theme.css" />
+<link rel="stylesheet" href="/components/colorpicker.css" />
 <link rel="stylesheet" href="/launcher.css" />
 </head>
 <body>
 
-<!-- LOGO PLACEHOLDER
-     Replace this inline SVG with the real EEM mark. It is 1:1, uses
-     currentColor so it follows the theme, and has no external dependency. -->
-<svg class="eem-logo" viewBox="0 0 64 64" role="img" aria-label="EEM logo">
-  <title>EEM</title>
-  <rect x="2" y="2" width="60" height="60" rx="10" fill="none" stroke="currentColor" stroke-width="3" />
-  <path d="M16 22h32M16 32h32M16 42h20" stroke="currentColor" stroke-width="4" stroke-linecap="square" />
+<!-- ACETATE. The launcher is a mission-planning table: printed map sheets on a
+     dark chart table, one transparent acetate overlay per collaborator. Colours,
+     fonts and motion all come from theme/tokens.json through theme.css.
+     Everything below is inline (CSP default-src 'self'): the sprite, the stamp
+     roughness filter and the two logos. -->
+<svg class="sprite" width="0" height="0" aria-hidden="true" focusable="false">
+  <defs>
+    <!-- Rubber-stamp roughness: a turbulence field eats small holes out of the ink. -->
+    <filter id="stampRough" x="-5%" y="-5%" width="110%" height="110%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="7" result="n" />
+      <feColorMatrix in="n" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -3.2 2.7" result="holes" />
+      <feComposite in="SourceGraphic" in2="holes" operator="in" />
+    </filter>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" /></symbol>
+    <symbol id="i-sessions" viewBox="0 0 24 24"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z M9 4v14 M15 6v14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" /></symbol>
+    <symbol id="i-console" viewBox="0 0 24 24"><path d="M3 12h7c2 0 2-6 5-6h6 M10 12c2 0 2 6 5 6h6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /><circle cx="3.5" cy="12" r="1.6" fill="currentColor" /><circle cx="21" cy="6" r="1.6" fill="currentColor" /><circle cx="21" cy="18" r="1.6" fill="currentColor" /></symbol>
+    <symbol id="i-mods" viewBox="0 0 24 24"><path d="M12 3l9 4.5-9 4.5-9-4.5z M3 12l9 4.5 9-4.5 M3 16.5L12 21l9-4.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" /></symbol>
+    <symbol id="i-setup" viewBox="0 0 24 24"><path d="M4 7h9 M17 7h3 M4 17h3 M11 17h9 M4 12h5 M13 12h7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /><circle cx="15" cy="7" r="2" fill="none" stroke="currentColor" stroke-width="1.5" /><circle cx="9" cy="17" r="2" fill="none" stroke="currentColor" stroke-width="1.5" /><circle cx="11" cy="12" r="2" fill="none" stroke="currentColor" stroke-width="1.5" /></symbol>
+    <symbol id="i-logs" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z M15 3v4h4 M9 12h7 M9 16h7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" /></symbol>
+    <symbol id="i-docs" viewBox="0 0 24 24"><path d="M4 5c3-1 6-1 8 1 2-2 5-2 8-1v13c-3-1-6-1-8 1-2-2-5-2-8-1z M12 6v13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" /></symbol>
+    <symbol id="i-about" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.5" /><path d="M12 11v6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /><circle cx="12" cy="7.6" r="1.2" fill="currentColor" /></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5" /><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" fill="none" stroke="currentColor" stroke-width="1.5" /></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.6-5.9 M20 4v5h-5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" /></symbol>
+    <symbol id="i-cross" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" /></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5" /><path d="M16 8V5.5A1.5 1.5 0 0 0 14.5 4h-9A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16H8" fill="none" stroke="currentColor" stroke-width="1.5" /></symbol>
+    <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 6v8" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" fill="none" /><circle cx="12" cy="18" r="1.6" fill="currentColor" /></symbol>
+    <symbol id="i-go" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" /></symbol>
+    <symbol id="i-logo" viewBox="0 0 64 64">
+      <rect x="3" y="3" width="58" height="58" rx="3" fill="none" stroke="currentColor" stroke-width="3" />
+      <path d="M12 3v6 M22 3v4 M32 3v6 M42 3v4 M52 3v6" stroke="currentColor" stroke-width="2" />
+      <path d="M16 24h32 M16 33h32 M16 42h20" stroke="currentColor" stroke-width="4.5" stroke-linecap="square" />
+    </symbol>
+  </defs>
 </svg>
 
-<!-- BACKGROUND PLACEHOLDER
-     A layered gradient stands in for the Eden screenshot until real art is
-     supplied. It is a <div>, not a CSS background on body, so the overlay
-     can sit above it without z-index guesswork. -->
-<div class="bg" aria-hidden="true">
-  <div class="bg__image"></div>
-  <div class="bg__scrim"></div>
-</div>
+<div class="table" id="app">
 
-<header class="topbar">
-  <div class="topbar__brand">
-    <svg class="eem-logo eem-logo--sm" viewBox="0 0 64 64" aria-hidden="true">
-      <rect x="2" y="2" width="60" height="60" rx="10" fill="none" stroke="currentColor" stroke-width="3" />
-      <path d="M16 22h32M16 32h32M16 42h20" stroke="currentColor" stroke-width="4" stroke-linecap="square" />
-    </svg>
-    <span class="topbar__name">EEM</span>
-    <span class="chip" id="serverState" data-state="unknown">serveur —</span>
-  </div>
-  <div class="topbar__actions">
-    <button class="btn btn--ghost" id="btnDocs">Documentation</button>
-    <a class="btn btn--ghost" id="btnCredits" href="#credits">Crédits</a>
-  </div>
-</header>
-
-<main class="shell">
-
-  <!-- ── hero ───────────────────────────────────────────────────────── -->
-  <section class="hero">
-    <h1 class="hero__title">EDEN<span>EDITOR</span>MULTIPLAYER</h1>
-    <p class="hero__tag">Real-time collaborative Eden Editor for Arma 3.<br />
-      An authoritative server orders every change, so two people never fight over the same object.</p>
-    <p class="hero__mod">by EEM — <span id="heroVersion">v—</span></p>
-
-    <div class="hero__cta">
-      <button class="btn btn--primary" id="btnHost" data-nav="join">Host a session</button>
-      <button class="btn btn--secondary" id="btnPlay" data-nav="mods">Play with my mods</button>
-    </div>
-  </section>
-
-  <!-- ── right column: the three work areas ─────────────────────────── -->
-  <div class="panels">
-
-    <!-- SESSIONS -->
-    <section class="panel" id="panel-sessions">
-      <header class="panel__head">
-        <h2>Sessions</h2>
-        <div class="panel__tools">
-          <input class="input input--sm" id="lobbySearch" type="search" placeholder="Filtrer…" autocomplete="off" />
-          <button class="btn btn--icon" id="btnRefresh" title="Rafraîchir la liste">⟳</button>
-        </div>
-      </header>
-      <ul class="lobbies" id="lobbyList"></ul>
-      <p class="empty" id="lobbyEmpty" hidden>Aucun lobby public. Hébergez-en un, ou rejoignez avec un code.</p>
-      <footer class="panel__foot">
-        <label class="field">
-          <span>Code de session</span>
-          <input class="input" id="joinCode" placeholder="ABC123" maxlength="12" autocomplete="off" />
-        </label>
-        <label class="field" id="passwordField" hidden>
-          <span>Mot de passe</span>
-          <input class="input" id="joinPassword" type="password" placeholder="••••" autocomplete="off" />
-        </label>
-        <button class="btn btn--primary btn--wide" id="btnJoinCode">Rejoindre avec le code</button>
-      </footer>
-    </section>
-
-    <!-- MODS -->
-    <section class="panel" id="panel-mods">
-      <header class="panel__head">
-        <h2>Mods</h2>
-        <div class="panel__tools">
-          <label class="filebtn">
-            Importer un preset Arma
-            <input type="file" id="presetFile" accept=".html,.htm,text/html" hidden />
-          </label>
-        </div>
-      </header>
-
-      <p class="note" id="modNote">
-        Les mods <strong>locaux</strong> (@dossiers) vont sur la ligne de commande.
-        Les mods <strong>Workshop</strong> sont appliqués par le launcher Arma : exporte le preset et
-        glisse-le sur la fenêtre du launcher.
-      </p>
-
-      <div class="modstats">
-        <span><b id="modEnabled">0</b> activés</span>
-        <span><b id="modOnCli">0</b> sur la ligne <code>-mod=</code></span>
-        <span class="warn" id="modPresetWrap" hidden><b id="modNeedsPreset">0</b> nécessitent le preset</span>
+  <!-- ── left rail: the acetate tabs ─────────────────────────────────── -->
+  <aside class="rail">
+    <div class="brand">
+      <svg class="brand__mark" aria-hidden="true"><use href="#i-logo" /></svg>
+      <div class="brand__text">
+        <span class="brand__word">EEM</span>
+        <span class="brand__sub" data-i18n="launcher.brand.tag">Eden Editor Multiplayer</span>
       </div>
+    </div>
 
-      <ul class="mods" id="modList"></ul>
+    <nav class="tabs" role="tablist" aria-orientation="vertical" data-i18n-aria="launcher.nav.rail" aria-label="Navigation">
+      <button class="tab" role="tab" type="button" data-view="play" id="tab-play" aria-selected="true" aria-controls="view-play">
+        <svg class="tab__ico" aria-hidden="true"><use href="#i-play" /></svg><span class="tab__txt" data-i18n="launcher.nav.play">Jouer</span>
+      </button>
+      <button class="tab" role="tab" type="button" data-view="sessions" id="tab-sessions" aria-selected="false" aria-controls="view-sessions">
+        <svg class="tab__ico" aria-hidden="true"><use href="#i-sessions" /></svg><span class="tab__txt" data-i18n="launcher.sessions.title">Sessions</span>
+      </button>
+      <button class="tab" role="tab" type="button" data-view="console" id="tab-console" aria-selected="false" aria-controls="view-console">
+        <svg class="tab__ico" aria-hidden="true"><use href="#i-console" /></svg><span class="tab__txt" data-i18n="launcher.nav.console">Console</span>
+      </button>
+      <button class="tab" role="tab" type="button" data-view="mods" id="tab-mods" aria-selected="false" aria-controls="view-mods">
+        <svg class="tab__ico" aria-hidden="true"><use href="#i-mods" /></svg><span class="tab__txt" data-i18n="launcher.mods.title">Mods</span>
+      </button>
+      <button class="tab" role="tab" type="button" data-view="setup" id="tab-setup" aria-selected="false" aria-controls="view-setup">
+        <svg class="tab__ico" aria-hidden="true"><use href="#i-setup" /></svg><span class="tab__txt" data-i18n="launcher.nav.setup">Réglages</span>
+      </button>
+      <button class="tab" role="tab" type="button" data-view="logs" id="tab-logs" aria-selected="false" aria-controls="view-logs">
+        <svg class="tab__ico" aria-hidden="true"><use href="#i-logs" /></svg><span class="tab__txt" data-i18n="launcher.logs.title">Journaux</span>
+      </button>
+      <button class="tab" role="tab" type="button" data-view="docs" id="tab-docs" aria-selected="false" aria-controls="view-docs">
+        <svg class="tab__ico" aria-hidden="true"><use href="#i-docs" /></svg><span class="tab__txt" data-i18n="launcher.nav.docs">Documentation</span>
+      </button>
+      <button class="tab" role="tab" type="button" data-view="about" id="tab-about" aria-selected="false" aria-controls="view-about">
+        <svg class="tab__ico" aria-hidden="true"><use href="#i-about" /></svg><span class="tab__txt" data-i18n="launcher.nav.about">À propos</span>
+      </button>
+    </nav>
 
-        <footer class="panel__foot panel__foot--row">
-          <div class="bulk" role="group" aria-label="Actions groupées sur les mods">
-            <button class="btn btn--ghost btn--sm" id="btnModsAll">Tout activer</button>
-            <button class="btn btn--ghost btn--sm" id="btnModsNone">Tout désactiver</button>
-            <button class="btn btn--ghost btn--sm" id="btnModsInvert">Inverser</button>
+    <div class="rail__foot">
+      <button class="langbtn mono" id="btnLang" type="button" data-i18n-title="launcher.nav.langTitle" title="Langue">FR</button>
+      <span class="rail__ver mono" id="heroVersion">v—</span>
+    </div>
+  </aside>
+
+  <div class="stage">
+
+    <!-- ── ticker tape: live state, monospace ─────────────────────────── -->
+    <header class="ticker" role="status" data-i18n-aria="launcher.tk.aria" aria-label="État">
+      <span class="tk"><span class="tk__k" data-i18n="launcher.tk.server">SERVEUR</span>
+        <span class="chip" id="serverState" data-state="unknown" data-i18n="launcher.server.unknown">serveur —</span></span>
+      <span class="tk"><span class="tk__k" data-i18n="launcher.tk.latency">LATENCE</span> <span class="tk__v" id="tkLatency">—</span>
+        <svg class="spark" id="tkSpark" viewBox="0 0 60 14" preserveAspectRatio="none" aria-hidden="true"><polyline id="tkSparkLine" points="" /></svg></span>
+      <span class="tk"><span class="tk__k" data-i18n="launcher.tk.rev">RÉV</span> <span class="tk__v" id="tkRev">—</span></span>
+      <span class="tk"><span class="tk__k" data-i18n="launcher.tk.mod">MOD</span> <span class="tk__v" id="tkMod" data-state="unknown">—</span></span>
+      <button class="tk tk--end tk--copy" id="tkCopy" type="button" data-i18n-title="launcher.tk.copy" title="Copier la ligne -mod=">
+        <span class="tk__k" data-i18n="launcher.tk.args">-MOD=</span> <span class="tk__v tk__v--trim" id="tkArg">—</span>
+        <svg class="ico" aria-hidden="true"><use href="#i-copy" /></svg></button>
+    </header>
+
+    <main class="desk" id="desk">
+
+      <!-- ═══════════════ PLAY ═══════════════ -->
+      <section class="view" id="view-play" data-view="play" role="tabpanel" aria-labelledby="tab-play">
+        <header class="view__head">
+          <p class="kicker mono" data-i18n="launcher.play.kicker">FEUILLE 01 · PLANIFICATION DE MISSION</p>
+          <h1 class="display" data-i18n="launcher.nav.play">Jouer</h1>
+          <span class="pencil" aria-hidden="true"></span>
+          <p class="lede"><span data-i18n="launcher.hero.tag1">Éditeur Eden collaboratif en temps réel pour Arma 3.</span>
+            <span data-i18n="launcher.hero.tag2">Un serveur autoritaire ordonne chaque changement : deux personnes ne se battent jamais pour le même objet.</span></p>
+        </header>
+
+        <div class="cols cols--play">
+          <article class="sheet sheet--map">
+            <header class="sheet__head">
+              <h2 class="sheet__title" data-i18n="launcher.play.pre">Pré-vol</h2>
+              <span class="stamp" id="serverStamp" data-state="unknown" data-i18n="launcher.server.unknown">serveur —</span>
+            </header>
+            <ul class="checks" id="pfList">
+              <li class="check" id="pfArma" data-state="unknown">
+                <span class="check__mark" aria-hidden="true"></span>
+                <span class="check__label" data-i18n="launcher.pf.arma">Arma 3 trouvé</span>
+                <span class="check__val mono" id="pfArmaVal">—</span>
+              </li>
+              <li class="check" id="pfMod" data-state="unknown">
+                <span class="check__mark" aria-hidden="true"></span>
+                <span class="check__label" data-i18n="launcher.pf.mod">@EEM installé et à jour</span>
+                <span class="check__val mono" id="pfModVal">—</span>
+              </li>
+              <li class="check" id="pfServer" data-state="unknown">
+                <span class="check__mark" aria-hidden="true"></span>
+                <span class="check__label" data-i18n="launcher.pf.server">Serveur de sessions joignable</span>
+                <span class="check__val mono" id="pfServerVal">—</span>
+              </li>
+              <li class="check" id="pfMods" data-state="unknown">
+                <span class="check__mark" aria-hidden="true"></span>
+                <span class="check__label" data-i18n="launcher.pf.mods">Mods résolus</span>
+                <span class="check__val mono" id="pfModsVal">—</span>
+              </li>
+            </ul>
+          </article>
+
+          <article class="sheet sheet--go">
+            <h2 class="sheet__title" data-i18n="launcher.play.mode">Mode</h2>
+            <div class="modes" role="radiogroup" data-i18n-aria="launcher.play.mode" aria-label="Mode">
+              <button class="mode" type="button" role="radio" id="modeSolo" data-mode="solo" aria-checked="true" data-i18n="launcher.play.modeSolo">Eden solo</button>
+              <button class="mode" type="button" role="radio" id="btnHost" data-mode="host" aria-checked="false" data-i18n="launcher.play.modeHost">Héberger</button>
+              <button class="mode" type="button" role="radio" id="modeJoin" data-mode="join" aria-checked="false" data-i18n="launcher.play.modeJoin">Rejoindre</button>
+            </div>
+            <p class="hint hint--play" id="playHint" data-i18n="launcher.play.hintSolo">Lance Arma 3 avec tes mods activés et ouvre l'éditeur Eden.</p>
+            <button class="stampbtn" id="btnPlay" type="button" data-mode="solo">
+              <span class="stampbtn__row">
+                <span class="stampbtn__word" id="playWord" data-i18n="launcher.play.go">JOUER</span>
+                <svg class="stampbtn__go" aria-hidden="true"><use href="#i-go" /></svg>
+              </span>
+              <span class="stampbtn__sub" id="playSub">-mod=@EEM</span>
+            </button>
+            <ol class="steps" id="installSteps" hidden></ol>
+          </article>
+        </div>
+
+        <section class="recent">
+          <h2 class="minor" data-i18n="launcher.play.recent">Sessions récentes</h2>
+          <ul class="folds" id="recentList"></ul>
+          <div class="emptybox" id="recentEmpty">
+            <svg class="emptybox__ico" aria-hidden="true"><use href="#i-sessions" /></svg>
+            <p class="emptybox__t" data-i18n="launcher.play.recentEmpty">Aucune session rejointe pour l'instant.</p>
+            <button class="btn btn--ghost btn--sm" id="btnRecentGo" type="button" data-i18n="launcher.play.recentGo">Voir les sessions</button>
           </div>
-          <a class="btn btn--secondary btn--sm" id="btnExportPreset" href="/api/mods/preset">Exporter le preset</a>
-          <code class="modarg" id="modArg">@EEM</code>
-        </footer>
+        </section>
+      </section>
+
+      <!-- ═══════════════ SESSIONS ═══════════════ -->
+      <section class="view" id="view-sessions" data-view="sessions" role="tabpanel" aria-labelledby="tab-sessions" hidden>
+        <header class="view__head view__head--row">
+          <div>
+            <p class="kicker mono" data-i18n="launcher.sessions.kicker">FEUILLE 02 · LOBBIES</p>
+            <h1 class="display" data-i18n="launcher.sessions.title">Sessions</h1>
+            <span class="pencil" aria-hidden="true"></span>
+          </div>
+          <div class="tools">
+            <input class="input input--sm" id="lobbySearch" type="search" data-i18n-ph="launcher.sessions.filter" placeholder="Filtrer…" autocomplete="off" />
+            <button class="btn btn--icon" id="btnRefresh" type="button" data-i18n-title="launcher.sessions.refresh" data-i18n-aria="launcher.sessions.refresh" aria-label="Rafraîchir la liste" title="Rafraîchir la liste"><svg class="ico" aria-hidden="true"><use href="#i-refresh" /></svg></button>
+          </div>
+        </header>
+
+        <div class="cols cols--sessions">
+          <div class="cols__main">
+            <ul class="lobbies" id="lobbyList"></ul>
+            <div class="emptybox" id="lobbyEmpty" hidden>
+              <svg class="emptybox__ico" aria-hidden="true"><use href="#i-sessions" /></svg>
+              <p class="emptybox__t" data-i18n="launcher.sessions.empty">Aucun lobby public. Hébergez-en un, ou rejoignez avec un code.</p>
+            </div>
+            <p class="emptybox__t" id="lobbyScopeNote" data-i18n="launcher.sessions.scopeNote" hidden>Seuls les lobbies publics sont listés.</p>
+          </div>
+
+          <div class="cols__side">
+            <article class="sheet sheet--form" id="joinSheet">
+              <h2 class="sheet__title" data-i18n="launcher.sessions.joinTitle">Rejoindre</h2>
+              <div class="pick" id="joinPick"></div>
+              <label class="field">
+                <span data-i18n="launcher.sessions.codeLabel">Code</span>
+                <input class="input input--code mono" id="joinCode" placeholder="ABC123" maxlength="12" autocomplete="off" />
+              </label>
+              <label class="field" id="passwordField" hidden>
+                <span data-i18n="launcher.sessions.password">Mot de passe</span>
+                <input class="input" id="joinPassword" type="password" placeholder="••••" autocomplete="off" />
+              </label>
+              <button class="btn btn--primary btn--wide" id="btnJoinCode" type="button" data-i18n="launcher.sessions.join">Rejoindre</button>
+              <p class="status" id="joinStatus" role="status" hidden></p>
+            </article>
+
+            <article class="sheet sheet--form" id="hostSheet">
+              <h2 class="sheet__title" data-i18n="launcher.host.title">Héberger une session</h2>
+              <label class="field">
+                <span data-i18n="launcher.host.name">Titre de la session</span>
+                <input class="input" id="hostTitle" maxlength="60" autocomplete="off" data-i18n-ph="launcher.host.namePh" placeholder="Opération Blackfish" />
+              </label>
+              <div class="field">
+                <span data-i18n="launcher.host.visibility">Visibilité</span>
+                <div class="seg seg--fill" role="group" data-i18n-aria="launcher.host.visibility" aria-label="Visibilité">
+                  <button class="seg__b" type="button" data-visibility="public" aria-pressed="true" data-i18n="launcher.host.public">Publique</button>
+                  <button class="seg__b" type="button" data-visibility="private" aria-pressed="false" data-i18n="launcher.host.private">Privée</button>
+                </div>
+                <small class="field__hint" id="hostVisHint"></small>
+              </div>
+              <div class="field">
+                <label for="hostWorld"><span data-i18n="launcher.host.world">Terrain</span></label>
+                <select class="input" id="hostWorld"></select>
+                <input class="input" id="hostWorldOther" maxlength="64" autocomplete="off" hidden data-i18n-ph="launcher.host.worldOtherPh" placeholder="worldName exact, ex. Chernarus" />
+                <small class="field__hint" id="hostWorldNote"></small>
+              </div>
+              <div class="fieldrow">
+                <label class="field">
+                  <span data-i18n="launcher.host.max">Joueurs maximum</span>
+                  <input class="input" id="hostMax" type="number" min="2" max="64" value="8" />
+                </label>
+                <label class="field">
+                  <span data-i18n="launcher.host.password">Mot de passe (facultatif)</span>
+                  <input class="input" id="hostPassword" type="password" autocomplete="new-password" data-i18n-ph="launcher.host.passwordPh" placeholder="Aucun" />
+                </label>
+              </div>
+              <label class="check-line">
+                <input type="checkbox" id="hostReqMods" checked /> <span id="hostReqModsText"></span>
+              </label>
+              <label class="check-line">
+                <input type="checkbox" id="hostLaunch" checked /> <span data-i18n="launcher.host.launch">puis lancer Arma</span>
+              </label>
+              <button class="btn btn--primary btn--wide" id="btnHostCreate" type="button" data-i18n="launcher.host.create">Créer la session</button>
+              <p class="status" id="hostStatus" role="status" hidden></p>
+              <div class="created" id="hostResult" hidden>
+                <span class="created__k" data-i18n="launcher.host.codeIs">Code à partager</span>
+                <code class="created__v mono" id="hostResultCode"></code>
+                <div class="btnrow btnrow--tight">
+                  <button class="btn btn--ghost btn--sm" id="btnHostCopy" type="button" data-i18n="launcher.host.copyCode">Copier le code</button>
+                  <button class="btn btn--secondary btn--sm" id="btnHostConsole" type="button" data-i18n="launcher.host.openConsole">Ouvrir la console</button>
+                </div>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- ═══════════════ SESSION CONSOLE (branches, snapshots, activity, people) ═══════════════ -->
+      <section class="view" id="view-console" data-view="console" data-idle="true" role="tabpanel" aria-labelledby="tab-console" hidden>
+        <header class="view__head view__head--row">
+          <div>
+            <p class="kicker mono" data-i18n="launcher.con.kicker">FEUILLE 03 · CONSOLE DE SESSION</p>
+            <h1 class="display" data-i18n="launcher.con.title">Console de session</h1>
+            <span class="pencil" aria-hidden="true"></span>
+          </div>
+          <div class="tools tools--wrap">
+            <label class="tools__lab" for="gitSession" data-i18n="launcher.git.session">Session</label>
+            <select class="input input--sm" id="gitSession">
+              <option value="" data-i18n="launcher.git.choose">Choisir une session…</option>
+            </select>
+            <span class="tools__code" id="conCodeWrap" hidden>
+              <label class="tools__lab" for="conCode" data-i18n="launcher.act.code">Code</label>
+              <input class="input input--sm mono" id="conCode" type="text" maxlength="16" autocomplete="off" data-i18n-ph="launcher.act.codePh" placeholder="Code de session" />
+            </span>
+            <button class="btn btn--ghost btn--sm" id="gitRefresh" type="button" data-i18n="launcher.git.refresh">Actualiser</button>
+            <label class="check-line check-line--tight">
+              <input type="checkbox" id="gitAuto" checked /> <span data-i18n="launcher.git.follow">en direct</span>
+            </label>
+          </div>
+        </header>
+
+        <p class="note note--warn" id="conMutNote" hidden data-i18n="launcher.con.noToken">
+          Lecture seule sans jeton admin : les boutons de branche et de snapshot sont désactivés.
+        </p>
+
+        <p class="note note--warn" id="conOldNote" hidden></p>
+
+        <div class="emptybox emptybox--wide" id="conIdle">
+          <svg class="emptybox__ico" aria-hidden="true"><use href="#i-console" /></svg>
+          <p class="emptybox__t" id="conIdleText" data-i18n="launcher.con.idle">Choisissez une session ci-dessus pour voir ses branches et son activité.</p>
+        </div>
+
+        <article class="sheet sheet--map sheet--metro con-sess">
+          <header class="sheet__head">
+            <h2 class="sheet__title" data-i18n="launcher.con.metro">Lignes de branches</h2>
+            <span class="chip" id="gitChip" data-state="unknown">&mdash;</span>
+          </header>
+          <div class="metro" id="gitMetro" role="img" data-i18n-aria="launcher.con.metroAria" aria-label="Diagramme des branches">
+            <p class="empty" id="gitMetroEmpty" data-i18n="launcher.con.metroEmpty">Choisis une session pour tracer ses branches.</p>
+          </div>
+          <ul class="legend mono" aria-hidden="true">
+            <li><i class="lg lg--commit"></i><span data-i18n="launcher.con.lgCommit">opération</span></li>
+            <li><i class="lg lg--fork"></i><span data-i18n="launcher.con.lgFork">bifurcation</span></li>
+            <li><i class="lg lg--snap"></i><span data-i18n="launcher.con.lgSnap">snapshot</span></li>
+          </ul>
+          <p class="sheet__foot mono" id="gitRev">&mdash;</p>
+        </article>
+
+        <div class="cols cols--console">
+          <div class="cols__main stack">
+            <article class="sheet sheet--form con-sess" id="branchSheet">
+              <header class="sheet__head">
+                <h2 class="sheet__title" data-i18n="launcher.git.branches">Branches</h2>
+                <label class="switchto">
+                  <span data-i18n="launcher.br.who">Basculer pour</span>
+                  <select class="input input--sm" id="brWho"></select>
+                </label>
+              </header>
+              <div class="tblwrap">
+                <table class="tbl">
+                  <thead>
+                    <tr><th data-i18n="launcher.git.thBranch">branche</th><th class="num" data-i18n="launcher.git.thBase">base</th><th class="num" data-i18n="launcher.git.thHead">tête</th><th class="num" data-i18n="launcher.git.thOps">ops</th><th data-i18n="launcher.git.thBy">par</th><th><span class="sr" data-i18n="launcher.br.actions">actions</span></th></tr>
+                  </thead>
+                  <tbody id="gitBranches"><tr class="git__empty"><td colspan="6" data-i18n="launcher.git.noSession">aucune session</td></tr></tbody>
+                </table>
+              </div>
+              <div class="git__people" id="gitPeople" hidden>
+                <h3 class="minor" data-i18n="launcher.git.people">Qui est sur quelle branche</h3>
+                <div class="git__chips" id="gitByBranch"></div>
+              </div>
+              <div class="forms">
+                <fieldset class="formcard">
+                  <legend data-i18n="launcher.br.newTitle">Nouvelle branche</legend>
+                  <div class="fieldrow fieldrow--end">
+                    <label class="field">
+                      <span data-i18n="launcher.br.name">Nom</span>
+                      <input class="input con-mut" id="brName" maxlength="40" autocomplete="off" data-i18n-ph="launcher.br.namePh" placeholder="ex. ponts-nord" />
+                    </label>
+                    <label class="field">
+                      <span data-i18n="launcher.br.from">À partir de</span>
+                      <select class="input con-mut" id="brFrom"></select>
+                    </label>
+                  </div>
+                  <button class="btn btn--primary btn--sm con-mut" id="brCreate" data-cap="branch" type="button" data-i18n="launcher.br.create">Créer la branche</button>
+                </fieldset>
+                <fieldset class="formcard">
+                  <legend data-i18n="launcher.br.mergeTitle">Fusionner</legend>
+                  <div class="fieldrow fieldrow--end">
+                    <label class="field">
+                      <span data-i18n="launcher.br.mergeFrom">Depuis</span>
+                      <select class="input con-mut" id="brMergeFrom"></select>
+                    </label>
+                    <label class="field">
+                      <span data-i18n="launcher.br.mergeInto">Vers</span>
+                      <select class="input con-mut" id="brMergeInto"></select>
+                    </label>
+                  </div>
+                  <div class="field">
+                    <span data-i18n="launcher.br.strategy">Si conflit</span>
+                    <div class="seg seg--fill" role="group" data-i18n-aria="launcher.br.strategy" aria-label="Stratégie">
+                      <button class="seg__b con-mut" type="button" data-strategy="fail" aria-pressed="true" data-i18n="launcher.br.sFail">Refuser</button>
+                      <button class="seg__b con-mut" type="button" data-strategy="ours" aria-pressed="false" data-i18n="launcher.br.sOurs">Garder la cible</button>
+                      <button class="seg__b con-mut" type="button" data-strategy="theirs" aria-pressed="false" data-i18n="launcher.br.sTheirs">Prendre la source</button>
+                    </div>
+                    <small class="field__hint" id="brStrategyHint"></small>
+                  </div>
+                  <button class="btn btn--primary btn--sm con-mut" id="brMerge" data-cap="branch" type="button" data-i18n="launcher.br.merge">Fusionner</button>
+                </fieldset>
+              </div>
+              <p class="status" id="brStatus" role="status" hidden></p>
+              <div class="result" id="brResult" hidden></div>
+            </article>
+
+            <article class="sheet sheet--log con-sess">
+              <header class="sheet__head">
+                <h2 class="sheet__title" data-i18n="launcher.act.title">Activité</h2>
+                <span class="chip" id="actChip" data-state="unknown">&mdash;</span>
+              </header>
+              <ol class="timeline" id="actFeed">
+                <li class="git__empty" data-i18n="launcher.git.noSession">aucune session</li>
+              </ol>
+              <p class="sheet__foot mono" id="actRev">&mdash;</p>
+            </article>
+          </div>
+
+          <div class="cols__side">
+            <article class="sheet sheet--form con-sess">
+              <h2 class="sheet__title" data-i18n="launcher.act.who">Qui est là</h2>
+              <div class="peers" id="actWho"></div>
+              <h3 class="minor" id="actAuthorsH" data-i18n="launcher.act.authors">Auteurs</h3>
+              <table class="tbl">
+                <thead><tr><th data-i18n="launcher.act.thName">nom</th><th class="num" data-i18n="launcher.git.thOps">ops</th><th class="num" data-i18n="launcher.act.thObjects">objets</th></tr></thead>
+                <tbody id="actAuthors"></tbody>
+              </table>
+            </article>
+
+            <article class="sheet sheet--form con-sess" id="snapSheet">
+              <h2 class="sheet__title" data-i18n="launcher.git.snapshots">Snapshots</h2>
+              <div class="fieldrow fieldrow--end fieldrow--save">
+                <label class="field">
+                  <span data-i18n="launcher.sn.label">Libellé</span>
+                  <input class="input con-mut" id="snLabel" maxlength="80" autocomplete="off" data-i18n-ph="launcher.sn.labelPh" placeholder="ex. avant le pont" />
+                </label>
+                <button class="btn btn--primary btn--sm con-mut" id="snSave" data-cap="snapshot" type="button" data-i18n="launcher.sn.save">Enregistrer</button>
+              </div>
+              <div class="tblwrap">
+                <table class="tbl">
+                  <thead><tr><th class="num" data-i18n="launcher.git.thRev">rév</th><th data-i18n="launcher.git.thLabel">libellé</th><th data-i18n="launcher.git.thDigest">empreinte</th><th class="num" data-i18n="launcher.git.thAge">âge</th><th><span class="sr" data-i18n="launcher.br.actions">actions</span></th></tr></thead>
+                  <tbody id="gitSnaps"><tr class="git__empty"><td colspan="5" data-i18n="launcher.git.noSession">aucune session</td></tr></tbody>
+                </table>
+              </div>
+              <p class="status" id="snStatus" role="status" hidden></p>
+              <div class="result" id="snResult" hidden></div>
+            </article>
+
+            <article class="sheet sheet--form con-any">
+              <h2 class="sheet__title" data-i18n="launcher.act.clients">Clients Eden connectés</h2>
+              <p class="note note--tight" data-i18n="launcher.act.clientsNote">Un client en écoute n'est dans aucune session : c'est ici qu'on le voit et qu'on le place.</p>
+              <label class="field field--row">
+                <span data-i18n="launcher.act.code">Code</span>
+                <input class="input input--sm mono" id="actJoinCode" type="text" data-i18n-ph="launcher.act.codePh" placeholder="Code de session" autocomplete="off" maxlength="16" />
+              </label>
+              <div class="peers" id="actClients"></div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- ═══════════════ MODS ═══════════════ -->
+      <section class="view" id="view-mods" data-view="mods" role="tabpanel" aria-labelledby="tab-mods" hidden>
+        <header class="view__head view__head--row">
+          <div>
+            <p class="kicker mono" data-i18n="launcher.mods.kicker">FEUILLE 04 · PLANCHE À DESSIN</p>
+            <h1 class="display" data-i18n="launcher.mods.title">Mods</h1>
+            <span class="pencil" aria-hidden="true"></span>
+          </div>
+          <div class="tools tools--wrap">
+            <input class="input input--sm" id="modSearch" type="search" data-i18n-ph="launcher.mods.search" placeholder="Chercher un mod…" autocomplete="off" />
+            <div class="seg" role="group" data-i18n-aria="launcher.mods.filter" aria-label="Filtre">
+              <button class="seg__b" type="button" data-filter="all" aria-pressed="true" data-i18n="launcher.mods.fAll">Tous</button>
+              <button class="seg__b" type="button" data-filter="local" aria-pressed="false" data-i18n="launcher.mods.fLocal">Locaux</button>
+              <button class="seg__b" type="button" data-filter="steam" aria-pressed="false" data-i18n="launcher.mods.fWorkshop">Workshop</button>
+            </div>
+            <label class="btn btn--ghost btn--sm filebtn">
+              <span data-i18n="launcher.mods.import">Importer un preset Arma</span>
+              <input type="file" id="presetFile" accept=".html,.htm,text/html" hidden />
+            </label>
+          </div>
+        </header>
+
+        <p class="note" id="modNote" data-i18n="launcher.mods.note">
+          Les mods locaux (@dossiers) vont sur la ligne de commande.
+          Les mods Workshop sont appliqués par le launcher Arma : exporte le preset et
+          glisse-le sur la fenêtre du launcher.
+        </p>
+
+        <div class="modstats mono">
+          <span><b id="modEnabled">0</b> <span data-i18n="launcher.mods.enabled">activés</span></span>
+          <span><b id="modOnCli">0</b> <span data-i18n="launcher.mods.onCli">sur la ligne -mod=</span></span>
+          <span class="warn" id="modPresetWrap" hidden><b id="modNeedsPreset">0</b> <span data-i18n="launcher.mods.needsPreset">nécessitent le preset</span></span>
+        </div>
+
+        <div class="board">
+          <article class="sheet sheet--map board__col">
+            <header class="sheet__head">
+              <h2 class="sheet__title" data-i18n="launcher.mods.colOff">Disponibles</h2>
+              <span class="count mono" id="modCountOff">0</span>
+            </header>
+            <ul class="mods" id="modListOff"></ul>
+            <p class="empty" id="modEmptyOff" hidden data-i18n="launcher.mods.emptyOff">Rien ici.</p>
+          </article>
+          <article class="sheet sheet--map board__col board__col--on">
+            <header class="sheet__head">
+              <h2 class="sheet__title" data-i18n="launcher.mods.colOn">Sur la ligne de commande</h2>
+              <span class="count mono" id="modCountOn">0</span>
+            </header>
+            <ul class="mods" id="modList"></ul>
+            <p class="empty" id="modEmptyOn" hidden data-i18n="launcher.mods.emptyOn">Aucun mod activé.</p>
+          </article>
+        </div>
+
+        <div class="cmdline">
+          <span class="cmdline__k mono" data-i18n="launcher.mods.line">Ligne -mod= en direct</span>
+          <code class="cmdline__v mono" id="modArg">@EEM</code>
+          <button class="btn btn--secondary btn--sm" id="btnCopyArg" type="button"><svg class="ico" aria-hidden="true"><use href="#i-copy" /></svg><span data-i18n="launcher.mods.copy">Copier</span></button>
+        </div>
+
+        <div class="bulkbar">
+          <div class="bulk" role="group" data-i18n-aria="launcher.mods.bulk" aria-label="Actions groupées sur les mods">
+            <button class="btn btn--ghost btn--sm" id="btnModsAll" type="button" data-i18n="launcher.mods.all">Tout activer</button>
+            <button class="btn btn--ghost btn--sm" id="btnModsNone" type="button" data-i18n="launcher.mods.none">Tout désactiver</button>
+            <button class="btn btn--ghost btn--sm" id="btnModsInvert" type="button" data-i18n="launcher.mods.invert">Inverser</button>
+          </div>
+          <a class="btn btn--secondary btn--sm" id="btnExportPreset" href="/api/mods/preset" data-i18n="launcher.mods.export">Exporter le preset</a>
+        </div>
 
         <!-- Activation sets: "the twelve mods I actually use", saved once.
              Separate from the Arma preset above, which is about what the GAME
              needs rather than what the user wants loaded. -->
-        <div class="sets" id="modSets" hidden>
-          <span class="sets__label">Jeux d'activation</span>
+        <article class="sheet sheet--form sets" id="modSets" hidden>
+          <h2 class="sheet__title" data-i18n="launcher.sets.label">Jeux d'activation</h2>
           <div class="sets__row">
-            <input class="sets__name" id="setName" type="text" maxlength="40"
-                   placeholder="Nom, ex. :coop" aria-label="Nom du jeu d'activation" />
-            <button class="btn btn--ghost btn--sm" id="btnSetSave">Enregistrer la sélection</button>
+            <input class="input input--sm" id="setName" type="text" maxlength="40"
+                   data-i18n-ph="launcher.sets.placeholder" placeholder="Nom, ex. : coop"
+                   data-i18n-aria="launcher.sets.nameAria" aria-label="Nom du jeu d'activation" />
+            <button class="btn btn--ghost btn--sm" id="btnSetSave" type="button" data-i18n="launcher.sets.save">Enregistrer la sélection</button>
           </div>
           <ul class="sets__list" id="setList"></ul>
+        </article>
+      </section>
+
+      <!-- ═══════════════ SETUP (install + settings) ═══════════════ -->
+      <section class="view" id="view-setup" data-view="setup" role="tabpanel" aria-labelledby="tab-setup" hidden>
+        <header class="view__head">
+          <p class="kicker mono" data-i18n="launcher.setup.kicker">FEUILLE 05 · RÉGLAGES</p>
+          <h1 class="display" data-i18n="launcher.nav.setup">Réglages</h1>
+          <span class="pencil" aria-hidden="true"></span>
+        </header>
+
+        <div class="cols cols--setup">
+          <!-- YOU: the name and pencil colour this person draws with. -->
+          <article class="sheet sheet--form sheet--you" id="panel-you">
+            <header class="sheet__head">
+              <h2 class="sheet__title" data-i18n="launcher.you.title">Toi</h2>
+            </header>
+            <p class="note note--tight" data-i18n="launcher.you.note">Ton nom et la couleur de ton crayon : ils suivent chaque session que tu rejoins, dans Eden comme ici.</p>
+            <div class="you">
+              <div class="you__form">
+                <label class="field">
+                  <span data-i18n="launcher.you.name">Nom affiché</span>
+                  <input class="input" id="idName" maxlength="32" autocomplete="off" />
+                </label>
+                <div class="idprev">
+                  <span class="act__dot idprev__dot" id="idDot"></span>
+                  <b id="idPrevName"></b>
+                  <code class="mono" id="idHex"></code>
+                </div>
+                <button class="btn btn--primary btn--sm" id="idSave" type="button" data-i18n="launcher.you.save">Enregistrer</button>
+                <p class="status" id="idStatus" role="status" hidden></p>
+              </div>
+              <div class="you__picker" id="idPicker"></div>
+            </div>
+          </article>
+
+          <article class="sheet sheet--form" id="panel-install">
+            <header class="sheet__head">
+              <h2 class="sheet__title" data-i18n="launcher.install.title">Installation</h2>
+              <span class="chip" id="installChip" data-state="unknown">—</span>
+            </header>
+            <dl class="kv">
+              <dt>Arma 3</dt><dd id="kvArma">—</dd>
+              <dt data-i18n="launcher.install.installed">@EEM installé</dt><dd id="kvInstalled">—</dd>
+              <dt data-i18n="launcher.install.version">Version installée</dt><dd id="kvVersion" class="mono">—</dd>
+              <dt data-i18n="launcher.install.folder">Dossier de jeu</dt><dd id="kvFolder" class="mono">—</dd>
+            </dl>
+            <ol class="steps" id="setupSteps" hidden></ol>
+            <p class="status" id="setupStatus" role="status" hidden></p>
+            <div class="btnrow">
+              <button class="btn btn--primary btn--sm" id="btnInstall" type="button" data-i18n="launcher.install.installBtn">Installer / mettre à jour</button>
+              <button class="btn btn--secondary btn--sm" id="btnOpenFolder" type="button" data-i18n="launcher.install.openFolder">Ouvrir le dossier</button>
+              <button class="btn btn--ghost btn--sm" id="btnInitData" type="button" data-i18n="launcher.install.initData">Préparer les données</button>
+              <button class="btn btn--danger btn--sm" id="btnUninstall" type="button" data-i18n="launcher.install.uninstall">Désinstaller</button>
+            </div>
+          </article>
+
+          <article class="sheet sheet--form">
+            <header class="sheet__head">
+              <h2 class="sheet__title" data-i18n="launcher.setup.game">Jeu et versions</h2>
+            </header>
+            <dl class="kv">
+              <dt data-i18n="launcher.foot.game">VOTRE JEU</dt>
+              <dd class="kv__edit"><span class="mono" id="footGameFolder">—</span> <button class="btn btn--ghost btn--sm" id="btnGameFolder" type="button" data-i18n="launcher.foot.change">Changer</button></dd>
+              <dt data-i18n="launcher.foot.client">CLIENT</dt><dd id="footClient" class="mono">—</dd>
+              <dt data-i18n="launcher.foot.server">SERVEUR</dt><dd id="footServer" class="mono">—</dd>
+            </dl>
+            <div class="folderform" id="gameFolderForm" hidden>
+              <label class="field">
+                <span data-i18n="launcher.foot.folderLabel">Dossier d'Arma 3</span>
+                <input class="input mono" id="gameFolderInput" autocomplete="off" spellcheck="false" />
+              </label>
+              <div class="btnrow btnrow--tight">
+                <button class="btn btn--primary btn--sm" id="btnGameFolderSave" type="button" data-i18n="launcher.foot.folderSave">Utiliser ce dossier</button>
+                <button class="btn btn--ghost btn--sm" id="btnGameFolderCancel" type="button" data-i18n="launcher.foot.folderCancel">Annuler</button>
+              </div>
+              <p class="status" id="gameFolderStatus" role="status" hidden></p>
+            </div>
+          </article>
+
+          <!-- ADMIN: for whoever runs the sessions, not for everyone. -->
+          <article class="sheet sheet--form" id="panel-admin">
+            <header class="sheet__head">
+              <h2 class="sheet__title" data-i18n="launcher.admin.title">Administration</h2>
+              <span class="chip" id="adminChip" data-state="unknown">—</span>
+            </header>
+            <p class="note note--tight" data-i18n="launcher.admin.note">
+              Pour ceux qui gèrent les sessions : codes de connexion,
+              fermeture d'une session, vue d'ensemble. Ces actions passent par le
+              serveur EEM et exigent un jeton — le launcher ne les invente pas.
+            </p>
+            <dl class="kv" id="adminBox">
+              <dt data-i18n="launcher.admin.token">Jeton configuré</dt><dd id="adminTokenState">inconnu</dd>
+              <dt data-i18n="launcher.admin.server">Serveur</dt><dd class="mono" id="adminServer">—</dd>
+              <dt data-i18n="launcher.admin.sessions">Sessions ouvertes</dt><dd id="adminSessionCount">—</dd>
+            </dl>
+            <div class="btnrow">
+              <button class="btn btn--ghost btn--sm" id="btnAdminRefresh" type="button" data-i18n="launcher.admin.refresh">Actualiser</button>
+              <a class="btn btn--ghost btn--sm" id="btnAdminOpen" href="#" target="_blank" rel="noopener" data-i18n="launcher.admin.open">Ouvrir le panneau serveur</a>
+            </div>
+            <p class="note note--tight" id="adminHint" hidden></p>
+          </article>
         </div>
       </section>
 
-      <!-- LOGS -->
-      <section class="panel" id="panel-logs">
-        <header class="panel__head">
-          <h2>Journaux</h2>
-          <span class="chip" id="logsChip" data-state="unknown">—</span>
-          <div class="panel__tools">
-            <button class="btn btn--ghost btn--sm" id="btnLogsRefresh">Actualiser</button>
+      <!-- ═══════════════ LOGS: field notes ═══════════════ -->
+      <section class="view" id="view-logs" data-view="logs" role="tabpanel" aria-labelledby="tab-logs" hidden>
+        <header class="view__head view__head--row">
+          <div>
+            <p class="kicker mono" data-i18n="launcher.logs.kicker">FEUILLE 06 · CARNET DE TERRAIN</p>
+            <h1 class="display" data-i18n="launcher.logs.title">Journaux</h1>
+            <span class="pencil" aria-hidden="true"></span>
+          </div>
+          <div class="tools">
+            <span class="chip" id="logsChip" data-state="unknown">—</span>
+            <button class="btn btn--ghost btn--sm" id="btnLogsRefresh" type="button" data-i18n="launcher.logs.refresh">Actualiser</button>
           </div>
         </header>
 
-        <p class="note">
-          Où tout est écrit. Le addon parle dans le <strong>rapport Arma</strong>
-          (<code>diag_log</code> et les erreurs SQF), le serveur et ce launcher
+        <p class="note" data-i18n="launcher.logs.note">
+          Où tout est écrit. Le addon parle dans le rapport Arma
+          (diag_log et les erreurs SQF), le serveur et ce launcher
           ont chacun leur fichier. Pour un rapport de bug, c'est le rapport Arma
           qui compte.
         </p>
 
-        <ul class="loglist" id="logList"></ul>
-
-        <div class="logtail" id="logTail" hidden>
-          <header class="logtail__head">
-            <span class="logtail__name" id="logTailName">—</span>
-            <button class="btn btn--icon btn--sm" id="btnLogTailClose" aria-label="Fermer">?</button>
-          </header>
-          <pre class="logtail__body" id="logTailBody"></pre>
+        <div class="notes">
+          <div class="notes__tabs" id="logTabs" role="tablist" data-i18n-aria="launcher.logs.title" aria-label="Journaux"></div>
+          <article class="sheet sheet--notes" id="logTail">
+            <header class="notes__meta">
+              <span class="notes__what" id="logWhat">—</span>
+              <span class="notes__size mono" id="logMeta">—</span>
+            </header>
+            <code class="notes__path mono" id="logPath">—</code>
+            <div class="btnrow btnrow--tight">
+              <button class="btn btn--ghost btn--sm" id="btnLogView" type="button" data-i18n="launcher.logs.view">Voir la fin</button>
+              <a class="btn btn--ghost btn--sm" id="btnLogDl" href="#" hidden data-i18n="launcher.logs.download">Télécharger</a>
+              <span class="notes__name mono" id="logTailName">—</span>
+            </div>
+            <pre class="notes__body mono" id="logTailBody"></pre>
+          </article>
         </div>
 
-        <div class="admin__actions">
-          <button class="btn btn--ghost btn--sm" id="btnOpenDataDir">Ouvrir le dossier des données</button>
-          <button class="btn btn--ghost btn--sm" id="btnOpenRptDir">Ouvrir le dossier des rapports Arma</button>
+        <ul class="crashes" id="logCrash" hidden></ul>
+
+        <div class="btnrow">
+          <button class="btn btn--ghost btn--sm" id="btnOpenDataDir" type="button" data-i18n="launcher.logs.openData">Ouvrir le dossier des données</button>
+          <button class="btn btn--ghost btn--sm" id="btnOpenRptDir" type="button" data-i18n="launcher.logs.openRpt">Ouvrir le dossier des rapports Arma</button>
         </div>
       </section>
 
-      <!-- ADMIN: for whoever runs the sessions, not for everyone.
-           The launcher already proxies the token-gated routes; this is the door,
-           and it says plainly when no token is configured rather than failing
-           on click. -->
-      <section class="panel" id="panel-admin">
-        <header class="panel__head">
-          <h2>Administration</h2>
-          <span class="chip" id="adminChip" data-state="unknown">—</span>
+      <!-- ═══════════════ DOCS: two panes ═══════════════ -->
+      <section class="view view--docs" id="view-docs" data-view="docs" role="tabpanel" aria-labelledby="tab-docs" hidden>
+        <header class="view__head">
+          <p class="kicker mono" data-i18n="launcher.docs.kicker">FEUILLE 07 · DOCUMENTATION</p>
+          <h1 class="display" data-i18n="launcher.nav.docs">Documentation</h1>
+          <span class="pencil" aria-hidden="true"></span>
         </header>
-
-        <p class="note">
-          Pour <strong>ceux qui gèrent les sessions</strong> : codes de connexion,
-          fermeture d'une session, vue d'ensemble. Ces actions passent par le
-          serveur EEM et exigent un jeton&nbsp;— le launcher ne les invente pas.
-        </p>
-
-        <div class="admin" id="adminBox">
-          <div class="admin__row">
-            <span class="admin__k">Jeton configuré</span>
-            <span class="admin__v" id="adminTokenState">inconnu</span>
-          </div>
-          <div class="admin__row">
-            <span class="admin__k">Serveur</span>
-            <span class="admin__v mono" id="adminServer">—</span>
-          </div>
-          <div class="admin__row">
-            <span class="admin__k">Sessions ouvertes</span>
-            <span class="admin__v" id="adminSessionCount">—</span>
-          </div>
-          <div class="admin__actions">
-            <button class="btn btn--ghost btn--sm" id="btnAdminRefresh">Actualiser</button>
-            <a class="btn btn--ghost btn--sm" id="btnAdminOpen" href="#" target="_blank" rel="noopener">Ouvrir le panneau serveur</a>
-          </div>
-          <p class="note note--tight" id="adminHint" hidden></p>
+        <div class="docs">
+          <aside class="docs__side">
+            <input class="input input--sm" id="docSearch" type="search" data-i18n-ph="launcher.docs.search" placeholder="Chercher dans la doc…" autocomplete="off" />
+            <p class="hint hint--tight mono" id="docHits" hidden></p>
+            <ul class="doclist" id="docList"></ul>
+            <nav class="doctoc" id="docToc" hidden data-i18n-aria="launcher.docs.toc" aria-label="Sommaire"></nav>
+          </aside>
+          <!-- A div, not a pre: rendered Markdown needs block elements. -->
+          <article class="sheet sheet--doc">
+            <div class="docbody" id="docBody"></div>
+          </article>
         </div>
       </section>
 
-    <!-- INSTALL -->
-    <section class="panel" id="panel-install">
-      <header class="panel__head">
-        <h2>Installation</h2>
-        <span class="chip" id="installChip" data-state="unknown">—</span>
-      </header>
-      <dl class="kv">
-        <dt>Arma 3</dt><dd id="kvArma">—</dd>
-        <dt>@EEM installé</dt><dd id="kvInstalled">—</dd>
-        <dt>Version installée</dt><dd id="kvVersion">—</dd>
-        <dt>Dossier de jeu</dt><dd id="kvFolder" class="mono">—</dd>
-      </dl>
-      <footer class="panel__foot panel__foot--row">
-        <button class="btn btn--secondary btn--sm" id="btnOpenFolder">Ouvrir le dossier</button>
-        <button class="btn btn--ghost btn--sm" id="btnInitData">Préparer les données</button>
-        <button class="btn btn--danger btn--sm" id="btnUninstall">Désinstaller</button>
-      </footer>
-    </section>
-
-    <!-- GIT: branches and snapshots, the part of the product that never
-         fitted in an Eden control. Every button in the in-game dialog is a
-         native RscButton, and every one of them is limited to a label, a
-         colour and a rectangle: a list is a listbox, a listbox cannot show two
-         columns, and two listboxes cannot sit in a row that reflows. Here it is
-         a <table> and it works.
-
-         Read-only on purpose. Switching a branch, merging and restoring all
-         mutate a mission somebody is editing, and they are already implemented
-         once in the `v:1` path with a permission check and a merge strategy.
-         A second implementation behind HTTP would differ in exactly the cases
-         that are hard to notice: a stale revision, a branch that no longer
-         exists, a restore that lands one revision late. So this view reports,
-         and the change is made in Eden where the confirmation dialog already
-         lives. -->
-    <section class="panel" id="panel-git">
-      <header class="panel__head">
-        <h2>Branches &amp; snapshots</h2>
-        <span class="chip" id="gitChip" data-state="unknown">&mdash;</span>
-      </header>
-
-      <p class="note">
-        Lecture seule. Changer de branche, fusionner et restaurer se font dans
-        Eden&nbsp;: ces actions modifient une mission en cours et le serveur
-        les applique avec une v&eacute;rification de permission, une strat&eacute;gie
-        de fusion et une confirmation.
-      </p>
-
-      <div class="git__bar">
-        <label class="git__label" for="gitSession">Session</label>
-        <select class="input input--sm" id="gitSession">
-          <option value="">Choisir une session&hellip;</option>
-        </select>
-        <button class="btn btn--ghost btn--sm" id="gitRefresh">Actualiser</button>
-        <label class="git__auto">
-          <input type="checkbox" id="gitAuto" /> suivre
-        </label>
-      </div>
-
-      <div class="git__cols">
-        <div class="git__col">
-          <h3 class="git__h">Branches</h3>
-          <table class="git__table">
-            <thead>
-              <tr><th>branche</th><th>base</th><th class="num">t&ecirc;te</th><th class="num">ops</th><th>par</th></tr>
-            </thead>
-            <tbody id="gitBranches"><tr class="git__empty"><td colspan="5">aucune session</td></tr></tbody>
-          </table>
+      <!-- ═══════════════ ABOUT: the map legend ═══════════════ -->
+      <section class="view" id="view-about" data-view="about" role="tabpanel" aria-labelledby="tab-about" hidden>
+        <header class="view__head">
+          <p class="kicker mono" data-i18n="launcher.about.kicker">FEUILLE 08 · LÉGENDE</p>
+          <h1 class="display" data-i18n="launcher.nav.about">À propos</h1>
+          <span class="pencil" aria-hidden="true"></span>
+        </header>
+        <div class="cols cols--about">
+          <article class="sheet sheet--map legendbox">
+            <h2 class="sheet__title">EEM</h2>
+            <div id="creditsBody"></div>
+          </article>
+          <article class="sheet sheet--form">
+            <h2 class="sheet__title" data-i18n="launcher.about.legend">Légende</h2>
+            <ul class="key">
+              <li><span class="stamp stamp--sm" data-state="ok" data-i18n="launcher.stamp.online">EN LIGNE</span><span data-i18n="launcher.about.keyOnline">Le serveur répond.</span></li>
+              <li><span class="stamp stamp--sm" data-state="warn" data-i18n="launcher.stamp.outdated">PÉRIMÉ</span><span data-i18n="launcher.about.keyOutdated">La version installée est plus ancienne que celle du launcher.</span></li>
+              <li><span class="stamp stamp--sm" data-state="err" data-i18n="launcher.stamp.desync">DÉSYNC</span><span data-i18n="launcher.about.keyDesync">L'état d'un client diffère de celui du serveur.</span></li>
+              <li><span class="swatch swatch--pencils" aria-hidden="true"></span><span data-i18n="launcher.about.keyOverlay">Chaque collaborateur est un calque d'acétate, dans la couleur de son crayon gras.</span></li>
+            </ul>
+            <p class="note note--tight" data-i18n="launcher.about.fonts">Typographie : Saira Stencil One, IBM Plex Sans Condensed et IBM Plex Mono, sous licence SIL OFL 1.1, hébergées localement.</p>
+          </article>
+          <article class="sheet sheet--form legendbox legendbox--more">
+            <div class="credits3" id="creditsMore"></div>
+          </article>
         </div>
+      </section>
 
-        <div class="git__col">
-          <h3 class="git__h">Snapshots</h3>
-          <table class="git__table">
-            <thead>
-              <tr><th class="num">r&eacute;v</th><th>libell&eacute;</th><th>cr&eacute;&eacute;</th><th class="num">taille</th></tr>
-            </thead>
-            <tbody id="gitSnaps"><tr class="git__empty"><td colspan="4">aucune session</td></tr></tbody>
-          </table>
-        </div>
-      </div>
-
-      <div class="git__people" id="gitPeople" hidden>
-        <h3 class="git__h">Qui est sur quelle branche</h3>
-        <div class="git__chips" id="gitByBranch"></div>
-      </div>
-
-      <footer class="panel__foot">
-        <span class="git__rev" id="gitRev">&mdash;</span>
-      </footer>
-    </section>
-
-    <!-- ACTIVITY: the one view Eden cannot offer. Presence is drawn in the 3D
-         world, so you can see who is where, but there is no scrollback: a
-         player moves something, closes Arma, and an hour later nobody can say
-         what changed or who did it. Here it is, with the author on every line.
-         Everything the Eden dialog shows about presence is here too, in text,
-         which is what makes it usable when the 3D view cannot be read. -->
-    <section class="panel" id="panel-activity">
-      <header class="panel__head">
-        <h2>Activit&eacute;</h2>
-        <span class="chip" id="actChip" data-state="unknown">&mdash;</span>
-      </header>
-
-      <p class="note">
-        Qui a fait quoi, dans l'ordre. Le m&ecirc;me journal que le serveur rejoue,
-        en phrases. Lecture seule&nbsp;: rien ici ne touche &agrave; la mission.
-      </p>
-
-      <div class="git__bar">
-        <label class="git__label" for="actSession">Session</label>
-        <select class="input input--sm" id="actSession">
-          <option value="">Choisir une session&hellip;</option>
-        </select>
-        <label class="git__label" for="actJoinCode">Code</label>
-        <input class="input input--sm" id="actJoinCode" type="text" placeholder="CODE" autocomplete="off" maxlength="16" />
-        <label class="git__auto">
-          <input type="checkbox" id="actAuto" checked /> suivre
-        </label>
-      </div>
-
-      <div class="act__cols">
-        <div class="act__col">
-          <h3 class="git__h">Clients Eden connect&eacute;s</h3>
-          <p class="note note--tight">
-            Un client en &eacute;coute n'est dans aucune session, donc il n'appara&icirc;t
-            dans aucune liste de pr&eacute;sence. C'est le seul endroit o&ugrave; on peut
-            le voir &mdash; et c'est pr&eacute;cisement celui que tu veux placer.
-          </p>
-          <div class="act__who" id="actClients"></div>
-          <h3 class="git__h">Journal</h3>
-          <ol class="act__list" id="actFeed">
-            <li class="git__empty">aucune session</li>
-          </ol>
-        </div>
-        <div class="act__col act__col--side">
-          <h3 class="git__h">Qui est l&agrave;</h3>
-          <div class="act__who" id="actWho"></div>
-          <h3 class="git__h" id="actAuthorsH">Auteurs</h3>
-          <table class="git__table">
-            <thead><tr><th>nom</th><th class="num">ops</th><th class="num">objets</th></tr></thead>
-            <tbody id="actAuthors"></tbody>
-          </table>
-        </div>
-      </div>
-
-      <footer class="panel__foot">
-        <span class="git__rev" id="actRev">&mdash;</span>
-      </footer>
-    </section>
-
+    </main>
   </div>
-</main>
-
-<!-- ── bottom bar ──────────────────────────────────────────────────── -->
-<footer class="bottombar">
-  <div class="bottombar__group">
-    <span class="bottombar__label">VOTRE JEU</span>
-    <span class="bottombar__value mono" id="footGameFolder">—</span>
-    <button class="btn btn--ghost btn--sm" id="btnGameFolder">Changer</button>
-  </div>
-  <div class="bottombar__group">
-    <span class="bottombar__label">CLIENT</span>
-    <span class="bottombar__value" id="footClient">—</span>
-  </div>
-  <div class="bottombar__group">
-    <span class="bottombar__label">SERVEUR</span>
-    <span class="bottombar__value" id="footServer">—</span>
-  </div>
-  <div class="bottombar__group bottombar__group--end">
-    <a class="btn btn--ghost btn--sm" id="btnDocs2" href="#docs">Ouvrir la doc</a>
-  </div>
-</footer>
-
-<!-- ── docs drawer ──────────────────────────────────────────────────── -->
-<aside class="drawer" id="docs" hidden>
-  <header class="drawer__head">
-    <h2>Documentation</h2>
-    <button class="btn btn--icon" id="btnDocsClose" aria-label="Fermer">✕</button>
-  </header>
-    <ul class="doclist" id="docList"></ul>
-    <nav class="doctoc" id="docToc" hidden aria-label="Sommaire"></nav>
-    <!-- A div, not a pre. A pre preserves whitespace and cannot hold block
-         elements, so rendered Markdown was impossible inside it: the panel
-         needed textContent, textContent showed raw pipes and hashes, and the
-         text path produced "[object Object]". All three symptoms, one element. -->
-    <div class="docbody" id="docBody" hidden></div>
-</aside>
-
-<!-- ── credits ──────────────────────────────────────────────────────── -->
-<section class="modal" id="credits" hidden>
-  <div class="modal__box">
-    <header class="modal__head">
-      <h2>Crédits</h2>
-      <button class="btn btn--icon" id="btnCreditsClose" aria-label="Fermer">✕</button>
-    </header>
-    <div class="modal__body" id="creditsBody"></div>
-  </div>
-</section>
+</div>
 
 <div class="toasts" id="toasts" aria-live="polite"></div>
 

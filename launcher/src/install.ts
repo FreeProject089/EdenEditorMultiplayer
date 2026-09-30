@@ -68,6 +68,30 @@ function modFiles(gameRoot: string, modName: string): { dir: string; rel: string
 
 type Step = { name: string; ok: boolean; detail: string };
 
+/** A mod folder name: '@' then letters, digits, dot, underscore, dash. No
+ *  separator, no drive, no '..' segment can be spelled with this alphabet. */
+const MOD_NAME_RE = /^@[A-Za-z0-9_.-]{1,64}$/;
+
+/** Is this an acceptable @Folder name? */
+function validModName(name: unknown): boolean {
+  return typeof name === 'string' && MOD_NAME_RE.test(name);
+}
+
+/**
+ * The absolute directory of a mod folder, or null when the name is not a plain
+ * @Folder or the result would not sit DIRECTLY under the game root.
+ *
+ * The regexp is the first guard and the containment check is the second, on
+ * purpose: this string is handed to rmSync({recursive}).
+ */
+function modDirIn(gameRoot: string, name: string): string | null {
+  if (!validModName(name)) return null;
+  const root = path.resolve(gameRoot);
+  const dir = path.resolve(root, name);
+  if (path.dirname(dir) !== root) return null;
+  return dir;
+}
+
 /**
  * Install (or refresh) the @EEM mod into an Arma 3 game root.
  *
@@ -78,7 +102,12 @@ type Step = { name: string; ok: boolean; detail: string };
 function installMod(gameRoot: string, srcPbo: string, modName?: string): { ok: boolean; steps: Step[] } {
   const name = modName || '@EEM';
   const steps: Step[] = [];
-  const dir = path.join(gameRoot, name);
+  const safeDir = modDirIn(gameRoot, name);
+  if (!safeDir) {
+    steps.push({ name: 'mod-name', ok: false, detail: 'invalid mod folder name: ' + String(name).slice(0, 80) });
+    return { ok: false, steps };
+  }
+  const dir = safeDir;
 
   if (!fs.existsSync(gameRoot)) {
     steps.push({ name: 'game-root', ok: false, detail: 'not found: ' + gameRoot });
@@ -119,7 +148,8 @@ function installMod(gameRoot: string, srcPbo: string, modName?: string): { ok: b
 /** Remove an installed mod folder. Reports what it did, never throws. */
 function uninstallMod(gameRoot: string, modName?: string): { ok: boolean; detail: string } {
   const name = modName || '@EEM';
-  const dir = path.join(gameRoot, name);
+  const dir = modDirIn(gameRoot, name);
+  if (!dir) return { ok: false, detail: 'invalid-mod-name: ' + String(name).slice(0, 80) };
   if (!fs.existsSync(dir)) return { ok: true, detail: 'nothing to remove (' + name + ' absent)' };
   try {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -132,7 +162,9 @@ function uninstallMod(gameRoot: string, modName?: string): { ok: boolean; detail
 /** Is the mod present and newer than the source PBO? Drives "needs update". */
 function modStatus(gameRoot: string, srcPbo: string, modName?: string): { installed: boolean; outdated: boolean; installedAt: string | null; stats: Stats | null } {
   const name = modName || '@EEM';
-  const target = path.join(gameRoot, name, 'addons', 'eem.pbo');
+  const modDir = modDirIn(gameRoot, name);
+  if (!modDir) return { installed: false, outdated: false, installedAt: null, stats: null };
+  const target = path.join(modDir, 'addons', 'eem.pbo');
   if (!fs.existsSync(target)) return { installed: false, outdated: false, installedAt: null, stats: null };
   let outdated = false;
   let st: Stats | null = null;
@@ -181,5 +213,5 @@ function modArg(gameRoot: string, modName?: string): string {
 
 module.exports = {
   ARMA_CANDIDATES, findArma, findSteamViaRegistry, installMod, uninstallMod,
-  modStatus, serverDataDir, initServerData, modArg
+  validModName, modDirIn, modStatus, serverDataDir, initServerData, modArg
 };

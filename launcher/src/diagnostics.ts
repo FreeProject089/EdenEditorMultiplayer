@@ -146,10 +146,10 @@ function collect(opts?: { dataDir?: string; armaDir?: string; serverUrl?: string
 
   const files = [];
   if (dataDir) {
-    files.push(describe(path.join(dataDir, 'eem-launcher.log'), 'Ce launcher : actions, requêtes, crashes'));
-    files.push(describe(path.join(dataDir, 'eem-server.log'), 'Serveur EEM : sessions, synchronisation, accès'));
+    files.push({ id: 'launcher', ...describe(path.join(dataDir, 'eem-launcher.log'), 'Ce launcher : actions, requêtes, crashes') });
+    files.push({ id: 'server', ...describe(path.join(dataDir, 'eem-server.log'), 'Serveur EEM : sessions, synchronisation, accès') });
   } else {
-    files.push({ path: '(aucun dossier de données)', what: 'logs du launcher et du serveur', exists: false });
+    files.push({ id: 'none', path: '(aucun dossier de données)', what: 'logs du launcher et du serveur', exists: false });
   }
 
   const crashDir = dataDir ? path.join(dataDir, 'crash') : '';
