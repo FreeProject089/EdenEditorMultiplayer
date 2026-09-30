@@ -109,8 +109,9 @@ function isFiniteVec(v: unknown, n: number): v is number[] {
  *  (a number), still accepted. Anything else is dropped, not relayed. */
 function sanitizeCamera(v: unknown): unknown {
   if (!Array.isArray(v) || v.length !== 2 || !isFiniteVec(v[0], 3)) return null;
+  if (v[0].some((x: number) => Math.abs(x) > 100000)) return null;
   const d = v[1];
-  if (isFiniteVec(d, 3)) return [v[0].slice(), d.slice()];
+  if (isFiniteVec(d, 3) && Math.hypot(d[0], d[1], d[2]) > 0.001 && Math.hypot(d[0], d[1], d[2]) < 1000) return [v[0].slice(), d.slice()];
   if (typeof d === 'number' && Number.isFinite(d)) return [v[0].slice(), d];
   return null;
 }
