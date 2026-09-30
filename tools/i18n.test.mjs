@@ -111,11 +111,23 @@ t('the generated artefacts are in sync with the table', () => {
   }
 });
 
-t('the SQF table contains every key for every language', () => {
+t('the SQF table contains every key SQF can ask for, and no launcher.* key', () => {
+  // launcher.* belongs to the browser table (launcher/src/i18n.js) alone. A
+  // panel.* key is in the SQF table only when an .sqf file / config.cpp names it
+  // (the page has its own table); every other key is there for every language.
   const sqf = SNAP.get(sqfPath);
+  const blob = [];
+  for (const d of ['functions', 'scripts']) {
+    const dir = path.join(root, 'addon', d);
+    if (!fs.existsSync(dir)) continue;
+    for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.sqf') && x !== 'fn_tr.sqf')) blob.push(fs.readFileSync(path.join(dir, f), 'utf8'));
+  }
+  blob.push(fs.readFileSync(path.join(root, 'addon', 'config.cpp'), 'utf8'));
+  const text = blob.join('\n');
   for (const l of LANGS) {
     for (const k of Object.keys(tables[l]).filter((x) => !x.startsWith('$'))) {
-      assert(sqf.includes(JSON.stringify(`${l}.${k}`)), `fn_tr.sqf is missing ${l}.${k}`);
+      const want = !k.startsWith('launcher.') && (!k.startsWith('panel.') || text.includes(JSON.stringify(k)));
+      assert(sqf.includes(JSON.stringify(`${l}.${k}`)) === want, `fn_tr.sqf ${want ? 'is missing' : 'must not carry'} ${l}.${k}`);
     }
   }
 });
@@ -186,6 +198,12 @@ t('no key in the table is dead', () => {
     }
   }
     haystack.push(fs.readFileSync(path.join(addonDir, 'config.cpp'), 'utf8'));
+    // The launcher reads its launcher.* keys from the browser, so its UI sources
+    // are consumers too. Without them every launcher key reads as dead.
+    const uiDir = path.join(root, 'launcher', 'src', 'ui');
+    for (const f of fs.readdirSync(uiDir).filter((x) => /\.(js|html)$/.test(x))) {
+      haystack.push(fs.readFileSync(path.join(uiDir, f), 'utf8'));
+    }
     // Keys consumed by another CHECK rather than by the addon. tools.addon is
     // the version label and tools/version.test.mjs asserts its exact wording, so
     // deleting it fails that test while this one calls it dead. Two checks
@@ -193,7 +211,12 @@ t('no key in the table is dead', () => {
     // instead of the key being deleted to satisfy the cheaper one.
     const BY_TESTS = new Set(['tools.addon']);
     const blob = haystack.join('\n');
-    const dead = Object.keys(tables.en).filter((k) => !k.startsWith('$') && !BY_TESTS.has(k) && !blob.includes(k));
+    // Keys built at runtime, `t('launcher.doc.' + n)`: the literal prefix is the
+    // reference. Derived from the sources, not listed, so a removed call site
+    // makes its keys dead again.
+    const prefixes = [...blob.matchAll(/t\(\s*'([a-z]+(?:\.[A-Za-z]+)*\.)'\s*\+/g)].map((m) => m[1]);
+    const dead = Object.keys(tables.en).filter((k) => !k.startsWith('$') && !BY_TESTS.has(k) && !blob.includes(k)
+      && !prefixes.some((p) => k.startsWith(p)));
     assert(dead.length === 0, `${dead.length} key(s) defined but never referenced: ${dead.slice(0, 10).join(', ')}`);
 });
 

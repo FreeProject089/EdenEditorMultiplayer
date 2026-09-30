@@ -25,8 +25,13 @@
     _inv set ["payload", createHashMapFromArray [["undoes", _op get "operationId"], ["inverse", _inner]]];
     _inv set ["_pre", []];
     [_inv] call EEM_fnc_sendOp;
+    // The preimage has served its purpose (the inverse is built); the redo entry
+    // carries what a redo needs.
+    private _preMap = missionNamespace getVariable ["EEM_myPreimages", createHashMap];
+    if ((_op get "operationId") in _preMap) then { _preMap deleteAt (_op get "operationId"); };
     private _redo = missionNamespace getVariable ["EEM_redoStack", []];
     _redo pushBack [_op, _inner];
+    if ((count _redo) > 100) then { _redo deleteAt 0; };
     missionNamespace setVariable ["EEM_redoStack", _redo];
     systemChat ("[EEM] " + (["msg.undoSubmitted"] call EEM_fnc_tr));
     diag_log text format ["[EEM] undo %1 of %2", (_inv get "operationId"), (_op get "operationId")];

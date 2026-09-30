@@ -1,7 +1,7 @@
     // Applies queued inbound ops in arrival order. Safe to call from anywhere;
     // defers when scheduled (collect3DENHistory requires unscheduled).
     if (canSuspend) exitWith {};
-    if ((missionNamespace getVariable ["EEM_applyDepth", 0]) > 0) exitWith {};
+    if (call EEM_fnc_applyBusy) exitWith {};
     // A pending snapshot restore always goes first (it resets the watermark
     // the queued ops continue from).
     private _rs = missionNamespace getVariable ["EEM_restorePending", nil];
@@ -9,9 +9,35 @@
         missionNamespace setVariable ["EEM_restorePending", nil];
         [_rs] call EEM_fnc_restoreSnapshot;
     };
+    // (Re)baseline ONCE, here, unscheduled. Set on Eden start, on a mission
+    // change and when a join completes: from then on the baseline is the state
+    // that was already accounted for, so local content that existed before the
+    // join is adopted, not announced as a flood of creates. From here on the
+    // baseline is maintained per touched entity (fn_baselineSet).
+    if (missionNamespace getVariable ["EEM_rebaselinePending", false]) then {
+        missionNamespace setVariable ["EEM_rebaselinePending", false];
+        missionNamespace setVariable ["EEM_baseline", call EEM_fnc_snapshotLocal];
+        diag_log "[EEM] baseline ready";
+    };
+    // K2: parked missing-content entities whose class is available now (a mission
+    // load, a session.state) are created through the normal apply path.
+    if (missionNamespace getVariable ["EEM_missingRetry", false]) then {
+        missionNamespace setVariable ["EEM_missingRetry", false];
+        call EEM_fnc_missingMaterialize;
+    };
     private _box = missionNamespace getVariable ["EEM_inbox", []];
     if (_box isEqualTo []) exitWith {};
-    missionNamespace setVariable ["EEM_inbox", []];
-    {
-        [_x] call EEM_fnc_applyRemoteOp;
-    } forEach _box;
+    // One op at a time, with a time budget: a join replay of hundreds of ops used
+    // to be applied inside a single frame, and the whole inbox was cleared BEFORE
+    // the first op ran, so one throw lost every op after it. Now an op leaves the
+    // inbox only as it is applied, and what does not fit in this frame's budget
+    // stays for the next call. At least one op always runs.
+    private _t0 = diag_tickTime;
+    private _budget = missionNamespace getVariable ["EEM_drainBudgetSec", 0.012];
+    private _n = 0;
+    while { ((count _box) > 0) && {(_n == 0) || {((diag_tickTime - _t0) < _budget)}} } do {
+        private _op = _box deleteAt 0;
+        _n = _n + 1;
+        [_op] call EEM_fnc_applyRemoteOp;
+    };
+    missionNamespace setVariable ["EEM_inbox", _box];

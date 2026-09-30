@@ -1,8 +1,16 @@
 // EEM transport extension v1 — Windows 64-bit, zero dependencies.
 // Implements extension/EEM_EXTENSION_SPEC.md (array-args callExtension):
 //   connect(url, sessionId, clientId, name) -> "ok"
-//   poll(timeoutMs)                         -> JSON array of inbound frames ("[]" empty)
+//   poll(timeoutMs)                         -> JSON array of inbound frames ("[]" empty).
+//                                              Never truncates: frames that fit are packed
+//                                              whole; one that does not fit the output buffer
+//                                              is delivered as {"kind":"ext.chunk",...} parts
+//                                              (reassembled by fn_fragFeed) and popped only
+//                                              after its LAST part was handed out.
 //   send(jsonFrame)                         -> "ok" (queued, non-blocking)
+//   resume(token)                           -> "ok" (token joins the replayed session.join on reconnect)
+//   openConsole(view)                       -> "launcher" | "server" | "error:<reason>"
+//                                              (opens the browser; URL built from the connect address only)
 //   disconnect()                            -> "ok"
 // Wire: RFC6455 WebSocket text frames (server speaks docs/PROTOCOL.md JSON).
 // Traffic log: %TEMP%\EEM_traffic.log (SEND/RECV/INFO lines) for verification.
@@ -14,10 +22,12 @@
 #define _WINSOCK_DEPRECATED_NO_WARNINGS
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <shellapi.h>
 #include <winsock2.h>
 #include <ws2tcpip.h>
 
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -28,6 +38,7 @@
 #include <vector>
 
 #pragma comment(lib, "ws2_32.lib")
+#pragma comment(lib, "shell32.lib")
 
 namespace eem {
 
@@ -135,17 +146,63 @@ static std::mutex g_mu;
 static Config g_cfg;
 static std::deque<std::string> g_inbox;   // server -> SQF (JSON object strings)
 static std::deque<std::string> g_outbox;  // SQF -> server
+// Enqueue time of each g_outbox entry (same order): a ui.open frame that sat
+// there for more than 5 s (server down) is stale - the person has long since
+// closed the panel - and is dropped at flush instead of opening lobbies late.
+static std::deque<std::chrono::steady_clock::time_point> g_outboxT;
+// Per-client secret the server issued (session.state.you.resumeToken). SQF hands
+// it down with "resume"; it is spliced into the replayed join on RECONNECT,
+// because the join SQF sent first predates the token and the server refuses a
+// rejoin of a known clientId without it. Cleared by connect().
+static std::string g_resumeToken;
+static size_t g_inboxBytes = 0;           // bytes held in g_inbox (bounded)
+// The last session.join / session.list SQF sent: replayed on every RECONNECT so
+// the server gets the same identity (clientId, caps, code, since) it got the
+// first time. The worker no longer invents a join of its own with an empty
+// sessionId - in listen mode that made the server answer unknown-session.
+static std::string g_joinFrame;
+// Chunked delivery of ONE oversized inbound frame (front of g_inbox).
+static std::vector<size_t> g_ckEnds;      // end offset of every chunk of the front frame
+static size_t g_ckIdx = 0;                // next chunk to hand out
+static unsigned g_ckSeq = 0;              // id of the frame being chunked
+static const size_t kMaxInboxBytes = 32u * 1024u * 1024u;
 static std::atomic<bool> g_run{false};
 static std::atomic<bool> g_workerAlive{false};
 static std::atomic<bool> g_wsa{false};
 
 static void pushInbox(const std::string &s) {
     std::lock_guard<std::mutex> lk(g_mu);
-    if (g_inbox.size() < 2000) g_inbox.push_back(s);
+    if (g_inbox.size() < 2000 && g_inboxBytes + s.size() <= kMaxInboxBytes) {
+        g_inbox.push_back(s);
+        g_inboxBytes += s.size();
+    } else {
+        // Never a silent drop: the traffic log is the offline evidence.
+        logLine("DROP", "inbox full, inbound frame dropped bytes=" + std::to_string(s.size()));
+    }
+}
+static bool isJoinFrame(const std::string &f) {
+    if (f.size() > 8192) return false;
+    return f.find("\"kind\":\"session.join\"") != std::string::npos ||
+           f.find("\"kind\":\"session.list\"") != std::string::npos;
 }
 static void pushOutbox(const std::string &s) {
     std::lock_guard<std::mutex> lk(g_mu);
-    if (g_outbox.size() < 1000) g_outbox.push_back(s);
+    if (isJoinFrame(s)) g_joinFrame = s;
+    if (g_outbox.size() < 1000) {
+        g_outbox.push_back(s);
+        g_outboxT.push_back(std::chrono::steady_clock::now());
+    }
+}
+static bool isStaleUiOpen(const std::string &f, std::chrono::steady_clock::time_point t) {
+    if (f.size() > 4096 || f.find("\"kind\":\"ui.open\"") == std::string::npos) return false;
+    return std::chrono::steady_clock::now() - t > std::chrono::seconds(5);
+}
+// The join to replay, with the resume token spliced in when the frame has none.
+static std::string withResumeToken(const std::string &frame, const std::string &tok) {
+    if (tok.empty() || frame.empty() || frame[0] != '{') return frame;
+    if (frame.find("\"resumeToken\"") != std::string::npos) return frame;
+    if (frame.find("\"kind\":\"session.join\"") == std::string::npos) return frame;
+    return "{\"resumeToken\":\"" + jsonEscape(tok) + "\"," + frame.substr(1);
 }
 
 static std::string trimQ(const std::string &s) {
@@ -278,6 +335,7 @@ static bool wsRecvText(SOCKET s, std::string &out, const std::atomic<bool> &runF
 static void workerMain() {
     g_workerAlive.store(true);
     int backoff = 1;
+    bool firstConn = true;
     while (g_run.load()) {
         Config cfg;
         { std::lock_guard<std::mutex> lk(g_mu); cfg = g_cfg; }
@@ -331,21 +389,48 @@ static void workerMain() {
         if (!hsOk) { logLine("INFO", "handshake failed: " + resp.substr(0, 120)); closesocket(s); continue; }
         logLine("INFO", "websocket connected");
         backoff = 1;
-        // Join (server replies with session.state)
-        std::string join = "{\"v\":1,\"kind\":\"session.join\",\"sessionId\":\"" + jsonEscape(cfg.sessionId) +
-            "\",\"clientId\":\"" + jsonEscape(cfg.clientId) + "\",\"name\":\"" + jsonEscape(cfg.name) +
-            "\",\"since\":0}";
-        wsSendText(s, join);
-        logLine("SEND", join);
+        // Join / re-join. NEVER with an empty sessionId: a listening client has
+        // no session, and the server answered that join with unknown-session on
+        // every start. What is sent instead:
+        //   * RECONNECT (this is not the first socket since connect()): the last
+        //     session.join / session.list SQF sent, verbatim, so identity, caps
+        //     and code are the same as the first time.
+        //   * FIRST connection with a sessionId and nothing from SQF yet: a
+        //     minimal join (out-of-engine harnesses that only call connect).
+        //     SQF normally sends its own join right after connect(), which then
+        //     goes out through the outbox.
+        //   * FIRST connection, listen mode: nothing; SQF sends session.list.
+        {
+            std::string replay;
+            { std::lock_guard<std::mutex> lk(g_mu); replay = withResumeToken(g_joinFrame, g_resumeToken); }
+            std::string join;
+            if (!firstConn && !replay.empty()) join = replay;
+            else if (firstConn && replay.empty() && !cfg.sessionId.empty())
+                join = "{\"v\":1,\"kind\":\"session.join\",\"sessionId\":\"" + jsonEscape(cfg.sessionId) +
+                    "\",\"clientId\":\"" + jsonEscape(cfg.clientId) + "\",\"name\":\"" + jsonEscape(cfg.name) +
+                    "\",\"caps\":[\"frag\"],\"since\":0}";
+            firstConn = false;
+            if (!join.empty()) {
+                wsSendText(s, join);
+                logLine("SEND", join);
+            } else {
+                logLine("INFO", "no join sent (listen mode, or the SQF join is already queued)");
+            }
+        }
         auto lastPing = std::chrono::steady_clock::now();
         bool drop = false;
         while (g_run.load() && !drop) {
             // flush outbox
             for (;;) {
                 std::string frame;
+                bool stale = false;
                 { std::lock_guard<std::mutex> lk(g_mu);
                   if (g_outbox.empty()) break;
-                  frame = g_outbox.front(); g_outbox.pop_front(); }
+                  frame = g_outbox.front(); g_outbox.pop_front();
+                  auto t = g_outboxT.empty() ? std::chrono::steady_clock::now() : g_outboxT.front();
+                  if (!g_outboxT.empty()) g_outboxT.pop_front();
+                  stale = isStaleUiOpen(frame, t); }
+                if (stale) { logLine("DROP", "stale ui.open frame (older than 5 s) dropped"); continue; }
                 if (!wsSendText(s, frame)) { drop = true; break; }
                 logLine("SEND", frame);
             }
@@ -396,6 +481,97 @@ static void copyOut(char *output, int outputSize, const std::string &s) {
     output[n] = '\0';
 }
 
+
+// ---------------- openConsole ------------------------------------------------
+// Opens the web console in the player's browser. The URL is built ONLY from
+// what this extension already holds (the server address given to connect, and
+// the fixed loopback launcher address): SQF supplies a view token and nothing
+// else, so a mission script cannot make the game open an arbitrary address.
+//   launcher answering on 127.0.0.1:<port>  -> http://127.0.0.1:<port>/#<view>
+//   otherwise                               -> http://<server host:port>/admin/#<view>
+// Test hook: with EEM_OPEN_CAPTURE=<file> set, the URL is appended to that file
+// instead of being opened, and EEM_LAUNCHER_PORT overrides the launcher port.
+static bool validView(const std::string &v) {
+    if (v.empty() || v.size() > 24) return false;
+    for (char ch : v)
+        if (!((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '-')) return false;
+    return true;
+}
+static bool validHost(const std::string &h) {
+    if (h.empty() || h.size() > 253) return false;
+    for (char ch : h)
+        if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '.' || ch == '-')) return false;
+    return true;
+}
+static bool validPort(const std::string &p) {
+    if (p.empty() || p.size() > 5) return false;
+    for (char ch : p) if (ch < '0' || ch > '9') return false;
+    int n = atoi(p.c_str());
+    return n >= 1 && n <= 65535;
+}
+static bool isHttpUrl(const std::string &u) {
+    return u.compare(0, 7, "http://") == 0 || u.compare(0, 8, "https://") == 0;
+}
+static bool launcherAnswers(int port) {
+    SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (s == INVALID_SOCKET) return false;
+    u_long nb = 1; ioctlsocket(s, FIONBIO, &nb);
+    sockaddr_in a{}; a.sin_family = AF_INET; a.sin_port = htons((u_short)port);
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    bool ok = false;
+    int r = connect(s, (sockaddr *)&a, sizeof(a));
+    if (r == 0) ok = true;
+    else if (WSAGetLastError() == WSAEWOULDBLOCK) {
+        fd_set wf, ef; FD_ZERO(&wf); FD_ZERO(&ef); FD_SET(s, &wf); FD_SET(s, &ef);
+        timeval tv{0, 250000};  // 250 ms: loopback either answers at once or not at all
+        if (select(0, nullptr, &wf, &ef, &tv) > 0 && FD_ISSET(s, &wf) && !FD_ISSET(s, &ef)) ok = true;
+    }
+    closesocket(s);
+    return ok;
+}
+static std::string openConsole(const std::string &viewIn) {
+    static std::mutex mu;
+    static std::chrono::steady_clock::time_point last;
+    static bool haveLast = false;
+    std::string view = trimQ(viewIn);
+    if (!validView(view)) return "error:bad-view";
+    std::string host, port;
+    { std::lock_guard<std::mutex> lk(g_mu); host = g_cfg.host; port = g_cfg.port; }
+    if (host.empty()) return "error:not-connected";
+    if (!validHost(host) || !validPort(port)) return "error:bad-server";
+    {
+        std::lock_guard<std::mutex> lk(mu);
+        auto now = std::chrono::steady_clock::now();
+        if (haveLast && now - last < std::chrono::seconds(2)) return "error:rate-limited";
+        last = now; haveLast = true;
+    }
+    int lport = 8181;
+    char envp[16] = {0};
+    if (GetEnvironmentVariableA("EEM_LAUNCHER_PORT", envp, sizeof(envp)) > 0 && validPort(envp)) lport = atoi(envp);
+    ensureWSA();
+    std::string url, how;
+    if (launcherAnswers(lport)) { url = "http://127.0.0.1:" + std::to_string(lport) + "/#" + view; how = "launcher"; }
+    else { url = "http://" + host + ":" + port + "/admin/#" + view; how = "server"; }
+    if (!isHttpUrl(url)) return "error:bad-scheme";
+    char cap[MAX_PATH] = {0};
+    if (GetEnvironmentVariableA("EEM_OPEN_CAPTURE", cap, sizeof(cap)) > 0) {
+        FILE *f = nullptr;
+        if (fopen_s(&f, cap, "ab") == 0 && f) { fprintf(f, "%s\n", url.c_str()); fclose(f); }
+        logLine("INFO", "openConsole (captured) " + url);
+        return how;
+    }
+    logLine("INFO", "openConsole " + url);
+    // Off the game thread: ShellExecute can stall on a slow default-browser start.
+    std::thread([url]() {
+        int n = MultiByteToWideChar(CP_UTF8, 0, url.c_str(), -1, nullptr, 0);
+        if (n <= 0) return;
+        std::wstring w((size_t)n, L'\0');
+        MultiByteToWideChar(CP_UTF8, 0, url.c_str(), -1, &w[0], n);
+        ShellExecuteW(nullptr, L"open", w.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    }).detach();
+    return how;
+}
+
 } // namespace eem
 
 using namespace eem;
@@ -403,7 +579,7 @@ using namespace eem;
 extern "C" {
 
 __declspec(dllexport) void __stdcall RVExtensionVersion(char *output, int outputSize) {
-    copyOut(output, outputSize < 32 ? outputSize : 32, "1.0.0");
+    copyOut(output, outputSize < 32 ? outputSize : 32, "1.3.0");
 }
 
 __declspec(dllexport) int __stdcall RVExtensionArgs(char *output, int outputSize,
@@ -425,7 +601,8 @@ __declspec(dllexport) int __stdcall RVExtensionArgs(char *output, int outputSize
         g_run.store(false);
         for (int i = 0; i < 40 && g_workerAlive.load(); i++) std::this_thread::sleep_for(std::chrono::milliseconds(50));
         { std::lock_guard<std::mutex> lk(g_mu);
-          g_cfg = c; g_inbox.clear(); /* keep outbox across reconnects */ }
+          g_cfg = c; g_inbox.clear(); g_inboxBytes = 0; g_ckEnds.clear(); g_ckIdx = 0;
+          g_joinFrame.clear(); g_resumeToken.clear(); /* keep outbox across reconnects */ }
         g_run.store(true);
         std::thread(workerMain).detach();
         logLine("INFO", std::string("connect ") + arg(0) + " session=" + c.sessionId);
@@ -433,17 +610,84 @@ __declspec(dllexport) int __stdcall RVExtensionArgs(char *output, int outputSize
         return 0;
     }
     if (fn == "poll") {
+        // The output buffer is outputSize bytes INCLUDING the terminator. The old
+        // code popped frames while `bytes < 9000` (so the first frame was taken
+        // whole however large it was and the last could overshoot), then copyOut
+        // cut the joined array at the buffer size: the cut frames were already
+        // popped, i.e. lost, and the SQF parser turned the cut JSON into a
+        // shorter valid-looking array. Now: a frame is popped only if it FITS,
+        // and one that can never fit is handed out in chunks and popped only
+        // after its last chunk.
+        size_t budget = outputSize > 64 ? (size_t)outputSize - 2 : 0;
         std::string arr = "[";
+        size_t used = 2;  // the two brackets
         bool first = true;
-        size_t bytes = 0;
-        { std::lock_guard<std::mutex> lk(g_mu);
-          while (!g_inbox.empty() && bytes < 9000) {
-              if (!first) arr += ",";
-              first = false;
-              arr += g_inbox.front();
-              bytes += g_inbox.front().size();
-              g_inbox.pop_front();
-          } }
+        {
+            std::lock_guard<std::mutex> lk(g_mu);
+            while (g_ckEnds.empty() && !g_inbox.empty()) {
+                size_t need = g_inbox.front().size() + (first ? 0 : 1);
+                if (used + need > budget) break;
+                if (!first) arr += ",";
+                first = false;
+                arr += g_inbox.front();
+                used += need;
+                g_inboxBytes -= g_inbox.front().size();
+                g_inbox.pop_front();
+            }
+            if (first && !g_inbox.empty() && budget >= 256) {
+                // Front frame alone does not fit: chunked delivery.
+                const std::string &f = g_inbox.front();
+                if (g_ckEnds.empty()) {
+                    // The envelope is about 90 bytes; keep a margin.
+                    size_t dataBudget = budget - 2 - 128;
+                    size_t start = 0;
+                    while (start < f.size()) {
+                        size_t esc = 0, end = start;
+                        while (end < f.size()) {
+                            unsigned char ch = (unsigned char)f[end];
+                            size_t w = (ch == '"' || ch == '\\') ? 2 : (ch < 0x20 ? 6 : 1);
+                            if (esc + w > dataBudget) break;
+                            esc += w; end++;
+                        }
+                        // Never split a UTF-8 sequence: continuation bytes are 10xxxxxx.
+                        while (end > start && end < f.size() && (((unsigned char)f[end]) & 0xC0) == 0x80) end--;
+                        if (end == start) end = start + 1;  // cannot happen with a sane budget
+                        g_ckEnds.push_back(end);
+                        start = end;
+                    }
+                    g_ckIdx = 0;
+                    ++g_ckSeq;
+                    logLine("INFO", "chunking oversized inbound frame bytes=" + std::to_string(f.size()) +
+                                    " chunks=" + std::to_string(g_ckEnds.size()) + " id=c" + std::to_string(g_ckSeq));
+                }
+                size_t cs = g_ckIdx == 0 ? 0 : g_ckEnds[g_ckIdx - 1];
+                size_t ce = g_ckEnds[g_ckIdx];
+                std::string data;
+                for (size_t i = cs; i < ce; i++) {
+                    unsigned char ch = (unsigned char)f[i];
+                    if (ch == '"') data += "\\\"";
+                    else if (ch == '\\') data += "\\\\";
+                    else if (ch == '\n') data += "\\n";
+                    else if (ch == '\r') data += "\\r";
+                    else if (ch == '\t') data += "\\t";
+                    else if (ch < 0x20) { char b[8]; sprintf_s(b, "\\u%04x", (unsigned)ch); data += b; }
+                    else data += (char)ch;
+                }
+                arr += "{\"v\":1,\"kind\":\"ext.chunk\",\"id\":\"c" + std::to_string(g_ckSeq) +
+                       "\",\"i\":" + std::to_string(g_ckIdx) + ",\"n\":" + std::to_string(g_ckEnds.size()) +
+                       ",\"d\":\"" + data + "\"}";
+                g_ckIdx++;
+                if (g_ckIdx >= g_ckEnds.size()) {
+                    // Last chunk handed out: only now is the frame really delivered.
+                    g_inboxBytes -= g_inbox.front().size();
+                    g_inbox.pop_front();
+                    g_ckEnds.clear();
+                    g_ckIdx = 0;
+                }
+            } else if (first && !g_inbox.empty()) {
+                logLine("INFO", "poll: output buffer too small to deliver anything, frame kept");
+            }
+        }
         arr += "]";
         copyOut(output, outputSize, arr);
         return 0;
@@ -470,12 +714,26 @@ __declspec(dllexport) int __stdcall RVExtensionArgs(char *output, int outputSize
         copyOut(output, outputSize, "ok");
         return 0;
     }
+    if (fn == "resume") {
+        // resume(token): the per-client secret; spliced into the replayed join.
+        std::string tok = trimQ(arg(0));
+        bool hex = tok.size() <= 128;
+        for (char ch : tok) if (!((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F'))) hex = false;
+        if (!hex) { copyOut(output, outputSize, "bad token"); return 1; }
+        { std::lock_guard<std::mutex> lk(g_mu); g_resumeToken = tok; }
+        copyOut(output, outputSize, "ok");
+        return 0;
+    }
+    if (fn == "openConsole") {
+        copyOut(output, outputSize, openConsole(arg(0)));
+        return 0;
+    }
     if (fn == "disconnect") {
         g_run.store(false);
         copyOut(output, outputSize, "ok");
         return 0;
     }
-    copyOut(output, outputSize, "EEM v1: connect|poll|send|disconnect");
+    copyOut(output, outputSize, "EEM v1: connect|poll|send|resume|openConsole|disconnect");
     return 3;
 }
 

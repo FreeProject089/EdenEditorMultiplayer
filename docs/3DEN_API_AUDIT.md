@@ -431,3 +431,233 @@ the run immediately before the fix, on the same build otherwise.
   rects and mis-aims every click.
 - The main menu's tile grid is layout-dependent (the active tab changes it), so
   always screenshot before clicking rather than assuming coordinates.
+
+## 12. The in-game HTML panel (CT_WEBBROWSER) — what is verified and what is not
+
+Written 2026-09-29, **before any engine run**. Nothing in this section is
+ENGINE-VERIFIED for EEM. It separates three kinds of claim so nobody reads a
+green check as "works in Eden".
+
+### Design (decided)
+
+`RscDisplayEEM` hosts one `CT_WEBBROWSER` (type 106, Arma >= 2.20, idc 200)
+loading `\eem\ui\panel.html`, a single self-contained page built from
+`addon/ui-src/` by `tools/gen_panel.cjs`. Native chrome (title, LED, Close)
+stays; native FALLBACK controls (idc 95..98) replace the panel if the page does
+not say HELLO within 3 s, with a button that opens the launcher window.
+
+Bridge, taken from the arma-webui project (github.com/doombadroid/arma-webui,
+its `functions/fn_init.sqf`, `ui/webui.js`, `docs/FINDINGS.md`):
+
+| Direction | Mechanism | Where |
+|---|---|---|
+| page -> SQF | `A3API.SendAlert(json)` -> control event handler `JSDialog`, which must return a Boolean | `bridge.js`, `fn_panelInit.sqf` (one-line handler, work in a spawn) |
+| SQF -> page | `ctrlWebBrowserAction ["ExecJS", "..."]`, payload as `["ToBase64", json]` | `fn_panelPush.sqf`, `fn_panelResolve.sqf` |
+| whitelist | `CfgCommands >> allowedHTMLLoadURIs[] +=` | `config.cpp`: three regex-valid entries (see "Measured 2026-09-29" below; the earlier single-backslash spellings were wrong) |
+
+### Verified by tests in this repository (no engine)
+
+- Envelope, id matching, out-of-order answers, error answers, timeouts, the
+  `ui.query` round trip, HELLO retry/give-up, no-API mode, hex validation:
+  `node tools/panel_bridge.test.mjs` (bridge run in a node `vm` with a fake
+  `A3API`).
+- Chunking: any frame over 8000 characters is split into `CHUNK` frames of at
+  most ~8100 characters, all plain ASCII (`\uXXXX`), so characters equal bytes and
+  the 10240 cap cannot be exceeded; reassembly in order returns the original
+  message, including quotes, backslashes, CJK and astral characters.
+- `panel.html` static scan: no `fetch`, XHR, WebSocket, storage, `<script src>`,
+  `<link>`, `<iframe>`, `@import`, `eval`, or `http(s)://` (the generator writes
+  every slash of embedded data as an escaped slash so a scheme separator cannot
+  occur even inside a document).
+- Structure: `tools/check_dialog.cjs` (every button has an attached
+  `ButtonClick`, fallback group hidden at open and shown by `fn_panelFallback`,
+  every name the page calls has a `case` in `fn_panelCall.sqf`),
+  `--selftest` proves each of those fails when broken;
+  `tools/config_geometry.py` (no overlap, EN and FR text fits, read-only);
+  `tools/check_idc.cjs`; `tools/config_lint.cjs`; `tools/sqf_lint.cjs`.
+- The page renders and behaves in an ordinary browser through its preview mock
+  (`eemMock`, active only when `A3API` is absent): all seven views, hex
+  validation with live preview, confirmation dialogs.
+
+### Taken from arma-webui's measurements, NOT re-measured here (UNVERIFIED in Eden)
+
+- A page outside `allowedHTMLLoadURIs` gets no `A3API` and fails silently. Their
+  pages are in a **mission** PBO; ours is in an **addon** PBO. Which spelling of
+  the path the engine matches for an addon is unknown, hence four entries.
+- The `JSDialog` handler must return a Boolean or the browser stays blocked.
+- Page -> SQF messages are truncated at 10240 characters (they measured
+  ASCII; whether bytes or UTF-16 units are counted is untested, so the bridge
+  assumes bytes and sends ASCII).
+- `ExecJS` before the page can receive it is dropped, so SQF queues until HELLO.
+- `loadFile` can be a disabled command that aborts the script (their FINDINGS
+  11): EEM never calls it. The retry uses `ctrlWebBrowserAction ["LoadFile", ...]`,
+  which is a different command and is itself UNVERIFIED.
+- Animation is clamped to ~1 fps when Arma is not launched through Steam. The
+  panel has no animation, so this is cosmetic.
+
+### UNVERIFIED — requires an Arma 3 Eden runtime run
+
+1. That `CT_WEBBROWSER` renders inside a dialog created with `createDialog` in
+   **3DEN** at all. The reference project proves mission displays only. If it
+   does not, the 3 s watchdog shows the fallback; AT21 then reports SKIP with
+   the measurement and AT21b checks the fallback is what is on screen.
+2. That `\eem\ui\panel.html` (config `url =`) and the `LoadFile` retry resolve
+   for a PBO with prefix `eem`, and which `allowedHTMLLoadURIs` spelling matches.
+3. That `A3API` is injected for a page loaded from an addon PBO.
+4. That keyboard input reaches an `<input>` while a 3DEN dialog has focus, and
+   that Esc reaches the page (the page forwards it to SQF, which closes the
+   window) or the display.
+5. `get3DENIconsVisible` / `get3DENLinesVisible` return `[shownInMap, shownInScene]`
+   (two booleans) and the setters take the same two. The earlier `[[type, state], ...]`
+   reading was wrong: see "Measured 2026-09-29".
+6. That `BIS_fnc_3DENNotification` is shown while the EEM dialog is open (it is a
+   3DEN display element; the dialog is drawn over it).
+7. That `fromJSON` accepts the `\uXXXX` escapes the bridge sends for non-ASCII.
+8. The `ui.query` / `ui.result` (contract C1) and `frag` (C2) server side, and
+   the `EEM_fnc_panelTap` call from `fn_dispatchMsg.sqf` (C3), which other
+   workstreams own.
+9. Ultra-wide screens: the window is laid out in fractions of the screen, so it
+   stretches with the aspect ratio. `config_geometry.py` measures for 16:9.
+
+### Bugs fixed on the native side (found by reading, listed so they are not re-found)
+
+- `fn_openWebUi.sqf` inverted its type check and overwrote every view with
+  `"git"`; it also fired into an unconnected transport and reported with
+  `systemChat`, which Eden does not draw. It now refuses visibly when offline.
+- `fn_menuRefresh.sqf` left through `exitWith` after the LED, so the status word
+  was never set (header read OFFLINE for ever), and nothing called it on open.
+- `menuOnLoad` / `menuStatus` were two racing copies of one initialisation, and
+  `menuTab` clamped to a dialog that had one panel. There is one path now.
+- `fn_menuCopyInfo.sqf` tested `isText` on a class path, so the version it put
+  in a bug report was always the hardcoded default.
+- `ui.opening` existed in no table; added with `ui.notConnected`, `ui.needLauncher`.
+- Every `systemChat` in `fn_menu*.sqf` now goes through `EEM_fnc_menuSay`
+  (3DEN notification + RPT + panel toast).
+- `tools/config_geometry.py` no longer rewrites `config.cpp` when run.
+
+### How to verify (next engine run)
+
+Build with `python tools/pack_pbo.py --force-autotest`, open Eden, and read the
+RPT for, in order: `panelInit: handlers attached`, `PageLoaded fired`,
+`HELLO received N s after open` (healthy: well under 1 s), then `AT21 panel:` and
+`DONE`. `panel FALLBACK: reason=...` with `pageLoadedAt=-1` means the page never
+loaded (whitelist or control not rendering); with a value but no HELLO it means
+`A3API` was not injected.
+
+### Addon integration pass (resume token, identity, isolated AT15c)
+
+Written from source and tests, NOT from an Arma run: none of it is engine-verified yet.
+
+- **Resume token.** `session.created.resumeToken` / `session.state.you.resumeToken` are stored by
+  `EEM_fnc_resumeStore` (bound to session + clientId, never logged, handed to the extension with
+  `callExtension ["resume", [token]]`). Every join path adds it through `EEM_fnc_identityAttach`
+  (`fn_netConnect`, `join.request` in `fn_dispatchMsg`, `fn_panelJoin`, `fn_panelHost`), together
+  with the display name (`EEM_displayName`, else the profile name) and `EEM_myColor`. The
+  extension rejoins by itself after a dropped socket and splices the token into the replayed join.
+  Autotest: AT27 (scoping), AT26 (same-session `session.state` does not rebaseline).
+- **AT15c is no longer a SKIP.** It now runs in the scheduled tail of `fn_autotest.sqf`, with the
+  apply queue drained first, one entity, one undo, one redo, and empty identity maps for the
+  duration. Its verdict (PASS or FAIL) is the first real measurement of the redo; read
+  `[EEM-AT] AT15c isolated:` in the RPT, which lists every intermediate step. AT24 (duplicate
+  create) and AT25 (undo -> redo -> undo of a transform) use the same harness.
+- **New tests without engine dependency:** AT22 (`jsonParse` of truncated input is nil), AT23
+  (`fragFeed` reassembly, mismatched `n`, index outside `n`).
+- **Pending on the engine:** which `allowedHTMLLoadURIs` spelling the engine matches; whether the
+  `copy` gesture flag survives the JSDialog bridge (`isTrusted` is read on the page).
+
+### AT15c root cause (run 2026-09-29 18:27, measured)
+
+`FAIL AT15c.redone ... redoOpKeepsUuid=true resolved=false queueLeft=0`. The log ruled out the
+suspected queue/idempotency causes: undo applied (`applyDispatch pop seq=7 delete`, entity gone),
+redo op kept the uuid, `apply rev=2 type=entity.create own=true skipMutation=false`, pop seq=8 with
+`left=0`, and `edenOfUuid: not registered` BEFORE the create (so the guard did not skip). After
+that, no `applyCreate ok`, no `register`, no SKIP/REFUSED/FAILED: the create silently produced nothing.
+
+Cause: `EEM_kindsList` assumed `all3DENEntities` order `[groups, ..., objects]` (objects at index 6).
+The same run measured the real shape: `shape all3DENEntities=[[1,["OBJECT"]],[1,["GROUP"]],...]`,
+so objects are index 0. `snapshotLocal` records that index as `catIndex`; `makeCreateOp` and
+`invertOp` turned it into `kind`; a soldier therefore carried `kind="Group"`, and
+`create3DENEntity ["Group","B_Soldier_F",pos]` creates nothing. Every create built from a live
+entity (redo, undo of a delete) was affected; creates built with an explicit kind (AT6a, AT24,
+restore) were not, which is why only AT15b/AT15c showed it.
+
+Fix: `EEM_kindsList = ["Object","Group","Trigger","Logic","Waypoint","Marker","Layer"]`
+(`fn_preInit`, `fn_kindAt`), default catIndex `6` -> `0` in `fn_baselineSet` and `fn_makeDeleteOp`.
+Traces added: `[EEM] applyCreate creating uuid kind class` (unconditional) and
+`[EEM-AT] AT15c redo payload kind=... class=...`.
+Not verified in engine. Latent: `fn_restoreSnapshot` treats index 0 as groups (`_ci == 0`), so its
+two delete passes run in the opposite order to the comment (objects last); AT16 still passes.
+
+## Measured 2026-09-29 (RPT `arma3_x64_2026-09-29_18-27-39.rpt`): the web panel in Eden
+
+**Confirmed in an engine run.**
+
+- `CT_WEBBROWSER` (type 106) renders and works inside a 3DEN dialog:
+  `panel: HELLO received 0.31 s after open, bridge is up`; AT21 PASS (ping round trip 14 ms,
+  reopen gives a fresh HELLO). `A3API` is bound for a page loaded from the addon PBO.
+  Run summary: `DONE pass=40 fail=1 skip=2`, `failed=["AT15c.redone"]` (fixed since, see above).
+
+**Whitelist entries are regexes.** Every `allowedHTMLLoadURIs` entry is compiled by the engine as a
+regular expression, the glob `*` becoming `.*`. Each single-backslash spelling failed, dozens of times
+per run:
+
+```
+Regex error on 'eem\ui\.*' err 'regex_error(error_escape)...'
+```
+
+A backslash is a regex escape, so a literal one must be written doubled. A config string does not
+unescape, so the file must contain two backslash characters for the regex to receive an escaped
+backslash. The bridge worked anyway (A3API was bound), so the old entries were noise, not the gate.
+Now, in `config.cpp` (each backslash below is doubled in the file exactly as shown):
+
+```
+allowedHTMLLoadURIs[] += { "\\eem\\ui\\*", "eem\\ui\\*", "eem/ui/*" };
+```
+
+Forward slashes need no escape and are kept in case the engine compares the path in that form.
+NOT measured: which of the three the engine actually matches. Since the bridge was up while none of
+the old entries compiled, the whitelist may not be what gates `A3API` for addon pages; the next run
+should show whether the `Regex error` lines are gone. `tools/panel_bridge.test.mjs` fails on any
+lone backslash or non-compiling entry.
+
+**Scene overlays: the first `menuScene` used the wrong shape.** `menuScene: hid 0 icon group(s) and
+0 line group(s)` and the terrain location label ("Camp Rogain", white text, map pin) still drew on
+top of the panel. The BIKI data (acemod/arma3-wiki, `dist` branch: `get3DENIconsVisible`,
+`set3DENIconsVisible`, `set3DENLinesVisible`, since 1.56) gives:
+
+```
+get3DENIconsVisible params ["_shownInMap", "_shownInScene"];   // two Booleans
+set3DENIconsVisible [showMap, showScene];                      // same for Lines
+set3DENIconsVisible [false, false];                            // "Hide all icons"
+```
+
+The code looked for `[[type, state], ...]` pairs, found none, hid nothing, and logged the 0. Now
+`fn_menuScene.sqf` hides the scene overlay with `[oldMap, false]` (icons and lines), restores the
+array the getter returned on close (`onUnload`), and logs `before hide`, `set ... now`, `restored`.
+UNVERIFIED: that the scene flag also covers the terrain location labels. The log line prints the
+getter result and the state after the set; the next run settles it.
+
+**Second lever, off by default, for the next run.** `EEM_hideActions` (missionNamespace) is a list of
+`do3DENAction` ids that `menuScene` runs on open and runs again on close (a toggle is flipped back).
+Nothing is toggled unless the list is set, because a toggle action flips an unknown state. Set it
+from the debug console before opening the window:
+
+```
+missionNamespace setVariable ["EEM_hideActions", ["ToggleMapIDs"]];
+```
+
+Candidates, none verified for location labels: `ToggleMapIDs` (exists; toggles map object ids, so
+probably not the label); the `action =` strings of the View menu items in Display3DEN's config
+(`display3DEN >> Controls >> MenuStrip >> Items >> View`). The BIKI actions page could not be read from
+this machine (HTTP 403), so no other action name is asserted. Fallback that needs no API: the panel is
+90 % of the safe zone on a 0.92-alpha backdrop that covers the whole screen (`safeZoneXAbs`), so a
+label the engine draws BEFORE the UI is hidden behind it; a label drawn AFTER the UI (as measured) is
+not, and stays UNVERIFIED until the next run with the fix above.
+
+**Layout facts.** The web path shows only the backdrop (idc 9) and the web control (idc 200); the
+native header, LED, status word and Close belong to the fallback path (`fn_panelFallback`, after the
+3 s watchdog). The page owns the chrome: brand, connection stamp, refresh, an X close button and Esc
+(both send `CALL close`; an open confirmation dialog is cancelled first). The root font size follows
+the control's pixel height (16 px per 1000 px, 15..32 px). `tools/config_geometry.py` evaluates the
+`safeZone*` expressions for 16:9 and 21:9 at safe zones of 1.0 and 0.75 (a model: it assumes the safe
+zone is the centred fraction of the screen; real values depend on the UI size setting).

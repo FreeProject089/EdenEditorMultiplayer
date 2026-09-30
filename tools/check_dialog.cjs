@@ -1,229 +1,254 @@
-// Consistency check between the Eden dialog layout (config.cpp) and the SQF
-// that drives it.
+// Consistency check between the EEM window (addon/config.cpp RscDisplayEEM), the
+// SQF that drives it, and the HTML panel it hosts.
 //
-// Two invariants, both learned the hard way:
+//   node tools/check_dialog.cjs              check the repository
+//   node tools/check_dialog.cjs --selftest   prove the check can FAIL (see below)
 //
-//  1. Every `displayCtrl <idc>` in the SQF must exist in config.cpp. A
-//     displayCtrl on a missing id returns null, and the event handler is then
-//     silently never attached: a button that renders and does nothing. That is
-//     the class of bug this repo shipped once (the four branch menu entries
-//     were declared but never listed) and once again (idc 17 vanished during a
-//     renumbering).
+// The window is now three layers (native chrome, native fallback, a web panel),
+// and each has its own way of "renders and does nothing". One invariant per way:
 //
-//  2. Every RscButton in the layout must be wired by some SQF. A button nobody
-//     wires is the "Close does nothing" report. This check used to hardcode
-//     the previous dialog's ids 40..44, which is why it flagged five innocent
-//     controls when the layout was rebuilt. The list is now DERIVED from the
-//     classes, so it cannot rot.
+//  1. Every `displayCtrl <idc>` in the dialog SQF exists in config.cpp. A
+//     displayCtrl on a missing id returns null and the handler is silently never
+//     attached: a button that renders and does nothing.
 //
-//  3. Every control in the layout must be OWNED by exactly one panel, or be
-//     declared chrome that is deliberately always visible. An unowned control
-//     is one that fn_menuTab never hides, so it draws over whichever tab is
-//     open. This is not hypothetical: idc 78 (the Host "Private" button) sat in
-//     the 70..78 footer range and rendered on every tab, and the About tab's
-//     fourteen RscText controls were unowned for a whole session until a
-//     screenshot showed the About text drawn over the Join fields.
+//  2. Every RscButton has a ButtonClick handler that is ATTACHED in fn_menuWire.
+//     Merely mentioning the idc is not wiring it. The previous version of this
+//     check accepted `displayCtrl 74` anywhere, and fn_menuLocalize also says
+//     `displayCtrl 74` (to set the label), so deleting the real handler still
+//     passed. The variable that holds the control must be the target of a
+//     ctrlAddEventHandler ["ButtonClick", ...].
 //
-//     The ownership table is read out of fn_menuTab.sqf rather than restated
-//     here, so this check and the SQF can never drift apart silently. The flat
-//     `_owned` array in that file is the single source; `_panels` is the part
-//     that gets toggled.
+//  3. Two paths, and every control belongs to exactly one. The WEB path is the
+//     backdrop (idc 9) and the web control: the page owns the whole chrome, so
+//     NOTHING native may be visible with it. Everything else is the FALLBACK
+//     group (native card: frame, header, LED, Close, fallback text and buttons).
+//     The group is read out of fn_menuOnLoad (the list it hides) and must equal
+//     the list fn_panelFallback shows, and the fallback must hide the web
+//     control. Otherwise a native header draws over the page (the duplicated
+//     header report) or the fallback text over the panel.
 //
-// Run: node tools/check_dialog.cjs
+//  4. Every name the page calls (act/EEMP.call/B.call in addon/ui-src/app.js) is
+//     a `case` in fn_panelCall.sqf. A page button whose name has no case is
+//     answered "unknown-method": the same defect one layer up, and invisible
+//     until somebody clicks it.
+//
+//  5. Every EEM_fnc_<x> used by the dialog SQF is declared in CfgFunctions, and
+//     every idc AT13 (the autotest contract) expects exists.
+//
+// `--selftest` mutates the sources IN MEMORY and asserts that the check fails
+// for each: a dead native button, a page name with no SQF case, a fallback that
+// does not hide the web control, a missing idc. A checker that has never been
+// seen failing is a checker nobody can believe (AGENTS 4.14).
 
 const fs = require('fs');
 const path = require('path');
 
-const cfg = fs.readFileSync('addon/config.cpp', 'utf8');
-const start = cfg.indexOf('class RscDisplayEEM');
-if (start < 0) { console.error('RscDisplayEEM not found'); process.exit(1); }
-const dlg = cfg.slice(start);
+const ROOT = path.join(__dirname, '..');
+const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 
-const idc = new Set();
-for (const m of dlg.matchAll(/idc\s*=\s*(\d+)\s*;/g)) idc.add(m[1]);
-
-// Derive the button set from the layout instead of hardcoding it.
-const buttons = new Set();
-for (const m of dlg.matchAll(/class\s+(\w+)\s*:\s*RscButton\s*\{([^}]*)\}/g)) {
-  const id = (m[2].match(/idc\s*=\s*(\d+)/) || [])[1];
-  if (id) buttons.add(id);
+/** Blank out // comments and /* *\/ comments so a comment cannot satisfy a check. */
+function stripComments(s) {
+  return s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^[ \t]*\/\/.*$/gm, '').replace(/([^:"'])\/\/[^\n]*/g, '$1');
 }
 
-// All dialog-related SQF, not just two files: the wiring is spread across
-// menuOnLoad, menuTab, menuRefresh and the per-tab action functions.
-const fnDir = path.join('addon', 'functions');
-const sqfFiles = fs.readdirSync(fnDir).filter((f) => /^fn_menu.*\.sqf$/.test(f));
-const sqf = sqfFiles.map((f) => fs.readFileSync(path.join(fnDir, f), 'utf8')).join('\n');
-
-let bad = 0;
-
-for (const m of sqf.matchAll(/displayCtrl\s+(\d+)/g)) {
-  if (!idc.has(m[1])) {
-    console.error(`SQF references idc ${m[1]} which config.cpp does NOT define -> that control stays null and the handler is never attached`);
-    bad++;
-  }
+function loadSources() {
+  const fnDir = path.join(ROOT, 'addon', 'functions');
+  const sqfNames = fs.readdirSync(fnDir).filter((f) => /^fn_(menu|panel)\w*\.sqf$/.test(f) || f === 'fn_openWebUi.sqf');
+  const sqf = {};
+  for (const f of sqfNames) sqf[f] = fs.readFileSync(path.join(fnDir, f), 'utf8');
+  return {
+    cfg: read('addon/config.cpp'),
+    sqf,
+    app: read('addon/ui-src/app.js'),
+    autotest: read('addon/functions/fn_autotest.sqf')
+  };
 }
 
-// A control can be wired from inside a counted loop, e.g. the eight colour
-// swatches are `displayCtrl (90 + _i)` inside `for "_i" from 0 to 7`. A literal
-// search for "displayCtrl 90" cannot see that, and would report eight dead
-// buttons for a row that works. So expand loops into the idc range they cover.
-//
-// The loop must contain a ctrlAddEventHandler. Merely touching a control in a
-// loop is NOT wiring it: fn_menuShowYou repaints the same eight swatches to
-// show which one is selected, and if that counted, deleting the real handler
-// loop would still pass. The whole point of this check is to catch a button
-// that renders and does nothing, so "displayed" must not satisfy it.
-//
-// Only the shapes actually used are recognised, and an unrecognised loop is
-// left alone: guessing would turn a checker into a source of false alarms, and
-// a false alarm here is expensive because it trains you to ignore the tool.
-function expandLoopedIdcs(sqf) {
-  const wired = new Set();
-  const re = /for\s+"_?[A-Za-z0-9]+"\s+from\s+(\d+)\s+to\s+(\d+)\s+do\s*\{([\s\S]*?)\n\s*\}/g;
+/** Everything the check reports, as an array of strings (empty = clean). */
+function check(src) {
+  const problems = [];
+  const info = [];
+  const cfg = src.cfg;
+  const start = cfg.indexOf('class RscDisplayEEM');
+  if (start < 0) return { problems: ['RscDisplayEEM not found in config.cpp'], info };
+  const dlg = cfg.slice(start);
+
+  // ---- controls: every class with an idc, and its base
+  const classes = [];
+  const reClass = /class\s+(\w+)\s*(?::\s*(\w+))?\s*\{/g;
   let m;
-  while ((m = re.exec(sqf)) !== null) {
-    const body = m[3];
-    if (!/ctrlAddEventHandler/.test(body)) continue;
-    const from = Number(m[1]);
-    const to = Number(m[2]);
-    // base + _var, e.g. displayCtrl (90 + _i)
-    const arith = /displayCtrl\s*\(\s*(\d+)\s*\+\s*_?[A-Za-z0-9]+\s*\)/g;
-    let a;
-    while ((a = arith.exec(body)) !== null) {
-      const base = Number(a[1]);
-      for (let i = from; i <= to; i++) wired.add(base + i);
+  while ((m = reClass.exec(dlg)) !== null) {
+    let depth = 0;
+    let j = dlg.indexOf('{', m.index);
+    const open = j;
+    for (;;) {
+      if (dlg[j] === '{') depth += 1;
+      else if (dlg[j] === '}') { depth -= 1; if (depth === 0) break; }
+      j += 1;
     }
-    // The bare loop variable, e.g. displayCtrl _i. The colour picker uses this
-    // form - `for "_i" from 400 to 439` - because its ids ARE the range, so
-    // there is no base to add. Without this the 40 picker cells read as dead
-    // buttons.
-    const loopVar = new RegExp('for\\s+"' + m[0].match(/for\s+"([^"]+)"/)[1] + '"');
-    if (loopVar.test('for "_i"') || /displayCtrl\s+_i\b/.test(body)) {
-      for (let i = from; i <= to; i++) wired.add(i);
-    }
-    // A range test inside the same body, e.g. if ((_x >= 90) && {(_x <= 97)})
-    const range = /\(\s*_?[A-Za-z0-9]+\s*>=\s*(\d+)\s*\)\s*&&\s*\{\s*\(\s*_?[A-Za-z0-9]+\s*<=\s*(\d+)\s*\)/g;
-    let r;
-    while ((r = range.exec(body)) !== null) {
-      for (let i = Number(r[1]); i <= Number(r[2]); i++) wired.add(i);
-    }
+    const body = dlg.slice(open, j);
+    // Direct properties only: `Controls` and the display itself CONTAIN the idcs
+    // of their children and must not be read as owning the first one.
+    let direct = body.slice(1);
+    for (let k = 0; k < 6; k++) direct = direct.replace(/\{[^{}]*\}/g, '');
+    const id = /\bidc\s*=\s*(\d+)\s*;/.exec(direct);
+    if (id) classes.push({ name: m[1], base: m[2] || '', idc: Number(id[1]), body: direct });
   }
-  return wired;
+  const idcs = new Set(classes.map((c) => c.idc));
+  const buttons = classes.filter((c) => c.base === 'RscButton').map((c) => c.idc);
+  const web = classes.filter((c) => /\btype\s*=\s*106\s*;/.test(c.body)).map((c) => c.idc);
+  if (web.length !== 1) problems.push(`expected exactly one CT_WEBBROWSER (type 106) control, found ${web.length}`);
+
+  const dialogSqf = Object.values(src.sqf).join('\n');
+  const dialogSqfClean = stripComments(dialogSqf);
+
+  // ---- 1. displayCtrl targets exist
+  for (const d of dialogSqfClean.matchAll(/displayCtrl\s+(\d+)/g)) {
+    if (!idcs.has(Number(d[1]))) problems.push(`SQF references idc ${d[1]} which config.cpp does NOT define -> that control stays null and its handler is never attached`);
+  }
+
+  // fn_menuLocalize addresses controls through [idc, "key"] pairs, not displayCtrl N.
+  const locSrc = stripComments(src.sqf['fn_menuLocalize.sqf'] || '');
+  for (const d of locSrc.matchAll(/\[\s*(\d+)\s*,\s*"/g)) {
+    if (!idcs.has(Number(d[1]))) problems.push(`SQF references idc ${d[1]} which config.cpp does NOT define -> that control stays null and its label is never set`);
+  }
+
+  // ---- 2. every button has an attached ButtonClick handler in fn_menuWire
+  const wire = stripComments(src.sqf['fn_menuWire.sqf'] || '');
+  if (!wire) problems.push('fn_menuWire.sqf is missing');
+  const wired = new Set();
+  for (const a of wire.matchAll(/(_\w+)\s*=\s*_d\s+displayCtrl\s+(\d+)\s*;/g)) {
+    const v = a[1].replace(/[$]/g, '\\$');
+    if (new RegExp(`${v}\\s+ctrlAddEventHandler\\s*\\[\\s*"ButtonClick"`).test(wire)) wired.add(Number(a[2]));
+  }
+  for (const id of buttons) {
+    if (!wired.has(id)) problems.push(`config.cpp declares a button on idc ${id} with no ButtonClick handler attached in fn_menuWire.sqf -> a dead button`);
+  }
+  for (const id of wired) {
+    if (!buttons.includes(id)) problems.push(`fn_menuWire.sqf attaches a ButtonClick to idc ${id}, which is not an RscButton in config.cpp`);
+  }
+  info.push(`buttons: ${buttons.sort((a, b) => a - b).join(', ')}  wired: ${[...wired].sort((a, b) => a - b).join(', ')}`);
+
+  // ---- 3. ownership: chrome / web / fallback
+  const BACKDROP = [9];
+  const onload = stripComments(src.sqf['fn_menuOnLoad.sqf'] || '');
+  const hideList = (/forEach\s*\[([\d,\s]+)\]/.exec(onload) || [, ''])[1].split(',').map((s) => s.trim()).filter(Boolean).map(Number);
+  const fbSrc = stripComments(src.sqf['fn_panelFallback.sqf'] || '');
+  const shown = new Set();
+  // the fallback shows its group as a forEach list, like fn_menuOnLoad hides it
+  for (const l of (/forEach\s*\[([\d,\s]+)\]/.exec(fbSrc) || [, ''])[1].split(',').map((q) => q.trim()).filter(Boolean)) {
+    if (/ctrlShow\s+true/.test(fbSrc)) shown.add(Number(l));
+  }
+  // fn_panelFallback assigns each control to a variable, then shows it
+  for (const a of fbSrc.matchAll(/(_\w+)\s*=\s*_d\s+displayCtrl\s+(\d+)\s*;/g)) {
+    const v = a[1];
+    if (new RegExp(`${v}\\s+ctrlShow\\s+true`).test(fbSrc)) shown.add(Number(a[2]));
+    if (web.includes(Number(a[2])) && new RegExp(`${v}\\s+ctrlShow\\s+false`).test(fbSrc)) shown.add(-Number(a[2]));
+  }
+  const owned = new Map();
+  for (const id of BACKDROP) owned.set(id, (owned.get(id) || 0) + 1);
+  for (const id of web) owned.set(id, (owned.get(id) || 0) + 1);
+  for (const id of hideList) owned.set(id, (owned.get(id) || 0) + 1);
+  for (const [id, n] of owned) if (n > 1) problems.push(`idc ${id} is claimed ${n} times (backdrop / web / fallback) -> ownership is ambiguous`);
+  for (const id of idcs) {
+    if (!owned.has(id)) problems.push(`config.cpp defines idc ${id} that is backdrop, web nor fallback -> it is visible in the web path, next to the page's own header`);
+  }
+  for (const id of owned.keys()) if (!idcs.has(id)) problems.push(`ownership names idc ${id} which config.cpp does NOT define`);
+  if (hideList.length === 0) problems.push('fn_menuOnLoad hides no fallback controls -> the fallback text would draw over the panel from the first frame');
+  for (const id of hideList) {
+    if (!shown.has(id)) problems.push(`fn_menuOnLoad hides idc ${id} but fn_panelFallback never shows it -> that control is unreachable`);
+  }
+  for (const id of web) {
+    if (!shown.has(-id)) problems.push(`fn_panelFallback does not hide the web control (idc ${id}) -> fallback and panel would overlap`);
+  }
+  info.push(`ownership: ${idcs.size} idc = ${BACKDROP.length} backdrop + ${web.length} web + ${hideList.length} fallback`);
+
+  // ---- 4. the page's vocabulary exists in SQF
+  const pageNames = new Set();
+  for (const a of src.app.matchAll(/\b(?:act|B\.call|EEMP\.call)\(\s*'([A-Za-z]+)'/g)) pageNames.add(a[1]);
+  if (/\bB\.query\(/.test(src.app)) pageNames.add('query');
+  const callSrc = stripComments(src.sqf['fn_panelCall.sqf'] || '');
+  const cases = new Set([...callSrc.matchAll(/case\s+"([A-Za-z]+)"\s*:/g)].map((x) => x[1]));
+  for (const n of pageNames) {
+    if (!cases.has(n)) problems.push(`app.js calls '${n}' but fn_panelCall.sqf has no case for it -> that button is answered "unknown-method"`);
+  }
+  for (const n of cases) {
+    if (!pageNames.has(n) && !['ping'].includes(n)) problems.push(`fn_panelCall.sqf handles "${n}" but nothing in app.js calls it -> dead handler (remove it or wire it)`);
+  }
+  info.push(`page vocabulary: ${pageNames.size} names, ${cases.size} SQF cases`);
+
+  // ---- 5. functions declared, AT13 contract, config escapes
+  const declared = new Set();
+  for (const d of cfg.matchAll(/class\s+(\w+)\s*\{\s*(?:preInit\s*=\s*1;\s*)?\}\s*;/g)) declared.add(d[1]);
+  for (const d of dialogSqfClean.matchAll(/EEM_fnc_(\w+)/g)) {
+    if (!declared.has(d[1])) problems.push(`SQF calls EEM_fnc_${d[1]} which is not declared in CfgFunctions`);
+  }
+  const want = (/private _want = \[([\d,\s]+)\]/.exec(src.autotest) || [, ''])[1].split(',').map((s) => s.trim()).filter(Boolean).map(Number);
+  for (const id of want) if (!idcs.has(id)) problems.push(`AT13 (fn_autotest.sqf) expects idc ${id}, which config.cpp does not define`);
+  for (const e of cfg.matchAll(/".*\\".*/g)) problems.push('config.cpp line has a \\" escape (breaks addon load): ' + e[0].trim().slice(0, 80));
+  if (!/onUnload\s*=\s*"[^"]*EEM_menuInitialised[^"]*EEM_fnc_menuScene/.test(dlg)) {
+    problems.push('RscDisplayEEM onUnload must clear EEM_menuInitialised AND restore the Eden scene (menuScene [false])');
+  }
+  // The backdrop must cover the WHOLE screen on any aspect ratio (safeZoneXAbs /
+  // safeZoneWAbs, not the safe zone) and be near-opaque, so Eden's toolbar and
+  // asset browser do not compete with the page.
+  const dim = classes.find((c) => c.idc === 9);
+  if (!dim || !/\bx\s*=\s*safeZoneXAbs/.test(dim.body) || !/\bw\s*=\s*safeZoneWAbs/.test(dim.body)) {
+    problems.push('the backdrop (idc 9) is missing or does not use safeZoneXAbs/safeZoneWAbs -> it does not cover an ultrawide screen and the window is not visibly modal');
+  } else {
+    const a = /colorBackground\[\]\s*=\s*\{[^}]*,\s*([0-9.]+)\s*\}/.exec(dlg.slice(dlg.indexOf('class EEM_Dim')));
+    if (!a || Number(a[1]) < 0.85) problems.push('the backdrop (idc 9) alpha is below 0.85 -> Eden shows through and the window does not read as modal');
+  }
+  const webCls = classes.find((c) => web.includes(c.idc));
+  if (webCls && !(/\bx\s*=\s*safeZoneX\b/.test(webCls.body) && /\bw\s*=\s*safeZoneW\b/.test(webCls.body))) {
+    problems.push('the web control does not use safeZone expressions for x/w -> it is not centred on every aspect ratio');
+  }
+  info.push(`dialog: ${idcs.size} idc defined, ${buttons.length} buttons, ${Object.keys(src.sqf).length} SQF files scanned`);
+  return { problems, info };
 }
 
-// `buttons` is built from regex matches, so its entries are STRINGS, while
-// expandLoopedIdcs produces NUMBERS. Set.has compares with SameValueZero, so
-// has("90") is false against a set holding 90, and every loop-wired idc reads as
-// dead. Both sides are coerced to Number here rather than trusting the caller.
-const looped = expandLoopedIdcs(sqf);
-for (const raw of [...buttons].sort((a, b) => Number(a) - Number(b))) {
-  const id = Number(raw);
-  if (!new RegExp(`displayCtrl\\s+${id}\\b`).test(sqf) && !looped.has(id)) {
-    console.error(`config.cpp declares a button on idc ${id} that no SQF wires -> a dead button`);
-    bad++;
-  }
-}
-if (looped.size) {
-  console.log(`loops: ${looped.size} idc(s) wired from a counted loop -> ${[...looped].sort((a, b) => a - b).join(',')}`);
+function run() {
+  const src = loadSources();
+  const { problems, info } = check(src);
+  for (const line of info) console.log(line);
+  for (const p of problems) console.error(p);
+  console.log(problems.length === 0 ? 'DIALOG OK' : `DIALOG PROBLEMS: ${problems.length}`);
+  return problems.length === 0 ? 0 : 1;
 }
 
-// No backslash-quotes anywhere in config.cpp: the Arma config parser treats
-// the backslash as a string terminator and the whole addon fails to load.
-for (const m of cfg.matchAll(/".*\\".*/g)) {
-  console.error('config.cpp line has a \\" escape (breaks addon load): ' + m[0].trim().slice(0, 80));
-  bad++;
+function selftest() {
+  const base = loadSources();
+  const clean = check(base);
+  if (clean.problems.length) {
+    console.error('selftest: the repository itself is not clean, fix that first:\n  ' + clean.problems.join('\n  '));
+    return 1;
+  }
+  const clone = () => ({ cfg: base.cfg, sqf: Object.assign({}, base.sqf), app: base.app, autotest: base.autotest });
+  const cases = [
+    ['a native button with no handler', (s) => { s.sqf['fn_menuWire.sqf'] = s.sqf['fn_menuWire.sqf'].replace(/_b95 ctrlAddEventHandler \["ButtonClick"[^\n]*\n/, ''); }, /idc 95 with no ButtonClick/],
+    ['a handler that only mentions the idc in the label list', (s) => { s.sqf['fn_menuWire.sqf'] = s.sqf['fn_menuWire.sqf'].replace(/_b74 ctrlAddEventHandler \["ButtonClick"[^\n]*\n/, ''); }, /idc 74 with no ButtonClick/],
+    ['a page name with no SQF case', (s) => { s.app = s.app + "\nact('doesNotExist', []);\n"; }, /doesNotExist.*unknown-method/],
+    ['a dead SQF handler', (s) => { s.sqf['fn_panelCall.sqf'] = s.sqf['fn_panelCall.sqf'].replace('case "verify": {', 'case "neverCalled": {'); }, /never called|nothing in app.js calls it|no case/],
+    ['a fallback that leaves the web control visible', (s) => { s.sqf['fn_panelFallback.sqf'] = s.sqf['fn_panelFallback.sqf'].replace('_web ctrlShow false;', ''); }, /does not hide the web control/],
+    ['a fallback control that is never shown', (s) => { s.sqf['fn_panelFallback.sqf'] = s.sqf['fn_panelFallback.sqf'].replace('19, 74, 95', '19, 95'); }, /never shows it/],
+    ['a native control left visible in the web path', (s) => { s.sqf['fn_menuOnLoad.sqf'] = s.sqf['fn_menuOnLoad.sqf'].replace('19, 74, 95', '19, 95'); }, /idc 74 that is backdrop, web nor fallback/],
+    ['a backdrop that stops covering the screen', (s) => { s.cfg = s.cfg.replace('x = safeZoneXAbs - 0.2;', 'x = 0.1;'); }, /backdrop \(idc 9\)/],
+    ['a see-through backdrop', (s) => { s.cfg = s.cfg.replace('{0.071, 0.078, 0.059, 0.92}', '{0.071, 0.078, 0.059, 0.4}'); }, /alpha is below/],
+    ['an idc referenced in SQF that config lacks', (s) => { s.sqf['fn_menuLocalize.sqf'] = s.sqf['fn_menuLocalize.sqf'].replace('[74, "action.close"]', '[75, "action.close"]'); }, /idc 75 which config.cpp does NOT define/],
+    ['a control nobody owns', (s) => { s.cfg = s.cfg.replace('class EEM_Accent : RscText {\n            idc = 19;', 'class EEM_Accent : RscText {\n            idc = 19;\n        };\n        class EEM_Stray : RscText {\n            idc = 33;'); }, /idc 33 that is backdrop, web nor fallback/],
+    ['a panel without the scene restore on unload', (s) => { s.cfg = s.cfg.replace('[false] call EEM_fnc_menuScene;', ''); }, /onUnload must clear/]
+  ];
+  let bad = 0;
+  for (const [label, mutate, expect] of cases) {
+    const s = clone();
+    mutate(s);
+    const r = check(s);
+    const hit = r.problems.some((p) => expect.test(p));
+    console.log(`${hit ? '  ok  ' : '  FAIL'} the check fails for: ${label}${hit ? '' : '   (got: ' + (r.problems.join(' | ') || 'no problem reported') + ')'}`);
+    if (!hit) bad += 1;
+  }
+  console.log(bad === 0 ? `selftest: ${cases.length} mutations all detected` : `selftest: ${bad} mutation(s) NOT detected`);
+  return bad === 0 ? 0 : 1;
 }
 
-// Invariant 3: panel ownership. A control nobody hides draws over the tab.
-const menuTab = fs.readFileSync(path.join('addon', 'functions', 'fn_menuTab.sqf'), 'utf8');
-
-// The chrome, declared here rather than in the SQF. These are the controls that
-// are MEANT to stay on screen on every tab - the frame, the logo, the title,
-// the tab strip and the footer. fn_menuTab deliberately does not touch them, so
-// this list is the complete statement of "intentionally unowned", and it lives
-// in the check because that is what a check is for.
-const CHROME = [
-  10, 11, 12, 13, 14, 15, 19,   // card, header, title, status LED, status text, logo, accent
-  74, 96                        // close, open control window
-];
-
-const panelsBlock = menuTab.match(/private _panels = \[([\s\S]*?)\n    \];/);
-if (!panelsBlock) {
-  console.error('fn_menuTab.sqf has no `_panels` array -> panel ownership cannot be checked');
-  bad++;
-} else {
-  const groups = panelsBlock[1].match(/\[([^\]]*)\]/g) || [];
-  const owned = [];
-  for (const g of groups) for (const n of g.match(/\d+/g) || []) owned.push(Number(n));
-
-  const seen = new Map();
-  for (const n of [...owned, ...CHROME]) seen.set(n, (seen.get(n) || 0) + 1);
-  for (const [n, c] of [...seen].sort((a, b) => a[0] - b[0])) {
-    if (c > 1) {
-      console.error(`idc ${n} is claimed ${c} times (a panel or the chrome list) -> ownership is ambiguous`);
-      bad++;
-    }
-  }
-  for (const n of seen.keys()) {
-    if (!idc.has(String(n))) {
-      console.error(`ownership list names idc ${n} which config.cpp does NOT define -> stale entry`);
-      bad++;
-    }
-  }
-  for (const g of groups) {
-    for (const n of g.match(/\d+/g) || []) {
-      if (!idc.has(n)) {
-        console.error(`a panel lists idc ${n} which config.cpp does NOT define -> stale entry, and the control it replaced is never hidden`);
-        bad++;
-      }
-    }
-  }
-  for (const n of [...idc].sort((a, b) => Number(a) - Number(b))) {
-    if (!seen.has(Number(n))) {
-      console.error(`config.cpp defines idc ${n} that is in NO panel and is not declared chrome -> it is never hidden and draws over every tab`);
-      bad++;
-    }
-  }
-  console.log(`ownership: ${seen.size} idc owned (${idc.size} defined, ${groups.length} panels + ${CHROME.length} chrome)`);
-
-  // The tab strip must have exactly as many buttons as there are panels, and
-  // `if (_tab > N)` in menuTab must agree. A mismatch means the last tab is
-  // unreachable or the clamp is off by one, and neither shows up in a test that
-  // only opens tab 0.
-  // The tab strip must reach every panel but one.
-  //
-  // The exception is the landing panel: the dialog opens there, and it has no
-  // button on the strip because the strip is the in-game way IN. So the count
-  // is allowed to be one short, and never more - two buttonless panels would
-  // mean one of them is unreachable rather than intentional.
-  const tabBtns = (menuTab.match(/private _tabs = \[([^\]]*)\]/) || [, ''])[1]
-    .split(',').map((s) => s.trim()).filter(Boolean);
-  if (groups.length !== tabBtns.length && groups.length !== tabBtns.length + 1) {
-    console.error(`fn_menuTab.sqf has ${groups.length} panels and ${tabBtns.length} tab buttons -> one panel is unreachable`);
-    bad++;
-  }
-  const clamp = menuTab.match(/_tab\s*>\s*(\d+)/);
-  if (clamp && Number(clamp[1]) !== groups.length - 1) {
-    console.error(`fn_menuTab.sqf clamps _tab to ${clamp[1]} but there are ${groups.length} panels -> the upper bound should be ${groups.length - 1}`);
-    bad++;
-  }
-  console.log(`panels: ${groups.length} groups, tab buttons ${tabBtns.join(',')}`);
-}
-
-// Every menu action a tab button advertises must exist as a CfgFunction class,
-// otherwise the click calls a global that was never declared and SQF errors
-// at click time, which is far from the cause.
-const declared = new Set();
-for (const m of cfg.matchAll(/class\s+(\w+)\s*\{\s*\}?\s*;/g)) declared.add(m[1]);
-for (const m of sqf.matchAll(/EEM_fnc_(\w+)/g)) {
-  if (!declared.has(m[1])) {
-    console.error(`SQF calls EEM_fnc_${m[1]} which is not declared in CfgFunctions`);
-    bad++;
-  }
-}
-
-console.log(`dialog: ${idc.size} idc defined, ${buttons.size} buttons, ${sqfFiles.length} menu SQF files scanned`);
-console.log(`buttons: ${[...buttons].sort((a, b) => a - b).join(', ')}`);
-console.log(bad === 0 ? 'DIALOG OK' : `DIALOG PROBLEMS: ${bad}`);
-process.exit(bad === 0 ? 0 : 1);
+process.exit(process.argv.includes('--selftest') ? selftest() : run());

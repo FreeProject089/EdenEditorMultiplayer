@@ -35,6 +35,8 @@ class CfgFunctions {
             class rebuildIdentityFromSnapshot {};
             class dumpOfUuid {};
             class kindAt {};
+            class resetSessionState {};
+            class baselineSet {};
         };
         class Snapshot {
             file = "\eem\functions";
@@ -73,6 +75,10 @@ class CfgFunctions {
             class applyMissionAttr {};
             class restoreSnapshot {};
             class setAttrSafe {};
+            class applyOrdered {};
+            class applyBusy {};
+            class attrAllowed {};
+            class replayParked {};
         };
         class Presence {
             file = "\eem\functions";
@@ -88,6 +94,60 @@ class CfgFunctions {
             class lockRequest {};
             class lockRelease {};
             class onLockState {};
+        };
+        // Live view of the other Eden users, missing content, terrain check and
+        // the SQF entry points behind the in-game panel (K1-K6).
+        class Collab {
+            file = "\eem\functions";
+            class colorParse {};
+            class colorToHex {};
+            class colorIsHex {};
+            class classRoot {};
+            class classAvailable {};
+            class classMod {};
+            class requiredMods {};
+            class missingPark {};
+            class missingHas {};
+            class missingDrop {};
+            class missingApply {};
+            class missingSummary {};
+            class missingNotify {};
+            class missingMaterialize {};
+            class worldCheck {};
+            class worldRefuse {};
+            class joinMsg {};
+            class activityNote {};
+            class activityFlush {};
+            class frustum {};
+            class peerItem {};
+            class presenceBuild {};
+            class presenceMsg {};
+            class diffSummary {};
+        };
+        class Actions {
+            file = "\eem\functions";
+            class actOk {};
+            class actErr {};
+            class actArg {};
+            class actGuard {};
+            class actSid {};
+            class actSend {};
+            class actValidName {};
+            class actLobbyCreate {};
+            class actLobbyJoin {};
+            class actLobbyLeave {};
+            class actBranchCreate {};
+            class actBranchSwitch {};
+            class actBranchMerge {};
+            class actBranchDelete {};
+            class actSnapshotSave {};
+            class actSnapshotList {};
+            class actSnapshotRestore {};
+            class actSnapshotDiff {};
+            class actIdentitySet {};
+            class actPrefsSet {};
+            class actContentMissing {};
+            class actConsoleOpen {};
         };
         class Menu {
             file = "\eem\functions";
@@ -138,6 +198,29 @@ class CfgFunctions {
             class menuRestore {};
 
             class menuSnapshots {};
+            // Notification (BIS_fnc_3DENNotification, visible in Eden unlike
+            // systemChat) and the hide/restore of the Eden icons and lines
+            // behind the window.
+            class menuSay {};
+            class menuScene {};
+        };
+        // The in-game HTML panel (addon/ui/panel.html). See docs/3DEN_API_AUDIT.md
+        // for what is verified and what is waiting for an engine run.
+        class Panel {
+            file = "\eem\functions";
+            class panelInit {};
+            class panelRecv {};
+            class panelCall {};
+            class panelPush {};
+            class panelResolve {};
+            class panelTap {};
+            class panelFallback {};
+            class panelJoin {};
+            class panelHost {};
+            class panelInfo {};
+            class panelColor {};
+            class panelAct {};
+            class panelGoto {};
         };
         class Undo {
             file = "\eem\functions";
@@ -191,6 +274,12 @@ class CfgFunctions {
             class netPollTick {};
             class onNetFrame {};
             class dispatchMsg {};
+            class fragFeed {};
+            class fragSweep {};
+            class myName {};
+            class resumeStore {};
+            class identityAttach {};
+            class pump {};
         };
         class Test {
             file = "\eem\functions";
@@ -337,151 +426,94 @@ class display3DEN {
     };
 };
 
+// Web pages the in-game panel may load. WITHOUT THIS THE PAGE MAY RENDER AND
+// NEVER BE ALLOWED TO CALL BACK.
+//
+// MEASURED 2026-09-29 (RPT arma3_x64_2026-09-29_18-27-39, docs/3DEN_API_AUDIT.md):
+// every entry of allowedHTMLLoadURIs is compiled by the engine as a REGEX, with
+// the glob star turned into ".*". A single backslash is a regex escape, so every
+// single-backslash spelling failed with
+//     Regex error on 'eem\ui\.*' err 'regex_error(error_escape)...'
+// printed dozens of times (the bridge still worked, A3API was bound, so those
+// entries were noise, not the gate). A config string does not unescape, so the
+// two characters written here reach the regex as-is: a DOUBLED backslash in this
+// file is one escaped, literal backslash for the regex. Forward slashes need no
+// escape and are kept as the last spelling in case the engine compares the path
+// in that form. Three entries, each valid as a regex, no more.
+class CfgCommands {
+    allowedHTMLLoadURIs[] += {
+        "\\eem\\ui\\*",
+        "eem\\ui\\*",
+        "eem/ui/*"
+    };
+};
+
 // Control types used below. Declared ONCE, here: a second `class RscText;`
 // makes the parser fail with ".RscText: Member already defined" and the whole
 // addon stops loading, with the error only visible in the RPT long before Eden
 // opens. It happened here on 2026-09-27.
-
-// EEM dialog, rebuilt with three tabs: Join / Host / About.
-//
-// WHY TABS
-// The previous dialog was one undifferentiated panel: a status block, a
-// collaborator list, and four buttons that all did something unrelated to each
-// other. "Undo mine" sat next to "Close" with the same weight, so nothing read
-// as a primary action and nothing read as a place to go. Three tabs give each
-// task its own surface and exactly one primary button per tab.
-//
-// THEME
-// The colours below are the launcher's tokens, copied by hand because SQF
-// cannot read CSS. Keep launcher/src/ui/launcher.css as the source of truth and
-// change both together:
-//   accent     #a3bf35 / strong #c3e04a / dim #6d8023
-//   surfaces   bg0 #08090a  bg1 #101315  bg2 #171b1e  bg3 #21272b
-//   text       fg0 #f2f4f5  fg1 #c2c9cd  fg2 #8b959b  fg3 #5d666b
-//   semantic   ok #6fbf4a  warn #e0a83a  err #d9614e
-//
-// IDC CONTRACT
-// ids are load-bearing; fn_menuOnLoad wires them and tools/check_dialog.cjs
-// asserts they exist. Grouped by tab so a missing one is obvious:
-//   10..19 shell / header      20..22 tabs
-//   30..39 JOIN tab            40..49 HOST tab
-//   50..59 ABOUT tab           60..69 footer
-// The dialog is declared once, at the end of this file. Its control types are
-// forward-declared there, next to the class that uses them: declaring a
-// `class RscText;` twice makes the config parser fail with
-// ".RscText: Member already defined" and the WHOLE addon stops loading, with
-// the error only visible in the RPT ~20s before Eden opens. It happened here on
-// 2026-09-27, so the forward declarations live in exactly one place.
-// EEM dialog, rebuilt with three tabs: Join / Host / About, and rebuilt again
-// for LEGIBILITY after the user reported it was unreadable (2026-09-27, with
-// screenshots at 3440x1440).
-//
-// WHAT ACTUALLY WAS WRONG, from those screenshots:
-//   1. Type scale 0.019/0.020 for labels. At this resolution that is not small,
-//      it is unreadable. The scale now comes from theme/tokens.json and the
-//      floor is asserted by tools/theme.test.mjs.
-//   2. The About tab rendered its OWN SOURCE: the `` `n `` sequences and the
-//      <color=...> tags appeared literally, because ctrlSetStructuredText does
-//      not interpret control sequences -- parseText compiles SQF, it does not
-//      convert text escapes. fn_menuAbout now builds real rich text.
-//   3. Roughly 0.14 of dead space at the bottom of every tab, so each panel read
-//      as half-empty. The vertical budget below is explicit and accounted for.
-//   4. Captions in text.fg3 on a dark surface: too little contrast to scan.
-//
-// ONE SOURCE OF TRUTH FOR STYLE
-//   theme/tokens.json  ->  tools/gen_theme.cjs  ->  addon/functions/fn_themeColor.sqf
-//                                             ->  launcher/src/ui/theme.css
-// An Arma config cannot call SQF, so the colour arrays below are literal; that
-// is the one duplication in the project and tools/theme.test.mjs fails if the two
-// disagree.
-//
-// IDC CONTRACT
-//   10-19 shell/header   20-22 tabs
-//   30-39 + 79 JOIN      40-49 + 60-63 HOST
-//   50-53 ABOUT          70-77 footer
-// tools/check_dialog.cjs derives the button set from these classes, so a dead
-// button fails the check instead of waiting for a user to report it.
-// EEM dialog, rebuilt with three tabs: Join / Host / About, and rebuilt again
-// for LEGIBILITY after the user reported it was unreadable (2026-09-27, with
-// screenshots at 3440x1440).
-//
-// WHAT ACTUALLY WAS WRONG, from those screenshots:
-//   1. Type scale 0.019/0.020 for labels. At this resolution that is not small,
-//      it is unreadable. The scale now comes from theme/tokens.json and the
-//      floor is asserted by tools/theme.test.mjs.
-//   2. The About tab rendered its OWN SOURCE: the `` `n `` sequences and the
-//      <color=...> tags appeared literally, because ctrlSetStructuredText does
-//      not interpret control sequences -- parseText compiles SQF, it does not
-//      convert text escapes. fn_menuAbout now builds real rich text.
-//   3. Roughly 0.14 of dead space at the bottom of every tab, so each panel read
-//      as half-empty. The vertical budget below is explicit and accounted for.
-//   4. Captions in text.fg3 on a dark surface: too little contrast to scan.
-//
-// ONE SOURCE OF TRUTH FOR STYLE
-//   theme/tokens.json  ->  tools/gen_theme.cjs  ->  addon/functions/fn_themeColor.sqf
-//                                             ->  launcher/src/ui/theme.css
-// An Arma config cannot call SQF, so the colour arrays below are literal; that
-// is the one duplication in the project and tools/theme.test.mjs fails if the two
-// disagree.
-//
-// IDC CONTRACT
-//   10-19 shell/header   20-22 tabs
-//   30-39 + 79 JOIN      40-49 + 60-63 HOST
-//   50-53 ABOUT          70-77 footer
-// tools/check_dialog.cjs derives the button set from these classes, so a dead
-// button fails the check instead of waiting for a user to report it.
 class RscText;
 class RscButton;
-class RscEdit;
-class RscListBox;
+
+// EEM window. TWO paths, chosen at run time, and that is the whole design.
+//
+//   WEB PATH (normal)   the backdrop (idc 9) and the web control (idc 200), and
+//                       NOTHING else is visible. The page owns the whole chrome:
+//                       brand, connection stamp, the close (X) button and Esc.
+//                       Native chrome above the page duplicated the page's own
+//                       header in two accent colours, so it is gone from here.
+//   FALLBACK PATH       only when the page never says HELLO (fn_panelFallback):
+//                       the web control is hidden and the native card is shown:
+//                       frame 10, header 11, logo 15, title 12, LED 13, status
+//                       14, accent rule 19, headline 98, detail 97, buttons 96
+//                       (open control window), 95 (copy diagnostics), 74 (Close).
+//
+// fn_menuOnLoad hides the whole fallback group; fn_panelFallback shows exactly
+// that list and hides the web control. They are never drawn together, which is
+// what "no overlap" means, and tools/config_geometry.py checks it for 16:9 and
+// 21:9. tools/check_dialog.cjs fails if a control belongs to neither path.
+//
+// GEOMETRY. The backdrop uses safeZoneXAbs / safeZoneWAbs so it covers the whole
+// screen on any aspect ratio, and the web control is 90 % of the safe zone,
+// centred. The fallback card keeps its old absolute numbers (it is a small
+// centred card, and it was measured that way).
+//
+// IDC CONTRACT (tools/check_dialog.cjs derives its button list from the classes)
+//    9 backdrop   10 frame     11 header    12 title     13 LED     14 status word
+//   15 logo       19 accent    74 close     95 copy diagnostics
+//   96 open control window     97 fallback detail        98 fallback headline
+//  200 web panel
+// (10..15, 19, 74, 95..98 are the FALLBACK group)
+//
+// COLOURS are the launcher tokens, literal because a config cannot call SQF;
+// tools/theme.test.mjs fails if they drift from theme/tokens.json. The backdrop
+// is tokens.acetate.table (#12140f) at 0.92 alpha.
 class RscDisplayEEM {
     idd = 313831;
-    movingEnable = 1;
-        onLoad = "[] call EEM_fnc_menuOnLoad;";
-        // The display's own onUnload, and this is the fix for the bug that made
-        // every screenshot of this dialog look like a failure.
-        //
-        // fn_menuOnLoad guards itself with EEM_menuInitialised so a dialog
-        // opened by the addon is not initialised twice. fn_menuClose cleared that
-        // flag - but only when the CLOSE BUTTON was pressed. Escape, a script
-        // calling ctrlClose, or the autotest closing the display all left the
-        // flag set, so the next open returned early: nothing localised, nothing
-        // wired, no tab selected, every control visible at its config default.
-        // Two symptoms, one cause, both filed as "the visual is broken".
-        //
-        // This attribute had been MISSING since the panel removal: a line-slice
-        // rewrite of config.cpp cut one line too many and took onUnload with it,
-        // while the comment above it stayed and made the file look correct. AT20
-        // reported "onUnload did not clear EEM_menuInitialised" and that is what
-        // found it. The diag_log is there so the next person can tell "the
-        // attribute is absent" from "the engine does not fire it" without
-        // reading this comment and hoping.
-        onUnload = "diag_log '[EEM] onUnload fired'; missionNamespace setVariable ['EEM_menuInitialised', false];";
+    movingEnable = 0;
+    // The display is handed to menuOnLoad as a parameter. findDisplay does NOT
+    // resolve inside onLoad (AGENTS 4.11), so nothing here looks it up.
+    onLoad = "[_this select 0] call EEM_fnc_menuOnLoad;";
+    // Also the ONLY place the state is put back, so Escape, closeDisplay and a
+    // script all restore it. (Clearing the guard only in the Close button was
+    // the "second open does nothing" bug, AT20.) The scene call restores the
+    // Eden icons and lines that menuOnLoad hid.
+    onUnload = "diag_log '[EEM] onUnload fired'; missionNamespace setVariable ['EEM_menuInitialised', false]; [false] call EEM_fnc_menuScene; uiNamespace setVariable ['EEM_panelCtrl', controlNull]; uiNamespace setVariable ['EEM_panelReady', false];";
     class Controls {
-        // ONE SCREEN. That is the whole dialog.
-        //
-        // The five panels are gone - removed, not hidden behind a button. Every
-        // screenshot since the dialog was rebuilt showed the same thing: six
-        // panels drawn on top of each other over an unwired one. ctrlShow on 95
-        // controls was the wrong tool, and every fix aimed at it (ownership
-        // tables, idc checks, geometry checks, a runtime audit) was treating a
-        // symptom of trying to make a container out of a flat list of flat
-        // controls.
-        //
-        // Eden has no webview control, so a stylesheet cannot exist in this
-        // display at any size. The web interface is the product; this is the
-        // door to it. The status line stays because it is the one thing worth
-        // reading without leaving the game, and Close stays because a dialog you
-        // cannot close is a bug report.
+        class EEM_Dim : RscText {
+            idc = 9;
+            colorBackground[] = {0.071, 0.078, 0.059, 0.92};
+            x = safeZoneXAbs - 0.2; y = safeZoneY - 0.5; w = safeZoneWAbs + 0.4; h = safeZoneH + 1;
+        };
         class EEM_Background : RscText {
             idc = 10;
             colorBackground[] = {0.063, 0.075, 0.082, 1};
-            x = 0.300; y = 0.330; w = 0.400; h = 0.220;
+            x = 0.140; y = 0.100; w = 0.720; h = 0.800;
         };
         class EEM_Header : RscText {
             idc = 11;
             colorBackground[] = {0.086, 0.102, 0.114, 1};
-            x = 0.300; y = 0.333; w = 0.400; h = 0.050;
+            x = 0.140; y = 0.100; w = 0.720; h = 0.052;
         };
         class EEM_Logo : RscText {
             idc = 15;
@@ -489,43 +521,50 @@ class RscDisplayEEM {
             text = "EEM";
             style = 1;
             sizeEx = 0.032;
-            x = 0.316; y = 0.344; w = 0.080; h = 0.030;
+            x = 0.155; y = 0.110; w = 0.070; h = 0.032;
         };
         class EEM_Title : RscText {
             idc = 12;
             colorText[] = {0.949, 0.957, 0.961, 1};
-            text = "Eden Editor Multiplayer";
+            text = "EEM Addon";
             style = 1;
             sizeEx = 0.026;
-            x = 0.400; y = 0.346; w = 0.210; h = 0.030;
+            x = 0.235; y = 0.111; w = 0.330; h = 0.030;
         };
         class EEM_Led : RscText {
             idc = 13;
             colorBackground[] = {0.365, 0.4, 0.42, 1};
-            r = 6;
-            x = 0.612; y = 0.351; w = 0.024; h = 0.018;
+            x = 0.705; y = 0.116; w = 0.014; h = 0.024;
         };
         class EEM_Status : RscText {
             idc = 14;
             colorText[] = {0.545, 0.584, 0.608, 1};
             text = "OFFLINE";
             style = 1;
-            align = "right";
             sizeEx = 0.023;
-            x = 0.624; y = 0.347; w = 0.058; h = 0.026;
+            x = 0.722; y = 0.112; w = 0.130; h = 0.028;
         };
         class EEM_Accent : RscText {
             idc = 19;
             colorBackground[] = {0.639, 0.749, 0.208, 1};
-            x = 0.300; y = 0.3830; w = 0.400; h = 0.0045;
+            x = 0.140; y = 0.152; w = 0.720; h = 0.004;
         };
+        // ---- fallback body (hidden while the panel is healthy) -----------
         class EEM_Hint : RscText {
             idc = 98;
-            text = "The full interface opens in your browser: sessions, branches, snapshots, activity.";
+            text = "";
+            colorText[] = {0.949, 0.957, 0.961, 1};
+            style = 2;
+            sizeEx = 0.030;
+            x = 0.190; y = 0.300; w = 0.620; h = 0.050;
+        };
+        class EEM_Detail : RscText {
+            idc = 97;
+            text = "";
             colorText[] = {0.545, 0.584, 0.608, 1};
-            style = 1;
-            sizeEx = 0.021;
-            x = 0.316; y = 0.402; w = 0.368; h = 0.044;
+            style = 18;
+            sizeEx = 0.024;
+            x = 0.190; y = 0.360; w = 0.620; h = 0.110;
         };
         class EEM_WebUi : RscButton {
             idc = 96;
@@ -535,10 +574,23 @@ class RscDisplayEEM {
             colorPressed[] = {0.427, 0.502, 0.141, 1};
             colorText[] = {0.051, 0.063, 0.020, 1};
             colorDisabled[] = {0.365, 0.4, 0.42, 1};
-            style = 1;
+            style = 2;
             font = "RobotoCondensed";
             sizeEx = 0.028;
-            x = 0.340; y = 0.4620; w = 0.320; h = 0.0560;
+            x = 0.300; y = 0.500; w = 0.400; h = 0.056;
+        };
+        class EEM_Copy : RscButton {
+            idc = 95;
+            text = "Copy diagnostics";
+            colorBackground[] = {0.086, 0.102, 0.114, 1};
+            colorFocused[] = {0.173, 0.204, 0.224, 1};
+            colorPressed[] = {0.031, 0.035, 0.039, 1};
+            colorText[] = {0.949, 0.957, 0.961, 1};
+            colorDisabled[] = {0.365, 0.4, 0.42, 1};
+            style = 2;
+            font = "RobotoCondensed";
+            sizeEx = 0.024;
+            x = 0.300; y = 0.570; w = 0.400; h = 0.044;
         };
         class EEM_Close : RscButton {
             idc = 74;
@@ -548,10 +600,29 @@ class RscDisplayEEM {
             colorPressed[] = {0.031, 0.035, 0.039, 1};
             colorText[] = {0.949, 0.957, 0.961, 1};
             colorDisabled[] = {0.365, 0.4, 0.42, 1};
-            style = 1;
+            style = 2;
             font = "RobotoCondensed";
             sizeEx = 0.024;
-            x = 0.340; y = 0.5300; w = 0.320; h = 0.0360;
+            x = 0.740; y = 0.846; w = 0.110; h = 0.044;
+        };
+        // The panel, LAST so it draws above everything else. `text = ""` and a
+        // url= that the LoadFile in fn_panelInit repeats: the load is logged and
+        // retried there. colorBackground matches the page's table colour so
+        // there is no white flash before the first paint.
+        class EEM_Web {
+            idc = 200;
+            type = 106;
+            style = 0;
+            x = safeZoneX + safeZoneW * 0.05;
+            y = safeZoneY + safeZoneH * 0.05;
+            w = safeZoneW * 0.9;
+            h = safeZoneH * 0.9;
+            url = "\eem\ui\panel.html";
+            text = "";
+            colorBackground[] = {0.071, 0.078, 0.059, 1};
+            colorText[] = {1, 1, 1, 1};
+            font = "RobotoCondensed";
+            sizeEx = 0.03;
         };
     };
 };

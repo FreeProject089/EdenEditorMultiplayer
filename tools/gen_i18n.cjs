@@ -103,8 +103,36 @@ for (const [k, v] of tables.en) {
 // which cost a full engine run to read. Reading `this` by index has no such
 // boundary to disagree about, and it is also how the rest of this repo handles
 // the same problem. Nine arguments is the most any string in the table uses.
+//
+// WHAT THE SQF TABLE DOES NOT CARRY
+// launcher.*  the launcher is a browser page; launcher/src/i18n.js is its only
+//             consumer, and 236 keys x 2 languages of dead weight would be built
+//             into the HashMap of every Eden session.
+// panel.*     the in-game page has its own table (embedded by gen_panel.cjs), so a
+//             panel.* key reaches SQF only when an .sqf file (or config.cpp) names
+//             it literally - panel.msg.*, panel.fb.*, panel.state.*. Derived from
+//             the sources, not listed, so a new SQF use is picked up and a removed
+//             one drops out. tools/i18n.test.mjs applies the same rule.
+const sqfSources = [];
+{
+  const dirs = [path.join(ROOT, 'addon', 'functions'), path.join(ROOT, 'addon', 'scripts')];
+  for (const d of dirs) {
+    if (!fs.existsSync(d)) continue;
+    for (const f of fs.readdirSync(d)) {
+      if (!f.endsWith('.sqf') || f === 'fn_tr.sqf') continue;
+      sqfSources.push(fs.readFileSync(path.join(d, f), 'utf8'));
+    }
+  }
+  sqfSources.push(fs.readFileSync(path.join(ROOT, 'addon', 'config.cpp'), 'utf8'));
+}
+const sqfBlob = sqfSources.join('\n');
+function inSqfTable(key) {
+  if (key.startsWith('launcher.')) return false;
+  if (key.startsWith('panel.')) return sqfBlob.includes(JSON.stringify(key));
+  return true;
+}
 const entries = [];
-for (const l of LANGS) for (const [k, v] of tables[l]) entries.push([`${l}.${k}`, v]);
+for (const l of LANGS) for (const [k, v] of tables[l]) if (inSqfTable(k)) entries.push([`${l}.${k}`, v]);
 
 const sqf = [
   '// GENERATED FILE - do not edit.',
@@ -207,6 +235,6 @@ const js = [
 fs.mkdirSync(path.dirname(OUT_JS), { recursive: true });
 fs.writeFileSync(OUT_JS, js, 'utf8');
 
-console.log(`gen_i18n: ${tables.en.length} keys x ${LANGS.length} languages = ${entries.length} entries`);
+console.log(`gen_i18n: ${tables.en.length} keys x ${LANGS.length} languages; ${entries.length} entries in the SQF table (launcher.* and page-only panel.* stay in the JS table)`);
 console.log(`  -> ${path.relative(ROOT, OUT_SQF)}`);
 console.log(`  -> ${path.relative(ROOT, OUT_JS)}`);

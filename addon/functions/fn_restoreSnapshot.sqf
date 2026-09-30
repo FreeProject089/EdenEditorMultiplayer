@@ -1,10 +1,17 @@
     params ["_snap"];
+    // Wrapper shape: {state, revision[, branch, seq]}. Anything else (e.g. a
+    // bare folded state) has no `state` key and is refused below, loudly.
+    if (!(_snap isEqualType createHashMap)) exitWith {
+        diag_log "[EEM] restoreSnapshot: argument is not a snapshot wrapper map, refused";
+    };
     private _state = _snap getOrDefault ["state", nil];
     private _rev = _snap getOrDefault ["revision", 0];
     if (isNil "_state") exitWith { systemChat ("[EEM] " + (["msg.restoreNoState"] call EEM_fnc_tr)); };
     diag_log text format ["[EEM] restore rev=%1", _rev];
     systemChat (["msg.restoring", _rev] call EEM_fnc_tr);
-    missionNamespace setVariable ["EEM_applyDepth", (missionNamespace getVariable ["EEM_applyDepth", 0]) + 1];
+    private _depth0 = missionNamespace getVariable ["EEM_applyDepth", 0];
+    if (_depth0 <= 0) then { missionNamespace setVariable ["EEM_applyDepthSince", diag_tickTime]; };
+    missionNamespace setVariable ["EEM_applyDepth", _depth0 + 1];
     // Step 1: delete everything (non-groups first, groups last), one undo step.
     collect3DENHistory {
         private _all = all3DENEntities;
@@ -27,13 +34,10 @@
     // Step 2: reset identity/watermark/stacks BEFORE recreating (applyCreate
     // registers UUIDs as it goes; pre-restore ops no longer describe this
     // mission, so undo stacks reset too).
-    missionNamespace setVariable ["EEM_uuidToEden", createHashMap];
-    missionNamespace setVariable ["EEM_edenToUuid", createHashMap];
-    missionNamespace setVariable ["EEM_pendingOps", createHashMap];
-    missionNamespace setVariable ["EEM_seenOpIds", []];
-    missionNamespace setVariable ["EEM_myOps", []];
-    missionNamespace setVariable ["EEM_myPreimages", createHashMap];
-    missionNamespace setVariable ["EEM_redoStack", []];
+    // One shared reset (identity, pending, seen, undo stacks, touched-set...);
+    // "restore" keeps the inbox, which already holds the ops that follow the
+    // snapshot.
+    ["restore"] call EEM_fnc_resetSessionState;
     missionNamespace setVariable ["EEM_lastApplied", _rev];
     // Step 3: recreate live entities + mission attrs, one undo step.
     collect3DENHistory {
@@ -48,6 +52,7 @@
                     private _cp = createHashMapFromArray [
                         ["kind", _rec getOrDefault ["kind", "Object"]],
                         ["class", _cls],
+                        ["mod", _rec getOrDefault ["mod", ""]],
                         ["position", _rec getOrDefault ["position", [0, 0, 0]]],
                         ["rotation", _rec getOrDefault ["rotation", [0, 0, 0]]],
                         ["attrs", _rec getOrDefault ["attrs", createHashMap]]
@@ -63,23 +68,35 @@
         {
             private _dot = _x find ".";
             if (_dot > 0) then {
-                // ENGINE-VERIFIED 2026-09-27: set3DENMissionAttribute takes
-                // [section, value] where section is a STRING. Passing
-                // (_x select [_dot+1]) (an array) threw
-                // "Type Array, String expected" and silently dropped every
-                // mission attribute on restore.
-                private _rest = _x select [_dot + 1];
-                if (_rest isEqualType []) then {
-                    if ((count _rest) > 0) then {
-                        ((_x select [0, _dot])) set3DENMissionAttribute [_rest select 0, _y];
-                    };
+                // Mission attributes are remote input as well: same allowlist
+                // as fn_applyMissionAttr (section, EEM_* and code-bearing names).
+                //
+                // set3DENMissionAttribute takes a section STRING on the left and
+                // [class, value] on the right (AGENTS 4.6). The previous code took
+                // `_x select [_dot+1]`, which on a string is a substring, and then
+                // gated the write on `isEqualType []`, so it looks like it never
+                // wrote an attribute. NOT verified in-engine (the engine does not
+                // persist mission attributes in an unsaved session, AGENTS 4.9).
+                private _rkey = _x select [_dot + 1];
+                private _rsec = _x select [0, _dot];
+                if ([_rkey, _y, _rsec] call EEM_fnc_attrAllowed) then {
+                    _rsec set3DENMissionAttribute [_rkey, _y];
                 };
             };
         } forEach _miss;
     };
     missionNamespace setVariable ["EEM_baseline", call EEM_fnc_snapshotLocal];
+    missionNamespace setVariable ["EEM_rebaselinePending", false];
     missionNamespace setVariable ["EEM_applyDepth", (missionNamespace getVariable ["EEM_applyDepth", 0]) - 1];
     missionNamespace setVariable ["EEM_captureSuspendUntil", diag_tickTime + 0.5];
+    // A branch handover (branch.state) rides on this wrapper: the client only
+    // counts as being on the new branch once the state has really been rebuilt.
+    private _bn = _snap getOrDefault ["branch", nil];
+    if (!isNil "_bn") then {
+        missionNamespace setVariable ["EEM_branch", _bn];
+        missionNamespace setVariable ["EEM_lastSeq", _snap getOrDefault ["seq", 0]];
+        diag_log text format ["[EEM] restore: now on branch %1", _bn];
+    };
     systemChat (["msg.restored", _rev] call EEM_fnc_tr);
     diag_log text format ["[EEM] restored rev=%1", _rev];
     [] call EEM_fnc_sendVerify;

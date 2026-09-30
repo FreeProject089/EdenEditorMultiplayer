@@ -54,6 +54,34 @@ lines.forEach((line, idx) => {
   void before;
 });
 
+// The WHOLE file, not only the dialog. A stray `};` after CfgCommands passed the
+// block check above and the engine refused the addon at boot with "Config : some
+// input after EndOfFile." - no line, no file, and Eden never opened. Measured in
+// a real run on 2026-09-29. Config strings do not escape backslashes, so a
+// string ends at the first quote that is not doubled.
+{
+  const whole = raw
+    .replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '))
+    .replace(/\/\/[^\n]*/g, '')
+    .replace(/"(?:[^"\n]|"")*"/g, '""');
+  let d = 0;
+  whole.split('\n').forEach((line, idx) => {
+    for (const ch of line) {
+      if (ch === '{') d += 1;
+      else if (ch === '}') d -= 1;
+    }
+    if (d < 0) {
+      console.error(`  config.cpp:${idx + 1}  top level closes more than it opens: ${raw.split('\n')[idx].trim().slice(0, 60)}`);
+      bad += 1;
+      d = 0;
+    }
+  });
+  if (d !== 0) {
+    console.error(`  config.cpp ends at depth ${d}, expected 0`);
+    bad += 1;
+  }
+}
+
 if (depth !== 0) {
   console.error(`  RscDisplayEEM block ends at depth ${depth}, expected 0`);
   console.error('  An unbalanced brace makes the whole addon fail to load, and the');

@@ -348,6 +348,101 @@
         } else {
             ["AT20.reopen", missionNamespace getVariable ["EEM_at20Pass", false], _r20] call EEM_fnc_atCheck;
         };
+        // AT21: the HTML panel inside the window, through createDialog.
+        //
+        // What it proves, in order: the page said HELLO within 5 s (so the web
+        // control renders in 3DEN, A3API was injected and the JSDialog handler
+        // receives); a round trip works (page -> SQF ping -> answer -> page ->
+        // SQF log); and a close + reopen brings up a FRESH panel that says HELLO
+        // again (onUnload cleared the state).
+        //
+        // It calls nothing directly: it asks the PAGE to do the ping through
+        // ExecJS, so a pass means the whole bridge carried both directions. A
+        // test that called EEM_fnc_panelCall would prove the switch statement and
+        // nothing about the web control (AGENTS 4.11, corollary).
+        //
+        // SKIP with the measurement, not FAIL, when the page never says HELLO:
+        // whether CT_WEBBROWSER renders inside Eden is an open question until an
+        // engine run, and a FAIL would claim a product defect the panel's own
+        // fallback is designed to absorb. In that case the fallback is what is
+        // tested instead (AT21b). AGENTS 4.8: the 4th argument is a STRING.
+        private _skip21 = "";
+        private _pass21 = false;
+        private _detail21 = "";
+        if (isNull (findDisplay 313831)) then {
+            createDialog "RscDisplayEEM";
+            waitUntil { !isNull (findDisplay 313831) };
+        };
+        private _t21 = diag_tickTime;
+        waitUntil {
+            (uiNamespace getVariable ["EEM_panelReady", false]) || {diag_tickTime - _t21 > 5} || {isNull (findDisplay 313831)}
+        };
+        private _ready21 = uiNamespace getVariable ["EEM_panelReady", false];
+        private _helloMs = round ((diag_tickTime - _t21) * 1000);
+        if (_ready21) then {
+            private _wc = uiNamespace getVariable ["EEM_panelCtrl", controlNull];
+            uiNamespace setVariable ["EEM_panelLastLog", ""];
+            _wc ctrlWebBrowserAction ["ExecJS", "EEMP.call('ping',['at21']).then(function(r){return EEMP.call('log',['pong:'+r.pong]);});"];
+            private _t22 = diag_tickTime;
+            waitUntil {
+                (((uiNamespace getVariable ["EEM_panelLastLog", ""]) find "pong:at21") >= 0) || {diag_tickTime - _t22 > 3}
+            };
+            private _rtt = round ((diag_tickTime - _t22) * 1000);
+            private _pong = ((uiNamespace getVariable ["EEM_panelLastLog", ""]) find "pong:at21") >= 0;
+            if (_pong) then {
+                private _d21 = findDisplay 313831;
+                if (!isNull _d21) then {
+                    _d21 closeDisplay 2;
+                    waitUntil { isNull (findDisplay 313831) };
+                    private _clearedReady = uiNamespace getVariable ["EEM_panelReady", true];
+                    createDialog "RscDisplayEEM";
+                    waitUntil { !isNull (findDisplay 313831) };
+                    private _t23 = diag_tickTime;
+                    waitUntil {
+                        (uiNamespace getVariable ["EEM_panelReady", false]) || {diag_tickTime - _t23 > 5} || {isNull (findDisplay 313831)}
+                    };
+                    private _again = uiNamespace getVariable ["EEM_panelReady", false];
+                    if ((!_clearedReady) && _again) then {
+                        _pass21 = true;
+                        _detail21 = format ["HELLO in %1 ms, ping round trip %2 ms, reopen gave a fresh HELLO", _helloMs, _rtt];
+                    } else {
+                        _detail21 = format ["reopen failed: readyAfterClose=%1 readyAfterReopen=%2", _clearedReady, _again];
+                    };
+                } else {
+                    _detail21 = "the dialog vanished before the reopen step";
+                };
+            } else {
+                _detail21 = format ["HELLO in %1 ms but the ping did not come back within 3 s (page -> SQF or SQF -> page is broken)", _helloMs];
+            };
+        } else {
+            private _loaded21 = uiNamespace getVariable ["EEM_panelLoadedAt", -1];
+            private _fb21 = uiNamespace getVariable ["EEM_panelFallbackReason", ""];
+            _skip21 = format ["the web control never said HELLO within 5 s (PageLoaded at %1, fallback reason %2): CT_WEBBROWSER in 3DEN is unverified, see docs/3DEN_API_AUDIT.md", _loaded21, _fb21];
+            _detail21 = _skip21;
+        };
+        diag_log text format ["[EEM-AT] AT21 panel: %1", _detail21];
+        if (_skip21 != "") then {
+            ["AT21.panel", false, _detail21, _skip21] call EEM_fnc_atCheck;
+            // The fallback must be up instead, with the web control hidden and the
+            // launcher button shown: this is what the user sees when the panel
+            // cannot start, and it is checkable even when the panel is not.
+            private _t24 = diag_tickTime;
+            waitUntil {
+                ((uiNamespace getVariable ["EEM_panelFallbackReason", ""]) != "") || {diag_tickTime - _t24 > 4} || {isNull (findDisplay 313831)}
+            };
+            private _d24 = findDisplay 313831;
+            private _fbOk = false;
+            private _fbDetail = "no display";
+            if (!isNull _d24) then {
+                private _webShown = ctrlShown (_d24 displayCtrl 200);
+                private _btnShown = ctrlShown (_d24 displayCtrl 96);
+                _fbOk = (!_webShown) && _btnShown;
+                _fbDetail = format ["web control shown=%1, launcher button shown=%2", _webShown, _btnShown];
+            };
+            ["AT21b.fallback", _fbOk, _fbDetail] call EEM_fnc_atCheck;
+        } else {
+            ["AT21.panel", _pass21, _detail21] call EEM_fnc_atCheck;
+        };
         missionNamespace setVariable ["EEM_atDialogDone", true];
     };
 
@@ -513,6 +608,106 @@
     diag_log text format ["[EEM-AT] AT16c A ret=%1 back=%2", _ra, str _ba];
     diag_log text format ["[EEM-AT] AT16c B ret=%1 back=%2", _rb, str _bb];
     ["AT16c.missionAttrForm", ((_ba isEqualTo "vA") && {(_bb isEqualTo "vB")}), format ["A=%1 B=%2", str _ba, str _bb]] call EEM_fnc_atCheck;
+
+    // AT22 - jsonParse rejects truncated and malformed input.
+    //
+    // The transport can cut a frame anywhere and a truncated payload must come
+    // back as nil, never as a shorter, apparently valid value. The trailing
+    // comma case matters too: the inner array fails, the outer one has already
+    // consumed input, and only the failure flag tells the two apart. The valid
+    // control proves the parser was not simply refusing everything.
+    private _j22a = ['{"a":[1,2'] call EEM_fnc_jsonParse;
+    private _j22b = ['[[1,2,]'] call EEM_fnc_jsonParse;
+    private _j22c = ['{"a":[1,2]}'] call EEM_fnc_jsonParse;
+    private _nil22a = isNil "_j22a";
+    private _nil22b = isNil "_j22b";
+    private _ok22c = false;
+    if (!isNil "_j22c") then {
+        if (_j22c isEqualType createHashMap) then { _ok22c = ((_j22c getOrDefault ["a", []]) isEqualTo [1, 2]); };
+    };
+    ["AT22.jsonTruncated", _nil22a && {_nil22b} && {_ok22c}, format ["truncatedObject=%1 trailingComma=%2 validControl=%3", _nil22a, _nil22b, _ok22c]] call EEM_fnc_atCheck;
+
+    // AT23 - fragFeed: a valid 2-part reassembly (parts out of order), a fragment
+    // whose n disagrees with the first one, and one whose index is outside n.
+    // n is fixed by the FIRST fragment: a later one that disagrees could complete
+    // the message early with holes, so it must be dropped and must not be stored.
+    private _ff23 = {
+        params ["_id", "_i", "_n", "_part"];
+        [createHashMapFromArray [["v", 1], ["kind", "frag"], ["fragId", _id], ["i", _i], ["n", _n], ["part", _part]]] call EEM_fnc_fragFeed
+    };
+    private _r23a = ["at23a", 1, 2, '1}'] call _ff23;
+    private _r23b = ["at23a", 0, 2, '{"k":'] call _ff23;
+    private _asmOk = (_r23a isEqualTo "") && {(_r23b isEqualTo '{"k":1}')};
+    ["at23b", 0, 2, 'aa'] call _ff23;
+    private _r23c = ["at23b", 1, 3, 'bb'] call _ff23;
+    private _r23d = ["at23b", 1, 2, 'cc'] call _ff23;
+    private _mmOk = (_r23c isEqualTo "") && {(_r23d isEqualTo "aacc")};
+    private _r23e = ["at23c", 2, 2, 'zz'] call _ff23;
+    private _left23 = missionNamespace getVariable ["EEM_frags", createHashMap];
+    private _idxOk = (_r23e isEqualTo "") && {(!("frag:at23c" in _left23))} && {(!("frag:at23a" in _left23))} && {(!("frag:at23b" in _left23))};
+    ["AT23.fragFeed", _asmOk && {_mmOk} && {_idxOk}, format ["reassembly=%1 (%2) mismatchedNDropped=%3 (%4) indexOutOfRangeRejected=%5", _asmOk, _r23b, _mmOk, _r23d, _idxOk]] call EEM_fnc_atCheck;
+
+    // AT26 - a session.state for a reconnect to the SAME session must not
+    // rebaseline: the baseline is what makes edits made while offline show up in
+    // the next diff, and rebuilding it would absorb them unsent. The capture
+    // timer is armed instead, because nothing else would trigger the diff. A
+    // DIFFERENT session must rebaseline. State is saved and restored around it.
+    private _sid26 = missionNamespace getVariable ["EEM_sessionId", ""];
+    private _bf26 = missionNamespace getVariable ["EEM_baselineFor", ""];
+    private _rb26 = missionNamespace getVariable ["EEM_rebaselinePending", false];
+    private _ct26 = missionNamespace getVariable ["EEM_captureTimer", -1];
+    private _jn26 = missionNamespace getVariable ["EEM_joined", false];
+    missionNamespace setVariable ["EEM_sessionId", "at26"];
+    missionNamespace setVariable ["EEM_baselineFor", "at26"];
+    missionNamespace setVariable ["EEM_rebaselinePending", false];
+    missionNamespace setVariable ["EEM_captureTimer", -1];
+    missionNamespace setVariable ["EEM_joined", false];
+    private _m26 = createHashMapFromArray [["v", 1], ["kind", "session.state"], ["sessionId", "at26"], ["revision", 0], ["ops", []]];
+    [_m26] call EEM_fnc_onSessionState;
+    private _rbSame = missionNamespace getVariable ["EEM_rebaselinePending", true];
+    private _ctSame = missionNamespace getVariable ["EEM_captureTimer", -1];
+    private _jnSame = missionNamespace getVariable ["EEM_joined", false];
+    missionNamespace setVariable ["EEM_baselineFor", "at26-previous"];
+    [_m26] call EEM_fnc_onSessionState;
+    private _rbOther = missionNamespace getVariable ["EEM_rebaselinePending", false];
+    missionNamespace setVariable ["EEM_sessionId", _sid26];
+    missionNamespace setVariable ["EEM_baselineFor", _bf26];
+    missionNamespace setVariable ["EEM_rebaselinePending", _rb26];
+    missionNamespace setVariable ["EEM_captureTimer", _ct26];
+    missionNamespace setVariable ["EEM_joined", _jn26];
+    private _ok26 = (_rbSame isEqualTo false) && {(_ctSame >= 0)} && {(_jnSame isEqualTo true)} && {(_rbOther isEqualTo true)};
+    ["AT26.sameSessionNoRebaseline", _ok26, format ["sameSession: rebaseline=%1 timerArmed=%2 joined=%3; otherSession: rebaseline=%4", _rbSame, _ctSame >= 0, _jnSame, _rbOther]] call EEM_fnc_atCheck;
+
+    // AT27 - identity on the join: the resume token is kept per (session,
+    // clientId) and travels only to that pair; name and colour ride along.
+    // The extension token is put back afterwards (a mismatch clears it there).
+    private _names27 = ["EEM_resumeToken", "EEM_resumeSid", "EEM_resumeCid", "EEM_clientId", "EEM_displayName", "EEM_sessionId"];
+    private _sv27 = [];
+    { _sv27 pushBack (missionNamespace getVariable [_x, ""]); } forEach _names27;
+    private _col27 = missionNamespace getVariable ["EEM_myColor", []];
+    missionNamespace setVariable ["EEM_clientId", "at27-client"];
+    missionNamespace setVariable ["EEM_sessionId", "at27"];
+    missionNamespace setVariable ["EEM_displayName", "AT27 Name"];
+    missionNamespace setVariable ["EEM_myColor", [0.1, 0.2, 0.3]];
+    private _k27 = createHashMapFromArray [["v", 1], ["kind", "session.state"], ["sessionId", "at27"], ["you", createHashMapFromArray [["clientId", "at27-client"], ["resumeToken", "abcdef0123456789"]]]];
+    private _stored27 = [_k27] call EEM_fnc_resumeStore;
+    private _mA = createHashMap;
+    private _rA = [_mA, "at27"] call EEM_fnc_identityAttach;
+    private _mB = createHashMap;
+    private _rB = [_mB, "at27-other"] call EEM_fnc_identityAttach;
+    missionNamespace setVariable ["EEM_clientId", "at27-someone-else"];
+    private _mC = createHashMap;
+    private _rC = [_mC, "at27"] call EEM_fnc_identityAttach;
+    private _okTok = _stored27 && {_rA} && {((_mA getOrDefault ["resumeToken", ""]) isEqualTo "abcdef0123456789")} && {(!_rB)} && {(!("resumeToken" in _mB))} && {(!_rC)} && {(!("resumeToken" in _mC))};
+    private _okId = ((_mA getOrDefault ["name", ""]) isEqualTo "AT27 Name") && {((_mA getOrDefault ["color", []]) isEqualTo [0.1, 0.2, 0.3])};
+    {
+        private _kn27 = _names27 select _forEachIndex;
+        missionNamespace setVariable [_kn27, _x];
+    } forEach _sv27;
+    missionNamespace setVariable ["EEM_myColor", _col27];
+    private _tk27 = _sv27 select 0;
+    ["EEM", "resume", [_tk27]] call EEM_fnc_extCall;
+    ["AT27.identityAttach", _okTok && {_okId}, format ["tokenScopedToSessionAndClient=%1 nameAndColour=%2", _okTok, _okId]] call EEM_fnc_atCheck;
 
     // AT17 — PAIR TEST: convergence with a REAL second client.
     //
@@ -775,24 +970,371 @@
     // map. So this check could not resolve the uuid even if the redo were
     // perfect and isolated. It would have reported a failure either way.
     //
-    // Hence SKIP with the measurement, which is the honest verdict here. A FAIL
-    // would claim a product defect I cannot demonstrate, and a PASS would
-    // require believing something the log contradicts. A focused reproduction
-    // that boots one session, one entity, one undo and one redo is what settles
-    // it, and that is not this file.
+    // Hence no verdict from THIS run, only the measurement. A FAIL would claim a
+    // product defect I cannot demonstrate, and a PASS would require believing
+    // something the log contradicts. The focused reproduction (one session, one
+    // entity, one undo, one redo, drained queue, own identity maps) is the
+    // AT15c block further down, and that one decides.
     private _u15c = missionNamespace getVariable ["EEM_at15cUuid", ""];
     if (_u15c != "") then {
         missionNamespace setVariable ["EEM_at15cUuid", ""];
         private _e15c = [_u15c] call EEM_fnc_edenOfUuid;
         private _has15c = false;
         if (!isNull _e15c) then { _has15c = true; };
-        diag_log text format ["[EEM-AT] AT15c uuidUnderTest=%1 resolved=%2 (skipped: shared apply queue, and AT16 reset the uuid map)", _u15c, _has15c];
-        ["AT15c.redone", false, format ["uuid=%1 resolved=%2", _u15c, _has15c], "not isolable in a shared autotest run: EEM_applyQueue carries ops from AT6/AT14 and fn_restoreSnapshot resets EEM_uuidToEden before this check; needs a single-op reproduction"] call EEM_fnc_atCheck;
+        diag_log text format ["[EEM-AT] AT15c uuidUnderTest=%1 resolved=%2 (measurement only: shared apply queue, and AT16 reset the uuid map; the verdict is the isolated AT15c below)", _u15c, _has15c];
+        // No verdict from the shared-queue run: AT15c below reproduces the redo in isolation.
         // Clean up whatever landed, whenever it landed. The old inline cleanup
         // ran BEFORE the deferred create, so it deleted nothing and left a
         // soldier in the operator's scenario on every run.
         if (!isNull _e15c) then { delete3DENEntities [_e15c]; [_u15c] call EEM_fnc_forgetEntity; };
     };
+
+    // ---- AT15c (isolated), AT24, AT25 ----------------------------------------
+    // These three drive the real apply path, which needs an UNSCHEDULED context
+    // (collect3DENHistory), and they need the deferred history blocks to have
+    // landed before they read anything back. This is a scheduled thread, so each
+    // apply runs inside isNil { } (unscheduled) and is followed by _settle, which
+    // waits for EEM_applyQueue to drain.
+    //
+    // AT15c used to be a SKIP: run inside the long shared autotest it could not
+    // tell a redo defect from a queue that still held earlier tests' ops, and
+    // AT16 replaced the uuid map before it was read. Here the queue is drained
+    // first, ONE entity is created, undone and redone, and the identity maps are
+    // swapped for empty ones for the duration (and put back), so the verdict is
+    // about the redo alone. PASS or FAIL is now the measurement.
+    private _settle = {
+        private _t0 = diag_tickTime;
+        waitUntil {
+            sleep 0.05;
+            ((count (missionNamespace getVariable ["EEM_applyQueue", []])) == 0) || {(diag_tickTime - _t0) > 3}
+        };
+        sleep 0.25;
+        count (missionNamespace getVariable ["EEM_applyQueue", []])
+    };
+    private _stamp = {
+        params ["_o"];
+        _o set ["revision", (missionNamespace getVariable ["EEM_lastApplied", 0]) + 1];
+        _o
+    };
+    private _near = {
+        params ["_a", "_b"];
+        private _r = false;
+        if ((_a isEqualType []) && {(count _a) == 3}) then {
+            _r = ((abs ((_a select 0) - (_b select 0))) < 1) && {((abs ((_a select 1) - (_b select 1))) < 1)};
+        };
+        _r
+    };
+    private _left0 = call _settle;
+    private _sv40 = [
+        missionNamespace getVariable ["EEM_uuidToEden", createHashMap],
+        missionNamespace getVariable ["EEM_edenToUuid", createHashMap],
+        missionNamespace getVariable ["EEM_baseline", createHashMap],
+        missionNamespace getVariable ["EEM_joined", false]
+    ];
+    missionNamespace setVariable ["EEM_uuidToEden", createHashMap];
+    missionNamespace setVariable ["EEM_edenToUuid", createHashMap];
+    missionNamespace setVariable ["EEM_joined", false];
+    missionNamespace setVariable ["EEM_lastApplied", 0];
+    missionNamespace setVariable ["EEM_pendingOps", createHashMap];
+    missionNamespace setVariable ["EEM_seenOpIds", []];
+    missionNamespace setVariable ["EEM_captureSuspendUntil", 0];
+    missionNamespace setVariable ["EEM_myOps", []];
+    missionNamespace setVariable ["EEM_redoStack", []];
+    missionNamespace setVariable ["EEM_myPreimages", createHashMap];
+    missionNamespace setVariable ["EEM_effectOps", createHashMap];
+    missionNamespace setVariable ["EEM_entTouched", createHashMap];
+    diag_log text format ["[EEM-AT] AT15c/24/25 start: applyQueue left=%1 (must be 0 for an isolated run)", _left0];
+
+    // --- AT15c: one session, one entity, one undo, one redo ------------------
+    private _u15 = call EEM_fnc_newUuid;
+    private _e15 = objNull;
+    isNil {
+        missionNamespace setVariable ["EEM_baseline", call EEM_fnc_snapshotLocal];
+        _e15 = create3DENEntity ["Object", "B_Soldier_F", [19] call EEM_fnc_atPos];
+        if (!isNull _e15) then { [_u15, get3DENEntityID _e15] call EEM_fnc_registerEntity; };
+        call EEM_fnc_captureDiff;
+    };
+    private _my15 = missionNamespace getVariable ["EEM_myOps", []];
+    private _cap15 = false;
+    if ((count _my15) > 0) then { _cap15 = (((_my15 select ((count _my15) - 1)) getOrDefault ["type", ""]) isEqualTo "entity.create"); };
+    isNil { [] call EEM_fnc_undoMyLast; };
+    private _my15b = missionNamespace getVariable ["EEM_myOps", []];
+    private _inv15 = createHashMap;
+    private _invOk15 = false;
+    if ((count _my15b) > 0) then {
+        _inv15 = _my15b select ((count _my15b) - 1);
+        _invOk15 = ((_inv15 getOrDefault ["type", ""]) isEqualTo "undo.inverse");
+    };
+    if (_invOk15) then {
+        [_inv15] call _stamp;
+        isNil { [_inv15] call EEM_fnc_applyRemoteOp; };
+    };
+    private _left15a = call _settle;
+    private _gone15 = isNull ([_u15] call EEM_fnc_edenOfUuid);
+    isNil { [] call EEM_fnc_redoMyLast; };
+    private _my15c = missionNamespace getVariable ["EEM_myOps", []];
+    private _re15 = createHashMap;
+    private _reOk15 = false;
+    if ((count _my15c) > 0) then {
+        _re15 = _my15c select ((count _my15c) - 1);
+        _reOk15 = (((_re15 getOrDefault ["type", ""]) isEqualTo "entity.create") && {((_re15 getOrDefault ["entityId", ""]) isEqualTo _u15)});
+    };
+    diag_log text format ["[EEM-AT] AT15c redo payload kind=%1 class=%2 (kind must be Object for a soldier; measured 2026-09-29: it was Group, all3DENEntities index 0 is OBJECTS)", ((_re15 getOrDefault ["payload", createHashMap]) getOrDefault ["kind", "<none>"]), ((_re15 getOrDefault ["payload", createHashMap]) getOrDefault ["class", "<none>"])];
+    if (_reOk15) then {
+        [_re15] call _stamp;
+        isNil { [_re15] call EEM_fnc_applyRemoteOp; };
+    };
+    private _left15b = call _settle;
+    private _back15 = [_u15] call EEM_fnc_edenOfUuid;
+    private _has15 = !isNull _back15;
+    diag_log text format ["[EEM-AT] AT15c isolated: created-op=%1 inverse-op=%2 goneAfterUndo=%3 redo-op-keeps-uuid=%4 resolvedAfterRedo=%5 queueLeft=%6/%7", _cap15, _invOk15, _gone15, _reOk15, _has15, _left15a, _left15b];
+    ["AT15a.goneAfterUndoIsolated", _cap15 && {_invOk15} && {_gone15}, format ["created-op=%1 inverse-op=%2 gone=%3", _cap15, _invOk15, _gone15]] call EEM_fnc_atCheck;
+    ["AT15c.redone", _reOk15 && {_has15}, format ["uuid=%1 redoOpKeepsUuid=%2 resolved=%3 queueLeft=%4", _u15, _reOk15, _has15, _left15b]] call EEM_fnc_atCheck;
+    if (!isNull _back15) then { isNil { delete3DENEntities [_back15]; }; };
+    [_u15] call EEM_fnc_forgetEntity;
+
+    // --- AT24: two creates with the same entity id leave ONE entity -----------
+    // Two ops with different operationIds and the same entityId, ordered one
+    // after the other (a retransmitted create, or a redo racing its own echo).
+    // applyCreate checks at EXECUTION time, so the second must be a no-op.
+    private _cnt24a = 0;
+    private _u24 = call EEM_fnc_newUuid;
+    private _pl24 = createHashMapFromArray [["kind", "Object"], ["class", "B_Soldier_F"], ["position", [20] call EEM_fnc_atPos], ["rotation", [0, 0, 0]], ["attrs", createHashMap]];
+    private _mk24 = {
+        params ["_id", "_rev"];
+        private _o = createHashMap;
+        _o set ["operationId", _id];
+        _o set ["clientId", "AT_PEER"];
+        _o set ["sessionId", "autotest"];
+        _o set ["revision", _rev];
+        _o set ["entityId", _u24];
+        _o set ["baseRevision", 0];
+        _o set ["type", "entity.create"];
+        _o set ["timestamp", 1];
+        _o set ["payload", _pl24];
+        _o
+    };
+    isNil { _cnt24a = count (all3DENEntities select 0); };
+    private _o24a = ["op_at24_a", 1] call _mk24;
+    private _o24b = ["op_at24_b", 2] call _mk24;
+    missionNamespace setVariable ["EEM_lastApplied", 0];
+    isNil { [_o24a] call EEM_fnc_applyRemoteOp; [_o24b] call EEM_fnc_applyRemoteOp; };
+    private _left24 = call _settle;
+    private _cnt24b = 0;
+    isNil { _cnt24b = count (all3DENEntities select 0); };
+    private _ent24 = [_u24] call EEM_fnc_edenOfUuid;
+    // A direct second call, bypassing the ordering, must be a no-op as well.
+    isNil { [_u24, _pl24] call EEM_fnc_applyCreate; };
+    private _cnt24c = 0;
+    isNil { _cnt24c = count (all3DENEntities select 0); };
+    ["AT24.duplicateCreate", (!isNull _ent24) && {((_cnt24b - _cnt24a) == 1)} && {(_cnt24c == _cnt24b)}, format ["entitiesBefore=%1 afterTwoOps=%2 afterDirectCall=%3 resolved=%4 queueLeft=%5", _cnt24a, _cnt24b, _cnt24c, !isNull _ent24, _left24]] call EEM_fnc_atCheck;
+    if (!isNull _ent24) then { isNil { delete3DENEntities [_ent24]; }; };
+    [_u24] call EEM_fnc_forgetEntity;
+
+    // --- AT25: undo -> redo -> undo of a transform restores the original -----
+    // Same emulation of the server round trip as AT14/AT15: each submission is
+    // stamped with the next revision and applied as the broadcast.
+    private _u25 = call EEM_fnc_newUuid;
+    private _e25 = objNull;
+    private _p25a = [21] call EEM_fnc_atPos;
+    private _p25b = [22] call EEM_fnc_atPos;
+    missionNamespace setVariable ["EEM_lastApplied", 0];
+    missionNamespace setVariable ["EEM_myOps", []];
+    missionNamespace setVariable ["EEM_redoStack", []];
+    missionNamespace setVariable ["EEM_myPreimages", createHashMap];
+    isNil {
+        _e25 = create3DENEntity ["Object", "B_Soldier_F", _p25a];
+        if (!isNull _e25) then { [_u25, get3DENEntityID _e25] call EEM_fnc_registerEntity; };
+        missionNamespace setVariable ["EEM_baseline", call EEM_fnc_snapshotLocal];
+        if (!isNull _e25) then { _e25 set3DENAttribute ["position", _p25b]; };
+        call EEM_fnc_captureDiff;
+    };
+    private _my25 = missionNamespace getVariable ["EEM_myOps", []];
+    private _tr25 = false;
+    if ((count _my25) > 0) then { _tr25 = (((_my25 select ((count _my25) - 1)) getOrDefault ["type", ""]) isEqualTo "entity.transform"); };
+    private _step25 = {
+        // Submit the last own op (already pushed by undo/redo) as the broadcast.
+        private _l = missionNamespace getVariable ["EEM_myOps", []];
+        if ((count _l) > 0) then {
+            private _o = _l select ((count _l) - 1);
+            [_o] call _stamp;
+            isNil { [_o] call EEM_fnc_applyRemoteOp; };
+        };
+        call _settle;
+        private _en = [_u25] call EEM_fnc_edenOfUuid;
+        private _pp = [];
+        if (!isNull _en) then { _pp = [_en, "position"] call EEM_fnc_getAttr; };
+        _pp
+    };
+    isNil { [] call EEM_fnc_undoMyLast; };
+    private _pos25a = call _step25;
+    isNil { [] call EEM_fnc_redoMyLast; };
+    private _pos25b = call _step25;
+    isNil { [] call EEM_fnc_undoMyLast; };
+    private _pos25c = call _step25;
+    private _okA25 = [_pos25a, _p25a] call _near;
+    private _okB25 = [_pos25b, _p25b] call _near;
+    private _okC25 = [_pos25c, _p25a] call _near;
+    ["AT25.undoRedoUndo", _tr25 && {_okA25} && {_okB25} && {_okC25}, format ["captured-transform=%1 undo->original=%2 redo->moved=%3 undo-again->original=%4 (original=%5 moved=%6 got=%7 / %8 / %9)", _tr25, _okA25, _okB25, _okC25, _p25a, _p25b, _pos25a, _pos25b, _pos25c]] call EEM_fnc_atCheck;
+    private _end25 = [_u25] call EEM_fnc_edenOfUuid;
+    if (!isNull _end25) then { isNil { delete3DENEntities [_end25]; }; };
+    [_u25] call EEM_fnc_forgetEntity;
+
+    // Put the shared state back for what follows.
+    missionNamespace setVariable ["EEM_uuidToEden", _sv40 select 0];
+    missionNamespace setVariable ["EEM_edenToUuid", _sv40 select 1];
+    missionNamespace setVariable ["EEM_baseline", _sv40 select 2];
+    missionNamespace setVariable ["EEM_joined", _sv40 select 3];
+    missionNamespace setVariable ["EEM_myOps", []];
+    missionNamespace setVariable ["EEM_redoStack", []];
+
+    // AT30 - presence.update shape (K3): bounded selection, name, hex colour.
+    private _uu30 = [];
+    for "_i30" from 1 to 70 do { _uu30 pushBack (format ["at30_%1", _i30]); };
+    private _cam30 = [[100, 200, 30], [0, 1, 0]];
+    private _m30 = [_uu30, _cam30, "at30_1"] call EEM_fnc_presenceMsg;
+    private _col30 = _m30 getOrDefault ["color", ""];
+    private _okCol30 = (_col30 isEqualType "") && {((count _col30) == 7) || ((count _col30) == 9)} && {((_col30 select [0, 1]) isEqualTo "#")};
+    private _okShape30 = ((_m30 getOrDefault ["kind", ""]) isEqualTo "presence.update") && {((count (_m30 getOrDefault ["selection", []])) == 64)} && {((_m30 getOrDefault ["camera", []]) isEqualTo _cam30)} && {((_m30 getOrDefault ["editing", ""]) isEqualTo "at30_1")} && {((count (_m30 getOrDefault ["name", ""])) <= 32)};
+    ["AT30.presenceShape", _okCol30 && {_okShape30}, format ["colour=%1 shape=%2 selection=%3", _col30, _okShape30, count (_m30 getOrDefault ["selection", []])]] call EEM_fnc_atCheck;
+
+    // AT31 - presence.state in (K3): self skipped, peer recorded with a colour
+    // and a view cone, name bounded. Live state is put back afterwards.
+    private _svPd31 = missionNamespace getVariable ["EEM_peerDraw", createHashMap];
+    private _svPn31 = missionNamespace getVariable ["EEM_peerNames", createHashMap];
+    private _svCid31 = missionNamespace getVariable ["EEM_clientId", ""];
+    missionNamespace setVariable ["EEM_peerDraw", createHashMap];
+    missionNamespace setVariable ["EEM_clientId", "at31-me"];
+    private _long31 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789ABCDEFGHIJKL";
+    private _peer31 = createHashMapFromArray [["clientId", "at31-peer"], ["name", _long31], ["color", "#ff8800cc"], ["camera", [[100, 200, 30], [0, 1, 0]]], ["selection", ["at31_none"]], ["editing", ""], ["role", "editor"]];
+    private _self31 = createHashMapFromArray [["clientId", "at31-me"], ["name", "me"], ["color", "#00ff00"]];
+    [[_self31, _peer31]] call EEM_fnc_presenceBuild;
+    private _d31 = missionNamespace getVariable ["EEM_peerDraw", createHashMap];
+    private _r31 = _d31 getOrDefault ["at31-peer", createHashMap];
+    private _okBuild31 = ((count _d31) == 1) && {(!("at31-me" in _d31))} && {((count (_r31 getOrDefault ["name", ""])) <= 32)} && {((count (_r31 getOrDefault ["col", []])) == 4)} && {((count (_r31 getOrDefault ["cam", []])) == 5)};
+    missionNamespace setVariable ["EEM_peerDraw", _svPd31];
+    missionNamespace setVariable ["EEM_peerNames", _svPn31];
+    missionNamespace setVariable ["EEM_clientId", _svCid31];
+    ["AT31.presenceBuild", _okBuild31, format ["peers=%1 selfSkipped=%2 record=%3", count _d31, !("at31-me" in _d31), keys _r31]] call EEM_fnc_atCheck;
+
+    // AT32 - missing content (K2): park a create of a class nobody has, fold a
+    // later transform and attribute into the record, and check the uuid never
+    // reaches Eden or the baseline (so captureDiff cannot echo a delete).
+    private _svMi32 = missionNamespace getVariable ["EEM_missing", createHashMap];
+    missionNamespace setVariable ["EEM_missing", createHashMap];
+    private _u32 = "at32_missing_uuid";
+    private _pl32 = createHashMapFromArray [["kind", "Object"], ["class", "EEM_AT_NoSuchClass"], ["mod", "@EEM_AT_MOD"], ["position", [1, 2, 3]], ["rotation", [0, 0, 0]]];
+    private _parked32 = [_u32, _pl32] call EEM_fnc_missingPark;
+    private _again32 = [_u32, _pl32] call EEM_fnc_missingPark;
+    private _tp32 = createHashMapFromArray [["position", [10, 20, 3]]];
+    private _apT32 = ["entity.transform", _u32, _tp32] call EEM_fnc_missingApply;
+    private _rec32 = (missionNamespace getVariable ["EEM_missing", createHashMap]) getOrDefault [_u32, createHashMap];
+    private _sum32 = call EEM_fnc_missingSummary;
+    private _inEden32 = _u32 in (missionNamespace getVariable ["EEM_uuidToEden", createHashMap]);
+    private _inBase32 = _u32 in (missionNamespace getVariable ["EEM_baseline", createHashMap]);
+    private _okPark32 = _parked32 && {(!_again32)} && {_apT32} && {((_rec32 getOrDefault ["position", []]) isEqualTo [10, 20, 3])} && {(!_inEden32)} && {(!_inBase32)} && {((_sum32 getOrDefault ["total", 0]) == 1)};
+    private _delOp32 = ["entity.delete", _u32, createHashMap] call EEM_fnc_missingApply;
+    private _gone32 = !([_u32] call EEM_fnc_missingHas);
+    missionNamespace setVariable ["EEM_missing", _svMi32];
+    ["AT32.missingParked", _okPark32 && {_delOp32} && {_gone32}, format ["parked=%1 again=%2 transformFolded=%3 inEden=%4 inBaseline=%5 remoteDeleteDropsRecord=%6", _parked32, _again32, _apT32, _inEden32, _inBase32, _gone32]] call EEM_fnc_atCheck;
+
+    // AT32b - the same K2 rule through the REAL path: applyCreate of a class this
+    // install lacks parks the record, and a captureDiff run afterwards emits no
+    // entity.delete for it. The baseline is reset to the current world first so
+    // nothing else can be emitted, and the guards that make captureDiff exit
+    // silently are cleared and reported, so a vacuous pass is visible in the log.
+    private _svMi32b = missionNamespace getVariable ["EEM_missing", createHashMap];
+    private _svBase32b = missionNamespace getVariable ["EEM_baseline", createHashMap];
+    missionNamespace setVariable ["EEM_missing", createHashMap];
+    missionNamespace setVariable ["EEM_myOps", []];
+    missionNamespace setVariable ["EEM_captureSuspendUntil", 0];
+    missionNamespace setVariable ["EEM_capturingSince", -1];
+    private _u32b = "at32b_missing_uuid";
+    private _pl32b = createHashMapFromArray [["kind", "Object"], ["class", "EEM_AT_NoSuchClass"], ["mod", "@EEM_AT_MOD"], ["position", [4, 5, 6]], ["rotation", [0, 0, 0]]];
+    isNil { [_u32b, _pl32b] call EEM_fnc_applyCreate; };
+    private _park32b = [_u32b] call EEM_fnc_missingHas;
+    private _busy32b = call EEM_fnc_applyBusy;
+    isNil {
+        missionNamespace setVariable ["EEM_baseline", call EEM_fnc_snapshotLocal];
+        call EEM_fnc_captureDiff;
+    };
+    private _del32b = 0;
+    {
+        if (((_x getOrDefault ["type", ""]) isEqualTo "entity.delete") && {((_x getOrDefault ["entityId", ""]) isEqualTo _u32b)}) then { _del32b = _del32b + 1; };
+    } forEach (missionNamespace getVariable ["EEM_myOps", []]);
+    private _inEden32b = _u32b in (missionNamespace getVariable ["EEM_uuidToEden", createHashMap]);
+    missionNamespace setVariable ["EEM_missing", _svMi32b];
+    missionNamespace setVariable ["EEM_baseline", _svBase32b];
+    missionNamespace setVariable ["EEM_myOps", []];
+    ["AT32b.missingNoDeleteEcho", _park32b && {(_del32b == 0)} && {(!_inEden32b)} && {(!_busy32b)}, format ["parkedViaApplyCreate=%1 deletesEmitted=%2 inEden=%3 applyBusy=%4", _park32b, _del32b, _inEden32b, _busy32b]] call EEM_fnc_atCheck;
+
+    // AT33 - world check (K1): another terrain refuses (message names it), the
+    // same terrain and an absent world are accepted.
+    private _mm33 = createHashMapFromArray [["kind", "session.state"], ["world", "EEM_AT_OtherTerrain"], ["requiredMods", []]];
+    private _wc33 = [_mm33] call EEM_fnc_worldCheck;
+    private _msg33 = _wc33 getOrDefault ["message", ""];
+    private _mm33b = createHashMapFromArray [["kind", "session.state"], ["world", worldName]];
+    private _wc33b = [_mm33b] call EEM_fnc_worldCheck;
+    private _mm33c = createHashMapFromArray [["kind", "session.state"]];
+    private _wc33c = [_mm33c] call EEM_fnc_worldCheck;
+    private _okW33 = ((_wc33 getOrDefault ["ok", true]) isEqualTo false) && {((_msg33 find "EEM_AT_OtherTerrain") >= 0)} && {((_wc33b getOrDefault ["ok", false]) isEqualTo true)} && {((_wc33c getOrDefault ["ok", false]) isEqualTo true)};
+    ["AT33.worldMismatch", _okW33, format ["message=%1 same=%2 none=%3", _msg33, _wc33b getOrDefault ["ok", "?"], _wc33c getOrDefault ["ok", "?"]]] call EEM_fnc_atCheck;
+
+    // AT34 - K1 join frame carries the terrain (both join paths build it with
+    // joinMsg), and a password is passed through actArg untouched (no trim, no
+    // 128 cut) so a correct password is never turned into "wrong password".
+    private _jm34 = ["at34_sid", "", "", 0] call EEM_fnc_joinMsg;
+    private _jm34b = ["", "ABCD", " p w ", 3] call EEM_fnc_joinMsg;
+    private _long34 = "";
+    for "_i34" from 1 to 200 do { _long34 = _long34 + "x"; };
+    private _pa34 = createHashMapFromArray [["password", format ["  %1  ", _long34]]];
+    private _pr34 = [_pa34, "password", "", true] call EEM_fnc_actArg;
+    private _pt34 = [_pa34, "password", ""] call EEM_fnc_actArg;
+    private _okJ34 = ((_jm34 getOrDefault ["world", ""]) isEqualTo worldName) && {((_jm34 getOrDefault ["kind", ""]) isEqualTo "session.join")} && {((_jm34 getOrDefault ["sessionId", ""]) isEqualTo "at34_sid")} && {(!("code" in _jm34))} && {((_jm34b getOrDefault ["world", ""]) isEqualTo worldName)} && {((_jm34b getOrDefault ["password", ""]) isEqualTo " p w ")} && {((_jm34b getOrDefault ["since", -1]) == 3)};
+    private _okP34 = ((count _pr34) == 204) && {((count _pt34) == 128)};
+    ["AT34.joinFrameWorld", _okJ34 && {_okP34}, format ["world=%1 frameOk=%2 rawPasswordLen=%3 trimmedLen=%4", _jm34 getOrDefault ["world", "?"], _okJ34, count _pr34, count _pt34]] call EEM_fnc_atCheck;
+
+    // AT35 - K1 refusal wiring: a session.state for another terrain, fed through
+    // dispatchMsg, leaves the session (EEM_joined false, EEM_refusedSid set, no
+    // session id kept) and frames still in flight for it are dropped.
+    private _sv35 = [
+        missionNamespace getVariable ["EEM_sessionId", ""],
+        missionNamespace getVariable ["EEM_joined", false],
+        missionNamespace getVariable ["EEM_listening", false],
+        missionNamespace getVariable ["EEM_refusedSid", ""],
+        missionNamespace getVariable ["EEM_inbox", []],
+        missionNamespace getVariable ["EEM_menuSession", ""]
+    ];
+    missionNamespace setVariable ["EEM_sessionId", "at35_sid"];
+    missionNamespace setVariable ["EEM_joined", true];
+    missionNamespace setVariable ["EEM_refusedSid", ""];
+    missionNamespace setVariable ["EEM_inbox", []];
+    private _st35 = createHashMapFromArray [["kind", "session.state"], ["sessionId", "at35_sid"], ["world", "EEM_AT_OtherTerrain"], ["requiredMods", []], ["revision", 0], ["ops", []]];
+    private _ret35 = [_st35] call EEM_fnc_dispatchMsg;
+    private _op35 = createHashMapFromArray [["type", "entity.transform"], ["entityId", "at35_e"], ["sessionId", "at35_sid"], ["revision", 1], ["operationId", "at35_op"]];
+    private _bc35 = createHashMapFromArray [["kind", "op.broadcast"], ["op", _op35], ["by", createHashMap]];
+    [_bc35] call EEM_fnc_dispatchMsg;
+    private _okR35 = (_ret35 isEqualTo false) && {((missionNamespace getVariable ["EEM_joined", true]) isEqualTo false)} && {((missionNamespace getVariable ["EEM_refusedSid", ""]) isEqualTo "at35_sid")} && {((missionNamespace getVariable ["EEM_sessionId", "x"]) isEqualTo "")} && {((count (missionNamespace getVariable ["EEM_inbox", []])) == 0)};
+    ["AT35.worldRefuseWiring", _okR35, format ["ret=%1 joined=%2 refusedSid=%3 sessionId=%4 inbox=%5", _ret35, missionNamespace getVariable ["EEM_joined", "?"], missionNamespace getVariable ["EEM_refusedSid", "?"], missionNamespace getVariable ["EEM_sessionId", "?"], count (missionNamespace getVariable ["EEM_inbox", []])]] call EEM_fnc_atCheck;
+    missionNamespace setVariable ["EEM_sessionId", _sv35 select 0];
+    missionNamespace setVariable ["EEM_joined", _sv35 select 1];
+    missionNamespace setVariable ["EEM_listening", _sv35 select 2];
+    missionNamespace setVariable ["EEM_refusedSid", _sv35 select 3];
+    missionNamespace setVariable ["EEM_inbox", _sv35 select 4];
+    missionNamespace setVariable ["EEM_menuSession", _sv35 select 5];
+    missionNamespace setVariable ["EEM_worldRefusal", nil];
+
+    // AT36 - prefs.set: only real booleans are accepted, and the toggles take
+    // effect. Values are put back afterwards.
+    private _svPs36 = missionNamespace getVariable ["EEM_showPeers", true];
+    private _svTo36 = missionNamespace getVariable ["EEM_toasts", true];
+    private _bad36 = [createHashMapFromArray [["showPeers", "false"]]] call EEM_fnc_actPrefsSet;
+    private _emp36 = [createHashMap] call EEM_fnc_actPrefsSet;
+    private _ok36 = [createHashMapFromArray [["showPeers", false], ["toasts", false]]] call EEM_fnc_actPrefsSet;
+    private _after36 = [(missionNamespace getVariable ["EEM_showPeers", true]), (missionNamespace getVariable ["EEM_toasts", true])];
+    [createHashMapFromArray [["showPeers", _svPs36], ["toasts", _svTo36]]] call EEM_fnc_actPrefsSet;
+    private _okPr36 = ((_bad36 getOrDefault ["ok", true]) isEqualTo false) && {((_emp36 getOrDefault ["ok", true]) isEqualTo false)} && {((_ok36 getOrDefault ["ok", false]) isEqualTo true)} && {(_after36 isEqualTo [false, false])} && {((missionNamespace getVariable ["EEM_showPeers", false]) isEqualTo _svPs36)};
+    ["AT36.prefsSet", _okPr36, format ["badString=%1 empty=%2 set=%3 after=%4", _bad36 getOrDefault ["error", "?"], _emp36 getOrDefault ["error", "?"], _ok36 getOrDefault ["ok", "?"], _after36]] call EEM_fnc_atCheck;
 
     // Summary
     //

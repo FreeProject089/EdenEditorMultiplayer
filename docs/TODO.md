@@ -24,24 +24,23 @@ composition du monde, que l'automatisation n'arrive pas à quitter
 (`AGENTS.md` §6c). **Ouvrir Eden, ouvrir le menu, regarder.** C'est le seul
 travail restant qui Unlocke tout le reste.
 
-### `AT15b.redone` : le redo est soumis, l'état ne revient pas
+### `AT15c.redone` : cause mesuree, correctif en attente d'un run
 
-**Statut : FAIL. Coût : diagnostic, puis un test.**
+**Statut : cause trouvee dans le RPT du 2026-09-29 18:27, correctif ecrit, non rejoue.**
 
-C'est le seul vrai défaut moteur connu. Le redo part sur le réseau et le serveur
-l'accepte, mais l'état local ne revient pas. Trois pistes, dans l'ordre de
-probabilité :
-
-1. `fn_redoMyLast` reconstruit l'opération depuis `EEM_undoStack` au lieu de
-   la conserver. Si la pile a été purgée entre l'annulation et le rétablissement,
-   le redo n'a rien à réappliquer.
-2. Le serveur applique le redo mais la révision qu'il renvoie est antérieure à
-   celle du client, et `applyRemoteOp` l'ignore parce qu'elle est plus basse.
-   Vérifier `revision` dans le RPT avant et après.
-3. `EEM_seenOpIds` contient déjà l'id de l'opération : l'annulation l'a marqué
-   comme vu, donc le rétablissement de la même opération est filtré.
-
-La troisième est la plus probable et la plus rapide à vérifier : une ligne.
+Ce n'etait ni la file, ni la garde d'idempotence, ni `EEM_seenOpIds` (les trois
+pistes precedentes sont refutees par le log : l'op de redo garde son uuid, elle
+est appliquee, la garde ne saute pas, la file est vide). Le create se deroulait
+puis ne produisait rien, sans une ligne. Cause : `EEM_kindsList` supposait que
+`all3DENEntities` met les objets a l'index 6 ; le moteur les met a l'index 0
+(`shape all3DENEntities=[[1,["OBJECT"]],[1,["GROUP"]],...]`). Un soldat
+recree depuis une entite vivante portait donc `kind="Group"`, et
+`create3DENEntity ["Group","B_Soldier_F",...]` ne cree rien. Correctif :
+liste `["Object","Group","Trigger","Logic","Waypoint","Marker","Layer"]`
+(`fn_preInit`, `fn_kindAt`) et index par defaut 6 -> 0 (`fn_baselineSet`,
+`fn_makeDeleteOp`). A verifier au prochain run : `[EEM-AT] AT15c redo payload
+kind=Object`, `[EEM] applyCreate creating ... kind=Object`, puis `AT15c PASS`.
+Reste ouvert : `fn_restoreSnapshot` traite l'index 0 comme les groupes.
 
 ---
 

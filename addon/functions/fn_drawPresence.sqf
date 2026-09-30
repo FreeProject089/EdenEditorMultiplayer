@@ -1,65 +1,73 @@
-    // Runs inside the Draw3D event (unscheduled, per frame); self-throttled.
-    if (diag_tickTime - (missionNamespace getVariable ["EEM_lastDraw", 0]) < 0.5) exitWith {};
-    missionNamespace setVariable ["EEM_lastDraw", diag_tickTime];
-    private _me = missionNamespace getVariable ["EEM_clientId", ""];
+    // Draw3D: what the other Eden users are doing, live (K3).
+    //
+    // Runs EVERY frame inside the Draw3D event (unscheduled), so it does no lookups
+    // and no config reads: fn_presenceBuild resolved everything into positions when
+    // the presence frame arrived. Per peer, all in that peer's colour (K6):
+    //   * a camera marker at their eye, the name label and a view cone
+    //   * a bounding-box outline (or, past the box budget, a ring) on every entity
+    //     they have selected, with a small name tag on the first one
+    //   * an "editing" badge on the entity they are editing
+    // and all of it fades out when the peer has been silent for more than 5 s.
+    //
+    // Cheap by construction: at most EEM_peerMaxBoxes outlines (12 lines each) per
+    // frame across all peers, the rest degrade to one icon; boxes further than
+    // EEM_peerMaxDist are skipped. EEM_showPeers = false draws nothing at all.
+    // The throttle this function used to have (one draw per 0.5 s) made every
+    // marker flicker at 2 Hz, because a Draw3D primitive lives for one frame only.
+    if (!(missionNamespace getVariable ["EEM_showPeers", true])) exitWith { false };
+    private _peers = missionNamespace getVariable ["EEM_peerDraw", createHashMap];
+    if ((count _peers) == 0) exitWith { false };
+    private _now = diag_tickTime;
+    private _eye = ASLToAGL (getPosASL get3DENCamera);
+    private _boxLeft = missionNamespace getVariable ["EEM_peerMaxBoxes", 30];
+    private _maxDist = missionNamespace getVariable ["EEM_peerMaxDist", 2500];
+    private _edges = missionNamespace getVariable ["EEM_boxEdges", []];
+    private _tex = "\a3\ui_f\data\map\markers\military\dot_ca.paa";
     {
-        private _cid = "?";
-        private _sel = [];
-        private _cam = [];
-        private _ed = "";
-        private _nm = "?";
-        private _col = [0.2, 0.8, 1];
-        if (_x isEqualType createHashMap) then {
-            _cid = _x getOrDefault ["clientId", "?"];
-            _nm = _x getOrDefault ["name", _cid];
-            _sel = _x getOrDefault ["selection", []];
-            _cam = _x getOrDefault ["camera", []];
-            _ed = _x getOrDefault ["editing", ""];
-            // Each peer is drawn in THEIR colour, so "who is that marker" is
-            // answerable at a glance. The fallback is the pre-colour cyan, which
-            // stays distinct from the amber "editing" dot and the green selection
-            // halo for a peer whose frame predates the field.
-            if ((_x getOrDefault ["color", []]) isEqualType []) then {
-                if ((count (_x getOrDefault ["color", []])) == 3) then { _col = _x getOrDefault ["color", []]; };
-            };
-        };
-        if ((_cid != _me) && {(_cid isEqualType "")} && {_cid != ""}) then {
-            private _pos = [0, 0, 0];
-            if ((_cam isEqualType []) && {(count _cam) >= 1} && {( (_cam select 0) isEqualType [])} && {(count (_cam select 0)) == 3}) then {
-                _pos = _cam select 0;
-            };
-            // drawIcon3D takes the colour inside a #(argb,...) texture string, so
-            // it is formatted rather than passed as an array.
-            private _rgb = format ["%1,%2,%3,1", _col select 0, _col select 1, _col select 2];
-            drawIcon3D ["#(argb,8,8,3)color(" + _rgb + ")", [1, 1, 1, 1], _pos, 1, 1, 0, ("EEM " + ([_nm] call EEM_fnc_shortId)), 1, 0.035, "RobotoCondensed"];
-            if ((_ed isEqualType "") && {_ed != ""}) then {
-                private _ent = [_ed] call EEM_fnc_edenOfUuid;
-                if (!isNull _ent) then {
-                    private _ep = [_ent, "position"] call EEM_fnc_getAttr;
-                    if ((_ep isEqualType []) && {(count _ep) == 3}) then {
-                        drawIcon3D ["#(argb,8,8,3)color(1,0.6,0,1)", [1, 1, 1, 1], _ep, 1.2, 1.2, 0, "editing", 1, 0.03, "RobotoCondensed"];
-                    };
+        private _p = _y;
+        private _age = _now - (_p getOrDefault ["seen", _now]);
+        if (_age <= 5) then {
+            private _col = +(_p get "col");
+            private _fade = 1;
+            if (_age > 3) then { _fade = (5 - _age) / 2; };
+            _col set [3, ((_col select 3) * _fade)];
+            private _name = _p get "name";
+            private _cone = _p getOrDefault ["cam", []];
+            if ((count _cone) == 5) then {
+                private _apex = _cone select 0;
+                drawIcon3D [_tex, _col, _apex, 0.8, 0.8, 0, _name, 2, 0.035, "RobotoCondensed", "center"];
+                for "_i" from 1 to 4 do {
+                    drawLine3D [_apex, (_cone select _i), _col];
+                    private _nx = _i + 1;
+                    if (_nx > 4) then { _nx = 1; };
+                    drawLine3D [(_cone select _i), (_cone select _nx), _col];
                 };
             };
-            if ((_sel isEqualType []) && {(count _sel) > 0} && {(count _sel) <= 20}) then {
-                // Their selection is drawn in THEIR colour, not a fixed green.
-                //
-                // The green halo was a placeholder for "someone else's
-                // selection", which answers "is anybody here" but not "which one".
-                // Colour is already in the presence frame and is already used
-                // for the name marker, so the selection is the same signal in a
-                // second place - and the two cannot disagree, because both read
-                // the same _col.
-                {
-                    private _sent = [_x] call EEM_fnc_edenOfUuid;
-                    if (!isNull _sent) then {
-                        private _sp = [_sent, "position"] call EEM_fnc_getAttr;
-                        if ((_sp isEqualType []) && {(count _sp) == 3}) then {
-                            private _srgb = format ["%1,%2,%3,0.8", _col select 0, _col select 1, _col select 2];
-                            drawIcon3D ["#(argb,8,8,3)color(" + _srgb + ")", [1, 1, 1, 1], _sp, 0.9, 0.9, 0, "", 0, 0.035, "RobotoCondensed"];
-                        };
-                    };
-                } forEach _sel;
+            private _first = true;
+            {
+                private _pos = _x select 0;
+                private _cs = _x select 1;
+                private _boxed = false;
+                if (((count _cs) == 8) && {_boxLeft > 0} && {((_eye distance _pos) < _maxDist)}) then {
+                    _boxed = true;
+                    _boxLeft = _boxLeft - 1;
+                    {
+                        drawLine3D [(_cs select (_x select 0)), (_cs select (_x select 1)), _col];
+                    } forEach _edges;
+                };
+                if (!_boxed) then {
+                    drawIcon3D [_tex, _col, _pos, 0.6, 0.6, 0, "", 0, 0.03, "RobotoCondensed", "center"];
+                };
+                if (_first) then {
+                    drawIcon3D ["", _col, _pos, 0, 0, 0, _name, 2, 0.03, "RobotoCondensed", "center"];
+                    _first = false;
+                };
+            } forEach (_p getOrDefault ["sel", []]);
+            private _ep = _p getOrDefault ["editPos", []];
+            if ((count _ep) == 3) then {
+                private _bp = [_ep select 0, _ep select 1, (_ep select 2) + 1.5];
+                drawIcon3D [_tex, _col, _bp, 1, 1, 0, (_p get "editText"), 2, 0.035, "RobotoCondensed", "center"];
             };
         };
-    } forEach (missionNamespace getVariable ["EEM_presenceCache", []]);
+    } forEach _peers;
+    true

@@ -22,23 +22,12 @@
                 if (_uuid == "") then {
                     _uuid = call EEM_fnc_newUuid;
                     [_uuid, _edenId] call EEM_fnc_registerEntity;
-                    missionNamespace setVariable ["EEM_adopted_" + _uuid, true];
                 };
                 private _h = [_ent] call EEM_fnc_hashEntity;
                 _map set [str _edenId, [_uuid, _h select 0, _h select 1, _ent, _ci]];
             };
         } forEach (_all select _ci);
     };
-    // Also enumerate connections once per snapshot (cheap enough at debounce rate)
-    private _conns = [];
-    {
-        {
-            private _ent = [_x] call EEM_fnc_resolveEnt;
-            if ((_ent isEqualType objNull) && {!isNull _ent}) then {
-                private _c = get3DENConnections _ent;
-                if (!isNil "_c") then { _conns pushBack [get3DENEntityID _ent, _c]; };
-            };
-        } forEach _x;
-    } forEach _all;
-    missionNamespace setVariable ["EEM_lastConns", _conns];
+    // Connections are NOT enumerated here any more: only stateDigest needs them
+    // (every 25 revs), and this runs on every capture tick.
     _map

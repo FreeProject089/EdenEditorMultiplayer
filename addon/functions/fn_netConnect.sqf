@@ -1,7 +1,27 @@
     params ["_url", "_sessionId", "_clientId", "_name"];
+    // Connecting to a DIFFERENT session than the one this client was in: forget
+    // the old one's watermark, identity maps, undo stacks and queued ops first.
+    // Reconnecting to the SAME session keeps them on purpose (since=lastApplied).
+    private _prevSession = missionNamespace getVariable ["EEM_sessionId", ""];
+    if ((_prevSession != "") && {(_prevSession != _sessionId)}) then {
+        ["session"] call EEM_fnc_resetSessionState;
+    };
+    // Joined = the server has answered a join (session.state). Until then
+    // nothing is captured and no presence is sent (fn_captureTick, fn_pump).
+    missionNamespace setVariable ["EEM_joined", false];
+    // The name is the display name the person chose in the panel; a caller that
+    // passes the bare profile name (older call sites) gets the same treatment.
+    if ((_name == "") || {_name == profileName}) then { _name = call EEM_fnc_myName; };
     missionNamespace setVariable ["EEM_sessionId", _sessionId];
     missionNamespace setVariable ["EEM_clientId", _clientId];
     private _res = "EEM" callExtension ["connect", [_url, _sessionId, _clientId, _name]];
+    // connect() forgets the resume token the extension held. Hand the stored one
+    // back when it belongs to this (session, clientId), so that the extension
+    // rejoin after a dropped socket presents it. Never logged.
+    private _tkm = createHashMap;
+    [_tkm, _sessionId] call EEM_fnc_identityAttach;
+    private _tk = _tkm getOrDefault ["resumeToken", ""];
+    if (_tk != "") then { ["EEM", "resume", [_tk]] call EEM_fnc_extCall; };
     // Array form returns [result, returnCode, errorCode]. A non-empty result
     // with rc != 0 is still a FAILURE (ENGINE-VERIFIED: "bad url" + true bug).
     private _rc = -99;
@@ -58,11 +78,16 @@
         // with a null clientId, and a listening client then cannot be seen,
         // cannot be named, and cannot be placed. Measured: the upgrade happened,
         // the messages arrived, and /admin/api/clients reported zero.
-        private _q = [createHashMapFromArray [["v", 1], ["kind", "session.list"], ["clientId", _clientId], ["name", _name]]] call EEM_fnc_msgToJson;
+        private _q = [createHashMapFromArray [["v", 1], ["kind", "session.list"], ["clientId", _clientId], ["name", _name], ["caps", ["frag"]]]] call EEM_fnc_msgToJson;
         ["EEM", "send", [_q]] call EEM_fnc_extCall;
         diag_log text format ["[EEM] listening: connected as %1, not joined, waiting for a join.request", _clientId];
     } else {
         missionNamespace setVariable ["EEM_listening", false];
         // Join (request full state)
-        ["EEM", "send", [([createHashMapFromArray [["v", 1], ["kind", "session.join"], ["sessionId", _sessionId], ["clientId", _clientId], ["name", _name], ["eemVersion", _eemVer], ["armaVersion", _armaVer], ["since", missionNamespace getVariable ["EEM_lastApplied", 0]]]] call EEM_fnc_msgToJson)]] call EEM_fnc_extCall;
+        // identityAttach adds the colour and, on a reconnect to the same
+        // session, the resumeToken the server issued (a known clientId is
+        // refused without it).
+        private _jm = createHashMapFromArray [["v", 1], ["kind", "session.join"], ["sessionId", _sessionId], ["clientId", _clientId], ["name", _name], ["eemVersion", _eemVer], ["armaVersion", _armaVer], ["caps", ["frag"]], ["since", missionNamespace getVariable ["EEM_lastApplied", 0]]];
+        [_jm, _sessionId] call EEM_fnc_identityAttach;
+        ["EEM", "send", [([_jm] call EEM_fnc_msgToJson)]] call EEM_fnc_extCall;
     };

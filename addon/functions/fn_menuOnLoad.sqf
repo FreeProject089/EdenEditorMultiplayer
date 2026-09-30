@@ -1,46 +1,43 @@
-    // THIS IS THE REAL ENTRY POINT for a dialog the user opens.
+    // THE ONE INITIALISATION PATH of the EEM window. The config onLoad calls it
+    // with the display it is handed:
     //
-    // It was a fallback that gave up, on the reasoning that EEM_fnc_menuStatus
-    // always runs first. That reasoning is wrong, and every screenshot of the
-    // dialog is a consequence of it.
+    //     onLoad = "[_this select 0] call EEM_fnc_menuOnLoad;";
     //
-    // fn_menuStatus does run when the ADDON opens the dialog - from the autotest,
-    // and from any code that calls createDialog itself. But a user opens it from
-    // Tools > Eden Multiplayer, which goes through the config `onLoad` attribute
-    // and nothing else. So on a manual open:
+    // The display is a PARAMETER because findDisplay does not resolve inside a
+    // display's own onLoad (AGENTS 4.11). The old code worked around that with a
+    // spawn + waitUntil (findDisplay), which left a window between "dialog
+    // visible" and "dialog wired", and a second copy of the same sequence in
+    // fn_menuStatus that raced it. Neither exists now.
     //
-    //   * fn_menuOnLoad ran, found findDisplay 313831 null, and gave up
-    //   * fn_menuStatus never ran, so nothing was localized
-    //   * nothing was wired, so the buttons that look clickable do nothing
-    //   * no tab was selected, so all four panels drew on top of each other
-    //
-    // Every one of those is a report from a screenshot. The "buttons do nothing"
-    // bug and the "panels overlap" bug have the same cause, and neither was the
-    // wiring - the wiring was fine, it was simply never called.
-    //
-    // findDisplay IS null inside onLoad: the display is not registered yet while
-    // its own onLoad runs. One spawned frame later it is, which is the same
-    // deferred lookup fn_menuStatus already uses and why that path always worked.
-    //
-    // The guard makes this idempotent: a dialog opened by the addon runs
-    // fn_menuStatus's own deferred init, and this one sees the work already done
-    // and returns, so nothing is initialised twice.
-    if (missionNamespace getVariable ["EEM_menuInitialised", false]) exitWith {
-        diag_log "[EEM] menuOnLoad: already initialised, nothing to do";
+    // Order matters:
+    //   1. hide the whole native card (frame, header, LED, buttons, fallback text):
+    //      it belongs to the failure path only. The web path shows the backdrop
+    //      (idc 9) and the page (idc 200) and nothing else;
+    //   2. localise the native chrome and wire its three buttons;
+    //   3. paint the connection LED and word;
+    //   4. hide the Eden icons and lines so no 3D label draws over the window
+    //      (restored by the display's onUnload);
+    //   5. start the web panel, which arms its own 3 s fallback.
+    params [["_d", displayNull, [displayNull]]];
+    if (isNull _d) exitWith {
+        diag_log "[EEM] menuOnLoad: called without a display, nothing was initialised";
     };
     missionNamespace setVariable ["EEM_menuInitialised", true];
+    diag_log "[EEM] menuOnLoad: begin";
 
-    [] spawn {
-        waitUntil { !isNull (findDisplay 313831) };
-        [findDisplay 313831] call EEM_fnc_menuLocalize;
-        [findDisplay 313831] call EEM_fnc_menuWire;
+    {
+        private _c = _d displayCtrl _x;
+        if (!isNull _c) then { _c ctrlShow false; };
+    } forEach [10, 11, 12, 13, 14, 15, 19, 74, 95, 96, 97, 98];
 
-        // Select a tab, or every panel stays visible. Neither localize nor wire
-        // touches visibility, and the config cannot express "hidden" for these
-        // controls, so this is the only place that can.
-        private _open = missionNamespace getVariable ["EEM_menuTab", -1];
-        if (!(_open isEqualType 0) || {_open < 0} || {_open > 5}) then { _open = 5 };
-        missionNamespace setVariable ["EEM_menuTab", -1];
-        [_open] call EEM_fnc_menuTab;
-            diag_log text format ["[EEM] menuOnLoad: dialog initialised, tab %1", _open];
-    };
+    [_d] call EEM_fnc_menuLocalize;
+    [_d] call EEM_fnc_menuWire;
+    [_d] call EEM_fnc_menuRefresh;
+    if (!isNil "EEM_fnc_menuScene") then { [true] call EEM_fnc_menuScene; };
+
+    private _open = missionNamespace getVariable ["EEM_menuTab", -1];
+    if (!(_open isEqualType 0) || {_open < 0} || {_open > 6}) then { _open = 0; };
+    missionNamespace setVariable ["EEM_menuTab", _open];
+
+    [_d] call EEM_fnc_panelInit;
+    diag_log text format ["[EEM] menuOnLoad: window initialised, view %1", _open];

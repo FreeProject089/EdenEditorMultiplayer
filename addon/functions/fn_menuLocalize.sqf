@@ -1,16 +1,27 @@
-    // The ten controls the dialog has. This used to be 74 entries for 95
-    // controls, so most of them were labels for controls that had been deleted
-    // for days; the i18n test caught every one of them, which is the only reason
-    // the list was ever trustworthy.
-    private _labels = [
-        [10, "action.close"],
-        [74, "action.close"],
-        [96, "ui.title"]
-    ];
-    private _d = findDisplay 313831;
+    // Set the text of the native controls in the user's language, and put the
+    // version in the title.
+    //
+    // The native window is chrome plus a fallback: a title, the Close button and
+    // the fallback buttons. Everything else is the HTML panel, which carries its
+    // own strings (i18n panel.* keys, embedded by tools/gen_panel.cjs).
+    //
+    // The title reads "EEM Addon <version>": the label comes from i18n
+    // (tools.addon, written by tools/gen_version.cjs from version.json) and the
+    // number from the loaded config, so it can never disagree with the PBO that is
+    // actually running.
+    //
+    // The display is passed in (findDisplay is null during onLoad).
+    params [["_d", displayNull, [displayNull]]];
+    if (isNull _d) then { _d = findDisplay 313831; };
     if (isNull _d) exitWith {
         diag_log "[EEM] menuLocalize: display not found";
     };
+    private _labels = [
+        [74, "action.close"],
+        [96, "ui.title"],
+        [95, "panel.fb.copy"],
+        [98, "panel.fb.hint"]
+    ];
     private _set = 0;
     {
         private _c = _d displayCtrl (_x select 0);
@@ -27,4 +38,12 @@
             };
         };
     } forEach _labels;
-    diag_log text format ["[EEM] menuLocalize: %1 label(s) set, 0 unresolved", _set];
+
+    private _ver = getText (configFile >> "CfgPatches" >> "EEM" >> "versionStr");
+    private _title = _d displayCtrl 12;
+    if (!isNull _title) then {
+        private _tt = ["tools.addon", _ver] call EEM_fnc_tr;
+        _title ctrlSetText _tt;
+        _set = _set + 1;
+    };
+    diag_log text format ["[EEM] menuLocalize: %1 label(s) set, addon version %2", _set, _ver];

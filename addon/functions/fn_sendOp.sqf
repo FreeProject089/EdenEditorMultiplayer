@@ -22,11 +22,41 @@
     // branch), but sending it keeps the op log readable and lets a client be
     // honest about intent. See docs/BRANCHES.md.
     _op set ["branch", missionNamespace getVariable ["EEM_branch", "main"]];
-    // Record own ids for echo suppression + per-user undo stack
+    // Record own ids for echo suppression + per-user undo stack. All three
+    // structures are BOUNDED: a long session (or one dominated by drag
+    // gestures) used to grow them, and every preimage, without limit.
     private _seen = missionNamespace getVariable ["EEM_seenOpIds", []];
     _seen pushBack _opId;
+    if ((count _seen) > 500) then { _seen = _seen select [(count _seen) - 500, 500]; };
     missionNamespace setVariable ["EEM_seenOpIds", _seen];
     private _my = missionNamespace getVariable ["EEM_myOps", []];
     _my pushBack _op;
+    while { (count _my) > 200 } do {
+        private _evicted = _my deleteAt 0;
+        private _evId = _evicted getOrDefault ["operationId", ""];
+        if (_evId in _preMap) then { _preMap deleteAt _evId; };
+    };
     missionNamespace setVariable ["EEM_myOps", _my];
+    // A new local edit invalidates the redo stack: a later redo would replay a
+    // stale absolute transform or attribute over newer work. Undo and redo
+    // themselves are exempt (undoMyLast pushes the redo entry AFTER sending).
+    if ((_op get "type") != "undo.inverse") then {
+        if (!(missionNamespace getVariable ["EEM_inRedo", false])) then {
+            missionNamespace setVariable ["EEM_redoStack", []];
+        };
+    };
+    // The entity this client is editing right now, for the "editing" badge peers
+    // draw (K3). Any own entity.* op counts; presenceTick stops reporting it 3 s
+    // after the last one.
+    private _opType = _op getOrDefault ["type", ""];
+    if ((_opType find "entity.") == 0) then {
+        missionNamespace setVariable ["EEM_editingUuid", _op getOrDefault ["entityId", ""]];
+        missionNamespace setVariable ["EEM_editingAt", diag_tickTime];
+    };
+    // Not in a session: the op is recorded above (undo bookkeeping) but there is
+    // nobody to send it to; with an empty sessionId the server can only answer
+    // unknown-session.
+    if ((_op getOrDefault ["sessionId", ""]) == "") exitWith {
+        diag_log text format ["[EEM] sendOp: not in a session, op %1 kept locally and not sent", _opId];
+    };
     ["EEM", "send", [([_op] call EEM_fnc_opToJson)]] call EEM_fnc_extCall;

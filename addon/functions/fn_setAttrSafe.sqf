@@ -41,4 +41,17 @@
     if ((count _this) < 3) exitWith { diag_log ("[EEM] setAttrSafe: no value for " + (str _key)) };
     if (_val isEqualTo []) exitWith { diag_log ("[EEM] setAttrSafe: empty value for " + (str _key) + ", skipped") };
 
-    diag_log ("[EEM] setAttrSafe: " + (str _key) + " = " + (str _val) + " ret=" + (str (_ent set3DENAttribute [_key, _val])));
+    // ALLOWLIST (remote input): the shape check lives in EEM_fnc_attrAllowed so
+    // this wrapper stays the minimum that provably works. Init code and any key
+    // off the list are refused, loudly.
+    if (!([_key, _val] call EEM_fnc_attrAllowed)) exitWith { diag_log ("[EEM] setAttrSafe: refused by the allowlist: " + (str _key)) };
+
+    // The per-call trace is debug-only: a remote drag writes hundreds of these
+    // per second and each one is a synchronous RPT write on the frame thread.
+    // The debug path keeps the original one-expression form (the write happens
+    // while the log string is built); the normal path is the same command as a
+    // plain statement, with a VARIABLE array (verified equivalent, AT18c).
+    if (missionNamespace getVariable ["EEM_debug", false]) exitWith {
+        diag_log ("[EEM] setAttrSafe: " + (str _key) + " = " + (str _val) + " ret=" + (str (_ent set3DENAttribute [_key, _val])));
+    };
+    _ent set3DENAttribute [_key, _val];

@@ -1,6 +1,6 @@
     params ["_op"];
     // Shape validation FIRST (ENGINE-VERIFIED 2026-09-27: malformed inbound
-    // ops — e.g. decoded with missing keys — must never touch the watermark,
+    // ops - e.g. decoded with missing keys - must never touch the watermark,
     // the depth counter, or the applier; a throw inside applySingle would
     // otherwise strand EEM_applyDepth > 0 and silently kill all capture).
     // _op must be a HashMap here; anything else is dropped unseen.
@@ -21,20 +21,30 @@
         if (!("malformed-seen" in _seenX)) then { _seenX pushBack "malformed-seen"; };
         missionNamespace setVariable ["EEM_seenOpIds", _seenX];
     };
+    // The payload must be a HashMap too: every applier reads it with
+    // getOrDefault, which throws on anything else (and a throw inside
+    // applySingle strands the depth counter). A missing or mistyped payload
+    // becomes an empty one; the applier then logs why it did nothing.
+    private _pl = _op getOrDefault ["payload", nil];
+    if (isNil "_pl") then { _op set ["payload", createHashMap]; };
+    if (!isNil "_pl") then {
+        if (!(_pl isEqualType createHashMap)) then {
+            diag_log text format ["[EEM] op %1: payload is not a map, replaced by an empty one", (_op get "operationId")];
+            _op set ["payload", createHashMap];
+        };
+    };
     private _opId = _op get "operationId";
     private _isOwn = ((_op get "clientId") == (missionNamespace getVariable ["EEM_clientId", ""]));
     // Uniform ordered apply (incl. own ops): the author's watermark must NOT
     // jump over unseen remote revisions, or the earlier remote op would be
     // dropped as stale and the clients would diverge. Own ops are therefore
-    // gap-buffered exactly like remote ones. Mutation is idempotent for own
-    // ops EXCEPT entity.create (the entity already exists locally — creating
-    // again would duplicate it), which is skipped but still ordered.
-    // Seen-set lives here (function scope) so both branches share it. Own ids
-    // are already recorded at send time; only remote arrivals are checked and
-    // recorded here (own broadcasts must flow through ordering, not dedupe).
+    // gap-buffered exactly like remote ones; what an own op then DOES when its
+    // turn comes is decided in fn_applyOrdered.
+    // Seen-set: only remote arrivals are checked and recorded (own ids are
+    // recorded at send time; own broadcasts must flow through ordering).
     private _seen = missionNamespace getVariable ["EEM_seenOpIds", []];
-    if (!_isOwn) then {
-        if (_opId in _seen) exitWith {}; // duplicate: ack only
+    if ((!_isOwn) && {(_opId in _seen)}) exitWith {
+        diag_log text format ["[EEM] duplicate op %1 ignored (already applied)", _opId];
     };
 
     // Gap buffering: only apply lastApplied+1; else park and request sync.
@@ -53,43 +63,39 @@
         diag_log text format ["[EEM] drop stale rev=%1 last=%2 type=%3", _rev, _last, (_op get "type")];
     };
 
-    diag_log text format ["[EEM] apply rev=%1 type=%2 uuid=%3 own=%4", _rev, (_op get "type"), (_op get "entityId"), _isOwn];
-    if (_isOwn && {(_op get "type") == "entity.create"}) then {
-        // Order-only: the entity already exists from the local gesture, and
-        // creating it again would duplicate it. But a REDO re-submits the same
-        // create AFTER undo removed the entity — so the shortcut must only
-        // apply when the entity really is present. ENGINE-VERIFIED
-        // 2026-09-27: unconditional skip made AT15.redone fail.
-        private _existing = [(_op get "entityId")] call EEM_fnc_edenOfUuid;
-        if (isNull _existing) then { [_op] call EEM_fnc_applySingle; };
-    } else {
-        [_op] call EEM_fnc_applySingle;
-    };
+    [_op] call EEM_fnc_applyOrdered;
 
-    if (!_isOwn) then {
-        _seen pushBack _opId;
-        if (count _seen > 500) then { _seen = _seen select [count _seen - 500, 500]; };
-        missionNamespace setVariable ["EEM_seenOpIds", _seen];
-    };
-    missionNamespace setVariable ["EEM_lastApplied", _rev];
-
-    // Drain buffered contiguous ops. NOTE: isNil (value) is illegal — isNil
-    // takes a variable NAME (string) or code; use the HashMap 'in' operator.
+    // Drain buffered contiguous ops through the SAME path (own-op handling and
+    // idempotency included). NOTE: isNil (value) is illegal - isNil takes a
+    // variable NAME (string) or code; use the HashMap 'in' operator.
     private _pending = missionNamespace getVariable ["EEM_pendingOps", createHashMap];
     private _next = _rev + 1;
     while { (str _next) in _pending } do {
         private _nxt = _pending get (str _next);
         _pending deleteAt (str _next);
-        [_nxt] call EEM_fnc_applySingle;
-        missionNamespace setVariable ["EEM_lastApplied", _next];
+        [_nxt] call EEM_fnc_applyOrdered;
         _next = _next + 1;
+    };
+
+    // Housekeeping: pending entries at or below the watermark can never apply
+    // (a resync replays them), and the buffer must not grow without bound.
+    private _lastNow = missionNamespace getVariable ["EEM_lastApplied", 0];
+    if ((count _pending) > 0) then {
+        private _stale = [];
+        {
+            if ((parseNumber _x) <= _lastNow) then { _stale pushBack _x; };
+        } forEach (keys _pending);
+        { _pending deleteAt _x; } forEach _stale;
+    };
+    if ((count _pending) > 1000) then {
+        diag_log text format ["[EEM] pendingOps overflow (%1), cleared; a resync will refill it", count _pending];
+        _pending = createHashMap;
     };
     missionNamespace setVariable ["EEM_pendingOps", _pending];
 
     // Convergence watchdog: verify against the server fold every 25 revs.
-    if ((missionNamespace getVariable ["EEM_lastApplied", 0]) - (missionNamespace getVariable ["EEM_lastVerifyRev", 0]) >= 25) then {
+    if (_lastNow - (missionNamespace getVariable ["EEM_lastVerifyRev", 0]) >= 25) then {
         [] call EEM_fnc_sendVerify;
     };
-
-    // Refresh baseline so our own capture does not re-emit this change
-    missionNamespace setVariable ["EEM_baseline", call EEM_fnc_snapshotLocal];
+    // No baseline refresh here: the entity each op touched is re-read in
+    // applyDispatch, where the mutation actually runs (fn_baselineSet).

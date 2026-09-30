@@ -1,0 +1,21 @@
+{
+  "$comment": [
+    "ACETATE, dark variant, for the in-game panel. Warm green-black table,",
+    "map-paper sheets, amber for the primary action and for live, stamp red for",
+    "destructive and errors, cyanotype blue for information, pencil green for ok.",
+    "If theme/tokens.json gains an 'acetate' group, tools/gen_panel.cjs merges it",
+    "over these values so the identity has one owner. Values must be #rrggbb:",
+    "every tint below is an opaque pre-blend of a brand colour over the surface it",
+    "sits on (no alpha in the panel, so no colour-mix and no rgba literal)."
+  ],
+  "table": "#12140f", "table2": "#191c14", "table3": "#21251b",
+  "line": "#2c3226", "lineHi": "#3d4534",
+  "fg": "#e9e4d3", "fgDim": "#a7a690",
+  "paper": "#ece5d2", "paper2": "#f6f1e2", "paper3": "#ddd5bd", "paperHi": "#f3ecd6", "paperEdge": "#cfc6ab", "paperBad": "#f3d9d1",
+  "ink": "#1b1d17", "ink2": "#5b5644", "ink3": "#8b8469",
+  "amber": "#ffb000", "amberHi": "#ffc640", "amberDim": "#b57d00", "amberHair": "#3c3211", "amberTint": "#f6e2b0",
+  "red": "#c8452f", "redHi": "#dc5a44", "redInk": "#9c2f1d", "redTint": "#f1d9d1",
+  "blue": "#2f6f8f", "blueInk": "#245a75", "blueTint": "#d3e0e3", "blueLit": "#7fb8d6",
+  "green": "#3f7d3a", "greenInk": "#2f6a2b", "greenTint": "#dbe6c8", "greenLit": "#8cc46f",
+  "neutralTint": "#e0d8c2"
+}

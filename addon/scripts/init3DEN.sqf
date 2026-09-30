@@ -6,6 +6,7 @@ if (!is3DEN) exitWith {};
 diag_log "[EEM] init3DEN: Eden session starting";
 
 missionNamespace setVariable ["EEM_inbox", []];
+missionNamespace setVariable ["EEM_joined", false];
 missionNamespace setVariable ["EEM_running", true];
 // Phase 12: every session starts on 'main'. The server re-attributes ops
 // authoritatively, so a stale local value can never leak into the log.
@@ -33,7 +34,7 @@ if (isNil "_sessionId" || {_sessionId == ""}) then { _sessionId = ""; };
 // Stored for the sync menu (reconnect reuses them).
 missionNamespace setVariable ["EEM_menuUrl", _url];
 missionNamespace setVariable ["EEM_menuSession", _sessionId];
-private _name = profileName;
+private _name = call EEM_fnc_myName;
 private _clientId = missionNamespace getVariable ["EEM_clientId", ""];
 if (_clientId == "") then {
     _clientId = call EEM_fnc_newUuid;
@@ -49,8 +50,9 @@ missionNamespace setVariable ["EEM_baseline", createHashMap];
     // Diagnostic: does mission-EachFrame fire inside Eden? (1s ~ 10+ frames)
     sleep 1;
     diag_log text format ["[EEM] eachFrameFires=%1", missionNamespace getVariable ["EEM_eachFrameFires", false]];
-    missionNamespace setVariable ["EEM_baseline", call EEM_fnc_snapshotLocal];
-    diag_log "[EEM] baseline ready";
+    // The baseline itself is taken by drainInbox, UNSCHEDULED (this spawn is
+    // scheduled, and a scheduled snapshot can be preempted by an apply).
+    missionNamespace setVariable ["EEM_rebaselinePending", true];
 };
 
 // Event handlers (coarse notifications; diffs do the rest — see 3DEN_API_AUDIT.md)
@@ -58,6 +60,8 @@ missionNamespace setVariable ["EEM_ehHistory", add3DENEventHandler ["OnHistoryCh
 missionNamespace setVariable ["EEM_ehSelection", add3DENEventHandler ["OnSelectionChange", {
     private _sel = call EEM_fnc_selectedAll;
     missionNamespace setVariable ["EEM_selectionCache", _sel];
+    // presenceTick turns the selection into uuids only when this flag is up.
+    missionNamespace setVariable ["EEM_selDirty", true];
     call EEM_fnc_drainInbox;
 }]];
 missionNamespace setVariable ["EEM_ehUndo", add3DENEventHandler ["OnUndo", {
@@ -67,43 +71,51 @@ missionNamespace setVariable ["EEM_ehUndo", add3DENEventHandler ["OnUndo", {
 missionNamespace setVariable ["EEM_ehRedo", add3DENEventHandler ["OnRedo", {
     missionNamespace setVariable ["EEM_captureTimer", diag_tickTime];
 }]];
+// A new or loaded mission: Eden numeric ids are reused, so the identity maps,
+// undo stacks and touched-set of the old mission would resolve to the wrong
+// entities. The baseline is rebuilt by the next drain (unscheduled), not here:
+// during a mission load all3DENEntities has no stable shape yet. The server
+// watermark is kept for a load (it tracks the session, not the mission) and
+// reset for a new mission, which then resyncs from scratch.
 missionNamespace setVariable ["EEM_ehMissionNew", add3DENEventHandler ["OnMissionNew", {
-    diag_log "[EEM] OnMissionNew — identity watermarks reset";
-    missionNamespace setVariable ["EEM_baseline", call EEM_fnc_snapshotLocal];
+    diag_log "[EEM] OnMissionNew - identity, undo stacks and watermark reset";
+    ["mission"] call EEM_fnc_resetSessionState;
     missionNamespace setVariable ["EEM_lastApplied", 0];
+    missionNamespace setVariable ["EEM_missingRetry", true];
+    missionNamespace setVariable ["EEM_selDirty", true];
 }]];
 missionNamespace setVariable ["EEM_ehMissionLoad", add3DENEventHandler ["OnMissionLoad", {
-    diag_log "[EEM] OnMissionLoad — re-baselining";
-    missionNamespace setVariable ["EEM_baseline", call EEM_fnc_snapshotLocal];
+    diag_log "[EEM] OnMissionLoad - identity and undo stacks reset, re-baselining";
+    ["mission"] call EEM_fnc_resetSessionState;
+    // K2: content parked earlier may exist in the mission that was just loaded.
+    missionNamespace setVariable ["EEM_missingRetry", true];
+    missionNamespace setVariable ["EEM_selDirty", true];
 }]];
 
-// Connect + pumps.
-// - Scheduled loop (proven in Eden): capture + send + poll-to-queue.
-// - EachFrame (if it fires in Eden): same + unscheduled inbox drain.
-// - Eden display mousemove + edit/selection EHs: unscheduled drains, so
-//   remote ops apply while the user works even if EachFrame never fires.
+// Connect + ONE pump (fn_pump: capture, poll, drain, presence).
+// - EachFrame is the pump (the docs confirm it fires in Eden). It is
+//   unscheduled, so the whole capture diff is atomic against a remote apply.
+// - The scheduled loop below is only a FALLBACK for a build where EachFrame
+//   does not fire: it pumps only while EEM_eachFrameFires is false, and wraps
+//   the pump in isNil{} to force an unscheduled context. It used to pump
+//   capture and poll as well as EachFrame did, and a scheduled captureDiff
+//   preempted mid-way overwrote the baseline an unscheduled apply had just
+//   refreshed, re-emitting a remote entity as a local create.
+// - Eden display mousemove + edit/selection EHs: extra unscheduled drains.
 // Remote APPLY is unscheduled-only (collect3DENHistory); drainInbox enforces
-// this with canSuspend, so scheduled callers only ever queue.
+// this with canSuspend.
 [_url, _sessionId, _clientId, _name] call EEM_fnc_netConnect;
 
 missionNamespace setVariable ["EEM_lastPresence", diag_tickTime];
 addMissionEventHandler ["EachFrame", {
     missionNamespace setVariable ["EEM_eachFrameFires", true];
-    call EEM_fnc_captureTick;
-    call EEM_fnc_netPollTick;
-    call EEM_fnc_drainInbox;
-    if (diag_tickTime - (missionNamespace getVariable ["EEM_lastPresence", 0]) > 0.5) then {
-        missionNamespace setVariable ["EEM_lastPresence", diag_tickTime];
-        call EEM_fnc_presenceTick;
-    };
+    call EEM_fnc_pump;
 }];
 [] spawn {
+    sleep 3;
     while { missionNamespace getVariable ["EEM_running", false] } do {
-        call EEM_fnc_captureTick;
-        call EEM_fnc_netPollTick;
-        if (diag_tickTime - (missionNamespace getVariable ["EEM_lastPresence", 0]) > 0.5) then {
-            missionNamespace setVariable ["EEM_lastPresence", diag_tickTime];
-            call EEM_fnc_presenceTick;
+        if (!(missionNamespace getVariable ["EEM_eachFrameFires", false])) then {
+            isNil { call EEM_fnc_pump; };
         };
         sleep 0.1;
     };
@@ -127,5 +139,7 @@ private _at = "Scenario" get3DENMissionAttribute "EEM_autotest";
 if (!isNil "_at" && {_at isEqualTo 1}) then {
     // EEM_fnc_autotest is a CfgFunctions global; call directly (UNSCHEDULED:
     // collect3DENHistory inside AT6 requires it).
+    // Test build: turn on the verbose per-call tracing the RPT evidence relies on.
+    missionNamespace setVariable ["EEM_debug", true];
     call EEM_fnc_autotest;
 };

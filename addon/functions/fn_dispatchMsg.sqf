@@ -1,12 +1,57 @@
     params ["_m"];
     if (!(_m isEqualType createHashMap)) exitWith {};
     private _kind = _m getOrDefault ["kind", ""];
+    // Contract C3: the in-game panel observes every decoded message. panelTap is
+    // owned by the panel and must stay cheap (it coalesces and forwards only the
+    // kinds it cares about); it is optional, so its absence is not an error.
+    // The resume secret arrives on the two handshake frames only. Kept BEFORE
+    // anything else looks at the message, and never logged.
+    // K1: the terrain check comes FIRST, before the resume store, the panel tap or
+    // the session-id bookkeeping in them. A session on another terrain must leave
+    // no trace here: not a session id, not a baseline, not a single applied op.
+    private _refused = false;
+    if (_kind == "session.state") then {
+        private _wc = [_m] call EEM_fnc_worldCheck;
+        if (!(_wc getOrDefault ["ok", true])) then {
+            _refused = true;
+            [_m, _wc] call EEM_fnc_worldRefuse;
+        } else {
+            missionNamespace setVariable ["EEM_refusedSid", ""];
+        };
+    };
+    if (_refused) exitWith { false };
+    if ((_kind == "session.state") || {_kind == "session.created"}) then { [_m] call EEM_fnc_resumeStore; };
+    if (!isNil "EEM_fnc_panelTap") then { [_m] call EEM_fnc_panelTap; };
     switch (_kind) do {
         case "op.broadcast": {
             private _op = _m getOrDefault ["op", nil];
+            // Frames still in flight from a session this client refused (K1) or
+            // left are not applied: the server stops sending once it has seen the
+            // leave, but what was already on the wire has to be dropped here.
+            private _stale = false;
             if (!isNil "_op") then {
+                if (_op isEqualType createHashMap) then {
+                    private _rsid = missionNamespace getVariable ["EEM_refusedSid", ""];
+                    if ((_rsid != "") && {((_op getOrDefault ["sessionId", ""]) isEqualTo _rsid)}) then { _stale = true; };
+                };
+            };
+            if (_stale) then {
+                diag_log "[EEM] op.broadcast dropped: it belongs to a session this client refused";
+            };
+            // K4: remember who did what, for the coalesced toast. Own ops are
+            // skipped inside.
+            if ((!isNil "_op") && {!_stale}) then { [_op, (_m getOrDefault ["by", createHashMap])] call EEM_fnc_activityNote; };
+            if ((!isNil "_op") && {!_stale}) then {
                 private _box = missionNamespace getVariable ["EEM_inbox", []];
                 _box pushBack _op;
+                // Bounded: a drain that cannot keep up must not grow the inbox
+                // without limit. Dropping breaks the revision sequence, which the
+                // gap buffer notices and repairs with a resync.
+                if ((count _box) > 5000) then {
+                    diag_log text format ["[EEM] inbox overflow (%1 ops), cleared; a resync will refill it", count _box];
+                    _box = [];
+                    [] call EEM_fnc_requestSync;
+                };
                 missionNamespace setVariable ["EEM_inbox", _box];
             };
         };
@@ -30,18 +75,23 @@
                         // dialog used to. One code path for joining, whoever
                         // asked for it: a second one here would be a second
                         // set of things to forget on reconnect.
+                        // A different session: nothing the previous one left behind
+                        // (watermark, identity maps, undo stacks, baseline, seen ids,
+                        // queued ops) may leak into this one. since=lastApplied of the
+                        // old session used to make every op <= that revision look
+                        // stale in the new one.
+                        //
+                        // The SAME session (a page "join" of the room this client is
+                        // already in) is a reconnect, not a new session: keep the
+                        // watermark, baseline and identity maps so that edits made
+                        // meanwhile are still announced and the join carries since.
+                        private _curSid = missionNamespace getVariable ["EEM_sessionId", ""];
+                        if (_curSid != _sid) then { ["session"] call EEM_fnc_resetSessionState; };
+                        missionNamespace setVariable ["EEM_joined", false];
                         missionNamespace setVariable ["EEM_sessionId", _sid];
-                        private _cid = missionNamespace getVariable ["EEM_clientId", ""];
-                        private _nm = profileName;
-                        private _ev = missionNamespace getVariable ["EEM_eemVersion", "0.0.0"];
-                        private _av = missionNamespace getVariable ["EEM_armaVersion", "0.0.0"];
-                        private _body = [createHashMapFromArray [
-                            ["v", 1], ["kind", "session.join"],
-                            ["sessionId", _sid], ["clientId", _cid],
-                            ["name", _nm], ["eemVersion", _ev], ["armaVersion", _av],
-                            ["code", _cd],
-                            ["since", missionNamespace getVariable ["EEM_lastApplied", 0]]
-                        ]] call EEM_fnc_msgToJson;
+                        private _jm = [_sid, _cd, "", missionNamespace getVariable ["EEM_lastApplied", 0]] call EEM_fnc_joinMsg;
+                        [_jm, _sid] call EEM_fnc_identityAttach;
+                        private _body = [_jm] call EEM_fnc_msgToJson;
                         ["EEM", "send", [_body]] call EEM_fnc_extCall;
                         missionNamespace setVariable ["EEM_listening", false];
                         diag_log text format ["[EEM] join.request: joining %1", _sid];
@@ -133,9 +183,20 @@
             } else {
                 diag_log text format ["[EEM] switching to branch %1 (rev %2)", _bn, _m getOrDefault ["revision", 0]];
                 systemChat (["msg.branchSwitched", _bn] call EEM_fnc_tr);
-                [_bs] call EEM_fnc_restoreSnapshot;
-                missionNamespace setVariable ["EEM_branch", _bn];
-                missionNamespace setVariable ["EEM_lastSeq", _m getOrDefault ["seq", 0]];
+                // restoreSnapshot wants a WRAPPER {state, revision}; the server
+                // sends the folded state itself under `state` and the revision at
+                // the top level. Passing the folded state straight through made
+                // restoreSnapshot find no `state` key and rebuild nothing, while
+                // the client still believed it was on the new branch. The restore
+                // is queued (drainInbox runs it unscheduled, where
+                // collect3DENHistory is allowed) and EEM_branch/EEM_lastSeq are
+                // set by restoreSnapshot only once it has actually run.
+                private _wrap = createHashMap;
+                _wrap set ["state", _bs];
+                _wrap set ["revision", _m getOrDefault ["revision", 0]];
+                _wrap set ["branch", _bn];
+                _wrap set ["seq", _m getOrDefault ["seq", 0]];
+                missionNamespace setVariable ["EEM_restorePending", _wrap];
             };
         };
         case "branch.list": {
@@ -162,6 +223,10 @@
         case "diff.state": {
             private _df = _m getOrDefault ["diff", createHashMap];
             missionNamespace setVariable ["EEM_lastDiff", _df];
+            // Compact form for the panel (fn_actSnapshotDiff reads it back).
+            private _dsum = [_df, (_m getOrDefault ["from", 0]), (_m getOrDefault ["to", 0])] call EEM_fnc_diffSummary;
+            missionNamespace setVariable ["EEM_lastDiffSummary", _dsum];
+            if (!isNil "EEM_fnc_panelPush") then { ["diff.state", _dsum] call EEM_fnc_panelPush; };
             private _c = _df getOrDefault ["counts", createHashMap];
             diag_log text format ["[EEM] diff %1..%2 created=%3 deleted=%4 modified=%5", _m getOrDefault ["from", 0], _m getOrDefault ["to", 0], _c getOrDefault ["created", 0], _c getOrDefault ["deleted", 0], _c getOrDefault ["modified", 0]];
         };

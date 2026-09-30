@@ -35,6 +35,63 @@ if (isNil "EEM_outbox") then { missionNamespace setVariable ["EEM_outbox", []]; 
 if (isNil "EEM_connected") then { missionNamespace setVariable ["EEM_connected", false]; };
 if (isNil "EEM_inbox") then { missionNamespace setVariable ["EEM_inbox", []]; };
 if (isNil "EEM_running") then { missionNamespace setVariable ["EEM_running", true]; };
-if (isNil "EEM_kindsList") then { missionNamespace setVariable ["EEM_kindsList", ["Group", "Trigger", "Logic", "Waypoint", "Logic", "Marker", "Object"]]; };
+if (isNil "EEM_kindsList") then { missionNamespace setVariable ["EEM_kindsList", ["Object", "Group", "Trigger", "Logic", "Waypoint", "Marker", "Layer"]]; };
+// Verbose per-call tracing (edenOfUuid, setAttrSafe, applyTransform, register,
+// applySingle push/pop). Off in production: each line is a synchronous RPT write
+// on the frame thread. The test build turns it on (init3DEN, autotest hook).
+if (isNil "EEM_debug") then { missionNamespace setVariable ["EEM_debug", false]; };
+// Remote `init` attributes carry SQF that runs on every collaborator's machine,
+// so they are refused unless a session explicitly opts in (fn_attrAllowed).
+if (isNil "EEM_allowInit") then { missionNamespace setVariable ["EEM_allowInit", false]; };
+// The server has answered a join. Capture and presence stay off until then.
+if (isNil "EEM_joined") then { missionNamespace setVariable ["EEM_joined", false]; };
+if (isNil "EEM_capturingSince") then { missionNamespace setVariable ["EEM_capturingSince", -1]; };
+if (isNil "EEM_rebaselinePending") then { missionNamespace setVariable ["EEM_rebaselinePending", false]; };
+if (isNil "EEM_effectOps") then { missionNamespace setVariable ["EEM_effectOps", createHashMap]; };
+if (isNil "EEM_entTouched") then { missionNamespace setVariable ["EEM_entTouched", createHashMap]; };
+if (isNil "EEM_frags") then { missionNamespace setVariable ["EEM_frags", createHashMap]; };
+// Identity chosen in the panel survives a restart: the display name and the
+// marker colour live in the profile. Read here, once; the panel writes them.
+if (isNil "EEM_displayName") then {
+    private _pn = profileNamespace getVariable ["EEM_displayName", ""];
+    if (_pn isEqualType "") then { if (_pn != "") then { missionNamespace setVariable ["EEM_displayName", _pn]; }; };
+};
+// K6: the colour is stored as '#rrggbb' (or '#rrggbbaa'). A profile written by an
+// older build holds [r,g,b]; it is converted once here, and every reader
+// (colorParse) accepts both forms anyway.
+if (isNil "EEM_myColor") then {
+    private _pc = profileNamespace getVariable ["EEM_myColor", []];
+    if (_pc isEqualType "") then {
+        if (_pc != "") then { missionNamespace setVariable ["EEM_myColor", _pc]; };
+    };
+    if (_pc isEqualType []) then {
+        if ((count _pc) >= 3) then {
+            if ((_pc findIf { !(_x isEqualType 0) }) < 0) then {
+                missionNamespace setVariable ["EEM_myColor", [_pc] call EEM_fnc_colorToHex];
+            };
+        };
+    };
+};
+// Live view of the other Eden users, and the toasts (both user-toggleable).
+// Persisted by fn_actPrefsSet; only a real boolean is honoured.
+if (isNil "EEM_showPeers") then {
+    private _pp = profileNamespace getVariable ["EEM_showPeers", true];
+    if !(_pp isEqualType true) then { _pp = true; };
+    missionNamespace setVariable ["EEM_showPeers", _pp];
+};
+if (isNil "EEM_toasts") then {
+    private _pt = profileNamespace getVariable ["EEM_toasts", true];
+    if !(_pt isEqualType true) then { _pt = true; };
+    missionNamespace setVariable ["EEM_toasts", _pt];
+};
+if (isNil "EEM_peerMaxBoxes") then { missionNamespace setVariable ["EEM_peerMaxBoxes", 30]; };
+if (isNil "EEM_peerMaxDist") then { missionNamespace setVariable ["EEM_peerMaxDist", 2500]; };
+// Edges of a bounding box, as index pairs into fn_peerItem's 8 corners.
+if (isNil "EEM_boxEdges") then {
+    missionNamespace setVariable ["EEM_boxEdges", [[0,1],[2,3],[4,5],[6,7],[0,2],[1,3],[4,6],[5,7],[0,4],[1,5],[2,6],[3,7]]];
+};
+// Parked missing-content entities (K2), uuid -> record.
+if (isNil "EEM_missing") then { missionNamespace setVariable ["EEM_missing", createHashMap]; };
+if (isNil "EEM_resumeToken") then { missionNamespace setVariable ["EEM_resumeToken", ""]; };
 diag_log "[EEM] preInit: defaults ready";
 true

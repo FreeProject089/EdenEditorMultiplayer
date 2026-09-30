@@ -190,3 +190,33 @@ node tools/module_shape.cjs    # forme CJS des modules exécutés
 Et ensuite un run Arma. Un build vert et un addon mort ont coexisté plusieurs fois
 ici, précisément parce qu'un fichier SQF invalide est *silencieux* : il ne
 compile pas, et tout ce qu'il contient ne s'exécute jamais.
+
+---
+
+## Une reconnexion est refusee (`clientid-in-use`, `resume-token-required`)
+
+Le serveur delivre un `resumeToken` a la premiere jonction d'un clientId ; sans lui,
+un clientId deja connu est refuse (et un slot hote/admin ne peut pas etre repris).
+
+1. Le RPT contient-il `[EEM] resume token kept for session ...` apres la jonction ? Sinon la
+   trame `session.state` / `session.created` n'a pas porte de jeton (serveur trop ancien).
+2. Le jeton n'est envoye qu'a la paire (session, clientId) pour laquelle il a ete emis. Changer
+   de session, ou de clientId, repart de zero : c'est voulu.
+3. L'extension rejoue elle-meme la derniere jonction apres une coupure ; elle y ajoute le jeton
+   recu par `callExtension ["resume", [jeton]]`. Une DLL anterieure a la version 1.2.0 ne
+   connait pas `resume` : reconstruire (`extension/`, voir docs/BUILD.md).
+4. Le jeton n'est jamais journalise. Ne pas chercher sa valeur dans le RPT.
+
+## Le bouton de la console ne fait rien, ou affiche une erreur
+
+Lire la notification Eden, puis `[EEM] openConsole: ... result=<x>` dans le RPT.
+
+| Resultat | Cause | Correctif |
+|---|---|---|
+| `launcher` / `server` | la page s'est ouverte ; si aucune fenetre n'apparait, le navigateur par defaut est en cause | ouvrir a la main `http://<serveur>/admin/` |
+| `error:not-connected` | pas connecte a un serveur | se connecter d'abord |
+| `error:rate-limited` | deux clics en moins de 2 s | attendre |
+| `error:bad-view` | vue inconnue (attendu : `[a-z0-9_-]{1,24}`) | bug de l'appelant |
+| `extension too old` | DLL anterieure a 1.3.0, `openConsole` inconnu | reconstruire et recopier `EEM_x64.dll` (docs/BUILD.md) |
+| page ouverte mais `denied` / rien dans Sessions | le serveur a un jeton administrateur | saisir le code de session, ou le jeton, dans la console |
+

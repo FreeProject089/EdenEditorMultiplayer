@@ -115,6 +115,27 @@ augmente. S'il ne change pas, le problème est réseau, pas d'édition.
 
 ---
 
+## Le bouton de la console dans le jeu
+
+Le bouton ouvre toujours quelque chose quand le jeu est connecte a un serveur EEM, meme
+si le launcher ne tourne pas. L'extension (`openConsole`, DLL 1.3.0 ou plus) construit
+l'adresse elle-meme, a partir du serveur auquel elle est connectee :
+
+| Situation | Ce qui s'ouvre |
+|---|---|
+| le launcher repond sur `127.0.0.1:8181` | `http://127.0.0.1:8181/#<vue>` |
+| sinon | `http://<serveur>/admin/#<vue>`, la console du serveur |
+
+Les vues sont `git`, `activity`, `sessions`, `clients`. Une notification Eden dit ce qui
+s'est ouvert, ou pourquoi rien ne s'est ouvert. Une seconde ouverture dans les 2 s est
+refusee (anti-rebond).
+
+La console du serveur (`/admin/`) se lit sans jeton administrateur : saisir le **code de
+session** (celui affiche dans la fenetre EEM) donne acces en lecture seule aux branches,
+a l'activite et a la presence de cette session, sauf si elle a un mot de passe. La liste
+des sessions, les clients, le journal et toute action (snapshot, fermer, expulser)
+restent reserves au jeton administrateur.
+
 ## Sans launcher
 
 ```bash
