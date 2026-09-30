@@ -188,7 +188,7 @@
     // fails because display 313 is still loading — ENGINE-VERIFIED).
     // Single serialized flow (two parallel dialog tests raced each other).
     //
-    // AT13 used to assert `lbSize (displayCtrl 30) >= 1`, i.e. the OLD
+    // AT13 used to assert a lobby listbox size, i.e. the OLD
     // collaborator listbox. It broke the moment the dialog was rebuilt with
     // three tabs, because idc 30 became a caption and the list moved to 32.
     // A test coupled to an idc is a test that fails when the layout changes,
@@ -223,18 +223,7 @@
             [] call EEM_fnc_menuRefresh;
             private _missing = [];
             private _want = [
-                20, 21, 22, 23,
-                30, 32, 35, 37, 38, 79,
-                40, 47, 48, 62, 78,
-                50, 52, 53, 100, 101, 102, 103, 110, 111, 112, 113, 114, 120, 124,
-                80, 82, 83, 84, 85, 86, 87, 88, 89,
-                // The eight defaults, first and last. The contract names the ends
-                // rather than all eight because a test coupled to a row of forty
-                // idcs is a test that fails on every refactor and passes on none
-                // of the real defects. The middle ones are checked by
-                // tools/check_dialog.cjs, which reads the config.
-                200, 207,
-                74, 75, 76, 77
+                12, 14, 15, 19, 74, 96, 98
             ];
             {
                 if (isNull (_d displayCtrl _x)) then { _missing pushBack format ["idc %1", _x]; };
@@ -285,6 +274,79 @@
             ["AT13.menuContent", true, format ["%1 controls present", missionNamespace getVariable ["EEM_at13Count", -1]]] call EEM_fnc_atCheck;
         } else {
             ["AT13.menuContent", false, _res13] call EEM_fnc_atCheck;
+        };
+        // AT20: a second open must be a working dialog.
+        //
+        // The bug this pins: fn_menuOnLoad guards itself with
+        // EEM_menuInitialised so a dialog opened by the addon is not
+        // initialised twice, and fn_menuClose cleared that flag - but ONLY when
+        // the close BUTTON was pressed. Escape, a script closing the display,
+        // the autotest: all of them left the flag set, so the next open returned
+        // before its spawned block. Nothing localised, nothing was wired, no tab
+        // was chosen, and every control drew at its config default - which is
+        // visible. Six panels stacked over a dead dialog, reported as "the
+        // visual is broken" in one report and "the buttons do nothing" in
+        // another, both with the same cause.
+        //
+        // The fix is onUnload clearing the flag, so the test has to close the
+        // display WITHOUT calling fn_menuClose. closeDisplay is the engine path
+        // and the one that was broken.
+        private _flagOpen1 = missionNamespace getVariable ["EEM_menuInitialised", false];
+        // AT12 closed the dialog as part of its own check, so there is nothing
+        // here to reopen. Opening it first is also more honest: the test then
+        // exercises open -> close -> open exactly as a user does, with no
+        // dependency on the order AT12 happened to leave things in.
+        createDialog "RscDisplayEEM";
+        waitUntil { !isNull (findDisplay 313831) };
+        sleep 1;
+        private _res20 = "FAIL";
+        private _d20 = findDisplay 313831;
+        if (!isNull _d20) then {
+            _d20 closeDisplay 2;
+            waitUntil { isNull (findDisplay 313831) };
+            private _flagClosed = missionNamespace getVariable ["EEM_menuInitialised", true];
+            if (_flagClosed == false) then {
+                createDialog "RscDisplayEEM";
+                waitUntil { !isNull (findDisplay 313831) };
+                sleep 1;
+                private _flagOpen2 = missionNamespace getVariable ["EEM_menuInitialised", false];
+                private _tab20 = missionNamespace getVariable ["EEM_menuTab", -1];
+                if (_flagOpen2 == true) then {
+                    if ((_tab20 isEqualType 0) && {_tab20 >= 0}) then {
+                        _res20 = format ["reopen ok, tab %1", _tab20];
+                    } else {
+                        _res20 = format ["reopen initialised but NO TAB selected (%1) -> every panel visible", _tab20];
+                    };
+                } else {
+                    _res20 = "reopen did NOT initialise: EEM_menuInitialised still false after createDialog";
+                };
+            } else {
+                _res20 = "onUnload did not clear EEM_menuInitialised -> the next open will be dead";
+            };
+        } else {
+            _res20 = "dialog was not open to begin with";
+        };
+        // Published rather than reported inline, for the same reason _want is:
+        // these are locals of this block and are not readable at the call site.
+        // The verdict is "reopen ok", nothing else - the detail is for the log,
+        // and a test whose detail is its verdict is a test that cannot fail.
+        missionNamespace setVariable ["EEM_atRes20", _res20];
+        missionNamespace setVariable ["EEM_at20Pass", ((_res20 select [0, 9]) isEqualTo "reopen ok")];
+
+        // Reported HERE, after the measurement and not before it: the first
+        // version of this read EEM_atRes20 three lines above where it was set,
+        // so the test reported "not-run" every time and a SKIP hid a test that
+        // was about to work. Order in a straight-line script is not a detail.
+        private _r20 = missionNamespace getVariable ["EEM_atRes20", "not-run"];
+        diag_log text format ["[EEM-AT] AT20 reopen: %1", _r20];
+        // SKIP, not FAIL, when the block never got here. A compile error in any
+        // other function of the addon stops this whole block, and reporting that
+        // as AT20's failure would put a red on a test that never ran - the exact
+        // confusion this file exists to prevent, in the other direction.
+        if (_r20 == "not-run") then {
+            ["AT20.reopen", false, "not-run", "the dialog spawn block aborted before AT20; check the RPT for a compile error in another function"] call EEM_fnc_atCheck;
+        } else {
+            ["AT20.reopen", missionNamespace getVariable ["EEM_at20Pass", false], _r20] call EEM_fnc_atCheck;
         };
         missionNamespace setVariable ["EEM_atDialogDone", true];
     };

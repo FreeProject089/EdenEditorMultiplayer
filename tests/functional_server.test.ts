@@ -1,0 +1,636 @@
+'use strict';
+// Functional server test: drives every K1-K5 server flow with 2-4 simulated Eden
+// clients over real sockets and asserts the resulting state on EVERY client and
+// on the server (sync.verify against each client's own digest).
+//
+//   K1  session metadata (title, visibility, password, maxPlayers, world,
+//       requiredMods), terrain mismatch on join, leave
+//   K2  op payload.mod is validated, relayed and folded into joiner state
+//   K3  presence sanitising + relay + heartbeat + departure
+//   K4  attribution on every op broadcast, coalesced activity ("Alice moved 3 objects")
+//   K5  branches (create from any branch, switch, merge with 3 strategies and a
+//       conflict report, delete authorisation), snapshots (save with label, list,
+//       diff, server-side restore that every client applies)
+//
+// Everything here is server behaviour. What the SQF client does with these
+// frames is not covered (that needs Arma).
+const assert = require('assert');
+const http = require('http');
+import type { MakeOpOpts } from './helpers.ts';
+import type { MissionState, Op, SimEdenLike, WsClientLike, WsMessage } from '../server/src/types.ts';
+const { SimEden, WsClient, makeOp, sleep }: {
+  SimEden: new (clientId: string, sessionId: string) => SimEdenLike;
+  WsClient: new () => WsClientLike;
+  makeOp(opts: MakeOpOpts): Op;
+  sleep(ms: number): Promise<void>;
+} = require('./helpers.ts');
+const { digestState }: { digestState(s: MissionState): string } = require('../server/src/snapshots.ts');
+const { coalesceActivity }: { coalesceActivity(e: unknown[], w?: number): { text: string; count: number; clientId: string }[] } = require('../server/src/activity.ts');
+
+type Sim = SimEdenLike & { resumeToken: string };
+const RUN = String(Date.now() % 100000);
+let entN = 0;
+const eid = (): string => `ent_fs_${RUN}_${++entN}`;
+
+async function until(what: string, fn: () => boolean, ms?: number): Promise<void> {
+  const deadline = Date.now() + (ms || 5000);
+  while (!fn()) {
+    if (Date.now() > deadline) throw new Error('timeout: ' + what);
+    await sleep(15);
+  }
+}
+
+function httpGet(port: number, path: string): Promise<{ status: number; body: string }> {
+  return new Promise((resolve, reject) => {
+    http.get({ port, host: '127.0.0.1', path }, (res: import('http').IncomingMessage) => {
+      let b = '';
+      res.on('data', (c: Buffer) => { b += c.toString('utf8'); });
+      res.on('end', () => resolve({ status: res.statusCode || 0, body: b }));
+    }).on('error', reject);
+  });
+}
+
+/** Create a session with metadata as `hostId`, then hand the host slot to a SimEden. */
+async function createSession(port: number, sid: string, hostId: string, extra: Record<string, unknown>): Promise<{ host: Sim; created: WsMessage }> {
+  const raw = new WsClient();
+  await raw.connect(port);
+  raw.send(Object.assign({ v: 1, kind: 'session.create', sessionId: sid, clientId: hostId, name: hostId }, extra) as WsMessage);
+  const created = await raw.nextKind('session.created');
+  const host = new SimEden(hostId, sid) as Sim;
+  host.resumeToken = created.resumeToken as string;
+  await host.connect(port); // re-adopts the slot with its token
+  raw.close();
+  return { host, created };
+}
+
+async function join(port: number, sid: string, id: string, name?: string): Promise<Sim> {
+  const s = new SimEden(id, sid) as Sim;
+  await s.connect(port);
+  if (name) s.ws.send({ v: 1, kind: 'lobby.update', sessionId: sid, name });
+  return s;
+}
+
+/** A raw client joined as viewer, for frame-level assertions (SimEden swallows op frames). */
+async function observer(port: number, sid: string, id: string): Promise<{ ws: WsClientLike; st: WsMessage }> {
+  const ws = new WsClient();
+  await ws.connect(port);
+  ws.send({ v: 1, kind: 'session.join', sessionId: sid, clientId: id, name: id, role: 'viewer', since: 0 });
+  const st = await ws.nextKind('session.state');
+  return { ws, st };
+}
+
+function send(sim: SimEdenLike, msg: Record<string, unknown>): void {
+  sim.ws.send(Object.assign({ v: 1, sessionId: sim.sessionId }, msg) as unknown as WsMessage);
+}
+
+/** Send a request and take the first reply of `kind` (or fail on an error frame). */
+async function ask(sim: SimEdenLike, msg: Record<string, unknown>, kind: string, ms?: number): Promise<WsMessage> {
+  // Unsolicited frames of the same kind (a branch.list pushed after somebody
+  // else's create) may already be queued: they are not the answer.
+  for (let i = sim.broadcasts.length - 1; i >= 0; i--) if (sim.broadcasts[i].kind === kind) sim.broadcasts.splice(i, 1);
+  send(sim, msg);
+  const deadline = Date.now() + (ms || 5000);
+  for (;;) {
+    for (let i = 0; i < sim.broadcasts.length; i++) {
+      const m = sim.broadcasts[i];
+      if (m.kind === kind) return sim.broadcasts.splice(i, 1)[0];
+      if (m.kind === 'error') { sim.broadcasts.splice(i, 1); throw new Error(`${sim.clientId}: ${msg.kind} -> error ${String(m.code)} ${String(m.detail || '')}`); }
+    }
+    if (Date.now() > deadline) throw new Error(`${sim.clientId}: no ${kind} after ${String(msg.kind)}`);
+    await sleep(15);
+  }
+}
+
+/** Send a request that must be REFUSED; returns the error code. */
+async function askError(sim: SimEdenLike, msg: Record<string, unknown>): Promise<string> {
+  send(sim, msg);
+  const deadline = Date.now() + 4000;
+  for (;;) {
+    for (let i = 0; i < sim.broadcasts.length; i++) {
+      if (sim.broadcasts[i].kind === 'error') return String(sim.broadcasts.splice(i, 1)[0].code);
+    }
+    if (Date.now() > deadline) throw new Error(`${sim.clientId}: ${String(msg.kind)} was not refused`);
+    await sleep(15);
+  }
+}
+
+/** Switch a SimEden to a branch and adopt the state the server hands back. */
+async function switchTo(sim: SimEdenLike, name: string): Promise<WsMessage> {
+  const f = await ask(sim, { kind: 'branch.switch', name }, 'branch.state');
+  sim.state = JSON.parse(JSON.stringify(f.state));
+  sim.lastSeq = Number(f.seq) || 0;
+  sim.lastApplied = Number(f.revision) || 0;
+  sim.pending.clear();
+  return f;
+}
+
+function create(sim: SimEdenLike, id: string, cls: string, pos: number[], extra?: Record<string, unknown>): void {
+  sim.local(makeOp({ sessionId: sim.sessionId, entityId: id, type: 'entity.create', payload: Object.assign({ kind: 'Object', class: cls, position: pos }, extra || {}) }));
+}
+function move(sim: SimEdenLike, id: string, pos: number[]): void {
+  sim.local(makeOp({ sessionId: sim.sessionId, entityId: id, type: 'entity.transform', payload: { position: pos } }));
+}
+const posOf = (sim: SimEdenLike, id: string): string => JSON.stringify((sim.state.entities[id] || {}).position);
+
+/** The server's fold of `sim`'s branch head must equal the client's own state. */
+async function verify(sim: SimEdenLike): Promise<void> {
+  send(sim, { kind: 'sync.verify', revision: sim.lastApplied, digest: digestState(sim.state) });
+  const deadline = Date.now() + 4000;
+  for (;;) {
+    for (let i = 0; i < sim.broadcasts.length; i++) {
+      const m = sim.broadcasts[i];
+      if (m.kind === 'sync.ok') { sim.broadcasts.splice(i, 1); return; }
+      if (m.kind === 'sync.mismatch') { sim.broadcasts.splice(i, 1); throw new Error(`${sim.clientId}: digest mismatch at rev ${sim.lastApplied} (server expected ${String(m.expected)})`); }
+    }
+    if (Date.now() > deadline) throw new Error(`${sim.clientId}: sync.verify unanswered`);
+    await sleep(15);
+  }
+}
+
+// ------------------------------------------------------------------ K1 lobby
+async function k1Lobby(port: number, done: string[]): Promise<void> {
+  const sid = 'sess_fs_lobby_' + RUN;
+  const mods = [{ mod: '@RHSUSAF', classes: 12 }, { mod: '@CUP', classes: 3 }, { mod: '', classes: 9 }, { classes: 4 }];
+  // The host stays a raw socket: SimEden cannot present a session password.
+  const host = new WsClient();
+  await host.connect(port);
+  host.send({ v: 1, kind: 'session.create', sessionId: sid, clientId: 'fs_l_host', name: 'fs_l_host',
+    title: 'Operation Test', visibility: 'private', password: 'sesame', maxPlayers: 2, world: 'Altis', requiredMods: mods } as WsMessage);
+  const created = await host.nextKind('session.created');
+  assert.strictEqual(created.world, 'Altis', 'session.created reports the world');
+  const rm = created.requiredMods as { mod: string; classes: number }[];
+  assert.deepStrictEqual(rm.map((m) => [m.mod, m.classes]), [['@RHSUSAF', 12], ['@CUP', 3]], 'requiredMods keep {mod, classes}; entries with no mod name are dropped');
+  const settings = created.settings as { title: string; visibility: string; hasPassword: boolean; maxPlayers: number; world: string };
+  assert.deepStrictEqual([settings.title, settings.visibility, settings.hasPassword, settings.maxPlayers, settings.world], ['Operation Test', 'private', true, 2, 'Altis'], 'top-level create fields were applied');
+  assert.ok(!JSON.stringify(created).includes('sesame') && !JSON.stringify(created.settings).includes('salt'), 'no password material in the reply');
+
+  // Private: not enumerable by a stranger, neither over WS nor over HTTP.
+  const stranger = new WsClient();
+  await stranger.connect(port);
+  stranger.send({ v: 1, kind: 'session.list' });
+  const list = await stranger.nextKind('session.list') as WsMessage & { sessions: { sessionId: string }[] };
+  assert.ok(!list.sessions.some((s) => s.sessionId === sid), 'a private lobby is not listed');
+  const pub = JSON.parse((await httpGet(port, '/v1/sessions')).body) as { lobbies: { sessionId: string }[] };
+  assert.ok(!pub.lobbies.some((l) => l.sessionId === sid), 'nor in the HTTP lobby list');
+
+  // Join gates, in order: password, terrain, then capacity.
+  const j = (extra: Record<string, unknown>, id: string): void => stranger.send(Object.assign({ v: 1, kind: 'session.join', sessionId: sid, clientId: id, name: id }, extra) as WsMessage);
+  j({ password: 'nope', world: 'Altis' }, 'fs_l_a');
+  assert.strictEqual((await stranger.nextKind('error')).code, 'wrong-password', 'wrong password refused');
+  j({ password: 'sesame', world: 'Stratis' }, 'fs_l_a');
+  const wm = await stranger.nextKind('error') as WsMessage & { world: string; requiredMods: { mod: string }[]; detail: string };
+  assert.strictEqual(wm.code, 'world-mismatch', 'a client on another terrain does not join');
+  assert.strictEqual(wm.world, 'Altis', 'and is told which terrain is needed');
+  assert.deepStrictEqual(wm.requiredMods.map((m) => m.mod), ['@RHSUSAF', '@CUP'], 'and which mods');
+  assert.ok(/Altis/.test(wm.detail) && /Stratis/.test(wm.detail), 'the detail names both terrains: ' + wm.detail);
+  j({ password: 'sesame', world: 'altis' }, 'fs_l_a'); // case-insensitive, like a config class name
+  const st = await stranger.nextKind('session.state') as WsMessage & { world: string; requiredMods: unknown[]; you: { role: string } };
+  assert.strictEqual(st.world, 'Altis', 'session.state carries the world');
+  assert.strictEqual(st.requiredMods.length, 2, 'and requiredMods');
+  assert.strictEqual(st.you.role, 'editor');
+  const two = new WsClient();
+  await two.connect(port);
+  two.send({ v: 1, kind: 'session.join', sessionId: sid, clientId: 'fs_l_b', password: 'sesame', world: 'Altis' });
+  assert.strictEqual((await two.nextKind('error')).code, 'session-full', 'maxPlayers 2 holds (host + one)');
+  // A client that states no world is let through, as before K1 (old clients).
+  // Leave frees the slot and is acknowledged.
+  stranger.send({ v: 1, kind: 'session.leave' });
+  const left = await stranger.nextKind('session.left');
+  assert.strictEqual(left.sessionId, sid, 'session.leave is acknowledged');
+  two.send({ v: 1, kind: 'session.join', sessionId: sid, clientId: 'fs_l_b', password: 'sesame' });
+  assert.ok(await two.nextKind('session.state'), 'the slot is free after leave; a client with no world still joins');
+
+  // Public sessions advertise world and requiredMods in both lists.
+  const sid2 = 'sess_fs_pub_' + RUN;
+  const pubHost = await createSession(port, sid2, 'fs_l_pubhost', { title: 'Open Game', visibility: 'public', world: 'Tanoa', requiredMods: [{ mod: '@RHSUSAF', classes: 5 }] });
+  stranger.send({ v: 1, kind: 'session.list' });
+  const list2 = await stranger.nextKind('session.list') as WsMessage & { sessions: { sessionId: string; world: string; title: string; requiredMods: { mod: string; classes: number }[] }[] };
+  const row = list2.sessions.find((s) => s.sessionId === sid2);
+  assert.ok(row, 'a public lobby is listed over WS');
+  assert.deepStrictEqual([row!.world, row!.title, row!.requiredMods[0].mod, row!.requiredMods[0].classes], ['Tanoa', 'Open Game', '@RHSUSAF', 5]);
+  const pub2 = JSON.parse((await httpGet(port, '/v1/sessions')).body) as { lobbies: { sessionId: string; world: string; requiredMods: { mod: string }[] }[] };
+  const hl = pub2.lobbies.find((l) => l.sessionId === sid2);
+  assert.ok(hl && hl.world === 'Tanoa' && hl.requiredMods[0].mod === '@RHSUSAF', 'and over HTTP');
+  // The host can change them later; the joiner sees the new terrain requirement.
+  send(pubHost.host, { kind: 'lobby.settings', settings: { world: 'Stratis' } });
+  await until('lobby.state world', () => pubHost.host.broadcasts.some((m) => m.kind === 'lobby.state' && (m.settings as { world: string }).world === 'Stratis'));
+
+  for (const c of [stranger, two]) c.close();
+  host.close(); pubHost.host.close();
+  done.push('K1 lobby metadata/join gates/world mismatch/leave');
+}
+
+// -------------------------------------------------------- K2 content passthrough
+async function k2Content(port: number, done: string[]): Promise<void> {
+  const sid = 'sess_fs_mod_' + RUN;
+  const { host: H } = await createSession(port, sid, 'fs_m_host', { world: 'Altis' });
+  const A = await join(port, sid, 'fs_m_a');
+  const e1 = eid(), e2 = eid();
+  create(H, e1, 'rhsusf_army_ocp_rifleman', [1, 2, 3], { mod: '@RHSUSAF' });
+  create(H, e2, 'B_Soldier_F', [4, 5, 6], { mod: '' });
+  await until('A applies', () => !!A.state.entities[e1] && !!A.state.entities[e2]);
+  assert.strictEqual(A.state.entities[e1].mod, '@RHSUSAF', 'the peer receives the source mod');
+  assert.strictEqual(A.state.entities[e2].mod, '', 'vanilla is the empty string');
+  // Later ops on the same uuid still flow (the client parks them with the record).
+  move(A, e1, [9, 9, 9]);
+  await until('H sees the move', () => posOf(H, e1) === '[9,9,9]');
+  // A joiner that arrives after the fact gets the mod in its starting state.
+  const C = await join(port, sid, 'fs_m_c');
+  await until('C has state', () => !!C.state.entities[e1]);
+  assert.strictEqual(C.state.entities[e1].mod, '@RHSUSAF', 'a late joiner sees the mod too');
+  // Validation.
+  const bad = async (mod: unknown): Promise<string> => askError(A, { kind: 'op.submit', op: makeOp({ sessionId: sid, entityId: eid(), clientId: 'fs_m_a', type: 'entity.create', payload: { kind: 'Object', class: 'X', mod } }) });
+  assert.strictEqual(await bad('x'.repeat(65)), 'op-bad-payload', 'an over-long mod is refused');
+  assert.strictEqual(await bad('@a\u0007b'), 'op-bad-payload', 'control characters are refused');
+  assert.strictEqual(await bad(42), 'op-bad-payload', 'a non-string is refused');
+  // A revert/restore replays creates with their mod.
+  await verify(H);
+  for (const c of [H, A, C]) c.close();
+  done.push('K2 payload.mod validated, relayed, folded');
+}
+
+// --------------------------------------------------------------------- K3 presence
+async function k3Presence(port: number, done: string[]): Promise<void> {
+  const sid = 'sess_fs_pres_' + RUN;
+  const { host: H } = await createSession(port, sid, 'fs_p_host', {});
+  const A = await join(port, sid, 'fs_p_a');
+  const B = await join(port, sid, 'fs_p_b');
+  const rowOf = async (obs: SimEdenLike, cid: string, pred: (r: Record<string, unknown>) => boolean): Promise<Record<string, unknown>> => {
+    const deadline = Date.now() + 5000;
+    for (;;) {
+      const m = await obs.waitFor('presence.state', Math.max(50, deadline - Date.now())) as WsMessage & { clients: Record<string, unknown>[] };
+      const r = m.clients.find((c) => c.clientId === cid);
+      if (r && pred(r)) return r;
+    }
+  };
+  const sel = Array.from({ length: 80 }, (_, i) => 'ent_sel_' + i);
+  send(A, {
+    kind: 'presence.update', camera: [[10, 20, 30], [0, 1, 0]], selection: sel.concat(['bad id with spaces', 5 as unknown as string]),
+    editing: 'ent_sel_3', name: 'Alice\u0007' + 'x'.repeat(60), color: '#FF00AACC'
+  });
+  const r = await rowOf(B, 'fs_p_a', (x) => x.name !== 'fs_p_a');
+  assert.ok((r.name as string).length <= 32 && !/[\u0000-\u001f]/.test(r.name as string) && (r.name as string).startsWith('Alice'), 'name bounded to 32 printable chars: ' + JSON.stringify(r.name));
+  assert.strictEqual(r.color, '#ff00aacc', 'colour normalised, alpha kept');
+  assert.deepStrictEqual(r.camera, [[10, 20, 30], [0, 1, 0]], 'camera relayed as [[x,y,z],[dx,dy,dz]]');
+  assert.strictEqual((r.selection as string[]).length, 64, 'selection capped at 64 and junk ids dropped');
+  assert.strictEqual(r.editing, 'ent_sel_3', 'editing relayed');
+  assert.strictEqual(r.role, 'editor', 'role is attached by the server, not the client');
+  assert.strictEqual(r.clientId, 'fs_p_a');
+  // Garbage is neutralised, not relayed.
+  send(A, { kind: 'presence.update', camera: { x: 1 }, selection: 'nope', editing: { a: 1 }, color: 'red', name: '   ' });
+  const g = await rowOf(B, 'fs_p_a', (x) => x.camera === null);
+  assert.strictEqual(g.color, '#ff00aacc', 'an invalid colour keeps the previous one');
+  assert.strictEqual(g.editing, '', 'an invalid editing target becomes ""');
+  assert.deepStrictEqual(g.selection, [], 'a non-array selection becomes []');
+  assert.ok((g.name as string).startsWith('Alice'), 'a blank name changes nothing');
+  // Only on change: an identical update is not fanned out again before the heartbeat.
+  send(A, { kind: 'presence.update', camera: [[1, 1, 1], [1, 0, 0]], selection: [], editing: '' });
+  await rowOf(B, 'fs_p_a', (x) => JSON.stringify(x.camera) === '[[1,1,1],[1,0,0]]');
+  B.broadcasts.length = 0;
+  for (let i = 0; i < 6; i++) { send(A, { kind: 'presence.update', camera: [[1, 1, 1], [1, 0, 0]], selection: [], editing: '' }); await sleep(40); }
+  await sleep(300);
+  assert.ok(B.broadcasts.filter((m) => m.kind === 'presence.state').length <= 1, 'six identical updates in 0.3 s produce at most one relay');
+  // A joiner sees where everyone already is, without waiting for them to move.
+  const Cc = await join(port, sid, 'fs_p_c');
+  const seen = await Cc.waitFor('presence.state', 3000) as WsMessage & { clients: { clientId: string }[] };
+  assert.ok(seen.clients.some((c) => c.clientId === 'fs_p_a'), 'a joiner receives the current presence');
+  // Identity colour set through lobby.update shows up in presence.
+  send(B, { kind: 'lobby.update', color: '#123456' });
+  send(B, { kind: 'presence.update', camera: [[2, 2, 2], [0, 0, 1]] });
+  const b = await rowOf(A, 'fs_p_b', (x) => x.color === '#123456');
+  assert.strictEqual(b.color, '#123456');
+  // Departure removes the marker for everybody.
+  A.close();
+  await rowOf(B, 'fs_p_b', () => true); // still there
+  const deadline = Date.now() + 5000;
+  let gone = false;
+  while (!gone && Date.now() < deadline) {
+    const m = await B.waitFor('presence.state', 3000) as WsMessage & { clients: { clientId: string }[] };
+    gone = !m.clients.some((c) => c.clientId === 'fs_p_a');
+  }
+  assert.ok(gone, 'a departed client is removed from presence.state');
+  for (const c of [H, B, Cc]) c.close();
+  done.push('K3 presence sanitise/relay/heartbeat/departure');
+}
+
+// ------------------------------------------------------------- K4 attribution/activity
+async function k4Activity(port: number, done: string[]): Promise<void> {
+  const sid = 'sess_fs_act_' + RUN;
+  const { host: H } = await createSession(port, sid, 'fs_a_host', {});
+  const A = await join(port, sid, 'fs_a_alice', 'Alice');
+  const B = await join(port, sid, 'fs_a_bob', 'Bob');
+  send(A, { kind: 'lobby.update', color: '#336699' });
+  const obs = await observer(port, sid, 'fs_a_obs');
+  const ids = [eid(), eid(), eid()];
+  for (const id of ids) create(H, id, 'B_Soldier_F', [0, 0, 0]);
+  await until('all have 3', () => ids.every((id) => !!A.state.entities[id] && !!B.state.entities[id]));
+  await sleep(150); // the lobby.update frames are processed before the ops below
+  ids.forEach((id, i) => move(A, id, [i, i, 0]));
+  move(B, ids[0], [7, 7, 7]);
+  await until('all moves applied', () => ids.every((id, i) => posOf(H, id) === (i === 0 ? '[7,7,7]' : `[${i},${i},0]`)) || posOf(H, ids[0]) === '[7,7,7]');
+  // Frame-level: every op.broadcast names its author, colour included.
+  const by: Record<string, { name: string; color: string }> = {};
+  const deadline = Date.now() + 5000;
+  while (Object.keys(by).length < 3 && Date.now() < deadline) {
+    const m = await obs.ws.nextKind('op.broadcast', 3000) as WsMessage & { op: Op; by: { clientId: string; name: string; color: string } };
+    assert.strictEqual(m.by.clientId, m.op.clientId, 'by.clientId is the stamped author');
+    by[m.by.clientId] = m.by;
+  }
+  assert.strictEqual(by.fs_a_alice.name, 'Alice', 'author name attached');
+  assert.strictEqual(by.fs_a_alice.color, '#336699', 'author colour attached');
+  assert.strictEqual(by.fs_a_bob.name, 'Bob');
+  assert.ok(/^#[0-9a-f]{6}$/.test(by.fs_a_bob.color), 'a client that never chose a colour still has a stable default: ' + by.fs_a_bob.color);
+  // Feed: entries carry author + colour, groups coalesce per author.
+  const feed = JSON.parse((await httpGet(port, '/admin/api/activity?sessionId=' + sid + '&limit=100')).body) as {
+    entries: { author: string; color: string; type: string }[]; groups: { text: string; count: number; clientId: string; author: string; color: string }[];
+  };
+  const mine = feed.entries.filter((e) => e.author === 'Alice');
+  assert.ok(mine.length >= 3 && mine.every((e) => e.color === '#336699'), 'activity entries are attributed with colour');
+  const alice = feed.groups.find((g) => g.clientId === 'fs_a_alice');
+  assert.ok(alice, 'a coalesced group for Alice');
+  assert.strictEqual(alice!.text, 'Alice moved 3 objects', 'coalesced toast text: ' + alice!.text);
+  assert.strictEqual(alice!.color, '#336699');
+  const bob = feed.groups.find((g) => g.clientId === 'fs_a_bob');
+  assert.strictEqual(bob && bob.text, 'Bob moved 1 object', 'singular for one');
+  const host = feed.groups.find((g) => g.clientId === 'fs_a_host');
+  assert.ok(host && /^fs_a_host created 3 objects$/.test(host.text), 'creates coalesce too: ' + (host && host.text));
+
+  // The 2 s window: same author, same effect, a gap over 2 s starts a new group.
+  const e = (rev: number, at: number, cid: string, type: string, ent: string) => ({ revision: rev, at, clientId: cid, author: cid.toUpperCase(), entityId: ent, type });
+  const groups = coalesceActivity([
+    e(1, 1000, 'a', 'entity.transform', 'x1'), e(2, 1500, 'b', 'entity.transform', 'y1'), e(3, 2000, 'a', 'entity.transform', 'x2'),
+    e(4, 3900, 'a', 'entity.transform', 'x3'), // 1.9 s after rev 3: same group
+    e(5, 6200, 'a', 'entity.transform', 'x4'), // 2.3 s after: new group
+    e(6, 6300, 'a', 'entity.delete', 'x4')     // different effect: new group
+  ]);
+  assert.deepStrictEqual(groups.filter((g) => g.clientId === 'a').map((g) => g.text).sort(),
+    ['A deleted 1 object', 'A moved 1 object', 'A moved 3 objects'].sort(), 'window and effect split groups: ' + JSON.stringify(groups.map((g) => g.text)));
+  assert.strictEqual(groups.filter((g) => g.clientId === 'b').length, 1, 'interleaved authors are grouped separately');
+  await verify(H);
+  obs.ws.close();
+  for (const c of [H, A, B]) c.close();
+  done.push('K4 op attribution + coalesced activity');
+}
+
+// ---------------------------------------------------------------------- K5 branches
+async function k5Branches(port: number, done: string[]): Promise<void> {
+  const sid = 'sess_fs_br_' + RUN;
+  const { host: H } = await createSession(port, sid, 'fs_b_host', {});
+  const A = await join(port, sid, 'fs_b_a', 'Alice');
+  const B = await join(port, sid, 'fs_b_b', 'Bob');
+  const [e1, e2, e3] = [eid(), eid(), eid()];
+  create(H, e1, 'B_Soldier_F', [0, 0, 0]); create(H, e2, 'B_Soldier_F', [1, 1, 1]); create(H, e3, 'B_Soldier_F', [2, 2, 2]);
+  await until('main seeded', () => [A, B].every((s) => !!s.state.entities[e1] && !!s.state.entities[e2] && !!s.state.entities[e3]));
+
+  // ---- create from any branch: main -> alpha -> alpha2, each isolated
+  const cAlpha = await ask(A, { kind: 'branch.create', name: 'alpha' }, 'branch.state');
+  assert.strictEqual(cAlpha.parent, 'main');
+  await switchTo(A, 'alpha');
+  move(A, e1, [100, 0, 0]);
+  const e4 = eid();
+  create(A, e4, 'B_Truck_01_F', [5, 5, 5]);
+  await until('alpha ops acked', () => A.appliedOwn >= 2 || A.lastSeq >= 2);
+  await sleep(100);
+  assert.strictEqual(posOf(B, e1), '[0,0,0]', 'main is isolated from alpha');
+  const cAlpha2 = await ask(A, { kind: 'branch.create', name: 'alpha2', from: 'alpha' }, 'branch.state') as WsMessage & { state: MissionState; parent: string };
+  assert.strictEqual(cAlpha2.parent, 'alpha', 'a branch of a branch records its parent');
+  assert.ok(cAlpha2.state.entities[e4] && JSON.stringify(cAlpha2.state.entities[e1].position) === '[100,0,0]', 'and starts from the parent branch state, not from main');
+  const lst = await ask(B, { kind: 'branch.list' }, 'branch.list') as WsMessage & { branches: { name: string; parent: string }[]; current: string };
+  assert.deepStrictEqual(lst.branches.map((b) => [b.name, b.parent]).sort(), [['alpha', 'main'], ['alpha2', 'alpha'], ['main', '']], 'branch.list carries parents');
+  assert.strictEqual(lst.current, 'main');
+  await switchTo(A, 'alpha2');
+  move(A, e2, [200, 0, 0]); move(A, e4, [6, 6, 6]);
+  await until('alpha2 edits acked', () => A.lastSeq >= 2);
+  // A branch cannot be forked from a branch that does not exist.
+  assert.strictEqual(await askError(A, { kind: 'branch.create', name: 'zeta', from: 'nope' }), 'unknown-branch');
+  assert.strictEqual(await askError(A, { kind: 'branch.create', name: 'bad name!' }), 'bad-branch-name');
+  assert.strictEqual(await askError(A, { kind: 'branch.create', name: 'alpha' }), 'branch-exists');
+  await verify(A); // the server's fold of alpha2 (main@fork + alpha + own ops) is what A holds
+
+  // ---- merge alpha2 -> alpha by the author of alpha (not host): allowed, ours/theirs disjoint
+  assert.strictEqual(await askError(B, { kind: 'branch.merge', from: 'alpha2', into: 'alpha' }), 'role-denied', 'a non-author cannot merge into alpha');
+  assert.strictEqual(await askError(A, { kind: 'branch.merge', from: 'alpha2', into: 'main' }), 'role-denied', 'merging into main is host/admin only');
+  const m1 = await ask(A, { kind: 'branch.merge', from: 'alpha2', into: 'alpha', strategy: 'fail' }, 'branch.merged') as WsMessage & { applied: number; conflicts: unknown[]; into: string; from: string };
+  assert.deepStrictEqual([m1.from, m1.into, m1.conflicts.length], ['alpha2', 'alpha', 0], 'clean merge, no conflicts');
+  assert.ok(m1.applied >= 2, 'the alpha2 edits were replayed onto alpha as ops: ' + m1.applied);
+  assert.strictEqual(await askError(A, { kind: 'branch.merge', from: 'alpha2', into: 'alpha' }), 'already-merged');
+  const fa = await switchTo(A, 'alpha');
+  assert.strictEqual(JSON.stringify((fa.state as MissionState).entities[e2].position), '[200,0,0]', 'alpha now has the alpha2 change');
+  assert.strictEqual(posOf(A, e4), '[6,6,6]');
+  await verify(A);
+
+  // ---- delete rules: children block, non-author refused, author and host allowed, name stays reserved
+  await ask(A, { kind: 'branch.create', name: 'alpha3', from: 'alpha' }, 'branch.state');
+  assert.strictEqual(await askError(H, { kind: 'branch.delete', name: 'alpha' }), 'branch-has-children', 'a branch with children cannot be deleted');
+  assert.strictEqual(await askError(B, { kind: 'branch.delete', name: 'alpha3' }), 'role-denied', 'an editor cannot delete someone else\'s branch');
+  assert.strictEqual(await askError(H, { kind: 'branch.delete', name: 'main' }), 'cannot-delete-main');
+  await switchTo(A, 'alpha3');
+  send(A, { kind: 'branch.delete', name: 'alpha3' });
+  const back = await A.waitFor('branch.state'); // the author sitting on it is moved to main
+  assert.strictEqual(back.branch, 'main', 'clients on a deleted branch fall back to main');
+  const del = await B.waitFor('branch.deleted') as WsMessage & { branch: string; byName: string };
+  assert.deepStrictEqual([del.branch, del.byName], ['alpha3', 'Alice'], 'everybody is told who deleted what');
+  assert.strictEqual(await askError(A, { kind: 'branch.create', name: 'alpha3' }), 'branch-exists', 'a deleted name stays reserved');
+  await ask(H, { kind: 'branch.delete', name: 'alpha2' }, 'branch.list'); // host may delete any (alpha2 is merged and childless)
+
+  // ---- three merge strategies into main, with a conflict report
+  await switchTo(A, 'main');
+  const merges: string[] = [];
+  const conflictRound = async (name: string, ent: string, mainPos: number[], branchPos: number[]): Promise<void> => {
+    await ask(A, { kind: 'branch.create', name }, 'branch.state');
+    await switchTo(A, name);
+    move(A, ent, branchPos);
+    await until(name + ' edit acked', () => A.lastSeq >= 1 && posOf(A, ent) === JSON.stringify(branchPos));
+    await sleep(100);
+    move(H, ent, mainPos);                       // main moved the same entity: a conflict
+    await until('main moved', () => posOf(B, ent) === JSON.stringify(mainPos));
+    merges.push(name);
+  };
+  // fail: nothing changes, the report says what and why
+  await conflictRound('cf', e1, [11, 11, 11], [22, 22, 22]);
+  const revBefore = H.lastApplied;
+  const failed = await ask(H, { kind: 'branch.merge', from: 'cf', into: 'main', strategy: 'fail' }, 'branch.mergeFailed') as WsMessage & { conflicts: { kind: string; id: string; text: string; fields: string[]; resolution: string }[]; report: string[]; summary: string };
+  assert.strictEqual(failed.conflicts.length, 1);
+  assert.deepStrictEqual([failed.conflicts[0].kind, failed.conflicts[0].id, failed.conflicts[0].fields, failed.conflicts[0].resolution], ['entity', e1, ['position'], 'unresolved']);
+  assert.ok(/B_Soldier_F/.test(failed.conflicts[0].text) && /position/.test(failed.conflicts[0].text) && /unresolved/.test(failed.conflicts[0].text), 'a readable conflict line: ' + failed.conflicts[0].text);
+  assert.deepStrictEqual(failed.report, [failed.conflicts[0].text], 'report is the list of lines');
+  assert.ok(/1 conflict/.test(failed.summary), failed.summary);
+  await sleep(150);
+  assert.ok(posOf(H, e1) === '[11,11,11]' && posOf(B, e1) === '[11,11,11]' && H.lastApplied === revBefore, 'a failed merge leaves main untouched on every client');
+  // theirs: the branch wins, on every client, and the server agrees
+  const th = await ask(H, { kind: 'branch.merge', from: 'cf', into: 'main', strategy: 'theirs' }, 'branch.merged') as WsMessage & { conflicts: { resolution: string; text: string }[]; applied: number };
+  assert.strictEqual(th.conflicts.length, 1);
+  assert.strictEqual(th.conflicts[0].resolution, 'theirs');
+  assert.ok(/kept theirs/.test(th.conflicts[0].text), th.conflicts[0].text);
+  await until('theirs applied everywhere', () => posOf(H, e1) === '[22,22,22]' && posOf(B, e1) === '[22,22,22]');
+  await verify(H); await verify(B);
+  // ours: main wins, the branch content that did not conflict still lands
+  await switchTo(A, 'main');
+  await conflictRound('co', e2, [33, 33, 33], [44, 44, 44]);
+  move(A, e3, [55, 55, 55]);                      // non-conflicting edit on the branch
+  await until('co second edit', () => A.lastSeq >= 2);
+  await sleep(100);
+  const ou = await ask(H, { kind: 'branch.merge', from: 'co', into: 'main' }, 'branch.merged') as WsMessage & { strategy: string; conflicts: { resolution: string }[] };
+  assert.deepStrictEqual([ou.strategy, ou.conflicts.length, ou.conflicts[0].resolution], ['ours', 1, 'ours'], 'default strategy is ours');
+  await until('ours applied', () => posOf(B, e3) === '[55,55,55]');
+  assert.strictEqual(posOf(H, e2), '[33,33,33]', 'ours keeps main\'s value for the conflicting entity');
+  assert.strictEqual(posOf(B, e2), '[33,33,33]');
+  assert.strictEqual(posOf(H, e3), '[55,55,55]', 'and takes the non-conflicting branch change');
+  await verify(H); await verify(B);
+  // The switcher back to main lands on exactly the converged state.
+  await switchTo(A, 'main');
+  assert.strictEqual(A.stateKey(), H.stateKey(), 'a client returning to main holds the merged state');
+  assert.strictEqual(H.stateKey(), B.stateKey(), 'H and B converged');
+  // Merge into a branch other than main by the host, into a private branch: parent/child siblings.
+  await ask(H, { kind: 'branch.delete', name: 'cf' }, 'branch.list');
+  for (const c of [H, A, B]) c.close();
+  done.push('K5 branches: create from any branch, switch, merge x3 + report, delete rules');
+}
+
+// -------------------------------------------------------------------- K5 snapshots
+async function k5Snapshots(port: number, done: string[]): Promise<void> {
+  const sid = 'sess_fs_snap_' + RUN;
+  const { host: H } = await createSession(port, sid, 'fs_s_host', {});
+  const A = await join(port, sid, 'fs_s_a', 'Alice');
+  const B = await join(port, sid, 'fs_s_b', 'Bob');
+  const [e1, e2, e3, e5] = [eid(), eid(), eid(), eid()];
+  create(H, e1, 'B_Soldier_F', [0, 0, 0], { mod: '' }); create(H, e2, 'rhs_truck', [1, 1, 1], { mod: '@RHSUSAF' }); create(H, e3, 'B_Soldier_F', [2, 2, 2]);
+  H.local(makeOp({ sessionId: sid, entityId: e1, type: 'entity.attribute', payload: { key: 'name', value: 'Sgt' } }));
+  await until('seeded', () => [A, B].every((s) => !!s.state.entities[e3]) && (A.state.entities[e1].attrs || {}).name === 'Sgt');
+  const goodKey = H.stateKey();
+
+  // ---- save with a label; everyone is told who saved it
+  send(A, { kind: 'snapshot.create', label: 'before the attack' });
+  const saved = await H.waitFor('snapshot.saved') as WsMessage & { id: string; label: string; byName: string; digest: string; revision: number };
+  assert.deepStrictEqual([saved.label, saved.byName], ['before the attack', 'Alice'], 'label and author on snapshot.saved');
+  assert.ok(/^snap_[0-9a-f]{8}$/.test(saved.id) && /^[0-9a-f]{8}$/.test(saved.digest), 'stable id and digest');
+  await B.waitFor('snapshot.saved');
+  const l1 = await ask(B, { kind: 'snapshot.list' }, 'snapshot.list') as WsMessage & { snapshots: { id: string; label: string; by: string; byName: string; digest: string; createdAt: number; revision: number }[] };
+  const meta = l1.snapshots.find((s) => s.id === saved.id);
+  assert.ok(meta, 'snapshot.list has it');
+  assert.deepStrictEqual([meta!.label, meta!.by, meta!.byName, meta!.digest, meta!.revision], ['before the attack', 'fs_s_a', 'Alice', saved.digest, saved.revision]);
+  assert.ok(meta!.createdAt > 0);
+
+  // ---- damage: move, delete, create, attribute change
+  move(B, e1, [500, 0, 0]);
+  H.local(makeOp({ sessionId: sid, entityId: e3, type: 'entity.delete', payload: {} }));
+  create(B, e5, 'B_Truck_01_F', [9, 9, 9], { mod: '' });
+  H.local(makeOp({ sessionId: sid, entityId: e1, type: 'entity.attribute', payload: { key: 'name', value: 'Pvt' } }));
+  await until('damage applied', () => [H, A, B].every((s) => !!s.state.entities[e5] && s.state.entities[e3].deleted === true && posOf(s, e1) === '[500,0,0]' && (s.state.entities[e1].attrs || {}).name === 'Pvt'));
+  const badKey = H.stateKey();
+  assert.notStrictEqual(badKey, goodKey);
+
+  // ---- diff: snapshot -> head, structured + readable
+  const d = await ask(A, { kind: 'snapshot.diff', id: saved.id }, 'snapshot.diffState') as WsMessage & { lines: string[]; counts: { created: number; deleted: number; modified: number }; identical: boolean; label: string; byName: string; diff: { entities: { entityId: string; change: string; fields: string[] }[] } };
+  assert.deepStrictEqual(d.counts && [d.counts.created, d.counts.deleted, d.counts.modified], [1, 1, 1], 'one created, one deleted, one modified');
+  assert.strictEqual(d.identical, false);
+  assert.ok(d.lines.some((l) => l.startsWith('+ created B_Truck_01_F')), 'created line: ' + d.lines.join(' | '));
+  assert.ok(d.lines.some((l) => l.startsWith('- deleted B_Soldier_F')), 'deleted line');
+  assert.ok(d.lines.some((l) => l.startsWith('~ modified B_Soldier_F') && /position/.test(l) && /attrs/.test(l)), 'modified line names the fields: ' + d.lines.join(' | '));
+  assert.deepStrictEqual([d.label, d.byName], ['before the attack', 'Alice']);
+  assert.strictEqual(await askError(B, { kind: 'snapshot.diff', id: 'snap_nope' }), 'no-snapshot');
+
+  // ---- restore: permission first
+  assert.strictEqual(await askError(B, { kind: 'snapshot.restore', id: saved.id }), 'op-denied', 'an editor cannot restore (restore permission is off by default)');
+  assert.strictEqual(await askError(H, { kind: 'snapshot.restore', id: 'snap_nope' }), 'no-snapshot');
+  // ---- local mode: requester only, the server does not move
+  const rev0 = H.lastApplied;
+  const loc = await ask(H, { kind: 'snapshot.restore', id: saved.id, mode: 'local' }, 'snapshot.state') as WsMessage & { restore: boolean };
+  assert.strictEqual(loc.restore, true);
+  await sleep(150);
+  assert.ok(A.stateKey() === badKey && H.lastApplied === rev0, 'mode:local changes nothing on the server or on the peers');
+  // ---- the real restore: a shared operation every client applies
+  send(H, { kind: 'snapshot.restore', id: saved.id });
+  const restored = await A.waitFor('snapshot.restored') as WsMessage & { applied: number; verified: boolean; byName: string; label: string; id: string };
+  assert.ok(restored.applied >= 4, 'ops were issued: ' + restored.applied);
+  assert.deepStrictEqual([restored.id, restored.label, restored.byName], [saved.id, 'before the attack', 'fs_s_host']);
+  assert.strictEqual(restored.verified, true, 'the server\'s own fold of main equals the snapshot digest');
+  await until('everybody restored', () => [H, A, B].every((s) => s.stateKey() === goodKey));
+  assert.strictEqual(A.state.entities[e2].mod, '@RHSUSAF', 'the restore keeps K2 mod info');
+  assert.ok(!B.state.entities[e3].deleted, 'the deleted soldier is back on every client');
+  await verify(H); await verify(A); await verify(B);
+  // A client that joins now starts from the restored state (the restore is in the log).
+  const C = await join(port, sid, 'fs_s_c');
+  await until('late joiner state', () => Object.keys(C.state.entities).length >= 3);
+  assert.strictEqual(C.stateKey(), goodKey, 'a late joiner holds the restored state');
+  await verify(C);
+  // The restore is itself undoable: a 'pre-restore' snapshot was taken first.
+  const l2 = await ask(H, { kind: 'snapshot.list' }, 'snapshot.list') as WsMessage & { snapshots: { id: string; label: string; byName: string }[] };
+  const pre = l2.snapshots.find((s) => s.label === 'pre-restore');
+  assert.ok(pre && pre.byName === 'fs_s_host', 'a pre-restore snapshot was saved');
+  send(H, { kind: 'snapshot.restore', id: pre!.id });
+  await until('undo of the restore', () => [H, A, B, C].every((s) => s.stateKey() === badKey));
+  await verify(A);
+  // Persisted digest for the diff of the restored state: nothing differs from itself.
+  const same = await ask(H, { kind: 'snapshot.diff', id: pre!.id }, 'snapshot.diffState') as WsMessage & { identical: boolean };
+  assert.strictEqual(same.identical, true, 'diffing a snapshot against the head it was restored to is empty');
+  for (const c of [H, A, B, C]) c.close();
+  done.push('K5 snapshots: label/list/diff/restore (shared, undoable)');
+}
+
+// ------------------------------------------------ persistence across a server restart
+async function persistence(done: string[]): Promise<void> {
+  const fs = require('fs');
+  const path = require('path');
+  const { createServer }: { createServer(o: Record<string, unknown>): { httpServer: import('http').Server; close(): Promise<void> } } = require('../server/src/server.ts');
+  const dir = path.join(__dirname, '.tmp-data-fs-persist');
+  fs.rmSync(dir, { recursive: true, force: true });
+  const start = async (): Promise<{ srv: { close(): Promise<void> }; port: number }> => {
+    const srv = createServer({ dataDir: dir });
+    await new Promise<void>((r) => srv.httpServer.listen(0, () => r()));
+    const a = srv.httpServer.address();
+    return { srv, port: typeof a === 'object' && a ? a.port : 0 };
+  };
+  const sid = 'sess_fs_persist_' + RUN;
+  let { srv, port } = await start();
+  const { host: H } = await createSession(port, sid, 'fs_r_host', { world: 'Malden', requiredMods: [{ mod: '@CUP', classes: 2 }] });
+  const A = await join(port, sid, 'fs_r_a', 'Alice');
+  send(A, { kind: 'lobby.update', color: '#336699' });
+  const ent = eid();
+  create(H, ent, 'B_Soldier_F', [1, 1, 1], { mod: '@CUP' });
+  await until('seeded', () => !!A.state.entities[ent]);
+  await ask(A, { kind: 'branch.create', name: 'p1' }, 'branch.state');
+  await ask(A, { kind: 'branch.create', name: 'p2', from: 'p1' }, 'branch.state');
+  send(H, { kind: 'snapshot.create', label: 'keep me' });
+  await H.waitFor('snapshot.saved');
+  await sleep(100);
+  const token = H.resumeToken;
+  for (const c of [H, A]) c.close();
+  await srv.close();
+  ({ srv, port } = await start());
+  const raw = new WsClient();
+  await raw.connect(port);
+  raw.send({ v: 1, kind: 'session.join', sessionId: sid, clientId: 'fs_r_host', resumeToken: token, name: 'fs_r_host', since: 0 });
+  const st = await raw.nextKind('session.state') as WsMessage & { world: string; requiredMods: { mod: string; classes: number }[]; clients: { clientId: string; color: string }[]; snapshot: { state: MissionState } };
+  assert.strictEqual(st.world, 'Malden', 'world survives a restart');
+  assert.deepStrictEqual(st.requiredMods.map((m) => [m.mod, m.classes]), [['@CUP', 2]], 'requiredMods survive a restart');
+  assert.strictEqual(st.clients.find((c) => c.clientId === 'fs_r_a')!.color, '#336699', 'a chosen colour survives a restart');
+  raw.send({ v: 1, kind: 'branch.list', sessionId: sid });
+  const bl = await raw.nextKind('branch.list') as WsMessage & { branches: { name: string; parent: string }[] };
+  assert.deepStrictEqual(bl.branches.map((b) => [b.name, b.parent]), [['main', ''], ['p1', 'main'], ['p2', 'p1']], 'branch parents survive a restart');
+  raw.send({ v: 1, kind: 'snapshot.list', sessionId: sid });
+  const sl = await raw.nextKind('snapshot.list') as WsMessage & { snapshots: { id: string; label: string; byName: string }[] };
+  const keep = sl.snapshots.find((x) => x.label === 'keep me');
+  assert.ok(keep && /^snap_/.test(keep.id) && keep.byName === 'fs_r_host', 'snapshot id/label/author survive a restart');
+  raw.send({ v: 1, kind: 'snapshot.diff', sessionId: sid, id: keep!.id });
+  const df = await raw.nextKind('snapshot.diffState') as WsMessage & { identical: boolean };
+  assert.strictEqual(df.identical, true, 'and the reloaded snapshot still diffs cleanly against the reloaded log');
+  raw.close();
+  await srv.close();
+  fs.rmSync(dir, { recursive: true, force: true });
+  done.push('restart keeps world/mods/colour/branch parents/snapshot ids');
+}
+
+async function test(port: number): Promise<string> {
+  const done: string[] = [];
+  await k1Lobby(port, done);
+  await k2Content(port, done);
+  await k3Presence(port, done);
+  await k4Activity(port, done);
+  await k5Branches(port, done);
+  await k5Snapshots(port, done);
+  await persistence(done);
+  return 'functional server: ' + done.join(' | ');
+}
+
+module.exports = { test };

@@ -68,6 +68,8 @@ export interface ActivityEntry {
   branch: string;
   clientId: string;
   author: string;
+  /** K6: the author's colour, '#rrggbb[aa]'. */
+  color?: string;
   role: string;
   entityId: string;
   type: string;
@@ -85,7 +87,7 @@ export interface ActivityEntry {
  * entries into a browser that shows twenty. The slice happens before any
  * mapping, so the cost is O(limit) rather than O(history).
  */
-function activityFeed(session: SessionState, limit: number, nameOf: (clientId: string) => { name: string; role: string }): ActivityEntry[] {
+function activityFeed(session: SessionState, limit: number, nameOf: (clientId: string) => { name: string; role: string; color?: string }): ActivityEntry[] {
   const cap = Math.max(1, Math.min(limit, 1000));
   const ops = (session.ops || []).slice(-cap);
   const out: ActivityEntry[] = [];
@@ -100,6 +102,7 @@ function activityFeed(session: SessionState, limit: number, nameOf: (clientId: s
       branch: op.branch || 'main',
       clientId: op.clientId || '',
       author: who.name,
+      color: who.color,
       role: who.role,
       entityId: op.entityId || '',
       type: op.type,
@@ -170,4 +173,80 @@ function authorStats(session: SessionState, nameOf: (clientId: string) => { name
   }).sort((a, b) => b.ops - a.ops);
 }
 
-module.exports = { activityFeed, authorStats, describeOp };
+/** One toast-sized group of ops by the same author (K4). */
+export interface ActivityGroup {
+  clientId: string;
+  author: string;
+  color?: string;
+  /** Present-tense verb for the whole group: created, moved, deleted, edited... */
+  verb: string;
+  /** Distinct entities touched (ops for non-entity kinds count each op). */
+  count: number;
+  ops: number;
+  firstAt: number;
+  lastAt: number;
+  firstRevision: number;
+  lastRevision: number;
+  /** "Alice moved 3 objects" */
+  text: string;
+}
+
+/** Verb and noun a whole group of ops is summarised with. */
+function groupWords(type: string): { verb: string; noun: string; entity: boolean } {
+  switch (type) {
+    case 'entity.create': return { verb: 'created', noun: 'object', entity: true };
+    case 'entity.delete': return { verb: 'deleted', noun: 'object', entity: true };
+    case 'entity.transform': return { verb: 'moved', noun: 'object', entity: true };
+    case 'entity.attribute': return { verb: 'edited', noun: 'object', entity: true };
+    case 'entity.type': return { verb: 'retyped', noun: 'object', entity: true };
+    case 'connection.add': return { verb: 'connected', noun: 'link', entity: false };
+    case 'connection.remove': return { verb: 'disconnected', noun: 'link', entity: false };
+    case 'mission.attribute': return { verb: 'changed', noun: 'mission setting', entity: false };
+    case 'undo.inverse': return { verb: 'undid', noun: 'change', entity: false };
+    default: return { verb: 'changed', noun: 'thing', entity: false };
+  }
+}
+
+/**
+ * Coalesce ops into "Alice moved 3 objects" groups: consecutive ops of ONE
+ * author with the same effect, each within `windowMs` of the previous one, are
+ * one line. Authors interleave freely; each keeps its own open group.
+ *
+ * `ops` may be in any order (the feed is newest first); they are grouped
+ * chronologically and returned newest group first. Pure: it reads the entries
+ * and builds strings.
+ */
+function coalesceActivity(entries: ActivityEntry[], windowMs?: number): ActivityGroup[] {
+  const win = windowMs === undefined ? 2000 : windowMs;
+  const chrono = entries.slice().sort((a, b) => a.revision - b.revision);
+  const open = new Map<string, { g: ActivityGroup; type: string; ents: Set<string> }>();
+  const done: ActivityGroup[] = [];
+  const finish = (o: { g: ActivityGroup; type: string; ents: Set<string> }): void => {
+    const w = groupWords(o.type);
+    o.g.count = w.entity ? o.ents.size : o.g.ops;
+    o.g.verb = w.verb;
+    const noun = o.g.count === 1 ? w.noun : (w.noun === 'mission setting' ? 'mission settings' : w.noun === 'thing' ? 'things' : w.noun + 's');
+    o.g.text = `${o.g.author} ${w.verb} ${o.g.count} ${noun}`;
+    done.push(o.g);
+  };
+  for (const e of chrono) {
+    const cur = open.get(e.clientId);
+    if (cur && cur.type === e.type && e.at - cur.g.lastAt <= win && e.at - cur.g.lastAt >= -win) {
+      cur.g.ops += 1;
+      cur.g.lastAt = Math.max(cur.g.lastAt, e.at);
+      cur.g.lastRevision = e.revision;
+      cur.ents.add(e.entityId);
+      continue;
+    }
+    if (cur) finish(cur);
+    const g: ActivityGroup = {
+      clientId: e.clientId, author: e.author, color: e.color, verb: '', count: 0, ops: 1,
+      firstAt: e.at, lastAt: e.at, firstRevision: e.revision, lastRevision: e.revision, text: ''
+    };
+    open.set(e.clientId, { g, type: e.type, ents: new Set([e.entityId]) });
+  }
+  for (const o of open.values()) finish(o);
+  return done.sort((a, b) => b.lastRevision - a.lastRevision);
+}
+
+module.exports = { activityFeed, authorStats, describeOp, coalesceActivity };

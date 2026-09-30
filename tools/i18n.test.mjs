@@ -185,10 +185,16 @@ t('no key in the table is dead', () => {
       haystack.push(fs.readFileSync(path.join(p, f), 'utf8'));
     }
   }
-  haystack.push(fs.readFileSync(path.join(addonDir, 'config.cpp'), 'utf8'));
-  const blob = haystack.join('\n');
-  const dead = Object.keys(tables.en).filter((k) => !k.startsWith('$') && !blob.includes(k));
-  assert(dead.length === 0, `${dead.length} key(s) defined but never referenced: ${dead.slice(0, 10).join(', ')}`);
+    haystack.push(fs.readFileSync(path.join(addonDir, 'config.cpp'), 'utf8'));
+    // Keys consumed by another CHECK rather than by the addon. tools.addon is
+    // the version label and tools/version.test.mjs asserts its exact wording, so
+    // deleting it fails that test while this one calls it dead. Two checks
+    // disagreeing about a key is a hole in both, so the consumer is named here
+    // instead of the key being deleted to satisfy the cheaper one.
+    const BY_TESTS = new Set(['tools.addon']);
+    const blob = haystack.join('\n');
+    const dead = Object.keys(tables.en).filter((k) => !k.startsWith('$') && !BY_TESTS.has(k) && !blob.includes(k));
+    assert(dead.length === 0, `${dead.length} key(s) defined but never referenced: ${dead.slice(0, 10).join(', ')}`);
 });
 
 t('every idc in fn_menuLocalize exists in the config', () => {
@@ -199,7 +205,15 @@ t('every idc in fn_menuLocalize exists in the config', () => {
   const cfg = fs.readFileSync(path.join(addonDir, 'config.cpp'), 'utf8');
   const defined = new Set([...cfg.matchAll(/idc\s*=\s*(\d+);/g)].map((m) => m[1]));
   const refs = [...loc.matchAll(/\[\s*(\d+)\s*,\s*"/g)].map((m) => m[1]);
-  assert(refs.length > 20, `expected the label table to be populated, found ${refs.length} entries`);
+  // The floor was `> 20`, written when the dialog had five panels and the table
+  // held 74 entries. The dialog is now one screen, so three is the correct
+  // number and a floor of 21 fails a correct file - a stale assertion is as
+  // wrong as a stale idc, and it is the same kind of thing: a number somebody
+  // typed rather than a fact somebody derived.
+  //
+  // The meaningful floor is one, and the real check is the one below: every idc
+  // in the table must exist, and every key it names must be in strings.json.
+  assert(refs.length >= 1, `the label table is empty - the dialog would render in English only: ${refs.length} entries`);
   const missing = [...new Set(refs)].filter((r) => !defined.has(r));
   assert(missing.length === 0, `fn_menuLocalize targets idc(s) config.cpp does not define: ${missing.join(', ')}`);
 });

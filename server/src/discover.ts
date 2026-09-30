@@ -104,7 +104,8 @@ function listLobbies(
       // The terrain, so "which map are we on" is answered in the lobby list
       // instead of only after joining. Free-form: the client reported it, the
       // server relays it, the launcher prettifies it.
-      map: s.settings.map || '',
+      map: s.settings.map || s.settings.world || '',
+      world: s.settings.world || s.settings.map || '',
       branches: s.branches ? s.branches.size : 0
     });
   }

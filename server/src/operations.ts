@@ -9,10 +9,35 @@ export type SubmitResult =
   | { status: 'duplicate'; revision: number }
   | { status: 'invalid'; reason: string };
 
+/** Key under which an op's "last touching revision" is tracked. Branches are
+ *  isolated, so an edit on branch B must not be flagged against main's history
+ *  of the same entity; connection and mission ops share one entityId each
+ *  ('connection'/'mission'), which made every such op conflict with every
+ *  other, so they are keyed by what they actually touch. */
+function headKey(op: Op): string {
+  const b = typeof op.branch === 'string' && op.branch ? op.branch : 'main';
+  const p: Record<string, unknown> = (op.payload && typeof op.payload === 'object' && !Array.isArray(op.payload)
+    ? op.payload as Record<string, unknown> : {});
+  let k = op.entityId;
+  if (op.type === 'connection.add' || op.type === 'connection.remove') k = 'connection|' + String(p.connection) + '|' + String(p.from) + '|' + String(p.to);
+  else if (op.type === 'mission.attribute') k = 'mission|' + String(p.section || 'Scenario') + '.' + String(p.key);
+  return b === 'main' ? k : b + '' + k;
+}
+
+/** Record an op in the per-session indexes (dedupe set, revision map, entity
+ *  heads). Shared by the live submit path and the restore-from-disk path so
+ *  the two cannot drift. */
+function indexOp(session: SessionState, op: Op): void {
+  session.opIds.add(op.operationId);
+  session.opIdToRev.set(op.operationId, op.revision);
+  const k = headKey(op);
+  session.entityHead[k] = Math.max(session.entityHead[k] || 0, op.revision);
+}
+
 /** Detect conflict of an incoming op against per-entity head revisions.
  *  Returns null when clean, or { withRevision } when concurrent. */
 function detectConflict(session: SessionState, op: Op): { withRevision: number } | null {
-  const head = session.entityHead[op.entityId];
+  const head = session.entityHead[headKey(op)];
   if (head === undefined) return null;
   const base = Number.isInteger(op.baseRevision) ? (op.baseRevision as number) : 0;
   if (base >= head) return null;
@@ -25,8 +50,11 @@ function detectConflict(session: SessionState, op: Op): { withRevision: number }
  *  where the per-branch dense sequence (`seq`) and the branch head ref are
  *  advanced. `revision` stays globally monotonic (history order) while `seq`
  *  is dense per branch (the client's gap-buffer watermark) — see
- *  docs/BRANCHES.md. */
-function submitOp(session: SessionState, op: Op, logFn?: (sessionId: string, op: Op) => void): SubmitResult {
+ *  docs/BRANCHES.md.
+ *
+ *  `opts.synthesised` marks ops the SERVER generated (merge / revert replays):
+ *  they carry no baseRevision, so conflict tagging would stamp every one of them. */
+function submitOp(session: SessionState, op: Op, logFn?: (sessionId: string, op: Op) => void, opts?: { synthesised?: boolean }): SubmitResult {
   const bad = validateOp(op);
   if (bad) return { status: 'invalid', reason: bad };
   if (session.opIds.has(op.operationId)) {
@@ -35,6 +63,11 @@ function submitOp(session: SessionState, op: Op, logFn?: (sessionId: string, op:
   session.revision += 1;
   const stamped: Op = Object.assign({}, op, { revision: session.revision });
   delete stamped.v; delete stamped.kind;
+  // A client cannot claim to have seen a revision that does not exist yet:
+  // that would switch conflict detection off for its op.
+  if (Number.isInteger(stamped.baseRevision) && (stamped.baseRevision as number) > session.revision - 1) {
+    stamped.baseRevision = session.revision - 1;
+  }
   // Dense per-branch sequence. Absent/unknown branch falls back to main.
   const bname = typeof stamped.branch === 'string' && stamped.branch ? stamped.branch : 'main';
   const br = session.branches && session.branches.get(bname);
@@ -45,19 +78,36 @@ function submitOp(session: SessionState, op: Op, logFn?: (sessionId: string, op:
   } else {
     delete stamped.seq;
   }
-  const conflict = detectConflict(session, stamped);
+  const conflict = (opts && opts.synthesised) ? null : detectConflict(session, stamped);
   if (conflict) stamped.conflict = conflict;
   session.ops.push(stamped);
-  session.opIds.add(stamped.operationId);
-  session.opIdToRev.set(stamped.operationId, stamped.revision);
-  session.entityHead[stamped.entityId] = stamped.revision;
+  indexOp(session, stamped);
   if (typeof logFn === 'function') { try { logFn(session.sessionId, stamped); } catch (_) {} }
   return { status: 'applied', op: stamped };
 }
 
-/** Return ops after `since` (or empty when trimmed). */
-function opsAfter(session: SessionState, since: number): Op[] {
-  return session.ops.filter((o) => o.revision > since);
+/** Index of the first op with revision > since (ops are kept in revision order). */
+function firstAfter(ops: Op[], since: number): number {
+  let lo = 0, hi = ops.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (ops[mid].revision > since) hi = mid; else lo = mid + 1;
+  }
+  return lo;
 }
 
-module.exports = { detectConflict, submitOp, opsAfter };
+/** Return the ops after `since` that belong to `branch` (default main): a
+ *  client only ever sees the branch it is on, so catch-up must not leak the
+ *  ops of another one. Binary search: O(log n + tail), not O(history). */
+function opsAfter(session: SessionState, since: number, branch?: string): Op[] {
+  const want = branch || 'main';
+  const out: Op[] = [];
+  for (let i = firstAfter(session.ops, since); i < session.ops.length; i++) {
+    const o = session.ops[i];
+    const b = typeof o.branch === 'string' && o.branch ? o.branch : 'main';
+    if (b === want) out.push(o);
+  }
+  return out;
+}
+
+module.exports = { detectConflict, submitOp, opsAfter, indexOp, headKey, firstAfter };

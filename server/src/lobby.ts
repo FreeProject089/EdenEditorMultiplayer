@@ -15,6 +15,7 @@ const {
   normalizeCode, validRole, sanitizeSettings, sanitizeModList,
   missingMods, eemMajor, EEM_VERSION, DEFAULT_PERMISSIONS
 } = protocol;
+const { clientColor }: { clientColor(session: SessionState, clientId: string): string } = require('./presence.ts');
 import type { ClientRecord, ModEntry, Permissions, Role, SessionSettings, SessionState, SettingsInput, WsMessage } from './types.ts';
 
 /** Result of checkJoin when the join is allowed. */
@@ -33,6 +34,9 @@ export interface JoinFail {
   detail: string;
   session?: SessionState | null;
   missing?: ModEntry[];
+  /** K1, on `world-mismatch`: the terrain (and mods) the session needs. */
+  world?: string;
+  requiredMods?: ModEntry[];
 }
 /** Return type of checkJoin: either a successful or failed join. */
 export type JoinCheck = JoinOk | JoinFail;
@@ -82,7 +86,8 @@ function publicLobbyState(session: SessionState): WsMessage {
     maxPlayers: session.settings.maxPlayers,
     clients: Array.from(session.clients.entries()).map(([id, c]) => ({
       clientId: id, name: c.name, role: c.role, ready: !!c.ready,
-      connected: !!c.connected, lastSeen: c.lastSeen || 0
+      connected: !!c.connected, lastSeen: c.lastSeen || 0,
+      color: clientColor(session, id)
     })),
     testProposal: session.testProposal ? {
       id: session.testProposal.id, mode: session.testProposal.mode,
@@ -128,9 +133,9 @@ function checkJoin(store: { get(id: string): SessionState | undefined; getByCode
   if (session) {
     // Password gate.
     if (session.settings.password) {
-      const { hashPassword }: { hashPassword(password: string, salt: string): string } = require('./session.ts');
-      const attempt = typeof msg.password === 'string' ? msg.password : '';
-      if (hashPassword(attempt, session.settings.password.salt) !== session.settings.password.hash) {
+      const { verifyPassword }: { verifyPassword(password: string, material: { salt: string; hash: string }): boolean } = require('./session.ts');
+      const attempt = typeof msg.password === 'string' ? msg.password.slice(0, 128) : '';
+      if (!verifyPassword(attempt, session.settings.password)) {
         return { ok: false, code: 'wrong-password', detail: 'incorrect session password' };
       }
     }
@@ -138,6 +143,20 @@ function checkJoin(store: { get(id: string): SessionState | undefined; getByCode
     const rejoin = typeof msg.clientId === 'string' && session.clients.has(msg.clientId);
     if (!rejoin && connectedCount(session) >= session.settings.maxPlayers) {
       return { ok: false, code: 'session-full', detail: `max ${session.settings.maxPlayers} players` };
+    }
+    // K1: terrain check. Only when the joiner states its worldName (an older
+    // client sends none and is let through, exactly as before), and only against
+    // a session that recorded one. The refusal names the terrain and the mods so
+    // the client can tell the user what to load.
+    const wantWorld = typeof msg.world === 'string' ? msg.world.trim() : '';
+    const haveWorld = session.settings.world || session.settings.map || '';
+    if (wantWorld && haveWorld && wantWorld.toLowerCase() !== haveWorld.toLowerCase()) {
+      return {
+        ok: false, code: 'world-mismatch',
+        detail: `this session is on terrain "${haveWorld}", you have "${wantWorld}"`,
+        world: haveWorld,
+        requiredMods: (session.settings.requiredMods || []).map((m) => Object.assign({}, m))
+      };
     }
     // Mod enforcement.
     const missing = missingMods(session.settings.requiredMods, mods);

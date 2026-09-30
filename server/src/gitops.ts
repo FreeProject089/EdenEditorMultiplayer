@@ -15,8 +15,12 @@ import type {
   MissionAttrDiff, MissionEntity, MissionState, Op, SessionState, StateDiff
 } from './types.ts';
 
-const { emptyMissionState: emptyState }:
-  { emptyMissionState(): MissionState } = require('./snapshots.ts');
+const { emptyMissionState: emptyState, asState, nullMap, lineageOps }:
+  {
+    emptyMissionState(): MissionState; asState(s: MissionState | null | undefined): MissionState;
+    nullMap<T>(src?: unknown): Record<string, T>;
+    lineageOps(session: SessionState, name: string, upTo?: number): Op[];
+  } = require('./snapshots.ts');
 
 /** The reserved trunk name. Ops without a `branch` field live here. */
 const MAIN = 'main';
@@ -50,7 +54,9 @@ function connKey(c: { connection: string; from: string; to: string }): string {
  * Deleted entities are treated as absent, so a delete/undelete pair cancels
  * out instead of reporting a phantom modification.
  */
-function diffStates(a: MissionState, b: MissionState): StateDiff {
+function diffStates(a0: MissionState, b0: MissionState): StateDiff {
+  // Ids are client-chosen: look them up in prototype-less maps only.
+  const a = asState(a0), b = asState(b0);
   const entities: EntityDiff[] = [];
   const ids = new Set<string>([
     ...Object.keys((a && a.entities) || {}),
@@ -186,7 +192,9 @@ function entityPayloadOf(e: MissionEntity): Record<string, unknown> {
     class: e.class || '',
     position: (e.position || [0, 0, 0]).slice(),
     rotation: (e.rotation || [0, 0, 0]).slice(),
-    attrs: Object.assign({}, e.attrs || {})
+    attrs: Object.assign({}, e.attrs || {}),
+    // K2: a replayed create keeps the mod the class came from.
+    ...(typeof e.mod === 'string' ? { mod: e.mod } : {})
   };
 }
 
@@ -195,7 +203,7 @@ function entityPayloadOf(e: MissionEntity): Record<string, unknown> {
 /** In-memory branch registry. `main` always exists. */
 function createBranchStore(): Map<string, Branch> {
   const m = new Map<string, Branch>();
-  m.set(MAIN, { name: MAIN, base: 0, head: 0, seq: 0, merged: false, createdAt: Date.now(), by: '', label: 'main line' });
+  m.set(MAIN, { name: MAIN, base: 0, head: 0, seq: 0, merged: false, createdAt: Date.now(), by: '', label: 'main line', parent: '' });
   return m;
 }
 
@@ -212,13 +220,17 @@ function validBranchName(name: unknown): name is string {
 // function by injection, not by import, so the projection the browser shows and
 // the one `v:1` sends are the same function by construction.
 function branchList(session: SessionState): {
-  name: string; base: number; head: number; seq: number; merged: boolean; commits: number; createdAt: number; by: string; label: string;
+  name: string; parent: string; base: number; head: number; seq: number; merged: boolean; commits: number; createdAt: number; by: string; label: string;
 }[] {
   const out: ReturnType<typeof branchList> = [];
+  // One pass over the log for every branch's commit count (this ran a full
+  // filter per branch on every branch event).
+  const counts = new Map<string, number>();
+  for (const o of session.ops) { const n = branchOf(o); counts.set(n, (counts.get(n) || 0) + 1); }
   for (const b of session.branches.values()) {
     out.push({
-      name: b.name, base: b.base, head: b.head, seq: b.seq, merged: b.merged,
-      commits: session.ops.filter((o) => branchOf(o) === b.name).length,
+      name: b.name, parent: b.name === MAIN ? '' : (b.parent || MAIN), base: b.base, head: b.head, seq: b.seq, merged: b.merged,
+      commits: counts.get(b.name) || 0,
       createdAt: b.createdAt, by: b.by, label: b.label
     });
   }
@@ -236,11 +248,50 @@ function branchOps(session: SessionState, name: string): Op[] {
  * branch's own ops. For `main` this is just every main op.
  */
 function branchState(session: SessionState, name: string, foldOps: (ops: Op[], from?: number) => MissionState): MissionState {
-  const b = session.branches.get(name);
-  if (!b) return emptyState();
-  if (name === MAIN) return foldOps(session.ops.filter((o) => branchOf(o) === MAIN), 0);
-  const prefix = session.ops.filter((o) => branchOf(o) === MAIN && o.revision <= b.base);
-  return foldOps(prefix.concat(branchOps(session, name)), 0);
+  if (!session.branches.get(name)) return emptyState();
+  // Main's ops up to the fork point (or, for a branch of a branch, its parent's
+  // line up to it), then the branch's own ops.
+  return foldOps(lineageOps(session, name), 0);
+}
+
+/** Names of the live branches whose parent is `name`. */
+function childrenOf(session: SessionState, name: string): string[] {
+  const out: string[] = [];
+  for (const b of session.branches.values()) if (b.name !== MAIN && (b.parent || MAIN) === name) out.push(b.name);
+  return out;
+}
+
+/** [name, parent, grandparent, ..., main] with the revision each one forked at. */
+function chainOf(session: SessionState, name: string): { name: string; base: number }[] {
+  const out: { name: string; base: number }[] = [];
+  let cur = name;
+  for (let i = 0; i < 40; i++) {
+    const b = session.branches.get(cur);
+    if (cur === MAIN || !b) { out.push({ name: MAIN, base: 0 }); break; }
+    out.push({ name: cur, base: b.base });
+    cur = b.parent && b.parent !== cur ? b.parent : MAIN;
+  }
+  if (out[out.length - 1].name !== MAIN) out.push({ name: MAIN, base: 0 });
+  return out;
+}
+
+/**
+ * The common ancestor line of two branches and the revision to read it at:
+ * the state both sides started from. For a branch merged into its own parent
+ * this is the parent at the fork revision; for two siblings it is the parent at
+ * the EARLIER fork.
+ */
+function mergeBase(session: SessionState, from: string, into: string): { ancestor: string; rev: number } {
+  const cf = chainOf(session, from);
+  const ci = chainOf(session, into);
+  const inInto = new Set(ci.map((c) => c.name));
+  let ai = cf.findIndex((c) => inInto.has(c.name));
+  if (ai < 0) ai = cf.length - 1;
+  const ancestor = cf[ai].name;
+  const forkFrom = ai === 0 ? Infinity : cf[ai - 1].base;
+  const ii = ci.findIndex((c) => c.name === ancestor);
+  const forkInto = ii <= 0 ? Infinity : ci[ii - 1].base;
+  return { ancestor, rev: Math.min(forkFrom, forkInto) };
 }
 
 // --------------------------------------------------------------------- merge
@@ -256,9 +307,10 @@ function branchState(session: SessionState, name: string, foldOps: (ops: Op[], f
  * `fail` reports conflicts without picking a side; the caller should then
  * abort and leave both sides untouched.
  */
-function mergeStates(base: MissionState, ours: MissionState, theirs: MissionState, strategy?: string): MergeResult {
+function mergeStates(base0: MissionState, ours0: MissionState, theirs0: MissionState, strategy?: string): MergeResult {
+  const base = asState(base0), ours = asState(ours0), theirs = asState(theirs0);
   const policy = strategy === 'theirs' || strategy === 'fail' ? strategy : 'ours';
-  const merged: MissionState = { entities: {}, mission: {}, connections: [] };
+  const merged: MissionState = { entities: nullMap(), mission: nullMap(), connections: [] };
   const conflicts: MergeConflict[] = [];
   const conflictedEntities: string[] = [];
 
@@ -279,29 +331,28 @@ function mergeStates(base: MissionState, ours: MissionState, theirs: MissionStat
     // Both changed.
     if (sameValue(sel(ov), sel(tv))) { if (ov) merged.entities[id] = ov; continue; }
     conflictedEntities.push(id);
-    conflicts.push({ kind: 'entity', id, base: sel(bv), ours: sel(ov), theirs: sel(tv) });
+    conflicts.push(entityConflict(id, bv, ov, tv, policy));
     if (policy === 'fail') continue;
     const winner = policy === 'theirs' ? tv : ov;
     if (winner) merged.entities[id] = winner;
   }
 
-  // Connections: union, with a removal on either side winning (matches the
-  // delete-wins rule the live protocol already uses).
+  // Connections: a real 3-way set merge keyed by (connection, from, to). A key
+  // present/absent on one side only follows that side, so a removal on either
+  // side sticks and an addition on either side survives; when both sides made
+  // the same change the result is that change. The bookkeeping `rev` is NOT part
+  // of the identity: both sides adding the same connection is not a conflict.
   const bC = new Set(((base && base.connections) || []).map(connKey));
   const oC = new Map<string, { connection: string; from: string; to: string }>();
   const tC = new Map<string, { connection: string; from: string; to: string }>();
-  for (const c of (ours.connections || [])) oC.set(connKey(c), c);
-  for (const c of (theirs.connections || [])) tC.set(connKey(c), c);
-  for (const [k, c] of oC) {
-    if (!bC.has(k) && tC.has(k) && !sameValue(c, tC.get(k))) {
-      conflicts.push({ kind: 'connection', id: k, base: null, ours: c, theirs: tC.get(k) });
-      if (policy === 'fail') continue;
-    }
-    merged.connections!.push(c);
-  }
-  for (const [k, c] of tC) {
-    if (oC.has(k)) continue;
-    merged.connections!.push(c);
+  for (const c of ((ours && ours.connections) || [])) oC.set(connKey(c), c);
+  for (const c of ((theirs && theirs.connections) || [])) tC.set(connKey(c), c);
+  const allC = Array.from(new Set([...bC, ...oC.keys(), ...tC.keys()])).sort();
+  for (const k of allC) {
+    const inB = bC.has(k), inO = oC.has(k), inT = tC.has(k);
+    const present = (inT !== inB && inO === inB) ? inT : inO;
+    if (!present) continue;
+    merged.connections!.push((oC.get(k) || tC.get(k)) as { connection: string; from: string; to: string });
   }
 
   // Mission attributes: same rule as entities.
@@ -310,16 +361,51 @@ function mergeStates(base: MissionState, ours: MissionState, theirs: MissionStat
     const oChanged = !sameValue(bM[k], oM[k]);
     const tChanged = !sameValue(bM[k], tM[k]);
     if (oChanged && tChanged && !sameValue(oM[k], tM[k])) {
-      conflicts.push({ kind: 'mission', id: k, base: bM[k], ours: oM[k], theirs: tM[k] });
+      conflicts.push({
+        kind: 'mission', id: k, base: bM[k], ours: oM[k], theirs: tM[k],
+        text: `mission attribute ${k}: ours ${short(oM[k])}, theirs ${short(tM[k])} (${resolutionText(policy)})`,
+        resolution: policy === 'fail' ? 'unresolved' : policy
+      });
       if (policy === 'fail') continue;
-      merged.mission[k] = policy === 'theirs' ? tM[k] : oM[k];
-    } else if (tChanged && !oChanged) {
-      merged.mission[k] = tM[k];
+      const w = policy === 'theirs' ? tM[k] : oM[k];
+      if (w !== undefined) merged.mission[k] = w;
     } else {
-      merged.mission[k] = oM[k];
+      // An attribute absent on the winning side stays absent: writing
+      // `undefined` used to leave a phantom key that later diffs as a change.
+      const w = (tChanged && !oChanged) ? tM[k] : oM[k];
+      if (w !== undefined) merged.mission[k] = w;
     }
   }
   return { state: merged, conflicts, conflictedEntities };
+}
+
+function short(v: unknown): string {
+  const t = v === undefined ? 'unset' : JSON.stringify(v);
+  return t.length > 40 ? t.slice(0, 39) + '~' : t;
+}
+function resolutionText(policy: string): string {
+  return policy === 'fail' ? 'unresolved' : 'kept ' + policy;
+}
+function shortId(id: string): string { return id.length > 20 ? id.slice(0, 19) + '~' : id; }
+
+/** One entity conflict, described for a person: which side did what. */
+function entityConflict(id: string, bv: MissionEntity | null, ov: MissionEntity | null, tv: MissionEntity | null, policy: string): MergeConflict {
+  const o = sel(ov) as Record<string, unknown> | null, t = sel(tv) as Record<string, unknown> | null;
+  const fields: string[] = [];
+  let text: string;
+  const cls = (ov && ov.class) || (tv && tv.class) || (bv && bv.class) || 'object';
+  const who = `${cls} ${shortId(id)}`;
+  const oDel = !!(o && o.deleted) || !ov, tDel = !!(t && t.deleted) || !tv;
+  if (oDel && !tDel) text = `${who}: deleted on ours, modified on theirs`;
+  else if (!oDel && tDel) text = `${who}: modified on ours, deleted on theirs`;
+  else {
+    for (const f of FIELDS) {
+      if (!sameValue(o ? o[f as string] : undefined, t ? t[f as string] : undefined)) fields.push(f as string);
+    }
+    text = `${who}: both sides changed ${fields.join(', ') || 'it'}`;
+  }
+  const res: 'ours' | 'theirs' | 'unresolved' = policy === 'fail' ? 'unresolved' : (policy === 'theirs' ? 'theirs' : 'ours');
+  return { kind: 'entity', id, base: sel(bv), ours: o, theirs: t, text: `${text} (${resolutionText(policy)})`, fields, resolution: res };
 }
 
 /** Comparable projection of an entity (ignores the bookkeeping `rev`). */
@@ -336,7 +422,29 @@ function sel(e: MissionEntity | null): unknown {
   };
 }
 
+/** A state diff as short lines a person can read: `+` created, `-` deleted,
+ *  `~` modified (with the fields), then connections and mission attributes.
+ *  Capped, because a full-map restore can touch thousands of entities. */
+function describeDiff(d: StateDiff, cap?: number): string[] {
+  const max = cap || 500;
+  const all: string[] = [];
+  const name = (e: MissionEntity | null, id: string): string => `${(e && e.class) || (e && e.kind) || 'entity'} ${shortId(id)}`;
+  const at = (p: number[] | null | undefined): string => (Array.isArray(p) ? ' at ' + p.slice(0, 3).map((n) => String(Math.round(Number(n) * 10) / 10)).join(' ') : '');
+  for (const e of d.entities) {
+    if (e.change === 'created') all.push(`+ created ${name(e.after, e.entityId)}${at(e.after && e.after.position)}`);
+    else if (e.change === 'deleted') all.push(`- deleted ${name(e.before, e.entityId)}${at(e.before && e.before.position)}`);
+    else all.push(`~ modified ${name(e.after, e.entityId)}: ${e.fields.join(', ')}`);
+  }
+  for (const c of d.connections) all.push(`${c.change === 'added' ? '+' : '-'} connection ${c.connection} ${shortId(c.from)} -> ${shortId(c.to)}`);
+  for (const m of d.mission) all.push(`~ mission ${m.key}: ${short(m.before)} -> ${short(m.after)}`);
+  if (all.length <= max) return all;
+  const out = all.slice(0, max);
+  out.push(`... and ${all.length - max} more`);
+  return out;
+}
+
 module.exports = {
+  mergeBase, chainOf, childrenOf, describeDiff,
   MAIN, branchOf, validBranchName, createBranchStore, branchList, branchOps, branchState,
-  diffStates, revertOps, mergeStates, revertCounter
+  diffStates, revertOps, mergeStates
 };

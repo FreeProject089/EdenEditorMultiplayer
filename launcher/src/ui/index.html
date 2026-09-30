@@ -316,6 +316,8 @@
         <select class="input input--sm" id="actSession">
           <option value="">Choisir une session&hellip;</option>
         </select>
+        <label class="git__label" for="actJoinCode">Code</label>
+        <input class="input input--sm" id="actJoinCode" type="text" placeholder="CODE" autocomplete="off" maxlength="16" />
         <label class="git__auto">
           <input type="checkbox" id="actAuto" checked /> suivre
         </label>
@@ -323,6 +325,13 @@
 
       <div class="act__cols">
         <div class="act__col">
+          <h3 class="git__h">Clients Eden connect&eacute;s</h3>
+          <p class="note note--tight">
+            Un client en &eacute;coute n'est dans aucune session, donc il n'appara&icirc;t
+            dans aucune liste de pr&eacute;sence. C'est le seul endroit o&ugrave; on peut
+            le voir &mdash; et c'est pr&eacute;cisement celui que tu veux placer.
+          </p>
+          <div class="act__who" id="actClients"></div>
           <h3 class="git__h">Journal</h3>
           <ol class="act__list" id="actFeed">
             <li class="git__empty">aucune session</li>

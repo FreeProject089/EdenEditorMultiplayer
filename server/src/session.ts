@@ -13,8 +13,18 @@ function makeCode(): string {
   return s;
 }
 
+/** Password hash: scrypt (built into Node, so no dependency), salted per
+ *  session. A fast unsalted-cost hash made offline guessing of a leaked
+ *  session.meta.json cheap; scrypt makes each guess cost real memory and time. */
 function hashPassword(password: string, salt: string): string {
-  return crypto.createHash('sha256').update(salt + '::' + password).digest('hex');
+  return crypto.scryptSync(String(password), String(salt), 32, { N: 4096, r: 8, p: 1 }).toString('hex');
+}
+
+/** Constant-time password check against stored { salt, hash } material. */
+function verifyPassword(attempt: string, material: { salt: string; hash: string }): boolean {
+  const got: Buffer = Buffer.from(hashPassword(attempt, material.salt), 'hex');
+  const want: Buffer = Buffer.from(String(material.hash), 'hex');
+  return got.length === want.length && crypto.timingSafeEqual(got, want);
 }
 
 function defaultSettings(): SessionSettings {
@@ -31,7 +41,8 @@ function defaultSettings(): SessionSettings {
     visibility: 'public',
     title: '',
     topic: '',
-    map: ''
+    map: '',
+    world: ''
   };
 }
 
@@ -46,6 +57,7 @@ function publicSettings(session: SessionState): {
     title: string;
     topic: string;
     map: string;
+    world: string;
   } {
   const s = session.settings;
   return {
@@ -57,7 +69,8 @@ function publicSettings(session: SessionState): {
     visibility: s.visibility,
       title: s.title || '',
       topic: s.topic || '',
-      map: s.map || ''
+      map: s.map || '',
+      world: s.world || s.map || ''
     };
 }
 
@@ -82,7 +95,9 @@ function createSessionState(sessionId: string): SessionState {
     hostId: null,              // clientId of host (first joiner)
     testProposal: null,        // active MP test proposal or null
     branches: createBranchStore(), // git-like branches; 'main' always present
-    createdAt: Date.now()
+    deletedBranches: new Set(),
+    createdAt: Date.now(),
+    lastActive: Date.now()
   };
 }
 
@@ -197,6 +212,101 @@ function applySettings(session: SessionState, s: SettingsInput): void {
   if (s.title !== undefined) session.settings.title = s.title;
     if (s.topic !== undefined) session.settings.topic = s.topic;
     if (s.map !== undefined) session.settings.map = s.map;
+    if (s.world !== undefined) session.settings.world = s.world;
   }
 
-module.exports = { SessionStore, createSessionState, makeCode, hashPassword, defaultSettings, publicSettings, applySettings };
+/** Durable, non-op state of a session: everything the JSONL log cannot rebuild.
+ *  Without it a restart forgot the password, the host, every role and every
+ *  branch, and the first stranger to join became host of the restored mission.
+ *  Branch head/seq are NOT stored: they are rebuilt from the ops. */
+function sessionMeta(session: SessionState): Record<string, unknown> {
+  const clients: Record<string, unknown>[] = [];
+  for (const [id, c] of session.clients) {
+    clients.push({ clientId: id, name: c.name, role: c.role, color: c.color || '', tokenHash: c.tokenHash || '', armaVersion: c.armaVersion || '', eemVersion: c.eemVersion || '' });
+  }
+  const branches: Record<string, unknown>[] = [];
+  for (const b of session.branches.values()) {
+    if (b.name === 'main') continue;
+    branches.push({ name: b.name, base: b.base, parent: b.parent || 'main', merged: b.merged, createdAt: b.createdAt, by: b.by, label: b.label });
+  }
+  return {
+    v: 1, sessionId: session.sessionId, code: session.code, hostId: session.hostId,
+    createdAt: session.createdAt, settings: session.settings, clients, branches,
+    deleted: Array.from(session.deletedBranches || [])
+  };
+}
+
+/** Re-apply persisted meta onto a fresh session. Untrusted shape: every field
+ *  is type-checked, a malformed file restores what it can and never throws. */
+function applyMeta(session: SessionState, meta: unknown, byCode?: Map<string, string>): void {
+  if (!meta || typeof meta !== 'object') return;
+  const m = meta as Record<string, any>;
+  if (m.sessionId !== session.sessionId) return;
+  const st = m.settings;
+  if (st && typeof st === 'object') {
+    const d = session.settings;
+    if (st.password && typeof st.password.salt === 'string' && typeof st.password.hash === 'string') d.password = { salt: st.password.salt, hash: st.password.hash };
+    if (Number.isInteger(st.maxPlayers) && st.maxPlayers >= 1 && st.maxPlayers <= 64) d.maxPlayers = st.maxPlayers;
+    if (st.permissions && typeof st.permissions === 'object') {
+      for (const k of Object.keys(d.permissions) as (keyof Permissions)[]) if (typeof st.permissions[k] === 'boolean') d.permissions[k] = st.permissions[k];
+    }
+    if (Array.isArray(st.requiredMods)) d.requiredMods = st.requiredMods.filter((x: any) => x && typeof x.name === 'string').slice(0, 128);
+    if (typeof st.enforceMods === 'boolean') d.enforceMods = st.enforceMods;
+    if (st.visibility === 'public' || st.visibility === 'private') d.visibility = st.visibility;
+    if (typeof st.title === 'string') d.title = st.title.slice(0, 64);
+    if (typeof st.topic === 'string') d.topic = st.topic.slice(0, 96);
+    if (typeof st.map === 'string') d.map = st.map.slice(0, 64);
+    if (typeof st.world === 'string') d.world = st.world.slice(0, 64);
+  }
+  if (typeof m.code === 'string' && /^[A-Z2-9]{4,8}$/.test(m.code)) {
+    session.code = m.code;
+    if (byCode) byCode.set(m.code, session.sessionId);
+  }
+  if (typeof m.createdAt === 'number') session.createdAt = m.createdAt;
+  if (Array.isArray(m.clients)) {
+    for (const c of m.clients.slice(0, 256)) {
+      if (!c || typeof c.clientId !== 'string' || !c.clientId || c.clientId.length > 64) continue;
+      const role = (c.role === 'host' || c.role === 'admin' || c.role === 'editor' || c.role === 'viewer') ? c.role : 'editor';
+      session.clients.set(c.clientId, {
+        ws: null, name: typeof c.name === 'string' ? c.name.slice(0, 48) : 'anon', role, ready: false, connected: false,
+        lastAck: 0, lastSeen: 0, connectedAt: 0,
+        eemVersion: typeof c.eemVersion === 'string' ? c.eemVersion.slice(0, 16) : '',
+        armaVersion: typeof c.armaVersion === 'string' ? c.armaVersion.slice(0, 32) : '',
+        mods: [], branch: 'main', tokenHash: typeof c.tokenHash === 'string' ? c.tokenHash : '',
+        color: (typeof c.color === 'string' && /^#[0-9a-f]{6}([0-9a-f]{2})?$/.test(c.color)) ? c.color : undefined
+      });
+    }
+  }
+  if (typeof m.hostId === 'string' && session.clients.has(m.hostId)) session.hostId = m.hostId;
+  if (Array.isArray(m.branches)) {
+    for (const b of m.branches.slice(0, 64)) {
+      if (!b || typeof b.name !== 'string' || b.name === 'main' || session.branches.has(b.name)) continue;
+      session.branches.set(b.name, {
+        name: b.name, base: Number.isInteger(b.base) ? b.base : 0, head: Number.isInteger(b.base) ? b.base : 0, seq: 0,
+        parent: (typeof b.parent === 'string' && b.parent !== b.name && /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/.test(b.parent)) ? b.parent : 'main',
+        merged: !!b.merged, createdAt: typeof b.createdAt === 'number' ? b.createdAt : Date.now(),
+        by: typeof b.by === 'string' ? b.by.slice(0, 64) : '', label: typeof b.label === 'string' ? b.label.slice(0, 80) : ''
+      });
+    }
+  }
+  if (Array.isArray(m.deleted) && session.deletedBranches) for (const n of m.deleted.slice(0, 256)) if (typeof n === 'string') session.deletedBranches.add(n);
+}
+
+/** Recompute each branch's head ref and dense seq from the op log. */
+function rebuildBranchRefs(session: SessionState): void {
+  for (const b of session.branches.values()) { b.seq = 0; b.head = b.name === 'main' ? 0 : b.base; }
+  for (const op of session.ops) {
+    const name = typeof op.branch === 'string' && op.branch ? op.branch : 'main';
+    let b = session.branches.get(name);
+    if (!b) {
+      if (session.deletedBranches && session.deletedBranches.has(name)) continue;
+      // Legacy log written before meta existed: keep the branch visible.
+      b = { name, base: 0, head: 0, seq: 0, merged: false, createdAt: Date.now(), by: '', label: '' };
+      session.branches.set(name, b);
+    }
+    b.seq = Math.max(b.seq, Number.isInteger(op.seq) ? (op.seq as number) : b.seq + 1);
+    if (op.revision > b.head) b.head = op.revision;
+  }
+}
+
+module.exports = { SessionStore, createSessionState, makeCode, hashPassword, verifyPassword, defaultSettings, publicSettings, applySettings, sessionMeta, applyMeta, rebuildBranchRefs };

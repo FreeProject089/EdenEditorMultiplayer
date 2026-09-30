@@ -1,6 +1,12 @@
 'use strict';
 // EEM session server: HTTP + RFC6455 WebSocket on one port. Zero dependencies.
 // Transports speak the same JSON envelope (docs/PROTOCOL.md).
+//
+// Trust model (docs/PROTOCOL.md "Identity"): the server is authoritative. A
+// connection is bound to a clientId ONLY by a successful session.join, and a
+// clientId is re-adoptable only by presenting the secret resume token that was
+// issued when it was first joined. Nothing a client writes in a message body
+// (msg.clientId, op.clientId) confers identity or rights.
 
 const http = require('http');
 const crypto = require('crypto');
@@ -17,47 +23,61 @@ const { listLobbies, versionInfo }: {
  *  shows both so a mismatch is diagnosable without a RPT. */
 const SERVER_VERSION = '0.2.0';
 
-const { SessionStore, hashPassword, publicSettings, applySettings }: {
+const { SessionStore, publicSettings, applySettings, sessionMeta, applyMeta, rebuildBranchRefs }: {
   SessionStore: new () => SessionStoreLike;
-  hashPassword(password: string, salt: string): string;
   applySettings(session: SessionState, s: SettingsInput): void;
   publicSettings(session: SessionState): {
     maxPlayers: number; hasPassword: boolean; permissions: Permissions;
     requiredMods: ModEntry[]; enforceMods: boolean;
-    visibility: Visibility; title: string; topic: string;
+    visibility: Visibility; title: string; topic: string; map: string; world: string;
   };
+  sessionMeta(session: SessionState): Record<string, unknown>;
+  applyMeta(session: SessionState, meta: unknown, byCode?: Map<string, string>): void;
+  rebuildBranchRefs(session: SessionState): void;
 } = require('./session.ts');
 const {
-  PROTOCOL_VERSION, EEM_VERSION, validateEnvelope, errorFrame, OP_PERMISSION,
-  sanitizeSettings, sanitizeModList, missingMods, normalizeCode, validCode
+  PROTOCOL_VERSION, EEM_VERSION, validateEnvelope, validateOp, OP_PERMISSION,
+  sanitizeSettings, normalizeCode, cleanText, isObject,
+  MAX_FRAME_BYTES, MAX_HTTP_BODY_BYTES, FRAG_THRESHOLD, SESSION_ID_RE
 }: {
   PROTOCOL_VERSION: number;
   EEM_VERSION: string;
   validateEnvelope(msg: unknown): string | null;
-  errorFrame(code: string, detail?: string): string;
+  validateOp(op: unknown): string | null;
   OP_PERMISSION: Record<string, keyof Permissions>;
   sanitizeSettings(input: unknown): SettingsInput;
-  sanitizeModList(input: unknown): ModEntry[];
-  missingMods(required: ModEntry[] | undefined, clientMods: ModEntry[] | undefined): ModEntry[];
   normalizeCode(code: unknown): string;
-  validCode(code: unknown): boolean;
+  cleanText(v: unknown, max: number): string | undefined;
+  isObject(x: unknown): x is Record<string, unknown>;
+  MAX_FRAME_BYTES: number;
+  MAX_HTTP_BODY_BYTES: number;
+  FRAG_THRESHOLD: number;
+  SESSION_ID_RE: RegExp;
 } = require('./protocol.ts');
-const { submitOp, opsAfter }: {
-  submitOp(session: SessionState, op: Op, logFn?: (sessionId: string, op: Op) => void): SubmitResult;
-  opsAfter(session: SessionState, since: number): Op[];
+const { submitOp, opsAfter, indexOp, firstAfter }: {
+  submitOp(session: SessionState, op: Op, logFn?: (sessionId: string, op: Op) => void, opts?: { synthesised?: boolean }): SubmitResult;
+  opsAfter(session: SessionState, since: number, branch?: string): Op[];
+  indexOp(session: SessionState, op: Op): void;
+  firstAfter(ops: Op[], since: number): number;
 } = require('./operations.ts');
-const { buildSnapshot, validateSnapshot, snapshotList, foldToRevision, foldOps, digestState }: {
-  buildSnapshot(session: SessionState, label?: string): Snapshot;
+const { buildSnapshot, validateSnapshot, snapshotList, foldToRevision, foldOps, digestState, asState, lineageOps, newSnapshotId }: {
+  buildSnapshot(session: SessionState, label?: string, by?: { id: string; name: string }): Snapshot;
   validateSnapshot(snap: unknown, head: number): string | null;
-  snapshotList(session: SessionState): { revision: number; createdAt: number; label: string; digest: string }[];
-  foldToRevision(session: SessionState, rev: number): MissionState | null;
+  snapshotList(session: SessionState): { id: string; revision: number; createdAt: number; label: string; digest: string; by: string; byName: string }[];
+  asState(s: MissionState | null | undefined): MissionState;
+  lineageOps(session: SessionState, name: string, upTo?: number): Op[];
+  newSnapshotId(): string;
+  foldToRevision(session: SessionState, rev: number, branch?: string): MissionState | null;
   foldOps(ops: Op[], fromRevision?: number): MissionState;
   digestState(state: MissionState): string;
 } = require('./snapshots.ts');
-const { updatePresence, presenceList, FANOUT_INTERVAL_MS }: {
-  updatePresence(session: SessionState, clientId: string, presence: WsMessage, now?: number): { status: string };
+const { updatePresence, presenceList, FANOUT_INTERVAL_MS, sanitizeHexColor, clientColor, presenceName }: {
+  updatePresence(session: SessionState, clientId: string, presence: WsMessage, now?: number): { status: string; changed: boolean; identity: boolean };
   presenceList(session: SessionState): (PresenceEntry & { name: string; role: string })[];
   FANOUT_INTERVAL_MS: number;
+  sanitizeHexColor(input: unknown): string | null;
+  clientColor(session: SessionState, clientId: string): string;
+  presenceName(v: unknown): string | undefined;
 } = require('./presence.ts');
 const { FileLogStore }: {
   FileLogStore: new (dir?: string) => FileLogStoreLike;
@@ -65,6 +85,8 @@ const { FileLogStore }: {
 const { createAdmin }: {
   createAdmin(deps: AdminDeps): {
     handleAdmin(req: import('http').IncomingMessage, res: import('http').ServerResponse, url: URL): Promise<boolean>;
+    gitView(s: SessionState): Record<string, unknown>;
+    activityView(s: SessionState, limit: number): Record<string, unknown>;
   };
 } = require('./admin.ts');
 const {
@@ -79,15 +101,18 @@ const {
   checkRoleChange(session: SessionState, actorId: string | null, targetId: string, role: unknown): string | null;
 } = require('./lobby.ts');
 const {
-  MAIN, branchOf, validBranchName, branchList, branchOps, branchState, diffStates, revertOps, mergeStates
+  MAIN, branchOf, validBranchName, branchList, branchState, diffStates, revertOps, mergeStates,
+  childrenOf, mergeBase, describeDiff
 }: {
   MAIN: string;
   branchOf(op: Op): string;
   validBranchName(name: unknown): name is string;
   branchList(session: SessionState): {
-    name: string; base: number; head: number; merged: boolean; commits: number; createdAt: number; by: string; label: string;
+    name: string; parent: string; base: number; head: number; merged: boolean; commits: number; createdAt: number; by: string; label: string;
   }[];
-  branchOps(session: SessionState, name: string): Op[];
+  childrenOf(session: SessionState, name: string): string[];
+  mergeBase(session: SessionState, from: string, into: string): { ancestor: string; rev: number };
+  describeDiff(d: import('./types.ts').StateDiff, cap?: number): string[];
   branchState(session: SessionState, name: string, foldOps: (ops: Op[], from?: number) => MissionState): MissionState;
   diffStates(a: MissionState, b: MissionState): import('./types.ts').StateDiff;
   revertOps(from: MissionState, to: MissionState, entityId?: string): Op[];
@@ -97,8 +122,16 @@ const { activityFeed, authorStats }: {
   activityFeed(session: SessionState, limit: number, nameOf: (clientId: string) => { name: string; role: string }): unknown[];
   authorStats(session: SessionState, nameOf: (clientId: string) => { name: string; role: string }): unknown[];
 } = require('./activity.ts');
+const { safeEqual, newToken, hashToken, tokenMatches, FailLimiter, TokenBucket }: {
+  safeEqual(a: unknown, b: unknown): boolean;
+  newToken(): string;
+  hashToken(token: string): string;
+  tokenMatches(token: unknown, tokenHash: string | undefined): boolean;
+  FailLimiter: new (max: number, windowMs: number) => { allowed(key: string): boolean; fail(key: string): void; reset(key: string): void };
+  TokenBucket: new (perSec: number, burst: number) => { take(): boolean };
+} = require('./limits.ts');
 import type {
-  EventLogEntry, MissionState, ModEntry, Op, Permissions, PresenceEntry, PublicLobby,
+  ClientRecord, EventLogEntry, MissionState, ModEntry, Op, Permissions, PresenceEntry, PublicLobby,
   Role, SessionState, SessionStoreLike, SettingsInput, Snapshot, SocketLike,
   Visibility, WsMessage
 } from './types.ts';
@@ -111,6 +144,10 @@ interface FileLogStoreLike {
   load(sessionId: string): Op[];
   saveSnapshots(sessionId: string, snapshots: Snapshot[]): void;
   loadSnapshots(sessionId: string): Snapshot[];
+  saveMeta(sessionId: string, meta: Record<string, unknown>): void;
+  loadMeta(sessionId: string): Record<string, unknown> | null;
+  listMetas(): { sessionId: string; code: string }[];
+  remove(sessionId: string): void;
 }
 
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
@@ -120,13 +157,18 @@ function wsAcceptKey(key: string): string {
   return crypto.createHash('sha1').update(key + WS_GUID).digest('base64');
 }
 
-interface ParsedFrame { opcode: number; data: Buffer }
+interface ParsedFrame { opcode: number; fin: boolean; data: Buffer }
 type ParseResult = { frame: ParsedFrame; rest: Buffer } | { error: string } | null;
 
 // Parse ONE client frame from buffer. Returns { frame, rest } or null if incomplete.
-function parseClientFrame(buf: Buffer): ParseResult {
+// A declared length above `maxLen` is an error as soon as the header is read: it
+// used to be "wait for it", so a header claiming 2^40 bytes grew the buffer
+// until the process ran out of memory.
+function parseClientFrame(buf: Buffer, maxLen?: number): ParseResult {
+  const cap = maxLen === undefined ? MAX_FRAME_BYTES : maxLen;
   if (buf.length < 2) return null;
   const b0 = buf[0]; const b1 = buf[1];
+  const fin = (b0 & 0x80) !== 0;
   const opcode = b0 & 0x0f;
   const masked = (b1 & 0x80) !== 0;
   let len = b1 & 0x7f;
@@ -136,14 +178,18 @@ function parseClientFrame(buf: Buffer): ParseResult {
     len = buf.readUInt16BE(2); off = 4;
   } else if (len === 127) {
     if (buf.length < 10) return null;
-    len = Number(buf.readBigUInt64BE(2)); off = 10;
+    const big: bigint = buf.readBigUInt64BE(2);
+    if (big > BigInt(cap)) return { error: 'frame-too-large' };
+    len = Number(big); off = 10;
   }
+  if (len > cap) return { error: 'frame-too-large' };
   if (!masked) return { error: 'unmasked-client-frame' };
+  if (opcode >= 0x8 && (len > 125 || !fin)) return { error: 'bad-control-frame' };
   if (buf.length < off + 4 + len) return null;
   const mask = buf.slice(off, off + 4);
   const data = buf.slice(off + 4, off + 4 + len);
   for (let i = 0; i < data.length; i++) data[i] ^= mask[i % 4];
-  return { frame: { opcode, data }, rest: buf.slice(off + 4 + len) };
+  return { frame: { opcode, fin, data }, rest: buf.slice(off + 4 + len) };
 }
 
 function encodeServerFrame(text: string): Buffer {
@@ -156,6 +202,32 @@ function encodeServerFrame(text: string): Buffer {
   return Buffer.concat([header, data]);
 }
 
+/** Contract C2: split one JSON text into `frag` frames. Concatenating the
+ *  `part`s in `i` order yields the original text. Parts are sized so that each
+ *  resulting frame stays well under FRAG_THRESHOLD even when every character of
+ *  the part needs a two-character JSON escape. A part never ends between the
+ *  two halves of a surrogate pair. */
+function fragmentText(text: string): string[] {
+  const fragId = crypto.randomBytes(6).toString('hex');
+  const size = 3200;
+  const parts: string[] = [];
+  for (let i = 0; i < text.length;) {
+    let end = Math.min(text.length, i + size);
+    if (end < text.length) {
+      const c = text.charCodeAt(end - 1);
+      if (c >= 0xd800 && c <= 0xdbff) end -= 1;
+    }
+    parts.push(text.slice(i, end));
+    i = end;
+  }
+  const n = parts.length;
+  return parts.map((part, i) => JSON.stringify({ v: 1, kind: 'frag', fragId, i, n, part }));
+}
+
+/** Per-message encoding cache: a broadcast serialises once for plain peers and
+ *  at most once more for peers that advertised the `frag` capability. */
+interface EncodeCache { text: string; plain: Buffer | null; frag: Buffer[] | null }
+
 class Peer {
   socket: SocketLike;
   isWs: boolean;
@@ -163,6 +235,19 @@ class Peer {
   clientId: string | null;
   sessionId: string | null;
   alive: boolean;
+  /** Addressable identity of a connected-but-not-joined (listening) client. It
+   *  carries NO authority: only `clientId`, set by a successful join, does. */
+  listenId: string | null;
+  /** Client advertised caps:["frag"]. */
+  frag: boolean;
+  addr: string;
+  lastRx: number;
+  bucket: { take(): boolean } | null;
+  dropped: number;
+  fragParts: Buffer[] | null;
+  fragLen: number;
+  /** HTTP peers: the resume token was verified for (clientId, sessionId). */
+  httpVerified: boolean;
 
   constructor(socket: SocketLike) {
     this.socket = socket;
@@ -171,18 +256,52 @@ class Peer {
     this.clientId = null;
     this.sessionId = null;
     this.alive = true;
+    this.listenId = null;
+    this.frag = false;
+    this.addr = '';
+    this.lastRx = Date.now();
+    this.bucket = null;
+    this.dropped = 0;
+    this.fragParts = null;
+    this.fragLen = 0;
+    this.httpVerified = false;
   }
   send(obj: WsMessage): void {
     if (!this.alive) return;
     try {
-      if (this.isWs) this.sendFrame(encodeServerFrame(JSON.stringify(obj)));
+      if (this.isWs) this.sendText(JSON.stringify(obj));
+    } catch (_) {}
+  }
+  /** Send one JSON text, fragmenting it when this peer asked for that. */
+  sendText(text: string, cache?: EncodeCache): void {
+    if (!this.alive || !this.isWs) return;
+    try {
+      if (this.frag && text.length > FRAG_THRESHOLD) {
+        let frames: Buffer[];
+        if (cache && cache.frag) frames = cache.frag;
+        else {
+          frames = fragmentText(text).map((t) => encodeServerFrame(t));
+          if (cache) cache.frag = frames;
+        }
+        for (const f of frames) this.sendFrame(f);
+        return;
+      }
+      if (cache) {
+        if (!cache.plain) cache.plain = encodeServerFrame(text);
+        this.sendFrame(cache.plain);
+      } else this.sendFrame(encodeServerFrame(text));
     } catch (_) {}
   }
   /** Write a pre-encoded frame (broadcast path encodes once for all peers). */
   sendFrame(frame: Buffer): void {
     if (!this.alive) return;
     try {
-      if (this.isWs) this.socket.write(frame);
+      if (!this.isWs) return;
+      // Backpressure: a reader that never drains would grow this socket's
+      // outgoing queue without bound. Past 4 MiB it is cut off.
+      const queued = (this.socket as { writableLength?: number }).writableLength;
+      if (typeof queued === 'number' && queued > 4 * 1024 * 1024) { this.close(); return; }
+      this.socket.write(frame);
     } catch (_) {}
   }
   close(): void { this.alive = false; try { this.socket.destroy(); } catch (_) {} }
@@ -192,7 +311,18 @@ export interface ServerOpts {
   port?: number;
   dataDir?: string;
   adminToken?: string;
+  /** Test/ops knobs. Defaults are sized for a real deployment. */
+  maxConnections?: number;
+  maxConnectionsPerIp?: number;
+  maxSessions?: number;
+  msgPerSec?: number;
+  msgBurst?: number;
+  pingMs?: number;
+  idleSessionMs?: number;
+  lockTtlMs?: number;
 }
+
+const LOOPBACK = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
 
 // ---- Server -------------------------------------------------------------------
 function createServer(opts?: ServerOpts): {
@@ -201,14 +331,65 @@ function createServer(opts?: ServerOpts): {
   peers: Set<Peer>;
   handleMessage: (peer: Peer, msg: any, sessionsMap: SessionStoreLike) => void;
   broadcast: (session: SessionState, obj: WsMessage, exceptPeer: Peer | null) => void;
+  sweep: () => void;
   close: () => Promise<void>;
 } {
   opts = opts || {};
+  const o: ServerOpts = opts;
   const port = opts.port || 0;
   const sessions = new SessionStore();
   const fileLog = new FileLogStore(opts.dataDir);
   const peers = new Set<Peer>();
   let shuttingDown = false;
+
+  const MAX_CONN = o.maxConnections || Number(process.env.EEM_MAX_CONN) || 2048;
+  const MAX_CONN_IP = o.maxConnectionsPerIp || Number(process.env.EEM_MAX_CONN_IP) || 512;
+  const MAX_SESSIONS = o.maxSessions || Number(process.env.EEM_MAX_SESSIONS) || 1000;
+  const MSG_PER_SEC = o.msgPerSec || 200;
+  const MSG_BURST = o.msgBurst || 1500;
+  const PING_MS = o.pingMs || 30000;
+  const IDLE_SESSION_MS = o.idleSessionMs || Number(process.env.EEM_IDLE_MS) || 10 * 60 * 1000;
+  const LOCK_TTL_MS = o.lockTtlMs || 30000;
+  const MAX_LOCKS_PER_CLIENT = 64;
+  const MAX_BRANCHES = 32;
+
+  // Password / code guessing: failures only, per (target, source address).
+  const pwLimiter = new FailLimiter(10, 60 * 1000);
+  const HOST_RECLAIM_MS = 60 * 1000;
+  // /v1/poll per address: 20 burst, 10/s sustained (a long-poll client is far below).
+  const pollBuckets = new Map<string, { take(): boolean }>();
+  const pollLimiter = {
+    take(addr: string): boolean {
+      let b = pollBuckets.get(addr);
+      if (!b) { if (pollBuckets.size > 5000) pollBuckets.clear(); b = new TokenBucket(10, 20); pollBuckets.set(addr, b); }
+      return b.take();
+    }
+  };
+  const codeLimiter = new FailLimiter(30, 60 * 1000);
+  const createLimiter = new FailLimiter(240, 60 * 1000);
+  const connsByIp = new Map<string, number>();
+
+  // Peers indexed by session: broadcast used to scan EVERY peer of the server.
+  const bySession = new Map<string, Set<Peer>>();
+  function setPeerSession(peer: Peer, sessionId: string | null): void {
+    if (peer.sessionId) {
+      const set = bySession.get(peer.sessionId);
+      if (set) { set.delete(peer); if (set.size === 0) bySession.delete(peer.sessionId); }
+    }
+    peer.sessionId = sessionId;
+    if (sessionId) {
+      let set = bySession.get(sessionId);
+      if (!set) { set = new Set(); bySession.set(sessionId, set); }
+      set.add(peer);
+    }
+  }
+  function peersOf(sessionId: string): Iterable<Peer> {
+    return bySession.get(sessionId) || [];
+  }
+
+  // Sessions known on disk by join code, for the join-by-code-after-restart path.
+  const diskCodes = new Map<string, string>();
+  try { for (const m of fileLog.listMetas()) if (m.code) diskCodes.set(m.code, m.sessionId); } catch (_) {}
 
   // ---- Event log (in-memory ring, exposed via web admin API) ----
   const eventLog: EventLogEntry[] = [];
@@ -223,16 +404,28 @@ function createServer(opts?: ServerOpts): {
     fileLog.saveSnapshots(session.sessionId, session.snapshots || []);
   }
 
+  /** Persist the durable non-op state (settings, roles, branches). */
+  function persistMeta(session: SessionState): void {
+    try {
+      fileLog.saveMeta(session.sessionId, sessionMeta(session));
+      if (session.code) diskCodes.set(session.code, session.sessionId);
+    } catch (_) {}
+  }
+
   // Build + persist + announce a snapshot. Single choke point for all
   // snapshot creation (100-op rule, autosave timer, manual, test flow).
   /**
    * Build a snapshot (fold op log), persist it, announce it
    * (snapshot.saved to all members) and log the event.
    * Single choke point for all snapshot creation paths. */
-  function takeSnapshot(session: SessionState, label?: string): Snapshot {
-    const snap = buildSnapshot(session, label);
+  function takeSnapshot(session: SessionState, label?: string, byId?: string): Snapshot {
+    const rec = byId ? session.clients.get(byId) : undefined;
+    const snap = buildSnapshot(session, label, byId ? { id: byId, name: rec ? rec.name : byId } : undefined);
     saveSnapshots(session);
-    broadcast(session, { v: 1, kind: 'snapshot.saved', sessionId: session.sessionId, revision: snap.revision, label: snap.label, digest: snap.digest }, null);
+    broadcast(session, {
+      v: 1, kind: 'snapshot.saved', sessionId: session.sessionId, revision: snap.revision, label: snap.label, digest: snap.digest,
+      id: snap.id, by: snap.by || '', byName: snap.byName || '', createdAt: snap.createdAt
+    }, null);
     logEvent('snapshot', `rev ${snap.revision} (${snap.label}) digest ${snap.digest}`, session.sessionId, '');
     return snap;
   }
@@ -244,19 +437,48 @@ function createServer(opts?: ServerOpts): {
   // Apply creation settings (password/maxPlayers/permissions/mods) to a new
   // or still-empty session. Never touches a session that already has members.
   function applyCreateSettings(session: SessionState, msg: any): void {
-    const s = sanitizeSettings(Object.assign(
-      {},
-      (typeof msg.password === 'string' || Number.isInteger(msg.maxPlayers)) ?
-        { password: msg.password, maxPlayers: msg.maxPlayers } : {},
-      msg.settings || {}
-    ));
+    // K1: the creation fields may sit at the top level of the frame (title,
+    // visibility, password, maxPlayers, world, requiredMods, ...) or inside
+    // `settings`; `settings` wins on conflict. Only this whitelist is read from
+    // the top level, so an unrelated frame key can never become a setting.
+    const top: Record<string, unknown> = {};
+    for (const k of ['password', 'maxPlayers', 'title', 'topic', 'visibility', 'world', 'map', 'requiredMods', 'enforceMods']) {
+      if (msg[k] !== undefined) top[k] = msg[k];
+    }
+    const s = sanitizeSettings(Object.assign({}, top, isObject(msg.settings) ? msg.settings : {}));
     applySettings(session, s);
+  }
+
+  /** K4: who an op is from. Every op broadcast carries it, so a UI can show
+   *  "Alice moved 3 objects" without a second lookup. */
+  function opFrame(session: SessionState, op: Op): WsMessage {
+    const c = session.clients.get(op.clientId);
+    return {
+      v: 1, kind: 'op.broadcast', op,
+      by: { clientId: op.clientId, name: c ? c.name : (op.clientId || 'server'), color: clientColor(session, op.clientId) }
+    };
+  }
+
+  function broadcastPresence(session: SessionState): void {
+    session.presenceFanoutAt = Date.now();
+    broadcast(session, { v: 1, kind: 'presence.state', clients: presenceList(session) }, null);
+  }
+
+  function findSnapshot(session: SessionState, msg: WsMessage): Snapshot | null {
+    const ring = session.snapshots || [];
+    if (typeof msg.id === 'string' && msg.id) return ring.find((x) => x.id === msg.id) || null;
+    const rev = Number.isInteger(msg.revision) ? msg.revision as number : (Number.isInteger(msg.rev) ? msg.rev as number : undefined);
+    if (rev !== undefined) {
+      for (let i = ring.length - 1; i >= 0; i--) if (ring[i].revision === rev) return ring[i];
+      return null;
+    }
+    return session.snapshot || (ring.length ? ring[ring.length - 1] : null);
   }
 
   /**
    * Sanitized public representation of a session for lobby.state
    * broadcasts. No password material, ever. */
-  function extendedSessionState(session: SessionState, clientId: string, ops: Op[], missing: ModEntry[]): WsMessage {
+  function extendedSessionState(session: SessionState, clientId: string, ops: Op[], missing: ModEntry[], resumeToken?: string): WsMessage {
     const armaVersions: string[] = [];
     for (const c of session.clients.values()) {
       if (c.armaVersion && !armaVersions.includes(c.armaVersion)) armaVersions.push(c.armaVersion);
@@ -265,9 +487,13 @@ function createServer(opts?: ServerOpts): {
       v: 1, kind: 'session.state', sessionId: session.sessionId, revision: session.revision,
       snapshot: session.snapshot, ops,
       clients: Array.from(session.clients.entries()).map(([id, c]) => ({
-        clientId: id, name: c.name, role: c.role, ready: !!c.ready, connected: !!c.connected
+        clientId: id, name: c.name, role: c.role, ready: !!c.ready, connected: !!c.connected,
+        color: clientColor(session, id)
       })),
       hostId: session.hostId,
+      // K1: what a joiner needs to know about the mission's content.
+      world: session.settings.world || session.settings.map || '',
+      requiredMods: (session.settings.requiredMods || []).map((m) => Object.assign({}, m)),
       session: {
         code: session.code,
         maxPlayers: session.settings.maxPlayers,
@@ -278,52 +504,173 @@ function createServer(opts?: ServerOpts): {
       missingMods: missing || [],
       armaMismatch: armaVersions.length > 1,
       armaVersions,
-      you: { clientId, role: roleOf(session, clientId) }
+      // resumeToken is a per-client secret: it is in THIS frame only, never in
+      // any broadcast. It is required to re-adopt this clientId later.
+      you: { clientId, role: roleOf(session, clientId), resumeToken: resumeToken || undefined }
     };
   }
 
   /**
    * Broadcast obj to every alive peer in session (except exceptPeer).
-   * Serializes once via JSON.stringify + encodeServerFrame then shares
-   * the Buffer across all recipients. */
+   * Serializes once and shares the encoded frame across all recipients. */
   function broadcast(session: SessionState, obj: WsMessage, exceptPeer: Peer | null): void {
-    // Serialize once: N peers used to mean N JSON.stringify + N frame allocs.
-    let frame: Buffer | null = null;
-    for (const peer of peers) {
-      if (peer === exceptPeer) continue;
-      if (peer.sessionId === session.sessionId && peer.alive) {
-        if (!frame) frame = encodeServerFrame(JSON.stringify(obj));
-        peer.sendFrame(frame);
-      }
+    const set = bySession.get(session.sessionId);
+    if (!set || set.size === 0) return;
+    let cache: EncodeCache | null = null;
+    for (const peer of Array.from(set)) {
+      if (peer === exceptPeer || !peer.alive) continue;
+      if (!cache) cache = { text: JSON.stringify(obj), plain: null, frag: null };
+      peer.sendText(cache.text, cache);
     }
   }
 
   /** Branch-scoped broadcast (Phase 12): only peers currently editing `branch`
    *  receive the frame. Clients on another branch must not see it. */
   function broadcastBranch(session: SessionState, obj: WsMessage, branch: string, exceptPeer: Peer | null): void {
-    let frame: Buffer | null = null;
-    for (const peer of peers) {
-      if (peer === exceptPeer) continue;
-      if (peer.sessionId !== session.sessionId || !peer.alive) continue;
+    const set = bySession.get(session.sessionId);
+    if (!set || set.size === 0) return;
+    let cache: EncodeCache | null = null;
+    for (const peer of Array.from(set)) {
+      if (peer === exceptPeer || !peer.alive) continue;
       const rec = peer.clientId ? session.clients.get(peer.clientId) : null;
       const pb = (rec && rec.branch) || MAIN;
       if (pb !== branch) continue;
-      if (!frame) frame = encodeServerFrame(JSON.stringify(obj));
-      peer.sendFrame(frame);
+      if (!cache) cache = { text: JSON.stringify(obj), plain: null, frag: null };
+      peer.sendText(cache.text, cache);
     }
   }
 
-  /** Which branch a client is currently on (defaults to main). */
+  /** branch.list is per recipient: `current` is the RECEIVER's branch, so it is
+   *  sent individually rather than as one shared frame. */
+  function sendBranchLists(session: SessionState, exceptPeer: Peer | null): void {
+    const branches = branchList(session);
+    for (const peer of Array.from(peersOf(session.sessionId))) {
+      if (peer === exceptPeer || !peer.alive) continue;
+      peer.send({ v: 1, kind: 'branch.list', sessionId: session.sessionId, branches, current: branchOfClient(session, peer.clientId) });
+    }
+  }
+
+  // Server -> launcher events. One consumer, polled, so this is the entire
+  // transport. Trimmed rather than grown: 32 is far more than a person asks
+  // for in a session, and an unbounded array behind a poll is a slow leak.
+  let uiEventSeq = 0;
+  const uiEvents: { seq: number; at: number; view: string; sessionId: string }[] = [];
+
   function branchOfClient(session: SessionState, clientId: string | null): string {
     if (!clientId) return MAIN;
     const rec = session.clients.get(clientId);
     return (rec && rec.branch) || MAIN;
   }
 
-  function sessionStateFor(session: SessionState, since: number): { ops: Op[]; needsResync: boolean } {
-    const ops = opsAfter(session, since);
+  function sessionStateFor(session: SessionState, since: number, branch?: string): { ops: Op[]; needsResync: boolean } {
+    const ops = opsAfter(session, since, branch || MAIN);
     const needsResync = since < session.compactedBefore;
     return { ops, needsResync };
+  }
+
+  // ---- Identity ---------------------------------------------------------------
+
+  /** The clientId this peer is authorised to act as INSIDE `session`, or null.
+   *  A peer is a member only when the session's record for its clientId is bound
+   *  to this very connection (or, for HTTP, when the resume token was verified).
+   *  Merely knowing somebody's clientId is not enough. */
+  function memberId(peer: Peer, session: SessionState | undefined | null): string | null {
+    if (!session || !peer.clientId || peer.sessionId !== session.sessionId) return null;
+    const rec = session.clients.get(peer.clientId);
+    if (!rec) return null;
+    if (rec.ws === peer || peer.httpVerified) return peer.clientId;
+    return null;
+  }
+
+  /** Resolve a session-scoped request to (session, caller) or answer the error. */
+  function scoped(peer: Peer, msg: any, sessionsMap: SessionStoreLike): { session: SessionState; me: string } | null {
+    const session = sessionsMap.get(String(msg.sessionId || peer.sessionId || ''));
+    if (!session) { peer.send({ v: 1, kind: 'error', code: 'unknown-session' }); return null; }
+    const me = memberId(peer, session);
+    if (!me) { peer.send({ v: 1, kind: 'error', code: 'not-joined' }); return null; }
+    return { session, me };
+  }
+
+  /** A joined member leaves its session (explicit leave, or joining another). */
+  function leavePeerSession(peer: Peer): void {
+    const s = peer.sessionId ? sessions.get(peer.sessionId) : undefined;
+    if (s && memberId(peer, s)) {
+      const hadPresence = s.presence.has(peer.clientId as string);
+      sessions.leave(s, peer.clientId as string);
+      s.lastActive = Date.now();
+      persistMeta(s);
+      broadcastLobby(s);
+      // A departed client's marker must not linger on the others' screens.
+      if (hadPresence) broadcastPresence(s);
+    }
+    setPeerSession(peer, null);
+  }
+
+  /** Bring a persisted session back into memory (ops, snapshots, meta). Null
+   *  when nothing (valid) is on disk. Safe on hostile files: every op is
+   *  re-validated and a torn/poisoned log is repaired, never trusted. */
+  function loadSession(sessionId: string): SessionState | null {
+    const live = sessions.get(sessionId);
+    if (live) return live;
+    if (!SESSION_ID_RE.test(sessionId)) return null;
+    const meta = fileLog.loadMeta(sessionId);
+    if (meta && meta.sessionId !== sessionId) return null; // file-name collision
+    const logged = fileLog.load(sessionId);
+    if (!meta && logged.length === 0) return null;
+    if (sessions.sessions.size >= MAX_SESSIONS) return null;
+    const s = sessions.getOrCreate(sessionId);
+    applyMeta(s, meta, (sessions as unknown as { byCode: Map<string, string> }).byCode);
+    let dropped = 0;
+    for (const op of logged) {
+      const probe = Object.assign({}, op, { revision: 0 });
+      if (op.sessionId !== sessionId || validateOp(probe) !== null || s.opIds.has(op.operationId)) { dropped += 1; continue; }
+      s.ops.push(op);
+      indexOp(s, op);
+      s.revision = Math.max(s.revision, op.revision);
+    }
+    if (dropped) log.warn('session.restore_dropped_ops', { sessionId, dropped });
+    rebuildBranchRefs(s);
+    const snaps = fileLog.loadSnapshots(sessionId);
+    if (snaps.length) {
+      s.snapshots = snaps.slice(-10);
+      // Snapshots saved before ids existed get one now.
+      for (const sn of s.snapshots) if (!sn.id) sn.id = newSnapshotId();
+      s.snapshot = s.snapshots[s.snapshots.length - 1];
+    }
+    s.lastActive = Date.now();
+    return s;
+  }
+
+  /** Make sure a session named by (sessionId | code) is in memory if it exists
+   *  on disk, BEFORE the admission check: otherwise a restart forgot the
+   *  password and a join sailed through as an implicit create. */
+  function ensureLoaded(msg: { sessionId?: unknown; code?: unknown }): void {
+    try {
+      const code = normalizeCode(msg.code || '');
+      if (code) {
+        if (!sessions.getByCode(code)) { const sid = diskCodes.get(code); if (sid) loadSession(sid); }
+        return;
+      }
+      const sid = String(msg.sessionId || '');
+      if (sid && !sessions.get(sid)) loadSession(sid);
+    } catch (e) { log.warn('session.restore_failed', { detail: e instanceof Error ? e.message : String(e) }); }
+  }
+
+  /** Close a session for good: tell, drop, forget on disk. */
+  function dropSession(session: SessionState, reason?: string): void {
+    broadcast(session, { v: 1, kind: 'session.closed', sessionId: session.sessionId, reason: reason || 'host closed the session' }, null);
+    for (const p of Array.from(peersOf(session.sessionId))) { try { p.close(); } catch (_) {} setPeerSession(p, null); }
+    if (session.code) diskCodes.delete(session.code);
+    sessions.close(session.sessionId);
+    fileLog.remove(session.sessionId);
+  }
+
+  const lockTouch = new Map<string, number>(); // `${sessionId}|${clientId}` -> last presence ms
+  const presenceTimers = new Map<string, NodeJS.Timeout>();
+
+  function lobbyPeerRow(session: SessionState, id: string): Record<string, unknown> {
+    const c = session.clients.get(id) as ClientRecord;
+    return { clientId: id, name: c.name, role: c.role, connected: !!c.connected, branch: c.branch || MAIN, sessionId: session.sessionId };
   }
 
   /**
@@ -333,12 +680,25 @@ function createServer(opts?: ServerOpts): {
   function handleMessage(peer: Peer, msg: any, sessionsMap: SessionStoreLike): void {
     const bad = validateEnvelope(msg);
     if (bad) { peer.send({ v: 1, kind: 'error', code: bad }); return; }
-    // Liveness heartbeat for lobby presence/capacity accounting.
+    // Capability negotiation (contract C2): `caps` may ride any message.
+    if (Array.isArray(msg.caps)) peer.frag = msg.caps.includes('frag');
+    // A listening client (connected, not in a session) is addressable by the
+    // launcher so it can be placed. That identity carries no authority (see
+    // memberId) and it never displaces an identity another live peer holds.
+    if (!peer.clientId && !peer.listenId && typeof msg.clientId === 'string' && msg.clientId &&
+        msg.kind !== 'session.join' && msg.kind !== 'session.create') {
+      const want = msg.clientId.slice(0, 64);
+      let taken = false;
+      for (const p of peers) { if (p !== peer && p.alive && (p.clientId === want || p.listenId === want)) { taken = true; break; } }
+      if (!taken) { peer.listenId = want; dbg('peer listening as ' + want); }
+    }
+    // Liveness heartbeat for lobby presence/capacity accounting. Only the
+    // connection that owns the record may keep it alive.
     try {
       if (peer.clientId && peer.sessionId) {
         const s = sessionsMap.get(peer.sessionId);
         const rec = s && s.clients.get(peer.clientId);
-        if (rec) { rec.lastSeen = Date.now(); rec.connected = true; }
+        if (s && rec && rec.ws === peer) { rec.lastSeen = Date.now(); rec.connected = true; s.lastActive = Date.now(); }
       }
     } catch (_) {}
 
@@ -349,13 +709,29 @@ function createServer(opts?: ServerOpts): {
       case 'session.join': {
         const clientId = String(msg.clientId || '');
         if (!clientId) { peer.send({ v: 1, kind: 'error', code: 'join-missing-ids' }); break; }
+        if (clientId.length > 64 || /[\u0000-\u001f\u007f]/.test(clientId)) { peer.send({ v: 1, kind: 'error', code: 'bad-client-id' }); break; }
         if (msg.kind === 'session.create' && !msg.sessionId && !msg.code) {
           msg.sessionId = 'sess_' + crypto.randomBytes(4).toString('hex');
         }
+        if (!normalizeCode(msg.code || '') && !SESSION_ID_RE.test(String(msg.sessionId || ''))) {
+          peer.send({ v: 1, kind: 'error', code: String(msg.sessionId || '') ? 'bad-session-id' : 'join-missing-ids' }); break;
+        }
+        const ref = normalizeCode(msg.code || '') || String(msg.sessionId || '');
+        const pwKey = ref + '|' + peer.addr;
+        if (!pwLimiter.allowed(pwKey) || !codeLimiter.allowed(peer.addr)) {
+          peer.send({ v: 1, kind: 'error', code: 'rate-limited', detail: 'too many failed joins, wait a minute' });
+          break;
+        }
+        ensureLoaded(msg);
         const chk = checkJoin(sessionsMap, msg);
         if (!chk.ok) {
+          if (chk.code === 'wrong-password') pwLimiter.fail(pwKey);
+          else if (chk.code === 'bad-code') codeLimiter.fail(peer.addr);
           const err: WsMessage = { v: 1, kind: 'error', code: chk.code, detail: chk.detail || '' };
           if (chk.missing) err.missing = chk.missing;
+          // K1: a terrain mismatch says which terrain (and mods) are needed.
+          if (chk.world !== undefined) err.world = chk.world;
+          if (chk.requiredMods) err.requiredMods = chk.requiredMods;
           peer.send(err);
           logEvent('join-denied', `${chk.code} (${chk.detail || ''})`, chk.session ? chk.session.sessionId : (msg.sessionId || msg.code || ''), clientId);
           break;
@@ -366,6 +742,7 @@ function createServer(opts?: ServerOpts): {
             // (defensive; checkJoin returns existing sessions, so this is create-vs-join racing)
             session = sessionsMap.get(chk.sessionId) || null;
           } else if (!session) {
+            if (sessionsMap.sessions.size >= MAX_SESSIONS) { peer.send({ v: 1, kind: 'error', code: 'server-full', detail: 'session limit reached' }); break; }
             session = sessionsMap.getOrCreate(chk.sessionId);
             // Implicit create carries optional settings (password/maxPlayers/settings).
             applyCreateSettings(session, msg);
@@ -377,34 +754,72 @@ function createServer(opts?: ServerOpts): {
           peer.send({ v: 1, kind: 'error', code: 'session-exists', detail: 'use session.join' });
           break;
         }
-        // Restore from disk on first touch (ops + snapshot ring).
-        if (session!.revision === 0 && session!.ops.length === 0) {
-          const logged = fileLog.load(session!.sessionId);
-          for (const op of logged) {
-            if (op && op.operationId && !session!.opIds.has(op.operationId)) {
-              session!.ops.push(op);
-              session!.opIds.add(op.operationId);
-              session!.opIdToRev.set(op.operationId, op.revision);
-              session!.entityHead[op.entityId] = Math.max(session!.entityHead[op.entityId] || 0, op.revision);
-              session!.revision = Math.max(session!.revision, op.revision);
-            }
-          }
-          if ((!session!.snapshots || session!.snapshots.length === 0)) {
-            const snaps = fileLog.loadSnapshots(session!.sessionId);
-            if (snaps.length) {
-              session!.snapshots = snaps.slice(-10);
-              session!.snapshot = session!.snapshots[session!.snapshots.length - 1];
-            }
-          }
-        }
         const sess: SessionState = session!;
         const prev = sess.clients.get(clientId);
+
+        // ---- clientId ownership ----
+        // A clientId belongs to whoever holds its resume token. Without that,
+        // re-joining "as" somebody else used to inherit their role (host
+        // included) and their slot.
+        const presented = typeof msg.resumeToken === 'string' ? msg.resumeToken : '';
+        let resumeToken = '';
+        let tokenHash = prev ? prev.tokenHash : undefined;
+        let replaced: Peer | null = null;
+        if (prev) {
+          const owner = prev.ws as Peer | null;
+          const mine = owner === peer;
+          const live = !!(owner && owner !== peer && owner.alive && prev.connected);
+          const ok = mine || tokenMatches(presented, prev.tokenHash);
+          // Escape hatch for a lost token (Eden crash, addon that does not keep
+          // it): the operator's admin token re-adopts ANY slot, live socket
+          // included, and rotates the slot's secret.
+          const adminOverride = !ok && adminToken !== '' && typeof msg.adminToken === 'string' && safeEqual(msg.adminToken, adminToken);
+          if (adminOverride) {
+            resumeToken = newToken(); tokenHash = hashToken(resumeToken);
+            if (live) replaced = owner;
+            logEvent('join-admin-override', 'slot re-adopted with the admin token', sess.sessionId, clientId);
+          } else if (!ok) {
+            if (presented && prev.tokenHash) { peer.send({ v: 1, kind: 'error', code: 'bad-resume-token' }); logEvent('join-denied', 'bad-resume-token', sess.sessionId, clientId); break; }
+            if (live) { peer.send({ v: 1, kind: 'error', code: 'clientid-in-use', detail: 'that clientId is connected; present its resumeToken' }); logEvent('join-denied', 'clientid-in-use', sess.sessionId, clientId); break; }
+            // A host/admin slot (with a token, or a legacy one with none) is not
+            // taken by a bare clientId. With an admin token configured the only
+            // way in is that token. On an open server (no admin token) a slot
+            // nobody has touched for HOST_RECLAIM_MS may be reclaimed, so a
+            // crashed host is not locked out for good.
+            const staleSlot = !adminToken && (Date.now() - (prev.lastSeen || 0)) > HOST_RECLAIM_MS;
+            if ((prev.role === 'host' || prev.role === 'admin') && !staleSlot) {
+              peer.send({ v: 1, kind: 'error', code: 'resume-token-required', detail: 'a host/admin slot needs its resumeToken' });
+              logEvent('join-denied', 'resume-token-required', sess.sessionId, clientId);
+              break;
+            }
+            // Legacy client (no token) re-joining a slot nobody holds: allowed,
+            // and it is issued a fresh token so it is protected from now on.
+            resumeToken = newToken(); tokenHash = hashToken(resumeToken);
+          } else {
+            resumeToken = presented; // same secret: the holder already has it
+            if (!prev.tokenHash) { resumeToken = newToken(); tokenHash = hashToken(resumeToken); }
+            if (live) replaced = owner;
+          }
+        } else {
+          resumeToken = newToken(); tokenHash = hashToken(resumeToken);
+        }
+
+        // Joining a different session (or identity) from this connection: leave
+        // the old one first, or it keeps a ghost record bound to this socket.
+        if (peer.sessionId && (peer.sessionId !== sess.sessionId || peer.clientId !== clientId)) leavePeerSession(peer);
+        if (replaced) {
+          try { replaced.send({ v: 1, kind: 'error', code: 'replaced', detail: 'the same clientId joined from another connection' }); } catch (_) {}
+          setPeerSession(replaced, null);
+          replaced.close();
+        }
+
         const firstJoin = sess.clients.size === 0 || !sess.hostId;
         let role = 'editor';
         if (firstJoin) role = 'host';
         else if (prev) role = prev.role;
-        else if (msg.role === 'editor' || msg.role === 'viewer') role = msg.role;
-        const name = typeof msg.name === 'string' && msg.name.length > 0 ? msg.name.slice(0, 48) : (prev ? prev.name : 'anon');
+        else if (msg.role === 'viewer') role = 'viewer'; // a joiner may ask for LESS, never more
+        const cleanName = cleanText(msg.name, 48);
+        const name = cleanName !== undefined ? cleanName : (prev ? prev.name : 'anon');
         sessionsMap.join(sess, clientId, {
           ws: peer, name, role: role as Role,
           ready: prev ? !!prev.ready : false,
@@ -412,11 +827,19 @@ function createServer(opts?: ServerOpts): {
           lastAck: prev ? prev.lastAck : 0,
           eemVersion: typeof msg.eemVersion === 'string' ? msg.eemVersion.slice(0, 16) : (prev ? prev.eemVersion : ''),
           armaVersion: typeof msg.armaVersion === 'string' ? msg.armaVersion.slice(0, 32) : (prev ? prev.armaVersion : ''),
-          mods: chk.mods
+          mods: chk.mods,
+          tokenHash
         });
-        peer.clientId = clientId; peer.sessionId = sess.sessionId;
+        peer.clientId = clientId; setPeerSession(peer, sess.sessionId);
+        sess.lastActive = Date.now();
+        persistMeta(sess);
         if (msg.kind === 'session.create') {
-          peer.send({ v: 1, kind: 'session.created', sessionId: sess.sessionId, code: sess.code });
+          peer.send({
+            v: 1, kind: 'session.created', sessionId: sess.sessionId, code: sess.code, resumeToken,
+            world: sess.settings.world || sess.settings.map || '',
+            requiredMods: (sess.settings.requiredMods || []).map((m) => Object.assign({}, m)),
+            settings: publicSettings(sess)
+          });
         }
         logEvent(firstJoin ? 'join-host' : 'join', `${name} as ${role}`, sess.sessionId, clientId);
         const since = Number.isInteger(msg.since) ? msg.since : 0;
@@ -424,93 +847,131 @@ function createServer(opts?: ServerOpts): {
         // Incremental tail starts after both the client's watermark AND the
         // snapshot (ops at/under the snapshot are already folded into it).
         const floor = sess.snapshot ? Math.max(since, sess.snapshot.revision) : since;
-        const { ops, needsResync } = sessionStateFor(sess, floor);
+        const { ops, needsResync } = sessionStateFor(sess, floor, MAIN);
         if (needsResync) {
           peer.send({ v: 1, kind: 'resync.required', sessionId: sess.sessionId, head: sess.revision });
-          peer.send({ v: 1, kind: 'snapshot.state', sessionId: sess.sessionId, revision: sess.revision, snapshot: sess.snapshot });
+          const rs = sess.snapshot as Snapshot;
+          peer.send({ v: 1, kind: 'snapshot.state', sessionId: sess.sessionId, revision: rs.revision, snapshot: rs });
+          for (const op of sessionStateFor(sess, rs.revision, MAIN).ops) peer.send({ v: 1, kind: 'op.broadcast', op });
+          // session.state (no ops) closes the handshake and carries you.resumeToken,
+          // which this path used to drop.
+          peer.send(extendedSessionState(sess, clientId, [], chk.missing || [], resumeToken));
           broadcastLobby(sess);
+          if (sess.presence.size) broadcastPresence(sess);
           break;
         }
-        peer.send(extendedSessionState(sess, clientId, ops, chk.missing || []));
+        peer.send(extendedSessionState(sess, clientId, ops, chk.missing || [], resumeToken));
         broadcastLobby(sess);
+        // The joiner learns where everybody already is without waiting for them to move.
+        if (sess.presence.size) broadcastPresence(sess);
         break;
       }
 
       case 'session.list': {
+        // Same visibility rule as GET /v1/sessions: a private lobby is reachable
+        // only by its code, so it must not be enumerable here either.
         peer.send({
           v: 1, kind: 'session.list',
-          sessions: Array.from(sessionsMap.sessions.values()).map((s) => ({
-            sessionId: s.sessionId,
-            players: connectedCount(s),
-            maxPlayers: s.settings.maxPlayers,
-            hasPassword: !!s.settings.password,
-            revision: s.revision,
-            createdAt: s.createdAt
-          }))
+          sessions: Array.from(sessionsMap.sessions.values())
+            .filter((s) => s.settings.visibility !== 'private' || memberId(peer, s))
+            .map((s) => ({
+              sessionId: s.sessionId,
+              players: connectedCount(s),
+              maxPlayers: s.settings.maxPlayers,
+              hasPassword: !!s.settings.password,
+              revision: s.revision,
+              createdAt: s.createdAt,
+              // K1: enough to decide whether you can join before you try.
+              title: s.settings.title || '',
+              visibility: s.settings.visibility,
+              world: s.settings.world || s.settings.map || '',
+              requiredMods: (s.settings.requiredMods || []).map((m) => Object.assign({}, m))
+            }))
         });
         break;
       }
 
       case 'session.close': {
         const session = sessionsMap.get(peer.sessionId || '');
-        if (!session || !peer.clientId) { peer.send({ v: 1, kind: 'error', code: 'unknown-session' }); break; }
-        if (roleOf(session, peer.clientId) !== 'host') { peer.send({ v: 1, kind: 'error', code: 'role-denied', detail: 'host only' }); break; }
-        logEvent('session-close', `by ${peer.clientId}`, session.sessionId, peer.clientId);
-        broadcast(session, { v: 1, kind: 'session.closed', sessionId: session.sessionId, reason: 'host closed the session' }, null);
-        for (const p of peers) {
-          if (p.sessionId === session.sessionId) { try { p.close(); } catch (_) {} }
-        }
-        sessionsMap.close(session.sessionId);
+        const me = memberId(peer, session);
+        if (!session || !me) { peer.send({ v: 1, kind: 'error', code: 'unknown-session' }); break; }
+        if (roleOf(session, me) !== 'host') { peer.send({ v: 1, kind: 'error', code: 'role-denied', detail: 'host only' }); break; }
+        logEvent('session-close', `by ${me}`, session.sessionId, me);
+        dropSession(session);
         break;
       }
 
       case 'session.leave': {
-        const s = sessionsMap.get(msg.sessionId || peer.sessionId || '');
-        if (s && peer.clientId) {
-          sessionsMap.leave(s, peer.clientId);
-          broadcastLobby(s);
-        }
-        peer.sessionId = null;
+        const leftId = peer.sessionId || '';
+        leavePeerSession(peer);
+        // Acknowledged: a UI leaving a lobby gets an answer, not silence.
+        peer.send({ v: 1, kind: 'session.left', sessionId: leftId });
         break;
       }
 
       case 'op.submit': {
-        const session = sessionsMap.get(msg.op && msg.op.sessionId);
+        const session = sessionsMap.get(String(msg.op && msg.op.sessionId || ''));
         if (!session) { peer.send({ v: 1, kind: 'error', code: 'unknown-session' }); break; }
-        // Authoritative attribution: a missing op.clientId defaults to the
-        // sender's connection identity instead of failing validation.
-        if (msg.op && !msg.op.clientId) msg.op.clientId = peer.clientId;
+        const me = memberId(peer, session);
+        if (!me) { peer.send({ v: 1, kind: 'error', code: 'not-joined' }); break; }
+        if (!isObject(msg.op)) { peer.send({ v: 1, kind: 'error', code: 'op-not-an-object' }); break; }
+        const op: any = msg.op;
+        // Authoritative attribution: the op is stamped with the sender's
+        // connection identity, whatever the client wrote in op.clientId.
+        op.clientId = me;
         // Branch attribution (Phase 12): an op without a branch lands on the
         // sender's current branch, never on an arbitrary client-supplied one.
-        const meRec = peer.clientId ? session.clients.get(peer.clientId) : null;
-        const wantBranch = (msg.op && typeof msg.op.branch === 'string' && msg.op.branch)
-          ? msg.op.branch
+        const meRec = session.clients.get(me);
+        const wantBranch = (typeof op.branch === 'string' && op.branch)
+          ? op.branch
           : (meRec && meRec.branch) || MAIN;
         if (!session.branches.has(wantBranch)) {
           peer.send({ v: 1, kind: 'error', code: 'unknown-branch', detail: wantBranch });
           break;
         }
-        if (msg.op) msg.op.branch = wantBranch;
-        const need = OP_PERMISSION[(msg.op && msg.op.type) || ''] || 'edit';
-        if (!canDo(session, peer.clientId, need)) {
-          peer.send({ v: 1, kind: 'error', code: 'op-denied', detail: `role ${roleOf(session, peer.clientId)} lacks ${need}` });
-          logEvent('op-denied', `${need} for ${roleOf(session, peer.clientId)}`, session.sessionId, peer.clientId);
+        op.branch = wantBranch;
+        const need = OP_PERMISSION[op.type || ''] || 'edit';
+        // An undo wrapper carries a full inverse op, so it needs the EDIT right
+        // as well: otherwise `undo` (default true) let an editor whose edit
+        // permission was revoked keep editing through wrappers.
+        if (!canDo(session, me, need) || (op.type === 'undo.inverse' && !canDo(session, me, 'edit'))) {
+          peer.send({ v: 1, kind: 'error', code: 'op-denied', detail: `role ${roleOf(session, me)} lacks ${need}` });
+          logEvent('op-denied', `${need} for ${roleOf(session, me)}`, session.sessionId, me);
           break;
         }
-        const res = submitOp(session, msg.op, (sid, op) => fileLog.append(sid, op));
+        // Shape first: the ownership check below reads the payload.
+        const shapeErr = validateOp(op);
+        if (shapeErr) { peer.send({ v: 1, kind: 'error', code: shapeErr }); break; }
+        if (op.type === 'undo.inverse') {
+          // Only the caller's OWN earlier op, on the same entity, may be undone.
+          const pl = isObject(op.payload) ? op.payload : {};
+          const undoes = typeof pl.undoes === 'string' ? pl.undoes : '';
+          const rev = undoes ? session.opIdToRev.get(undoes) : undefined;
+          let target: Op | undefined;
+          if (rev !== undefined) {
+            const i = firstAfter(session.ops, rev - 1);
+            if (i < session.ops.length && session.ops[i].revision === rev) target = session.ops[i];
+          }
+          if (!target || target.clientId !== me || target.entityId !== op.entityId) {
+            peer.send({ v: 1, kind: 'error', code: 'op-denied', detail: 'undo may only invert your own op' });
+            logEvent('op-denied', 'undo of a foreign or unknown op', session.sessionId, me);
+            break;
+          }
+        }
+        const res = submitOp(session, op, (sid, op) => fileLog.append(sid, op));
         if (res.status === 'invalid') { peer.send({ v: 1, kind: 'error', code: res.reason }); break; }
         if (res.status === 'duplicate') {
-          peer.send({ v: 1, kind: 'op.ack', operationId: msg.op.operationId, revision: res.revision, duplicate: true });
+          peer.send({ v: 1, kind: 'op.ack', operationId: op.operationId, revision: res.revision, duplicate: true });
           break;
         }
         const stamped = res.op;
-        const clientRec = session.clients.get(stamped.clientId);
-        if (clientRec) clientRec.lastAck = stamped.revision;
+        if (meRec) meRec.lastAck = stamped.revision;
+        session.lastActive = Date.now();
         // NOTE: the branch head ref and the dense per-branch seq are advanced
         // inside submitOp (the single authority choke point).
         peer.send({ v: 1, kind: 'op.ack', operationId: stamped.operationId, revision: stamped.revision, seq: stamped.seq, branch: wantBranch });
         // Delivery is branch-scoped: peers on other branches must not see it.
-        broadcastBranch(session, { v: 1, kind: 'op.broadcast', op: stamped }, wantBranch, null);
+        broadcastBranch(session, opFrame(session, stamped), wantBranch, null);
         if (session.ops.length % 100 === 0) takeSnapshot(session, 'auto');
         break;
       }
@@ -518,20 +979,19 @@ function createServer(opts?: ServerOpts): {
       // ---- Phase 12: git-like history (diff / revert / branches / merge) ----
 
       case 'branch.list': {
-        const session = sessionsMap.get(msg.sessionId || peer.sessionId);
-        if (!session) { peer.send({ v: 1, kind: 'error', code: 'unknown-session' }); break; }
-        const you = peer.clientId ? session.clients.get(peer.clientId) : null;
+        const sc = scoped(peer, msg, sessionsMap); if (!sc) break;
+        const { session, me } = sc;
         peer.send({
           v: 1, kind: 'branch.list', sessionId: session.sessionId,
-          branches: branchList(session), current: (you && you.branch) || MAIN
+          branches: branchList(session), current: branchOfClient(session, me)
         });
         break;
       }
 
       case 'branch.create': {
-        const session = sessionsMap.get(msg.sessionId || peer.sessionId);
-        if (!session) { peer.send({ v: 1, kind: 'error', code: 'unknown-session' }); break; }
-        if (!canDo(session, peer.clientId, 'edit')) {
+        const sc = scoped(peer, msg, sessionsMap); if (!sc) break;
+        const { session, me } = sc;
+        if (!canDo(session, me, 'edit')) {
           peer.send({ v: 1, kind: 'error', code: 'op-denied', detail: 'branching needs edit' });
           break;
         }
@@ -543,40 +1003,59 @@ function createServer(opts?: ServerOpts): {
           peer.send({ v: 1, kind: 'error', code: 'branch-exists', detail: msg.name });
           break;
         }
-        // Fork from main's current head (or an explicit revision on main).
-        const mainHead = (session.branches.get(MAIN) || { head: 0 }).head;
-        let from = mainHead;
-        if (Number.isInteger(msg.from)) {
-          from = msg.from as number;
+        if (session.deletedBranches && session.deletedBranches.has(msg.name)) {
+          peer.send({ v: 1, kind: 'error', code: 'branch-exists', detail: msg.name + ' (deleted names stay reserved)' });
+          break;
+        }
+        if (session.branches.size >= MAX_BRANCHES) {
+          peer.send({ v: 1, kind: 'error', code: 'too-many-branches', detail: `max ${MAX_BRANCHES}` });
+          break;
+        }
+        // K5: fork from ANY branch. `from` is a branch name (fork at that
+        // branch's head) or, as before, a revision number; `fromBranch` and
+        // `fromRevision` spell the two out and may be combined. Absent, the
+        // parent is main and the fork point is main's head.
+        const parentName = typeof msg.from === 'string' && msg.from ? msg.from
+          : (typeof msg.fromBranch === 'string' && msg.fromBranch ? msg.fromBranch : MAIN);
+        const parent = session.branches.get(parentName);
+        if (!parent) {
+          peer.send({ v: 1, kind: 'error', code: 'unknown-branch', detail: parentName });
+          break;
+        }
+        let from = parent.head;
+        const revIn = Number.isInteger(msg.fromRevision) ? msg.fromRevision as number : (Number.isInteger(msg.from) ? msg.from as number : undefined);
+        if (revIn !== undefined) {
+          from = revIn;
           if (from < 0 || from > session.revision) {
-            peer.send({ v: 1, kind: 'error', code: 'bad-revision', detail: String(msg.from) });
+            peer.send({ v: 1, kind: 'error', code: 'bad-revision', detail: String(revIn) });
             break;
           }
         }
         const b = {
-          name: msg.name as string, base: from, head: from, seq: 0, merged: false,
-          createdAt: Date.now(), by: peer.clientId || '',
+          name: msg.name as string, base: from, parent: parentName, head: from, seq: 0, merged: false,
+          createdAt: Date.now(), by: me,
           label: typeof msg.label === 'string' ? msg.label.slice(0, 80) : ''
         };
         session.branches.set(b.name, b);
-        logEvent('branch-create', `${b.name} from ${b.base}`, session.sessionId, peer.clientId);
+        persistMeta(session);
+        logEvent('branch-create', `${b.name} from ${parentName}@${b.base}`, session.sessionId, me);
         peer.send({
           v: 1, kind: 'branch.state', sessionId: session.sessionId, branch: b.name,
-          state: branchState(session, b.name, foldOps), base: b.base, revision: b.head, seq: 0, created: true
+          state: branchState(session, b.name, foldOps), base: b.base, parent: parentName, revision: b.head, seq: 0, created: true
         });
-        broadcast(session, { v: 1, kind: 'branch.list', sessionId: session.sessionId, branches: branchList(session), current: branchOfClient(session, peer.clientId) }, peer);
+        sendBranchLists(session, peer);
         break;
       }
 
       case 'branch.switch': {
-        const session = sessionsMap.get(msg.sessionId || peer.sessionId);
-        if (!session) { peer.send({ v: 1, kind: 'error', code: 'unknown-session' }); break; }
+        const sc = scoped(peer, msg, sessionsMap); if (!sc) break;
+        const { session, me } = sc;
         const name = typeof msg.name === 'string' ? msg.name : '';
         if (!session.branches.has(name)) {
           peer.send({ v: 1, kind: 'error', code: 'unknown-branch', detail: name });
           break;
         }
-        const rec = peer.clientId ? session.clients.get(peer.clientId) : null;
+        const rec = session.clients.get(me);
         if (!rec) { peer.send({ v: 1, kind: 'error', code: 'not-joined' }); break; }
         rec.branch = name;
         // Hand the switcher that branch's whole folded state: it is switching
@@ -587,110 +1066,148 @@ function createServer(opts?: ServerOpts): {
           v: 1, kind: 'branch.state', sessionId: session.sessionId, branch: name,
           state: st, base: br.base, revision: br.head, seq: br.seq, switched: true
         });
-        logEvent('branch-switch', `${peer.clientId} -> ${name}`, session.sessionId, peer.clientId);
-        broadcast(session, { v: 1, kind: 'branch.list', sessionId: session.sessionId, branches: branchList(session), current: branchOfClient(session, peer.clientId) }, null);
+        logEvent('branch-switch', `${me} -> ${name}`, session.sessionId, me);
+        sendBranchLists(session, null);
         break;
       }
 
       case 'branch.delete': {
-        const session = sessionsMap.get(msg.sessionId || peer.sessionId);
-        if (!session) { peer.send({ v: 1, kind: 'error', code: 'unknown-session' }); break; }
+        const sc = scoped(peer, msg, sessionsMap); if (!sc) break;
+        const { session, me } = sc;
         const name = typeof msg.name === 'string' ? msg.name : '';
         if (name === MAIN) { peer.send({ v: 1, kind: 'error', code: 'cannot-delete-main' }); break; }
-        if (!session.branches.has(name)) { peer.send({ v: 1, kind: 'error', code: 'unknown-branch', detail: name }); break; }
-        if (!isPrivileged(session, peer.clientId) && !session.branches.get(name)!.by) {
+        const br = session.branches.get(name);
+        if (!br) { peer.send({ v: 1, kind: 'error', code: 'unknown-branch', detail: name }); break; }
+        // Author, or host/admin. (The check used to be inverted: it refused only
+        // branches WITHOUT an author, so anyone could delete anyone's branch.)
+        if (!isPrivileged(session, me) && !(br.by && br.by === me && canDo(session, me, 'edit'))) {
           peer.send({ v: 1, kind: 'error', code: 'role-denied', detail: 'only the author or host/admin can delete' });
           break;
         }
-        // Clients sitting on the deleted branch fall back to main.
-        for (const c of session.clients.values()) if (c.branch === name) c.branch = MAIN;
+        // A branch other branches were forked from cannot go: their state is
+        // built on its ops. Delete the children first.
+        const kids = childrenOf(session, name);
+        if (kids.length) {
+          peer.send({ v: 1, kind: 'error', code: 'branch-has-children', detail: kids.join(',') });
+          break;
+        }
+        // Clients sitting on the deleted branch fall back to main and are told:
+        // otherwise their local world silently diverges.
+        const moved: string[] = [];
+        for (const [cid, c] of session.clients) if (c.branch === name) { c.branch = MAIN; moved.push(cid); }
         session.branches.delete(name);
-        logEvent('branch-delete', name, session.sessionId, peer.clientId);
-        broadcast(session, { v: 1, kind: 'branch.list', sessionId: session.sessionId, branches: branchList(session), current: MAIN }, null);
+        // The name stays reserved: its ops are still in the append-only log, and
+        // a new branch reusing the name would inherit them.
+        if (!session.deletedBranches) session.deletedBranches = new Set();
+        session.deletedBranches.add(name);
+        persistMeta(session);
+        logEvent('branch-delete', name, session.sessionId, me);
+        for (const cid of moved) {
+          for (const p of peersOf(session.sessionId)) {
+            if (p.clientId === cid && p.alive) {
+              const mb = session.branches.get(MAIN)!;
+              p.send({ v: 1, kind: 'branch.state', sessionId: session.sessionId, branch: MAIN, state: branchState(session, MAIN, foldOps), base: mb.base, revision: mb.head, seq: mb.seq, switched: true });
+            }
+          }
+        }
+        const delRec = session.clients.get(me);
+        broadcast(session, { v: 1, kind: 'branch.deleted', sessionId: session.sessionId, branch: name, by: me, byName: delRec ? delRec.name : me }, null);
+        sendBranchLists(session, null);
         break;
       }
 
       case 'branch.merge': {
-        const session = sessionsMap.get(msg.sessionId || peer.sessionId);
-        if (!session) { peer.send({ v: 1, kind: 'error', code: 'unknown-session' }); break; }
-        if (!isPrivileged(session, peer.clientId)) {
-          peer.send({ v: 1, kind: 'error', code: 'role-denied', detail: 'merging is host/admin only' });
+        const sc = scoped(peer, msg, sessionsMap); if (!sc) break;
+        const { session, me } = sc;
+        // K5 spells it {from, into}; the older frame said {name} for "from" and
+        // always merged into main. Both work.
+        const fromName = typeof msg.from === 'string' && msg.from ? msg.from : (typeof msg.name === 'string' ? msg.name : '');
+        const intoName = typeof msg.into === 'string' && msg.into ? msg.into : MAIN;
+        const br = session.branches.get(fromName);
+        const tgt = session.branches.get(intoName);
+        if (!br) { peer.send({ v: 1, kind: 'error', code: 'unknown-branch', detail: fromName }); break; }
+        if (!tgt) { peer.send({ v: 1, kind: 'error', code: 'unknown-branch', detail: intoName }); break; }
+        if (fromName === intoName) { peer.send({ v: 1, kind: 'error', code: 'bad-merge', detail: 'cannot merge a branch into itself' }); break; }
+        // Main is what everyone else sees: only host/admin change it by merge.
+        // A private branch may also be merged into by its author.
+        if (!isPrivileged(session, me) && !(intoName !== MAIN && tgt.by && tgt.by === me && canDo(session, me, 'edit'))) {
+          peer.send({ v: 1, kind: 'error', code: 'role-denied', detail: intoName === MAIN ? 'merging into main is host/admin only' : 'merging is for the target branch author or host/admin' });
           break;
         }
-        const name = typeof msg.name === 'string' ? msg.name : '';
-        const br = session.branches.get(name);
-        if (!br) { peer.send({ v: 1, kind: 'error', code: 'unknown-branch', detail: name }); break; }
-        if (br.merged) { peer.send({ v: 1, kind: 'error', code: 'already-merged', detail: name }); break; }
+        if (br.merged && fromName !== MAIN) { peer.send({ v: 1, kind: 'error', code: 'already-merged', detail: fromName }); break; }
         const strategy = msg.strategy === 'theirs' || msg.strategy === 'fail' ? msg.strategy : 'ours';
 
-        // Three-way merge at the state level: base = the fork point,
-        // ours = main now, theirs = the branch as it stands.
-        const prefix = session.ops.filter((o) => branchOf(o) === MAIN && o.revision <= br.base);
-        const baseState = foldOps(prefix, 0);
-        const oursState = foldOps(session.ops.filter((o) => branchOf(o) === MAIN), 0);
-        const theirsState = foldOps(prefix.concat(branchOps(session, name)), 0);
+        // Three-way merge at the state level: base = the state both lines
+        // started from, ours = the target as it stands, theirs = the source.
+        const mb = mergeBase(session, fromName, intoName);
+        const baseState = foldOps(lineageOps(session, mb.ancestor, mb.rev), 0);
+        const oursState = branchState(session, intoName, foldOps);
+        const theirsState = branchState(session, fromName, foldOps);
         const mr = mergeStates(baseState, oursState, theirsState, strategy);
+        const report = mr.conflicts.map((c) => c.text || (c.kind + ' ' + c.id));
+        const summary = mr.conflicts.length === 0 ? 'no conflicts'
+          : `${mr.conflicts.length} conflict(s): ${mr.conflicts.filter((c) => c.kind === 'entity').length} entity, ${mr.conflicts.filter((c) => c.kind === 'mission').length} mission`;
         if (strategy === 'fail' && mr.conflicts.length) {
           peer.send({
-            v: 1, kind: 'branch.mergeFailed', sessionId: session.sessionId, branch: name,
-            conflicts: mr.conflicts, conflictedEntities: mr.conflictedEntities
+            v: 1, kind: 'branch.mergeFailed', sessionId: session.sessionId, branch: fromName, from: fromName, into: intoName,
+            conflicts: mr.conflicts, conflictedEntities: mr.conflictedEntities, report, summary
           });
-          logEvent('branch-merge', `${name} FAILED: ${mr.conflicts.length} conflicts`, session.sessionId, peer.clientId);
+          logEvent('branch-merge', `${fromName} -> ${intoName} FAILED: ${mr.conflicts.length} conflicts`, session.sessionId, me);
           break;
         }
-        // Replay main -> merged state as fresh main revisions. Append-only:
-        // the log is never rewritten and the branch's own ops stay put.
+        // Replay target -> merged state as fresh revisions on the target.
+        // Append-only: the log is never rewritten and the source's own ops stay put.
         const replay = revertOps(oursState, mr.state);
         const applied: Op[] = [];
         for (const op of replay) {
           op.sessionId = session.sessionId;
-          op.branch = MAIN;
-          if (typeof msg.clientId === 'string' && msg.clientId) op.clientId = msg.clientId;
-          const r = submitOp(session, op, (sid, o) => fileLog.append(sid, o));
+          op.branch = intoName;
+          op.clientId = me;
+          const r = submitOp(session, op, (sid, o2) => fileLog.append(sid, o2), { synthesised: true });
           if (r.status === 'applied') applied.push(r.op);
         }
-        // submitOp already advanced main's head ref and seq for these.
-        br.merged = true;
-        logEvent('branch-merge', `${name} -> main: ${applied.length} op(s), ${mr.conflicts.length} conflict(s)`, session.sessionId, peer.clientId);
+        // submitOp already advanced the target's head ref and seq for these.
+        if (fromName !== MAIN) br.merged = true;
+        persistMeta(session);
+        logEvent('branch-merge', `${fromName} -> ${intoName}: ${applied.length} op(s), ${mr.conflicts.length} conflict(s)`, session.sessionId, me);
 
-        // The merged content is main's now, so every branch peer's state is
-        // covered by the main snapshot below — no per-branch fan-out needed.
+        // Everybody on the target line receives the replayed ops as ordinary
+        // op.broadcast frames; the summary goes to the whole session.
+        for (const o2 of applied) broadcastBranch(session, opFrame(session, o2), intoName, null);
         broadcast(session, {
-          v: 1, kind: 'branch.merged', sessionId: session.sessionId, branch: name,
-          applied: applied.length, conflicts: mr.conflicts, conflictedEntities: mr.conflictedEntities
+          v: 1, kind: 'branch.merged', sessionId: session.sessionId, branch: fromName, from: fromName, into: intoName, strategy,
+          applied: applied.length, conflicts: mr.conflicts, conflictedEntities: mr.conflictedEntities, report, summary,
+          revision: session.revision
         }, null);
-        for (const o of applied) broadcastBranch(session, { v: 1, kind: 'op.broadcast', op: o }, MAIN, null);
-        broadcast(session, {
-          v: 1, kind: 'branch.list', sessionId: session.sessionId,
-          branches: branchList(session), current: MAIN
-        }, null);
+        sendBranchLists(session, null);
         break;
       }
 
       case 'diff.get': {
-        const session = sessionsMap.get(msg.sessionId || peer.sessionId);
-        if (!session) { peer.send({ v: 1, kind: 'error', code: 'unknown-session' }); break; }
+        const sc = scoped(peer, msg, sessionsMap); if (!sc) break;
+        const { session, me } = sc;
+        const branch = typeof msg.branch === 'string' && session.branches.has(msg.branch) ? msg.branch : branchOfClient(session, me);
         const to = Number.isInteger(msg.to) ? msg.to as number : session.revision;
         const from = Number.isInteger(msg.from) ? msg.from as number : 0;
         if (from < 0 || to < 0 || to > session.revision) {
           peer.send({ v: 1, kind: 'error', code: 'bad-revision', detail: `${from}..${to}` });
           break;
         }
-        const a = foldToRevision(session, from);
-        const b = foldToRevision(session, to);
+        const a = foldToRevision(session, from, branch);
+        const b = foldToRevision(session, to, branch);
         if (!a || !b) {
           peer.send({ v: 1, kind: 'error', code: 'resync-required', detail: 'revision predates retained history' });
           break;
         }
         const d = diffStates(a, b);
-        peer.send({ v: 1, kind: 'diff.state', sessionId: session.sessionId, from, to, diff: d });
+        peer.send({ v: 1, kind: 'diff.state', sessionId: session.sessionId, from, to, diff: d, lines: describeDiff(d) });
         break;
       }
 
       case 'session.revert': {
-        const session = sessionsMap.get(msg.sessionId || peer.sessionId);
-        if (!session) { peer.send({ v: 1, kind: 'error', code: 'unknown-session' }); break; }
-        if (!canDo(session, peer.clientId, 'restore')) {
+        const sc = scoped(peer, msg, sessionsMap); if (!sc) break;
+        const { session, me } = sc;
+        if (!canDo(session, me, 'restore')) {
           peer.send({ v: 1, kind: 'error', code: 'op-denied', detail: 'revert needs the restore permission' });
           break;
         }
@@ -699,37 +1216,38 @@ function createServer(opts?: ServerOpts): {
           peer.send({ v: 1, kind: 'error', code: 'bad-revision', detail: String(to) });
           break;
         }
-        const head = foldToRevision(session, session.revision);
-        const target = foldToRevision(session, to);
+        const onBranch = branchOfClient(session, me);
+        // Branch-aware: reverting on a branch must neither read nor rewrite
+        // another branch's effects.
+        const head = foldToRevision(session, session.revision, onBranch);
+        const target = foldToRevision(session, to, onBranch);
         if (!head || !target) {
           peer.send({ v: 1, kind: 'error', code: 'resync-required', detail: 'revision predates retained history' });
           break;
         }
-        const me = peer.clientId ? session.clients.get(peer.clientId) : null;
-        const onBranch = (me && me.branch) || MAIN;
         const ops = revertOps(head, target);
         const applied: Op[] = [];
         for (const op of ops) {
           op.sessionId = session.sessionId;
           op.branch = onBranch;
-          if (typeof msg.clientId === 'string' && msg.clientId) op.clientId = msg.clientId;
-          const r = submitOp(session, op, (sid, o) => fileLog.append(sid, o));
+          op.clientId = me;
+          const r = submitOp(session, op, (sid, o2) => fileLog.append(sid, o2), { synthesised: true });
           if (r.status === 'applied') applied.push(r.op);
         }
         // submitOp already advanced this branch's head ref and seq.
-        logEvent('revert', `to rev ${to}: ${applied.length} op(s)`, session.sessionId, peer.clientId);
+        logEvent('revert', `to rev ${to}: ${applied.length} op(s)`, session.sessionId, me);
         peer.send({ v: 1, kind: 'revert.done', sessionId: session.sessionId, to, applied: applied.length, branch: onBranch });
         // unlike op.submit, the requester did NOT apply these locally (the
         // server synthesised them), so the sender is NOT excluded here.
-        for (const o of applied) broadcastBranch(session, { v: 1, kind: 'op.broadcast', op: o }, onBranch, null);
+        for (const o2 of applied) broadcastBranch(session, opFrame(session, o2), onBranch, null);
         break;
       }
 
       case 'sync.request': {
-        const session = sessionsMap.get(msg.sessionId || peer.sessionId);
-        if (!session) { peer.send({ v: 1, kind: 'error', code: 'unknown-session' }); break; }
+        const sc = scoped(peer, msg, sessionsMap); if (!sc) break;
+        const { session, me } = sc;
         const since = Number.isInteger(msg.since) ? msg.since : 0;
-        const { ops, needsResync } = sessionStateFor(session, since);
+        const { ops, needsResync } = sessionStateFor(session, since, branchOfClient(session, me));
         if (needsResync) { peer.send({ v: 1, kind: 'resync.required', sessionId: session.sessionId, head: session.revision }); break; }
         // Storm dampening: huge catch-up ranges go through snapshot instead of
         // replay (ENGINE-OBSERVED 2026-09-27: park→request→replay amplification).
@@ -739,190 +1257,244 @@ function createServer(opts?: ServerOpts): {
       }
 
       case 'snapshot.request': {
-        const session = sessionsMap.get(msg.sessionId || peer.sessionId);
-        if (!session) { peer.send({ v: 1, kind: 'error', code: 'unknown-session' }); break; }
-        const snap = session.snapshot || buildSnapshot(session);
+        const sc = scoped(peer, msg, sessionsMap); if (!sc) break;
+        const { session, me } = sc;
+        const onBranch = branchOfClient(session, me);
+        let snap: Snapshot;
+        if (onBranch === MAIN) snap = session.snapshot || buildSnapshot(session);
+        else {
+          // A branch client needs ITS branch's state, not main's snapshot.
+          const st = branchState(session, onBranch, foldOps);
+          snap = { sessionId: session.sessionId, revision: session.revision, createdAt: Date.now(), label: 'branch:' + onBranch, digest: digestState(st), state: st };
+        }
         const err = validateSnapshot(snap, session.revision);
         if (err) { peer.send({ v: 1, kind: 'error', code: err }); break; }
-        peer.send({ v: 1, kind: 'snapshot.state', sessionId: session.sessionId, revision: session.revision, snapshot: snap });
-        const { ops } = sessionStateFor(session, snap.revision);
+        // `revision` is the revision the PAYLOAD is at, not the head: a client
+        // adopting it as its watermark would otherwise skip the ops in between.
+        peer.send({ v: 1, kind: 'snapshot.state', sessionId: session.sessionId, revision: snap.revision, snapshot: snap });
+        const { ops } = sessionStateFor(session, snap.revision, onBranch);
         for (const op of ops) peer.send({ v: 1, kind: 'op.broadcast', op });
         break;
       }
 
       case 'snapshot.create': {
-        const session = sessionsMap.get(msg.sessionId || peer.sessionId);
-        if (!session) { peer.send({ v: 1, kind: 'error', code: 'unknown-session' }); break; }
-        if (!canDo(session, peer.clientId, 'save')) { peer.send({ v: 1, kind: 'error', code: 'op-denied', detail: 'save' }); break; }
+        const sc = scoped(peer, msg, sessionsMap); if (!sc) break;
+        const { session, me } = sc;
+        if (!canDo(session, me, 'save')) { peer.send({ v: 1, kind: 'error', code: 'op-denied', detail: 'save' }); break; }
         const label = typeof msg.label === 'string' ? msg.label.slice(0, 80) : 'manual';
-        const snap = buildSnapshot(session, label);
-        broadcast(session, { v: 1, kind: 'snapshot.saved', sessionId: session.sessionId, revision: snap.revision, label: snap.label, digest: snap.digest }, null);
+        // Through takeSnapshot: persisted, announced and logged like every other.
+        takeSnapshot(session, label, me);
         break;
       }
 
-      case 'lobby.list': {
-        // Discovery for the Eden "Join" tab. Answered to the REQUESTING client
-        // only, and deliberately without any join code: the code is the only
-        // credential a private lobby has, so putting it in a list that every
-        // client can pull would make the password decorative.
+      case 'client.join': {
+        // "Put this Eden client into that session", asked by the launcher or
+        // anything else that is not a websocket.
         //
-        // No session is required: a player who has not joined anything yet has
-        // no session, and that is exactly the state the Join tab is for. So
-        // unlike branch.list / snapshot.list, this case does NOT look up a
-        // session first.
-        const q: { visibility?: 'public' | 'all'; search?: string; hideEmpty?: boolean } = {};
-        if (typeof msg.search === 'string') q.search = msg.search.slice(0, 64);
-        peer.send({
-          v: 1,
-          kind: 'lobby.list',
-          lobbies: listLobbies(sessionsMap.sessions.values(), q),
-          at: Date.now()
-        });
-        log.info('lobby.requested', { clientId: peer.clientId || '', search: !!q.search });
-        break;
-      }
-
-      case 'lobby.join': {
-        // Join from the Eden dialog. Two ways in, with DIFFERENT rules, and
-        // the difference is the whole point:
+        // Routed by clientId, not by sessionId, because that is the only thing
+        // a client has before it is in a session: peer.sessionId is null for one
+        // that is connected and browsing.
         //
-        //   by CODE     -- the full path. Password is checked.
-        //   by sessionId-- only for a PUBLIC lobby that has NO password.
-        //
-        // The second case exists because the discovery list deliberately does
-        // not publish join codes: publishing them would make the password
-        // decorative. So a client that clicked a row in the list has no code,
-        // and refusing it would mean "public lobby" cannot be joined from the
-        // list at all. What may be joined by id is exactly what a code is not
-        // protecting: public and password-free. A private or password-bearing
-        // lobby is refused here with a code that tells the user to use the code
-        // box, so the failure is actionable instead of a generic rejection.
-        const byCode = normalizeCode(msg.code || '');
-        const byId = typeof msg.sessionId === 'string' ? msg.sessionId.slice(0, 64) : '';
-        if (!byCode && !byId) {
-          peer.send({ v: 1, kind: 'lobby.joined', ok: false, code: 'join-missing-ids', detail: 'need a code or a sessionId' });
+        // ADMIN-GATED: it puts an arbitrary client into an arbitrary session.
+        // The caller must present the admin token (msg.adminToken); with no
+        // token configured the caller must at least be a host/admin of a session.
+        // (It used to be open to any connection that knew a target's clientId,
+        // and it handed the session's join code to whoever asked.)
+        const callerSession = peer.sessionId ? sessionsMap.get(peer.sessionId) : undefined;
+        const callerPriv = !!(callerSession && isPrivileged(callerSession, memberId(peer, callerSession)));
+        const authed = adminToken ? safeEqual(msg.adminToken, adminToken) : callerPriv;
+        if (!authed) {
+          peer.send({ v: 1, kind: 'error', code: 'admin-denied', detail: 'client.join needs the admin token' });
+          logEvent('client-join', 'denied', '', peer.clientId);
           break;
         }
+        const want = typeof msg.clientId === 'string' ? msg.clientId : '';
+        const code = typeof msg.code === 'string' ? msg.code : '';
+        const target = want || (peer.clientId || '');
+        if (!target) { peer.send({ v: 1, kind: 'error', code: 'join-missing-ids' }); break; }
+        let found: Peer | null = null;
+        for (const p of peers) {
+          if (p && p.alive && p.clientId === target) { found = p; break; }
+        }
+        if (!found) for (const p of peers) { if (p && p.alive && p.listenId === target) { found = p; break; } }
+        if (!found) {
+          peer.send({ v: 1, kind: 'error', code: 'unknown-client', detail: target });
+          logEvent('client-join', 'no such client ' + target, '', target);
+          break;
+        }
+        ensureLoaded({ sessionId: msg.sessionId, code });
+        // The admission check runs HERE, not in the client. A client that
+        // honoured a join without the server having vetted it would be a client
+        // that can be talked into a password-protected session.
+        const chk2 = checkJoin(sessionsMap, {
+          v: 1, kind: 'session.join', sessionId: msg.sessionId, code: code || undefined
+        } as WsMessage);
+        if (!chk2.ok) {
+          found.send({ v: 1, kind: 'join.refused', code: chk2.code, detail: chk2.detail || '' });
+          peer.send({ v: 1, kind: 'error', code: chk2.code, detail: chk2.detail || '' });
+          logEvent('client-join', 'refused ' + chk2.code, target, target);
+          break;
+        }
+        const s2 = chk2.session;
+        if (!s2) { peer.send({ v: 1, kind: 'error', code: 'unknown-session', detail: String(msg.sessionId || '') }); break; }
+        // The code of a private lobby is its only credential: it is passed on
+        // only when the asker already supplied it (or the lobby is public).
+        const mayShowCode = !!code || s2.settings.visibility === 'public';
+        // `via: 'server'` rather than letting the client send its own clientId:
+        // the peer it was found on is the one that must join, or the session
+        // ends up with a client that is not attached to the connection.
+        found.send({
+          v: 1, kind: 'join.request',
+          sessionId: s2.sessionId, code: mayShowCode ? (s2.code || '') : '',
+          via: 'server', forClientId: target
+        });
+        logEvent('client-join', `${target} -> ${s2.sessionId} (asked by ${peer.clientId || '?'})`, s2.sessionId, target);
+        peer.send({ v: 1, kind: 'client.joined', sessionId: s2.sessionId, clientId: target });
+        break;
+      }
 
-        const target = byCode
-          ? (validCode(byCode) ? sessionsMap.getByCode(byCode) : null)
-          : (sessionsMap.get(byId) || null);
+      case 'ui.open': {
+        // "open the real UI, in a window that is not Arma".
+        //
+        // Eden cannot render HTML: there is no webview control in
+        // RscDisplayEEM, so a browser is the only place a stylesheet can
+        // exist. The launcher already serves that page and already speaks HTTP
+        // to this server, so the request is relayed rather than rebuilt.
+        //
+        // Not addressable per client. The event goes to whichever launcher is
+        // polling, and a launcher serves one machine.
+        const s2 = sessionsMap.get(String(msg.sessionId || peer.sessionId || ''));
+        const shown = s2 && memberId(peer, s2) ? s2 : undefined; // never name a session the caller is not in
+        const view = typeof msg.view === 'string' && /^[a-z0-9_-]{1,24}$/.test(msg.view) ? msg.view : 'git';
+        uiEvents.push({ seq: ++uiEventSeq, at: Date.now(), view, sessionId: (shown && shown.sessionId) || '' });
+        if (uiEvents.length > 32) uiEvents.splice(0, uiEvents.length - 32);
+        logEvent('ui-open', view, (shown && shown.sessionId) || '', peer.clientId);
+        peer.send({ v: 1, kind: 'ui.opened', view, sessionId: (shown && shown.sessionId) || '' });
+        break;
+      }
 
-        if (!target) {
-          peer.send({
-            v: 1, kind: 'lobby.joined', ok: false,
-            code: byCode ? 'unknown-code' : 'unknown-session',
-            detail: byCode ? 'no lobby with that code' : 'no such session'
+      case 'ui.query': {
+        // Contract C1: read-only views for the in-game panel. Same projections
+        // the launcher's HTTP views serve (admin.gitView / activityView, the
+        // /v1/sessions lobby list), so the two can never disagree.
+        const reqId = msg.reqId;
+        const fail = (code: string): void => { peer.send({ v: 1, kind: 'ui.result', reqId: Number.isInteger(reqId) ? reqId : null, ok: false, error: code }); };
+        if (!Number.isInteger(reqId)) { fail('bad-request'); break; }
+        const view = typeof msg.view === 'string' ? msg.view : '';
+        const params: Record<string, unknown> = isObject(msg.params) ? msg.params : {};
+        const okRes = (data: unknown): void => { peer.send({ v: 1, kind: 'ui.result', reqId, ok: true, data }); };
+        if (view === 'sessions') {
+          okRes({ v: 1, lobbies: listLobbies(sessionsMap.sessions.values(), {}), server: EEM_VERSION });
+          break;
+        }
+        if (view !== 'status' && view !== 'git' && view !== 'activity' && view !== 'clients') { fail('bad-view'); break; }
+        const sid = String(params.sessionId || peer.sessionId || '');
+        const session = sessionsMap.get(sid);
+        if (!session) { fail('unknown-session'); break; }
+        const me = memberId(peer, session);
+        // Members see their session. A non-member only sees a session that is
+        // open to anyone anyway: public and without a password.
+        if (!me && (session.settings.password || session.settings.visibility === 'private')) { fail('forbidden'); break; }
+        if (view === 'clients' && !(me && isPrivileged(session, me))) { fail('forbidden'); break; }
+        const limit = Math.min(500, Math.max(1, Number.isInteger(params.limit) ? params.limit as number : 80));
+        if (view === 'status') {
+          okRes({
+            serverVersion: SERVER_VERSION, protocol: PROTOCOL_VERSION,
+            sessionId: session.sessionId, revision: session.revision,
+            clients: Array.from(session.clients.entries()).map(([cid, c]) => {
+              return { clientId: cid, name: c.name, color: clientColor(session, cid), role: c.role };
+            })
           });
-          break;
-        }
-
-        if (!byCode) {
-          // Id-only join: only for a lobby a code was never protecting.
-          if (target.settings.password) {
-            peer.send({
-              v: 1, kind: 'lobby.joined', ok: false, code: 'code-required',
-              detail: 'this lobby has a password: use the code box in the JOIN tab'
-            });
-            break;
-          }
-          if (target.settings.visibility !== 'public') {
-            peer.send({
-              v: 1, kind: 'lobby.joined', ok: false, code: 'code-required',
-              detail: 'this lobby is private: use the code box in the JOIN tab'
-            });
-            break;
-          }
-        }
-
-        const chk = checkJoin(sessionsMap, {
-          v: 1, kind: 'lobby.join', code: byCode, sessionId: byId,
-          password: msg.password,
-          eemVersion: msg.eemVersion, mods: msg.mods, clientId: msg.clientId
-        } as unknown as WsMessage);
-        if (!chk.ok) {
-          peer.send({ v: 1, kind: 'lobby.joined', ok: false, code: chk.code, detail: chk.detail });
-          break;
-        }
-        const got = chk.session;
-        if (!got) {
-          peer.send({ v: 1, kind: 'lobby.joined', ok: false, code: 'unknown-session', detail: 'session vanished' });
-          break;
-        }
-        const clientId = typeof msg.clientId === 'string' && msg.clientId ? msg.clientId : (peer.clientId || ('cli_' + crypto.randomBytes(8).toString('hex')));
-        sessionsMap.join(got, clientId, {
-          name: typeof msg.name === 'string' ? msg.name.slice(0, 48) : 'player',
-          mods: chk.mods,
-          eemVersion: typeof msg.eemVersion === 'string' ? msg.eemVersion : '',
-          armaVersion: typeof msg.armaVersion === 'string' ? msg.armaVersion : ''
-        });
-        peer.sessionId = got.sessionId;
-        peer.clientId = clientId;
-        peer.send({
-          v: 1, kind: 'lobby.joined', ok: true, sessionId: got.sessionId,
-          code: got.code || '', revision: got.revision, isNew: false,
-          via: byCode ? 'code' : 'list', missing: chk.missing || []
-        });
-        log.info('lobby.joined', { sessionId: got.sessionId, clientId, via: byCode ? 'code' : 'list' });
-        break;
-      }
-
-      case 'lobby.create': {
-        // Host from the Eden dialog. Settings go through the same sanitizer and
-        // the same applySettings as every other path, so `visibility` and
-        // `password` cannot behave differently here.
-        const sessionId = typeof msg.sessionId === 'string' && msg.sessionId
-          ? msg.sessionId.slice(0, 64)
-          : 'sess_' + crypto.randomBytes(4).toString('hex');
-        const created = sessionsMap.getOrCreate(sessionId);
-        const clientId = typeof msg.clientId === 'string' && msg.clientId ? msg.clientId : (peer.clientId || ('cli_' + crypto.randomBytes(8).toString('hex')));
-        sessionsMap.join(created, clientId, {
-          name: typeof msg.name === 'string' ? msg.name.slice(0, 48) : 'host',
-          role: 'host',
-          eemVersion: typeof msg.eemVersion === 'string' ? msg.eemVersion : ''
-        });
-        created.hostId = clientId;
-        applySettings(created, sanitizeSettings(msg.settings || {}));
-        if (!created.code) sessionsMap.assignCode(created);
-        peer.sessionId = created.sessionId;
-        peer.clientId = clientId;
-        peer.send({
-          v: 1, kind: 'lobby.created', ok: true, sessionId: created.sessionId,
-          code: created.code, revision: created.revision
-        });
-        log.info('lobby.created', {
-          sessionId: created.sessionId, clientId,
-          visibility: created.settings.visibility, hasPassword: !!created.settings.password
-        });
+        } else if (view === 'git') okRes(admin.gitView(session));
+        else if (view === 'activity') okRes(admin.activityView(session, limit));
+        else okRes({ sessionId: session.sessionId, clients: Array.from(session.clients.keys()).map((cid) => lobbyPeerRow(session, cid)) });
         break;
       }
 
       case 'snapshot.list': {
-        const session = sessionsMap.get(msg.sessionId || peer.sessionId);
-        if (!session) { peer.send({ v: 1, kind: 'error', code: 'unknown-session' }); break; }
-        if (!session.snapshot) buildSnapshot(session);
-        peer.send({ v: 1, kind: 'snapshot.list', sessionId: session.sessionId, snapshots: snapshotList(session) });
+        const sc = scoped(peer, msg, sessionsMap); if (!sc) break;
+        const { session } = sc;
+        if (!session.snapshot) takeSnapshot(session, 'auto');
+        peer.send({ v: 1, kind: 'snapshot.list', sessionId: session.sessionId, head: session.revision, snapshots: snapshotList(session) });
+        break;
+      }
+
+      case 'snapshot.diff': {
+        // "What would change if I went back to this snapshot": snapshot -> head,
+        // as structured data AND as readable lines. Read-only.
+        const sc = scoped(peer, msg, sessionsMap); if (!sc) break;
+        const { session, me } = sc;
+        const snap = findSnapshot(session, msg);
+        if (!snap) { peer.send({ v: 1, kind: 'error', code: 'no-snapshot' }); break; }
+        const onBranch = branchOfClient(session, me);
+        const head = foldToRevision(session, session.revision, onBranch);
+        if (!head) { peer.send({ v: 1, kind: 'error', code: 'resync-required', detail: 'revision predates retained history' }); break; }
+        const d = diffStates(snap.state, head);
+        peer.send({
+          v: 1, kind: 'snapshot.diffState', sessionId: session.sessionId, id: snap.id || '', revision: snap.revision,
+          label: snap.label, createdAt: snap.createdAt, by: snap.by || '', byName: snap.byName || '',
+          branch: onBranch, head: session.revision, diff: d, counts: d.counts, lines: describeDiff(d),
+          identical: d.entities.length === 0 && d.connections.length === 0 && d.mission.length === 0
+        });
         break;
       }
 
       case 'snapshot.restore': {
-        // Manual restore point delivery: client wipes + rebuilds (explicit,
-        // user-confirmed on the Eden side). Server just ships the snapshot.
-        const session = sessionsMap.get(msg.sessionId || peer.sessionId);
-        if (!session) { peer.send({ v: 1, kind: 'error', code: 'unknown-session' }); break; }
-        if (!canDo(session, peer.clientId, 'restore')) { peer.send({ v: 1, kind: 'error', code: 'op-denied', detail: 'restore' }); break; }
-        const want = Number.isInteger(msg.revision) ? msg.revision : (session.snapshot && session.snapshot.revision);
-        const snap = (session.snapshots || []).find((s) => s.revision === want) || session.snapshot;
+        // A restore is a SERVER-SIDE operation: the server works out the ops
+        // that turn the caller's branch head into the snapshot's state, appends
+        // them to the log as ordinary revisions and broadcasts them, so every
+        // client applies the same change and the shared state moves. It is not a
+        // client-local rewind. Before it runs, the current head is saved as a
+        // 'pre-restore' snapshot, so the restore itself can be undone.
+        //
+        // `mode: 'local'` keeps the old behaviour (ship the snapshot to the
+        // requester only, server state untouched) for a client that wants to
+        // look without changing anything.
+        const sc = scoped(peer, msg, sessionsMap); if (!sc) break;
+        const { session, me } = sc;
+        if (!canDo(session, me, 'restore')) { peer.send({ v: 1, kind: 'error', code: 'op-denied', detail: 'restore' }); break; }
+        const snap = findSnapshot(session, msg);
         if (!snap) { peer.send({ v: 1, kind: 'error', code: 'no-snapshot' }); break; }
-        peer.send({ v: 1, kind: 'snapshot.state', sessionId: session.sessionId, revision: session.revision, snapshot: snap, restore: true });
+        if (msg.mode === 'local') {
+          peer.send({ v: 1, kind: 'snapshot.state', sessionId: session.sessionId, revision: session.revision, snapshot: snap, restore: true });
+          break;
+        }
+        const onBranch = branchOfClient(session, me);
+        const head = foldToRevision(session, session.revision, onBranch);
+        if (!head) { peer.send({ v: 1, kind: 'error', code: 'resync-required', detail: 'revision predates retained history' }); break; }
+        const target = asState(JSON.parse(JSON.stringify(snap.state)));
+        const ops = revertOps(head, target);
+        if (ops.length) takeSnapshot(session, 'pre-restore', me);
+        const applied: Op[] = [];
+        for (const op of ops) {
+          op.sessionId = session.sessionId;
+          op.branch = onBranch;
+          op.clientId = me;
+          const r = submitOp(session, op, (sid, o2) => fileLog.append(sid, o2), { synthesised: true });
+          if (r.status === 'applied') applied.push(r.op);
+        }
+        // Everybody on that line, the requester included, applies the ops.
+        for (const o2 of applied) broadcastBranch(session, opFrame(session, o2), onBranch, null);
+        const after = onBranch === MAIN ? foldToRevision(session, session.revision, MAIN) : null;
+        const rrec = session.clients.get(me);
+        logEvent('snapshot-restore', `${snap.id || snap.revision} (${snap.label}): ${applied.length} op(s) on ${onBranch}`, session.sessionId, me);
+        broadcast(session, {
+          v: 1, kind: 'snapshot.restored', sessionId: session.sessionId, id: snap.id || '', revision: snap.revision,
+          label: snap.label, applied: applied.length, branch: onBranch, head: session.revision,
+          by: me, byName: rrec ? rrec.name : me,
+          // Main's digest is comparable with the snapshot's; a branch has none to compare.
+          verified: after ? digestState(after) === snap.digest : null
+        }, null);
         break;
       }
 
       case 'sync.verify': {
-        const session = sessionsMap.get(msg.sessionId || peer.sessionId);
-        if (!session) { peer.send({ v: 1, kind: 'error', code: 'unknown-session' }); break; }
+        const sc = scoped(peer, msg, sessionsMap); if (!sc) break;
+        const { session, me } = sc;
         const rev = Number.isInteger(msg.revision) ? msg.revision : -1;
-        const state = foldToRevision(session, rev);
+        // The digest is compared against the CALLER's branch, not whichever
+        // branch happens to have the latest edits.
+        const state = foldToRevision(session, rev, branchOfClient(session, me));
         if (!state) { peer.send({ v: 1, kind: 'resync.required', sessionId: session.sessionId, head: session.revision }); break; }
         const expected = digestState(state);
         if (expected === msg.digest) {
@@ -934,89 +1506,99 @@ function createServer(opts?: ServerOpts): {
       }
 
       case 'lobby.update': {
-        const session = sessionsMap.get(msg.sessionId || peer.sessionId);
-        if (!session || !peer.clientId || !session.clients.has(peer.clientId)) {
-          peer.send({ v: 1, kind: 'error', code: 'unknown-session' }); break;
-        }
-        const rec = session.clients.get(peer.clientId);
+        const sc = scoped(peer, msg, sessionsMap);
+        if (!sc) break;
+        const { session, me } = sc;
+        const rec = session.clients.get(me);
         if (typeof msg.ready === 'boolean') rec!.ready = msg.ready;
-        if (typeof msg.name === 'string' && msg.name.length > 0) rec!.name = msg.name.slice(0, 48);
+        const nm = cleanText(msg.name, 48);
+        if (nm !== undefined) rec!.name = nm;
+        // K5 identity.set: name and colour travel together.
+        const col = msg.color === undefined ? null : sanitizeHexColor(msg.color);
+        const colChanged = !!col && rec!.color !== col;
+        if (col) rec!.color = col;
         rec!.lastSeen = Date.now();
+        if (nm !== undefined || colChanged) persistMeta(session);
         broadcastLobby(session);
+        if ((colChanged || nm !== undefined) && session.presence.has(me)) broadcastPresence(session);
         break;
       }
 
       case 'lobby.settings': {
-        const session = sessionsMap.get(msg.sessionId || peer.sessionId);
-        if (!session || !peer.clientId) { peer.send({ v: 1, kind: 'error', code: 'unknown-session' }); break; }
-        if (!isPrivileged(session, peer.clientId)) { peer.send({ v: 1, kind: 'error', code: 'lobby-denied', detail: 'host/admin only' }); break; }
+        const sc = scoped(peer, msg, sessionsMap); if (!sc) break;
+        const { session, me } = sc;
+        if (!isPrivileged(session, me)) { peer.send({ v: 1, kind: 'error', code: 'lobby-denied', detail: 'host/admin only' }); break; }
         const s = sanitizeSettings(msg.settings || msg);
-    applySettings(session, s);
-        logEvent('lobby-settings', `by ${peer.clientId}`, session.sessionId, peer.clientId);
+        applySettings(session, s);
+        persistMeta(session);
+        logEvent('lobby-settings', `by ${me}`, session.sessionId, me);
         broadcastLobby(session);
         break;
       }
 
       case 'lobby.role': {
-        const session = sessionsMap.get(msg.sessionId || peer.sessionId);
-        if (!session || !peer.clientId) { peer.send({ v: 1, kind: 'error', code: 'unknown-session' }); break; }
+        const sc = scoped(peer, msg, sessionsMap); if (!sc) break;
+        const { session, me } = sc;
         const target = String(msg.clientId || '');
-        const denied = checkRoleChange(session, peer.clientId, target, msg.role);
-        if (denied) { peer.send({ v: 1, kind: 'error', code: denied, detail: `${peer.clientId} -> ${target} : ${msg.role}` }); break; }
-        if (msg.role === 'host' && target !== peer.clientId) {
+        const denied = checkRoleChange(session, me, target, msg.role);
+        if (denied) { peer.send({ v: 1, kind: 'error', code: denied, detail: `${me} -> ${target} : ${msg.role}` }); break; }
+        if (msg.role === 'host' && target !== me) {
           // Host handoff: old host becomes admin.
-          session.clients.get(peer.clientId)!.role = 'admin';
+          session.clients.get(me)!.role = 'admin';
           session.hostId = target;
         }
         session.clients.get(target)!.role = msg.role;
         if (msg.role === 'host') session.hostId = target;
-        logEvent('lobby-role', `${target} -> ${msg.role}`, session.sessionId, peer.clientId);
+        persistMeta(session);
+        logEvent('lobby-role', `${target} -> ${msg.role}`, session.sessionId, me);
         broadcastLobby(session);
         break;
       }
 
       case 'lobby.kick': {
-        const session = sessionsMap.get(msg.sessionId || peer.sessionId);
-        if (!session || !peer.clientId) { peer.send({ v: 1, kind: 'error', code: 'unknown-session' }); break; }
+        const sc = scoped(peer, msg, sessionsMap); if (!sc) break;
+        const { session, me } = sc;
         const target = String(msg.clientId || '');
         const trole = roleOf(session, target);
-        if (!trole || target === peer.clientId) { peer.send({ v: 1, kind: 'error', code: 'unknown-client' }); break; }
-        const actor = roleOf(session, peer.clientId);
+        if (!trole || target === me) { peer.send({ v: 1, kind: 'error', code: 'unknown-client' }); break; }
+        const actor = roleOf(session, me);
         const allowed = actor === 'host' ? trole !== 'host'
           : actor === 'admin' ? (trole === 'editor' || trole === 'viewer') : false;
         if (!allowed) { peer.send({ v: 1, kind: 'error', code: 'lobby-denied', detail: 'cannot kick' }); break; }
-        logEvent('lobby-kick', `kicked ${target}`, session.sessionId, peer.clientId);
-        for (const p of peers) {
-          if (p.sessionId === session.sessionId && p.clientId === target) {
+        logEvent('lobby-kick', `kicked ${target}`, session.sessionId, me);
+        for (const p of Array.from(peersOf(session.sessionId))) {
+          if (p.clientId === target) {
             try { p.send({ v: 1, kind: 'kicked', sessionId: session.sessionId, reason: 'kicked by host' }); } catch (_) {}
+            setPeerSession(p, null);
             try { p.close(); } catch (_) {}
           }
         }
         sessionsMap.leave(session, target);
+        persistMeta(session);
         broadcastLobby(session);
         break;
       }
 
       case 'test.propose': {
-        const session = sessionsMap.get(msg.sessionId || peer.sessionId);
-        if (!session || !peer.clientId) { peer.send({ v: 1, kind: 'error', code: 'unknown-session' }); break; }
-        if (!canDo(session, peer.clientId, 'test')) { peer.send({ v: 1, kind: 'error', code: 'op-denied', detail: 'test' }); break; }
+        const sc = scoped(peer, msg, sessionsMap); if (!sc) break;
+        const { session, me } = sc;
+        if (!canDo(session, me, 'test')) { peer.send({ v: 1, kind: 'error', code: 'op-denied', detail: 'test' }); break; }
         if (msg.mode !== undefined && msg.mode !== 'mp-preview') { peer.send({ v: 1, kind: 'error', code: 'bad-test-mode' }); break; }
         // Snapshot BEFORE testing — never lose collaborative work.
         const snap = takeSnapshot(session, 'test-autosave');
-        const rec = session.clients.get(peer.clientId);
+        const rec = session.clients.get(me);
         session.testProposal = {
           id: crypto.randomBytes(4).toString('hex'),
           mode: 'mp-preview',
-          from: peer.clientId,
-          fromName: rec ? rec.name : peer.clientId,
+          from: me,
+          fromName: rec ? rec.name : me,
           joinHint: typeof msg.joinHint === 'string' ? msg.joinHint.slice(0, 128) : '',
-          accept: [peer.clientId],
+          accept: [me],
           decline: [],
           atRevision: session.revision,
           snapshotRev: snap.revision
         };
-        logEvent('test-propose', `by ${peer.clientId} at rev ${session.revision}`, session.sessionId, peer.clientId);
+        logEvent('test-propose', `by ${me} at rev ${session.revision}`, session.sessionId, me);
         const p = session.testProposal;
         broadcast(session, {
           v: 1, kind: 'test.proposal', sessionId: session.sessionId,
@@ -1028,16 +1610,16 @@ function createServer(opts?: ServerOpts): {
       }
 
       case 'test.vote': {
-        const session = sessionsMap.get(msg.sessionId || peer.sessionId);
-        if (!session || !peer.clientId) { peer.send({ v: 1, kind: 'error', code: 'unknown-session' }); break; }
+        const sc = scoped(peer, msg, sessionsMap); if (!sc) break;
+        const { session, me } = sc;
         const prop = session.testProposal;
         if (!prop || prop.id !== msg.proposalId) { peer.send({ v: 1, kind: 'error', code: 'unknown-proposal' }); break; }
-        if (!canDo(session, peer.clientId, 'test') && roleOf(session, peer.clientId) === 'viewer') {
+        if (!canDo(session, me, 'test') && roleOf(session, me) === 'viewer') {
           peer.send({ v: 1, kind: 'error', code: 'op-denied', detail: 'vote' }); break;
         }
-        prop.accept = prop.accept.filter((id) => id !== peer.clientId);
-        prop.decline = prop.decline.filter((id) => id !== peer.clientId);
-        (msg.accept ? prop.accept : prop.decline).push(peer.clientId);
+        prop.accept = prop.accept.filter((id) => id !== me);
+        prop.decline = prop.decline.filter((id) => id !== me);
+        (msg.accept ? prop.accept : prop.decline).push(me);
         broadcast(session, {
           v: 1, kind: 'test.tally', sessionId: session.sessionId, proposalId: prop.id,
           accept: prop.accept.slice(), decline: prop.decline.slice()
@@ -1046,14 +1628,14 @@ function createServer(opts?: ServerOpts): {
       }
 
       case 'test.start': {
-        const session = sessionsMap.get(msg.sessionId || peer.sessionId);
-        if (!session || !peer.clientId) { peer.send({ v: 1, kind: 'error', code: 'unknown-session' }); break; }
-        if (!isPrivileged(session, peer.clientId)) { peer.send({ v: 1, kind: 'error', code: 'test-denied', detail: 'host/admin only' }); break; }
+        const sc = scoped(peer, msg, sessionsMap); if (!sc) break;
+        const { session, me } = sc;
+        if (!isPrivileged(session, me)) { peer.send({ v: 1, kind: 'error', code: 'test-denied', detail: 'host/admin only' }); break; }
         const prop = session.testProposal;
         if (!prop || prop.id !== msg.proposalId) { peer.send({ v: 1, kind: 'error', code: 'unknown-proposal' }); break; }
         const snap = takeSnapshot(session, 'test-start');
         const accepted = prop.accept.slice();
-        logEvent('test-start', `accepted: ${accepted.join(',') || '(none)'}`, session.sessionId, peer.clientId);
+        logEvent('test-start', `accepted: ${accepted.join(',') || '(none)'}`, session.sessionId, me);
         broadcast(session, {
           v: 1, kind: 'test.started', sessionId: session.sessionId, proposalId: prop.id,
           joinHint: prop.joinHint, atRevision: session.revision,
@@ -1066,10 +1648,10 @@ function createServer(opts?: ServerOpts): {
 
       case 'test.return': {
         // Client is back in Eden after MP test: replay everything since its watermark.
-        const session = sessionsMap.get(msg.sessionId || peer.sessionId);
-        if (!session) { peer.send({ v: 1, kind: 'error', code: 'unknown-session' }); break; }
+        const sc = scoped(peer, msg, sessionsMap); if (!sc) break;
+        const { session, me } = sc;
         const since = Number.isInteger(msg.since) ? msg.since : 0;
-        const { ops, needsResync } = sessionStateFor(session, since);
+        const { ops, needsResync } = sessionStateFor(session, since, branchOfClient(session, me));
         if (needsResync) { peer.send({ v: 1, kind: 'resync.required', sessionId: session.sessionId, head: session.revision }); break; }
         if (ops.length > 200) { peer.send({ v: 1, kind: 'resync.required', sessionId: session.sessionId, head: session.revision }); break; }
         for (const op of ops) peer.send({ v: 1, kind: 'op.broadcast', op });
@@ -1078,15 +1660,42 @@ function createServer(opts?: ServerOpts): {
 
       case 'presence.update': {
         const session = sessionsMap.get(peer.sessionId || '');
-        if (!session || !peer.clientId) break;
+        const me = memberId(peer, session);
+        if (!session || !me) break;
         const now = Date.now();
-        const r = updatePresence(session, peer.clientId, msg, now);
-        if (r.status === 'ok') {
+        lockTouch.set(session.sessionId + '|' + me, now);
+        // K3: presence.update {camera, selection, editing, name, color} at most
+        // 4 Hz and only on change. Every field is sanitised in presence.ts (name
+        // <= 32 printable characters, colour '#rrggbb[aa]', bounded arrays); a
+        // field that is absent keeps its last value.
+        const pn = presenceName(msg.name);
+        const prec = session.clients.get(me);
+        let renamed = false;
+        if (pn !== undefined && prec && prec.name !== pn) { prec.name = pn; renamed = true; persistMeta(session); }
+        const r = updatePresence(session, me, msg, now);
+        if (r.identity) persistMeta(session);
+        if (renamed || r.identity) session.presenceFanoutAt = 0; // identity is not ephemeral: fan out now
+        // A heartbeat (nothing changed) is relayed too, but no more often than
+        // every 1.5 s: receivers fade a peer whose `updatedAt` stops moving, so an
+        // idle collaborator must keep showing up.
+        const beat = r.status === 'unchanged' && now - session.presenceFanoutAt >= 1500;
+        if (r.changed || renamed || r.identity || beat) {
           // Fan-out at most every FANOUT_INTERVAL_MS: presence is ephemeral,
-          // dropping faster-than-fanout updates is correct (and N²-cheap).
+          // dropping faster-than-fanout updates is correct (and N²-cheap). A
+          // trailing flush makes sure the LAST position of a player who stopped
+          // moving is still delivered.
           if (now - session.presenceFanoutAt >= FANOUT_INTERVAL_MS) {
-            session.presenceFanoutAt = now;
-            broadcast(session, { v: 1, kind: 'presence.state', clients: presenceList(session) }, null);
+            broadcastPresence(session);
+          } else if (!presenceTimers.has(session.sessionId)) {
+            const t = setTimeout(() => {
+              presenceTimers.delete(session.sessionId);
+              try {
+                if (!sessions.get(session.sessionId)) return;
+                broadcastPresence(session);
+              } catch (_) {}
+            }, FANOUT_INTERVAL_MS);
+            if (t.unref) t.unref();
+            presenceTimers.set(session.sessionId, t);
           }
         }
         break;
@@ -1095,22 +1704,37 @@ function createServer(opts?: ServerOpts): {
       case 'lock.request':
       case 'lock.release': {
         const session = sessionsMap.get(peer.sessionId || '');
-        if (!session || !peer.clientId) break;
+        const me = memberId(peer, session);
+        if (!session || !me) break;
         const ent = String(msg.entityId || '');
         if (!ent) { peer.send({ v: 1, kind: 'error', code: 'lock-missing-entity' }); break; }
+        if (ent.length > 64) { peer.send({ v: 1, kind: 'error', code: 'lock-bad-entity' }); break; }
+        let changed = false;
         if (msg.kind === 'lock.request') {
+          if (!canDo(session, me, 'lock')) { peer.send({ v: 1, kind: 'error', code: 'op-denied', detail: 'lock' }); break; }
           const existing = session.locks.get(ent);
-          if (!existing || existing.clientId === peer.clientId) {
-            session.locks.set(ent, { clientId: peer.clientId, since: Date.now() });
+          if (!existing) {
+            let mine = 0;
+            for (const l of session.locks.values()) if (l.clientId === me) mine += 1;
+            if (mine >= MAX_LOCKS_PER_CLIENT) { peer.send({ v: 1, kind: 'error', code: 'too-many-locks', detail: `max ${MAX_LOCKS_PER_CLIENT}` }); break; }
+            session.locks.set(ent, { clientId: me, since: Date.now() });
+            changed = true;
+          } else if (existing.clientId === me) {
+            existing.since = Date.now(); // refresh, no state change
+          } else {
+            // Denied: say so to the requester, instead of a silent no-op.
+            peer.send({ v: 1, kind: 'lock.denied', entityId: ent, holder: existing.clientId });
           }
         } else {
           const existing = session.locks.get(ent);
-          if (existing && existing.clientId === peer.clientId) session.locks.delete(ent);
+          if (existing && existing.clientId === me) { session.locks.delete(ent); changed = true; }
         }
-        broadcast(session, {
-          v: 1, kind: 'lock.state',
-          locks: Array.from(session.locks.entries()).map(([entityId, l]) => ({ entityId, clientId: l.clientId }))
-        }, null);
+        if (changed) {
+          broadcast(session, {
+            v: 1, kind: 'lock.state',
+            locks: Array.from(session.locks.entries()).map(([entityId, l]) => ({ entityId, clientId: l.clientId }))
+          }, null);
+        }
         break;
       }
 
@@ -1145,113 +1769,284 @@ function createServer(opts?: ServerOpts): {
     dataDir: log.filePath() || '(console only)'
   });
 
-  /** Constant-time-ish token check for the privileged `?all=1` listing. */
+  /** Constant-time token check for the privileged `?all=1` listing. */
   const isAdmin = (req: import('http').IncomingMessage): boolean => {
     if (!adminToken) return true; // no token configured: already fully open
     const h = req.headers['x-eem-admin'];
     const given = Array.isArray(h) ? h[0] : h;
-    if (typeof given !== 'string' || given.length !== adminToken.length) return false;
-    let diff = 0;
-    for (let i = 0; i < adminToken.length; i += 1) diff |= adminToken.charCodeAt(i) ^ given.charCodeAt(i);
-    return diff === 0;
+    return safeEqual(given, adminToken);
   };
 
-const admin = createAdmin({
-  sessions, peers, takeSnapshot, broadcast, eventLog,
-  getToken: () => adminToken,
-  // The same projections `v:1` sends, so the browser view and the Eden dialog
-  // cannot show two different branch lists for one session.
-  listBranches: branchList, listSnapshots: snapshotList,
-  // The activity feed renders the same op log the replay engine consumes; the
-  // presence list is the same projection the Eden clients receive, so a browser
-  // and a client cannot disagree about who is in the session.
-  feed: activityFeed, authors: authorStats, presenceOf: presenceList
-});
+  const admin = createAdmin({
+    sessions, peers, takeSnapshot, broadcast, eventLog,
+    getToken: () => adminToken,
+    warn: (event: string, detail: string) => log.warn(event, { detail }),
+    // The same projections `v:1` sends, so the browser view and the Eden dialog
+    // cannot show two different branch lists for one session.
+    listBranches: branchList, listSnapshots: snapshotList,
+    // The activity feed renders the same op log the replay engine consumes; the
+    // presence list is the same projection the Eden clients receive, so a browser
+    // and a client cannot disagree about who is in the session.
+    feed: activityFeed, authors: authorStats, presenceOf: presenceList,
+    dropSession: (s: SessionState) => dropSession(s, 'closed by admin')
+  });
 
-  const httpServer: import('http').Server = http.createServer(
-    (req: import('http').IncomingMessage, res: import('http').ServerResponse) => {
+  // ---- HTTP helpers -------------------------------------------------------------
+  function json(res: import('http').ServerResponse, code: number, obj: unknown, extra?: Record<string, string>): void {
+    if (res.headersSent || res.writableEnded) return;
+    res.writeHead(code, Object.assign({ 'Content-Type': 'application/json' }, extra || {}));
+    res.end(JSON.stringify(obj));
+  }
+  function fail500(res: import('http').ServerResponse, e: unknown): void {
+    log.warn('http.handler_error', { detail: e instanceof Error ? (e.stack || e.message) : String(e) });
+    try { json(res, 500, { error: 'internal' }); } catch (_) {}
+    try { if (!res.writableEnded) res.end(); } catch (_) {}
+  }
+  /** Read a request body with a hard size cap, then call cb inside a try/catch:
+   *  an exception in a body callback used to reach the crash handler, which
+   *  exits the process, so one bad request could take every session down. */
+  function withBody(req: import('http').IncomingMessage, res: import('http').ServerResponse, cb: (body: string) => void): void {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    let dead = false;
+    req.on('data', (c: Buffer) => {
+      if (dead) return;
+      size += c.length;
+      if (size > MAX_HTTP_BODY_BYTES) {
+        dead = true;
+        json(res, 413, { error: 'body-too-large' }, { Connection: 'close' });
+        res.on('finish', () => { try { req.destroy(); } catch (_) {} });
+        return;
+      }
+      chunks.push(c);
+    });
+    req.on('end', () => {
+      if (dead) return;
+      try { cb(Buffer.concat(chunks).toString('utf8')); } catch (e) { fail500(res, e); }
+    });
+    req.on('error', () => { dead = true; });
+  }
+  function parseObj(text: string): Record<string, any> {
+    try { const v = JSON.parse(text); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch (_) { return {}; }
+  }
+  const remoteOf = (req: import('http').IncomingMessage): string => (req.socket && req.socket.remoteAddress) || '?';
+
+  /** Browser cross-origin guard. A page on another site can POST to
+   *  http://localhost:PORT with no CORS preflight; the request still runs. A
+   *  browser always sends Origin on such a request, so a foreign Origin is
+   *  refused (native clients send none). */
+  function originAllowed(req: import('http').IncomingMessage): boolean {
+    const origin = req.headers.origin;
+    if (!origin || typeof origin !== 'string') return true;
+    let host = '';
+    try { host = new URL(origin).hostname; } catch (_) { return false; }
+    if (LOOPBACK.has(host)) return true;
+    const own = String(req.headers.host || '').replace(/:\d+$/, '').replace(/^\[|\]$/g, '');
+    return host === own;
+  }
+
+  function handleHttp(req: import('http').IncomingMessage, res: import('http').ServerResponse): void {
     const url = new URL(req.url || '/', 'http://localhost');
-    res.setHeader('Access-Control-Allow-Origin', '*');
+    const origin = req.headers.origin;
+    const allowed = originAllowed(req);
+    // CORS only for origins we would serve anyway (loopback / same host).
+    if (typeof origin === 'string' && allowed) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+    }
     res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-    if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return; }
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-eem-admin, x-eem-token');
+    if (req.method === 'OPTIONS') { res.writeHead(allowed ? 204 : 403); res.end(); return; }
+    if (req.method === 'POST' && !allowed) { json(res, 403, { error: 'origin-denied' }); return; }
 
     if (url.pathname === '/health') {
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ ok: true, v: PROTOCOL_VERSION, sessions: sessions.sessions.size }));
+      json(res, 200, { ok: true, v: PROTOCOL_VERSION, sessions: sessions.sessions.size });
       return;
     }
 
     // HTTP fallback: POST /v1/send { ...envelope... } ; GET /v1/poll?sessionId=&since=&timeoutMs=
+    //
+    // Everything except joining needs the caller's resume token (msg.resumeToken
+    // or the x-eem-token header) for (clientId, sessionId): an HTTP caller used
+    // to be able to submit ops "as" any clientId it had read from a lobby.state.
     if (url.pathname === '/v1/send' && req.method === 'POST') {
-      let body = '';
-      req.on('data', (c) => { body += c; });
-      req.on('end', () => {
+      withBody(req, res, (body) => {
         const peer = new Peer({ write() {}, destroy() {} });
         peer.isWs = false; peer.alive = false;
+        peer.addr = remoteOf(req);
         const outbox: WsMessage[] = [];
-        peer.send = (o) => outbox.push(o);
+        peer.send = (o) => { outbox.push(o); };
+        let status = 200;
         try {
           const msg = JSON.parse(body);
+          if (msg && typeof msg === 'object' && msg.kind !== 'session.join' && msg.kind !== 'session.create' &&
+              msg.kind !== 'session.list' && msg.kind !== 'ping' && msg.kind !== 'ui.query') {
+            const sid = String(msg.sessionId || (msg.op && msg.op.sessionId) || '');
+            const s = sid ? sessions.get(sid) : undefined;
+            const cid = typeof msg.clientId === 'string' ? msg.clientId : (msg.op && typeof msg.op.clientId === 'string' ? msg.op.clientId : '');
+            const th = req.headers['x-eem-token'];
+            const token = typeof msg.resumeToken === 'string' ? msg.resumeToken : (Array.isArray(th) ? th[0] : th);
+            const rec = s && cid ? s.clients.get(cid) : undefined;
+            if (s && rec && tokenMatches(token, rec.tokenHash)) {
+              peer.clientId = cid; peer.sessionId = s.sessionId; peer.httpVerified = true;
+            } else {
+              status = 401;
+              outbox.push({ v: 1, kind: 'error', code: 'unauthorized', detail: 'clientId + resumeToken required' });
+            }
+          }
           // HTTP send is synchronous request/response: emulate minimal kinds
-          handleMessage(peer, msg, sessions);
+          if (status === 200) handleMessage(peer, msg, sessions);
         } catch (e) {
           outbox.push({ v: 1, kind: 'error', code: 'bad-json' });
         }
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ ok: true, messages: outbox }));
+        setPeerSession(peer, null); // a one-request peer must not linger in the session index
+        json(res, status, { ok: status === 200, messages: outbox });
       });
       return;
     }
 
     if (url.pathname === '/v1/poll' && req.method === 'GET') {
-      const session = sessions.get(url.searchParams.get('sessionId') || '');
+      const sid = url.searchParams.get('sessionId') || '';
+      if (!pollLimiter.take(remoteOf(req))) { json(res, 429, { error: 'rate-limited' }); return; }
+      const session = sessions.get(sid) || loadSession(sid) || undefined;
       const since = parseInt(url.searchParams.get('since') || '0', 10) || 0;
       if (!session) {
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ v: 1, kind: 'resync.required', head: 0 }));
+        json(res, 200, { v: 1, kind: 'resync.required', head: 0 });
         return;
       }
-      const { ops, needsResync } = sessionStateFor(session, since);
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      if (needsResync) res.end(JSON.stringify({ v: 1, kind: 'resync.required', head: session.revision }));
-      else res.end(JSON.stringify({ v: 1, kind: 'session.state', revision: session.revision, ops }));
+      // A password-protected session's log is readable by its members only.
+      if (session.settings.password || session.settings.visibility !== 'public') {
+        const cid = url.searchParams.get('clientId') || '';
+        const th = req.headers['x-eem-token'];
+        const token = url.searchParams.get('token') || (Array.isArray(th) ? th[0] : th);
+        const rec = cid ? session.clients.get(cid) : undefined;
+        if (!rec || !tokenMatches(token, rec.tokenHash)) { json(res, 403, { error: 'forbidden' }); return; }
+      }
+      const { ops, needsResync } = sessionStateFor(session, since, MAIN);
+      if (needsResync) json(res, 200, { v: 1, kind: 'resync.required', head: session.revision });
+      else json(res, 200, { v: 1, kind: 'session.state', revision: session.revision, ops });
       return;
     }
 
-    // Create an empty session over HTTP (launcher host flow). Returns its code.
-    if (url.pathname === '/v1/session' && req.method === 'POST') {
-      let body = '';
-      req.on('data', (c) => { body += c; });
-      req.on('end', () => {
-        let msg: any = {};
-        try { msg = JSON.parse(body) || {}; } catch (_) { msg = {}; }
-        const sessionId = typeof msg.sessionId === 'string' && msg.sessionId ? msg.sessionId
-          : 'sess_' + crypto.randomBytes(4).toString('hex');
-        if (sessions.get(sessionId) && sessions.get(sessionId)!.clients.size > 0) {
-          res.writeHead(200, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ error: 'session-exists' }));
+    // Put a connected Eden client into a session, on the browser's say-so.
+    //
+    // Read over HTTP because the launcher is HTTP; it forwards to the same
+    // client.join message a websocket caller would send, so there is one
+    // implementation of the decision. Admin-gated: it can place any client into
+    // any session, and the admission check still runs server-side.
+    if (url.pathname === '/v1/client/join' && req.method === 'POST') {
+      withBody(req, res, (jb) => {
+        const msg = parseObj(jb);
+        // Same convention as /admin/api: open when no token is configured.
+        // The x-eem-admin header is the way in. ?token= still works for one
+        // release (older launchers) and is logged as deprecated: a token in a
+        // URL ends up in proxies and access logs.
+        if (!isAdmin(req)) {
+          const qt = url.searchParams.get('token');
+          if (qt && adminToken && safeEqual(qt, adminToken)) {
+            log.warn('http.deprecated_query_token', { detail: '/v1/client/join: ?token= is deprecated, send the x-eem-admin header' });
+          } else {
+            json(res, 403, { error: 'admin-denied' });
+            return;
+          }
+        }
+        const want = typeof msg.clientId === 'string' ? msg.clientId : '';
+        let found: Peer | null = null;
+        for (const p of peers) { if (p && p.alive && p.clientId === want) { found = p; break; } }
+        if (!found) for (const p of peers) { if (p && p.alive && p.listenId === want) { found = p; break; } }
+        if (!found) {
+          json(res, 200, { error: 'unknown-client', detail: want });
           return;
         }
+        ensureLoaded(msg);
+        const chk3 = checkJoin(sessions, {
+          v: 1, kind: 'session.join', sessionId: msg.sessionId, code: msg.code
+        } as WsMessage);
+        if (!chk3.ok) {
+          json(res, 200, { error: chk3.code, detail: chk3.detail || '' });
+          return;
+        }
+        const s3 = chk3.session;
+        if (!s3) { json(res, 404, { error: 'unknown-session' }); return; }
+        found.send({
+          v: 1, kind: 'join.request',
+          sessionId: s3.sessionId, code: s3.code || '',
+          via: 'server', forClientId: want
+        });
+        logEvent('client-join', `${want} -> ${s3.sessionId} (launcher)`, s3.sessionId, want);
+        json(res, 200, { ok: true, clientId: want, sessionId: s3.sessionId });
+      });
+      return;
+    }
+
+    // JOIN over HTTP, for the launcher and for anything else that is not a
+    // websocket. Same admission check as the websocket path, on purpose:
+    // password, version gate, capacity and required mods, in that order, and the
+    // same codes. A second set of rules here would be a second set of bugs.
+    if (url.pathname === '/v1/join' && req.method === 'POST') {
+      withBody(req, res, (jb) => {
+        const msg = parseObj(jb);
+        const addr = remoteOf(req);
+        const ref = normalizeCode(msg.code || '') || String(msg.sessionId || '');
+        const pwKey = ref + '|' + addr;
+        if (!pwLimiter.allowed(pwKey) || !codeLimiter.allowed(addr)) { json(res, 429, { error: 'rate-limited' }); return; }
+        ensureLoaded(msg);
+        const chk = checkJoin(sessions, {
+          v: 1, kind: 'session.join', sessionId: msg.sessionId, code: msg.code, password: msg.password
+        } as WsMessage);
+        if (!chk.ok) {
+          if (chk.code === 'wrong-password') pwLimiter.fail(pwKey);
+          else if (chk.code === 'bad-code') codeLimiter.fail(addr);
+          json(res, 200, { error: chk.code, detail: chk.detail || '', missing: chk.missing || [] });
+          return;
+        }
+        // checkJoin answers ok/isNew for an id it has never seen (the websocket
+        // path creates the session implicitly). Over HTTP there is nothing to
+        // hand back: dereferencing the null session here crashed the process.
+        const s = chk.session;
+        if (!s) { json(res, 404, { error: 'unknown-session', detail: String(msg.sessionId || '') }); return; }
+        // The launcher needs the code to show the user, and it is the only
+        // credential of a private lobby, so it is returned only when the caller
+        // already supplied it or the lobby is public. (Handing it to anyone who
+        // guessed a sessionId defeated the private-lobby rule.)
+        const mayShowCode = !!msg.code || s.settings.visibility === 'public';
+        json(res, 200, {
+          ok: true, sessionId: s.sessionId, code: mayShowCode ? (s.code || '') : '',
+          players: connectedCount(s), maxPlayers: s.settings.maxPlayers
+        });
+      });
+      return;
+    }
+
+    if (url.pathname === '/v1/session' && req.method === 'POST') {
+      withBody(req, res, (body) => {
+        const msg = parseObj(body);
+        const addr = remoteOf(req);
+        if (!createLimiter.allowed(addr)) { json(res, 429, { error: 'rate-limited' }); return; }
+        createLimiter.fail(addr); // counts every create; the window is the limit
+        let sessionId = typeof msg.sessionId === 'string' && msg.sessionId ? msg.sessionId : '';
+        if (!sessionId) sessionId = 'sess_' + crypto.randomBytes(4).toString('hex');
+        if (!SESSION_ID_RE.test(sessionId)) { json(res, 400, { error: 'bad-session-id' }); return; }
+        // A session that exists (in memory or on disk) is not re-created: its
+        // settings, including the password, are not for a stranger to overwrite.
+        const existing = sessions.get(sessionId) || loadSession(sessionId);
+        if (existing && (existing.clients.size > 0 || existing.revision > 0)) {
+          json(res, 200, { error: 'session-exists' });
+          return;
+        }
+        if (!existing && sessions.sessions.size >= MAX_SESSIONS) { json(res, 503, { error: 'server-full' }); return; }
         const session = sessions.getOrCreate(sessionId);
-        // Apply creation settings (same rules as WS session.create).
-        const { sanitizeSettings: sanitizeCreateSettings }: {
-          sanitizeSettings(input: unknown): SettingsInput;
-        } = require('./protocol.ts');
-        const { hashPassword: hashCreatePassword }: {
-          hashPassword(password: string, salt: string): string;
-        } = require('./session.ts');
         // The whole body is passed through the sanitizer, which ignores keys it
         // does not know: that way `visibility`, `title` and `topic` work at the
         // top level exactly like they do inside `settings`, and a new field
-        // needs no change here. `settings` still wins on conflict, because it is
-        // the more explicit of the two.
-        const s = sanitizeCreateSettings(Object.assign({}, msg, msg.settings || {}));
+        // needs no change here. `settings` still wins on conflict.
+        const s = sanitizeSettings(Object.assign({}, msg, msg.settings || {}));
         applySettings(session, s);
         if (!session.code) sessions.assignCode(session);
+        session.lastActive = Date.now();
+        persistMeta(session);
         logEvent('session-create', `code ${session.code} via HTTP`, sessionId, '');
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ sessionId, code: session.code }));
+        json(res, 200, { sessionId, code: session.code });
       });
       return;
     }
@@ -1268,8 +2063,7 @@ const admin = createAdmin({
       if (search) q.search = search.slice(0, 64);
       const lobbies = listLobbies(sessions.sessions.values(), q);
       log.info('lobby.discovery', { count: lobbies.length, filtered: !!q.search, all: !!q.visibility });
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ v: 1, lobbies, server: EEM_VERSION }));
+      json(res, 200, { v: 1, lobbies, server: EEM_VERSION });
       return;
     }
 
@@ -1286,13 +2080,25 @@ const admin = createAdmin({
         process.version,
         `${os.platform()} ${os.arch()}`
       );
-      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-      res.end(JSON.stringify(info));
+      json(res, 200, info, { 'Cache-Control': 'no-store' });
       return;
     }
 
-    // Web admin console (page + JSON API). Async handler: fire and forget
-    // (it ends the response itself when it handles the route).
+    // Server -> launcher events, for the button that opens the web UI in a
+    // browser. Read-only and untokened on purpose: it carries a view name and
+    // the session the caller is already in, and it says nothing about anyone
+    // else. The launcher polls it, so the whole transport is a bounded array
+    // and a monotonic counter - no socket, no subscription, nothing to
+    // reconnect after a restart.
+    if (req.method === 'GET' && url.pathname === '/v1/ui') {
+      const since = parseInt(url.searchParams.get('since') || '0', 10) || 0;
+      json(res, 200, { events: uiEvents.filter((e) => e.seq > since) }, { 'Cache-Control': 'no-store' });
+      return;
+    }
+
+    // Web admin console (page + JSON API). Async handler: it ends the response
+    // itself when it handles the route; a route it does not know is a 404 (it
+    // used to be dropped, leaking one socket per request).
     // Only the slash-less form redirects — '/admin/' is the real page route and
     // must fall through to the startsWith() branch below (redirecting it here
     // would loop 302 -> '/admin/' -> 302 forever).
@@ -1302,90 +2108,203 @@ const admin = createAdmin({
       return;
     }
     if (url.pathname.startsWith('/admin/')) {
-      admin.handleAdmin(req, res, url).catch(() => {
-        try { res.writeHead(500, { 'Content-Type': 'application/json' }); res.end('{}'); } catch (_) {}
-      });
+      admin.handleAdmin(req, res, url).then((handled) => {
+        if (!handled) json(res, 404, { error: 'not-found' });
+      }).catch((e) => fail500(res, e));
       return;
     }
 
-    res.writeHead(404, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ error: 'not-found' }));
+    json(res, 404, { error: 'not-found' });
+  }
+
+  const httpServer: import('http').Server = http.createServer(
+    (req: import('http').IncomingMessage, res: import('http').ServerResponse) => {
+      try { handleHttp(req, res); } catch (e) { fail500(res, e); }
+    });
+  httpServer.on('clientError', (_err: Error, socket: import('net').Socket) => {
+    try { if (socket.writable) socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n'); else socket.destroy(); } catch (_) {}
   });
 
   // Raw WebSocket upgrade handling
   const DBG = !!process.env.EEM_DEBUG;
   const dbg = (...a: unknown[]): void => { if (DBG) console.log('[EEM-DBG]', ...a); };
   httpServer.on('upgrade', (req: import('http').IncomingMessage, socket: import('net').Socket) => {
-    const key = req.headers['sec-websocket-key'];
-    if (!key) { socket.destroy(); return; }
-    const peerLabel = `${socket.remoteAddress}:${socket.remotePort}`;
-    dbg(`upgrade from ${peerLabel} path=${req.url}`);
-    socket.on('close', (hadErr) => dbg(`socket close ${peerLabel} hadError=${hadErr}`));
-    socket.on('error', (e) => dbg(`socket error ${peerLabel}: ${e && (e as Error).message}`));
-    const accept = wsAcceptKey(String(key).trim());
-    const resp = [
-      'HTTP/1.1 101 Switching Protocols',
-      'Upgrade: websocket',
-      'Connection: Upgrade',
-      `Sec-WebSocket-Accept: ${accept}`,
-      '', ''
-    ].join('\r\n');
-    socket.write(resp);
-    const peer = new Peer(socket);
-    peer.isWs = true;
-    peers.add(peer);
-    socket.on('data', (chunk: Buffer) => {
-      dbg(`data ${peerLabel}: ${chunk.length} bytes (buffered ${peer.buf.length})`);
-      // Fast path: adopt the chunk when nothing is buffered (saves an alloc+copy).
-      peer.buf = peer.buf.length ? Buffer.concat([peer.buf, chunk]) : chunk;
-      for (;;) {
-        const parsed = parseClientFrame(peer.buf);
-        if (!parsed) break;
-        if ('error' in parsed) { dbg(`frame error ${peerLabel}: ${parsed.error}`); peer.send({ v: 1, kind: 'error', code: parsed.error }); peer.close(); break; }
-        dbg(`frame ${peerLabel}: opcode=${parsed.frame.opcode} len=${parsed.frame.data.length}`);
-        peer.buf = parsed.rest;
-        const fr = parsed.frame;
-        if (fr.opcode === 0x8) { // close
-          detachPeer(peer); peer.close(); break;
-        } else if (fr.opcode === 0x9) { // ping → pong
-          socket.write(Buffer.from([0x8a, 0x00]));
-        } else if (fr.opcode === 0x1) {
-          let msg: any;
-          try { msg = JSON.parse(fr.data.toString('utf8')); }
-          catch (_) { dbg(`bad json ${peerLabel}: ${fr.data.toString('utf8').slice(0, 120)}`); peer.send({ v: 1, kind: 'error', code: 'bad-json' }); continue; }
-          dbg(`msg ${peerLabel}: kind=${msg && msg.kind}`);
-          try { handleMessage(peer, msg, sessions); }
-          catch (e) { peer.send({ v: 1, kind: 'error', code: 'internal', detail: e instanceof Error ? (e.message || String(e)) : String(e) }); }
+    const refuse = (line: string): void => { try { socket.end(`HTTP/1.1 ${line}\r\nConnection: close\r\n\r\n`); } catch (_) { try { socket.destroy(); } catch (_2) {} } };
+    try {
+      const key = req.headers['sec-websocket-key'];
+      if (!key) { socket.destroy(); return; }
+      if (!originAllowed(req)) { refuse('403 Forbidden'); return; }
+      const addr = socket.remoteAddress || '?';
+      const perIp = connsByIp.get(addr) || 0;
+      if (peers.size >= MAX_CONN || perIp >= MAX_CONN_IP) { refuse('503 Service Unavailable'); return; }
+      connsByIp.set(addr, perIp + 1);
+      const peerLabel = `${socket.remoteAddress}:${socket.remotePort}`;
+      dbg(`upgrade from ${peerLabel} path=${req.url}`);
+      socket.on('close', (hadErr) => dbg(`socket close ${peerLabel} hadError=${hadErr}`));
+      socket.on('error', (e) => dbg(`socket error ${peerLabel}: ${e && (e as Error).message}`));
+      const accept = wsAcceptKey(String(key).trim());
+      const resp = [
+        'HTTP/1.1 101 Switching Protocols',
+        'Upgrade: websocket',
+        'Connection: Upgrade',
+        `Sec-WebSocket-Accept: ${accept}`,
+        '', ''
+      ].join('\r\n');
+      socket.write(resp);
+      const peer = new Peer(socket);
+      peer.isWs = true;
+      peer.addr = addr;
+      peer.bucket = new TokenBucket(MSG_PER_SEC, MSG_BURST);
+      peers.add(peer);
+      let released = false;
+      const release = (): void => {
+        if (released) return;
+        released = true;
+        const n = (connsByIp.get(addr) || 1) - 1;
+        if (n <= 0) connsByIp.delete(addr); else connsByIp.set(addr, n);
+      };
+      const violate = (code: number, reason: string): void => {
+        dbg(`protocol violation ${peerLabel}: ${reason}`);
+        try { socket.write(Buffer.from([0x88, 0x02, (code >> 8) & 0xff, code & 0xff])); } catch (_) {}
+        detachPeer(peer); peer.close();
+      };
+      const dispatch = (text: string): void => {
+        let msg: any;
+        try { msg = JSON.parse(text); }
+        catch (_) { dbg(`bad json ${peerLabel}: ${text.slice(0, 120)}`); peer.send({ v: 1, kind: 'error', code: 'bad-json' }); return; }
+        if (peer.bucket && !peer.bucket.take()) {
+          peer.dropped += 1;
+          if (peer.dropped % 100 === 1) peer.send({ v: 1, kind: 'error', code: 'rate-limited' });
+          if (peer.dropped > 2000) violate(1008, 'message flood');
+          return;
         }
-      }
-    });
-    socket.on('close', () => detachPeer(peer));
-    socket.on('error', () => detachPeer(peer));
-    // NOTE: on some stacks a graceful FIN surfaces as 'end' with no 'close'
-    // following (observed on upgraded sockets). Treat it as a departure too.
-    socket.on('end', () => { detachPeer(peer); try { socket.destroy(); } catch (_) {} });
+        peer.dropped = 0;
+        dbg(`msg ${peerLabel}: kind=${msg && msg.kind}`);
+        try { handleMessage(peer, msg, sessions); }
+        catch (e) { peer.send({ v: 1, kind: 'error', code: 'internal', detail: e instanceof Error ? (e.message || String(e)) : String(e) }); }
+      };
+      socket.on('data', (chunk: Buffer) => {
+        if (!peer.alive) return;
+        peer.lastRx = Date.now();
+        dbg(`data ${peerLabel}: ${chunk.length} bytes (buffered ${peer.buf.length})`);
+        // Fast path: adopt the chunk when nothing is buffered (saves an alloc+copy).
+        peer.buf = peer.buf.length ? Buffer.concat([peer.buf, chunk]) : chunk;
+        for (;;) {
+          const parsed = parseClientFrame(peer.buf, MAX_FRAME_BYTES);
+          if (!parsed) break;
+          if ('error' in parsed) { violate(parsed.error === 'frame-too-large' ? 1009 : 1002, parsed.error); return; }
+          dbg(`frame ${peerLabel}: opcode=${parsed.frame.opcode} len=${parsed.frame.data.length}`);
+          peer.buf = parsed.rest;
+          const fr = parsed.frame;
+          if (fr.opcode === 0x8) { // close: answer it, then go
+            try { socket.write(Buffer.from([0x88, 0x00])); } catch (_) {}
+            detachPeer(peer); peer.close(); return;
+          } else if (fr.opcode === 0x9) { // ping → pong
+            try { socket.write(Buffer.from([0x8a, 0x00])); } catch (_) {}
+          } else if (fr.opcode === 0x1 || fr.opcode === 0x0) {
+            if (fr.opcode === 0x1 && peer.fragParts) { violate(1002, 'new message inside a fragmented one'); return; }
+            if (fr.opcode === 0x0 && !peer.fragParts) { violate(1002, 'stray continuation frame'); return; }
+            if (fr.opcode === 0x1 && fr.fin) { dispatch(fr.data.toString('utf8')); continue; }
+            // Fragmented text message: reassemble under the same size cap.
+            if (fr.opcode === 0x1) { peer.fragParts = []; peer.fragLen = 0; }
+            (peer.fragParts as Buffer[]).push(fr.data);
+            peer.fragLen += fr.data.length;
+            if (peer.fragLen > MAX_FRAME_BYTES) { violate(1009, 'fragmented message too large'); return; }
+            if (fr.fin) {
+              const whole = Buffer.concat(peer.fragParts as Buffer[]).toString('utf8');
+              peer.fragParts = null; peer.fragLen = 0;
+              dispatch(whole);
+            }
+          } else if (fr.opcode === 0x2) {
+            // binary is not part of the protocol: ignored
+          }
+        }
+        // A partial frame may not sit in the buffer beyond the frame cap.
+        if (peer.buf.length > MAX_FRAME_BYTES + 16) violate(1009, 'buffer overflow');
+      });
+      socket.on('close', () => { detachPeer(peer); release(); });
+      socket.on('error', () => { detachPeer(peer); release(); });
+      // NOTE: on some stacks a graceful FIN surfaces as 'end' with no 'close'
+      // following (observed on upgraded sockets). Treat it as a departure too.
+      socket.on('end', () => { detachPeer(peer); release(); try { socket.destroy(); } catch (_) {} });
+    } catch (e) {
+      log.warn('ws.upgrade_error', { detail: e instanceof Error ? e.message : String(e) });
+      try { socket.destroy(); } catch (_) {}
+    }
   });
 
   function detachPeer(peer: Peer): void {
     peers.delete(peer);
     peer.alive = false;
     try {
-      if (peer.sessionId && peer.clientId) {
-        const s = sessions.get(peer.sessionId);
+      const sid = peer.sessionId;
+      const cid = peer.clientId;
+      setPeerSession(peer, null);
+      if (sid && cid) {
+        const s = sessions.get(sid);
         if (s) {
           // Keep client record (lastAck/role) for reconnect, drop live socket + presence.
-          const rec = s.clients.get(peer.clientId);
-          if (rec) { rec.ws = null; rec.connected = false; }
-          s.presence.delete(peer.clientId);
-          for (const [ent, lock] of s.locks) {
-            if (lock.clientId === peer.clientId) s.locks.delete(ent);
+          const rec = s.clients.get(cid);
+          // Only the connection that OWNS the record may mark it gone: after a
+          // reconnect the stale socket closes later, and it used to flip the
+          // live client to disconnected and delete its locks and presence.
+          if (rec && rec.ws === peer) {
+            rec.ws = null; rec.connected = false;
+            const hadPresence = s.presence.delete(cid);
+            for (const [ent, lock] of s.locks) {
+              if (lock.clientId === cid) s.locks.delete(ent);
+            }
+            s.lastActive = Date.now();
+            // Tell survivors: membership/presence changed (unless shutting down).
+            if (!shuttingDown) {
+              try { broadcastLobby(s); } catch (_) {}
+              if (hadPresence) { try { broadcastPresence(s); } catch (_) {} }
+            }
           }
-          // Tell survivors: membership/presence changed (unless shutting down).
-          if (!shuttingDown) { try { broadcastLobby(s); } catch (_) {} }
         }
       }
     } catch (_) {}
   }
+
+  let lastPingAt = Date.now();
+  /** Periodic housekeeping: expire stale locks, unload idle empty sessions. */
+  function sweep(): void {
+    const now = Date.now();
+    try {
+      for (const s of sessions.sessions.values()) {
+        // Locks: a lock is released when its holder has been silent for the TTL.
+        let changed = false;
+        for (const [ent, l] of s.locks) {
+          const touched = Math.max(l.since, lockTouch.get(s.sessionId + '|' + l.clientId) || 0);
+          if (now - touched > LOCK_TTL_MS) { s.locks.delete(ent); changed = true; }
+        }
+        if (changed) {
+          broadcast(s, { v: 1, kind: 'lock.state', locks: Array.from(s.locks.entries()).map(([entityId, l]) => ({ entityId, clientId: l.clientId })) }, null);
+        }
+      }
+      // Sessions nobody is connected to for a while are unloaded from memory
+      // (their ops, meta and snapshots stay on disk and come back on the next
+      // join). A never-used empty session is forgotten entirely.
+      for (const s of Array.from(sessions.sessions.values())) {
+        if (connectedCount(s) > 0) continue;
+        if (now - (s.lastActive || s.createdAt) < IDLE_SESSION_MS) continue;
+        if (s.revision === 0 && s.clients.size === 0) { if (s.code) diskCodes.delete(s.code); sessions.close(s.sessionId); fileLog.remove(s.sessionId); }
+        else { persistMeta(s); sessions.close(s.sessionId); }
+        for (const k of Array.from(lockTouch.keys())) if (k.startsWith(s.sessionId + '|')) lockTouch.delete(k);
+      }
+      // Liveness: ping everybody every PING_MS; cut off peers that have said
+      // nothing for 2.5 intervals (a half-open socket otherwise lives forever).
+      const pingNow = now - lastPingAt >= PING_MS;
+      if (pingNow) lastPingAt = now;
+      for (const p of Array.from(peers)) {
+        if (!p.isWs || !p.alive) continue;
+        if (now - p.lastRx > PING_MS * 2.5) { detachPeer(p); p.close(); continue; }
+        if (pingNow) { try { p.socket.write(Buffer.from([0x89, 0x00])); } catch (_) {} }
+      }
+    } catch (e) { log.warn('server.sweep_error', { detail: e instanceof Error ? e.message : String(e) }); }
+  }
+  const sweepTimer = setInterval(sweep, Math.min(PING_MS, 5000));
+  if (sweepTimer.unref) sweepTimer.unref();
 
   // Autosave: every 5 min, snapshot dirty sessions (head past snapshot).
   // Complements the every-100-ops snapshot in op.submit. Broadcasts
@@ -1401,15 +2320,36 @@ const admin = createAdmin({
   }, 5 * 60 * 1000);
   if (autoTimer.unref) autoTimer.unref();
 
+  // Every accepted TCP socket, so shutdown can destroy the ones http.close()
+  // waits on forever (keep-alive HTTP, half-open upgrades, slow readers).
+  const rawSockets = new Set<import('net').Socket>();
+  httpServer.on('connection', (s: import('net').Socket) => {
+    rawSockets.add(s);
+    s.once('close', () => { rawSockets.delete(s); });
+  });
+  let closing: Promise<void> | null = null;
+
   function close(): Promise<void> {
+    if (closing) return closing;
     shuttingDown = true;
     try { clearInterval(autoTimer); } catch (_) {}
+    try { clearInterval(sweepTimer); } catch (_) {}
+    for (const t of presenceTimers.values()) { try { clearTimeout(t); } catch (_) {} }
+    presenceTimers.clear();
     for (const p of peers) { try { p.close(); } catch (_) {} }
     peers.clear();
-    return new Promise((resolve) => httpServer.close(() => resolve()));
+    lockTouch.clear();
+    closing = new Promise((resolve) => {
+      // Not listening (never started, or already closed) is not an error here.
+      try { httpServer.close(() => resolve()); } catch (_) { resolve(); }
+      try { (httpServer as unknown as { closeAllConnections?: () => void }).closeAllConnections?.(); } catch (_) {}
+      for (const s of Array.from(rawSockets)) { try { s.destroy(); } catch (_) {} }
+      rawSockets.clear();
+    });
+    return closing;
   }
 
-  return { httpServer, sessions, peers, handleMessage, broadcast, close };
+  return { httpServer, sessions, peers, handleMessage, broadcast, sweep, close };
 }
 
-module.exports = { createServer, parseClientFrame, encodeServerFrame };
+module.exports = { createServer, parseClientFrame, encodeServerFrame, fragmentText };

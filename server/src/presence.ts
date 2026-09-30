@@ -1,9 +1,13 @@
 'use strict';
 // Presence: ephemeral per-client state, throttled, never persisted.
 import type { PresenceEntry, SessionState, WsMessage } from './types.ts';
-const { peerPalette } = require('./palette.ts');
+const { peerPalette, hexToRgb, PEER_PALETTE } = require('./palette.ts');
+const { cleanText }: { cleanText(v: unknown, max: number): string | undefined } = require('./protocol.ts');
 
-const INBOUND_MIN_INTERVAL_MS = 100; // 10 Hz cap per client
+// K3: clients send at most 4 Hz, and only on change. The server does not drop a
+// faster update (that would lose the LAST position of a player who stops); it
+// coalesces: the latest values are stored and go out on the next fan-out.
+const INBOUND_MIN_INTERVAL_MS = 250;
 const FANOUT_INTERVAL_MS = 500;      // 2 Hz fan-out
 
 // The 40 colours the picker offers (8 hues x 5 tones), generated into
@@ -34,7 +38,15 @@ const PEER_COLORS: number[][] = peerPalette();
  * `colorIndex`, which the draw side uses to pick a label. A custom colour gets
  * -1, which every reader already treats as "no cell", rather than a lie.
  */
-function sanitizeColor(input: unknown): number[] | null {
+function sanitizeColor(input0: unknown): number[] | null {
+  // "#rrggbb" (any case) is accepted and normalised: lower-cased, then turned
+  // into the same [r,g,b] triple every other path stores.
+  let input: unknown = input0;
+  if (typeof input === 'string') {
+    const hex = input.trim().toLowerCase();
+    if (!/^#[0-9a-f]{6}$/.test(hex)) return null;
+    input = hexToRgb(hex);
+  }
   if (!Array.isArray(input) || input.length !== 3) return null;
   const r = Number(input[0]);
   const g = Number(input[1]);
@@ -48,40 +60,130 @@ function sanitizeColor(input: unknown): number[] | null {
   return [q(r), q(g), q(b)];
 }
 
-/** Update presence for clientId; return 'throttled' if within INBOUND_MIN_INTERVAL_MS. */
-function updatePresence(session: SessionState, clientId: string, presence: WsMessage, now?: number): { status: string } {
+const MAX_SELECTION = 64;
+const MAX_NAME = 32;
+const HEX_RE = /^#[0-9a-f]{6}([0-9a-f]{2})?$/;
+const ENTITY_RE = /^[A-Za-z0-9_.:-]{1,64}$/;
+
+/** K6: a colour as '#rrggbb' or '#rrggbbaa' (lower case), or null.
+ *  A legacy [r,g,b] triple in 0..1 is accepted and converted. */
+function sanitizeHexColor(input: unknown): string | null {
+  if (typeof input === 'string') {
+    const hex = input.trim().toLowerCase();
+    return HEX_RE.test(hex) ? hex : null;
+  }
+  const rgb = sanitizeColor(input);
+  if (!rgb) return null;
+  return '#' + rgb.map((n) => ('0' + Math.round(n * 255).toString(16)).slice(-2)).join('');
+}
+
+/** '#rrggbb[aa]' -> [r,g,b,a] in 0..1 (what SQF draws with). */
+function hexToRgba(hex: string): number[] {
+  const rgb = hexToRgb(hex.slice(0, 7)) || [1, 1, 1];
+  const a = hex.length === 9 ? Number((parseInt(hex.slice(7, 9), 16) / 255).toFixed(3)) : 1;
+  return [rgb[0], rgb[1], rgb[2], a];
+}
+
+/** A stable colour for a client that never chose one, so two peers do not
+ *  both draw as the same default. */
+function defaultColor(clientId: string): string {
+  let h = 5381;
+  for (let i = 0; i < clientId.length; i++) h = ((h * 33) + clientId.charCodeAt(i)) >>> 0;
+  return PEER_PALETTE[h % PEER_PALETTE.length];
+}
+
+/** The colour a client is known by: its chosen one, else its presence colour, else a stable default. */
+function clientColor(session: SessionState, clientId: string): string {
+  const c = session.clients.get(clientId);
+  if (c && c.color) return c.color;
+  const p = session.presence.get(clientId);
+  if (p && p.color) return p.color;
+  return defaultColor(clientId);
+}
+
+function isFiniteVec(v: unknown, n: number): v is number[] {
+  return Array.isArray(v) && v.length === n && v.every((x) => typeof x === 'number' && Number.isFinite(x));
+}
+
+/** K3 camera: [[x,y,z],[dx,dy,dz]]. The pre-K3 addon sends [[x,y,z], heading]
+ *  (a number), still accepted. Anything else is dropped, not relayed. */
+function sanitizeCamera(v: unknown): unknown {
+  if (!Array.isArray(v) || v.length !== 2 || !isFiniteVec(v[0], 3)) return null;
+  const d = v[1];
+  if (isFiniteVec(d, 3)) return [v[0].slice(), d.slice()];
+  if (typeof d === 'number' && Number.isFinite(d)) return [v[0].slice(), d];
+  return null;
+}
+
+/** K3 editing: one entity uuid, or ''. */
+function sanitizeEditing(v: unknown): string {
+  return typeof v === 'string' && ENTITY_RE.test(v) ? v : '';
+}
+
+function sanitizeSelection(v: unknown): string[] {
+  if (!Array.isArray(v)) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const x of v) {
+    if (out.length >= MAX_SELECTION) break;
+    if (typeof x !== 'string' || !ENTITY_RE.test(x) || seen.has(x)) continue;
+    seen.add(x); out.push(x);
+  }
+  return out;
+}
+
+/** Update presence for clientId. Every field is sanitised; a field the client
+ *  did not send keeps its previous value. `changed` is false when nothing that
+ *  peers see differs from before (K3: relay only on change).
+ *  `identity` is true when the name or colour changed (persisted by the caller). */
+function updatePresence(session: SessionState, clientId: string, presence: WsMessage, now?: number): { status: string; changed: boolean; identity: boolean } {
   now = now === undefined ? Date.now() : now;
   const prev = session.presence.get(clientId);
-  if (prev && now - prev.updatedAt < INBOUND_MIN_INTERVAL_MS) {
-    return { status: 'throttled' };
-  }
-  // A client that never sent a colour gets the default index 0, so the marker is
-  // always defined: the draw side must never have to invent one.
-  const color = sanitizeColor(presence.color) || PEER_COLORS[0];
+  const rec = session.clients.get(clientId);
+  const fresh = !prev;
+
+  const hexIn = presence.color === undefined ? null : sanitizeHexColor(presence.color);
+  const color = hexIn || (rec && rec.color) || (prev && prev.color) || defaultColor(clientId);
+  const camera = presence.camera === undefined ? (prev ? prev.camera : null) : sanitizeCamera(presence.camera);
+  const selection = presence.selection === undefined ? (prev ? prev.selection : []) : sanitizeSelection(presence.selection);
+  const editing = presence.editing === undefined ? (prev ? prev.editing : '') : sanitizeEditing(presence.editing);
+  const rgba = hexToRgba(color);
+
+  const before = prev ? JSON.stringify([prev.camera, prev.selection, prev.editing, prev.color]) : '';
   const entry: PresenceEntry = {
-    clientId,
-    selection: Array.isArray(presence.selection) ? (presence.selection as string[]).slice(0, 50) : [],
-    camera: presence.camera || null,
-    editing: presence.editing || null,
-    color,
-    colorIndex: PEER_COLORS.findIndex((p) => p[0] === color[0] && p[1] === color[1] && p[2] === color[2]),
+    clientId, selection, camera, editing: editing as unknown, color,
+    rgb: rgba,
+    colorIndex: PEER_COLORS.findIndex((p) => {
+      const q = hexToRgb(color.slice(0, 7)) || [0, 0, 0];
+      return Math.abs(p[0] - q[0]) < 0.006 && Math.abs(p[1] - q[1]) < 0.006 && Math.abs(p[2] - q[2]) < 0.006;
+    }),
     updatedAt: now
   };
   session.presence.set(clientId, entry);
-  return { status: 'ok' };
+  let identity = false;
+  if (hexIn && rec && rec.color !== hexIn) { rec.color = hexIn; identity = true; }
+  const changed = fresh || before !== JSON.stringify([entry.camera, entry.selection, entry.editing, entry.color]);
+  return { status: changed ? 'ok' : 'unchanged', changed, identity };
 }
 
-/** Build a presence.state client list merged with display name/role. */
+/** Build a presence.state client list (K3): identity from the client record,
+ *  everything else from the sanitised entry. */
 function presenceList(session: SessionState): (PresenceEntry & { name: string; role: string })[] {
-  // Merge display names/roles from client records so Eden can show WHO is
-  // where without a second lookup (the "real multiplayer" feel).
   return Array.from(session.presence.values()).map((p) => {
     const c = session.clients.get(p.clientId);
-    return Object.assign({}, p, { name: c ? c.name : p.clientId, role: c ? c.role : 'editor' });
+    return Object.assign({}, p, {
+      name: c ? c.name : p.clientId,
+      role: c ? c.role : 'editor',
+      color: (c && c.color) || p.color || defaultColor(p.clientId)
+    });
   });
 }
 
+/** Display names go through the same bound everywhere presence carries one. */
+function presenceName(v: unknown): string | undefined { return cleanText(v, MAX_NAME); }
+
 module.exports = {
-  updatePresence, presenceList, sanitizeColor,
-  PEER_COLORS, INBOUND_MIN_INTERVAL_MS, FANOUT_INTERVAL_MS
+  updatePresence, presenceList, sanitizeColor, sanitizeHexColor, hexToRgba, defaultColor, clientColor,
+  sanitizeCamera, sanitizeEditing, sanitizeSelection, presenceName,
+  PEER_COLORS, INBOUND_MIN_INTERVAL_MS, FANOUT_INTERVAL_MS, MAX_SELECTION, MAX_NAME
 };

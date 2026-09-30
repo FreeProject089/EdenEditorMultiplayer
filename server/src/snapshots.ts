@@ -2,24 +2,62 @@
 // Snapshots: fold op log into mission state, restore, validate, compact.
 import type { MissionState, Op, SessionState, Snapshot } from './types.ts';
 
+const { FORBIDDEN_KEYS }: { FORBIDDEN_KEYS: Set<string> } = require('./protocol.ts');
+
+/** A prototype-less map. Entity ids and attribute keys come from clients, and a
+ *  plain `{}` answers `map['toString']` / `map['hasOwnProperty']` with an
+ *  inherited function: a transform on an id that was never created then found a
+ *  "live entity" and wrote onto Object.prototype's method. With no prototype,
+ *  the only keys are the ones somebody stored. */
+function nullMap<T>(src?: unknown): Record<string, T> {
+  const m: Record<string, T> = Object.create(null);
+  if (src && typeof src === 'object') {
+    for (const k of Object.keys(src as object)) m[k] = (src as Record<string, T>)[k];
+  }
+  return m;
+}
+
+/** A state whose id-keyed maps are prototype-less (entities, mission, attrs). */
+function asState(s: MissionState | null | undefined): MissionState {
+  const out: MissionState = { entities: nullMap(s && s.entities), mission: nullMap(s && s.mission) };
+  if (s && s.connections) out.connections = s.connections;
+  for (const id of Object.keys(out.entities)) {
+    const e = out.entities[id];
+    if (e && e.attrs) e.attrs = nullMap(e.attrs);
+  }
+  return out;
+}
+
 function emptyMissionState(): MissionState {
-  return { entities: {}, mission: {} };
+  return { entities: nullMap(), mission: nullMap() };
+}
+
+/** A well-formed 3-vector (copied), else the fallback. The fold must never
+ *  throw on a bad log entry: one poisoned op used to make every later
+ *  snapshot, diff, verify and join throw for the life of the session. */
+function vec3(v: unknown, fallback: number[] | null): number[] | null {
+  if (Array.isArray(v) && v.length === 3 && v.every((n) => typeof n === 'number' && Number.isFinite(n))) return (v as number[]).slice();
+  return fallback;
 }
 
 /** Apply one stamped op to a folded state (mutates + returns `state`). */
 function applyOpToState(state: MissionState, op: Op): MissionState {
   const id = op.entityId;
+  if (typeof id !== 'string' || FORBIDDEN_KEYS.has(id)) return state;
   const p: Record<string, unknown> = (op.payload && typeof op.payload === 'object' && !Array.isArray(op.payload)
     ? op.payload as Record<string, unknown> : {});
   switch (op.type) {
     case 'entity.create':
       state.entities[id] = {
         entityId: id, kind: str(p.kind, 'Object'), class: str(p.class, ''),
-        position: p.position ? (p.position as number[]).slice() : [0, 0, 0],
-        rotation: p.rotation ? (p.rotation as number[]).slice() : [0, 0, 0],
-        attrs: Object.assign({}, (p.attrs as Record<string, unknown>) || {}),
+        position: vec3(p.position, [0, 0, 0]) as number[],
+        rotation: vec3(p.rotation, [0, 0, 0]) as number[],
+        attrs: Object.assign(nullMap<unknown>(), (p.attrs && typeof p.attrs === 'object' && !Array.isArray(p.attrs) ? p.attrs : {}) as Record<string, unknown>),
         deleted: false, rev: op.revision
       };
+      // K2: keep the source mod of the class so a joiner (or a restore) can
+      // tell "missing content" from "unknown class". Absent stays absent.
+      if (typeof p.mod === 'string') state.entities[id].mod = p.mod;
       break;
     case 'entity.delete':
       if (state.entities[id]) { state.entities[id].deleted = true; state.entities[id].rev = op.revision; }
@@ -27,19 +65,20 @@ function applyOpToState(state: MissionState, op: Op): MissionState {
       break;
     case 'entity.transform':
       if (!state.entities[id] || state.entities[id].deleted) break;
-      if (p.position) state.entities[id].position = (p.position as number[]).slice();
-      if (p.rotation) state.entities[id].rotation = (p.rotation as number[]).slice();
-      if (p.scale !== undefined) state.entities[id].scale = p.scale as number;
+      if (p.position) state.entities[id].position = vec3(p.position, state.entities[id].position || [0, 0, 0]) as number[];
+      if (p.rotation) state.entities[id].rotation = vec3(p.rotation, state.entities[id].rotation || [0, 0, 0]) as number[];
+      if (typeof p.scale === 'number' && Number.isFinite(p.scale)) state.entities[id].scale = p.scale;
       state.entities[id].rev = op.revision;
       break;
     case 'entity.attribute':
       if (!state.entities[id] || state.entities[id].deleted) break;
-      state.entities[id].attrs = state.entities[id].attrs || {};
+      state.entities[id].attrs = state.entities[id].attrs || nullMap<unknown>();
       // { key, remove: true } clears an attribute. Needed so a revert can
       // reproduce "absent" exactly — setting a value can never remove a key,
       // which would otherwise leave a phantom attribute in the fold.
-      if (p.remove === true) delete state.entities[id].attrs![p.key as string];
-      else state.entities[id].attrs![p.key as string] = p.value;
+      if (typeof p.key !== 'string' || FORBIDDEN_KEYS.has(p.key)) break;
+      if (p.remove === true) delete state.entities[id].attrs![p.key];
+      else state.entities[id].attrs![p.key] = p.value;
       state.entities[id].rev = op.revision;
       break;
     case 'entity.type':
@@ -64,12 +103,17 @@ function applyOpToState(state: MissionState, op: Op): MissionState {
       break;
     }
     case 'mission.attribute':
+      // section + '.' + key always contains a dot, so it can never be __proto__.
       state.mission[(str(p.section, 'Scenario')) + '.' + String(p.key)] = p.value;
       break;
     case 'undo.inverse': {
       // Wrapper: payload carries the fully-resolved inverse op effect.
+      // Never nested (bounds the recursion) and always aimed at the entity the
+      // wrapper names, whatever the inner op claims.
       const inner = p.inverse as Op | undefined;
-      if (inner && inner.type) applyOpToState(state, Object.assign({}, inner, { revision: op.revision }));
+      if (inner && typeof inner === 'object' && inner.type && inner.type !== 'undo.inverse') {
+        applyOpToState(state, Object.assign({}, inner, { revision: op.revision, entityId: op.entityId }));
+      }
       break;
     }
     default:
@@ -92,16 +136,29 @@ function foldOps(ops: Op[], fromRevision?: number): MissionState {
   return state;
 }
 
-/** Fold the full op log into a snapshot at head revision (ring of 10). */
-function buildSnapshot(session: SessionState, label?: string): Snapshot {
-  const state = foldOps(session.ops, 0);
+function isMainOp(o: Op): boolean {
+  return !(typeof o.branch === 'string' && o.branch) || o.branch === 'main';
+}
+
+/** Fold the MAIN line of the op log into a snapshot at head revision (ring of
+ *  10). A snapshot is what a joiner on main starts from, so it must not contain
+ *  the edits of a feature branch that has not been merged. */
+function newSnapshotId(): string {
+  return 'snap_' + require('crypto').randomBytes(4).toString('hex');
+}
+
+function buildSnapshot(session: SessionState, label?: string, by?: { id: string; name: string }): Snapshot {
+  const state = foldOps(session.ops.filter(isMainOp), 0);
   const snap: Snapshot = {
     sessionId: session.sessionId,
     revision: session.revision,
     createdAt: Date.now(),
     label: label || 'auto',
     digest: digestState(state),
-    state
+    state,
+    id: newSnapshotId(),
+    by: by ? by.id : '',
+    byName: by ? by.name : ''
   };
   session.snapshot = snap;
   session.snapshots = session.snapshots || [];
@@ -117,6 +174,7 @@ function buildSnapshot(session: SessionState, label?: string): Snapshot {
 //   rotations use MILLI-INTEGERS (Math.round(x*1000)) so SQF (double-only,
 //   no bitwise ops) computes the identical digest — DJB2 needs no XOR.
 // - connections: `type|from|to` sorted (NO revision: SQF doesn't track them).
+// - the `init` attribute is EXCLUDED (see canonicalState; SQF must skip it too),
 // - mission attributes EXCLUDED (SQF doesn't baseline them in M1).
 function canonicalState(state: MissionState): string {
   const parts: string[] = [];
@@ -126,7 +184,10 @@ function canonicalState(state: MissionState): string {
     if (!e || e.deleted) continue;
     const q = (v: unknown): string => (Array.isArray(v) ? v.map((n) => Math.round(Number(n) * 1000)).join(',') : '');
     const attrs = e.attrs || {};
-    const ak = Object.keys(attrs).sort().map((k) => `${k}=${JSON.stringify(attrs[k])}`).join(';');
+    // `init` is EXCLUDED from the digest: the addon refuses remote init text
+    // unless EEM_allowInit is on, so a peer that refused it can never agree with
+    // one that did. Digest = what every peer is guaranteed to hold.
+    const ak = Object.keys(attrs).filter((k) => k !== 'init').sort().map((k) => `${k}=${JSON.stringify(attrs[k])}`).join(';');
     parts.push([id, e.kind || '', e.class || '', q(e.position), q(e.rotation), ak].join('|'));
   }
   const conns = (state.connections || []).map((c) => `${c.connection}|${c.from}|${c.to}`).sort();
@@ -153,21 +214,49 @@ function digestState(state: MissionState): string {
 // branchList is: an `export` keyword is a SyntaxError in a file this loader
 // requires. The web view and the Eden dialog must read the identical list, and
 // one function is the only way to guarantee it.
-function snapshotList(session: SessionState): { revision: number; createdAt: number; label: string; digest: string }[] {
+function snapshotList(session: SessionState): { id: string; revision: number; createdAt: number; label: string; digest: string; by: string; byName: string }[] {
   return (session.snapshots || []).map((s) => ({
-    revision: s.revision, createdAt: s.createdAt, label: s.label, digest: s.digest
+    id: s.id || '', revision: s.revision, createdAt: s.createdAt, label: s.label, digest: s.digest,
+    by: s.by || '', byName: s.byName || ''
   }));
 }
 
-// Fold the log to an exact revision (for sync.verify). Returns null when the
-// revision predates retained history (caller must answer resync.required).
-function foldToRevision(session: SessionState, rev: number): MissionState | null {
+/** The ops that make up a branch's line, in revision order, no later than
+ *  `upTo`: its parent's line up to the fork revision, then its own ops.
+ *  A branch may fork from ANY branch, so this recurses up the parent chain
+ *  (bounded, and a missing parent counts as main rather than an error). */
+function lineageOps(session: SessionState, name: string, upTo?: number, depth?: number): Op[] {
+  const limit = upTo === undefined ? Infinity : upTo;
+  const d = depth || 0;
+  if (name === 'main' || d > 40) return session.ops.filter((o) => isMainOp(o) && o.revision <= limit);
+  const br = session.branches.get(name);
+  if (!br) return [];
+  const parent = br.parent && br.parent !== name ? br.parent : 'main';
+  const up = lineageOps(session, session.branches.has(parent) ? parent : 'main', Math.min(br.base, limit), d + 1);
+  return up.concat(session.ops.filter((o) => o.branch === name && o.revision <= limit));
+}
+
+// Fold the log to an exact revision (for sync.verify / diff / revert), on the
+// given branch (default main). A branch's state is main up to its fork point plus
+// its own ops. Returns null when the revision predates retained history (caller
+// must answer resync.required).
+function foldToRevision(session: SessionState, rev: number, branch?: string): MissionState | null {
+  const name = branch || 'main';
+  if (name !== 'main') {
+    const br = session.branches.get(name);
+    if (!br) return null;
+    void br;
+    return foldOps(lineageOps(session, name, rev), 0);
+  }
   const base = session.snapshot && session.snapshot.revision <= rev ? session.snapshot : null;
   const from = base ? base.revision : session.compactedBefore;
   if (rev < from) return null;
-  const state: MissionState = base ? JSON.parse(JSON.stringify(base.state)) : emptyMissionState();
-  const ops = session.ops.filter((o) => o.revision > (base ? base.revision : 0) && o.revision <= rev);
-  for (const op of ops) applyOpToState(state, op);
+  // The JSON round trip yields plain objects again: re-wrap the id-keyed maps.
+  const state: MissionState = base ? asState(JSON.parse(JSON.stringify(base.state))) : emptyMissionState();
+  const floor = base ? base.revision : 0;
+  for (const op of session.ops) {
+    if (op.revision > floor && op.revision <= rev && isMainOp(op)) applyOpToState(state, op);
+  }
   return state;
 }
 
@@ -195,7 +284,7 @@ function compact(session: SessionState, keepTail?: number): { compacted: number;
 }
 
 module.exports = {
-  emptyMissionState, applyOpToState, foldOps,
+  emptyMissionState, nullMap, asState, applyOpToState, foldOps,
   buildSnapshot, validateSnapshot, compact,
-  canonicalState, djb2, digestState, snapshotList, foldToRevision
+  canonicalState, djb2, digestState, snapshotList, foldToRevision, lineageOps, newSnapshotId
 };

@@ -20,6 +20,10 @@ export interface ModEntry {
   name: string;
   version?: string;
   workshopId?: string;
+  /** K1: same value as `name`, under the spelling the content list uses. */
+  mod?: string;
+  /** K1: number of classes the mission uses from this mod (content mods only). */
+  classes?: number;
 }
 
 /** Password material stored server-side (never sent to clients). */
@@ -53,6 +57,9 @@ export interface SessionSettings {
    *  of terrains and must not invent one, so it stores and relays a string and
    *  the launcher is where a name gets prettified into "Tanoa (DLC)". */
   map: string;
+  /** K1: terrain class name (worldName). Same value as `map`, under the name
+   *  clients compare against their own worldName. */
+  world: string;
 }
 
 export interface SettingsInput {
@@ -65,6 +72,7 @@ export interface SettingsInput {
   title?: string;
   topic?: string;
   map?: string;
+  world?: string;
 }
 
 /** One entry of the public discovery list (GET /v1/sessions).
@@ -86,6 +94,8 @@ export interface PublicLobby {
     eemVersion: string;
     /** Terrain the scenario is on, as reported by the host's client. */
     map: string;
+    /** K1: terrain the joiner must have (worldName). */
+    world: string;
     branches: number;
 }
 
@@ -104,6 +114,11 @@ export interface ClientRecord {
   mods: ModEntry[];
   /** Branch this client is currently editing (Phase 12). Default 'main'. */
   branch: string;
+  /** sha256 hex of the secret resume token issued at first join. Only the
+   *  holder of the token may re-adopt this clientId (see server.ts). */
+  tokenHash?: string;
+  /** K6: identity colour, '#rrggbb' or '#rrggbbaa'. */
+  color?: string;
 }
 
 /** Ephemeral presence entry (camera/selection), never persisted. */
@@ -112,8 +127,12 @@ export interface PresenceEntry {
   selection: string[];
   camera: unknown;
   editing: unknown;
-  /** Peer marker colour, validated against the palette (see presence.ts). */
-  color?: number[];
+  /** K6: '#rrggbb' or '#rrggbbaa' (lower case). */
+  color?: string;
+  /** The same colour as an [r,g,b] triple in 0..1, for drawing. */
+  rgb?: number[];
+  /** Presence-level identity, mirrored from the client record. */
+  name?: string;
   /** Index in that palette, so a client can show the swatch as selected. */
   colorIndex?: number;
   updatedAt: number;
@@ -160,6 +179,8 @@ export interface MissionEntity {
   objectType?: unknown;
   logicType?: unknown;
   attrs?: Record<string, unknown>;
+  /** K2: configSourceMod of the class ('' = vanilla). Relayed, never trusted. */
+  mod?: string;
   deleted?: boolean;
   rev?: number;
 }
@@ -179,14 +200,21 @@ export interface Snapshot {
   label: string;
   digest: string;
   state: MissionState;
+  /** Stable handle (two snapshots can share a revision). */
+  id?: string;
+  /** clientId / display name of whoever saved it ('' = server autosave). */
+  by?: string;
+  byName?: string;
 }
 
 /** Branch head pointer, conceptually a movable Git ref.
  *  `base` is the main revision the branch forked from; `head` is its own tip. */
 export interface Branch {
   name: string;
-  /** Revision on main where this branch forked. */
+  /** Revision (on `parent`) where this branch forked. */
   base: number;
+  /** Branch this one forked from. Absent == 'main'. */
+  parent?: string;
   /** Highest revision carrying this branch name. */
   head: number;
   /** Per-branch dense sequence counter (1,2,3... with no holes).
@@ -242,6 +270,12 @@ export interface MergeConflict {
   base: unknown;
   ours: unknown;
   theirs: unknown;
+  /** Human-readable one-liner for a UI ("ent_x: both sides changed position"). */
+  text?: string;
+  /** Fields that differ between the two sides (entities only). */
+  fields?: string[];
+  /** What the chosen strategy did with it. */
+  resolution?: 'ours' | 'theirs' | 'unresolved';
 }
 
 /** Outcome of a 3-way merge. */
@@ -272,7 +306,12 @@ export interface SessionState {
   hostId: string | null;
   testProposal: TestProposal | null;
   branches: Map<string, Branch>;
+  /** Names of deleted branches: reserved so a re-created branch can never
+   *  inherit the old ops that still carry the name in the append-only log. */
+  deletedBranches?: Set<string>;
   createdAt: number;
+  /** Last time anybody was connected (ms epoch), for idle-session GC. */
+  lastActive?: number;
 }
 
 /** Active multiplayer test proposal. */
@@ -312,6 +351,7 @@ export interface PeerLike {
   sessionId: string | null;
   clientId: string | null;
   alive: boolean;
+  listenId?: string | null;
   send(obj: WsMessage): void;
   close(): void;
 }

@@ -636,3 +636,19 @@ body {
 .act__dot { width: 8px; height: 8px; border-radius: var(--r-sm); flex: 0 0 auto; background: var(--fg-3); }
 .act__peer b { color: var(--fg-0); font-weight: 600; }
 .act__peer span { color: var(--fg-3); margin-left: auto; font-family: var(--mono); }
+
+/* The mods bar on a lobby row.
+ *
+ * Only rendered when the room declares requiredMods, so it carries the whole
+ * reason it is there: a joiner can see what the map needs and turn it on
+ * without leaving the list. The label states the names, because "a mod is
+ * required" without saying which is a problem report waiting to happen. */
+.lobby__mods {
+  display: flex; align-items: center; gap: var(--sp-2);
+  margin-top: var(--sp-1); padding-top: var(--sp-1);
+  border-top: 1px solid var(--line);
+}
+.lobby__modslabel {
+  flex: 1; min-width: 0; font-size: var(--type-micro); color: var(--warn);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
