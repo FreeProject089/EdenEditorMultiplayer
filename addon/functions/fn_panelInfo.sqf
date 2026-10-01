@@ -37,6 +37,9 @@
     // The colour goes out as the hex string the page and the profile use (K6).
     // Older profiles stored [r,g,b] in 0..1; that is converted here, once.
     private _col = missionNamespace getVariable ["EEM_myColor", ""];
+    // An unset colour is [] (no pick yet): nothing to convert, and passing it
+    // on only logged "toHex needs 3 components" on every panel refresh.
+    if ((_col isEqualType []) && {(count _col) < 3}) then { _col = ""; };
     if (_col isEqualType []) then {
         private _hx = ["toHex", _col] call EEM_fnc_colorHex;
         if ((_hx select 0) isEqualTo true) then { _col = _hx select 1; } else { _col = ""; };
