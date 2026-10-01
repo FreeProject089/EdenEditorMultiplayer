@@ -24,6 +24,8 @@
     private _on = missionNamespace getVariable ["EEM_connected", false];
     if !(_on isEqualType false) then { _on = false; };
     _h set ["connected", _on];
+    _h set ["extState", missionNamespace getVariable ["EEM_extState", "unknown"]];
+    _h set ["eden", is3DEN];
     _h set ["listening", missionNamespace getVariable ["EEM_listening", false]];
     _h set ["clientId", missionNamespace getVariable ["EEM_clientId", ""]];
     _h set ["sessionId", missionNamespace getVariable ["EEM_sessionId", ""]];

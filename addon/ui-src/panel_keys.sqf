@@ -54,6 +54,7 @@
 // panel.disconnected
 // panel.docs.index
 // panel.docs.onlyIn
+// panel.eden.banner
 // panel.empty.docs
 // panel.empty.offline.body
 // panel.empty.offline.how
@@ -73,6 +74,9 @@
 // panel.err.unknown
 // panel.err.unknownMethod
 // panel.err.world
+// panel.ext.body
+// panel.ext.how
+// panel.ext.title
 // panel.git.atRev
 // panel.git.badName
 // panel.git.branches

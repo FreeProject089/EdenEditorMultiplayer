@@ -39,5 +39,9 @@
     if (!(_open isEqualType 0) || {_open < 0} || {_open > 6}) then { _open = 0; };
     missionNamespace setVariable ["EEM_menuTab", _open];
 
+    // Outside Eden (opened from the main menu) init3DEN never ran: start the
+    // transport here, in listen mode, and run a poll-only pump while open.
+    if (!is3DEN) then { [_d] call EEM_fnc_mainStart; };
+
     [_d] call EEM_fnc_panelInit;
     diag_log text format ["[EEM] menuOnLoad: window initialised, view %1", _open];

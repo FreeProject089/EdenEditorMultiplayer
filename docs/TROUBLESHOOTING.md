@@ -57,7 +57,53 @@ l'ouverture du menu.
 
 ---
 
+## `OFFLINE` alors que le serveur tourne : BattlEye a bloqué l'extension
+
+Symptôme : l'onglet HOST (ou le bandeau « server OFFLINE ») dit hors ligne, le
+serveur répond pourtant. Le RPT contient, à chaque appel :
+
+```
+Call extension 'EEM' could not be loaded: Ressources système insuffisantes pour terminer le service demandé.
+```
+
+(en anglais : `... Insufficient system resources exist to complete the requested service.`)
+et le résultat de l'appel est `["",-1,403]`. Vérifiez aussi la ligne de commande
+au début du RPT : `-beservice` signifie que le jeu a été lancé **avec BattlEye**.
+
+Cause : BattlEye refuse de charger une DLL non signée (`EEM_x64.dll`). Le message
+« ressources insuffisantes » est celui de ce blocage, pas un manque de mémoire.
+Cela arrive quand le jeu est lancé par Steam (`-applaunch`), par le lanceur Arma 3
+(BI launcher) ou par `arma3battleye.exe`. Steam ne permet pas de couper BattlEye.
+
+Correctif :
+
+1. Lancer avec **Play** dans le launcher EEM : il démarre `arma3_x64.exe`
+   directement, sans BattlEye et sans `-beservice`. L'édition collaborative d'Eden
+   n'a pas besoin de BattlEye.
+2. Si vous lancez à la main : depuis le BI launcher, onglet **Paramètres**,
+   décochez BattlEye ; ou lancez `arma3_x64.exe` directement (raccourci). Les
+   options de lancement Steam ne suffisent pas à couper BattlEye : passez par
+   l'exécutable.
+3. Vérifiez que `@EEM\EEM_x64.dll` existe (le launcher le montre dans son
+   pre-flight « Extension dans @EEM »). Un `EEM_x64.dll` oublié à la racine d'Arma
+   est signalé par le launcher et `pack_pbo.py --install` : supprimez-le à la main.
+
+---
+
+## La liste des mods du launcher est incomplète
+
+Le launcher lit quatre sources (dossiers `@` du jeu, `!Workshop`, le contenu
+Workshop de **toutes** les bibliothèques Steam, et ce que connaît le launcher
+Arma 3 dans `%LOCALAPPDATA%\Arma 3 Launcher`). Si un mod manque : il n'a pas de
+dossier `addons`, ou sa bibliothèque Steam n'est pas dans
+`steamapps\libraryfolders.vdf`. Voir docs/LAUNCHER.md, « Where mods come from ».
+
+---
+
 ## L'onglet HOST affiche `OFFLINE`
+
+Si le serveur tourne et que le RPT contient `could not be loaded`, c'est la
+section précédente (BattlEye).
 
 L'addon ne joint pas le serveur. Dans l'ordre :
 

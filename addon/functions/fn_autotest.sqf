@@ -627,6 +627,18 @@
     };
     ["AT22.jsonTruncated", _nil22a && {_nil22b} && {_ok22c}, format ["truncatedObject=%1 trailingComma=%2 validControl=%3", _nil22a, _nil22b, _ok22c]] call EEM_fnc_atCheck;
 
+    // AT_EXT - the extension-state classifier, on SYNTHETIC results (no state is
+    // written: the second argument is false). ["",-1,403] is what the engine
+    // answered for every call when BattlEye blocked the DLL (measured 2026-10-01).
+    // An extension that IS loaded and refuses an argument answers a non-empty
+    // message, which must stay "ok": that is a bad request, not a missing DLL.
+    private _x1 = [["", -1, 403], false] call EEM_fnc_extState;
+    private _x2 = [["", -1, 0], false] call EEM_fnc_extState;
+    private _x3 = [[], false] call EEM_fnc_extState;
+    private _x4 = [["ok", 0, 0], false] call EEM_fnc_extState;
+    private _x5 = [["bad url (want ws://host:port/path)", 2, 0], false] call EEM_fnc_extState;
+    ["AT_EXT.extState", ((_x1 isEqualTo "blocked") && {(_x2 isEqualTo "missing")} && {(_x3 isEqualTo "missing")} && {(_x4 isEqualTo "ok")} && {(_x5 isEqualTo "ok")}), format ["403=%1 rc-1=%2 empty=%3 ok=%4 badurl=%5", _x1, _x2, _x3, _x4, _x5]] call EEM_fnc_atCheck;
+
     // AT23 - fragFeed: a valid 2-part reassembly (parts out of order), a fragment
     // whose n disagrees with the first one, and one whose index is outside n.
     // n is fixed by the FIRST fragment: a later one that disagrees could complete

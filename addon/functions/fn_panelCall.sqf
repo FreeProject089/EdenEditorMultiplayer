@@ -158,6 +158,9 @@
         };
         // ---- helpers and the plain vocabulary ---------------------------------
         case "verify": {
+            if (!is3DEN) exitWith {
+                _res = createHashMapFromArray [["ok", false], ["error", "needs-eden"], ["message", (["panel.msg.needsEden"] call EEM_fnc_tr)]];
+            };
             [] call EEM_fnc_menuVerify;
             _res = _ok;
         };

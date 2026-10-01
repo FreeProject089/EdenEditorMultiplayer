@@ -368,7 +368,14 @@
     return emptyState('info', t('panel.empty.session.title'), t('panel.empty.session.body'), null,
       [{ label: t('panel.empty.session.cta'), primary: true, go: 'sessions' }]);
   }
+  /** The game could not load the DLL (BattlEye, or EEM_x64.dll absent): not a server problem. */
+  function extBroken() { var e = S.info && S.info.extState; return e === 'blocked' || e === 'missing'; }
   function serverDownState() {
+    if (extBroken()) {
+      return emptyState('err', t('panel.ext.title'), t('panel.ext.body'), null,
+        [{ label: t('panel.retry'), primary: true, id: 'retry', callName: 'connect', run: function () { act('connect', [], t('panel.connecting')); } },
+         { label: t('panel.empty.docs'), go: 'docs' }], t('panel.ext.how'));
+    }
     return emptyState('err', t('panel.empty.offline.title'), t('panel.empty.offline.body'), SERVER_CMD,
       [{ label: t('panel.retry'), primary: true, id: 'retry', callName: 'connect', run: function () { act('connect', [], t('panel.connecting')); } },
        { label: t('panel.empty.docs'), go: 'docs' }], t('panel.empty.offline.how'));
@@ -623,7 +630,10 @@
          btn(t('panel.disconnect'), '', 'call:disconnect', function () { act('disconnect', [], t('panel.disconnected')); })]
       : [btn(t('panel.connect'), 'primary', 'call:connect', function () { act('connect', [], t('panel.connecting')); })];
     var conn = sheet(t('panel.status.connection'), { state: ins ? 'ok' : (on ? 'info' : 'err'), cls: 'c5', aux: stateMark(st) },
-      on ? null : h('p', { class: 'muted' }, h('b', { text: t('panel.offline.title') }), ' ', t('panel.offline.body')),
+      on ? null : (extBroken()
+        ? h('p', { class: 'muted' }, h('b', { text: t('panel.ext.title') }), ' ', t('panel.ext.body'), ' ', t('panel.ext.how'))
+        : h('p', { class: 'muted' }, h('b', { text: t('panel.offline.title') }), ' ', t('panel.offline.body'))),
+      i.eden === false ? h('p', { class: 'muted', text: t('panel.eden.banner') }) : null,
       kv([[t('panel.status.server'), i.url], [t('panel.status.client'), i.clientId], [t('panel.status.arma'), i.arma],
         [t('panel.status.terrain'), i.world], [t('panel.status.addon'), i.addon], [t('panel.status.profile'), i.profile]]),
       h('div', { class: 'row' }, connBtns));
@@ -1354,7 +1364,7 @@
         else if (view.need === 'session' && !inSession()) pre = needSessionState();
       }
       if (pre) {
-        var sigp = 'pre|' + S.lang + '|' + (i.connected ? 1 : 0) + '|' + (inSession() ? 1 : 0);
+        var sigp = 'pre|' + S.lang + '|' + (i.connected ? 1 : 0) + '|' + (inSession() ? 1 : 0) + '|' + ((i && i.extState) || '');
         if (!force && last && last.sig === sigp) return null;
         var pg = h('div', { class: 'page' }, pre);
         setSub('');

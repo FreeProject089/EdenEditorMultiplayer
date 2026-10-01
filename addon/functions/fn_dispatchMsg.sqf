@@ -66,6 +66,9 @@
         // could be moved into a session by something that is not the authority.
         case "join.request": {
             private _via = _m getOrDefault ["via", ""];
+            // Outside Eden there is no world to apply a session into: joining here
+            // would swallow the ops. Refuse and leave the client listening.
+            if (!is3DEN) then { _via = "no-eden"; };
             if (_via isEqualTo "server") then {
                 private _sid = _m getOrDefault ["sessionId", ""];
                 private _cd = _m getOrDefault ["code", ""];

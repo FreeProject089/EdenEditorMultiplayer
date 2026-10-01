@@ -93,5 +93,12 @@ if (isNil "EEM_boxEdges") then {
 // Parked missing-content entities (K2), uuid -> record.
 if (isNil "EEM_missing") then { missionNamespace setVariable ["EEM_missing", createHashMap]; };
 if (isNil "EEM_resumeToken") then { missionNamespace setVariable ["EEM_resumeToken", ""]; };
+
+// Main-menu entry: EEM is otherwise reachable only from Eden's Tools menu, so
+// quitting the editor lost it. The watcher adds a button to the main menu.
+if ((diag_tickTime - (uiNamespace getVariable ["EEM_mainBeat", -100])) > 3) then {
+    [] spawn EEM_fnc_mainButton;
+};
+if (isNil "EEM_extState") then { missionNamespace setVariable ["EEM_extState", "unknown"]; };
 diag_log "[EEM] preInit: defaults ready";
 true

@@ -15,6 +15,16 @@
     missionNamespace setVariable ["EEM_sessionId", _sessionId];
     missionNamespace setVariable ["EEM_clientId", _clientId];
     private _res = "EEM" callExtension ["connect", [_url, _sessionId, _clientId, _name]];
+    // Is the extension even loaded? ["",-1,403] is the BattlEye block (measured
+    // 2026-10-01): nothing below can work, so say why and stop, instead of a bare
+    // OFFLINE. No retry timer exists; the user presses Connect again.
+    private _es = [_res] call EEM_fnc_extState;
+    if (_es != "ok") exitWith {
+        missionNamespace setVariable ["EEM_connected", false];
+        diag_log text format ["[EEM] transport NOT started: extension %1 res=%2 - %3", _es, _res, (["panel.msg.extBlocked"] call EEM_fnc_tr)];
+        [(["panel.msg.extBlocked"] call EEM_fnc_tr), 2] call EEM_fnc_menuSay;
+        false
+    };
     // connect() forgets the resume token the extension held. Hand the stored one
     // back when it belongs to this (session, clientId), so that the extension
     // rejoin after a dropped socket presents it. Never logged.

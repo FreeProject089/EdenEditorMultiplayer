@@ -112,6 +112,13 @@ if not exist "!ARMA_DIR!\@EEM-TEST\addons\eem.pbo" (
   endlocal & exit /b 1
 )
 
+if not exist "!ARMA_DIR!\@EEM-TEST\EEM_x64.dll" (
+  echo   ECHEC - @EEM-TEST ne contient pas EEM_x64.dll : sans l'extension, tout
+  echo   callExtension echoue ^(serveur OFFLINE^). Lancez sans --no-build.
+  endlocal & exit /b 1
+)
+if exist "!ARMA_DIR!\EEM_x64.dll" echo   ATTENTION : EEM_x64.dll perime a la racine du jeu ^(non utilise, supprimez-le a la main^)
+
 REM ---------------------------------------------------- refuse a second Arma
 tasklist /FI "IMAGENAME eq arma3_x64.exe" 2>nul | find /I "arma3_x64.exe" >nul
 if not errorlevel 1 (

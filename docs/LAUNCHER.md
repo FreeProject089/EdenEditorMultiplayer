@@ -90,14 +90,51 @@ shows them as a green/red list under the Installation panel):
    game start.
 3. **place** - with an admin token, an Eden that is already running and
    listening is placed in the session, and nothing is launched.
-4. **install** - `@EEM` must be installed and current; it is (re)installed from
-   `build/@EEM/addons/eem.pbo` when it is missing or older.
-5. **mods** - `-mod=` is built from the enabled set (`@EEM` first).
-6. **launch** - Arma is started **through Steam** (`steam.exe -applaunch 107410`)
-   when the exe lives under `steamapps` and Steam is found, because the in-game
-   browser control is frame-clamped when the game is not started by Steam;
-   otherwise directly. `-noSplash -skipIntro -world=empty -editor` go straight
-   to Eden.
+4. **install** - `@EEM` must be installed, **complete** (`addons/eem.pbo` AND
+   `EEM_x64.dll` at the root of the mod folder) and current; it is
+   (re)installed from `build/@EEM/` when anything is missing or older. A build
+   without `EEM_x64.dll` is refused. A stale `EEM_x64.dll` in the Arma root is
+   reported, never deleted, never written.
+5. **mods** - `-mod=` is built from the enabled set (`@EEM` first). Paths come
+   from the disk scan only (see "Where mods come from").
+6. **launch** - Arma is started **directly** (`arma3_x64.exe`), never through
+   `steam.exe -applaunch`, `arma3battleye.exe` or the BI launcher, and never
+   with `-beservice`. Reason: BattlEye refuses unsigned extensions, so under
+   BattlEye every `callExtension` fails and the addon shows `server OFFLINE`
+   while the server runs (docs/TROUBLESHOOTING.md). Steam's launch path cannot
+   switch BattlEye off. A direct start is still a Steam-session game when the
+   Steam client runs (`steam_appid.txt` is next to the exe). The old reason for
+   the Steam route was the ~1 fps clamp of `CT_WEBBROWSER` animation; the panel
+   has no animation (docs/3DEN_API_AUDIT.md), so it is cosmetic.
+   `-noSplash -skipIntro -world=empty -editor` go straight to Eden.
+
+### Where mods come from
+
+The Mods page lists every source Arma uses, deduplicated (a Workshop mod reached
+through `!Workshop`, the Steam library and the BI launcher is one entry), with
+source, name and size:
+
+| Source | Read from | On `-mod=` as |
+|---|---|---|
+| game folder | `@Folders` in the Arma directory | `@Folder` |
+| `!Workshop` | the links the BI launcher makes in `<Arma>/!Workshop/@Name` | `!Workshop\@Name` |
+| Steam libraries | `steamapps/workshop/content/107410/<id>` of **every** library in `libraryfolders.vdf` (`meta.cpp` / `mod.cpp` give the name) | absolute path |
+| BI launcher | `%LOCALAPPDATA%/Arma 3 Launcher/`: `Steam.json` (installed items, names, sizes), `UGC.json` (install dirs), `Local.json` (user directories, known local mods) | absolute path |
+
+`publishedid = 0` in a `meta.cpp` (re-uploaded mods) is not an id: the folder
+name is. The `Steam.json` / `UGC.json` shapes were read from a real machine;
+`Local.json` was empty there, so the accepted shapes for `userDirectories` /
+`knownLocalMods` / `autodetectionDirectories` (strings or objects with a `Path`)
+are a tolerant guess. A request can toggle a mod by key but never supplies a
+path. `EEM_MOD_SOURCES=none` restricts the scan to the game folder (tests).
+
+### Pre-flight (`GET /api/preflight`)
+
+Each item has `level` (`ok`/`warn`/`fail`), `detail` and `fix`: Arma found,
+`@EEM` current, **extension in @EEM**, **BattlEye off** (it also reads the end of
+the newest RPT and warns if the last session was blocked), stale root DLL, server
+reachable. The Play screen shows the fix in place of the value when an item is
+not ok.
 
 The hero buttons use it: **Play with my mods** (no session), lobby rows and the
 code box (**Join**), and the **Host a session** form (create, then optionally
@@ -106,7 +143,7 @@ start Arma).
 `POST /api/launch` is the low-level call and is **not** a way to run arbitrary
 argv: the executable always comes from config, flags come from a closed
 allowlist (`-noSplash -skipIntro -noPause -noPauseAudio -window
--showScriptErrors -noLogs -editor -enableHT -hugePages -noLauncher`,
+-showScriptErrors -noLogs -editor -enableHT -hugePages`,
 `-world=<[A-Za-z0-9_]+>`), and `-mod=` may only list `@Folders` this launcher
 discovered in the Arma directory. Everything else (`-init=`, `-par=`,
 `-config=`, `-profiles=`, `-filePatching`, ...) is reported in `dropped` and
@@ -202,10 +239,10 @@ is info/selection.
 
 | Screen | What it is |
 |---|---|
-| Play | pre-flight checklist (Arma found, @EEM current, server reachable, mods resolved), mode (Eden solo / Host / Join), the amber PLAY stamp, recent sessions (remembered in `localStorage`, joined from this launcher only) |
+| Play | pre-flight checklist (Arma found, @EEM current, extension in @EEM, BattlEye off, server reachable, mods resolved, each with its fix), mode (Eden solo / Host / Join), the amber PLAY stamp, recent sessions (remembered in `localStorage`, joined from this launcher only) |
 | Sessions | lobby map sheets: the title leads, the terrain (and its DLC) is a small kicker above it (empty when unknown, never printed as "unknown"), seats as one segmented bar with a `2/16` count on the same line, a `VERROUILLÉ` stamp pinned to the corner, the required-mod checklist against the mods found locally, and a `Rejoindre` call to action so the card says what a click does |
 | Console | branches as a metro line (main trunk, forks at their base revision, stations from the activity log coloured by author, snapshot flags), activity timeline with an author-colour edge, presence, clients, tables. With no session picked (or no admin token) the panels collapse into ONE empty state; only the listening Eden clients card stays |
-| Mods | two-column drawing board (available / on the command line), search and local/workshop filter, live `-mod=` line with Copy. The list scrolls inside its sheet, the `-mod=` strip is sticky, and a kind chip is shown only for the minority kind |
+| Mods | two-column drawing board (available / on the command line) over every mod source, search and local/workshop filter, live `-mod=` line with Copy. Every row shows source and size. The list scrolls inside its sheet and the `-mod=` strip is sticky |
 | Setup | install and settings form sheets; the destructive action is an outline button, apart from the primary |
 | Logs | field-notes tabs: launcher, server, Arma RPT. The launcher and server lines are parsed into time / level / event columns with the other fields muted on the same line; the Arma report keeps its text with the clock in the gutter |
 | Docs | list + full-text search on the left, rendered Markdown on the right (a table with an empty header row renders without a header bar) |

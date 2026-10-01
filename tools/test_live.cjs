@@ -101,6 +101,10 @@ async function main() {
       console.error(`@EEM is not installed under ${arma.dir}: run tools\\build.bat first (this test uses the production mod, not @EEM-TEST)`);
       return 4;
     }
+    if (!fs.existsSync(path.join(arma.dir, '@EEM', 'EEM_x64.dll'))) {
+      console.error(`@EEM has no EEM_x64.dll under ${arma.dir}\\@EEM: the mod ships its extension, run tools\\build.bat first (a copy in the game root is not the supported location)`);
+      return 4;
+    }
     if (armaRunning()) { console.error('Arma 3 is already running: a second instance ignores -mod. Close it first.'); return 4; }
   }
   const cmd = `"${arma.exe}" ${armaArgs().join(' ')}`;

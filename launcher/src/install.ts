@@ -58,11 +58,21 @@ function findSteamViaRegistry(): string | null {
   return fs.existsSync(path.join(p, 'steamapps', 'common', 'Arma 3')) ? p : null;
 }
 
+/** The extension DLL. It ships INSIDE the mod folder: Arma loads callExtension
+ *  DLLs from the root of each loaded mod, and a copy in the game root is a
+ *  stale-copy trap (it shadows the mod's and nobody remembers it is there). */
+const EXT_NAME = 'EEM_x64.dll';
+
+/** Where the built DLL sits for a given built PBO: build/@EEM/addons/eem.pbo -> build/@EEM/EEM_x64.dll. */
+function srcDllFor(srcPbo: string): string {
+  return path.join(path.dirname(path.dirname(srcPbo)), EXT_NAME);
+}
+
 /** Everything a mod folder needs, relative to the game root. */
 function modFiles(gameRoot: string, modName: string): { dir: string; rel: string[] } {
   return {
     dir: path.join(gameRoot, modName),
-    rel: ['mod.cpp', path.join('addons', 'eem.pbo')]
+    rel: ['mod.cpp', path.join('addons', 'eem.pbo'), EXT_NAME]
   };
 }
 
@@ -99,7 +109,7 @@ function modDirIn(gameRoot: string, name: string): string | null {
  * tools/pack_pbo.py, which needs Python, so the launcher builds the PBO only
  * when a packer is available and otherwise installs what it was given.
  */
-function installMod(gameRoot: string, srcPbo: string, modName?: string): { ok: boolean; steps: Step[] } {
+function installMod(gameRoot: string, srcPbo: string, modName?: string, srcDllArg?: string): { ok: boolean; steps: Step[] } {
   const name = modName || '@EEM';
   const steps: Step[] = [];
   const safeDir = modDirIn(gameRoot, name);
@@ -121,6 +131,16 @@ function installMod(gameRoot: string, srcPbo: string, modName?: string): { ok: b
   }
   steps.push({ name: 'source-pbo', ok: true, detail: path.basename(srcPbo) + ' (' + fs.statSync(srcPbo).size + ' bytes)' });
 
+  // The extension is part of the mod. Without it every callExtension answers
+  // an error and the addon shows 'server OFFLINE' with the server running, so a
+  // missing DLL is a refusal, not a warning, and nothing is written.
+  const srcDll = srcDllArg || srcDllFor(srcPbo);
+  if (!fs.existsSync(srcDll)) {
+    steps.push({ name: 'source-dll', ok: false, detail: 'missing: ' + srcDll + ' (run python tools/pack_pbo.py after building extension/)' });
+    return { ok: false, steps };
+  }
+  steps.push({ name: 'source-dll', ok: true, detail: path.basename(srcDll) + ' (' + fs.statSync(srcDll).size + ' bytes)' });
+
   try {
     fs.mkdirSync(path.join(dir, 'addons'), { recursive: true });
     fs.copyFileSync(srcPbo, path.join(dir, 'addons', 'eem.pbo'));
@@ -129,6 +149,18 @@ function installMod(gameRoot: string, srcPbo: string, modName?: string): { ok: b
     steps.push({ name: 'addons', ok: false, detail: e instanceof Error ? e.message : String(e) });
     return { ok: false, steps };
   }
+
+  try {
+    fs.copyFileSync(srcDll, path.join(dir, EXT_NAME));
+    const a = fs.statSync(srcDll).size;
+    const b = fs.statSync(path.join(dir, EXT_NAME)).size;
+    steps.push({ name: 'extension', ok: a === b, detail: path.join(name, EXT_NAME) + ' (' + b + ' bytes)' + (a === b ? '' : ' size differs from the build') });
+  } catch (e) {
+    steps.push({ name: 'extension', ok: false, detail: (e instanceof Error ? e.message : String(e)) + ' (is Arma running? it locks the DLL)' });
+    return { ok: false, steps };
+  }
+  const stale = staleRootDll(gameRoot);
+  if (stale) steps.push({ name: 'root-dll', ok: true, detail: 'WARNING stale ' + stale + ' in the game root may shadow the mod copy; delete it by hand (not touched)' });
 
   // mod.cpp is required for a GAME DIR mod: it supplies the folder name/author.
   const modCpp = path.join(path.dirname(srcPbo), '..', 'mod.cpp');
@@ -159,20 +191,55 @@ function uninstallMod(gameRoot: string, modName?: string): { ok: boolean; detail
   }
 }
 
-/** Is the mod present and newer than the source PBO? Drives "needs update". */
-function modStatus(gameRoot: string, srcPbo: string, modName?: string): { installed: boolean; outdated: boolean; installedAt: string | null; stats: Stats | null } {
+/** A stale EEM_x64.dll in the game root, or null. Reported, never deleted: it is
+ *  the user's file, and it would shadow the copy shipped in the mod. */
+function staleRootDll(gameRoot: string): string | null {
+  const p = path.join(gameRoot, EXT_NAME);
+  try { return fs.statSync(p).isFile() ? p : null; } catch (_) { return null; }
+}
+
+type ModStat = {
+  installed: boolean; outdated: boolean; installedAt: string | null; stats: Stats | null;
+  pboInstalled: boolean; extensionInstalled: boolean; extensionOutdated: boolean; staleRootDll: string | null;
+};
+
+/**
+ * Is the mod present, complete, and current? Drives "needs update".
+ *
+ * `installed` is true only when the PBO AND the extension DLL are both there:
+ * a folder holding the PBO alone is exactly the broken state that made the
+ * addon show 'server OFFLINE'. `outdated` covers either file being older than
+ * its build (or the DLL differing in size).
+ */
+function modStatus(gameRoot: string, srcPbo: string, modName?: string, srcDllArg?: string): ModStat {
   const name = modName || '@EEM';
+  const none: ModStat = { installed: false, outdated: false, installedAt: null, stats: null, pboInstalled: false, extensionInstalled: false, extensionOutdated: false, staleRootDll: staleRootDll(gameRoot) };
   const modDir = modDirIn(gameRoot, name);
-  if (!modDir) return { installed: false, outdated: false, installedAt: null, stats: null };
+  if (!modDir) return none;
   const target = path.join(modDir, 'addons', 'eem.pbo');
-  if (!fs.existsSync(target)) return { installed: false, outdated: false, installedAt: null, stats: null };
+  const dll = path.join(modDir, EXT_NAME);
+  const hasPbo = fs.existsSync(target);
+  const hasDll = fs.existsSync(dll);
+  if (!hasPbo && !hasDll) return none;
   let outdated = false;
+  let extOutdated = false;
   let st: Stats | null = null;
   try {
-    st = fs.statSync(target);
-    if (fs.existsSync(srcPbo)) outdated = fs.statSync(srcPbo).mtimeMs > st.mtimeMs;
+    if (hasPbo) {
+      st = fs.statSync(target);
+      if (fs.existsSync(srcPbo)) outdated = fs.statSync(srcPbo).mtimeMs > st.mtimeMs;
+    }
+    const srcDll = srcDllArg || srcDllFor(srcPbo);
+    if (hasDll && fs.existsSync(srcDll)) {
+      const a = fs.statSync(srcDll);
+      const b = fs.statSync(dll);
+      extOutdated = a.mtimeMs > b.mtimeMs || a.size !== b.size;
+    }
   } catch (_) { outdated = false; }
-  return { installed: true, outdated, installedAt: st ? st.mtime.toISOString() : null, stats: st };
+  return {
+    installed: hasPbo && hasDll, outdated: outdated || extOutdated, installedAt: st ? st.mtime.toISOString() : null, stats: st,
+    pboInstalled: hasPbo, extensionInstalled: hasDll, extensionOutdated: extOutdated, staleRootDll: staleRootDll(gameRoot)
+  };
 }
 
 /**
@@ -213,5 +280,5 @@ function modArg(gameRoot: string, modName?: string): string {
 
 module.exports = {
   ARMA_CANDIDATES, findArma, findSteamViaRegistry, installMod, uninstallMod,
-  validModName, modDirIn, modStatus, serverDataDir, initServerData, modArg
+  validModName, modDirIn, modStatus, srcDllFor, staleRootDll, EXT_NAME, serverDataDir, initServerData, modArg
 };

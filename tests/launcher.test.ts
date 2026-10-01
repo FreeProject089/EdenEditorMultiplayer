@@ -6,6 +6,7 @@
 // browser-facing surface: CSRF, Host allowlist, Origin / Sec-Fetch-Site,
 // content-type, body cap, server-side path resolution, the Eden-button poll and
 // port propagation.
+process.env.EEM_MOD_SOURCES = 'none';
 const assert = require('assert');
 const http = require('http');
 const fs = require('fs');
@@ -19,6 +20,7 @@ interface LauncherOpts {
   serverUrl?: string; armaPath?: string; modPath?: string; adminToken?: string; port?: number; dataDir?: string;
   spawn?: (cmd: string, args: string[], o: Record<string, unknown>) => { pid?: number; unref(): void };
   openUrl?: (url: string) => void; openPath?: (target: string) => void; uiPollMs?: number;
+  modSources?: { steamRoots?: string[]; launcherDir?: string | null }; rptDir?: string | null;
 }
 const { createLauncher }: { createLauncher(opts?: LauncherOpts): { httpServer: import('http').Server; config: { serverUrl: string; port: number; armaPath: string }; uiPoll: UiPoller; csrfToken: string } } = require('../launcher/src/index.ts');
 
@@ -298,6 +300,48 @@ async function test(): Promise<string> {
   }
 
   // =====================================================================
+  // Mods from every source reach the API, can be enabled, and reach -mod=
+  // =====================================================================
+  {
+    const a = fakeArma('srcs');
+    const base = path.dirname(a.root);
+    const spawned: { cmd: string; args: string[] }[] = [];
+    const ws = path.join(a.root, 'wsroot', 'steamapps', 'workshop', 'content', '107410', '5551');
+    fs.mkdirSync(path.join(ws, 'addons'), { recursive: true });
+    fs.writeFileSync(path.join(ws, 'addons', 'm.pbo'), 'x'.repeat(2048));
+    fs.writeFileSync(path.join(ws, 'meta.cpp'), 'publishedid = 5551;\nname = "Workshop Thing";\n');
+    fs.mkdirSync(path.join(a.dir, '@Local One', 'addons'), { recursive: true });
+    const l = createLauncher({
+      serverUrl: 'http://127.0.0.1:9', armaPath: a.exe, dataDir: path.join(a.root, 'data'),
+      modSources: { steamRoots: [path.join(a.root, 'wsroot')], launcherDir: null },
+      spawn: (cmd, args) => { spawned.push({ cmd, args }); return { pid: 1, unref() { /* recorder */ } }; }
+    });
+    const port = await listen(l.httpServer);
+    type M = { workshopId: string; folder: string; name: string; source: string; enabled: boolean; sizeBytes: number; origin: string; onDisk: boolean };
+    const list = JSON.parse((await req(port, 'GET', '/api/mods')).body) as { mods: M[]; discovered: unknown[] };
+    const w = list.mods.find((m) => m.workshopId === '5551');
+    assert.ok(w, 'a Steam library Workshop mod is listed: ' + JSON.stringify(list.mods.map((m) => m.name)));
+    assert.ok(w && w.name === 'Workshop Thing' && w.source === 'steam' && w.sizeBytes >= 2048 && w.onDisk === true, 'with name, source, size: ' + JSON.stringify(w));
+    assert.ok(list.mods.some((m) => m.name === '@Local One' || m.name === 'Local One' || m.folder === '@Local One'), 'a game-folder mod with a space in its name is listed');
+    const en = await req(port, 'POST', '/api/mods', { key: '5551', enable: true });
+    assert.strictEqual(en.status, 200, 'a Workshop mod can be enabled, got ' + en.status + ' ' + en.body);
+    const loc = await req(port, 'POST', '/api/mods', { key: '@Local One', enable: true });
+    assert.strictEqual(loc.status, 200, 'a spaced local mod can be enabled, got ' + loc.status);
+    const after = JSON.parse((await req(port, 'GET', '/api/mods')).body) as { modArg: string; onCommandLine: number; needsPreset: number };
+    assert.ok(after.modArg.split(';').indexOf(ws) >= 0, 'the Workshop mod goes on the -mod= line by its path: ' + after.modArg);
+    assert.ok(after.modArg.split(';').indexOf('@Local One') >= 0, 'the local mod goes on the -mod= line by its folder: ' + after.modArg);
+    assert.strictEqual(after.onCommandLine, 2, 'both counted on the command line');
+    assert.strictEqual(after.needsPreset, 0, 'none needs the preset');
+    // A path can never be injected by a request: an unknown key is a 404, not a command line.
+    const inj = await req(port, 'POST', '/api/mods', { key: 'C:\\evil;..\\x', enable: true });
+    assert.strictEqual(inj.status, 404, 'an unknown key is refused, got ' + inj.status);
+    assert.ok(!JSON.parse((await req(port, 'GET', '/api/mods')).body).modArg.includes('evil'), 'and never reaches -mod=');
+    void base;
+    await close(l.httpServer);
+    fs.rmSync(a.root, { recursive: true, force: true });
+  }
+
+  // =====================================================================
   // Settings (Arma folder, no restart), launch allowlist, play, sets
   // =====================================================================
   {
@@ -354,6 +398,46 @@ async function test(): Promise<string> {
     assert.ok(pj.argv.indexOf('-mod=@EEM;@CBA_A3') >= 0, 'argv carries the enabled set: ' + JSON.stringify(pj.argv));
     assert.ok(pj.argv.indexOf('-editor') >= 0, 'play goes straight to Eden');
     assert.strictEqual(spawned.length, spawnedBefore + 1, 'play spawned exactly once');
+
+    // BattlEye: the game is started DIRECTLY and never with -beservice/-noLauncher;
+    // an unsigned extension cannot load under BattlEye.
+    const lastSpawn = spawned[spawned.length - 1];
+    assert.strictEqual(path.basename(lastSpawn.cmd).toLowerCase(), 'arma3_x64.exe', 'play starts arma3_x64.exe itself, got ' + lastSpawn.cmd);
+    assert.ok(!/steam|battleye|launcher/i.test(path.basename(lastSpawn.cmd)), 'never steam.exe / arma3battleye.exe / the BI launcher');
+    assert.ok(!lastSpawn.args.some((x) => /^-(beservice|nolauncher|applaunch)/i.test(x)), 'no -beservice / -noLauncher: ' + JSON.stringify(lastSpawn.args));
+    const bad = await req(port, 'POST', '/api/launch', { args: ['-beservice', '-noLauncher', '-noSplash'] });
+    const badJ = JSON.parse(bad.body) as { argv: string[] };
+    assert.deepStrictEqual(badJ.argv, ['-noSplash'], '/api/launch drops -beservice and -noLauncher, got ' + JSON.stringify(badJ.argv));
+
+    // The extension travelled INSIDE the mod, and nothing went to the Arma root.
+    assert.ok(fs.existsSync(path.join(a.dir, '@EEM', 'EEM_x64.dll')), 'play installed EEM_x64.dll into @EEM');
+    assert.ok(!fs.existsSync(path.join(a.dir, 'EEM_x64.dll')), 'nothing written to the Arma root');
+    assert.ok(pj.steps.some((x) => x.name === 'install.extension' || x.name === 'install'), 'play reports the extension/install step');
+    const stat = JSON.parse((await req(port, 'GET', '/api/install/status')).body) as { mod: { installed: boolean; extensionInstalled: boolean; staleRootDll: string | null }; sourceDllExists: boolean };
+    assert.strictEqual(stat.mod.extensionInstalled, true, 'install status reports the extension');
+    assert.strictEqual(stat.mod.staleRootDll, null, 'no stale root DLL');
+
+    // Pre-flight: each item has a verdict and a fix.
+    const pf1 = JSON.parse((await req(port, 'GET', '/api/preflight')).body) as { ok: boolean; checks: { id: string; level: string; detail: string; fix: string }[] };
+    const pfc = (id: string) => pf1.checks.find((c) => c.id === id);
+    for (const id of ['arma', 'mod', 'extension', 'battleye', 'server']) assert.ok(pfc(id), 'pre-flight has ' + id);
+    assert.strictEqual((pfc('extension') as { level: string }).level, 'ok', 'extension present -> ok');
+    assert.strictEqual((pfc('battleye') as { level: string }).level, 'ok', 'BattlEye will be off -> ok');
+    const srv = pfc('server') as { level: string; fix: string };
+    assert.strictEqual(srv.level, 'fail', 'an unreachable server fails the pre-flight');
+    assert.ok(/Start the EEM server/.test(srv.fix), 'and says how to fix it');
+    assert.strictEqual(pf1.ok, false, 'a failed item makes the whole pre-flight not ok');
+    // A DLL that vanished from the mod is a FAIL with a fix.
+    fs.rmSync(path.join(a.dir, '@EEM', 'EEM_x64.dll'));
+    const pf2 = JSON.parse((await req(port, 'GET', '/api/preflight')).body) as { checks: { id: string; level: string; fix: string }[] };
+    const ex2 = pf2.checks.find((c) => c.id === 'extension');
+    assert.ok(ex2 && ex2.level === 'fail' && /Install/.test(ex2.fix), 'a missing extension fails with a fix: ' + JSON.stringify(ex2));
+    // A stale root DLL is reported as a warning, never deleted.
+    fs.writeFileSync(path.join(a.dir, 'EEM_x64.dll'), 'old');
+    const pf3 = JSON.parse((await req(port, 'GET', '/api/preflight')).body) as { checks: { id: string; level: string }[] };
+    assert.ok(pf3.checks.some((c) => c.id === 'rootDll' && c.level === 'warn'), 'a stale root DLL is a warning');
+    assert.ok(fs.existsSync(path.join(a.dir, 'EEM_x64.dll')), 'and is not deleted');
+    fs.rmSync(path.join(a.dir, 'EEM_x64.dll'));
 
     // Activation sets: a delete really deletes.
     await req(port, 'POST', '/api/mods', { saveSet: 'coop' });

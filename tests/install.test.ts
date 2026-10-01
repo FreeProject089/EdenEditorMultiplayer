@@ -10,10 +10,19 @@ import type { Stats } from 'fs';
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { installMod, uninstallMod, modStatus, initServerData, serverDataDir, modArg, findArma }: {
-  installMod(root: string, srcPbo: string, modName?: string): { ok: boolean; steps: { name: string; ok: boolean; detail: string }[] };
+const { discoverAll }: {
+  discoverAll(o: { armaDir: string; steamRoots?: string[]; launcherDir?: string | null }): {
+    key: string; name: string; source: string; origin: string; folder: string; workshopId: string; path: string; arg: string; sizeBytes: number;
+  }[];
+} = require('../launcher/src/modsources.ts');
+const { installMod, uninstallMod, modStatus, initServerData, serverDataDir, modArg, findArma, staleRootDll }: {
+  installMod(root: string, srcPbo: string, modName?: string, srcDll?: string): { ok: boolean; steps: { name: string; ok: boolean; detail: string }[] };
   uninstallMod(root: string, modName?: string): { ok: boolean; detail: string };
-  modStatus(root: string, srcPbo: string, modName?: string): { installed: boolean; outdated: boolean; installedAt: string | null; stats: Stats | null };
+  modStatus(root: string, srcPbo: string, modName?: string, srcDll?: string): {
+    installed: boolean; outdated: boolean; installedAt: string | null; stats: Stats | null;
+    pboInstalled: boolean; extensionInstalled: boolean; extensionOutdated: boolean; staleRootDll: string | null;
+  };
+  staleRootDll(root: string): string | null;
   initServerData(dir?: string): { ok: boolean; dir: string; detail: string };
   serverDataDir(): string;
   modArg(root: string, modName?: string): string;
@@ -35,6 +44,7 @@ function makeBuild(tag: string): string {
   fs.mkdirSync(addons, { recursive: true });
   fs.writeFileSync(path.join(addons, 'eem.pbo'), 'PBOv1');
   fs.writeFileSync(path.join(b, '@EEM', 'mod.cpp'), 'name = "x";\n');
+  fs.writeFileSync(path.join(b, '@EEM', 'EEM_x64.dll'), 'MZ-dll-v1');
   return b;
 }
 
@@ -57,6 +67,9 @@ async function test(): Promise<string> {
     assert.ok(names.indexOf('game-root') >= 0, 'install reports game-root');
     assert.ok(names.indexOf('addons') >= 0, 'install reports addons');
     assert.ok(names.indexOf('mod.cpp') >= 0, 'install reports mod.cpp (required for a GAME DIR mod)');
+    assert.ok(names.indexOf('extension') >= 0, 'install reports the extension');
+    assert.strictEqual(fs.readFileSync(path.join(game, '@EEM', 'EEM_x64.dll'), 'utf8'), 'MZ-dll-v1', 'the DLL is copied INTO the mod folder');
+    assert.strictEqual(fs.existsSync(path.join(game, 'EEM_x64.dll')), false, 'nothing is ever written to the Arma root');
 
     // Files really landed.
     const pbo = path.join(game, '@EEM', 'addons', 'eem.pbo');
@@ -75,15 +88,43 @@ async function test(): Promise<string> {
     const stale = modStatus(game, src);
     assert.strictEqual(stale.outdated, true, 'a stale installed pbo is reported outdated');
 
+    fs.utimesSync(pbo, new Date(), new Date());
+
+    // The DLL: a missing or older/different copy is never reported as installed/current.
+    const dll = path.join(game, '@EEM', 'EEM_x64.dll');
+    const srcDllFile = path.join(build, '@EEM', 'EEM_x64.dll');
+    assert.strictEqual(modStatus(game, src).extensionInstalled, true, 'extension reported installed');
+    fs.writeFileSync(srcDllFile, 'MZ-dll-v2-bigger');
+    const dllOld = modStatus(game, src);
+    assert.strictEqual(dllOld.extensionOutdated, true, 'a different/newer built DLL marks the extension outdated');
+    assert.strictEqual(dllOld.outdated, true, 'and the mod as a whole outdated');
+    fs.rmSync(dll);
+    const noDll = modStatus(game, src);
+    assert.strictEqual(noDll.installed, false, 'a PBO without the DLL is NOT reported installed');
+    assert.strictEqual(noDll.pboInstalled, true, 'but the PBO is seen');
+    assert.strictEqual(noDll.extensionInstalled, false, 'and the missing extension is named');
+    installMod(game, src);
+    assert.strictEqual(fs.readFileSync(dll, 'utf8'), 'MZ-dll-v2-bigger', 'reinstall refreshes the DLL');
+
     // Re-install refreshes it and is idempotent.
     const again = installMod(game, src);
     assert.strictEqual(again.ok, true, 're-install succeeds');
     assert.strictEqual(modStatus(game, src).outdated, false, 're-install clears the outdated flag');
 
     // Uninstall is clean and idempotent.
+    // A stale DLL in the root is DETECTED and REPORTED, never deleted.
+    assert.strictEqual(staleRootDll(game), null, 'no stale root DLL initially');
+    fs.writeFileSync(path.join(game, 'EEM_x64.dll'), 'old');
+    assert.strictEqual(staleRootDll(game), path.join(game, 'EEM_x64.dll'), 'a root DLL is detected');
+    assert.strictEqual(modStatus(game, src).staleRootDll, path.join(game, 'EEM_x64.dll'), 'status reports it');
+    const withStale = installMod(game, src);
+    assert.ok(withStale.steps.some((x) => x.name === 'root-dll' && /stale/.test(x.detail)), 'install reports the stale root DLL');
+    assert.ok(fs.existsSync(path.join(game, 'EEM_x64.dll')), 'the stale root DLL is NOT deleted');
+    fs.rmSync(path.join(game, 'EEM_x64.dll'));
+
     const un = uninstallMod(game);
     assert.strictEqual(un.ok, true, 'uninstall ok');
-    assert.strictEqual(fs.existsSync(path.join(game, '@EEM')), false, '@EEM folder removed');
+    assert.strictEqual(fs.existsSync(path.join(game, '@EEM')), false, '@EEM folder removed (DLL included)');
     const un2 = uninstallMod(game);
     assert.strictEqual(un2.ok, true, 'uninstall is idempotent when absent');
 
@@ -107,6 +148,14 @@ async function test(): Promise<string> {
     const r2 = installMod(game, path.join(os.tmpdir(), 'eem-missing-src.pbo'));
     assert.strictEqual(r2.ok, false, 'a missing source pbo fails');
     assert.ok(r2.steps.some((s) => s.name === 'source-pbo' && !s.ok), 'the source-pbo step is reported failed');
+    // No DLL in the build: refused, and NOTHING is written.
+    const bare = makeBuild('nodll');
+    fs.rmSync(path.join(bare, '@EEM', 'EEM_x64.dll'));
+    const r3 = installMod(game, path.join(bare, '@EEM', 'addons', 'eem.pbo'));
+    assert.strictEqual(r3.ok, false, 'a build without the extension is refused');
+    assert.ok(r3.steps.some((x) => x.name === 'source-dll' && !x.ok), 'the source-dll step is reported failed');
+    assert.strictEqual(fs.existsSync(path.join(game, '@EEM')), false, 'a refused install writes nothing');
+    fs.rmSync(bare, { recursive: true, force: true });
     fs.rmSync(path.dirname(game), { recursive: true, force: true });
   }
 
@@ -134,6 +183,98 @@ async function test(): Promise<string> {
     assert.strictEqual(uninstallMod(game, '@EEM-alt_1.2').ok, true, 'and removed');
     fs.rmSync(path.dirname(game), { recursive: true, force: true });
     fs.rmSync(build, { recursive: true, force: true });
+  }
+
+  // ---- mod sources: every place Arma reads mods from ---------------------
+  {
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'eem-src-'));
+    const steam = path.join(base, 'Steam');
+    const lib2 = path.join(base, 'SteamLibrary2');
+    const arma = path.join(steam, 'steamapps', 'common', 'Arma 3');
+    const mk = (dir: string, files: Record<string, string>): void => {
+      fs.mkdirSync(path.join(dir, 'addons'), { recursive: true });
+      fs.writeFileSync(path.join(dir, 'addons', 'x.pbo'), 'PBOPBOPBO');
+      for (const k of Object.keys(files)) fs.writeFileSync(path.join(dir, k), files[k]);
+    };
+    // 1. @folder in the game dir
+    mk(path.join(arma, '@CBA_A3'), { 'mod.cpp': 'name = "CBA A3 nice";\n' });
+    // 3. workshop content in the main library and in a second one named by libraryfolders.vdf
+    fs.mkdirSync(path.join(steam, 'steamapps'), { recursive: true });
+    fs.writeFileSync(path.join(steam, 'steamapps', 'libraryfolders.vdf'),
+      '"libraryfolders"\n{\n\t"0"\n\t{\n\t\t"path"\t\t"' + steam.replace(/\\/g, '\\\\') + '"\n\t}\n\t"1"\n\t{\n\t\t"path"\t\t"' + lib2.replace(/\\/g, '\\\\') + '"\n\t}\n}\n');
+    mk(path.join(steam, 'steamapps', 'workshop', 'content', '107410', '111'), { 'meta.cpp': 'publishedid = 111;\nname = "Main Library Mod";\n' });
+    mk(path.join(lib2, 'steamapps', 'workshop', 'content', '107410', '222'), { 'meta.cpp': 'publishedid = 222;\nname = "Second Library Mod";\n' });
+    // a workshop folder that is not an Arma mod (no addons) and a non-numeric one
+    fs.mkdirSync(path.join(steam, 'steamapps', 'workshop', 'content', '107410', '333'), { recursive: true });
+    fs.mkdirSync(path.join(steam, 'steamapps', 'workshop', 'content', '107410', 'junk', 'addons'), { recursive: true });
+    // 2. !Workshop link to the main-library mod (a junction/symlink; a copy elsewhere is not one)
+    fs.mkdirSync(path.join(arma, '!Workshop'), { recursive: true });
+    let linked = true;
+    try { fs.symlinkSync(path.join(steam, 'steamapps', 'workshop', 'content', '107410', '111'), path.join(arma, '!Workshop', '@Main Library Mod'), 'junction'); } catch (_) { linked = false; }
+    // 4. BI launcher data: an installed Steam item known only there, a user folder, a known local mod
+    const ld = path.join(base, 'Arma 3 Launcher');
+    fs.mkdirSync(ld, { recursive: true });
+    const elsewhere = path.join(base, 'elsewhere', 'Item');
+    mk(elsewhere, { 'meta.cpp': 'name = "Elsewhere";\n' });
+    fs.writeFileSync(path.join(ld, 'Steam.json'), JSON.stringify({ Extensions: [
+      { Id: 'steam:111', DisplayName: 'Main Library Mod (launcher)', ExtensionPath: path.join(steam, 'steamapps', 'workshop', 'content', '107410', '111'), FileSystemSpaceRequired: 5000 },
+      { Id: 'steam:444', DisplayName: 'Only the launcher knows', ExtensionPath: elsewhere, FileSystemSpaceRequired: 777 }
+    ] }));
+    const userDir = path.join(base, 'MyMods');
+    mk(path.join(userDir, '@Mine'), {});
+    const known = path.join(base, 'Loose', 'Known');
+    mk(known, {});
+    fs.writeFileSync(path.join(ld, 'Local.json'), JSON.stringify({ autodetectionDirectories: [], userDirectories: [{ Path: userDir }], knownLocalMods: [known] }));
+
+    const all = discoverAll({ armaDir: arma, launcherDir: ld });
+    const byName = (n: string) => all.find((m) => m.name === n);
+    const local = byName('CBA A3 nice');
+    assert.ok(local && local.source === 'local' && local.arg === '@CBA_A3' && local.folder === '@CBA_A3', 'game-folder @mod: local, -mod=@CBA_A3');
+    const main = all.find((m) => m.workshopId === '111');
+    assert.ok(main, 'workshop 111 found');
+    assert.strictEqual(all.filter((m) => m.workshopId === '111').length, 1, 'the same mod reached through !Workshop, the library and the launcher is listed ONCE');
+    if (main) {
+      assert.strictEqual(main.source, 'workshop', 'workshop source');
+      assert.strictEqual(main.name, 'Main Library Mod', 'the name comes from meta.cpp');
+      assert.strictEqual(main.arg, linked ? '!Workshop\\@Main Library Mod' : main.path, 'the !Workshop link is preferred on the command line when it exists');
+      assert.ok(main.sizeBytes > 0, 'size is reported');
+    }
+    const second = all.find((m) => m.workshopId === '222');
+    assert.ok(second && second.name === 'Second Library Mod' && second.arg === second.path, 'a second Steam library (libraryfolders.vdf) is scanned; absolute path used');
+    assert.ok(!all.some((m) => m.workshopId === '333' || m.name === 'junk'), 'workshop folders without addons or non-numeric are not mods');
+    const only = all.find((m) => m.workshopId === '444');
+    assert.ok(only && only.origin === 'BI launcher' && only.sizeBytes === 777, 'a mod only the BI launcher knows is listed, with its size');
+    assert.ok(all.find((m) => m.name === 'Mine' || m.name === '@Mine'), 'a mod in a BI launcher user directory is listed');
+    assert.ok(all.find((m) => m.path === known), 'a BI launcher known local mod is listed');
+    for (const m of all) assert.ok(!/[;"]/.test(m.arg), 'no entry can break the -mod= list: ' + m.arg);
+    // Without the launcher dir the launcher-only entries disappear, the rest stays.
+    const noLauncher = discoverAll({ armaDir: arma });
+    assert.ok(!noLauncher.some((m) => m.workshopId === '444'), 'no launcher dir: launcher-only entries are absent');
+    assert.ok(noLauncher.some((m) => m.workshopId === '222'), 'no launcher dir: libraries still scanned');
+    // Garbage in the launcher files degrades to fewer entries, never a throw.
+    fs.writeFileSync(path.join(ld, 'Steam.json'), '{not json');
+    fs.writeFileSync(path.join(ld, 'Local.json'), '[1,2,');
+    assert.ok(discoverAll({ armaDir: arma, launcherDir: ld }).some((m) => m.name === 'CBA A3 nice'), 'corrupt launcher files do not break discovery');
+    assert.deepStrictEqual(discoverAll({ armaDir: path.join(base, 'nothing-here') }), [], 'a missing game dir is an empty list');
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+
+  // ---- two Workshop mods that both say publishedid = 0 stay two mods -------
+  {
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'eem-src0-'));
+    const arma = path.join(base, 'Arma 3');
+    for (const id of ['901', '902']) {
+      const d = path.join(base, 'ws', id);
+      fs.mkdirSync(path.join(d, 'addons'), { recursive: true });
+      fs.writeFileSync(path.join(d, 'meta.cpp'), 'protocol = 1;\npublishedid = 0;\nname = "Reupload ' + id + '";\n');
+      fs.mkdirSync(path.join(arma, '!Workshop'), { recursive: true });
+      try { fs.symlinkSync(d, path.join(arma, '!Workshop', '@Reupload ' + id), 'junction'); } catch (_) { /* no link right: skip below */ }
+    }
+    const all0 = discoverAll({ armaDir: arma });
+    if (fs.existsSync(path.join(arma, '!Workshop', '@Reupload 901'))) {
+      assert.deepStrictEqual(all0.map((m) => m.workshopId).sort(), ['901', '902'], 'publishedid = 0 is not an id: the folder name is, and both mods are listed');
+    }
+    fs.rmSync(base, { recursive: true, force: true });
   }
 
   // ---- server data dir is idempotent and separate from the mod ---------

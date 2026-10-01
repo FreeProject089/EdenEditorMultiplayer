@@ -8,7 +8,6 @@
     //
     // createDialog returns a BOOLEAN, not the display (ENGINE-VERIFIED
     // 2026-09-27: treating it as a display gave "Error isnull: Type Booleen").
-    if (!is3DEN) exitWith {};
     private _ok = createDialog "RscDisplayEEM";
     if (!_ok) then {
         diag_log "[EEM] menuStatus: createDialog returned false, the window was not shown";

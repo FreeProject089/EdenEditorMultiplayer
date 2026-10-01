@@ -239,6 +239,16 @@ class CfgFunctions {
 
 
         };
+        // Extension diagnosis and the main-menu entry (outside Eden).
+        class Main {
+            file = "\eem\functions";
+            class extState {};
+            class extProbe {};
+            class mainButton {};
+            class mainOpen {};
+            class mainStart {};
+            class mainStop {};
+        };
         // GENERATED from theme/tokens.json by tools/gen_theme.cjs
         class Theme {
             file = "\eem\functions";
@@ -498,7 +508,7 @@ class RscDisplayEEM {
     // script all restore it. (Clearing the guard only in the Close button was
     // the "second open does nothing" bug, AT20.) The scene call restores the
     // Eden icons and lines that menuOnLoad hid.
-    onUnload = "diag_log '[EEM] onUnload fired'; missionNamespace setVariable ['EEM_menuInitialised', false]; [false] call EEM_fnc_menuScene; uiNamespace setVariable ['EEM_panelCtrl', controlNull]; uiNamespace setVariable ['EEM_panelReady', false];";
+    onUnload = "diag_log '[EEM] onUnload fired'; missionNamespace setVariable ['EEM_menuInitialised', false]; [false] call EEM_fnc_menuScene; [] call EEM_fnc_mainStop; uiNamespace setVariable ['EEM_panelCtrl', controlNull]; uiNamespace setVariable ['EEM_panelReady', false];";
     class Controls {
         class EEM_Dim : RscText {
             idc = 9;

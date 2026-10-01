@@ -5,6 +5,9 @@ Usage:
     python tools/pack_pbo.py [addon_dir] [out_pbo]
 
 Defaults: addon/ -> build/@EEM/addons/eem.pbo
+Also ships the extension: build/dll/EEM_x64.dll -> <mod>/EEM_x64.dll (the root of
+the mod folder, where Arma loads callExtension DLLs from). Nothing is ever
+written to the Arma root.
 Reads optional addon/$PBOPREFIX$ for the prefix file content (default: pbo stem).
 
 Format: uncompressed entries, empty terminator entry, concatenated data.
@@ -87,6 +90,39 @@ def build(addon_dir, out_pbo, force_autotest=False):
         shutil.rmtree(stage, ignore_errors=True)
 
 
+DLL_NAME = 'EEM_x64.dll'
+
+
+def ship_dll(out_pbo, base):
+    """Copy the built extension into the mod folder next to addons/.
+
+    The DLL used to live only in build/dll and, by hand, in the Arma root. The
+    mod folder shipped without it, so a launcher install produced a mod whose
+    every callExtension failed ('server OFFLINE' while the server ran), and a
+    stale root copy shadowed whatever was built. The DLL is now part of the mod.
+    Returns True when it was copied.
+    """
+    src = os.path.join(base, 'build', 'dll', DLL_NAME)
+    mod_dir = os.path.dirname(os.path.dirname(os.path.abspath(out_pbo)))
+    if not os.path.isfile(src):
+        print('WARNING: %s not found: the mod is built WITHOUT its extension, '
+              'every callExtension will fail. Build extension/ first.' % src)
+        return False
+    dst = os.path.join(mod_dir, DLL_NAME)
+    shutil.copy2(src, dst)
+    print('shipped %s -> %s (%d bytes)' % (DLL_NAME, dst, os.path.getsize(dst)))
+    return True
+
+
+def warn_stale_root_dll(game_dir):
+    """A DLL in the Arma root may shadow the mod's copy. Report it, never delete it."""
+    stale = os.path.join(game_dir, DLL_NAME)
+    if os.path.isfile(stale):
+        print('WARNING: stale %s in the game root (%d bytes). It may shadow the '
+              'copy shipped in the mod: delete it by hand (not touched).'
+              % (stale, os.path.getsize(stale)))
+
+
 def install(out, mod_name, game_dir=None):
     """Copy the built @mod folder next to the game.
 
@@ -115,6 +151,11 @@ def install(out, mod_name, game_dir=None):
     if os.path.isdir(dst):
         shutil.rmtree(dst, ignore_errors=True)
     shutil.copytree(src, dst)
+    warn_stale_root_dll(game_dir)
+    if not os.path.isfile(os.path.join(dst, DLL_NAME)):
+        print('install: FAILED, %s is not in %s (no build/dll/%s to ship)'
+              % (DLL_NAME, dst, DLL_NAME))
+        return False
     pbo = os.path.join(dst, 'addons', 'eem.pbo')
     stamp = ''
     if os.path.isfile(pbo):
@@ -135,5 +176,6 @@ if __name__ == '__main__':
     else:
         out = args[1] if len(args) > 1 else os.path.join(base, 'build', '@EEM', 'addons', 'eem.pbo')
     build(addon, out, force_at)
+    ship_dll(out, base)
     if want_install:
         install(out, '@EEM-TEST' if force_at else '@EEM')

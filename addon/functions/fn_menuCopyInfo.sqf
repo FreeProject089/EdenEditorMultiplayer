@@ -12,6 +12,17 @@
     private _branch = missionNamespace getVariable ["EEM_branch", "main"];
     private _on = missionNamespace getVariable ["EEM_connected", false];
     if !(_on isEqualType false) then { _on = false };
+    // An OFFLINE caused by the extension not loading (BattlEye, or the DLL absent
+    // from @EEM) is not a server problem: the report must say so, and say what to do.
+    private _off = "OFFLINE";
+    private _es = missionNamespace getVariable ["EEM_extState", "unknown"];
+    private _m1 = "";
+    private _m2 = "";
+    if ((_es isEqualTo "blocked") || {_es isEqualTo "missing"}) then {
+        _m1 = ["panel.msg.extBlocked"] call EEM_fnc_tr;
+        _m2 = ["panel.msg.extHow"] call EEM_fnc_tr;
+        _off = format ["OFFLINE (%1: %2)", _m1, _m2];
+    };
 
     private _txt = format ["EEM Addon %1 | arma %2 | profile %3 | url %4 | session %5 | branch %6 | rev %7 | server %8 | clientId %9",
         _ver,
@@ -21,7 +32,7 @@
         _sid,
         _branch,
         _rev,
-        if (_on) then { "connected" } else { "OFFLINE" },
+        if (_on) then { "connected" } else { _off },
         missionNamespace getVariable ["EEM_clientId", "?"]];
 
     copyToClipboard _txt;

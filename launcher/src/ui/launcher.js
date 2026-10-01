@@ -48,6 +48,7 @@ function applyI18n(root) {
 
 /* ── state (all declared before init) ──────────────────────────────── */
 const state = {
+  pf: null,
   view: 'play',
   mode: 'solo',
   lobbies: [],
@@ -265,7 +266,27 @@ function renderSpark() {
   line.setAttribute('points', h.map((v, i) => (i * (60 / (SPARK_N - 1))).toFixed(1) + ',' + (13 - ((v - min) / span) * 12).toFixed(1)).join(' '));
 }
 
+/** One pre-flight row from the server's check: the value is the detail when it
+ *  is fine and the FIX when it is not; the tooltip carries both. */
+function setPfCheck(id, c) {
+  if (!c) { setCheck(id, 'unknown', ''); return; }
+  setCheck(id, c.level === 'ok' ? 'ok' : (c.level === 'warn' ? 'warn' : 'err'), c.level === 'ok' ? c.detail : (c.fix || c.detail));
+  const li = $('#' + id);
+  if (li) li.title = c.fix ? c.detail + ' - ' + c.fix : c.detail;
+}
+
+async function loadPreflight() {
+  try {
+    const r = await api('/api/preflight');
+    state.pf = {};
+    for (const c of r.checks || []) state.pf[c.id] = c;
+  } catch (_) { state.pf = null; }
+  renderPreflight();
+}
+
 function renderPreflight() {
+  setPfCheck('pfExt', state.pf && state.pf.extension);
+  setPfCheck('pfBE', state.pf && state.pf.battleye);
   const s = state.install;
   if (!s) {
     setCheck('pfArma', 'unknown', '');
@@ -607,7 +628,7 @@ function playOutcome(r) {
   if (r.steps) showSteps(r.steps);
   if (r.code) $('#joinCode').value = r.code;
   if (r.placed) toast(t('launcher.play.placed', r.sessionId || ''), 'ok');
-  else if (r.launched) toast(t(r.via === 'steam' ? 'launcher.play.startedSteam' : 'launcher.play.started'), 'ok');
+  else if (r.launched) toast(t('launcher.play.started'), 'ok');
   else toast(t('launcher.play.ok'), 'ok');
 }
 
@@ -932,6 +953,12 @@ function minorityIsSteam() {
   return steam < state.mods.length - steam;
 }
 
+function fmtMods(n) {
+  if (n >= 1073741824) return (n / 1073741824).toFixed(1) + ' GB';
+  if (n >= 1048576) return Math.round(n / 1048576) + ' MB';
+  return Math.max(1, Math.round(n / 1024)) + ' KB';
+}
+
 function modRow(m, index) {
   const li = el('label', 'mod');
   const key = m.workshopId || m.folder || m.name;
@@ -942,10 +969,13 @@ function modRow(m, index) {
   const name = el('span', 'mod__name', m.name);
   name.title = m.name;
   li.append(cb, name);
-  // A chip only for the minority kind: 54 identical WORKSHOP tags were noise.
-  if ((m.source === 'steam') === minorityIsSteam()) {
-    li.appendChild(el('span', 'mod__tag', m.source === 'steam' ? t('launcher.mods.workshop') : t('launcher.mods.local')));
-  } else li.appendChild(el('span'));
+  // Source and size on every row: "where does this come from" is the whole
+  // point of listing mods from four places.
+  const tag = (m.source === 'steam' ? t('launcher.mods.workshop') : t('launcher.mods.local')) +
+    (m.sizeBytes ? ' - ' + fmtMods(m.sizeBytes) : '');
+  const chip = el('span', 'mod__tag', m.onDisk === false ? t('launcher.mods.notFound') : tag);
+  chip.title = (m.origin ? m.origin + ' - ' : '') + (m.path || '');
+  li.appendChild(chip);
   cb.addEventListener('change', async () => {
     const want = cb.checked;
     // The server's answer wins: if the write fails the checkbox is put back.
@@ -1379,6 +1409,7 @@ async function loadInstall() {
   }
   renderTicker();
   renderPreflight();
+  loadPreflight();
 }
 
 async function doInstall() {

@@ -241,8 +241,15 @@ relayer `callExtension` vers le serveur, sans accroche sur le jeu.
 | Point | État |
 |---|---|
 | Transport `callExtension` | **vérifié en jeu** — `%TEMP%\EEM_traffic.log` montre un échange `presence.state` / `presence.update` vivant |
-| DLL compilée (`EEM_x64.dll`) | présente dans `build/`, **non embarquée dans le PBO** |
+| DLL compilée (`EEM_x64.dll`) | `build/dll/`, **copiée par `pack_pbo.py` à la racine de `build/@EEM/` et `build/@EEM-TEST/`** (là où Arma charge les extensions), puis installée avec le mod ; jamais écrite à la racine du jeu |
 | Distribution Workshop | non résolue |
+
+Le dossier du mod embarque donc la DLL à côté de `addons/` (`@EEM\EEM_x64.dll`) :
+`python tools/pack_pbo.py` la copie, `--install` / le launcher l'installent,
+`tools/build.bat` compare les tailles construites et installées, et le launcher
+refuse de déclarer le mod « installé » sans elle. Un `EEM_x64.dll` resté à la
+racine d'Arma est signalé (jamais supprimé) : il peut masquer celui du mod.
+Elle exige **BattlEye désactivé** (docs/TROUBLESHOOTING.md).
 
 Une DLL ne peut pas être embarquée dans un PBO signé de la façon attendue par
 le Workshop ; `docs/WORKSHOP.md` détaille les deux voies possibles et pourquoi

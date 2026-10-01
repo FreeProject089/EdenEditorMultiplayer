@@ -125,6 +125,26 @@ if "!BUILT!"=="0" (
   set FAILED=1
 )
 
+REM The extension ships INSIDE the mod (root of @EEM): compare it as well. A
+REM copy in the game root is never written and, if one exists, is only reported.
+set DLL_B=0
+set DLL_I=0
+if exist "build\@EEM\EEM_x64.dll" for %%F in ("build\@EEM\EEM_x64.dll") do set DLL_B=%%~zF
+if exist "!ARMA_DIR!\@EEM\EEM_x64.dll" for %%F in ("!ARMA_DIR!\@EEM\EEM_x64.dll") do set DLL_I=%%~zF
+if "!DLL_B!"=="0" (
+  echo   ECHEC - build\@EEM\EEM_x64.dll introuvable : compilez extension\ puis relancez
+  set FAILED=1
+) else if "!DLL_I!"=="0" (
+  echo   ECHEC - EEM_x64.dll n'est pas installe dans @EEM
+  set FAILED=1
+) else if "!DLL_B!"=="!DLL_I!" (
+  echo   OK  -  extension EEM_x64.dll installee dans @EEM ^(!DLL_B! octets^)
+) else (
+  echo   ECHEC - EEM_x64.dll build=!DLL_B! octets, installe=!DLL_I! octets
+  set FAILED=1
+)
+if exist "!ARMA_DIR!\EEM_x64.dll" echo   ATTENTION : EEM_x64.dll perime a la racine du jeu : il peut masquer celui du mod, supprimez-le a la main ^(non touche^)
+
 REM ------------------------------------------------------------------- launch
 REM Arma needs the -mod parameter to load a mod at all, and it needs the mod to
 REM be a PATH it can resolve. -mod=@EEM-TEST is relative to the game folder's

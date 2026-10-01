@@ -32,13 +32,14 @@ const log = require('./logging.ts');
 const fs = require('fs');
 const { spawn }: { spawn: typeof import('child_process').spawn } = require('child_process');
 const mods: {
-  describe(dataDir: string, armaDir: string, eemFolder: string): {
-    localMods: { folder: string; name?: string }[]; mods: { folder: string; enabled: boolean }[]; modArg: string; onCommandLine: number; extraArgs: string[];
+  describe(dataDir: string, armaDir: string, eemFolder: string, more?: { steamRoots?: string[]; launcherDir?: string | null }): {
+    localMods: { folder: string; name?: string }[]; discovered: { folder: string; name: string; workshopId: string }[]; mods: { folder: string; enabled: boolean }[]; modArg: string; onCommandLine: number; extraArgs: string[];
   };
   readState(dataDir: string): LauncherModState;
   scanTerrains(armaDir: string): { world: string; label: string; source: 'official' | 'mod'; mod: string; dlc: string }[];
   writeState(dataDir: string, st: { mods: unknown[]; extraArgs: string[] }): { ok: boolean; error?: string };
   mergeDiscovered(st: LauncherModState, d: unknown[]): LauncherModState;
+  asEntry(d: unknown): unknown;
   entriesFromPreset(mods: unknown[]): unknown[];
   exportPreset(mods: unknown[]): string;
   preset(content: string): { ok: boolean; mods: unknown[]; reason?: string; modCount?: number };
@@ -103,11 +104,15 @@ interface LauncherOpts {
   openPath?: (target: string) => void;
   /** How often the Eden-button poll asks the server, ms. Default 1000. */
   uiPollMs?: number;
+  /** Where mods are read from besides the game folder. Tests pass
+   *  { launcherDir: null } so the real BI launcher is never read. */
+  modSources?: { steamRoots?: string[]; launcherDir?: string | null };
+  /** Where Arma writes its RPT files. Tests pass null to skip the real one. */
+  rptDir?: string | null;
 }
 
 const DEFAULT_ARMA = 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Arma 3\\arma3_x64.exe';
 const ARMA_EXE = 'arma3_x64.exe';
-const STEAM_APP_ID = '107410';
 
 function arg(name: string, def?: string): string | undefined {
   const i = process.argv.indexOf(name);
@@ -206,12 +211,12 @@ const CSP = "default-src 'self'; img-src 'self' data:; object-src 'none'; base-u
  *  closed list, not a filter of bad characters. */
 const ALLOWED_FLAGS = new Set([
   '-nosplash', '-skipintro', '-nopause', '-nopauseaudio', '-window', '-showscripterrors',
-  '-nologs', '-editor', '-enableht', '-hugepages', '-nolauncher'
+  '-nologs', '-editor', '-enableht', '-hugepages'
 ]);
 const FLAG_CANON: Record<string, string> = {
   '-nosplash': '-noSplash', '-skipintro': '-skipIntro', '-nopause': '-noPause', '-nopauseaudio': '-noPauseAudio',
   '-window': '-window', '-showscripterrors': '-showScriptErrors', '-nologs': '-noLogs', '-editor': '-editor',
-  '-enableht': '-enableHT', '-hugepages': '-hugePages', '-nolauncher': '-noLauncher'
+  '-enableht': '-enableHT', '-hugepages': '-hugePages'
 };
 const WORLD_RE = /^-world=[A-Za-z0-9_]{1,40}$/;
 const DEFAULT_PLAY_FLAGS = ['-noSplash', '-skipIntro', '-world=empty', '-editor'];
@@ -242,6 +247,18 @@ function createLauncher(opts?: LauncherOpts): {
   let armaExplicit = !!armaGiven;
 
   const csrfToken: string = crypto.randomBytes(24).toString('hex');
+
+  /** Extra mod sources: the Steam libraries and the BI launcher data directory. */
+  function modSources(): { steamRoots: string[]; launcherDir: string | null } {
+    if (o.modSources) return { steamRoots: o.modSources.steamRoots || [], launcherDir: o.modSources.launcherDir || null };
+    // EEM_MOD_SOURCES=none: read only the game folder (tests, odd setups).
+    if (process.env.EEM_MOD_SOURCES === 'none') return { steamRoots: [], launcherDir: null };
+    const roots: string[] = [];
+    const reg: string | null = inst.findSteamViaRegistry();
+    if (reg) roots.push(reg);
+    const la = process.env.LOCALAPPDATA;
+    return { steamRoots: roots, launcherDir: la ? path.join(la, 'Arma 3 Launcher') : null };
+  }
 
   // ---- persisted settings --------------------------------------------------
   const settingsFile = (): string => path.join(config.dataDir, 'launcher-settings.json');
@@ -311,6 +328,13 @@ function createLauncher(opts?: LauncherOpts): {
 
   /** The Arma install to act on, resolved here and never from a request. */
   function resolveArma(): { dir: string; exe: string } | null {
+    // arma3battleye.exe and arma3launcher.exe start the game WITH BattlEye (or
+    // through the BI launcher). Whatever was configured, the game is started
+    // through the sibling arma3_x64.exe.
+    if (/^arma3(battleye|launcher)\.exe$/i.test(path.basename(config.armaPath))) {
+      const sib = path.join(path.dirname(config.armaPath), ARMA_EXE);
+      if (fs.existsSync(sib)) return { dir: path.dirname(sib), exe: sib };
+    }
     if (fs.existsSync(config.armaPath)) return { dir: path.dirname(config.armaPath), exe: config.armaPath };
     if (!armaExplicit) {
       const found: { found: string | null; exe: string | null } = inst.findArma();
@@ -329,6 +353,7 @@ function createLauncher(opts?: LauncherOpts): {
   }
   const repoRoot = path.resolve(__dirname, '..', '..');
   const srcPbo = path.join(repoRoot, 'build', '@EEM', 'addons', 'eem.pbo');
+  const srcDll: string = inst.srcDllFor(srcPbo);
   const docsDir = path.join(repoRoot, 'docs');
 
   // ---- process / shell helpers ---------------------------------------------
@@ -576,7 +601,7 @@ function createLauncher(opts?: LauncherOpts): {
 
   // ---- mod / launch helpers --------------------------------------------------
   function knownModFolders(armaDir: string): Set<string> {
-    const d = mods.describe(config.dataDir, armaDir, eemFolder());
+    const d = mods.describe(config.dataDir, armaDir, eemFolder(), modSources());
     const set = new Set<string>();
     for (const m of d.localMods) if (inst.validModName(m.folder)) set.add(m.folder.toLowerCase());
     set.add(eemFolder().toLowerCase());
@@ -617,25 +642,90 @@ function createLauncher(opts?: LauncherOpts): {
     return { argv, dropped };
   }
 
-  /** Start Arma. Through Steam when possible: the in-game browser control is
-   *  frame-clamped when the game is not started by the Steam client. */
-  function startArma(arma: { dir: string; exe: string }, argv: string[], direct: boolean): { via: 'steam' | 'direct'; pid: number } | null {
-    if (!direct && /[\\/]steamapps[\\/]/i.test(arma.exe)) {
-      const steamPath: string | null = inst.findSteamViaRegistry();
-      const steamExe = steamPath ? path.join(steamPath, 'steam.exe') : '';
-      if (steamExe && fs.existsSync(steamExe)) {
-        // Through Steam, Arma opens its own launcher instead of the game unless
-        // it is told not to. Measured: Play showed the Arma 3 Launcher window.
-        const viaSteam = argv.some((a) => a.toLowerCase() === '-nolauncher') ? argv : ['-noLauncher'].concat(argv);
-        const c = run(steamExe, ['-applaunch', STEAM_APP_ID].concat(viaSteam), true);
-        if (c) return { via: 'steam', pid: c.pid || 0 };
-      }
-    }
-    const c = run(arma.exe, argv, true);
+  /**
+   * Start Arma, ALWAYS directly (arma3_x64.exe), never through Steam's launch
+   * path and never through arma3battleye.exe or the BI launcher.
+   *
+   * WHY: under BattlEye an unsigned extension cannot load. Measured in a real
+   * session: Play went through `steam -applaunch` -> arma3battleye.exe, the game
+   * started with -beservice, and every callExtension answered
+   * "Call extension 'EEM' could not be loaded" with result -1/403, so the addon
+   * said 'server OFFLINE' while the server ran. Steam's launch path cannot
+   * switch BattlEye off, so it is dropped. A direct start of arma3_x64.exe is
+   * still a Steam-session game when the Steam client is running (steam_appid.txt
+   * sits next to the exe); the old reason for Steam, the ~1 fps clamp of
+   * CT_WEBBROWSER animation, is cosmetic (docs/3DEN_API_AUDIT.md: the panel has
+   * no animation). The `direct` argument is kept for the API and is now a no-op.
+   */
+  function startArma(arma: { dir: string; exe: string }, argv: string[], _direct: boolean): { via: 'direct'; pid: number } | null {
+    // -beservice makes the game wait for BattlEye; it is never passed.
+    const clean = argv.filter((a) => a.toLowerCase() !== '-beservice');
+    const c = run(arma.exe, clean, true);
     return c ? { via: 'direct', pid: c.pid || 0 } : null;
   }
 
   type PlayStep = { name: string; ok: boolean; detail: string };
+
+  type PfCheck = { id: string; ok: boolean; level: 'ok' | 'warn' | 'fail'; detail: string; fix: string };
+
+  /** The newest RPT of the real game, tail only. A previous BattlEye block is
+   *  the one thing worth telling the user before they press Play again. */
+  function rptBlockHint(): string {
+    const dir = o.rptDir !== undefined ? o.rptDir : (process.env.EEM_MOD_SOURCES === 'none' ? null : process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'Arma 3') : null);
+    if (!dir) return '';
+    try {
+      const files = (fs.readdirSync(dir) as string[]).filter((f) => /\.rpt$/i.test(f)).map((f) => ({ f, t: fs.statSync(path.join(dir, f)).mtimeMs })).sort((a, b) => b.t - a.t);
+      if (!files.length) return '';
+      const fd = fs.openSync(path.join(dir, files[0].f), 'r');
+      try {
+        const size = fs.fstatSync(fd).size;
+        const len = Math.min(size, 1024 * 1024);
+        const buf = Buffer.alloc(len);
+        fs.readSync(fd, buf, 0, len, size - len);
+        const text = buf.toString('utf8');
+        if (/Call extension 'EEM' could not be loaded/i.test(text)) {
+          return /-beservice/i.test(text) ? 'the last session was started with BattlEye (-beservice) and the extension was blocked' : 'the last session could not load the EEM extension';
+        }
+      } finally { fs.closeSync(fd); }
+    } catch (_) { /* no RPT to read */ }
+    return '';
+  }
+
+  async function preflight(): Promise<{ ok: boolean; checks: PfCheck[] }> {
+    const checks: PfCheck[] = [];
+    const arma = resolveArma();
+    if (!arma) {
+      checks.push({ id: 'arma', ok: false, level: 'fail', detail: 'arma3_x64.exe not found (' + config.armaPath + ')', fix: 'Set the Arma 3 folder in the launcher (Installation), or start the launcher with --arma.' });
+    } else {
+      checks.push({ id: 'arma', ok: true, level: 'ok', detail: arma.exe, fix: '' });
+      const eem = eemFolder();
+      const st = inst.modStatus(arma.dir, srcPbo, eem, srcDll) as { installed: boolean; outdated: boolean; pboInstalled: boolean; extensionInstalled: boolean; extensionOutdated: boolean; staleRootDll: string | null };
+      if (!st.pboInstalled) checks.push({ id: 'mod', ok: false, level: 'fail', detail: eem + ' is not installed', fix: 'Press Install / update (Installation page); Play also does it.' });
+      else if (st.outdated) checks.push({ id: 'mod', ok: false, level: 'warn', detail: eem + ' is older than the build', fix: 'Press Install / update, or just Play (it refreshes the mod).' });
+      else checks.push({ id: 'mod', ok: true, level: 'ok', detail: eem + ' is up to date', fix: '' });
+      if (!st.extensionInstalled) {
+        checks.push({ id: 'extension', ok: false, level: 'fail', detail: inst.EXT_NAME + ' is missing from ' + eem, fix: fs.existsSync(srcDll) ? 'Press Install / update: the extension is copied into ' + eem + '.' : 'Build first (python tools/pack_pbo.py puts ' + inst.EXT_NAME + ' into build/@EEM), then Install / update.' });
+      } else if (st.extensionOutdated) {
+        checks.push({ id: 'extension', ok: false, level: 'warn', detail: inst.EXT_NAME + ' in ' + eem + ' differs from the build', fix: 'Press Install / update (close Arma first: it locks the DLL).' });
+      } else checks.push({ id: 'extension', ok: true, level: 'ok', detail: eem + '\\' + inst.EXT_NAME, fix: '' });
+      if (st.staleRootDll) {
+        checks.push({ id: 'rootDll', ok: false, level: 'warn', detail: 'stale ' + st.staleRootDll + ' in the game root', fix: 'Delete that file by hand: it may shadow the copy shipped in ' + eem + '. The launcher never deletes it.' });
+      }
+    }
+    const hint = rptBlockHint();
+    checks.push(hint
+      ? { id: 'battleye', ok: false, level: 'warn', detail: 'Play starts arma3_x64.exe directly, BattlEye off; but ' + hint, fix: 'Start the game with Play, not from Steam or the Arma 3 Launcher. If you must: disable BattlEye in the BI launcher (Parameters) or use Steam launch options. See docs/TROUBLESHOOTING.md.' }
+      : { id: 'battleye', ok: true, level: 'ok', detail: 'Play starts arma3_x64.exe directly: BattlEye will be off', fix: '' });
+    try {
+      const r = await callServer(config.serverUrl, 'GET', '/health');
+      checks.push(r.status === 200
+        ? { id: 'server', ok: true, level: 'ok', detail: config.serverUrl, fix: '' }
+        : { id: 'server', ok: false, level: 'fail', detail: config.serverUrl + ' answered HTTP ' + r.status, fix: 'Check the EEM server logs; the URL may point at something else.' });
+    } catch (e) {
+      checks.push({ id: 'server', ok: false, level: 'fail', detail: config.serverUrl + ' unreachable (' + (e instanceof Error ? e.message : String(e)) + ')', fix: 'Start the EEM server (node server/src/index.ts) or fix the URL.' });
+    }
+    return { ok: checks.every((c) => c.level !== 'fail'), checks };
+  }
 
   /** The whole Play pipeline: check -> install -> build -mod= -> start -> report. */
   async function play(body: { sessionId?: unknown; code?: unknown; password?: unknown; direct?: unknown; editor?: unknown }): Promise<{ status: number; body: Record<string, unknown> }> {
@@ -701,16 +791,17 @@ function createLauncher(opts?: LauncherOpts): {
       }
     }
 
-    // 2. The mod must be installed and current.
+    // 2. The mod must be installed, COMPLETE (PBO + extension DLL) and current.
+    //    Missing extension = every callExtension fails = 'server OFFLINE'.
     const eem = eemFolder();
-    const st = inst.modStatus(arma.dir, srcPbo, eem) as { installed: boolean; outdated: boolean };
+    const st = inst.modStatus(arma.dir, srcPbo, eem, srcDll) as { installed: boolean; outdated: boolean; extensionInstalled: boolean; staleRootDll: string | null };
     if (!st.installed || st.outdated) {
       if (fs.existsSync(srcPbo)) {
-        const r = inst.installMod(arma.dir, srcPbo, eem) as { ok: boolean; steps: PlayStep[] };
+        const r = inst.installMod(arma.dir, srcPbo, eem, srcDll) as { ok: boolean; steps: PlayStep[] };
         for (const s of r.steps) steps.push({ name: 'install.' + s.name, ok: s.ok, detail: s.detail });
         if (!r.ok) return fail(500, 'install-failed');
       } else if (!st.installed) {
-        steps.push({ name: 'install', ok: false, detail: eem + ' is not installed and there is no built PBO to install (' + srcPbo + ')' });
+        steps.push({ name: 'install', ok: false, detail: eem + ' is not installed (or lacks ' + inst.EXT_NAME + ') and there is no build to install from (' + srcPbo + ')' });
         return fail(409, 'mod-not-installed');
       } else {
         steps.push({ name: 'install', ok: true, detail: eem + ' is older than the build but there is no built PBO to refresh it' });
@@ -718,9 +809,12 @@ function createLauncher(opts?: LauncherOpts): {
     } else {
       steps.push({ name: 'install', ok: true, detail: eem + ' is up to date' });
     }
+    if (st.staleRootDll) {
+      steps.push({ name: 'root-dll', ok: true, detail: 'WARNING a stale ' + st.staleRootDll + ' in the game root may shadow the mod copy; delete it by hand' });
+    }
 
     // 3. -mod= from the enabled set, plus the flags this launcher allows.
-    const d = mods.describe(config.dataDir, arma.dir, eem);
+    const d = mods.describe(config.dataDir, arma.dir, eem, modSources());
     const wantFlags = DEFAULT_PLAY_FLAGS.filter((f) => f !== '-editor' || body.editor !== false).concat(d.extraArgs || []);
     const built = buildArgv(wantFlags, arma.dir, d.modArg);
     steps.push({ name: 'mods', ok: true, detail: d.onCommandLine + ' enabled mod(s) + ' + eem + ' -> ' + d.modArg });
@@ -732,7 +826,7 @@ function createLauncher(opts?: LauncherOpts): {
       steps.push({ name: 'launch', ok: false, detail: 'the process could not be started' });
       return fail(500, 'spawn-failed');
     }
-    steps.push({ name: 'launch', ok: true, detail: started.via === 'steam' ? 'through Steam' : 'directly (' + path.basename(arma.exe) + ')' });
+    steps.push({ name: 'launch', ok: true, detail: 'directly (' + path.basename(arma.exe) + '), BattlEye off' });
     log.info('launcher.play', { via: started.via, mods: d.onCommandLine, session: joinSession ? 'yes' : 'no' });
     return { status: 200, body: { ok: true, launched: true, via: started.via, pid: started.pid, argv: built.argv, sessionId: joinSession, code: joinCode, steps } };
   }
@@ -1117,6 +1211,12 @@ function createLauncher(opts?: LauncherOpts): {
       return;
     }
 
+    // Pre-flight for the Play screen: every item says what is wrong AND how to fix it.
+    if (p === '/api/preflight' && method === 'GET') {
+      json(res, 200, await preflight());
+      return;
+    }
+
     if (p === '/api/health' && method === 'GET') {
       try {
         const r = await callServer(config.serverUrl, 'GET', '/health');
@@ -1141,7 +1241,7 @@ function createLauncher(opts?: LauncherOpts): {
 
     // ---- mods ----------------------------------------------------------
     if (p === '/api/mods' && method === 'GET') {
-      json(res, 200, mods.describe(config.dataDir, armaDirLoose(), config.modPath));
+      json(res, 200, mods.describe(config.dataDir, armaDirLoose(), config.modPath, modSources()));
       return;
     }
 
@@ -1156,8 +1256,8 @@ function createLauncher(opts?: LauncherOpts): {
       // Discovered @folders are merged in BEFORE any toggle: describe() shows
       // them without persisting, so the first click on a never-saved local mod
       // used to answer 404 no-such-mod and the checkbox snapped back.
-      const seen = mods.describe(dataDir, armaDirLoose(), config.modPath).localMods;
-      const st = mods.mergeDiscovered(mods.readState(dataDir), seen.map((m) => ({ folder: m.folder, name: m.name || m.folder, workshopId: '', source: 'local' as const })));
+      const seen = mods.describe(dataDir, armaDirLoose(), config.modPath, modSources()).discovered;
+      const st = mods.mergeDiscovered(mods.readState(dataDir), seen.map((m) => mods.asEntry(m)));
 
       if (typeof body.preset === 'string' && body.preset) {
         // Identify by CONTENT, never by file name.
@@ -1360,7 +1460,7 @@ function createLauncher(opts?: LauncherOpts): {
     if (p === '/api/install/status' && method === 'GET') {
       const a = resolveArma();
       const eem = eemFolder();
-      const st = a ? inst.modStatus(a.dir, srcPbo, eem) : { installed: false, outdated: false, installedAt: null };
+      const st = a ? inst.modStatus(a.dir, srcPbo, eem, srcDll) : { installed: false, outdated: false, installedAt: null, pboInstalled: false, extensionInstalled: false, extensionOutdated: false, staleRootDll: null };
       const installedPbo = a ? inst.modDirIn(a.dir, eem) : null;
       json(res, 200, {
         arma: a ? a.dir : null,
@@ -1370,11 +1470,15 @@ function createLauncher(opts?: LauncherOpts): {
         mod: {
           name: eem,
           installed: st.installed, outdated: st.outdated, installedAt: st.installedAt,
+          pboInstalled: st.pboInstalled, extensionInstalled: st.extensionInstalled, extensionOutdated: st.extensionOutdated,
+          staleRootDll: st.staleRootDll,
           version: installedPbo ? pboVersion(path.join(installedPbo, 'addons', 'eem.pbo')) : null,
           builtVersion: pboVersion(srcPbo)
         },
         sourcePbo: srcPbo,
         sourcePboExists: fs.existsSync(srcPbo),
+        sourceDll: srcDll,
+        sourceDllExists: fs.existsSync(srcDll),
         serverData: config.dataDir
       });
       return;
@@ -1415,7 +1519,7 @@ function createLauncher(opts?: LauncherOpts): {
       }
       if (action === 'install-mod' || action === '') {
         if (!a) { json(res, 400, { error: 'arma-not-found', detail: 'set the Arma folder in the launcher, or pass --arma' }); return; }
-        const r = inst.installMod(a.dir, srcPbo, modName) as { ok: boolean; steps: PlayStep[] };
+        const r = inst.installMod(a.dir, srcPbo, modName, srcDll) as { ok: boolean; steps: PlayStep[] };
         log.info('launcher.install', { mod: modName, ok: r.ok });
         json(res, r.ok ? 200 : 500, r);
         return;

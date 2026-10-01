@@ -39,6 +39,13 @@
         diag_log text format ["[EEM] panelAct: unknown action %1", _name];
         createHashMapFromArray [["ok", false], ["error", "unknown-method"], ["message", (["panel.err.unknownMethod"] call EEM_fnc_tr)]]
     };
+    // Outside Eden (main-menu window) there is no 3DEN world: anything that reads or
+    // writes one is refused with the reason. Leaving a lobby, the identity and the
+    // listing views stay available.
+    if (!is3DEN && {!(_name in ["lobby.leave", "identity.set", "snapshot.list"])}) exitWith {
+        diag_log text format ["[EEM] panelAct: %1 refused, not in Eden", _name];
+        createHashMapFromArray [["ok", false], ["error", "needs-eden"], ["message", (["panel.msg.needsEden"] call EEM_fnc_tr)]]
+    };
     _code = missionNamespace getVariable [_fn, 0];
     if !(_code isEqualType {}) exitWith {
         diag_log text format ["[EEM] panelAct: %1 is not defined, %2 answered not-implemented", _fn, _name];
