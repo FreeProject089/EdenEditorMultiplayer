@@ -8,6 +8,7 @@
  *   #git!fail            every K5 action fails with a message
  *   #snapshots!diff  #git!merge  #git!dlg  #you!toast   open a result / dialog / toasts
  *   #status!fr           French */
+var mockPrefs = { showPeers: true, toasts: true };
 function eemMock(name, args) {
   var now = Date.now();
   var hash = (typeof location !== 'undefined' && location.hash) || '';
@@ -22,7 +23,7 @@ function eemMock(name, args) {
     { clientId: 'cli_c', name: 'Charlie', color: '#e06a4a', role: 'viewer', selection: [], editing: '', camera: [[900, 300, 90], [0, -1, -0.5]] }];
   var fail = hash.indexOf('!fail') >= 0;
   var K5 = ['lobby.create', 'lobby.join', 'lobby.leave', 'branch.create', 'branch.switch', 'branch.merge', 'branch.delete',
-    'snapshot.save', 'snapshot.list', 'snapshot.diff', 'snapshot.restore', 'identity.set', 'camera.goto', 'console.open'];
+    'snapshot.save', 'snapshot.list', 'snapshot.diff', 'snapshot.restore', 'identity.set', 'camera.goto', 'console.open', 'prefs.set'];
   if (fail && K5.indexOf(name) >= 0) return { ok: false, error: 'not-implemented', message: 'Preview: this action is refused on purpose (#fail).' };
   switch (name) {
     case 'info':
@@ -52,6 +53,7 @@ function eemMock(name, args) {
     case 'lobby.join': case 'lobby.leave': case 'branch.create': case 'branch.switch': case 'branch.delete':
     case 'snapshot.save': case 'snapshot.list': case 'snapshot.restore': case 'identity.set': case 'console.open':
       return { ok: true, data: {} };
+    case 'prefs.set': { var pa = (args && args[0]) || {}; mockPrefs = { showPeers: typeof pa.showPeers === 'boolean' ? pa.showPeers : mockPrefs.showPeers, toasts: typeof pa.toasts === 'boolean' ? pa.toasts : mockPrefs.toasts }; return { ok: true, data: { showPeers: mockPrefs.showPeers, toasts: mockPrefs.toasts } }; }
     case 'camera.goto': return { ok: true, data: { clientId: args && args[0] && args[0].clientId } };
     case 'branch.merge': {
       var a = (args && args[0]) || {};

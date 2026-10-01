@@ -177,7 +177,7 @@ function sanitizeSettings(input: unknown): SettingsInput {
   // `map` - the server has no list of terrains - and it is mirrored into `map`
   // so the lobby list, which has always shown `map`, shows it too.
   if (typeof input.world === 'string') {
-    const w = input.world.replace(/[ -]/g, '').trim().slice(0, 64);
+    const w = input.world.replace(/[\x00-\x1f\x7f]/g, '').trim().slice(0, 64);
     out.world = w;
     if (out.map === undefined) out.map = w;
   }
@@ -190,7 +190,7 @@ function sanitizeSettings(input: unknown): SettingsInput {
       if (!m || typeof m !== 'object') continue;
       const mm = m as Record<string, unknown>;
       const raw = typeof mm.name === 'string' && mm.name ? mm.name : (typeof mm.mod === 'string' ? mm.mod : '');
-      const nm = raw.replace(/[ -]/g, '').trim();
+      const nm = raw.replace(/[\x00-\x1f\x7f]/g, '').trim();
       if (nm.length === 0 || nm.length > 128) continue;
       const e: ModEntry & { mod?: string } = {
         name: nm,
@@ -281,7 +281,7 @@ function validatePayload(type: string, payload: unknown, inner?: boolean): strin
       if (!optString(p, 'kind', 32) || !optString(p, 'class', MAX_KEY_LEN)) return 'op-bad-payload';
       // K2: the mod the class comes from ('' = vanilla). Relayed to peers who
       // may not have it, so it is bounded and free of control characters.
-      if (p.mod !== undefined && (!boundedString(p.mod, 64) || /[ -]/.test(p.mod))) return 'op-bad-payload';
+      if (p.mod !== undefined && (!boundedString(p.mod, 64) || /[\x00-\x1f\x7f]/.test(p.mod))) return 'op-bad-payload';
       if (p.position !== undefined && !isVec3(p.position)) return 'op-bad-position';
       if (p.rotation !== undefined && !isVec3(p.rotation)) return 'op-bad-rotation';
       if (p.attrs !== undefined) {

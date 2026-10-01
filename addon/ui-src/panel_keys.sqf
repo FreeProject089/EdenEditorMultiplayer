@@ -270,8 +270,12 @@
 // panel.you.hexLabel
 // panel.you.hue
 // panel.you.identity
+// panel.you.liveHelp
+// panel.you.liveTitle
 // panel.you.name
 // panel.you.nameHint
+// panel.you.off
+// panel.you.on
 // panel.you.opacity
 // panel.you.preset
 // panel.you.previewOthers
@@ -279,3 +283,7 @@
 // panel.you.reset
 // panel.you.saved
 // panel.you.saving
+// panel.you.showPeers
+// panel.you.showPeersHelp
+// panel.you.toasts
+// panel.you.toastsHelp

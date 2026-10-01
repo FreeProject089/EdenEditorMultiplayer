@@ -568,6 +568,215 @@ async function k5Snapshots(port: number, done: string[]): Promise<void> {
   done.push('K5 snapshots: label/list/diff/restore (shared, undoable)');
 }
 
+// ------------------------------------------- admin HTTP routes (branch / snapshot / listing)
+// The launcher console and the web panel change a session through HTTP. The routes
+// run the SAME v:1 handlers as the websocket (server.ts runAs), so the role
+// rules are the websocket's rules: this test checks the authorisation in front
+// of them, the answers behind them, and that every client sees the result.
+function httpJson(port: number, method: 'GET' | 'POST', path: string, body?: unknown, headers?: Record<string, string>): Promise<{ status: number; json: Record<string, any> }> {
+  return new Promise((resolve, reject) => {
+    const payload = body === undefined ? '' : JSON.stringify(body);
+    const h: Record<string, string> = Object.assign({}, headers || {});
+    if (method === 'POST') { h['Content-Type'] = 'application/json'; h['Content-Length'] = String(Buffer.byteLength(payload)); }
+    const req = http.request({ host: '127.0.0.1', port, path, method, headers: h }, (res: import('http').IncomingMessage) => {
+      let b = '';
+      res.on('data', (c: Buffer) => { b += c.toString('utf8'); });
+      res.on('end', () => { let j: Record<string, any> = {}; try { j = JSON.parse(b); } catch (_) { /* not json */ } resolve({ status: res.statusCode || 0, json: j }); });
+    });
+    req.on('error', reject);
+    req.setTimeout(8000, () => { req.destroy(new Error('http-timeout')); });
+    req.end(method === 'POST' ? payload : undefined);
+  });
+}
+
+async function adminRoutes(done: string[]): Promise<void> {
+  const fs = require('fs');
+  const path = require('path');
+  const { createServer }: { createServer(o: Record<string, unknown>): { httpServer: import('http').Server; close(): Promise<void> } } = require('../server/src/server.ts');
+  const dir = path.join(__dirname, '.tmp-data-fs-admin');
+  fs.rmSync(dir, { recursive: true, force: true });
+  const TOK = 'tok-fs-admin';
+  const adm = { 'x-eem-admin': TOK };
+  const srv = createServer({ dataDir: dir, adminToken: TOK });
+  await new Promise<void>((r) => srv.httpServer.listen(0, () => r()));
+  const a0 = srv.httpServer.address();
+  const port = typeof a0 === 'object' && a0 ? a0.port : 0;
+  const sid = 'sess_fs_adm_' + RUN;
+  const BR = '/admin/api/branch';
+  const opened: { close(): void }[] = [];
+  try {
+    const { host: H, created } = await createSession(port, sid, 'fs_h_host', { world: 'Altis', requiredMods: [{ mod: '@CUP', classes: 2 }] });
+    opened.push(H);
+    const A = await join(port, sid, 'fs_h_a', 'Alice');
+    const B = await join(port, sid, 'fs_h_b', 'Bob');
+    opened.push(A, B);
+    const V = await observer(port, sid, 'fs_h_v');
+    opened.push(V.ws);
+    const vTok = String((V.st.you as { resumeToken: string }).resumeToken);
+    const as = (s: Sim): Record<string, unknown> => ({ clientId: s.clientId, resumeToken: s.resumeToken });
+
+    // K1: session.state carries the terrain and mods, so a client can refuse itself.
+    assert.strictEqual(V.st.world, 'Altis', 'session.state carries the world');
+    assert.deepStrictEqual((V.st.requiredMods as { mod: string }[]).map((m) => m.mod), ['@CUP'], 'session.state carries requiredMods');
+    const [e1, e2, e3] = [eid(), eid(), eid()];
+    create(H, e1, 'B_Soldier_F', [0, 0, 0]); create(H, e2, 'B_Soldier_F', [1, 1, 1]); create(H, e3, 'B_Soldier_F', [2, 2, 2]);
+    await until('seeded', () => [A, B].every((s) => !!s.state.entities[e1] && !!s.state.entities[e3]));
+
+    // ---- authorisation, branch route
+    assert.strictEqual((await httpJson(port, 'POST', BR, { sessionId: sid, action: 'create', name: 'x1' })).status, 403, 'no credential: refused');
+    assert.strictEqual((await httpJson(port, 'POST', BR, { sessionId: sid, action: 'create', name: 'x1' }, { 'x-eem-admin': 'wrong' })).status, 403, 'wrong admin token: refused');
+    assert.strictEqual((await httpJson(port, 'POST', BR, { sessionId: sid, action: 'create', name: 'x1', clientId: 'fs_h_a', resumeToken: 'nope' })).status, 403, 'a bad resume token is not a credential');
+    assert.strictEqual((await httpJson(port, 'POST', BR, { sessionId: 'sess_nope', action: 'create', name: 'x1' })).status, 403, 'unknown session + no credential looks like a bad credential');
+    const ghost = await httpJson(port, 'POST', BR, { sessionId: 'sess_nope', action: 'create', name: 'x1' }, adm);
+    assert.strictEqual(ghost.json.error, 'unknown-session', 'the admin is told the session is unknown');
+    const viewerTry = await httpJson(port, 'POST', BR, { sessionId: sid, action: 'create', name: 'x1', clientId: 'fs_h_v', resumeToken: vTok });
+    assert.deepStrictEqual([viewerTry.status, viewerTry.json.ok, viewerTry.json.error], [200, false, 'op-denied'], 'a viewer has no branching right');
+    assert.strictEqual((await httpJson(port, 'GET', '/admin/api/git?sessionId=' + sid, undefined, adm)).json.branches.length, 1, 'nothing was created by the refusals');
+
+    // ---- create: member with edit right, then admin (from any branch)
+    const cMember = await httpJson(port, 'POST', BR, Object.assign({ sessionId: sid, action: 'create', name: 'hb' }, as(A)));
+    assert.deepStrictEqual([cMember.json.ok, cMember.json.data.branch, cMember.json.data.parent], [true, 'hb', 'main'], 'an editor creates a branch: ' + JSON.stringify(cMember.json));
+    const cAdmin = await httpJson(port, 'POST', BR, { sessionId: sid, action: 'create', name: 'ha', from: 'hb' }, adm);
+    assert.deepStrictEqual([cAdmin.json.ok, cAdmin.json.data.parent], [true, 'hb'], 'the admin forks from any branch');
+    assert.strictEqual((await httpJson(port, 'POST', BR, { sessionId: sid, action: 'create', name: 'ha' }, adm)).json.error, 'branch-exists');
+    assert.strictEqual((await httpJson(port, 'POST', BR, { sessionId: sid, action: 'create', name: 'bad name!' }, adm)).json.error, 'bad-branch-name');
+    assert.strictEqual((await httpJson(port, 'POST', BR, { sessionId: sid, action: 'create', name: 'zz', from: 'nope' }, adm)).json.error, 'unknown-branch');
+    assert.strictEqual((await httpJson(port, 'POST', BR, { sessionId: sid, action: 'explode' }, adm)).json.error, 'unknown-action');
+    // every client hears about the new branches (branch.list is pushed to the others)
+    await until('branch.list reached B', () => B.broadcasts.some((m) => m.kind === 'branch.list' && (m.branches as { name: string }[]).some((b) => b.name === 'ha')));
+
+    // ---- switch: the admin moves a named client, and that client's socket gets the state
+    const swA = await httpJson(port, 'POST', BR, { sessionId: sid, action: 'switch', name: 'hb', clientId: 'fs_h_a' }, adm);
+    assert.deepStrictEqual([swA.json.ok, swA.json.data.branch], [true, 'hb']);
+    const fwd = await A.waitFor('branch.state') as WsMessage & { branch: string; state: MissionState; seq: number; revision: number };
+    assert.strictEqual(fwd.branch, 'hb', 'the moved client receives its branch.state over its own socket');
+    assert.strictEqual((await httpJson(port, 'POST', BR, { sessionId: sid, action: 'switch', name: 'nope', clientId: 'fs_h_a' }, adm)).json.error, 'unknown-branch');
+    await switchTo(A, 'main');
+
+    // ---- delete authorisation
+    const delDenied = await httpJson(port, 'POST', BR, Object.assign({ sessionId: sid, action: 'delete', name: 'ha' }, as(B)));
+    assert.strictEqual(delDenied.json.error, 'role-denied', 'an editor cannot delete a branch the host authored');
+    assert.strictEqual((await httpJson(port, 'POST', BR, { sessionId: sid, action: 'delete', name: 'hb' }, adm)).json.error, 'branch-has-children');
+    assert.strictEqual((await httpJson(port, 'POST', BR, { sessionId: sid, action: 'delete', name: 'main' }, adm)).json.error, 'cannot-delete-main');
+    const delOk = await httpJson(port, 'POST', BR, { sessionId: sid, action: 'delete', name: 'ha' }, adm);
+    assert.deepStrictEqual([delOk.json.ok, delOk.json.data.branch], [true, 'ha']);
+    await until('branch.deleted reached B', () => B.broadcasts.some((m) => m.kind === 'branch.deleted' && m.branch === 'ha'));
+    assert.strictEqual((await httpJson(port, 'POST', BR, { sessionId: sid, action: 'create', name: 'ha' }, adm)).json.error, 'branch-exists', 'a deleted name stays reserved');
+    assert.strictEqual((await httpJson(port, 'POST', BR, Object.assign({ sessionId: sid, action: 'delete', name: 'hb' }, as(A)))).json.ok, true, 'the author deletes their own branch');
+
+    // ---- merge with a conflict report, then each strategy, over HTTP
+    await httpJson(port, 'POST', BR, { sessionId: sid, action: 'create', name: 'cf' }, adm);
+    await switchTo(A, 'cf');
+    move(A, e1, [22, 22, 22]);
+    await until('cf edit acked', () => A.lastSeq >= 1 && posOf(A, e1) === '[22,22,22]');
+    await sleep(100);
+    move(H, e1, [11, 11, 11]);
+    await until('main moved', () => posOf(B, e1) === '[11,11,11]');
+    const before = H.lastApplied;
+    const mfail = await httpJson(port, 'POST', BR, { sessionId: sid, action: 'merge', from: 'cf', into: 'main', strategy: 'fail' }, adm);
+    assert.deepStrictEqual([mfail.json.ok, mfail.json.error], [false, 'merge-conflict'], 'a conflict with strategy fail is reported, not applied');
+    assert.strictEqual(mfail.json.data.report.length, 1, 'with its report');
+    assert.ok(/1 conflict/.test(mfail.json.message) && /position/.test(mfail.json.data.report[0]), mfail.json.message);
+    await sleep(120);
+    assert.ok(H.lastApplied === before && posOf(B, e1) === '[11,11,11]', 'and main is untouched');
+    assert.strictEqual((await httpJson(port, 'POST', BR, { sessionId: sid, action: 'merge', from: 'cf', into: 'main', strategy: 'sideways' }, adm)).json.error, 'bad-strategy');
+    const mDenied = await httpJson(port, 'POST', BR, Object.assign({ sessionId: sid, action: 'merge', from: 'cf', into: 'main', strategy: 'theirs' }, as(B)));
+    assert.strictEqual(mDenied.json.error, 'role-denied', 'an editor cannot merge into main');
+    const mOk = await httpJson(port, 'POST', BR, Object.assign({ sessionId: sid, action: 'merge', from: 'cf', into: 'main', strategy: 'theirs' }, as(H)));
+    assert.deepStrictEqual([mOk.json.ok, mOk.json.data.into, mOk.json.data.strategy, mOk.json.data.conflicts.length], [true, 'main', 'theirs', 1], 'the host merges with their own credentials: ' + JSON.stringify(mOk.json).slice(0, 200));
+    await until('theirs applied everywhere', () => posOf(H, e1) === '[22,22,22]' && posOf(B, e1) === '[22,22,22]');
+    await verify(H); await verify(B);
+    assert.strictEqual((await httpJson(port, 'POST', BR, { sessionId: sid, action: 'merge', from: 'cf', into: 'main', strategy: 'theirs' }, adm)).json.error, 'already-merged');
+
+    // ---- K5 into: merge into a branch that is not main
+    await switchTo(A, 'main');
+    await httpJson(port, 'POST', BR, { sessionId: sid, action: 'create', name: 'n1' }, adm);
+    await httpJson(port, 'POST', BR, { sessionId: sid, action: 'create', name: 'n2', from: 'n1' }, adm);
+    await switchTo(A, 'n2');
+    const e9 = eid();
+    create(A, e9, 'B_Truck_01_F', [9, 9, 9]);
+    await until('n2 op acked', () => A.lastSeq >= 1 && !!A.state.entities[e9]);
+    assert.strictEqual((await httpJson(port, 'POST', BR, { sessionId: sid, action: 'delete', name: 'n1' }, adm)).json.error, 'branch-has-children');
+    assert.strictEqual((await httpJson(port, 'POST', BR, Object.assign({ sessionId: sid, action: 'merge', from: 'n2', into: 'n1' }, as(B)))).json.error, 'role-denied', 'into a branch: its author or host/admin only');
+    const mInto = await httpJson(port, 'POST', BR, { sessionId: sid, action: 'merge', from: 'n2', into: 'n1', strategy: 'fail' }, adm);
+    assert.deepStrictEqual([mInto.json.ok, mInto.json.data.from, mInto.json.data.into, mInto.json.data.applied], [true, 'n2', 'n1', 1], 'merge into n1, not main: ' + JSON.stringify(mInto.json).slice(0, 200));
+    await switchTo(A, 'n1');
+    assert.ok(A.state.entities[e9], 'n1 now holds what n2 added');
+    await switchTo(A, 'main');
+    assert.ok(!A.state.entities[e9], 'and main does not');
+    assert.strictEqual((await httpJson(port, 'POST', BR, { sessionId: sid, action: 'merge', from: 'n2', into: 'n2' }, adm)).json.error, 'bad-merge');
+
+    // ---- snapshots: save, diff, restore
+    const SN = '/admin/api/snapshot';
+    assert.strictEqual((await httpJson(port, 'POST', SN, { sessionId: sid })).status, 403, 'save: no credential');
+    const sAdm = await httpJson(port, 'POST', SN, { sessionId: sid, label: 'by-admin' }, adm);
+    assert.ok(sAdm.json.ok === true && Number.isInteger(sAdm.json.revision) && /./.test(sAdm.json.digest), 'the admin save answers with its revision');
+    const sMem = await httpJson(port, 'POST', SN, Object.assign({ sessionId: sid, label: 'by-alice' }, as(A)));
+    assert.ok(sMem.json.ok === true && Number.isInteger(sMem.json.revision), 'a member with the save right saves: ' + JSON.stringify(sMem.json).slice(0, 160));
+    const sView = await httpJson(port, 'POST', SN, { sessionId: sid, clientId: 'fs_h_v', resumeToken: vTok });
+    assert.strictEqual(sView.json.error, 'op-denied', 'a viewer cannot save');
+    await sleep(100);
+    const list = (await httpJson(port, 'GET', '/admin/api/git?sessionId=' + sid, undefined, adm)).json.snapshots as { label: string; revision: number }[];
+    assert.ok(list.some((s) => s.label === 'by-admin') && list.some((s) => s.label === 'by-alice'), 'both saves are in the list');
+    const snapRev = sAdm.json.revision as number;
+    move(H, e2, [9, 9, 9]);
+    await until('e2 moved', () => posOf(B, e2) === '[9,9,9]');
+    const DF = '/admin/api/snapshot/diff';
+    const RS = '/admin/api/snapshot/restore';
+    assert.strictEqual((await httpJson(port, 'POST', DF, { sessionId: sid, revision: snapRev })).status, 403, 'diff: no credential');
+    const dAdm = await httpJson(port, 'POST', DF, { sessionId: sid, revision: snapRev }, adm);
+    assert.strictEqual(dAdm.json.ok, true);
+    assert.strictEqual(dAdm.json.data.identical, false, 'the head moved since the snapshot');
+    assert.ok(dAdm.json.data.counts && Array.isArray(dAdm.json.data.lines) && dAdm.json.data.lines.length > 0, 'the diff carries counts and readable lines');
+    const dMem = await httpJson(port, 'POST', DF, Object.assign({ sessionId: sid, revision: snapRev }, as(B)));
+    assert.strictEqual(dMem.json.ok, true, 'a member may read a diff');
+    assert.strictEqual((await httpJson(port, 'POST', DF, { sessionId: sid, revision: 99999 }, adm)).json.error, 'no-snapshot');
+    assert.strictEqual((await httpJson(port, 'POST', DF, { sessionId: sid }, adm)).json.error, 'bad-revision');
+    assert.strictEqual((await httpJson(port, 'POST', RS, { sessionId: sid, revision: snapRev })).status, 403, 'restore: no credential');
+    assert.strictEqual((await httpJson(port, 'POST', RS, Object.assign({ sessionId: sid, revision: snapRev }, as(B)))).json.error, 'op-denied', 'an editor lacks the restore right by default');
+    const rs = await httpJson(port, 'POST', RS, { sessionId: sid, revision: snapRev }, adm);
+    assert.ok(rs.json.ok === true && rs.json.data.applied >= 1, 'the admin restores: ' + JSON.stringify(rs.json).slice(0, 200));
+    await until('restore applied everywhere', () => posOf(H, e2) === '[1,1,1]' && posOf(B, e2) === '[1,1,1]');
+    await verify(H); await verify(B);
+
+    // ---- session listing: private and empty sessions, admin and creator
+    const mk = await httpJson(port, 'POST', '/v1/session', { sessionId: 'sess_fs_priv_' + RUN, visibility: 'private', title: 'hidden crew' });
+    const ctok = String(mk.json.creatorToken);
+    assert.ok(/^[0-9a-f]{64}$/.test(ctok), 'the server issues a creator token');
+    const has = (r: { json: Record<string, any> }): boolean => (r.json.lobbies as { sessionId: string }[]).some((l) => l.sessionId === 'sess_fs_priv_' + RUN);
+    assert.strictEqual(has(await httpJson(port, 'GET', '/v1/sessions')), false, 'anonymous: a private empty session is not listed');
+    assert.strictEqual(has(await httpJson(port, 'GET', '/v1/sessions?all=1')), false, 'all=1 without the admin token changes nothing');
+    assert.strictEqual(has(await httpJson(port, 'GET', '/v1/sessions?all=1', undefined, adm)), true, 'the admin token lists it');
+    assert.strictEqual(has(await httpJson(port, 'GET', '/v1/sessions', undefined, { 'x-eem-creator': ctok })), true, 'its creator lists it');
+    assert.strictEqual(has(await httpJson(port, 'GET', '/v1/sessions', undefined, { 'x-eem-creator': 'f'.repeat(64) })), false, 'a guessed creator token lists nothing');
+    assert.strictEqual(has(await httpJson(port, 'GET', '/v1/sessions', undefined, { 'x-eem-creator': String(created.resumeToken) })), false, 'a resume token is not a creator token');
+    const cr = await httpJson(port, 'GET', '/v1/sessions', undefined, { 'x-eem-creator': ctok });
+    assert.ok(!JSON.stringify(cr.json).includes('"code"'), 'the listing never carries a join code');
+    // and over the websocket, for a session created by a socket
+    const raw = new WsClient();
+    opened.push(raw);
+    await raw.connect(port);
+    raw.send({ v: 1, kind: 'session.create', sessionId: 'sess_fs_wspriv_' + RUN, clientId: 'fs_h_c', name: 'c', visibility: 'private' } as WsMessage);
+    const wc = await raw.nextKind('session.created');
+    assert.ok(/^[0-9a-f]{64}$/.test(String(wc.creatorToken)), 'session.created carries the creator token');
+    const other = new WsClient();
+    opened.push(other);
+    await other.connect(port);
+    other.send({ v: 1, kind: 'session.list' } as WsMessage);
+    const l1 = await other.nextKind('session.list') as WsMessage & { sessions: { sessionId: string }[] };
+    assert.ok(!l1.sessions.some((s) => s.sessionId === 'sess_fs_wspriv_' + RUN), 'a stranger does not see the private session');
+    other.send({ v: 1, kind: 'session.list', creatorToken: wc.creatorToken } as WsMessage);
+    const l2 = await other.nextKind('session.list') as WsMessage & { sessions: { sessionId: string }[] };
+    assert.ok(l2.sessions.some((s) => s.sessionId === 'sess_fs_wspriv_' + RUN), 'the creator token lists it from any socket');
+
+    done.push('admin routes: branch create/switch/delete/merge (into any branch, conflict report), snapshot save/diff/restore, admin + member authorisation, private/empty listing by admin and creator token');
+  } finally {
+    for (const c of opened) { try { c.close(); } catch (_) { /* already closed */ } }
+    await srv.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 // ------------------------------------------------ persistence across a server restart
 async function persistence(done: string[]): Promise<void> {
   const fs = require('fs');
@@ -629,6 +838,7 @@ async function test(port: number): Promise<string> {
   await k4Activity(port, done);
   await k5Branches(port, done);
   await k5Snapshots(port, done);
+  await adminRoutes(done);
   await persistence(done);
   return 'functional server: ' + done.join(' | ');
 }

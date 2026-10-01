@@ -1109,6 +1109,26 @@
       drawPrev();
       msg.className = 'msg'; msg.textContent = '';
     });
+    /* Live-view preferences: each toggle is a button whose aria-pressed is the
+       current value; the addon (prefs.set) is the authority and answers with both. */
+    var prefs = { showPeers: i.showPeers !== false, toasts: i.toasts !== false };
+    var prefMsg = msgLine();
+    var prefRow = function (key, title, help) {
+      var b = null;
+      var paint = function () { b.setAttribute('aria-pressed', String(!!prefs[key])); b.textContent = prefs[key] ? t('panel.you.on') : t('panel.you.off'); };
+      b = btn('', '', 'call:prefs.set:' + key, function () {
+        var a = {}; a[key] = !prefs[key];
+        run('prefs.set', a, { btn: b, msg: prefMsg, noRefresh: true, onOk: function (r) {
+          var d = (r && r.data) || {};
+          if (typeof d.showPeers === 'boolean') prefs.showPeers = d.showPeers;
+          if (typeof d.toasts === 'boolean') prefs.toasts = d.toasts;
+          if (S.info) { S.info.showPeers = prefs.showPeers; S.info.toasts = prefs.toasts; }
+          paint();
+        } });
+      }, { 'aria-pressed': 'true', id: 'pref-' + key });
+      paint();
+      return h('div', { class: 'row', style: 'margin-top:.6rem;align-items:center' }, b, h('span', null, h('strong', { text: title }), h('br'), h('span', { class: 'muted cap', text: help })));
+    };
     var host = h('div', { class: 'pickhost' });
     root.appendChild(h('div', { class: 'g12' },
       sheet(t('panel.you.identity'), { cls: 'c7' },
@@ -1118,7 +1138,11 @@
         label(t('panel.you.color')), host,
         h('p', { class: 'msg', text: t('panel.you.help') }), msg,
         h('div', { class: 'row', style: 'margin-top:1rem' }, apply, reset)),
-      sheet(t('panel.you.aboutTitle'), { cls: 'c5' }, h('p', { text: t('panel.you.about1') }), h('p', { class: 'muted', text: t('panel.you.about2') }))));
+      sheet(t('panel.you.aboutTitle'), { cls: 'c5' }, h('p', { text: t('panel.you.about1') }), h('p', { class: 'muted', text: t('panel.you.about2') })),
+      sheet(t('panel.you.liveTitle'), { cls: 'c7' },
+        h('p', { class: 'msg', text: t('panel.you.liveHelp') }),
+        prefRow('showPeers', t('panel.you.showPeers'), t('panel.you.showPeersHelp')),
+        prefRow('toasts', t('panel.you.toasts'), t('panel.you.toastsHelp')), prefMsg)));
     picker = CP.createColorPicker(host, {
       value: S.pick, presets: DATA.presets,
       labels: { hex: t('panel.you.hexLabel'), opacity: t('panel.you.opacity'), invalid: t('panel.you.hexInvalid'), hue: t('panel.you.hue'), alpha: t('panel.you.opacity'), preset: t('panel.you.preset') },

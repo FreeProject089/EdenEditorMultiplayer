@@ -235,6 +235,17 @@
         };
         case "error": {
             diag_log text format ["[EEM] server error: %1 %2", _m getOrDefault ["code", "?"], _m getOrDefault ["detail", ""]];
+            // K1: the server refused the join before admitting us (world-mismatch).
+            // Say which terrain to open and which mods it needs, like worldRefuse.
+            if ((_m getOrDefault ["code", ""]) isEqualTo "world-mismatch") then {
+                private _wce = [_m] call EEM_fnc_worldCheck;
+                private _wtxt = _wce getOrDefault ["message", (_m getOrDefault ["detail", "terrain mismatch"])];
+                diag_log text format ["[EEM] join refused by the server: %1", _wtxt];
+                missionNamespace setVariable ["EEM_joined", false];
+                missionNamespace setVariable ["EEM_sessionId", ""];
+                missionNamespace setVariable ["EEM_listening", true];
+                if (is3DEN) then { [_wtxt, 2] call BIS_fnc_3DENNotification; };
+            };
         };
         default {};
     };

@@ -737,6 +737,9 @@ function createServer(opts?: ServerOpts): {
           break;
         }
         let session: SessionState | null = chk.session;
+        // Server-issued creator token: only a session.create that really makes the
+        // session gets one (see the listing rule in GET /v1/sessions).
+        let creatorToken = '';
         if (chk.isNew) {
           if (msg.kind !== 'session.create' && sessionsMap.get(chk.sessionId)) {
             // (defensive; checkJoin returns existing sessions, so this is create-vs-join racing)
@@ -747,6 +750,7 @@ function createServer(opts?: ServerOpts): {
             // Implicit create carries optional settings (password/maxPlayers/settings).
             applyCreateSettings(session, msg);
             sessionsMap.assignCode(session);
+            if (msg.kind === 'session.create') { creatorToken = newToken(); session.creatorHash = hashToken(creatorToken); }
             logEvent('session-create', `code ${session.code}`, session.sessionId, clientId);
           }
         }
@@ -836,6 +840,7 @@ function createServer(opts?: ServerOpts): {
         if (msg.kind === 'session.create') {
           peer.send({
             v: 1, kind: 'session.created', sessionId: sess.sessionId, code: sess.code, resumeToken,
+            creatorToken: creatorToken || undefined,
             world: sess.settings.world || sess.settings.map || '',
             requiredMods: (sess.settings.requiredMods || []).map((m) => Object.assign({}, m)),
             settings: publicSettings(sess)
@@ -873,7 +878,7 @@ function createServer(opts?: ServerOpts): {
         peer.send({
           v: 1, kind: 'session.list',
           sessions: Array.from(sessionsMap.sessions.values())
-            .filter((s) => s.settings.visibility !== 'private' || memberId(peer, s))
+            .filter((s) => s.settings.visibility !== 'private' || memberId(peer, s) || tokenMatches(msg.creatorToken, s.creatorHash))
             .map((s) => ({
               sessionId: s.sessionId,
               players: connectedCount(s),
@@ -1777,7 +1782,48 @@ function createServer(opts?: ServerOpts): {
     return safeEqual(given, adminToken);
   };
 
+  /** Run one v:1 frame as `actorId` (a member of `session`) and return every
+   *  frame the handler answered or broadcast. The admin HTTP routes use this so a
+   *  branch or snapshot operation has ONE implementation, with the same role and
+   *  permission checks as the websocket path. The caller has already decided
+   *  that `actorId` may be acted as (resume token, or admin token -> host).
+   *  With `forward`, the actor's own live sockets also get its branch.state. */
+  function runAs(session: SessionState, actorId: string, msg: Record<string, unknown>, forward: boolean): WsMessage[] {
+    const outbox: WsMessage[] = [];
+    const vp = new Peer({ write() {}, destroy() {} });
+    vp.isWs = false; vp.alive = true; vp.httpVerified = true; vp.addr = 'admin-http';
+    vp.send = (o) => { outbox.push(o); };
+    vp.sendText = (text: string) => { try { outbox.push(JSON.parse(text)); } catch (_) {} };
+    vp.clientId = actorId;
+    setPeerSession(vp, session.sessionId);
+    try {
+      handleMessage(vp, Object.assign({ v: 1 }, msg, { sessionId: session.sessionId, clientId: actorId }), sessions);
+    } finally { setPeerSession(vp, null); }
+    if (forward) {
+      for (const f of outbox) {
+        if (f.kind !== 'branch.state') continue;
+        for (const p of peersOf(session.sessionId)) if (p.alive && p.clientId === actorId) p.send(f);
+      }
+    }
+    return outbox;
+  }
+  /** Who an admin-token caller acts as: the named client when it is in the
+   *  session (branch.switch on its behalf), else the host. */
+  function adminActor(session: SessionState, want: unknown): string | null {
+    if (typeof want === 'string' && want && session.clients.has(want)) return want;
+    if (session.hostId && session.clients.has(session.hostId)) return session.hostId;
+    for (const [cid, c] of session.clients) if (c.role === 'host' || c.role === 'admin') return cid;
+    return null;
+  }
+  /** A member's own credentials: clientId + its resume token. */
+  function memberActor(session: SessionState, clientId: unknown, token: unknown): string | null {
+    if (typeof clientId !== 'string' || !clientId) return null;
+    const rec = session.clients.get(clientId);
+    return rec && tokenMatches(token, rec.tokenHash) ? clientId : null;
+  }
+
   const admin = createAdmin({
+    runAs, adminActor, memberActor,
     sessions, peers, takeSnapshot, broadcast, eventLog,
     getToken: () => adminToken,
     warn: (event: string, detail: string) => log.warn(event, { detail }),
@@ -1855,7 +1901,7 @@ function createServer(opts?: ServerOpts): {
       res.setHeader('Vary', 'Origin');
     }
     res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-eem-admin, x-eem-token');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-eem-admin, x-eem-token, x-eem-creator, x-eem-code');
     if (req.method === 'OPTIONS') { res.writeHead(allowed ? 204 : 403); res.end(); return; }
     if (req.method === 'POST' && !allowed) { json(res, 403, { error: 'origin-denied' }); return; }
 
@@ -2044,9 +2090,11 @@ function createServer(opts?: ServerOpts): {
         applySettings(session, s);
         if (!session.code) sessions.assignCode(session);
         session.lastActive = Date.now();
+        const creatorToken = newToken();
+        session.creatorHash = hashToken(creatorToken);
         persistMeta(session);
         logEvent('session-create', `code ${session.code} via HTTP`, sessionId, '');
-        json(res, 200, { sessionId, code: session.code });
+        json(res, 200, { sessionId, code: session.code, creatorToken });
       });
       return;
     }
@@ -2057,11 +2105,25 @@ function createServer(opts?: ServerOpts): {
     // code is the only credential a private lobby has, so publishing it would
     // make the password check decorative. See discover.ts.
     if (url.pathname === '/v1/sessions' && req.method === 'GET') {
-      const q: { visibility?: 'public' | 'all'; search?: string; hideEmpty?: boolean } = {};
-      if (url.searchParams.get('all') === '1' && isAdmin(req)) q.visibility = 'all';
+      const q: { visibility?: 'public' | 'all'; search?: string; hideEmpty?: boolean; ignoreAge?: boolean } = {};
+      // The admin token sees everything: private and empty sessions included.
+      if (url.searchParams.get('all') === '1' && isAdmin(req)) { q.visibility = 'all'; q.hideEmpty = false; q.ignoreAge = true; }
       const search = url.searchParams.get('q');
       if (search) q.search = search.slice(0, 64);
-      const lobbies = listLobbies(sessions.sessions.values(), q);
+      let lobbies = listLobbies(sessions.sessions.values(), q);
+      // The creator of a session sees it (private or empty) with the token the
+      // server issued at creation, sent in x-eem-creator. A claim is not enough.
+      const ch = req.headers['x-eem-creator'];
+      const creatorTok = Array.isArray(ch) ? ch[0] : ch;
+      if (creatorTok && q.visibility !== 'all') {
+        const mine: SessionState[] = [];
+        for (const s of sessions.sessions.values()) if (tokenMatches(creatorTok, s.creatorHash)) mine.push(s);
+        if (mine.length) {
+          const have = new Set(lobbies.map((l) => l.sessionId));
+          const extra = listLobbies(mine, Object.assign({}, q, { visibility: 'all' as const, hideEmpty: false, ignoreAge: true }));
+          lobbies = lobbies.concat(extra.filter((l) => !have.has(l.sessionId)));
+        }
+      }
       log.info('lobby.discovery', { count: lobbies.length, filtered: !!q.search, all: !!q.visibility });
       json(res, 200, { v: 1, lobbies, server: EEM_VERSION });
       return;

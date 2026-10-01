@@ -100,8 +100,8 @@ main ──┬── night-operation
   and `op.broadcast` only reach peers currently on the same branch, so a branch
   is genuinely isolated until it is merged. Revisions still advance globally,
   which is why clients gap-buffer on `seq` (above).
-- `branch.delete` is refused for `main`; only the branch's author or a
-  host/admin may delete it. Clients sitting on a deleted branch fall back to
+- `branch.delete` is refused for `main` and for a branch that has children;
+  only the branch's author or a host/admin may delete it. Clients sitting on a deleted branch fall back to
   `main`.
 - Branching requires the `edit` permission.
 
@@ -125,8 +125,58 @@ Per-entity, per-connection and per-mission-attribute, independently.
 not move. Even on success the resolved conflicts are returned, so a client can
 show the user what was overwritten rather than silently dropping it.
 
-Merging is host/admin only, and a merged branch is marked `merged`; merging
-again returns `already-merged`.
+Merging **into main** is host/admin only, and a merged branch is marked
+`merged`; merging again returns `already-merged`.
+
+### Merge into any branch (K5 `into`)
+
+`branch.merge { from, into?, strategy }`: `into` defaults to `main` and may be
+**any** branch (a feature branch, a sibling, the parent). The three-way base is
+the common ancestor of the two lines (`mergeBase`), not main. Into a branch
+other than main the rule is: the **author of the target branch** (with `edit`)
+or a host/admin. `from == into` is `bad-merge`. The answer names both sides:
+`branch.merged { from, into, strategy, applied, conflicts[], conflictedEntities[],
+report[], summary, revision }`, or `branch.mergeFailed` (same report) for
+`fail` with conflicts.
+
+## HTTP routes (launcher console, web panel)
+
+Same handlers as the websocket, no second implementation: the route builds the
+same v:1 frame and runs it as a session member (`runAs` in `server.ts`), so every
+role and permission check is the websocket's. Answers are `200
+{ ok: true, data }` or `200 { ok: false, error, message, data? }`; `403
+{ error: "admin-denied" }` when no credential is valid (an unknown session with
+no credential answers 403 too, so ids cannot be probed).
+
+| Route | Body | Runs as | Success `data` |
+|---|---|---|---|
+| `POST /admin/api/branch` `action: create` | `name, from?` | `branch.create` | `branch, parent, base, revision, state` |
+| `... action: switch` | `name, clientId?` | `branch.switch` | `branch, revision, seq, state` (also pushed to that client's socket) |
+| `... action: delete` | `name` | `branch.delete` | `branch, by, byName` |
+| `... action: merge` | `from, into?, strategy` | `branch.merge` | `from, into, strategy, applied, conflicts, conflictedEntities, report, summary` |
+| `POST /admin/api/snapshot` | `label?` | `snapshot.create` | `revision, digest` (+ `data`) |
+| `POST /admin/api/snapshot/diff` | `id` or `revision`/`rev` | `snapshot.diff` | `diff, counts, lines[], identical` |
+| `POST /admin/api/snapshot/restore` | `id` or `revision`/`rev` | `snapshot.restore` | `applied, verified, branch, head` |
+
+A `merge` refused for conflicts (`strategy: fail`) is
+`{ ok: false, error: "merge-conflict", message: summary, data: { report, conflicts, ... } }`.
+Errors are the websocket codes: `role-denied`, `op-denied`, `unknown-branch`,
+`branch-exists`, `bad-branch-name`, `branch-has-children`, `cannot-delete-main`,
+`already-merged`, `bad-merge`, `no-snapshot`; plus `bad-strategy`,
+`unknown-action`, `bad-revision`, `unknown-session`, `no-actor`.
+
+**Who is acting.** Two credentials, checked in this order:
+
+1. a **member's own** `clientId` + `resumeToken` (body, or the `x-eem-token`
+   header): the call acts as that member and gets exactly that member's rights
+   (a viewer cannot branch or save; an editor lacks `restore` by default);
+2. the **admin token** (`x-eem-admin`): acts as the session **host** (the
+   named `clientId` for a `switch`). It therefore sits on the host's branch: a
+   restore by the admin restores the host's line. A session with no host record
+   answers `no-actor`.
+
+Like the other `/admin/api` mutations, a server started without an admin token
+is open to any caller.
 
 ## The `remove` flag on `entity.attribute`
 

@@ -15,9 +15,8 @@
     if (!([_from] call EEM_fnc_actValidName)) exitWith {
         ["bad-name", (["act.badBranchName"] call EEM_fnc_tr)] call EEM_fnc_actErr
     };
-    if (_from == "main") exitWith {
-        ["bad-name", (["act.mergeMain"] call EEM_fnc_tr)] call EEM_fnc_actErr
-    };
+    // Any branch may be merged into any other (main into a branch included); only
+    // from == into is refused, below. The server decides who may.
     if (!([_into] call EEM_fnc_actValidName)) exitWith {
         ["bad-name", (["act.badBranchName"] call EEM_fnc_tr)] call EEM_fnc_actErr
     };

@@ -30,6 +30,8 @@ export interface LobbyQuery {
   search?: string;
   /** Hide lobbies that have no connected client. Default true. */
   hideEmpty?: boolean;
+  /** Also list sessions older than MAX_AGE_MS (admin and creator views). */
+  ignoreAge?: boolean;
   now?: number;
 }
 
@@ -77,7 +79,7 @@ function listLobbies(
     // Empty lobbies are hidden, except during the grace window that covers a
     // host still completing its handshake. See EMPTY_GRACE_MS.
     if (hideEmpty && players === 0 && age > EMPTY_GRACE_MS) continue;
-    if (age > MAX_AGE_MS) continue;
+    if (age > MAX_AGE_MS && !q.ignoreAge) continue;
 
     const title = s.settings.title || '';
     const topic = s.settings.topic || '';

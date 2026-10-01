@@ -40,7 +40,14 @@
     private _attrs = createHashMap;
     private _srcAttrs = _payload getOrDefault ["attrs", createHashMap];
     if (_srcAttrs isEqualType createHashMap) then {
-        { _attrs set [_x, _y]; } forEach _srcAttrs;
+        // Same allowlist as a live attribute op: a parked record is applied later
+        // by set3DENAttribute, so a refused key (init, code...) must not wait there.
+        {
+            private _pk = _x;
+            private _pv = _y;
+            private _pok = [_pk, _pv] call EEM_fnc_attrAllowed;
+            if (_pok isEqualTo true) then { _attrs set [_pk, _pv]; };
+        } forEach _srcAttrs;
     };
     private _rec = createHashMapFromArray [
         ["uuid", _uuid], ["kind", _kind], ["class", _class], ["mod", _mod],

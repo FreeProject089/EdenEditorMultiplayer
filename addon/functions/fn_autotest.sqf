@@ -1336,6 +1336,33 @@
     private _okPr36 = ((_bad36 getOrDefault ["ok", true]) isEqualTo false) && {((_emp36 getOrDefault ["ok", true]) isEqualTo false)} && {((_ok36 getOrDefault ["ok", false]) isEqualTo true)} && {(_after36 isEqualTo [false, false])} && {((missionNamespace getVariable ["EEM_showPeers", false]) isEqualTo _svPs36)};
     ["AT36.prefsSet", _okPr36, format ["badString=%1 empty=%2 set=%3 after=%4", _bad36 getOrDefault ["error", "?"], _emp36 getOrDefault ["error", "?"], _ok36 getOrDefault ["ok", "?"], _after36]] call EEM_fnc_atCheck;
 
+    // AT37 - K2 park applies the attribute allowlist: a parked record must not
+    // carry an init (code) attribute that would run when the class appears. A
+    // raw password over 256 characters is cut to 256, never trimmed.
+    private _svMi37 = missionNamespace getVariable ["EEM_missing", createHashMap];
+    missionNamespace setVariable ["EEM_missing", createHashMap];
+    private _pl37 = createHashMapFromArray [["kind", "Object"], ["class", "EEM_AT_NoSuchClass"], ["attrs", createHashMapFromArray [["name", "at37"], ["init", "hint 'x'"]]]];
+    private _pk37 = ["at37_u", _pl37] call EEM_fnc_missingPark;
+    private _rec37 = (missionNamespace getVariable ["EEM_missing", createHashMap]) getOrDefault ["at37_u", createHashMap];
+    private _at37 = _rec37 getOrDefault ["attrs", createHashMap];
+    private _okPk37 = (_pk37 isEqualTo true) && {("name" in _at37)} && {(!("init" in _at37))};
+    missionNamespace setVariable ["EEM_missing", _svMi37];
+    private _lng37 = "";
+    for "_i37" from 1 to 300 do { _lng37 = _lng37 + "y"; };
+    private _pw37 = [createHashMapFromArray [["password", _lng37]], "password", "", true] call EEM_fnc_actArg;
+    ["AT37.parkAllowlistAndPasswordCap", _okPk37 && {((count _pw37) == 256)}, format ["parked=%1 attrs=%2 passwordLen=%3", _pk37, keys _at37, count _pw37]] call EEM_fnc_atCheck;
+
+    // AT38 - panel routing: prefs.set and console.open go through the act
+    // functions (validation included), not a second copy in panelCall.
+    private _svPs38 = missionNamespace getVariable ["EEM_showPeers", true];
+    private _r38 = ["prefs.set", [createHashMapFromArray [["showPeers", false]]]] call EEM_fnc_panelCall;
+    private _v38 = missionNamespace getVariable ["EEM_showPeers", true];
+    [createHashMapFromArray [["showPeers", _svPs38]]] call EEM_fnc_actPrefsSet;
+    private _c38 = ["console.open", [createHashMapFromArray [["view", "nope"]]]] call EEM_fnc_panelCall;
+    private _b38 = ["prefs.set", [createHashMapFromArray [["showPeers", "no"]]]] call EEM_fnc_panelCall;
+    private _okRt38 = ((_r38 getOrDefault ["ok", false]) isEqualTo true) && {(_v38 isEqualTo false)} && {((_c38 getOrDefault ["error", ""]) isEqualTo "bad-view")} && {((_b38 getOrDefault ["ok", true]) isEqualTo false)};
+    ["AT38.panelRoutesToActs", _okRt38, format ["prefs=%1 after=%2 badView=%3 badPref=%4", _r38 getOrDefault ["ok", "?"], _v38, _c38 getOrDefault ["error", "?"], _b38 getOrDefault ["ok", "?"]]] call EEM_fnc_atCheck;
+
     // Summary
     //
     // Wait for the dialog test first. AT12/AT13 run in a spawn because the Eden

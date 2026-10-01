@@ -35,6 +35,7 @@ export class SqfShim {
     this.opened = [];        // console.open / openLauncher targets
     this.closed = 0;
     this.chunks = new Map();
+    this.fragsIn = new Map();
     this.peer = null;
     this.reset();
   }
@@ -85,6 +86,21 @@ export class SqfShim {
   // ---- server -> page ---------------------------------------------------------
   onServer(m) {
     const st = this.state;
+    if (m.kind === 'frag') {
+      // Contract C2: a big frame arrives as `frag` parts (the shim asks for them with
+      // caps:['frag']); the SQF side reassembles, so the shim must too. Without this a
+      // large git/activity view (after the sweep has grown the session) was silently dropped.
+      if (typeof m.fragId !== 'string' || !Number.isInteger(m.i) || !Number.isInteger(m.n)) return;
+      const c = this.fragsIn.get(m.fragId) || { n: m.n, parts: [], got: 0 };
+      if (c.parts[m.i] === undefined) { c.parts[m.i] = String(m.part); c.got += 1; }
+      this.fragsIn.set(m.fragId, c);
+      if (c.got === c.n) {
+        this.fragsIn.delete(m.fragId);
+        let whole; try { whole = JSON.parse(c.parts.join('')); } catch (_) { return; }
+        this.onServer(whole);
+      }
+      return;
+    }
     switch (m.kind) {
       case 'session.created':
         st.sessionId = m.sessionId; st.lastCode = m.code || '';

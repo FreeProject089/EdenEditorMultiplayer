@@ -32,6 +32,8 @@
     _h set ["branch", missionNamespace getVariable ["EEM_branch", "main"]];
     _h set ["lang", missionNamespace getVariable ["EEM_lang", "en"]];
     _h set ["world", worldName];
+    _h set ["showPeers", (missionNamespace getVariable ["EEM_showPeers", true]) isEqualTo true];
+    _h set ["toasts", (missionNamespace getVariable ["EEM_toasts", true]) isEqualTo true];
     // The colour goes out as the hex string the page and the profile use (K6).
     // Older profiles stored [r,g,b] in 0..1; that is converted here, once.
     private _col = missionNamespace getVariable ["EEM_myColor", ""];

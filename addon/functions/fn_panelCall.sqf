@@ -150,18 +150,11 @@
             _res = [_args param [0, createHashMap, [createHashMap]]] call EEM_fnc_panelGoto;
         };
         case "console.open": {
-            private _cva = _args param [0, createHashMap, [createHashMap]];
-            private _cv = _cva getOrDefault ["view", "git"];
-            if !(_cv isEqualType "") then { _cv = "git"; };
-            if !(_cv in ["git", "activity", "clients", "status", "sessions"]) exitWith {
-                _res = createHashMapFromArray [["ok", false], ["error", "bad-view"], ["message", (["panel.msg.badView", _cv] call EEM_fnc_tr)]];
-            };
-            private _opened = [_cv] call EEM_fnc_openWebUi;
-            if (_opened isEqualTo true) then {
-                _res = _ok;
-            } else {
-                _res = createHashMapFromArray [["ok", false], ["error", "console-unavailable"], ["message", (["panel.msg.consoleFailed"] call EEM_fnc_tr)]];
-            };
+            // One implementation: actConsoleOpen validates the view and opens it.
+            _res = [_args param [0, createHashMap, [createHashMap]]] call EEM_fnc_actConsoleOpen;
+        };
+        case "prefs.set": {
+            _res = [_args param [0, createHashMap, [createHashMap]]] call EEM_fnc_actPrefsSet;
         };
         // ---- helpers and the plain vocabulary ---------------------------------
         case "verify": {

@@ -432,7 +432,9 @@ t('the bridge in panel.html is the one in ui-src (no drift)', () => {
 
 t('C2: every panel-originated request advertises caps ["frag"], and reassembly precedes the tap', () => {
   for (const f of ['fn_panelJoin', 'fn_panelHost', 'fn_panelCall']) {
-    assert(/\["caps", \["frag"\]\]/.test(read(`addon/functions/${f}.sqf`)), `${f}.sqf does not advertise frag`);
+    const src = read(`addon/functions/${f}.sqf`);
+    // panelJoin builds its frame through joinMsg, which is where caps lives
+    assert(/\["caps", \["frag"\]\]/.test(src) || (/EEM_fnc_joinMsg/.test(src) && /\["caps", \["frag"\]\]/.test(read('addon/functions/fn_joinMsg.sqf'))), `${f}.sqf does not advertise frag`);
   }
   const nf = read('addon/functions/fn_onNetFrame.sqf');
   const iFrag = nf.indexOf('fragFeed');
@@ -670,6 +672,37 @@ t('You view: name field, the shared hex8 colour picker with 8 presets, Apply sen
   eq(call[1][0].name, 'Alice');
   assert(/^#[0-9a-f]{8}$/.test(call[1][0].color), 'colour is not #rrggbbaa: ' + call[1][0].color);
   void rows;
+});
+
+t('You view: the two live-view toggles send prefs.set with a real boolean and follow the answer', async () => {
+  const pg = loadPage({ hash: '#you', spy: true });
+  await settle();
+  const peers = pg.$('#pref-showPeers');
+  const toasts = pg.$('#pref-toasts');
+  assert(peers && toasts, 'the You view has no showPeers / toasts toggle');
+  eq(peers.getAttribute('aria-pressed'), 'true', 'showPeers starts on');
+  peers.dispatch('click');
+  await settle();
+  let call = pg.calls.filter((c) => c[0] === 'prefs.set').pop();
+  assert(call, 'clicking the toggle did not call prefs.set');
+  eq(call[1][0], { showPeers: false }, 'the call carries exactly one real boolean');
+  eq(pg.$('#pref-showPeers').getAttribute('aria-pressed'), 'false', 'the toggle did not follow the addon answer');
+  pg.$('#pref-toasts').dispatch('click');
+  await settle();
+  call = pg.calls.filter((c) => c[0] === 'prefs.set').pop();
+  eq(call[1][0], { toasts: false });
+  eq(pg.$('#pref-toasts').getAttribute('aria-pressed'), 'false');
+});
+
+t('SQF wiring: every join path builds its frame with joinMsg (K1 world); panelCall delegates console.open and prefs.set', () => {
+  for (const f of ['fn_actLobbyJoin', 'fn_netConnect', 'fn_panelJoin', 'fn_dispatchMsg']) {
+    assert(/EEM_fnc_joinMsg/.test(read(`addon/functions/${f}.sqf`)), `${f}.sqf does not build session.join with joinMsg (no world)`);
+    assert(!/"kind", "session\.join"/.test(read(`addon/functions/${f}.sqf`)), `${f}.sqf still builds a session.join by hand`);
+  }
+  const pc = read('addon/functions/fn_panelCall.sqf');
+  assert(/EEM_fnc_actConsoleOpen/.test(pc) && !/EEM_fnc_openWebUi/.test(pc), 'console.open duplicates actConsoleOpen in panelCall');
+  assert(/case "prefs\.set"[\s\S]*EEM_fnc_actPrefsSet/.test(pc), 'prefs.set is not routed to actPrefsSet');
+  assert(!/trim/.test(read('addon/functions/fn_actLobbyJoin.sqf').replace(/\/\/.*$/gm, '')), 'the join password must not be trimmed');
 });
 
 t('font scale follows the control height: >= 15 px, ~16 px per 1000 px, capped, and applied to the root', async () => {

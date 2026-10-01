@@ -87,7 +87,7 @@
         // identityAttach adds the colour and, on a reconnect to the same
         // session, the resumeToken the server issued (a known clientId is
         // refused without it).
-        private _jm = createHashMapFromArray [["v", 1], ["kind", "session.join"], ["sessionId", _sessionId], ["clientId", _clientId], ["name", _name], ["eemVersion", _eemVer], ["armaVersion", _armaVer], ["caps", ["frag"]], ["since", missionNamespace getVariable ["EEM_lastApplied", 0]]];
+        private _jm = [_sessionId, "", "", (missionNamespace getVariable ["EEM_lastApplied", 0])] call EEM_fnc_joinMsg;
         [_jm, _sessionId] call EEM_fnc_identityAttach;
         ["EEM", "send", [([_jm] call EEM_fnc_msgToJson)]] call EEM_fnc_extCall;
     };

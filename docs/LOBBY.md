@@ -23,6 +23,32 @@ Wire protocol stays v1 (see `docs/PROTOCOL.md`); logic lives in
   record kept for `lastAck`/role). Survivors get a `lobby.state`.
 - `session.close` (host only) drops all peers, deletes the session.
 
+## Terrain and mods, and who can see a session (K1)
+
+- `session.state` (and `lobby.state`, `session.list` rows, `session.created`)
+  carry the session's `world` and `requiredMods` at the top level and in
+  `settings`, so a client **can refuse itself** before doing anything: compare
+  `world` with its own `worldName` and `requiredMods` with its loaded mods.
+- A joiner that states `world` on `session.join` is checked by the server:
+  mismatch -> `world-mismatch { detail, world, requiredMods }`. A joiner that
+  **omits** `world` (older client) is still admitted, exactly as before; the
+  server cannot know its terrain, so `session.state.world` is how that client
+  learns it must check (an old client ignores the field).
+- **Listing.** `GET /v1/sessions` and `session.list` show public sessions.
+  Private sessions and sessions with nobody connected (past the 60 s grace) are
+  listed only to:
+  - the **admin token** (`GET /v1/sessions?all=1` with `x-eem-admin`: every
+    session, private and empty included, no age limit);
+  - the session's **creator**, identified by a server-issued token, not a
+    claim: `session.created` and `POST /v1/session` return `creatorToken` (256
+    bits, hex; only its hash is stored and persisted). Send it as the
+    `x-eem-creator` header on `GET /v1/sessions`, or as `creatorToken` on
+    `session.list`. It is distinct from the resume token, never appears in a
+    broadcast, and a session made by an implicit `session.join` has none.
+  - a private session's member over the websocket (unchanged).
+  The join code is never part of any listing.
+- Session changes over HTTP (branches, snapshots) are in `docs/BRANCHES.md`.
+
 ## Roles
 
 `host` → `admin` → `editor` → `viewer`. First joiner is host.
@@ -91,5 +117,5 @@ Meaning: "may an **editor** do this?" — see table above.
 `bad-code`, `wrong-password`, `session-full`, `join-missing-ids`,
 `session-exists`, `incompatible-eem`, `missing-mods`, `role-denied`,
 `bad-role`, `unknown-client`, `lobby-denied`, `op-denied`, `test-denied`,
-`unknown-proposal`, `bad-test-mode`, `unknown-session`, `kicked` (frame,
+`unknown-proposal`, `bad-test-mode`, `unknown-session`, `world-mismatch`, `kicked` (frame,
 not error).
