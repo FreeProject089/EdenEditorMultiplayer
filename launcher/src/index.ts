@@ -624,7 +624,10 @@ function createLauncher(opts?: LauncherOpts): {
       const steamPath: string | null = inst.findSteamViaRegistry();
       const steamExe = steamPath ? path.join(steamPath, 'steam.exe') : '';
       if (steamExe && fs.existsSync(steamExe)) {
-        const c = run(steamExe, ['-applaunch', STEAM_APP_ID].concat(argv), true);
+        // Through Steam, Arma opens its own launcher instead of the game unless
+        // it is told not to. Measured: Play showed the Arma 3 Launcher window.
+        const viaSteam = argv.some((a) => a.toLowerCase() === '-nolauncher') ? argv : ['-noLauncher'].concat(argv);
+        const c = run(steamExe, ['-applaunch', STEAM_APP_ID].concat(viaSteam), true);
         if (c) return { via: 'steam', pid: c.pid || 0 };
       }
     }
