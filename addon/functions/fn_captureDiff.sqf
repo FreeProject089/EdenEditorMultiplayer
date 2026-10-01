@@ -1,20 +1,32 @@
-    // Guard 1: remote apply in progress
-    if ((missionNamespace getVariable ["EEM_applyDepth", 0]) > 0) exitWith {};
+    // Guard 1: remote apply in progress (self-healing, see applyBusy) or inside
+    // the short suspend window that follows one.
+    if (call EEM_fnc_applyBusy) exitWith {};
     if (diag_tickTime < (missionNamespace getVariable ["EEM_captureSuspendUntil", 0])) exitWith {};
-    // Guard 2: reentrancy — capture runs from both the scheduled loop and
-    // EachFrame; two concurrent diffs over one baseline would emit duplicates.
-    if (missionNamespace getVariable ["EEM_capturing", false]) exitWith {};
-    missionNamespace setVariable ["EEM_capturing", true];
+    // Guard 2: reentrancy. SQF has no try/finally, so a throw between the set
+    // and the clear below would leave a boolean flag true forever and every
+    // later capture would exit silently. The flag is a start time instead: one
+    // older than 5 s cannot be a diff in progress, so it is healed, loudly.
+    private _since = missionNamespace getVariable ["EEM_capturingSince", -1];
+    if ((_since >= 0) && {((diag_tickTime - _since) < 5)}) exitWith {};
+    if (_since >= 0) then {
+        diag_log text format ["[EEM] captureDiff: a previous diff never finished (%1 s ago, it threw), flag reset", diag_tickTime - _since];
+    };
+    missionNamespace setVariable ["EEM_capturingSince", diag_tickTime];
 
     private _base = missionNamespace getVariable ["EEM_baseline", createHashMap];
+    missionNamespace setVariable ["EEM_baseline", _base];
     private _now = call EEM_fnc_snapshotLocal;
     private _ops = [];
     private _maxOps = missionNamespace getVariable ["EEM_maxOpsPerWindow", 200];
+    private _limited = false;
+    private _dead = [];
 
-    // Created or changed
+    // Created or changed. Each processed entity is also written into _base, so
+    // if the cap below truncates the pass the baseline holds exactly what was
+    // emitted and the rest is diffed again on the next tick.
     {
         private _edenKey = _x;
-        private _rec = _y; // [uuid, hash, dump, entity]
+        private _rec = _y; // [uuid, hash, dump, entity, catIndex]
         private _old = _base get _edenKey;
         if (isNil "_old") then {
             // created (or adopted)
@@ -24,24 +36,38 @@
                 _ops append (["entity.attribute-or-transform", _old, _rec] call EEM_fnc_makeUpdateOps);
             };
         };
-        if (count _ops >= _maxOps) then { break; };
+        _base set [_edenKey, _rec];
+        if (count _ops >= _maxOps) then { _limited = true; break; };
     } forEach _now;
 
-    // Deleted (`in` — never get-on-missing)
-    {
-        private _edenKey = _x;
-        if (!(_edenKey in _now)) then {
-            private _old = _y; // [uuid, hash, dump, entity, catIndex]
-            _ops pushBack (["entity.delete", _old] call EEM_fnc_makeDeleteOp);
-        };
-        if (count _ops >= _maxOps) then { break; };
-    } forEach _base;
+    // Deleted (`in` - never get-on-missing). Skipped when the pass above was
+    // already truncated: deletions are picked up on a later tick.
+    if (!_limited) then {
+        {
+            private _edenKey = _x;
+            if (!(_edenKey in _now)) then {
+                private _old = _y; // [uuid, hash, dump, entity, catIndex]
+                _ops pushBack (["entity.delete", _old] call EEM_fnc_makeDeleteOp);
+                _dead pushBack _edenKey;
+            };
+            if (count _ops >= _maxOps) then { _limited = true; break; };
+        } forEach _base;
+    };
 
-    missionNamespace setVariable ["EEM_baseline", _now];
+    if (_limited) then {
+        // Cap reached. The old code replaced the baseline with the FULL
+        // snapshot here, so everything past the cap (a big paste, a large
+        // multi-select move) counted as already synced and was never sent.
+        { _base deleteAt _x; } forEach _dead;
+        missionNamespace setVariable ["EEM_baseline", _base];
+        missionNamespace setVariable ["EEM_captureTimer", diag_tickTime];
+        diag_log text format ["[EEM] captureDiff: cap of %1 ops reached, remainder carried to the next window", _maxOps];
+    } else {
+        missionNamespace setVariable ["EEM_baseline", _now];
+    };
 
-    // Guard 2 (idempotency) is enforced inside EEM_fnc_sendOp / seen-op filter.
+    // Idempotency is enforced inside EEM_fnc_sendOp / the seen-op filter.
     {
-        // tag local ops then send; send path also records ids
         [_x] call EEM_fnc_sendOp;
     } forEach _ops;
-    missionNamespace setVariable ["EEM_capturing", false];
+    missionNamespace setVariable ["EEM_capturingSince", -1];

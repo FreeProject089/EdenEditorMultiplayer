@@ -7,8 +7,8 @@
     // with name="" and had to reject it, and the user still saw the error.
     // Validate before sending.
     if (_name == "") exitWith {
-        systemChat ("[EEM] " + (["msg.createNeedsName"] call EEM_fnc_tr));
-        systemChat ("[EEM] " + (["msg.createHowto"] call EEM_fnc_tr));
+        [(["msg.createNeedsName"] call EEM_fnc_tr), 0] call EEM_fnc_menuSay;
+        [(["msg.createHowto"] call EEM_fnc_tr), 0] call EEM_fnc_menuSay;
     };
 
     // The name is user input, so it must be escaped. The old format inserted it
@@ -20,4 +20,4 @@
         _body = _body + format [',"strategy":"%1"', ([_strategy] call EEM_fnc_jsonEscape)];
     };
     ["branch.merge", _body] call EEM_fnc_sendCtrl;
-    systemChat (["msg.merging", _name, _strategy] call EEM_fnc_tr);
+    [(["msg.merging", _name, _strategy] call EEM_fnc_tr), 0] call EEM_fnc_menuSay;

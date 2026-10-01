@@ -8,6 +8,8 @@
     private _e2u = missionNamespace getVariable ["EEM_edenToUuid", createHashMap];
     missionNamespace setVariable ["EEM_uuidToEden", _u2e];
     missionNamespace setVariable ["EEM_edenToUuid", _e2u];
-    diag_log text format ["[EEM] register uuid=%1 edenId=%2 idType=%3", _uuid, _edenId, typeName _edenId];
+    if (missionNamespace getVariable ["EEM_debug", false]) then {
+        diag_log text format ["[EEM] register uuid=%1 edenId=%2 idType=%3", _uuid, _edenId, typeName _edenId];
+    };
     _u2e set [_uuid, _edenId];
     _e2u set [str _edenId, _uuid];

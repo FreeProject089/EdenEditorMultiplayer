@@ -1,5 +1,8 @@
     params [["_depth", 0]];
-    if (_depth > 8) exitWith { nil };
+    // 16 levels: session.state -> snapshot -> state -> entities -> rec -> attrs
+    // -> array is already 7-8, so the old limit of 8 was one nested array away
+    // from failing a legitimate frame.
+    if (_depth > 16) exitWith { nil };
     private _c = call EEM_fnc_jpPeek;
     if (_c == 123) exitWith { call EEM_fnc_jpNext; [(_depth + 1)] call EEM_fnc_jpObject; };
     if (_c == 91) exitWith { call EEM_fnc_jpNext; [(_depth + 1)] call EEM_fnc_jpArray; };

@@ -310,6 +310,8 @@ export interface SessionState {
    *  inherit the old ops that still carry the name in the append-only log. */
   deletedBranches?: Set<string>;
   createdAt: number;
+  /** Hash of the server-issued creator token (never the token itself). */
+  creatorHash?: string;
   /** Last time anybody was connected (ms epoch), for idle-session GC. */
   lastActive?: number;
 }

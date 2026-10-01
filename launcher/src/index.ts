@@ -1,21 +1,45 @@
 'use strict';
-// EEM Launcher — zero-dependency HTTP server that serves the Arma-styled
-// desktop UI and proxies the EEM session server's public HTTP API.
+// EEM Launcher — zero-dependency HTTP server that serves the desktop UI and
+// proxies the EEM session server's public HTTP API.
 //
 // The launcher owns NO collaboration state: it only talks to the EEM server
 // over /v1/*. Everything it shows is fetched live, nothing is faked.
+//
+// SECURITY MODEL (read this before adding a route)
+// ------------------------------------------------
+// The launcher can delete folders, write into the game directory and start
+// Arma. It listens on loopback only, and a browser page on ANY origin can still
+// aim requests at 127.0.0.1, so every request is checked, in this order:
+//
+//   1. Host header must be localhost / 127.0.0.1 / [::1] on the port we are
+//      really bound to. This is what defeats DNS rebinding: a rebound name
+//      arrives with its own name in Host.
+//   2. /api/* refuses Sec-Fetch-Site: cross-site.
+//   3. Every non-GET must have a same-site Origin (when one is sent), a JSON
+//      Content-Type (so a plain <form> or a text/plain fetch cannot reach it
+//      without a CORS preflight, which we never grant) and the per-process CSRF
+//      token in `x-eem-csrf`. The token is injected into index.html when it is
+//      served and is unreadable cross-origin.
+//   4. Paths are NEVER taken from a request. The Arma folder, the mod folders
+//      and the docs root are resolved here. A request may name a mod, and only
+//      as a validated @Folder that sits directly under the resolved Arma dir.
 const http = require('http');
-  const path = require('path');
-  // The launcher's own log. Required, not imported, because this file is
-  // executed directly by Node with type stripping (AGENTS section 3).
-  const log = require('./logging.ts');
+const path = require('path');
+const crypto = require('crypto');
+// The launcher's own log. Required, not imported, because this file is
+// executed directly by Node with type stripping (AGENTS section 3).
+const log = require('./logging.ts');
 const fs = require('fs');
 const { spawn }: { spawn: typeof import('child_process').spawn } = require('child_process');
 const mods: {
-  describe(dataDir: string, armaDir: string, eemFolder: string): unknown;
+  describe(dataDir: string, armaDir: string, eemFolder: string, more?: { steamRoots?: string[]; launcherDir?: string | null }): {
+    localMods: { folder: string; name?: string }[]; discovered: { folder: string; name: string; workshopId: string }[]; mods: { folder: string; enabled: boolean }[]; modArg: string; onCommandLine: number; extraArgs: string[];
+  };
   readState(dataDir: string): LauncherModState;
+  scanTerrains(armaDir: string): { world: string; label: string; source: 'official' | 'mod'; mod: string; dlc: string }[];
   writeState(dataDir: string, st: { mods: unknown[]; extraArgs: string[] }): { ok: boolean; error?: string };
   mergeDiscovered(st: LauncherModState, d: unknown[]): LauncherModState;
+  asEntry(d: unknown): unknown;
   entriesFromPreset(mods: unknown[]): unknown[];
   exportPreset(mods: unknown[]): string;
   preset(content: string): { ok: boolean; mods: unknown[]; reason?: string; modCount?: number };
@@ -28,6 +52,10 @@ const mods: {
     st: { mods: { enabled: boolean; workshopId?: string; folder?: string; name?: string }[] },
     name: unknown
   ): { ok: true; enabled: string[] } | { ok: false; error: string };
+  deleteSet(
+    st: { mods: unknown[]; extraArgs: string[]; activationSets?: { name: string; keys: string[]; updatedAt: number }[] },
+    name: unknown
+  ): { ok: true; sets: { name: string; keys: string[]; updatedAt: number }[] } | { ok: false; error: string };
 } = require('./mods.ts');
 import type { IncomingMessage, ServerResponse } from 'http';
 
@@ -49,17 +77,9 @@ interface LauncherModState {
 /** Launcher build version, independent from the addon and the server versions. */
 const LAUNCHER_VERSION = '0.3.0';
 
-/** Directory holding arma3_x64.exe, derived from the configured path when it
- *  exists, else probed via the installer. Never writes to the game folder. */
-function armaDirFor(config: LauncherConfig): string {
-  if (fs.existsSync(config.armaPath)) return path.dirname(config.armaPath);
-  try {
-    const inst = require('./install.ts');
-    const found: { found: string } = inst.findArma();
-    if (found && found.found) return found.found;
-  } catch (_) { /* fall through */ }
-  return path.dirname(config.armaPath);
-}
+/** Minimal shape of a spawned child, so tests can inject a recorder. */
+interface ChildLike { pid?: number; unref(): void }
+type SpawnFn = (cmd: string, args: string[], opts: Record<string, unknown>) => ChildLike;
 
 /** Launcher options (all fields optional; see env/CLI defaults). */
 interface LauncherOpts {
@@ -74,17 +94,36 @@ interface LauncherOpts {
   /** Admin token for privileged EEM server routes (close, join codes).
    *  Leave empty when the EEM server runs without one (dev default). */
   adminToken?: string;
+  /** Where the launcher keeps its state (mods, settings). Defaults to the EEM data dir. */
+  dataDir?: string;
+  /** Process spawner. Tests inject a recorder; production uses child_process. */
+  spawn?: SpawnFn;
+  /** Opens a URL in the default browser. Tests inject a recorder. */
+  openUrl?: (url: string) => void;
+  /** Opens a file or folder in the OS shell. Tests inject a recorder. */
+  openPath?: (target: string) => void;
+  /** How often the Eden-button poll asks the server, ms. Default 1000. */
+  uiPollMs?: number;
+  /** Where mods are read from besides the game folder. Tests pass
+   *  { launcherDir: null } so the real BI launcher is never read. */
+  modSources?: { steamRoots?: string[]; launcherDir?: string | null };
+  /** Where Arma writes its RPT files. Tests pass null to skip the real one. */
+  rptDir?: string | null;
 }
 
 const DEFAULT_ARMA = 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Arma 3\\arma3_x64.exe';
+const ARMA_EXE = 'arma3_x64.exe';
 
 function arg(name: string, def?: string): string | undefined {
   const i = process.argv.indexOf(name);
   return i >= 0 && process.argv[i + 1] ? process.argv[i + 1] : def;
 }
 
+/** Cap on a response from the EEM server: nothing it says is worth more. */
+const MAX_SERVER_REPLY = 4 * 1024 * 1024;
+
 /** Minimal JSON call to the EEM server. `token` is sent as x-eem-admin. */
-function callServer(base: string, method: string, route: string, body?: unknown, token?: string): Promise<{ status: number; json: unknown }> {
+function callServer(base: string, method: string, route: string, body?: unknown, token?: string, extra?: Record<string, string>): Promise<{ status: number; json: unknown }> {
   return new Promise((resolve, reject) => {
     const u = new URL(route, base.endsWith('/') ? base : base + '/');
     const payload = body === undefined ? null : Buffer.from(JSON.stringify(body), 'utf8');
@@ -94,16 +133,23 @@ function callServer(base: string, method: string, route: string, body?: unknown,
       headers['Content-Length'] = String(payload.length);
     }
     if (token) headers['x-eem-admin'] = token;
+    if (extra) for (const k of Object.keys(extra)) headers[k] = extra[k];
     const req = http.request({
       hostname: u.hostname,
       port: u.port || 80,
       path: u.pathname + u.search,
-      method: method as import('http').OutgoingHttpHeaders extends never ? string : 'GET',
+      method,
       headers
     }, (res: IncomingMessage) => {
-      let raw = '';
-      res.on('data', (c: Buffer) => { raw += c.toString('utf8'); });
+      const chunks: Buffer[] = [];
+      let size = 0;
+      res.on('data', (c: Buffer) => {
+        size += c.length;
+        if (size > MAX_SERVER_REPLY) { req.destroy(new Error('eem-server-reply-too-large')); return; }
+        chunks.push(c);
+      });
       res.on('end', () => {
+        const raw = Buffer.concat(chunks).toString('utf8');
         let json: unknown = null;
         try { json = raw ? JSON.parse(raw) : null; } catch (_) { json = { error: 'bad-json-from-server', raw: raw.slice(0, 200) }; }
         resolve({ status: res.statusCode || 0, json });
@@ -119,651 +165,1515 @@ function callServer(base: string, method: string, route: string, body?: unknown,
 /** Fully resolved launcher configuration (no optionals). */
 interface LauncherConfig {
   serverUrl: string;
+  /** Full path to arma3_x64.exe. Mutable: the UI can change it without a restart. */
   armaPath: string;
   modPath: string;
   port: number;
   adminToken: string;
+  dataDir: string;
 }
+
+/** Thrown by readBody so the top-level handler can answer 413 / 400. */
+class HttpError extends Error {
+  status: number;
+  code: string;
+  constructor(status: number, code: string) {
+    super(code);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+const MIME: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.md': 'text/markdown; charset=utf-8',
+  '.txt': 'text/plain; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
+  '.woff': 'font/woff',
+  '.ttf': 'font/ttf'
+};
+
+/** Content-Security-Policy for everything the launcher serves. */
+const CSP = "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+
+/** Flags /api/launch and /api/play may pass to Arma. Anything else is dropped.
+ *  Arma loads code from -mod=, -init=, -par=, -config= and friends, so this is a
+ *  closed list, not a filter of bad characters. */
+const ALLOWED_FLAGS = new Set([
+  '-nosplash', '-skipintro', '-nopause', '-nopauseaudio', '-window', '-showscripterrors',
+  '-nologs', '-editor', '-enableht', '-hugepages'
+]);
+const FLAG_CANON: Record<string, string> = {
+  '-nosplash': '-noSplash', '-skipintro': '-skipIntro', '-nopause': '-noPause', '-nopauseaudio': '-noPauseAudio',
+  '-window': '-window', '-showscripterrors': '-showScriptErrors', '-nologs': '-noLogs', '-editor': '-editor',
+  '-enableht': '-enableHT', '-hugepages': '-hugePages'
+};
+const WORLD_RE = /^-world=[A-Za-z0-9_]{1,40}$/;
+const DEFAULT_PLAY_FLAGS = ['-noSplash', '-skipIntro', '-world=empty', '-editor'];
 
 function createLauncher(opts?: LauncherOpts): {
   httpServer: import('http').Server;
   config: LauncherConfig;
+  uiPoll: UiPoller;
+  csrfToken: string;
 } {
   const o = opts || {};
+  const inst = require('./install.ts');
+  const di = require('./diagnostics.ts');
+  const spawnFn: SpawnFn = o.spawn || ((cmd, args, so) => spawn(cmd, args, so as import('child_process').SpawnOptions) as unknown as ChildLike);
+
+  const armaGiven = o.armaPath || arg('--arma', process.env.EEM_ARMA) || '';
   const config: LauncherConfig = {
     serverUrl: o.serverUrl || arg('--server', process.env.EEM_SERVER || 'http://127.0.0.1:8090') || 'http://127.0.0.1:8090',
-    armaPath: o.armaPath || arg('--arma', process.env.EEM_ARMA) || DEFAULT_ARMA,
+    armaPath: armaGiven || DEFAULT_ARMA,
     modPath: o.modPath || arg('--mod', process.env.EEM_MOD) || '@EEM',
     port: o.port !== undefined ? o.port : 8181,
-    adminToken: o.adminToken !== undefined ? o.adminToken : (arg('--admin-token', process.env.EEM_ADMIN_TOKEN) || '')
+    adminToken: o.adminToken !== undefined ? o.adminToken : (arg('--admin-token', process.env.EEM_ADMIN_TOKEN) || ''),
+    dataDir: o.dataDir || inst.serverDataDir()
   };
+  // An Arma path the operator (or a test) named explicitly is never second
+  // guessed by autodetection: a bogus explicit path must stay bogus, not quietly
+  // become whatever Steam knows about.
+  let armaExplicit = !!armaGiven;
 
-  function json(res: ServerResponse, status: number, obj: unknown): void {
-    const body = JSON.stringify(obj);
-    res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-    res.end(body);
+  const csrfToken: string = crypto.randomBytes(24).toString('hex');
+
+  /** Extra mod sources: the Steam libraries and the BI launcher data directory. */
+  function modSources(): { steamRoots: string[]; launcherDir: string | null } {
+    if (o.modSources) return { steamRoots: o.modSources.steamRoots || [], launcherDir: o.modSources.launcherDir || null };
+    // EEM_MOD_SOURCES=none: read only the game folder (tests, odd setups).
+    if (process.env.EEM_MOD_SOURCES === 'none') return { steamRoots: [], launcherDir: null };
+    const roots: string[] = [];
+    const reg: string | null = inst.findSteamViaRegistry();
+    if (reg) roots.push(reg);
+    const la = process.env.LOCALAPPDATA;
+    return { steamRoots: roots, launcherDir: la ? path.join(la, 'Arma 3 Launcher') : null };
   }
 
-  function readBody(req: IncomingMessage): Promise<unknown> {
-    return new Promise((resolve) => {
-      let raw = '';
-      req.on('data', (c: Buffer) => { raw += c.toString('utf8'); if (raw.length > 64 * 1024) req.destroy(); });
-      req.on('end', () => { try { resolve(raw ? JSON.parse(raw) : {}); } catch (_) { resolve({}); } });
-      req.on('error', () => resolve({}));
+  // ---- persisted settings --------------------------------------------------
+  const settingsFile = (): string => path.join(config.dataDir, 'launcher-settings.json');
+  function readSettings(): { armaDir?: string } {
+    try {
+      const j = JSON.parse(fs.readFileSync(settingsFile(), 'utf8')) as { armaDir?: unknown };
+      return typeof j.armaDir === 'string' ? { armaDir: j.armaDir } : {};
+    } catch (_) { return {}; }
+  }
+  function writeSettings(s: { armaDir: string }): { ok: boolean; error?: string } {
+    try {
+      fs.mkdirSync(config.dataDir, { recursive: true });
+      const tmp = settingsFile() + '.tmp';
+      fs.writeFileSync(tmp, JSON.stringify({ v: 1, armaDir: s.armaDir }, null, 2));
+      fs.renameSync(tmp, settingsFile());
+      return { ok: true };
+    } catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
+  }
+  /** A folder is an Arma install when it is a directory holding the exe. */
+  function armaDirOk(dir: string): boolean {
+    try {
+      return fs.statSync(dir).isDirectory() && fs.statSync(path.join(dir, ARMA_EXE)).isFile();
+    } catch (_) { return false; }
+  }
+  // A folder chosen in the UI survives restarts, but an explicit --arma /
+  // EEM_ARMA / option still wins at startup.
+  if (!armaExplicit) {
+    const saved = readSettings();
+    if (saved.armaDir && armaDirOk(saved.armaDir)) {
+      config.armaPath = path.join(saved.armaDir, ARMA_EXE);
+      armaExplicit = true;
+    }
+  }
+
+  // ---- identity: who I am in a session (name + pencil colour) --------------
+  // Persisted next to the settings. The colour is '#rrggbb' or '#rrggbbaa' EVERYWHERE
+  // (contract K6); it is validated here because it ends up in a CSS custom
+  // property in every browser that shows this person.
+  const identityFile = (): string => path.join(config.dataDir, 'launcher-identity.json');
+  const COLOR_RE = /^#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?$/;
+  function cleanName(x: unknown): string {
+    return typeof x === 'string' ? x.replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 32) : '';
+  }
+  function readIdentity(): { name: string; color: string } {
+    try {
+      const j = JSON.parse(fs.readFileSync(identityFile(), 'utf8')) as { name?: unknown; color?: unknown };
+      return { name: cleanName(j.name), color: typeof j.color === 'string' && COLOR_RE.test(j.color) ? j.color.toLowerCase() : '' };
+    } catch (_) { return { name: '', color: '' }; }
+  }
+  function writeIdentity(id: { name: string; color: string }): { ok: boolean; error?: string } {
+    try {
+      fs.mkdirSync(config.dataDir, { recursive: true });
+      const tmp = identityFile() + '.tmp';
+      fs.writeFileSync(tmp, JSON.stringify({ v: 1, name: id.name, color: id.color }, null, 2));
+      fs.renameSync(tmp, identityFile());
+      return { ok: true };
+    } catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
+  }
+  /** The default identity, as additive fields of a join (an old server ignores them). */
+  function identityFields(): { name?: string; color?: string } {
+    const id = readIdentity();
+    const out: { name?: string; color?: string } = {};
+    if (id.name) out.name = id.name;
+    if (id.color) out.color = id.color;
+    return out;
+  }
+
+  /** The Arma install to act on, resolved here and never from a request. */
+  function resolveArma(): { dir: string; exe: string } | null {
+    // arma3battleye.exe and arma3launcher.exe start the game WITH BattlEye (or
+    // through the BI launcher). Whatever was configured, the game is started
+    // through the sibling arma3_x64.exe.
+    if (/^arma3(battleye|launcher)\.exe$/i.test(path.basename(config.armaPath))) {
+      const sib = path.join(path.dirname(config.armaPath), ARMA_EXE);
+      if (fs.existsSync(sib)) return { dir: path.dirname(sib), exe: sib };
+    }
+    if (fs.existsSync(config.armaPath)) return { dir: path.dirname(config.armaPath), exe: config.armaPath };
+    if (!armaExplicit) {
+      const found: { found: string | null; exe: string | null } = inst.findArma();
+      if (found && found.found && found.exe) return { dir: found.found, exe: found.exe };
+    }
+    return null;
+  }
+  /** The directory used for reading (mods, status) even when nothing was found. */
+  function armaDirLoose(): string {
+    const a = resolveArma();
+    return a ? a.dir : path.dirname(config.armaPath);
+  }
+  /** The EEM mod folder name, validated: it ends up in a command line. */
+  function eemFolder(): string {
+    return inst.validModName(config.modPath) ? config.modPath : '@EEM';
+  }
+  const repoRoot = path.resolve(__dirname, '..', '..');
+  const srcPbo = path.join(repoRoot, 'build', '@EEM', 'addons', 'eem.pbo');
+  const srcDll: string = inst.srcDllFor(srcPbo);
+  const docsDir = path.join(repoRoot, 'docs');
+
+  // ---- process / shell helpers ---------------------------------------------
+  function run(cmd: string, args: string[], visible: boolean): ChildLike | null {
+    try {
+      const c = spawnFn(cmd, args, { detached: true, stdio: 'ignore', windowsHide: !visible });
+      c.unref();
+      return c;
+    } catch (e) {
+      log.warn('launcher.spawn_failed', { cmd: path.basename(cmd), error: e instanceof Error ? e.message : String(e) });
+      return null;
+    }
+  }
+  const openUrl: (url: string) => void = o.openUrl || ((url) => {
+    // Argv array, no shell: nothing in the URL can be read as a command. The
+    // URL is also built here from a validated view name, never from a request.
+    if (process.platform === 'win32') run('rundll32.exe', ['url.dll,FileProtocolHandler', url], false);
+    else run(process.platform === 'darwin' ? 'open' : 'xdg-open', [url], false);
+  });
+  const openPath: (target: string) => void = o.openPath || ((target) => {
+    if (process.platform === 'win32') run('explorer.exe', [target], false);
+    else run(process.platform === 'darwin' ? 'open' : 'xdg-open', [target], false);
+  });
+
+  // ---- response helpers ------------------------------------------------------
+  function json(res: ServerResponse, status: number, obj: unknown): void {
+    const body = JSON.stringify(obj);
+    res.writeHead(status, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff'
     });
+    res.end(body);
+  }
+  function unreachable(res: ServerResponse, e: unknown): void {
+    json(res, 502, { error: 'eem-server-unreachable', detail: e instanceof Error ? e.message : String(e) });
+  }
+  /** Relay a server call verbatim, or answer 502. */
+  async function relay(res: ServerResponse, p: Promise<{ status: number; json: unknown }>): Promise<void> {
+    try {
+      const r = await p;
+      json(res, r.status, r.json);
+    } catch (e) { unreachable(res, e); }
+  }
+
+  /** Read a JSON body with a hard size cap. Over the cap is 413, not a silent {}. */
+  function readBody(req: IncomingMessage, limit: number = 64 * 1024): Promise<unknown> {
+    return new Promise((resolve, reject) => {
+      const chunks: Buffer[] = [];
+      let size = 0;
+      let over = false;
+      req.on('data', (c: Buffer) => {
+        size += c.length;
+        if (size > limit) {
+          over = true;
+          chunks.length = 0;
+          // Keep draining so the 413 can be delivered, but never buffer, and cut
+          // the connection outright if someone keeps sending.
+          if (size > limit + 32 * 1024 * 1024) req.destroy();
+          return;
+        }
+        chunks.push(c);
+      });
+      req.on('end', () => {
+        if (over) { reject(new HttpError(413, 'body-too-large')); return; }
+        const raw = Buffer.concat(chunks).toString('utf8');
+        if (!raw) { resolve({}); return; }
+        try { resolve(JSON.parse(raw)); } catch (_) { reject(new HttpError(400, 'bad-json')); }
+      });
+      req.on('error', () => reject(new HttpError(400, 'bad-request')));
+    });
+  }
+
+  // ---- session metadata (contract K1) ---------------------------------------
+  /** Terrain names are worldName values: printable, bounded, no markup. */
+  function cleanWorld(x: unknown): string {
+    return typeof x === 'string' ? x.replace(/[\u0000-\u001f\u007f<>"'`]/g, '').trim().slice(0, 64) : '';
+  }
+  /** What a create request may carry. Unknown keys are dropped, every value is bounded. */
+  function lobbySettings(body: Record<string, unknown>): Record<string, unknown> {
+    const src: Record<string, unknown> = Object.assign({}, body, body.settings && typeof body.settings === 'object' ? body.settings : {});
+    const out: Record<string, unknown> = {};
+    if (typeof src.title === 'string') out.title = src.title.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 64);
+    if (src.visibility === 'public' || src.visibility === 'private') out.visibility = src.visibility;
+    if (typeof src.password === 'string' && src.password.length <= 128) out.password = src.password;
+    if (typeof src.maxPlayers === 'number' && Number.isInteger(src.maxPlayers) && src.maxPlayers >= 1) out.maxPlayers = Math.min(src.maxPlayers, 64);
+    const world = cleanWorld(src.world !== undefined ? src.world : src.map);
+    // `world` is the contract name; `map` is what the server stores today. Both
+    // are sent so either generation of the server keeps the terrain.
+    if (world) { out.world = world; out.map = world; }
+    if (Array.isArray(src.requiredMods)) {
+      out.requiredMods = src.requiredMods.slice(0, 128).map((m: unknown) => {
+        const r = (m && typeof m === 'object' ? m : {}) as Record<string, unknown>;
+        const mod = typeof r.mod === 'string' ? r.mod : (typeof r.name === 'string' ? r.name : '');
+        const clean = mod.replace(/[\u0000-\u001f\u007f<>"'`]/g, '').trim().slice(0, 128);
+        if (!clean) return null;
+        const classes = typeof r.classes === 'number' && Number.isInteger(r.classes) && r.classes >= 0 ? Math.min(r.classes, 1000000) : 0;
+        return {
+          mod: clean, name: clean, classes,
+          version: typeof r.version === 'string' ? r.version.slice(0, 32) : '',
+          workshopId: typeof r.workshopId === 'string' && /^[0-9]{1,20}$/.test(r.workshopId) ? r.workshopId : ''
+        };
+      }).filter((m: unknown) => m !== null);
+    }
+    if (typeof src.topic === 'string') out.topic = src.topic.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 96);
+    if (src.permissions && typeof src.permissions === 'object') out.permissions = src.permissions;
+    return out;
+  }
+
+  // ---- the console: mutations on a session's branches and snapshots --------------
+  // The EEM server exposes these as token-gated admin routes; the launcher only
+  // maps a small closed set of actions onto them and normalises the answer to
+  // { ok:true, data } | { ok:false, error, message } (contract K5). A server that
+  // does not know a route answers 404 and the UI is told so in words.
+  const BRANCH_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/;
+
+  // Which mutation routes the connected server really has. A route the server
+  // lacks answers 404; the UI then disables the control and says "server too
+  // old" instead of letting the user click and read an error. The probe names a
+  // session that cannot exist, so a server that HAS the route refuses it
+  // (unknown-session) and changes nothing.
+  const CAP_ROUTES: Record<string, string> = {
+    branch: '/admin/api/branch',
+    snapshot: '/admin/api/snapshot',
+    snapshotDiff: '/admin/api/snapshot/diff',
+    snapshotRestore: '/admin/api/snapshot/restore'
+  };
+  const CAPS_TTL_MS = 15000;
+  let capsCache: { at: number; caps: Record<string, boolean | null> } | null = null;
+  async function probeCaps(): Promise<Record<string, boolean | null>> {
+    if (capsCache && Date.now() - capsCache.at < CAPS_TTL_MS) return capsCache.caps;
+    const caps: Record<string, boolean | null> = {};
+    for (const k of Object.keys(CAP_ROUTES)) {
+      if (!config.adminToken) { caps[k] = null; continue; }
+      try {
+        const r = await callServer(config.serverUrl, 'POST', CAP_ROUTES[k], { sessionId: '__eem_probe__', action: 'probe' }, config.adminToken);
+        const j = (r.json && typeof r.json === 'object' ? r.json : {}) as Record<string, unknown>;
+        caps[k] = r.status === 404 || j.error === 'not-found' ? false : r.status === 403 ? null : true;
+      } catch (_) { caps[k] = null; }
+    }
+    capsCache = { at: Date.now(), caps };
+    return caps;
+  }
+
+  // Lobbies created from this launcher. Discovery hides private and empty
+  // sessions, so a lobby the user just made would not appear in their own
+  // Sessions list until somebody joined. The launcher lists it itself.
+  const createdHere = new Map<string, Record<string, unknown>>();
+  const CREATED_TTL_MS = 24 * 3600 * 1000;
+  async function consoleCall(body: Record<string, unknown>): Promise<{ status: number; body: Record<string, unknown> }> {
+    const bad = (error: string, message: string, status = 400): { status: number; body: Record<string, unknown> } => ({ status, body: { ok: false, error, message } });
+    const action = typeof body.action === 'string' ? body.action : '';
+    const sessionId = typeof body.sessionId === 'string' ? body.sessionId.slice(0, 64) : '';
+    if (!sessionId) return bad('sessionId-required', 'Choose a session first.');
+    if (!config.adminToken) return bad('admin-token-required', 'Changing a session needs the admin token: start the launcher with EEM_ADMIN_TOKEN.', 403);
+    const nameOf = (k: string): string => (typeof body[k] === 'string' ? (body[k] as string) : '');
+    let route = '';
+    const payload: Record<string, unknown> = { sessionId };
+    switch (action) {
+      case 'branch.create': {
+        route = '/admin/api/branch';
+        if (!BRANCH_NAME_RE.test(nameOf('name'))) return bad('bad-branch-name', 'A branch name is 1-40 letters, digits, dot, dash or underscore.');
+        payload.action = 'create'; payload.name = nameOf('name');
+        if (nameOf('from')) { if (nameOf('from') !== 'main' && !BRANCH_NAME_RE.test(nameOf('from'))) return bad('bad-branch-name', 'The source branch name is not valid.'); payload.from = nameOf('from'); }
+        break;
+      }
+      case 'branch.switch': {
+        route = '/admin/api/branch';
+        if (!BRANCH_NAME_RE.test(nameOf('name')) && nameOf('name') !== 'main') return bad('bad-branch-name', 'The branch name is not valid.');
+        payload.action = 'switch'; payload.name = nameOf('name');
+        if (nameOf('clientId')) payload.clientId = nameOf('clientId').slice(0, 64);
+        break;
+      }
+      case 'branch.delete': {
+        route = '/admin/api/branch';
+        if (!BRANCH_NAME_RE.test(nameOf('name'))) return bad('bad-branch-name', 'The branch name is not valid.');
+        payload.action = 'delete'; payload.name = nameOf('name');
+        break;
+      }
+      case 'branch.merge': {
+        route = '/admin/api/branch';
+        const from = nameOf('from');
+        const into = nameOf('into') || 'main';
+        for (const b of [from, into]) if (b !== 'main' && !BRANCH_NAME_RE.test(b)) return bad('bad-branch-name', 'A branch name is not valid.');
+        const strategy = nameOf('strategy') || 'fail';
+        if (strategy !== 'fail' && strategy !== 'ours' && strategy !== 'theirs') return bad('bad-strategy', 'The merge strategy is fail, ours or theirs.');
+        payload.action = 'merge'; payload.from = from; payload.into = into; payload.strategy = strategy;
+        break;
+      }
+      case 'snapshot.save': {
+        route = '/admin/api/snapshot';
+        payload.label = nameOf('label').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 80) || 'launcher';
+        break;
+      }
+      case 'snapshot.diff':
+      case 'snapshot.restore': {
+        route = action === 'snapshot.diff' ? '/admin/api/snapshot/diff' : '/admin/api/snapshot/restore';
+        const rev = typeof body.rev === 'number' && Number.isInteger(body.rev) && body.rev >= 0 ? body.rev : -1;
+        if (rev < 0) return bad('bad-revision', 'A snapshot revision is a whole number.');
+        payload.rev = rev; payload.revision = rev;
+        break;
+      }
+      default:
+        return bad('unknown-action', 'Unknown console action.');
+    }
+    try {
+      const r = await callServer(config.serverUrl, 'POST', route, payload, config.adminToken);
+      const j = (r.json && typeof r.json === 'object' ? r.json : {}) as Record<string, unknown>;
+      if (r.status === 404 || j.error === 'not-found') {
+        capsCache = null; // the next /api/console/caps re-probes and sees the 404
+        return { status: 200, body: { ok: false, error: 'not-supported', message: 'This EEM server has no ' + action + ' route yet (' + route + ').' } };
+      }
+      if (r.status === 403) return { status: 200, body: { ok: false, error: 'admin-denied', message: 'The server refused the admin token.' } };
+      if (j.ok === false || (typeof j.error === 'string' && j.ok !== true)) {
+        return { status: 200, body: { ok: false, error: String(j.error || 'refused'), message: String(j.message || j.detail || j.error || 'refused'), data: j.data } };
+      }
+      // A snapshot is only saved if the server says which revision it took: any
+      // other JSON body (an HTML-ish proxy answer, an old server) is not success.
+      if (action === 'snapshot.save' && !(j.ok === true && typeof j.revision === 'number' && Number.isInteger(j.revision))) {
+        return { status: 200, body: { ok: false, error: 'bad-answer', message: 'The server did not confirm the snapshot (no revision in its answer).' } };
+      }
+      return { status: 200, body: { ok: true, data: j.data !== undefined ? j.data : j } };
+    } catch (e) {
+      return { status: 502, body: { ok: false, error: 'eem-server-unreachable', message: e instanceof Error ? e.message : String(e) } };
+    }
+  }
+
+  // ---- request checks --------------------------------------------------------
+  function hostAllowed(hostHeader: string, port: number): boolean {
+    const m = /^(localhost|127\.0\.0\.1|\[::1\])(?::(\d{1,5}))?$/i.exec(hostHeader.trim());
+    if (!m) return false;
+    return Number(m[2] || 80) === port;
+  }
+  function originAllowed(origin: string, port: number): boolean {
+    try {
+      const u = new URL(origin);
+      return u.protocol === 'http:' && hostAllowed(u.host, port);
+    } catch (_) { return false; }
+  }
+  function csrfOk(req: IncomingMessage): boolean {
+    const got = req.headers['x-eem-csrf'];
+    if (typeof got !== 'string' || got.length !== csrfToken.length) return false;
+    return crypto.timingSafeEqual(Buffer.from(got), Buffer.from(csrfToken));
+  }
+
+  // ---- mod / launch helpers --------------------------------------------------
+  function knownModFolders(armaDir: string): Set<string> {
+    const d = mods.describe(config.dataDir, armaDir, eemFolder(), modSources());
+    const set = new Set<string>();
+    for (const m of d.localMods) if (inst.validModName(m.folder)) set.add(m.folder.toLowerCase());
+    set.add(eemFolder().toLowerCase());
+    return set;
+  }
+
+  /**
+   * Turn a requested argument list into the argv that is really used.
+   * Flags come from a closed allowlist, -world= from a strict pattern, and
+   * -mod= entries only if they are folders this launcher discovered. Everything
+   * else is reported in `dropped` and never reaches Arma.
+   */
+  function buildArgv(requested: string[], armaDir: string, forcedMods?: string): { argv: string[]; dropped: string[] } {
+    const known = knownModFolders(armaDir);
+    const argv: string[] = [];
+    const dropped: string[] = [];
+    let modArgv = '';
+    for (const raw of requested.slice(0, 24)) {
+      const a = String(raw).trim();
+      if (!a) continue;
+      const low = a.toLowerCase();
+      if (ALLOWED_FLAGS.has(low)) { argv.push(FLAG_CANON[low]); continue; }
+      if (WORLD_RE.test(a)) { argv.push(a); continue; }
+      if (low.startsWith('-mod=')) {
+        const kept: string[] = [];
+        for (const e of a.slice(5).split(';')) {
+          const f = e.trim();
+          if (inst.validModName(f) && known.has(f.toLowerCase()) && kept.indexOf(f) < 0) kept.push(f);
+          else if (f) dropped.push('-mod=' + f);
+        }
+        modArgv = kept.join(';');
+        continue;
+      }
+      dropped.push(a.slice(0, 80));
+    }
+    if (forcedMods !== undefined) modArgv = forcedMods;
+    if (modArgv) argv.push('-mod=' + modArgv);
+    return { argv, dropped };
+  }
+
+  /**
+   * Start Arma, ALWAYS directly (arma3_x64.exe), never through Steam's launch
+   * path and never through arma3battleye.exe or the BI launcher.
+   *
+   * WHY: under BattlEye an unsigned extension cannot load. Measured in a real
+   * session: Play went through `steam -applaunch` -> arma3battleye.exe, the game
+   * started with -beservice, and every callExtension answered
+   * "Call extension 'EEM' could not be loaded" with result -1/403, so the addon
+   * said 'server OFFLINE' while the server ran. Steam's launch path cannot
+   * switch BattlEye off, so it is dropped. A direct start of arma3_x64.exe is
+   * still a Steam-session game when the Steam client is running (steam_appid.txt
+   * sits next to the exe); the old reason for Steam, the ~1 fps clamp of
+   * CT_WEBBROWSER animation, is cosmetic (docs/3DEN_API_AUDIT.md: the panel has
+   * no animation). The `direct` argument is kept for the API and is now a no-op.
+   */
+  function startArma(arma: { dir: string; exe: string }, argv: string[], _direct: boolean): { via: 'direct'; pid: number } | null {
+    // -beservice makes the game wait for BattlEye; it is never passed.
+    const clean = argv.filter((a) => a.toLowerCase() !== '-beservice');
+    const c = run(arma.exe, clean, true);
+    return c ? { via: 'direct', pid: c.pid || 0 } : null;
+  }
+
+  type PlayStep = { name: string; ok: boolean; detail: string };
+
+  type PfCheck = { id: string; ok: boolean; level: 'ok' | 'warn' | 'fail'; detail: string; fix: string };
+
+  /** The newest RPT of the real game, tail only. A previous BattlEye block is
+   *  the one thing worth telling the user before they press Play again. */
+  function rptBlockHint(): string {
+    const dir = o.rptDir !== undefined ? o.rptDir : (process.env.EEM_MOD_SOURCES === 'none' ? null : process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'Arma 3') : null);
+    if (!dir) return '';
+    try {
+      const files = (fs.readdirSync(dir) as string[]).filter((f) => /\.rpt$/i.test(f)).map((f) => ({ f, t: fs.statSync(path.join(dir, f)).mtimeMs })).sort((a, b) => b.t - a.t);
+      if (!files.length) return '';
+      const fd = fs.openSync(path.join(dir, files[0].f), 'r');
+      try {
+        const size = fs.fstatSync(fd).size;
+        const len = Math.min(size, 1024 * 1024);
+        const buf = Buffer.alloc(len);
+        fs.readSync(fd, buf, 0, len, size - len);
+        const text = buf.toString('utf8');
+        if (/Call extension 'EEM' could not be loaded/i.test(text)) {
+          return /-beservice/i.test(text) ? 'the last session was started with BattlEye (-beservice) and the extension was blocked' : 'the last session could not load the EEM extension';
+        }
+      } finally { fs.closeSync(fd); }
+    } catch (_) { /* no RPT to read */ }
+    return '';
+  }
+
+  async function preflight(): Promise<{ ok: boolean; checks: PfCheck[] }> {
+    const checks: PfCheck[] = [];
+    const arma = resolveArma();
+    if (!arma) {
+      checks.push({ id: 'arma', ok: false, level: 'fail', detail: 'arma3_x64.exe not found (' + config.armaPath + ')', fix: 'Set the Arma 3 folder in the launcher (Installation), or start the launcher with --arma.' });
+    } else {
+      checks.push({ id: 'arma', ok: true, level: 'ok', detail: arma.exe, fix: '' });
+      const eem = eemFolder();
+      const st = inst.modStatus(arma.dir, srcPbo, eem, srcDll) as { installed: boolean; outdated: boolean; pboInstalled: boolean; extensionInstalled: boolean; extensionOutdated: boolean; staleRootDll: string | null };
+      if (!st.pboInstalled) checks.push({ id: 'mod', ok: false, level: 'fail', detail: eem + ' is not installed', fix: 'Press Install / update (Installation page); Play also does it.' });
+      else if (st.outdated) checks.push({ id: 'mod', ok: false, level: 'warn', detail: eem + ' is older than the build', fix: 'Press Install / update, or just Play (it refreshes the mod).' });
+      else checks.push({ id: 'mod', ok: true, level: 'ok', detail: eem + ' is up to date', fix: '' });
+      if (!st.extensionInstalled) {
+        checks.push({ id: 'extension', ok: false, level: 'fail', detail: inst.EXT_NAME + ' is missing from ' + eem, fix: fs.existsSync(srcDll) ? 'Press Install / update: the extension is copied into ' + eem + '.' : 'Build first (python tools/pack_pbo.py puts ' + inst.EXT_NAME + ' into build/@EEM), then Install / update.' });
+      } else if (st.extensionOutdated) {
+        checks.push({ id: 'extension', ok: false, level: 'warn', detail: inst.EXT_NAME + ' in ' + eem + ' differs from the build', fix: 'Press Install / update (close Arma first: it locks the DLL).' });
+      } else checks.push({ id: 'extension', ok: true, level: 'ok', detail: eem + '\\' + inst.EXT_NAME, fix: '' });
+      if (st.staleRootDll) {
+        checks.push({ id: 'rootDll', ok: false, level: 'warn', detail: 'stale ' + st.staleRootDll + ' in the game root', fix: 'Delete that file by hand: it may shadow the copy shipped in ' + eem + '. The launcher never deletes it.' });
+      }
+    }
+    const hint = rptBlockHint();
+    checks.push(hint
+      ? { id: 'battleye', ok: false, level: 'warn', detail: 'Play starts arma3_x64.exe directly, BattlEye off; but ' + hint, fix: 'Start the game with Play, not from Steam or the Arma 3 Launcher. If you must: disable BattlEye in the BI launcher (Parameters) or use Steam launch options. See docs/TROUBLESHOOTING.md.' }
+      : { id: 'battleye', ok: true, level: 'ok', detail: 'Play starts arma3_x64.exe directly: BattlEye will be off', fix: '' });
+    try {
+      const r = await callServer(config.serverUrl, 'GET', '/health');
+      checks.push(r.status === 200
+        ? { id: 'server', ok: true, level: 'ok', detail: config.serverUrl, fix: '' }
+        : { id: 'server', ok: false, level: 'fail', detail: config.serverUrl + ' answered HTTP ' + r.status, fix: 'Check the EEM server logs; the URL may point at something else.' });
+    } catch (e) {
+      checks.push({ id: 'server', ok: false, level: 'fail', detail: config.serverUrl + ' unreachable (' + (e instanceof Error ? e.message : String(e)) + ')', fix: 'Start the EEM server (node server/src/index.ts) or fix the URL.' });
+    }
+    return { ok: checks.every((c) => c.level !== 'fail'), checks };
+  }
+
+  /** The whole Play pipeline: check -> install -> build -mod= -> start -> report. */
+  async function play(body: { sessionId?: unknown; code?: unknown; password?: unknown; direct?: unknown; editor?: unknown }): Promise<{ status: number; body: Record<string, unknown> }> {
+    const steps: PlayStep[] = [];
+    const fail = (status: number, error: string): { status: number; body: Record<string, unknown> } =>
+      ({ status, body: { ok: false, error, steps } });
+
+    const arma = resolveArma();
+    if (!arma) {
+      steps.push({ name: 'arma', ok: false, detail: 'arma3_x64.exe not found (' + config.armaPath + ')' });
+      return fail(400, 'arma-not-found');
+    }
+    steps.push({ name: 'arma', ok: true, detail: arma.exe });
+
+    // 1. The session, if one was named. Asked of the real server first, so a wrong
+    //    code or password is reported before a two minute game start.
+    let joinCode = '';
+    let joinSession = '';
+    const wantsSession = (typeof body.sessionId === 'string' && body.sessionId !== '') || (typeof body.code === 'string' && body.code !== '');
+    if (wantsSession) {
+      const payload: Record<string, unknown> = Object.assign({}, identityFields());
+      if (typeof body.code === 'string' && body.code) payload.code = body.code.trim().slice(0, 16);
+      if (typeof body.sessionId === 'string' && body.sessionId) payload.sessionId = body.sessionId.slice(0, 64);
+      if (typeof body.password === 'string') payload.password = body.password;
+      try {
+        const r = await callServer(config.serverUrl, 'POST', '/v1/join', payload);
+        const j = (r.json || {}) as { error?: string; detail?: string; sessionId?: string; code?: string };
+        if (r.status !== 200 || j.error) {
+          steps.push({ name: 'session', ok: false, detail: String(j.detail || j.error || 'HTTP ' + r.status) });
+          return fail(r.status === 200 ? 409 : r.status, String(j.error || 'join-refused'));
+        }
+        joinSession = String(j.sessionId || payload.sessionId || '');
+        joinCode = String(j.code || payload.code || '');
+        steps.push({ name: 'session', ok: true, detail: joinSession || joinCode });
+      } catch (e) {
+        steps.push({ name: 'session', ok: false, detail: e instanceof Error ? e.message : String(e) });
+        return fail(502, 'eem-server-unreachable');
+      }
+
+      // An Eden that is already running and listening is placed in the session,
+      // and nothing is launched: a second Arma would be worse than useless.
+      if (config.adminToken) {
+        try {
+          const cl = await callServer(config.serverUrl, 'GET', '/admin/api/clients', undefined, config.adminToken);
+          const list = ((cl.json || {}) as { clients?: { clientId?: string; listening?: boolean }[] }).clients || [];
+          const target = list.find((c) => c && c.listening && typeof c.clientId === 'string');
+          if (target && target.clientId) {
+            const placed = await callServer(config.serverUrl, 'POST', '/v1/client/join',
+              { clientId: target.clientId, sessionId: joinSession || undefined, code: joinCode || undefined }, config.adminToken);
+            const pj = (placed.json || {}) as { ok?: boolean; error?: string };
+            if (placed.status === 200 && pj.ok !== false && !pj.error) {
+              steps.push({ name: 'place', ok: true, detail: 'a running Eden client was placed in the session' });
+              return { status: 200, body: { ok: true, launched: false, placed: true, sessionId: joinSession, code: joinCode, steps } };
+            }
+            steps.push({ name: 'place', ok: false, detail: String(pj.error || 'HTTP ' + placed.status) });
+            // A refused token is a configuration fault, not "no client": launching a
+            // second Arma on top of a running one would hide it.
+            if (placed.status === 401 || placed.status === 403 || pj.error === 'admin-denied') {
+              return fail(403, 'admin-denied');
+            }
+          }
+        } catch (_) { /* no client to place: fall through to launching */ }
+      }
+    }
+
+    // 2. The mod must be installed, COMPLETE (PBO + extension DLL) and current.
+    //    Missing extension = every callExtension fails = 'server OFFLINE'.
+    const eem = eemFolder();
+    const st = inst.modStatus(arma.dir, srcPbo, eem, srcDll) as { installed: boolean; outdated: boolean; extensionInstalled: boolean; staleRootDll: string | null };
+    if (!st.installed || st.outdated) {
+      if (fs.existsSync(srcPbo)) {
+        const r = inst.installMod(arma.dir, srcPbo, eem, srcDll) as { ok: boolean; steps: PlayStep[] };
+        for (const s of r.steps) steps.push({ name: 'install.' + s.name, ok: s.ok, detail: s.detail });
+        if (!r.ok) return fail(500, 'install-failed');
+      } else if (!st.installed) {
+        steps.push({ name: 'install', ok: false, detail: eem + ' is not installed (or lacks ' + inst.EXT_NAME + ') and there is no build to install from (' + srcPbo + ')' });
+        return fail(409, 'mod-not-installed');
+      } else {
+        steps.push({ name: 'install', ok: true, detail: eem + ' is older than the build but there is no built PBO to refresh it' });
+      }
+    } else {
+      steps.push({ name: 'install', ok: true, detail: eem + ' is up to date' });
+    }
+    if (st.staleRootDll) {
+      steps.push({ name: 'root-dll', ok: true, detail: 'WARNING a stale ' + st.staleRootDll + ' in the game root may shadow the mod copy; delete it by hand' });
+    }
+
+    // 3. -mod= from the enabled set, plus the flags this launcher allows.
+    const d = mods.describe(config.dataDir, arma.dir, eem, modSources());
+    const wantFlags = DEFAULT_PLAY_FLAGS.filter((f) => f !== '-editor' || body.editor !== false).concat(d.extraArgs || []);
+    const built = buildArgv(wantFlags, arma.dir, d.modArg);
+    steps.push({ name: 'mods', ok: true, detail: d.onCommandLine + ' enabled mod(s) + ' + eem + ' -> ' + d.modArg });
+    if (built.dropped.length) steps.push({ name: 'flags', ok: true, detail: 'ignored: ' + built.dropped.join(' ') });
+
+    // 4. Start it.
+    const started = startArma(arma, built.argv, body.direct === true);
+    if (!started) {
+      steps.push({ name: 'launch', ok: false, detail: 'the process could not be started' });
+      return fail(500, 'spawn-failed');
+    }
+    steps.push({ name: 'launch', ok: true, detail: 'directly (' + path.basename(arma.exe) + '), BattlEye off' });
+    log.info('launcher.play', { via: started.via, mods: d.onCommandLine, session: joinSession ? 'yes' : 'no' });
+    return { status: 200, body: { ok: true, launched: true, via: started.via, pid: started.pid, argv: built.argv, sessionId: joinSession, code: joinCode, steps } };
+  }
+
+  // ---- installed version (best effort) ---------------------------------------
+  /** Read versionStr out of a PBO. The config is stored as text in an unbinarised
+   *  PBO, so a bounded scan finds it; anything else answers null, never a guess. */
+  function pboVersion(file: string): string | null {
+    try {
+      const st = fs.statSync(file);
+      if (!st.isFile() || st.size > 16 * 1024 * 1024) return null;
+      const m = /versionStr\s*=\s*"([0-9A-Za-z.\-+]{1,24})"/.exec(fs.readFileSync(file).toString('latin1'));
+      return m ? m[1] : null;
+    } catch (_) { return null; }
+  }
+
+  // ---- docs ------------------------------------------------------------------
+  /** A doc name -> file inside docs/, or null. Never a request-built path. */
+  function docFile(nameRaw: string): string | null {
+    const name = nameRaw.replace(/\.md$/i, '');
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(name)) return null;
+    const target = path.join(docsDir, name + '.md');
+    try {
+      const real = fs.realpathSync(target);
+      const root = fs.realpathSync(docsDir);
+      if (path.dirname(real) !== root) return null;
+      return real;
+    } catch (_) { return null; }
+  }
+
+  // ---- static ------------------------------------------------------------------
+  const uiRoot = path.join(__dirname, 'ui');
+  // The browser copy of the generated translation table lives next to the
+  // launcher sources, not in ui/; it is served under one fixed name.
+  const fixedStatic: Record<string, string> = { '/i18n.js': path.join(__dirname, 'i18n.js') };
+
+  function serveStatic(req: IncomingMessage, res: ServerResponse, pathname: string): boolean {
+    let file = '';
+    if (fixedStatic[pathname]) {
+      file = fixedStatic[pathname];
+    } else {
+      let rel = pathname === '/' || pathname === '/index.html' ? 'index.html' : pathname;
+      try { rel = decodeURIComponent(rel); } catch (_) { return false; }
+      if (rel.indexOf('\0') >= 0 || rel.indexOf('\\') >= 0) return false;
+      rel = rel.replace(/^\/+/, '');
+      const cand = path.resolve(uiRoot, rel);
+      if (!cand.startsWith(path.resolve(uiRoot) + path.sep)) return false;
+      file = cand;
+    }
+    let st: import('fs').Stats;
+    try { st = fs.statSync(file); } catch (_) { return false; }
+    if (!st.isFile()) return false;
+    const ext = path.extname(file).toLowerCase();
+    const type = MIME[ext] || 'application/octet-stream';
+    let data: Buffer = fs.readFileSync(file);
+    if (path.basename(file) === 'index.html') {
+      data = Buffer.from(data.toString('utf8').replace('__EEM_CSRF__', csrfToken), 'utf8');
+    }
+    res.writeHead(200, {
+      'Content-Type': type,
+      'Content-Length': String(data.length),
+      'Cache-Control': 'no-store',
+      'Content-Security-Policy': CSP,
+      'X-Content-Type-Options': 'nosniff',
+      'X-Frame-Options': 'DENY',
+      'Referrer-Policy': 'no-referrer'
+    });
+    res.end(req.method === 'HEAD' ? undefined : data);
+    return true;
+  }
+
+  // ---- the request handler ---------------------------------------------------
+  async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const url = new URL(req.url || '/', 'http://localhost');
+    const p = url.pathname;
+    const method = req.method || 'GET';
+    const localPort = req.socket.localPort || 0;
+
+    // 1. Host: defeats DNS rebinding.
+    if (!hostAllowed(String(req.headers.host || ''), localPort)) {
+      json(res, 403, { error: 'bad-host' });
+      return;
+    }
+    // 2. Cross-site fetches never reach the API.
+    const site = req.headers['sec-fetch-site'];
+    if (p.startsWith('/api/') && site === 'cross-site') {
+      json(res, 403, { error: 'cross-site-refused' });
+      return;
+    }
+    // 3. Mutations: same-site Origin, JSON, CSRF token.
+    if (method !== 'GET' && method !== 'HEAD') {
+      const origin = req.headers.origin;
+      if (origin !== undefined && !originAllowed(String(origin), localPort)) {
+        json(res, 403, { error: 'bad-origin' });
+        return;
+      }
+      if (site !== undefined && site !== 'same-origin' && site !== 'none') {
+        json(res, 403, { error: 'cross-site-refused' });
+        return;
+      }
+      if (!/^application\/json\s*(;|$)/i.test(String(req.headers['content-type'] || ''))) {
+        json(res, 415, { error: 'json-required' });
+        return;
+      }
+      if (!csrfOk(req)) {
+        json(res, 403, { error: 'csrf-token-required' });
+        return;
+      }
+    }
+
+    // ---- launcher API ----
+    if (p === '/api/config' && method === 'GET') {
+      const a = resolveArma();
+      json(res, 200, {
+        serverUrl: config.serverUrl,
+        armaPath: config.armaPath,
+        armaDir: a ? a.dir : path.dirname(config.armaPath),
+        modPath: config.modPath,
+        port: localPort,
+        adminTokenSet: !!config.adminToken,
+        armaExists: !!a
+      });
+      return;
+    }
+
+    // The Arma folder: read here, set here, persisted, effective immediately.
+    if (p === '/api/settings' && method === 'GET') {
+      const a = resolveArma();
+      json(res, 200, { armaDir: a ? a.dir : '', armaExe: a ? a.exe : '', armaExists: !!a, configured: armaExplicit });
+      return;
+    }
+    if (p === '/api/settings' && method === 'POST') {
+      const body = (await readBody(req)) as { armaDir?: unknown };
+      let dir = typeof body.armaDir === 'string' ? body.armaDir.trim().replace(/^"+|"+$/g, '') : '';
+      if (!dir || dir.length > 400 || dir.indexOf('\0') >= 0 || !path.isAbsolute(dir)) {
+        json(res, 400, { error: 'bad-arma-dir', detail: 'an absolute folder path is required' });
+        return;
+      }
+      // Accept the exe itself as well as its folder.
+      if (path.basename(dir).toLowerCase() === ARMA_EXE) dir = path.dirname(dir);
+      if (!armaDirOk(dir)) {
+        json(res, 400, { error: 'not-an-arma-folder', detail: ARMA_EXE + ' was not found in ' + dir });
+        return;
+      }
+      const w = writeSettings({ armaDir: dir });
+      if (!w.ok) { json(res, 500, { error: 'persist-failed', detail: w.error }); return; }
+      config.armaPath = path.join(dir, ARMA_EXE);
+      armaExplicit = true;
+      log.info('launcher.arma_dir_set', { dir });
+      json(res, 200, { ok: true, armaDir: dir, armaExe: config.armaPath });
+      return;
+    }
+
+    // Live session browser, proxied from the EEM server. The public list is
+    // deliberately code-free; when an admin token is configured we also ask
+    // the token-gated admin overview so join codes become visible.
+    if (p === '/api/sessions' && method === 'GET') {
+      // The server answers with `lobbies` (the discovery projection: public
+      // only, no join codes). This launcher keeps its own `sessions` key so
+      // the UI contract is unchanged.
+      let listed: { lobbies?: Record<string, unknown>[]; sessions?: Record<string, unknown>[] } | null = null;
+      try {
+        const r = await callServer(config.serverUrl, 'GET', '/v1/sessions');
+        listed = r.json as { lobbies?: Record<string, unknown>[]; sessions?: Record<string, unknown>[] };
+      } catch (e) { unreachable(res, e); return; }
+      const sessions = ((listed && (listed.lobbies || listed.sessions)) || []).slice();
+      const codes: Record<string, string> = {};
+      const managed: Record<string, unknown>[] = [];
+      let privileged = false;
+      if (config.adminToken) {
+        try {
+          const ov = await callServer(config.serverUrl, 'GET', '/admin/api/overview', undefined, config.adminToken);
+          const ovj = ov.json as { sessions?: { sessionId: string; code: string; players?: unknown[]; maxPlayers?: number; revision?: number; hasPassword?: boolean; host?: string | null }[] };
+          if (ov.status === 200 && ovj && Array.isArray(ovj.sessions)) {
+            privileged = true;
+            for (const s of ovj.sessions) {
+              if (s && s.sessionId && s.code) codes[s.sessionId] = s.code;
+              // Everything the operator can manage, listed or not: discovery hides
+              // private and empty sessions, and those are exactly the ones a
+              // console user needs to reach.
+              if (s && s.sessionId) {
+                const pub = sessions.find((x) => x.sessionId === s.sessionId);
+                managed.push({
+                  sessionId: s.sessionId,
+                  title: pub && typeof pub.title === 'string' && pub.title ? pub.title : s.sessionId,
+                  players: Array.isArray(s.players) ? s.players.filter((p) => p && (p as { connected?: boolean }).connected !== false).length : 0,
+                  maxPlayers: s.maxPlayers || 0,
+                  revision: s.revision || 0,
+                  hasPassword: !!s.hasPassword,
+                  host: s.host || ''
+                });
+              }
+            }
+          }
+        } catch (_) { /* codes simply stay hidden */ }
+      }
+      // Our own just-created lobbies that discovery does not list (private, or
+      // empty). With the admin overview we can tell which ones are gone.
+      const liveIds = new Set<string>(managed.map((m) => String(m.sessionId)));
+      for (const [sid, row] of createdHere) {
+        if (Date.now() - Number(row.createdAt) > CREATED_TTL_MS || (privileged && !liveIds.has(sid))) { createdHere.delete(sid); continue; }
+        if (sessions.some((x) => x.sessionId === sid)) continue;
+        const { code, ...pub } = row as Record<string, unknown>;
+        sessions.push(pub);
+        if (typeof code === 'string' && code && !codes[sid]) codes[sid] = code;
+      }
+      json(res, 200, { sessions, codes, privileged, managed });
+      return;
+    }
+
+    // Server -> launcher events. READ-ONLY: this reports what the server has
+    // queued and nothing more. Opening a browser is the job of the poll loop
+    // (see makeUiPoller), which owns a cursor; a GET that spawned a process was
+    // both a side effect on a safe verb and replayable.
+    if (p === '/api/ui' && method === 'GET') {
+      const since = String(url.searchParams.get('since') || '0').replace(/\D/g, '').slice(0, 12) || '0';
+      try {
+        const r = await callServer(config.serverUrl, 'GET', `/v1/ui?since=${since}`);
+        const body = (r.json || {}) as { events?: unknown[] };
+        json(res, 200, { events: Array.isArray(body.events) ? body.events : [], url: `http://127.0.0.1:${localPort}/` });
+      } catch (e) { unreachable(res, e); }
+      return;
+    }
+
+    // Put a connected Eden client into a session. The admin token travels in the
+    // x-eem-admin header, never in the URL. The default identity rides along.
+    if (p === '/api/client/join' && method === 'POST') {
+      const body = (await readBody(req)) as { clientId?: unknown; code?: unknown; sessionId?: unknown };
+      const payload: Record<string, unknown> = Object.assign({}, identityFields());
+      if (typeof body.clientId === 'string' && body.clientId) payload.clientId = body.clientId.slice(0, 64);
+      if (typeof body.code === 'string' && body.code) payload.code = body.code.trim().slice(0, 16);
+      if (typeof body.sessionId === 'string' && body.sessionId) payload.sessionId = body.sessionId.slice(0, 64);
+      if (!payload.clientId) { json(res, 400, { error: 'clientId-required' }); return; }
+      await relay(res, callServer(config.serverUrl, 'POST', '/v1/client/join', payload, config.adminToken || undefined));
+      return;
+    }
+
+    // Connected Eden clients, and which of them are still listening.
+    if (p === '/api/clients' && method === 'GET') {
+      if (!config.adminToken) { json(res, 403, { error: 'admin-token-required' }); return; }
+      await relay(res, callServer(config.serverUrl, 'GET', '/admin/api/clients', undefined, config.adminToken));
+      return;
+    }
+
+    // The activity feed, the presence list and the branch/snapshot view. Read-only
+    // relays. The admin token opens them all; without one, a session that has no
+    // password can still be read by whoever holds its join code (the server's own
+    // rule, sent as x-eem-code), so a player who joined through the launcher does
+    // not need to be an operator to see the feed.
+    if ((p === '/api/activity' || p === '/api/presence' || p === '/api/git') && method === 'GET') {
+      const sid = String(url.searchParams.get('sessionId') || '').slice(0, 64);
+      if (!sid) { json(res, 400, { error: 'sessionId-required' }); return; }
+      const code = String(url.searchParams.get('code') || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 16);
+      if (!config.adminToken && !code) { json(res, 403, { error: 'admin-token-required' }); return; }
+      const limit = String(url.searchParams.get('limit') || '80').replace(/\D/g, '').slice(0, 4) || '80';
+      const upstream = p === '/api/git' ? `/admin/api/git?sessionId=${encodeURIComponent(sid)}`
+        : `${p === '/api/activity' ? '/admin/api/activity' : '/admin/api/presence'}?sessionId=${encodeURIComponent(sid)}&limit=${limit}`;
+      await relay(res, callServer(config.serverUrl, 'GET', upstream, undefined, config.adminToken || undefined, code && !config.adminToken ? { 'x-eem-code': code } : undefined));
+      return;
+    }
+
+    // Change a session: branches and snapshots. Mapped, not proxied: see consoleCall.
+    if (p === '/api/console/caps' && method === 'GET') {
+      json(res, 200, { caps: await probeCaps(), tokenSet: !!config.adminToken });
+      return;
+    }
+    if (p === '/api/console' && method === 'POST') {
+      const r = await consoleCall((await readBody(req)) as Record<string, unknown>);
+      json(res, r.status, r.body);
+      return;
+    }
+
+    // Who I am: name and colour, kept here and sent along with every join.
+    if (p === '/api/identity' && method === 'GET') {
+      let suggested = '';
+      try { suggested = cleanName(require('os').userInfo().username); } catch (_) { /* no user name */ }
+      json(res, 200, Object.assign({ name: '', color: '', suggested }, readIdentity()));
+      return;
+    }
+    if (p === '/api/identity' && method === 'POST') {
+      const body = (await readBody(req)) as { name?: unknown; color?: unknown };
+      const name = cleanName(body.name);
+      if (typeof body.color !== 'string' || !COLOR_RE.test(body.color)) { json(res, 400, { error: 'bad-color', detail: 'a colour is #rrggbb or #rrggbbaa' }); return; }
+      if (!name) { json(res, 400, { error: 'bad-name', detail: 'a name is 1 to 32 printable characters' }); return; }
+      const id = { name, color: body.color.toLowerCase() };
+      const w = writeIdentity(id);
+      if (!w.ok) { json(res, 500, { error: 'persist-failed', detail: w.error }); return; }
+      log.info('launcher.identity_set', { nameLen: name.length });
+      json(res, 200, Object.assign({ ok: true }, id));
+      return;
+    }
+
+    // Terrains on this machine: the official ones and the ones the @mod folders add.
+    if (p === '/api/terrains' && method === 'GET') {
+      json(res, 200, { terrains: mods.scanTerrains(armaDirLoose()) });
+      return;
+    }
+
+    // Join, which is not the same thing as create.
+    if (p === '/api/join' && method === 'POST') {
+      const body = (await readBody(req)) as { code?: unknown; sessionId?: unknown; password?: unknown };
+      const payload: Record<string, unknown> = Object.assign({}, identityFields());
+      if (typeof body.code === 'string' && body.code) payload.code = body.code.trim().slice(0, 16);
+      if (typeof body.sessionId === 'string' && body.sessionId) payload.sessionId = body.sessionId.slice(0, 64);
+      if (typeof body.password === 'string') payload.password = body.password;
+      await relay(res, callServer(config.serverUrl, 'POST', '/v1/join', payload));
+      return;
+    }
+
+    // Host flow: create a session, get its join code back. The K1 metadata (title,
+    // visibility, password, maxPlayers, world, requiredMods) is accepted at the top
+    // level or under `settings`, bounded, and forwarded.
+    if (p === '/api/session' && method === 'POST') {
+      const body = (await readBody(req)) as Record<string, unknown>;
+      const payload: Record<string, unknown> = {};
+      if (typeof body.sessionId === 'string' && body.sessionId) payload.sessionId = body.sessionId.slice(0, 64);
+      const settings = lobbySettings(body);
+      if (Object.keys(settings).length) payload.settings = settings;
+      try {
+        const r = await callServer(config.serverUrl, 'POST', '/v1/session', payload);
+        const rj = (r.json && typeof r.json === 'object' ? r.json : {}) as Record<string, unknown>;
+        const sid = typeof rj.sessionId === 'string' ? rj.sessionId : typeof payload.sessionId === 'string' ? payload.sessionId : '';
+        if (r.status >= 200 && r.status < 300 && sid && !rj.error) {
+          createdHere.set(sid, {
+            sessionId: sid,
+            title: typeof settings.title === 'string' && settings.title ? settings.title : sid,
+            visibility: settings.visibility === 'private' ? 'private' : 'public',
+            hasPassword: typeof settings.password === 'string' && settings.password.length > 0,
+            maxPlayers: typeof settings.maxPlayers === 'number' ? settings.maxPlayers : 0,
+            world: typeof settings.world === 'string' ? settings.world : '',
+            map: typeof settings.world === 'string' ? settings.world : '',
+            requiredMods: Array.isArray(settings.requiredMods) ? settings.requiredMods : [],
+            players: 0, hostName: '', topic: '', revision: 0, branches: 0,
+            createdAt: Date.now(), local: true
+          });
+          if (typeof rj.code === 'string' && rj.code) (createdHere.get(sid) as Record<string, unknown>).code = rj.code;
+          if (createdHere.size > 64) createdHere.delete(createdHere.keys().next().value as string);
+        }
+        json(res, r.status, r.json);
+      } catch (e) { unreachable(res, e); }
+      return;
+    }
+
+    // Close a session. There is deliberately no unauthenticated HTTP close on
+    // the EEM server, so this proxies the token-gated admin route.
+    if (p === '/api/close' && method === 'POST') {
+      const body = (await readBody(req)) as { sessionId?: unknown };
+      const sid = typeof body.sessionId === 'string' ? body.sessionId : '';
+      if (!sid) { json(res, 400, { error: 'missing-sessionId' }); return; }
+      if (!config.adminToken) {
+        json(res, 409, { error: 'no-admin-token', detail: 'set EEM_ADMIN_TOKEN (launcher) and --admin-token (server) to enable closing' });
+        return;
+      }
+      createdHere.delete(sid);
+      await relay(res, callServer(config.serverUrl, 'POST', '/admin/api/close', { sessionId: sid }, config.adminToken));
+      return;
+    }
+
+    // Launch Arma 3 detached. The executable comes from config, the flags from a
+    // closed allowlist, and -mod= only lists folders this launcher discovered.
+    if (p === '/api/launch' && method === 'POST') {
+      const body = (await readBody(req)) as { args?: unknown; direct?: unknown };
+      const requested = Array.isArray(body.args) ? body.args.filter((a): a is string => typeof a === 'string').map((a) => a.slice(0, 512)) : [];
+      if (!fs.existsSync(config.armaPath)) {
+        json(res, 400, { error: 'arma-not-found', detail: config.armaPath });
+        return;
+      }
+      const arma = { dir: path.dirname(config.armaPath), exe: config.armaPath };
+      const built = buildArgv(requested, arma.dir);
+      const started = startArma(arma, built.argv, body.direct === true);
+      if (!started) { json(res, 500, { error: 'spawn-failed' }); return; }
+      json(res, 200, { ok: true, pid: started.pid, via: started.via, argv: built.argv, dropped: built.dropped });
+      return;
+    }
+
+    // Play: check the install, build -mod= from the enabled set, start Arma
+    // (through Steam when it is there), and say what happened step by step.
+    if (p === '/api/play' && method === 'POST') {
+      const body = (await readBody(req)) as { sessionId?: unknown; code?: unknown; password?: unknown; direct?: unknown; editor?: unknown };
+      const r = await play(body);
+      json(res, r.status, r.body);
+      return;
+    }
+
+    // Pre-flight for the Play screen: every item says what is wrong AND how to fix it.
+    if (p === '/api/preflight' && method === 'GET') {
+      json(res, 200, await preflight());
+      return;
+    }
+
+    if (p === '/api/health' && method === 'GET') {
+      try {
+        const r = await callServer(config.serverUrl, 'GET', '/health');
+        json(res, 200, { ok: r.status === 200, eem: r.json });
+      } catch (e) {
+        json(res, 200, { ok: false, detail: e instanceof Error ? e.message : String(e) });
+      }
+      return;
+    }
+
+    // ---- version -------------------------------------------------------
+    if (p === '/api/version' && method === 'GET') {
+      let server: unknown = null;
+      let reachable = false;
+      try {
+        const r = await callServer(config.serverUrl, 'GET', '/v1/version');
+        if (r.status === 200) { server = r.json; reachable = true; }
+      } catch (_) { /* reported as not reachable */ }
+      json(res, 200, { launcher: LAUNCHER_VERSION, server, reachable });
+      return;
+    }
+
+    // ---- mods ----------------------------------------------------------
+    if (p === '/api/mods' && method === 'GET') {
+      json(res, 200, mods.describe(config.dataDir, armaDirLoose(), config.modPath, modSources()));
+      return;
+    }
+
+    // Toggle one mod, or replace the whole set from a preset. A preset is an
+    // Arma-launcher export and can be large: this route alone gets 10 MiB.
+    if (p === '/api/mods' && method === 'POST') {
+      const dataDir = config.dataDir;
+      const body = (await readBody(req, 10 * 1024 * 1024)) as {
+        preset?: unknown; enable?: unknown; all?: unknown; extraArgs?: unknown;
+        key?: unknown; invert?: unknown; saveSet?: unknown; applySet?: unknown; deleteSet?: unknown; keys?: unknown;
+      };
+      // Discovered @folders are merged in BEFORE any toggle: describe() shows
+      // them without persisting, so the first click on a never-saved local mod
+      // used to answer 404 no-such-mod and the checkbox snapped back.
+      const seen = mods.describe(dataDir, armaDirLoose(), config.modPath, modSources()).discovered;
+      const st = mods.mergeDiscovered(mods.readState(dataDir), seen.map((m) => mods.asEntry(m)));
+
+      if (typeof body.preset === 'string' && body.preset) {
+        // Identify by CONTENT, never by file name.
+        const parsed = mods.preset(body.preset);
+        if (!parsed.ok) { json(res, 400, parsed); return; }
+        const merged = mods.mergeDiscovered(st, mods.entriesFromPreset(parsed.mods));
+        const w = mods.writeState(dataDir, merged);
+        if (!w.ok) { json(res, 500, { error: 'persist-failed', detail: w.error }); return; }
+        json(res, 200, { ok: true, imported: parsed.mods.length, mods: merged.mods });
+        return;
+      }
+
+      if (Array.isArray(body.extraArgs)) {
+        st.extraArgs = body.extraArgs
+          .filter((a: unknown): a is string => typeof a === 'string')
+          .map((a: string) => a.trim().slice(0, 64))
+          .filter((a: string) => a.length > 0 && !/[;&|`$><]/.test(a))
+          .slice(0, 16);
+      }
+      if (typeof body.all === 'boolean') {
+        st.mods = st.mods.map((m) => ({ ...m, enabled: body.all as boolean }));
+      } else if (typeof body.key === 'string' && body.key) {
+        // Single-mod toggle, matched on workshop id, then folder, then name.
+        const want = body.enable === true;
+        const key = body.key;
+        let hits = 0;
+        st.mods = st.mods.map((m) => {
+          const match = (m.workshopId && m.workshopId === key) ||
+            (m.folder && m.folder.toLowerCase() === key.toLowerCase()) ||
+            (m.name && m.name === key);
+          if (match) { hits += 1; return { ...m, enabled: want }; }
+          return m;
+        });
+        if (hits === 0) { json(res, 404, { error: 'no-such-mod', detail: key }); return; }
+      } else if (typeof body.enable === 'boolean') {
+        const want = body.enable;
+        for (const m of st.mods) m.enabled = want;
+      } else if (body.invert === true) {
+        for (const m of st.mods) m.enabled = !m.enabled;
+      } else if (body.deleteSet !== undefined) {
+        // A real delete: the set is removed, the mod flags are left alone.
+        const del = mods.deleteSet(st, body.deleteSet);
+        if (!del.ok) { json(res, 404, { error: 'no-such-set', detail: del.error }); return; }
+        const w = mods.writeState(dataDir, st);
+        if (!w.ok) { json(res, 500, { error: 'persist-failed', detail: w.error }); return; }
+        json(res, 200, { ok: true, deleted: body.deleteSet, sets: del.sets });
+        return;
+      } else if (body.saveSet !== undefined || body.applySet !== undefined) {
+        // Named activation sets: WHICH mods you use, not what Arma needs.
+        if (body.applySet !== undefined) {
+          const applied = mods.applySet(st, body.applySet);
+          if (!applied.ok) { json(res, 404, { error: 'no-such-set', detail: applied.error }); return; }
+          const w = mods.writeState(dataDir, st);
+          if (!w.ok) { json(res, 500, { error: 'persist-failed', detail: w.error }); return; }
+          json(res, 200, { ok: true, applied: body.applySet, enabledCount: applied.enabled.length, mods: st.mods });
+          return;
+        }
+        const cur = st.mods
+          .filter((m: { enabled: boolean }) => m.enabled)
+          .map((m: { workshopId: string; folder: string; name: string }) => m.workshopId || m.folder || m.name);
+        const saved = mods.saveSet(st, body.saveSet, Array.isArray(body.keys) ? body.keys : cur);
+        if (!saved.ok) { json(res, 400, { error: 'bad-set-name', detail: saved.error }); return; }
+        const w = mods.writeState(dataDir, st);
+        if (!w.ok) { json(res, 500, { error: 'persist-failed', detail: w.error }); return; }
+        json(res, 200, { ok: true, name: body.saveSet, size: (saved.sets[0] || { keys: [] }).keys.length, sets: saved.sets });
+        return;
+      }
+      const w = mods.writeState(dataDir, st);
+      if (!w.ok) { json(res, 500, { error: 'persist-failed', detail: w.error }); return; }
+      json(res, 200, { ok: true, mods: st.mods, extraArgs: st.extraArgs });
+      return;
+    }
+
+    // Download an Arma-launcher-compatible preset of the current set.
+    if (p === '/api/mods/preset' && method === 'GET') {
+      const st = mods.readState(config.dataDir);
+      const chosen = st.mods.filter((m: { enabled: boolean }) => m.enabled);
+      const html = mods.exportPreset(chosen);
+      res.writeHead(200, {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Content-Disposition': 'attachment; filename="eem-preset.html"',
+        'Cache-Control': 'no-store',
+        'Content-Security-Policy': "default-src 'none'; sandbox",
+        'X-Content-Type-Options': 'nosniff'
+      });
+      res.end(html);
+      return;
+    }
+
+    // ---- diagnostics ----------------------------------------------------
+    if (p === '/api/diagnostics' && method === 'GET') {
+      const only = url.searchParams.get('log');
+      if (typeof only === 'string' && only) {
+        const t = di.readOne(only, config.dataDir);
+        json(res, t && t.error ? 404 : 200, t);
+        return;
+      }
+      json(res, 200, di.collect({
+        dataDir: config.dataDir,
+        armaDir: armaDirLoose(),
+        serverUrl: config.serverUrl
+      }));
+      return;
+    }
+
+    // Download a log. Only the three known names, and the file is resolved here.
+    if (p === '/api/diagnostics/download' && method === 'GET') {
+      const which = String(url.searchParams.get('log') || 'launcher');
+      const info = di.collect({ dataDir: config.dataDir, armaDir: '', serverUrl: config.serverUrl });
+      let file = '';
+      let name = 'eem-log.txt';
+      if (which === 'launcher') { file = info.launcherLog; name = 'eem-launcher.log'; }
+      else if (which === 'server') {
+        // By id, not by position: the order of `files` is not a contract.
+        const row = (info.files as { id?: string; path?: string }[]).find((f) => f.id === 'server');
+        file = String(row && row.path ? row.path : '');
+        name = 'eem-server.log';
+      }
+      else if (which === 'rpt') { file = String(info.armaRptNewest || ''); name = 'arma-report.rpt'; }
+      if (!file || !fs.existsSync(file)) {
+        json(res, 404, { error: 'no-such-log', detail: which });
+        return;
+      }
+      res.writeHead(200, {
+        'Content-Type': 'text/plain; charset=utf-8',
+        'Content-Disposition': `attachment; filename="${name}"`,
+        'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff'
+      });
+      const stream = fs.createReadStream(file);
+      stream.on('error', () => { res.end(); });
+      stream.pipe(res);
+      return;
+    }
+
+    // Open one of the KNOWN folders in the file manager. The request picks a
+    // name; the path is resolved here and is never taken from the request.
+    if ((p === '/api/diagnostics/open' || p === '/api/open') && method === 'POST') {
+      const body = (await readBody(req)) as { which?: unknown; target?: unknown };
+      const which = String(p === '/api/open' ? body.target : body.which);
+      let dir = '';
+      if (which === 'game') dir = armaDirLoose();
+      else if (which === 'mod') {
+        const md = inst.modDirIn(armaDirLoose(), eemFolder());
+        dir = md && fs.existsSync(md) ? md : armaDirLoose();
+      }
+      else if (which === 'rpt') dir = String((di.armaRpt() || {}).dir || '');
+      else if (which === 'data') dir = config.dataDir;
+      else if (p === '/api/diagnostics/open') dir = config.dataDir;
+      else { json(res, 400, { error: 'unknown-target', detail: which.slice(0, 20) }); return; }
+      if (!dir || !fs.existsSync(dir)) {
+        json(res, 404, { error: 'no-such-folder', detail: which.slice(0, 20) });
+        return;
+      }
+      try {
+        openPath(dir);
+        log.info('launcher.folder_opened', { which, dir });
+        json(res, 200, { ok: true, dir });
+      } catch (e) {
+        json(res, 500, { error: 'open-failed', detail: e instanceof Error ? e.message : String(e) });
+      }
+      return;
+    }
+
+    // ---- docs ----------------------------------------------------------
+    // Only files that sit directly inside docs/ and are named [A-Za-z0-9_-]+.md.
+    if (p === '/api/docs' && method === 'GET') {
+      const only = url.searchParams.get('doc') || '';
+      if (only) {
+        const target = docFile(only);
+        if (!target) { json(res, 404, { error: 'no-such-doc', detail: only.slice(0, 64) }); return; }
+        res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+        res.end(fs.readFileSync(target));
+        return;
+      }
+      let names: string[] = [];
+      try {
+        names = fs.readdirSync(docsDir).filter((f: string) => /^[A-Za-z0-9_-]{1,64}\.md$/.test(f)).sort();
+      } catch (_) { names = []; }
+      json(res, 200, { docs: names });
+      return;
+    }
+
+    if (p === '/api/docs/open' && method === 'POST') {
+      const body = (await readBody(req)) as { doc?: unknown };
+      const name = typeof body.doc === 'string' ? body.doc : '';
+      const target = name ? docFile(name) : null;
+      if (!target) { json(res, 404, { error: 'no-such-doc', detail: name.slice(0, 64) }); return; }
+      try {
+        openPath(target);
+        json(res, 200, { ok: true, doc: path.basename(target) });
+      } catch (e) {
+        json(res, 500, { error: 'open-failed', detail: e instanceof Error ? e.message : String(e) });
+      }
+      return;
+    }
+
+    // ---- installer -----------------------------------------------------
+    // Never mutates: a separate POST does the writing, so a status poll is safe.
+    if (p === '/api/install/status' && method === 'GET') {
+      const a = resolveArma();
+      const eem = eemFolder();
+      const st = a ? inst.modStatus(a.dir, srcPbo, eem, srcDll) : { installed: false, outdated: false, installedAt: null, pboInstalled: false, extensionInstalled: false, extensionOutdated: false, staleRootDll: null };
+      const installedPbo = a ? inst.modDirIn(a.dir, eem) : null;
+      json(res, 200, {
+        arma: a ? a.dir : null,
+        armaExe: a ? a.exe : null,
+        steam: inst.findSteamViaRegistry(),
+        probed: inst.findArma().candidates,
+        mod: {
+          name: eem,
+          installed: st.installed, outdated: st.outdated, installedAt: st.installedAt,
+          pboInstalled: st.pboInstalled, extensionInstalled: st.extensionInstalled, extensionOutdated: st.extensionOutdated,
+          staleRootDll: st.staleRootDll,
+          version: installedPbo ? pboVersion(path.join(installedPbo, 'addons', 'eem.pbo')) : null,
+          builtVersion: pboVersion(srcPbo)
+        },
+        sourcePbo: srcPbo,
+        sourcePboExists: fs.existsSync(srcPbo),
+        sourceDll: srcDll,
+        sourceDllExists: fs.existsSync(srcDll),
+        serverData: config.dataDir
+      });
+      return;
+    }
+
+    if (p === '/api/install' && method === 'POST') {
+      // armaPath in the body is IGNORED on purpose: the game folder is resolved
+      // by this process. modName is honoured only as a validated @Folder.
+      const body = (await readBody(req)) as { action?: unknown; modName?: unknown };
+      const action = typeof body.action === 'string' ? body.action : '';
+      let modName = eemFolder();
+      if (body.modName !== undefined && body.modName !== null && body.modName !== '') {
+        if (!inst.validModName(body.modName)) {
+          json(res, 400, { error: 'invalid-mod-name', detail: 'expected @Folder made of letters, digits, . _ -' });
+          return;
+        }
+        modName = String(body.modName);
+      }
+
+      if (action === 'init-data') {
+        json(res, 200, inst.initServerData(config.dataDir));
+        return;
+      }
+      const a = resolveArma();
+      if (action === 'uninstall') {
+        if (!a) { json(res, 400, { error: 'arma-not-found' }); return; }
+        const dir = inst.modDirIn(a.dir, modName);
+        // Only an EEM install is removed here: this route is not a way to delete
+        // some other mod's folder because its name was valid.
+        if (dir && fs.existsSync(dir) && !fs.existsSync(path.join(dir, 'addons', 'eem.pbo'))) {
+          json(res, 409, { error: 'not-an-eem-mod', detail: modName });
+          return;
+        }
+        const r = inst.uninstallMod(a.dir, modName) as { ok: boolean; detail: string };
+        log.info('launcher.uninstall', { mod: modName, ok: r.ok });
+        json(res, r.ok ? 200 : 500, r);
+        return;
+      }
+      if (action === 'install-mod' || action === '') {
+        if (!a) { json(res, 400, { error: 'arma-not-found', detail: 'set the Arma folder in the launcher, or pass --arma' }); return; }
+        const r = inst.installMod(a.dir, srcPbo, modName, srcDll) as { ok: boolean; steps: PlayStep[] };
+        log.info('launcher.install', { mod: modName, ok: r.ok });
+        json(res, r.ok ? 200 : 500, r);
+        return;
+      }
+      json(res, 400, { error: 'unknown-action', detail: action.slice(0, 32) });
+      return;
+    }
+
+    // ---- static UI ----
+    if ((method === 'GET' || method === 'HEAD') && serveStatic(req, res, p)) return;
+
+    json(res, 404, { error: 'not-found' });
   }
 
   const httpServer = http.createServer((req: IncomingMessage, res: ServerResponse) => {
-    void (async () => {
-      const url = new URL(req.url || '/', 'http://localhost');
-      const p = url.pathname;
-
-      // ---- launcher API ----
-      if (p === '/api/config' && req.method === 'GET') {
-        json(res, 200, {
-          serverUrl: config.serverUrl,
-          armaPath: config.armaPath,
-          modPath: config.modPath,
-          adminTokenSet: !!config.adminToken,
-          armaExists: fs.existsSync(config.armaPath)
-        });
-        return;
-      }
-
-      // Live session browser, proxied from the EEM server. The public list is
-      // deliberately code-free; when an admin token is configured we also ask
-      // the token-gated admin overview so join codes become visible.
-      if (p === '/api/sessions' && req.method === 'GET') {
-        // The server answers with `lobbies` (the discovery projection: public
-        // only, no join codes). This launcher keeps its own `sessions` key so
-        // the UI contract is unchanged, and adds the fields the new mod/session
-        // UI needs.
-        let listed: { lobbies?: Record<string, unknown>[]; sessions?: Record<string, unknown>[] } | null = null;
-        try {
-          const r = await callServer(config.serverUrl, 'GET', '/v1/sessions');
-          listed = r.json as { lobbies?: Record<string, unknown>[]; sessions?: Record<string, unknown>[] };
-        } catch (e) {
-          json(res, 502, { error: 'eem-server-unreachable', detail: e instanceof Error ? e.message : String(e) });
-          return;
-        }
-        // Tolerate either shape: a server older than the discovery change
-        // answers `sessions`, this one answers `lobbies`.
-        const sessions = (listed && (listed.lobbies || listed.sessions)) || [];
-        let codes: Record<string, string> = {};
-        let privileged = false;
-        if (config.adminToken) {
-          try {
-            const ov = await callServer(config.serverUrl, 'GET', '/admin/api/overview', undefined, config.adminToken);
-            const o = ov.json as { sessions?: { sessionId: string; code: string }[] };
-            if (ov.status === 200 && o && Array.isArray(o.sessions)) {
-              privileged = true;
-              for (const s of o.sessions) if (s && s.sessionId && s.code) codes[s.sessionId] = s.code;
-            }
-          } catch (_) { /* codes simply stay hidden */ }
-        }
-        json(res, 200, { sessions, codes, privileged });
-        return;
-      }
-
-      // Server -> launcher events, polled. The Eden dialog cannot open a browser
-      // itself, so it asks the server, and the server tells us. Opened in the
-      // OS default browser, which is the only place the HTML lives.
-      if (p === '/api/ui' && req.method === 'GET') {
-        const since = String(url.searchParams.get('since') || '0').replace(/\D/g, '').slice(0, 12) || '0';
-        try {
-          const r = await callServer(config.serverUrl, 'GET', `/v1/ui?since=${since}`);
-          const body = (r.json || {}) as { events?: { seq: number; view: string; sessionId: string }[] };
-          const events = Array.isArray(body.events) ? body.events : [];
-          let opened = 0;
-          for (const ev of events) {
-            // Only one browser per poll: two clicks in a row should not stack two
-            // windows on top of each other.
-            if (opened > 0) break;
-            opened++;
-            const view = /^[a-z0-9_-]{1,24}$/.test(ev.view) ? ev.view : 'git';
-            const url2 = `http://127.0.0.1:${config.port || 4871}/#${view}`;
-            try {
-              const c = spawn('cmd.exe', ['/c', 'start', '', url2], { detached: true, stdio: 'ignore', windowsHide: true });
-              c.unref();
-            } catch (e) { /* the event is still acknowledged; the URL is in the reply */ }
-          }
-          json(res, 200, { events, opened, url: `http://127.0.0.1:${config.port || 4871}/` });
-        } catch (e) {
-          json(res, 502, { error: 'eem-server-unreachable', detail: e instanceof Error ? e.message : String(e) });
-        }
-        return;
-      }
-
-      // Put a connected Eden client into a session. The browser decides, the
-      // game obeys: the client is already on the wire in listen mode, and this
-      // is what tells the server to send it the join. Same convention as the
-      // rest of the admin proxy - no token, because a launcher with no admin
-      // token already reaches /admin/api/*.
-      if (p === '/api/client/join' && req.method === 'POST') {
-        const body = (await readBody(req)) as { clientId?: unknown; code?: unknown; sessionId?: unknown };
-        const payload: Record<string, unknown> = {};
-        if (typeof body.clientId === 'string' && body.clientId) payload.clientId = body.clientId.slice(0, 64);
-        if (typeof body.code === 'string' && body.code) payload.code = body.code.trim().slice(0, 16);
-        if (typeof body.sessionId === 'string' && body.sessionId) payload.sessionId = body.sessionId.slice(0, 64);
-        if (!payload.clientId) { json(res, 400, { error: 'clientId-required' }); return; }
-        const qs = config.adminToken ? '?token=' + encodeURIComponent(config.adminToken) : '';
-        try {
-          const r = await callServer(config.serverUrl, 'POST', '/v1/client/join' + qs, payload);
-          json(res, r.status, r.json);
-        } catch (e) {
-          json(res, 502, { error: 'eem-server-unreachable', detail: e instanceof Error ? e.message : String(e) });
-        }
-        return;
-      }
-
-      // Connected Eden clients, and which of them are still listening for a
-      // session. The listening ones are the ones you can place.
-      if (p === '/api/clients' && req.method === 'GET') {
-        if (!config.adminToken) { json(res, 403, { error: 'admin-token-required' }); return; }
-        try {
-          const r = await callServer(config.serverUrl, 'GET', '/admin/api/clients', undefined, config.adminToken);
-          json(res, r.status, r.json);
-        } catch (e) {
-          json(res, 502, { error: 'eem-server-unreachable', detail: e instanceof Error ? e.message : String(e) });
-        }
-        return;
-      }
-
-      // The activity feed and the presence list, same relay as everything else.
-      if ((p === '/api/activity' || p === '/api/presence') && req.method === 'GET') {
-        const sid = String(url.searchParams.get('sessionId') || '').slice(0, 64);
-        if (!sid) { json(res, 400, { error: 'sessionId-required' }); return; }
-        if (!config.adminToken) { json(res, 403, { error: 'admin-token-required' }); return; }
-        const limit = String(url.searchParams.get('limit') || '80').replace(/\D/g, '').slice(0, 4) || '80';
-        try {
-          const r = await callServer(
-            config.serverUrl, 'GET',
-            `${p === '/api/activity' ? '/admin/api/activity' : '/admin/api/presence'}?sessionId=${encodeURIComponent(sid)}&limit=${limit}`,
-            undefined, config.adminToken
-          );
-          json(res, r.status, r.json);
-        } catch (e) {
-          json(res, 502, { error: 'eem-server-unreachable', detail: e instanceof Error ? e.message : String(e) });
-        }
-        return;
-      }
-
-      // Branches and snapshots for a session, for the Git view.
-      //
-      // Proxied like everything else rather than reimplemented: the launcher
-      // holds no mission state, it only relays. A second source of truth here
-      // would be a second source of wrong answers.
-      if (p === '/api/git' && req.method === 'GET') {
-        const sid = String(url.searchParams.get('sessionId') || '').slice(0, 64);
-        if (!sid) { json(res, 400, { error: 'sessionId-required' }); return; }
-        if (!config.adminToken) { json(res, 403, { error: 'admin-token-required' }); return; }
-        try {
-          const r = await callServer(
-            config.serverUrl, 'GET',
-            `/admin/api/git?sessionId=${encodeURIComponent(sid)}`,
-            undefined, config.adminToken
-          );
-          json(res, r.status, r.json);
-        } catch (e) {
-          json(res, 502, { error: 'eem-server-unreachable', detail: e instanceof Error ? e.message : String(e) });
-        }
-        return;
-      }
-
-      // Join, which is not the same thing as create.
-      //
-      // Both used to post to /api/session, which proxies /v1/session and that
-      // endpoint only creates. Joining by code therefore made a brand new empty
-      // session, and joining a lobby from the list answered `session-exists` -
-      // two broken paths that read like flaky networking. They now have their
-      // own route, so the two verbs cannot be confused again.
-      if (p === '/api/join' && req.method === 'POST') {
-        const body = (await readBody(req)) as { code?: unknown; sessionId?: unknown; password?: unknown };
-        const payload: Record<string, unknown> = {};
-        if (typeof body.code === 'string' && body.code) payload.code = body.code.trim().slice(0, 16);
-        if (typeof body.sessionId === 'string' && body.sessionId) payload.sessionId = body.sessionId.slice(0, 64);
-        if (typeof body.password === 'string') payload.password = body.password;
-        try {
-          const r = await callServer(config.serverUrl, 'POST', '/v1/join', payload);
-          json(res, r.status, r.json);
-        } catch (e) {
-          json(res, 502, { error: 'eem-server-unreachable', detail: e instanceof Error ? e.message : String(e) });
-        }
-        return;
-      }
-
-      // Host flow: create a session, get its join code back.
-      if (p === '/api/session' && req.method === 'POST') {
-        const body = (await readBody(req)) as { sessionId?: unknown; settings?: unknown };
-        const payload: Record<string, unknown> = {};
-        if (typeof body.sessionId === 'string' && body.sessionId) payload.sessionId = body.sessionId.slice(0, 64);
-        if (body.settings && typeof body.settings === 'object') payload.settings = body.settings;
-        try {
-          const r = await callServer(config.serverUrl, 'POST', '/v1/session', payload);
-          json(res, r.status, r.json);
-        } catch (e) {
-          json(res, 502, { error: 'eem-server-unreachable', detail: e instanceof Error ? e.message : String(e) });
-        }
-        return;
-      }
-
-      // Close a session. There is deliberately no unauthenticated HTTP close on
-      // the EEM server (that would be a DoS hole), so this proxies the
-      // token-gated admin route and reports the server's real verdict.
-      if (p === '/api/close' && req.method === 'POST') {
-        const body = (await readBody(req)) as { sessionId?: unknown };
-        const sid = typeof body.sessionId === 'string' ? body.sessionId : '';
-        if (!sid) { json(res, 400, { error: 'missing-sessionId' }); return; }
-        if (!config.adminToken) {
-          json(res, 409, { error: 'no-admin-token', detail: 'set EEM_ADMIN_TOKEN (launcher) and --admin-token (server) to enable closing' });
-          return;
-        }
-        try {
-          const r = await callServer(config.serverUrl, 'POST', '/admin/api/close', { sessionId: sid }, config.adminToken);
-          json(res, r.status, r.json);
-        } catch (e) {
-          json(res, 502, { error: 'eem-server-unreachable', detail: e instanceof Error ? e.message : String(e) });
-        }
-        return;
-      }
-
-      // Launch Arma 3 detached. The executable always comes from config — the
-      // request can only choose arguments, never the binary — and the child is
-      // spawned with an argv array (no shell), so nothing in `args` can be
-      // interpreted as a command.
-      if (p === '/api/launch' && req.method === 'POST') {
-        const body = (await readBody(req)) as { args?: unknown };
-        const argv = Array.isArray(body.args)
-          ? body.args.filter((a): a is string => typeof a === 'string').slice(0, 24).map((a) => a.slice(0, 512))
-          : [];
-        if (!fs.existsSync(config.armaPath)) {
-          json(res, 400, { error: 'arma-not-found', detail: config.armaPath });
-          return;
-        }
-        try {
-          const child = spawn(config.armaPath, argv, { detached: true, stdio: 'ignore', windowsHide: false });
-          child.unref();
-          json(res, 200, { ok: true, pid: child.pid || 0, argv });
-        } catch (e) {
-          json(res, 500, { error: 'spawn-failed', detail: e instanceof Error ? e.message : String(e) });
-        }
-        return;
-      }
-
-      if (p === '/api/health' && req.method === 'GET') {
-        try {
-          const r = await callServer(config.serverUrl, 'GET', '/health');
-          json(res, 200, { ok: r.status === 200, eem: r.json });
-        } catch (e) {
-          json(res, 200, { ok: false, detail: e instanceof Error ? e.message : String(e) });
-        }
-        return;
-      }
-
-      // ---- version -------------------------------------------------------
-      // Client and server versions side by side. The launcher cannot know the
-      // SERVER version without asking, and a mismatch is the first thing to
-      // check in a bug report, so it is fetched live rather than guessed.
-      if (p === '/api/version' && req.method === 'GET') {
-        let server: unknown = null;
-        let reachable = false;
-        try {
-          const r = await callServer(config.serverUrl, 'GET', '/v1/version');
-          if (r.status === 200) { server = r.json; reachable = true; }
-        } catch (_) { /* reported as not reachable */ }
-        json(res, 200, { launcher: LAUNCHER_VERSION, server, reachable });
-        return;
-      }
-
-      // ---- mods ----------------------------------------------------------
-      // Everything the mods page needs: local @folders, the persisted
-      // enabled-set, and the exact -mod= value that would be used.
-      if (p === '/api/mods' && req.method === 'GET') {
-        const inst = require('./install.ts');
-        const armaDir = armaDirFor(config);
-        json(res, 200, mods.describe(inst.serverDataDir(), armaDir, config.modPath));
-        return;
-      }
-
-      // Toggle one mod, or replace the whole set from a preset.
-      if (p === '/api/mods' && req.method === 'POST') {
-        const inst = require('./install.ts');
-        const dataDir = inst.serverDataDir();
-        const body = (await readBody(req)) as {
-              preset?: unknown; enable?: unknown; all?: unknown; extraArgs?: unknown;
-              key?: unknown; invert?: unknown; saveSet?: unknown; applySet?: unknown; keys?: unknown;
-        };
-        let st = mods.readState(dataDir);
-
-        if (typeof body.preset === 'string' && body.preset) {
-          // Identify by CONTENT, never by file name: the user must be able to
-          // drop any export from the Arma launcher, whatever it is called.
-          const parsed = mods.preset(body.preset);
-          if (!parsed.ok) { json(res, 400, parsed); return; }
-          const merged = mods.mergeDiscovered(st, mods.entriesFromPreset(parsed.mods));
-          const w = mods.writeState(dataDir, merged);
-          if (!w.ok) { json(res, 500, { error: 'persist-failed', detail: w.error }); return; }
-          json(res, 200, { ok: true, imported: parsed.mods.length, mods: merged.mods });
-          return;
-        }
-
-        if (Array.isArray(body.extraArgs)) {
-          st.extraArgs = body.extraArgs
-            .filter((a: unknown): a is string => typeof a === 'string')
-            .map((a: string) => a.trim().slice(0, 64))
-            .filter((a: string) => a.length > 0 && !/[;&|`$><]/.test(a))
-            .slice(0, 16);
-        }
-        if (typeof body.all === 'boolean') {
-          st.mods = st.mods.map((m) => ({ ...m, enabled: body.all as boolean }));
-        } else if (typeof body.key === 'string' && body.key) {
-          // Single-mod toggle. The key is matched on workshop id first, then
-          // folder, then name, so the UI does not have to know which
-          // identifier a given mod happens to have.
-          const want = body.enable === true;
-          const key = body.key;
-          let hits = 0;
-          st.mods = st.mods.map((m) => {
-            const match = (m.workshopId && m.workshopId === key) ||
-              (m.folder && m.folder.toLowerCase() === key.toLowerCase()) ||
-              (m.name && m.name === key);
-            if (match) { hits += 1; return { ...m, enabled: want }; }
-            return m;
-          });
-          if (hits === 0) { json(res, 404, { error: 'no-such-mod', detail: key }); return; }
-        } else if (typeof body.enable === 'boolean') {
-          const want = body.enable;
-          for (const m of st.mods) m.enabled = want;
-        } else if (body.invert === true) {
-          // Flip every flag. The practical use is "start from what I have, then
-          // swap the half I do not want", which is one click instead of a
-          // re-tick of forty checkboxes.
-          for (const m of st.mods) m.enabled = !m.enabled;
-        } else if (body.saveSet !== undefined || body.applySet !== undefined) {
-          // Named activation sets. Separate from the Arma preset above: this
-          // stores WHICH mods you use, the preset stores the mods Arma needs.
-          if (body.applySet !== undefined) {
-            const applied = mods.applySet(st, body.applySet);
-            if (!applied.ok) { json(res, 404, { error: 'no-such-set', detail: applied.error }); return; }
-            const w = mods.writeState(dataDir, st);
-            if (!w.ok) { json(res, 500, { error: 'persist-failed', detail: w.error }); return; }
-            json(res, 200, { ok: true, applied: body.applySet, enabledCount: applied.enabled.length, mods: st.mods });
-            return;
-          }
-          const cur = st.mods
-            .filter((m: { enabled: boolean }) => m.enabled)
-            .map((m: { workshopId: string; folder: string; name: string }) => m.workshopId || m.folder || m.name);
-          const saved = mods.saveSet(st, body.saveSet, Array.isArray(body.keys) ? body.keys : cur);
-          if (!saved.ok) { json(res, 400, { error: 'bad-set-name', detail: saved.error }); return; }
-          const w = mods.writeState(dataDir, st);
-          if (!w.ok) { json(res, 500, { error: 'persist-failed', detail: w.error }); return; }
-          json(res, 200, { ok: true, name: body.saveSet, size: (saved.sets[0] || { keys: [] }).keys.length, sets: saved.sets });
-          return;
-        }
-        const w = mods.writeState(dataDir, st);
-        if (!w.ok) { json(res, 500, { error: 'persist-failed', detail: w.error }); return; }
-        json(res, 200, { ok: true, mods: st.mods, extraArgs: st.extraArgs });
-        return;
-      }
-
-      // Download an Arma-launcher-compatible preset of the current set. The
-      // user drags this onto the Arma launcher to import it; we do not try to
-      // write into the launcher's undocumented binary store.
-      if (p === '/api/mods/preset' && req.method === 'GET') {
-        const inst = require('./install.ts');
-        const st = mods.readState(inst.serverDataDir());
-        const chosen = st.mods.filter((m: { enabled: boolean }) => m.enabled);
-        const html = mods.exportPreset(chosen);
-        res.writeHead(200, {
-          'Content-Type': 'text/html; charset=utf-8',
-          // The file name is advisory for the user; identification is by content.
-          'Content-Disposition': 'attachment; filename="eem-preset.html"',
-          'Cache-Control': 'no-store'
-        });
-        res.end(html);
-        return;
-      }
-
-      // ---- diagnostics ----------------------------------------------------
-      // Where every log is, in one answer. Read-only: this stats files and
-      // returns bounded tails, and the panel it feeds is the answer to "where
-      // does the log save".
-      if (p === '/api/diagnostics' && req.method === 'GET') {
-        const di = require('./diagnostics.ts');
-        const inst2 = require('./install.ts');
-        const only = url.searchParams.get('log');
-        if (typeof only === 'string' && only) {
-          const t = di.readOne(only, inst2.serverDataDir());
-          json(res, t && t.error ? 404 : 200, t);
-          return;
-        }
-        json(res, 200, di.collect({
-          dataDir: inst2.serverDataDir(),
-          armaDir: config.armaPath ? path.dirname(config.armaPath) : '',
-          serverUrl: config.serverUrl
-        }));
-        return;
-      }
-
-      // Download any log, for pasting into a bug report. Only the four known
-      // names, only whole files, and the filename is ours rather than the
-      // request's, so nothing here can be steered at an arbitrary path.
-      if (p === '/api/diagnostics/download' && req.method === 'GET') {
-        const di = require('./diagnostics.ts');
-        const inst3 = require('./install.ts');
-        const which = String(url.searchParams.get('log') || 'launcher');
-        const info = di.collect({
-          dataDir: inst3.serverDataDir(),
-          armaDir: '',
-          serverUrl: config.serverUrl
-        });
-        let file = '';
-        let name = 'eem-log.txt';
-        if (which === 'launcher') { file = info.launcherLog; name = 'eem-launcher.log'; }
-        else if (which === 'server') { file = String(info.files[1] ? info.files[1].path : ''); name = 'eem-server.log'; }
-        else if (which === 'rpt') { file = String(info.armaRptNewest || ''); name = 'arma-report.rpt'; }
-        if (!file || !fs.existsSync(file)) {
-          json(res, 404, { error: 'no-such-log', detail: which });
-          return;
-        }
-        res.writeHead(200, {
-          'Content-Type': 'text/plain; charset=utf-8',
-          'Content-Disposition': `attachment; filename="${name}"`,
-          'Cache-Control': 'no-store'
-        });
-        res.end(fs.readFileSync(file, 'utf8'));
-        return;
-      }
-
-      // Open one of the two KNOWN folders in the file manager.
-      //
-      // The browser cannot do this and the launcher must not become "open
-      // anything on disk": the request chooses between two names that are
-      // resolved here, and neither is a path.
-      if (p === '/api/diagnostics/open' && req.method === 'POST') {
-        const di = require('./diagnostics.ts');
-        const inst4 = require('./install.ts');
-        const body = (await readBody(req)) as { which?: unknown };
-        const which = body.which === 'rpt' ? 'rpt' : 'data';
-        const dir = which === 'rpt'
-          ? (di.armaRpt() || {}).dir
-          : inst4.serverDataDir();
-        if (!dir || !fs.existsSync(dir)) {
-          json(res, 404, { error: 'no-such-folder', detail: which });
-          return;
-        }
-        try {
-          // Explorer.exe with the path as its own argv entry: no shell, so
-          // nothing in `dir` can be interpreted as a command.
-          spawn('explorer.exe', [String(dir)], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
-          log.info('diagnostics.folder_opened', { which, dir });
-          json(res, 200, { ok: true, dir });
-        } catch (e) {
-          json(res, 500, { error: 'open-failed', detail: e instanceof Error ? e.message : String(e) });
-        }
-        return;
-      }
-
-      // ---- docs ----------------------------------------------------------
-      // The launcher and the Eden menu both need a way to reach the
-      // documentation. Served from the repo so it works offline.
-      if (p === '/api/docs' && req.method === 'GET') {
-        const repoRoot = path.resolve(__dirname, '..', '..');
-        const docsDir = path.join(repoRoot, 'docs');
-        const only = typeof url.searchParams.get('doc') === 'string' ? url.searchParams.get('doc') as string : '';
-        if (only) {
-          const target = path.resolve(docsDir, only.endsWith('.md') ? only : `${only}.md`);
-          if (!target.startsWith(path.resolve(docsDir) + path.sep) || !fs.existsSync(target)) {
-            json(res, 404, { error: 'no-such-doc', detail: only });
-            return;
-          }
-          res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
-          res.end(fs.readFileSync(target, 'utf8'));
-          return;
-        }
-        let names: string[] = [];
-        try {
-          names = fs.readdirSync(docsDir).filter((f: string) => f.endsWith('.md')).sort();
-        } catch (_) { names = []; }
-        json(res, 200, { docs: names });
-        return;
-      }
-
-      if (p === '/api/docs/open' && req.method === 'POST') {
-        // Open a doc in the OS default viewer. Path is resolved inside docs/ and
-        // re-checked, so this cannot be turned into "open any file".
-        const inst = require('./install.ts');
-        const body = (await readBody(req)) as { doc?: unknown };
-        const name = typeof body.doc === 'string' ? body.doc : '';
-        const repoRoot = path.resolve(__dirname, '..', '..');
-        const docsDir = path.join(repoRoot, 'docs');
-        const target = path.resolve(docsDir, name.endsWith('.md') ? name : `${name}.md`);
-        if (!name || !target.startsWith(path.resolve(docsDir) + path.sep) || !fs.existsSync(target)) {
-          json(res, 404, { error: 'no-such-doc', detail: name });
-          return;
-        }
-        try {
-          const c = spawn('cmd.exe', ['/c', 'start', '', target], { detached: true, stdio: 'ignore', windowsHide: true });
-          c.unref();
-          json(res, 200, { ok: true, doc: path.basename(target) });
-        } catch (e) {
-          json(res, 500, { error: 'open-failed', detail: e instanceof Error ? e.message : String(e) });
-        }
-        return;
-      }
-
-      // ---- installer -----------------------------------------------------
-      // Detect what is installed, and where. Never mutates: a separate
-      // /api/install (POST) does the writing, so a status poll is safe.
-      if (p === '/api/install/status' && req.method === 'GET') {
-        const inst = require('./install.ts');
-        const arma = inst.findArma(o.armaPath && fs.existsSync(o.armaPath) ? path.dirname(o.armaPath) : undefined);
-        const repoRoot = path.resolve(__dirname, '..', '..');
-        const srcPbo = path.join(repoRoot, 'build', '@EEM', 'addons', 'eem.pbo');
-        const st = arma.found ? inst.modStatus(arma.found, srcPbo) : { installed: false, outdated: false, installedAt: null };
-        json(res, 200, {
-          arma: arma.found,
-          armaExe: arma.exe,
-          steam: inst.findSteamViaRegistry(),
-          probed: arma.candidates,
-          mod: { name: '@EEM', ...st },
-          sourcePbo: srcPbo,
-          sourcePboExists: fs.existsSync(srcPbo),
-          serverData: inst.serverDataDir()
-        });
-        return;
-      }
-
-      if (p === '/api/install' && req.method === 'POST') {
-        const inst = require('./install.ts');
-        const body = (await readBody(req)) as { action?: unknown; armaPath?: unknown; modName?: unknown };
-        const action = typeof body.action === 'string' ? body.action : '';
-        const root = typeof body.armaPath === 'string' && body.armaPath
-          ? body.armaPath
-          : (inst.findArma().found || '');
-        const repoRoot = path.resolve(__dirname, '..', '..');
-        const srcPbo = path.join(repoRoot, 'build', '@EEM', 'addons', 'eem.pbo');
-
-        if (action === 'init-data') {
-          json(res, 200, inst.initServerData());
-          return;
-        }
-        if (action === 'uninstall') {
-          if (!root) { json(res, 400, { error: 'arma-not-found' }); return; }
-          json(res, 200, inst.uninstallMod(root, typeof body.modName === 'string' ? body.modName : undefined));
-          return;
-        }
-        if (action === 'install-mod' || action === '') {
-          if (!root) { json(res, 400, { error: 'arma-not-found', detail: 'pass armaPath, or set --arma' }); return; }
-          const r = inst.installMod(root, srcPbo, typeof body.modName === 'string' ? body.modName : undefined);
-          json(res, r.ok ? 200 : 500, r);
-          return;
-        }
-        json(res, 400, { error: 'unknown-action', detail: action });
-        return;
-      }
-
-      // ---- static UI ----
-      // Only files that live in launcher/src/ui are servable; the path is
-      // resolved and then re-checked against the ui root so '..' cannot escape.
-      if (req.method === 'GET') {
-        const uiRoot = path.join(__dirname, 'ui');
-        const rel = p === '/' || p === '/index.html' ? 'index.html' : p.replace(/^\/+/, '');
-        const file = path.resolve(uiRoot, rel);
-        if (file.startsWith(path.resolve(uiRoot) + path.sep) && fs.existsSync(file) && fs.statSync(file).isFile()) {
-          const type = file.endsWith('.html') ? 'text/html; charset=utf-8'
-            : file.endsWith('.css') ? 'text/css; charset=utf-8'
-            : file.endsWith('.js') ? 'text/javascript; charset=utf-8'
-            : 'application/octet-stream';
-          res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-store' });
-          res.end(fs.readFileSync(file, 'utf8'));
-          return;
-        }
-      }
-
-      json(res, 404, { error: 'not-found' });
-    })();
+    handle(req, res).catch((e: unknown) => {
+      if (res.headersSent) { try { res.end(); } catch (_) { /* gone */ } return; }
+      if (e instanceof HttpError) { json(res, e.status, { error: e.code }); return; }
+      log.error('launcher.handler_failed', { error: e instanceof Error ? e.message : String(e) });
+      json(res, 500, { error: 'internal-error' });
+    });
   });
 
-  return { httpServer, config };
+  const uiPoll = makeUiPoller({
+    getServerUrl: () => config.serverUrl,
+    getPort: () => {
+      const a = httpServer.address();
+      return a && typeof a === 'object' ? a.port : config.port;
+    },
+    openUrl,
+    intervalMs: o.uiPollMs || 1000
+  });
+  httpServer.on('close', () => uiPoll.stop());
+
+  return { httpServer, config, uiPoll, csrfToken };
+}
+
+/** What the Eden button needs from the launcher process. */
+interface UiPoller {
+  /** Begin polling. Idempotent. */
+  start(): void;
+  stop(): void;
+  /** One poll. Exposed so a test can drive it without timers. */
+  tick(): Promise<{ opened: number; cursor: number | null }>;
+  cursor(): number | null;
+}
+
+/**
+ * Polls the EEM server's /v1/ui queue and opens the browser.
+ *
+ * Nothing else consumed those events, so the Eden "open control window" button
+ * queued them and nothing ever happened. The cursor is what makes this safe:
+ * it starts at the CURRENT maximum, so clicks made before the launcher started
+ * are not replayed, and every event is acted on once. If the server stops
+ * answering, the cursor is dropped and re-initialised on reconnect, which also
+ * covers a server restart (its counter starts over).
+ *
+ * The URL is built here from the port the launcher is REALLY bound to and a
+ * view name matching [a-z0-9_-]{1,24}; nothing else from the event is used.
+ */
+function makeUiPoller(cfg: {
+  getServerUrl: () => string;
+  getPort: () => number;
+  openUrl: (url: string) => void;
+  intervalMs: number;
+}): UiPoller {
+  let cursor: number | null = null;
+  let timer: ReturnType<typeof setInterval> | null = null;
+  let busy = false;
+
+  async function tick(): Promise<{ opened: number; cursor: number | null }> {
+    if (busy) return { opened: 0, cursor };
+    busy = true;
+    try {
+      const since = cursor === null ? 0 : cursor;
+      const r = await callServer(cfg.getServerUrl(), 'GET', `/v1/ui?since=${since}`);
+      if (r.status !== 200) { cursor = null; return { opened: 0, cursor }; }
+      const raw = ((r.json || {}) as { events?: { seq?: unknown; view?: unknown }[] }).events;
+      const events = (Array.isArray(raw) ? raw : []).filter((e) => e && typeof e.seq === 'number' && isFinite(e.seq)) as { seq: number; view?: unknown }[];
+      const max = events.reduce((m, e) => Math.max(m, e.seq), cursor === null ? 0 : cursor);
+      if (cursor === null) {
+        // First contact: adopt the current position, replay nothing.
+        cursor = max;
+        return { opened: 0, cursor };
+      }
+      const fresh = events.filter((e) => e.seq > (cursor as number));
+      cursor = max;
+      const views: string[] = [];
+      for (const e of fresh.sort((a, b) => a.seq - b.seq)) {
+        const v = typeof e.view === 'string' && /^[a-z0-9_-]{1,24}$/.test(e.view) ? e.view : 'git';
+        if (views.indexOf(v) < 0) views.push(v);
+      }
+      // One window per distinct view: two clicks in a row must not stack two
+      // identical windows.
+      for (const v of views) {
+        try { cfg.openUrl(`http://127.0.0.1:${cfg.getPort()}/#${v}`); }
+        catch (e) { log.warn('launcher.ui_open_failed', { error: e instanceof Error ? e.message : String(e) }); }
+      }
+      return { opened: views.length, cursor };
+    } catch (_) {
+      cursor = null;
+      return { opened: 0, cursor };
+    } finally {
+      busy = false;
+    }
+  }
+
+  return {
+    start() {
+      if (timer) return;
+      void tick();
+      timer = setInterval(() => { void tick(); }, cfg.intervalMs);
+      if (timer && typeof (timer as { unref?: () => void }).unref === 'function') (timer as { unref: () => void }).unref();
+    },
+    stop() {
+      if (timer) clearInterval(timer);
+      timer = null;
+    },
+    tick,
+    cursor: () => cursor
+  };
 }
 
 // Standalone entry: node launcher/src/index.ts [--port 8181] [--server URL]
-  if (require.main === module) {
-    const port = parseInt(arg('--port', process.env.EEM_LAUNCHER_PORT || '8181') || '8181', 10);
-    // Logging comes first, before anything that can fail. A launcher whose log
-    // is initialised after the first route is served has already lost the record
-    // of whatever went wrong while starting up.
-    const inst = require('./install.ts');
-    log.init(inst.serverDataDir());
-    log.installCrashHandlers();
-    const { httpServer, config } = createLauncher();
-    httpServer.listen(port, () => {
-      // Through the logger, not console.log: a launcher window that is closed
-      // takes stdout with it, and the whole point is being able to read what
-      // happened after the fact.
-      log.info('launcher.listening', {
-        ui: `http://127.0.0.1:${port}`,
-        server: config.serverUrl,
-        // Whether a token exists is worth recording; the token itself never is.
-        // The key is adminTokenState and not adminToken on purpose: the redactor
-        // matches on the KEY NAME, so a field called adminToken had its perfectly
-        // safe "set"/"absent" value replaced with [redacted], losing the only part
-        // that was informative.
-        adminTokenState: config.adminToken ? 'set' : 'absent',
-        arma: config.armaPath,
-        armaFound: fs.existsSync(config.armaPath),
-        dataDir: log.dir() || null,
-        logFile: log.filePath() || null
-      });
-      // Still on stdout, because a launcher started from a terminal is usually
-      // being watched in one, and hiding the URL would be unhelpful.
-      console.log(`[EEM launcher] UI      http://127.0.0.1:${port}`);
-      console.log(`[EEM launcher] server  ${config.serverUrl}`);
-      console.log(`[EEM launcher] admin   ${config.adminToken ? 'token set' : 'no token (close disabled)'}`);
-      console.log(`[EEM launcher] arma    ${config.armaPath}${fs.existsSync(config.armaPath) ? '' : '  (NOT FOUND)'}`);
-      console.log(`[EEM launcher] log     ${log.filePath() || '(console only)'}`);
+if (require.main === module) {
+  const port = parseInt(arg('--port', process.env.EEM_LAUNCHER_PORT || '8181') || '8181', 10);
+  // Logging comes first, before anything that can fail.
+  const inst = require('./install.ts');
+  log.init(inst.serverDataDir());
+  log.installCrashHandlers();
+  // The parsed port is passed in: config.port used to be a constant 8181, so the
+  // browser the Eden button opened pointed at the wrong port for any --port.
+  const { httpServer, config, uiPoll } = createLauncher({ port });
+  // Loopback only. Listening on every interface exposed install, uninstall and
+  // launch to the whole LAN.
+  httpServer.listen(port, '127.0.0.1', () => {
+    log.info('launcher.listening', {
+      ui: `http://127.0.0.1:${port}`,
+      server: config.serverUrl,
+      // adminTokenState and not adminToken on purpose: the redactor matches on
+      // the KEY NAME.
+      adminTokenState: config.adminToken ? 'set' : 'absent',
+      arma: config.armaPath,
+      armaFound: fs.existsSync(config.armaPath),
+      dataDir: log.dir() || null,
+      logFile: log.filePath() || null
     });
+    console.log(`[EEM launcher] UI      http://127.0.0.1:${port}`);
+    console.log(`[EEM launcher] server  ${config.serverUrl}`);
+    console.log(`[EEM launcher] admin   ${config.adminToken ? 'token set' : 'no token (close disabled)'}`);
+    console.log(`[EEM launcher] arma    ${config.armaPath}${fs.existsSync(config.armaPath) ? '' : '  (NOT FOUND)'}`);
+    console.log(`[EEM launcher] log     ${log.filePath() || '(console only)'}`);
+    uiPoll.start();
+  });
 }
 
 module.exports = { createLauncher };

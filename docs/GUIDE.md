@@ -84,7 +84,9 @@ si le serveur est sur la même machine.
 
 **Si l'onglet ABOUT indique `OFFLINE`**, leaddon ne joint pas le serveur. C'est
 la première chose à regarder : l'onglet affiche l'adresse qu'il utilise et la
-révision qu'il connaît.
+révision qu'il connaît. Si le serveur tourne et que le RPT dit
+`Call extension 'EEM' could not be loaded`, BattlEye a bloqué la DLL : lancez
+avec **Play** (sans BattlEye), voir docs/TROUBLESHOOTING.md.
 
 ---
 
@@ -115,12 +117,37 @@ augmente. S'il ne change pas, le problème est réseau, pas d'édition.
 
 ---
 
+## Le bouton de la console dans le jeu
+
+Le bouton ouvre toujours quelque chose quand le jeu est connecte a un serveur EEM, meme
+si le launcher ne tourne pas. L'extension (`openConsole`, DLL 1.3.0 ou plus) construit
+l'adresse elle-meme, a partir du serveur auquel elle est connectee :
+
+| Situation | Ce qui s'ouvre |
+|---|---|
+| le launcher repond sur `127.0.0.1:8181` | `http://127.0.0.1:8181/#<vue>` |
+| sinon | `http://<serveur>/admin/#<vue>`, la console du serveur |
+
+Les vues sont `git`, `activity`, `sessions`, `clients`. Une notification Eden dit ce qui
+s'est ouvert, ou pourquoi rien ne s'est ouvert. Une seconde ouverture dans les 2 s est
+refusee (anti-rebond).
+
+La console du serveur (`/admin/`) se lit sans jeton administrateur : saisir le **code de
+session** (celui affiche dans la fenetre EEM) donne acces en lecture seule aux branches,
+a l'activite et a la presence de cette session, sauf si elle a un mot de passe. La liste
+des sessions, les clients, le journal et toute action (snapshot, fermer, expulser)
+restent reserves au jeton administrateur.
+
 ## Sans launcher
 
 ```bash
 python tools/pack_pbo.py --install
 "C:\Program Files (x86)\Steam\steamapps\common\Arma 3\arma3_x64.exe" -mod=@EEM
 ```
+
+Lancez `arma3_x64.exe` directement (pas Steam, pas le launcher Arma 3, pas
+`arma3battleye.exe`) : sous BattlEye l'extension `@EEM\EEM_x64.dll` ne se charge
+pas. `--install` copie la DLL dans `@EEM`, jamais à la racine du jeu.
 
 Puis dans Eden, **Outils → Eden Multiplayer**, onglet HOST, serveur
 `127.0.0.1:8090`.
@@ -145,7 +172,7 @@ nous avons fait parce que l'onglet HOST crée aussi la session.
 | Symptôme | Cause probable | Où regarder |
 |---|---|---|
 | Le menu ne s'ouvre pas | pas de serveur, ou addon périmé | `preInit: defaults ready` dans le RPT |
-| `OFFLINE` en permanence | mauvaise adresse | champ *SERVER*, onglet HOST |
+| `OFFLINE` en permanence | mauvaise adresse, ou BattlEye actif (`could not be loaded` dans le RPT) | champ *SERVER*, onglet HOST ; lancer sans BattlEye |
 | Rien ne se synchronise | addon pas à jour | rejouer `pack_pbo.py --install` |
 | Erreurs de compilation | fichier SQF cassé | `node tools/sqf_lint.cjs` |
 | Le jeu est en français, EEM non | table de traduction | `EEM_lang` dans le RPT |

@@ -1,88 +1,410 @@
 {
+  "schema": 2,
+  "suite": "load",
   "$comment": [
-    "Measured load numbers, one run, one machine. Not a specification.",
-    "Compare with:  node bench/bench.mjs load",
-    "Re-record after an intentional change:  node bench/bench.mjs load --update",
-    "A number here is a fact about the day it was taken. The budgets in",
-    "tests/stress.test.ts are the part that is meant to hold on any machine."
+    "Measured load numbers: median of repeated runs on ONE machine. Not a specification.",
+    "Compare with:  node bench/load.mjs",
+    "Re-record after an intentional change:  node bench/load.mjs --update",
+    "CI compares against the previous CI run (bench/compare.mjs), not this file."
   ],
-  "takenAt": "2026-09-28T19:54:10.668Z",
+  "samples": 5,
+  "takenAt": "2026-09-29T09:48:13.088Z",
   "node": "v24.14.0",
   "platform": "win32 x64",
   "cpus": 24,
-  "tolerance": 0.35,
-  "scenarios": [
-    {
-      "key": "4c-contention0",
+  "commit": "",
+  "scenarios": {
+    "4c-contention0": {
       "clients": 4,
+      "opsSent": 40,
       "contention": 0,
-      "convergeMs": 22,
-      "throughputOpsPerSec": 1818,
-      "fanout": 0.4,
-      "converged": true
+      "ok": true,
+      "failures": [],
+      "metrics": {
+        "convergeMs": {
+          "better": "lower",
+          "absFloor": 50,
+          "n": 5,
+          "median": 62,
+          "p95": 63,
+          "min": 46,
+          "max": 63,
+          "mad": 1,
+          "samples": [
+            63,
+            46,
+            63,
+            62,
+            59
+          ]
+        },
+        "opsPerSec": {
+          "better": "higher",
+          "absFloor": 25,
+          "n": 5,
+          "median": 645,
+          "p95": 831.6,
+          "min": 635,
+          "max": 870,
+          "mad": 10,
+          "samples": [
+            635,
+            870,
+            635,
+            645,
+            678
+          ]
+        }
+      },
+      "counters": {
+        "fanout": 0.4,
+        "lostOps": 0,
+        "duplicateOpsOnServer": 0,
+        "duplicateApplies": 0
+      }
     },
-    {
-      "key": "16c-contention0",
+    "16c-contention0": {
       "clients": 16,
+      "opsSent": 128,
       "contention": 0,
-      "convergeMs": 107,
-      "throughputOpsPerSec": 1196,
-      "fanout": 2,
-      "converged": true
+      "ok": true,
+      "failures": [],
+      "metrics": {
+        "convergeMs": {
+          "better": "lower",
+          "absFloor": 50,
+          "n": 5,
+          "median": 170,
+          "p95": 1230.6,
+          "min": 157,
+          "max": 1483,
+          "mad": 13,
+          "samples": [
+            1483,
+            157,
+            160,
+            170,
+            221
+          ]
+        },
+        "opsPerSec": {
+          "better": "higher",
+          "absFloor": 25,
+          "n": 5,
+          "median": 753,
+          "p95": 812,
+          "min": 86,
+          "max": 815,
+          "mad": 62,
+          "samples": [
+            86,
+            815,
+            800,
+            753,
+            579
+          ]
+        }
+      },
+      "counters": {
+        "fanout": 2,
+        "lostOps": 0,
+        "duplicateOpsOnServer": 0,
+        "duplicateApplies": 0
+      }
     },
-    {
-      "key": "32c-contention0",
+    "32c-contention0": {
       "clients": 32,
+      "opsSent": 192,
       "contention": 0,
-      "convergeMs": 158,
-      "throughputOpsPerSec": 1215,
-      "fanout": 5.33,
-      "converged": true
+      "ok": true,
+      "failures": [],
+      "metrics": {
+        "convergeMs": {
+          "better": "lower",
+          "absFloor": 50,
+          "n": 5,
+          "median": 399,
+          "p95": 492.6,
+          "min": 354,
+          "max": 497,
+          "mad": 45,
+          "samples": [
+            475,
+            384,
+            399,
+            497,
+            354
+          ]
+        },
+        "opsPerSec": {
+          "better": "higher",
+          "absFloor": 25,
+          "n": 5,
+          "median": 481,
+          "p95": 533.6,
+          "min": 386,
+          "max": 542,
+          "mad": 61,
+          "samples": [
+            404,
+            500,
+            481,
+            386,
+            542
+          ]
+        }
+      },
+      "counters": {
+        "fanout": 5.33,
+        "lostOps": 0,
+        "duplicateOpsOnServer": 0,
+        "duplicateApplies": 0
+      }
     },
-    {
-      "key": "56c-contention0",
+    "56c-contention0": {
       "clients": 56,
+      "opsSent": 224,
       "contention": 0,
-      "convergeMs": 267,
-      "throughputOpsPerSec": 839,
-      "fanout": 14,
-      "converged": true
+      "ok": true,
+      "failures": [],
+      "metrics": {
+        "convergeMs": {
+          "better": "lower",
+          "absFloor": 50,
+          "n": 5,
+          "median": 667,
+          "p95": 894.4,
+          "min": 533,
+          "max": 934,
+          "mad": 131,
+          "samples": [
+            934,
+            536,
+            533,
+            667,
+            736
+          ]
+        },
+        "opsPerSec": {
+          "better": "higher",
+          "absFloor": 25,
+          "n": 5,
+          "median": 336,
+          "p95": 419.6,
+          "min": 240,
+          "max": 420,
+          "mad": 82,
+          "samples": [
+            240,
+            418,
+            420,
+            336,
+            304
+          ]
+        }
+      },
+      "counters": {
+        "fanout": 14,
+        "lostOps": 0,
+        "duplicateOpsOnServer": 0,
+        "duplicateApplies": 0
+      }
     },
-    {
-      "key": "8c-contention0",
+    "8c-contention0": {
       "clients": 8,
+      "opsSent": 64,
       "contention": 0,
-      "convergeMs": 63,
-      "throughputOpsPerSec": 1016,
-      "fanout": 1,
-      "converged": true
+      "ok": true,
+      "failures": [],
+      "metrics": {
+        "convergeMs": {
+          "better": "lower",
+          "absFloor": 50,
+          "n": 5,
+          "median": 93,
+          "p95": 121.6,
+          "min": 92,
+          "max": 128,
+          "mad": 1,
+          "samples": [
+            93,
+            96,
+            92,
+            92,
+            128
+          ]
+        },
+        "opsPerSec": {
+          "better": "higher",
+          "absFloor": 25,
+          "n": 5,
+          "median": 688,
+          "p95": 696,
+          "min": 500,
+          "max": 696,
+          "mad": 8,
+          "samples": [
+            688,
+            667,
+            696,
+            696,
+            500
+          ]
+        }
+      },
+      "counters": {
+        "fanout": 1,
+        "lostOps": 0,
+        "duplicateOpsOnServer": 0,
+        "duplicateApplies": 0
+      }
     },
-    {
-      "key": "8c-contention1",
+    "8c-contention1": {
       "clients": 8,
+      "opsSent": 64,
       "contention": 1,
-      "convergeMs": 48,
-      "throughputOpsPerSec": 1333,
-      "fanout": 0.13,
-      "converged": true
+      "ok": true,
+      "failures": [],
+      "metrics": {
+        "convergeMs": {
+          "better": "lower",
+          "absFloor": 50,
+          "n": 5,
+          "median": 78,
+          "p95": 93.8,
+          "min": 76,
+          "max": 94,
+          "mad": 2,
+          "samples": [
+            94,
+            78,
+            93,
+            76,
+            77
+          ]
+        },
+        "opsPerSec": {
+          "better": "higher",
+          "absFloor": 25,
+          "n": 5,
+          "median": 821,
+          "p95": 839.8,
+          "min": 681,
+          "max": 842,
+          "mad": 21,
+          "samples": [
+            681,
+            821,
+            688,
+            842,
+            831
+          ]
+        }
+      },
+      "counters": {
+        "fanout": 0.13,
+        "lostOps": 0,
+        "duplicateOpsOnServer": 0,
+        "duplicateApplies": 0
+      }
     },
-    {
-      "key": "8c-contention2",
+    "8c-contention2": {
       "clients": 8,
+      "opsSent": 64,
       "contention": 2,
-      "convergeMs": 48,
-      "throughputOpsPerSec": 1333,
-      "fanout": 0.13,
-      "converged": true
+      "ok": true,
+      "failures": [],
+      "metrics": {
+        "convergeMs": {
+          "better": "lower",
+          "absFloor": 50,
+          "n": 5,
+          "median": 78,
+          "p95": 92.6,
+          "min": 77,
+          "max": 96,
+          "mad": 1,
+          "samples": [
+            78,
+            77,
+            79,
+            77,
+            96
+          ]
+        },
+        "opsPerSec": {
+          "better": "higher",
+          "absFloor": 25,
+          "n": 5,
+          "median": 821,
+          "p95": 831,
+          "min": 667,
+          "max": 831,
+          "mad": 10,
+          "samples": [
+            821,
+            831,
+            810,
+            831,
+            667
+          ]
+        }
+      },
+      "counters": {
+        "fanout": 0.13,
+        "lostOps": 0,
+        "duplicateOpsOnServer": 0,
+        "duplicateApplies": 0
+      }
     },
-    {
-      "key": "8c-contention3",
+    "8c-contention3": {
       "clients": 8,
+      "opsSent": 64,
       "contention": 3,
-      "convergeMs": 2,
-      "throughputOpsPerSec": 32000,
-      "fanout": 0.13,
-      "converged": true
+      "ok": true,
+      "failures": [],
+      "metrics": {
+        "convergeMs": {
+          "better": "lower",
+          "absFloor": 50,
+          "n": 5,
+          "median": 2,
+          "p95": 3.8,
+          "min": 2,
+          "max": 4,
+          "mad": 0,
+          "samples": [
+            3,
+            2,
+            4,
+            2,
+            2
+          ]
+        },
+        "opsPerSec": {
+          "better": "higher",
+          "absFloor": 25,
+          "n": 5,
+          "median": 32000,
+          "p95": 32000,
+          "min": 16000,
+          "max": 32000,
+          "mad": 0,
+          "samples": [
+            21333,
+            32000,
+            16000,
+            32000,
+            32000
+          ]
+        }
+      },
+      "counters": {
+        "fanout": 0.13,
+        "lostOps": 0,
+        "duplicateOpsOnServer": 0,
+        "duplicateApplies": 0
+      }
     }
-  ]
+  }
 }

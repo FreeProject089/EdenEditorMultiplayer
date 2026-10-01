@@ -71,6 +71,14 @@ test('tables render with a header row', () => {
   assert.equal((html.match(/<tr>/g) || []).length, 3);
 });
 
+test('a table whose header row is empty renders no thead', () => {
+  // The launcher showed an empty grey bar above such a table.
+  const { html } = renderMarkdown('| | |\n| --- | --- |\n| Arma 3 | installe |\n| Node | 22 |');
+  assert.ok(!html.includes('<thead>'), 'an empty header row became a grey bar');
+  assert.equal((html.match(/<tr>/g) || []).length, 2);
+  assert.match(html, /<td>Arma 3<\/td>/);
+});
+
 test('a table body row after a paragraph is not a table', () => {
   // The separator row is the only signal. Without it, a sentence containing a
   // pipe must stay a sentence.

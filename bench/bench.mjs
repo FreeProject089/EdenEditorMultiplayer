@@ -26,6 +26,9 @@
 //   node bench/bench.mjs            everything
 //   node bench/bench.mjs budget     only the CI-enforced budgets
 //   node bench/bench.mjs timing     only the real timings
+//   node bench/bench.mjs load       repeated load scenarios (bench/load.mjs)
+//   node bench/bench.mjs scenarios  the four room shapes (bench/scenarios.mjs)
+//   node bench/bench.mjs compare    diff two result sets (bench/compare.mjs)
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -37,6 +40,24 @@ const root = path.resolve(here, '..');
 const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
 const fn = (p) => fs.readdirSync(path.join(root, 'addon', 'functions')).filter((f) => f.endsWith('.sqf'));
 const readAllSqf = () => fn('').map((f) => read(path.join('addon', 'functions', f))).join('\n');
+
+// Modes that live in their own files. `load` was documented here and did not
+// exist: `node bench/bench.mjs load` printed an empty budget section and exited
+// 0, so a user who followed the instructions believed the bench had passed.
+// The delegated scripts end the process themselves (process.exit), so the
+// promise below never resolves.
+const DELEGATED = { load: './load.mjs', scenarios: './scenarios.mjs', compare: './compare.mjs' };
+const KNOWN = ['all', 'budget', 'timing', ...Object.keys(DELEGATED)];
+const requested = process.argv[2] || 'all';
+if (!KNOWN.includes(requested)) {
+  console.error(`bench: unknown mode "${requested}" (known: ${KNOWN.join(', ')})`);
+  process.exit(2);
+}
+if (DELEGATED[requested]) {
+  process.argv.splice(2, 1); // the delegated script sees only its own flags
+  await import(DELEGATED[requested]);
+  await new Promise(() => {});
+}
 
 let failed = 0;
 const budgetFail = [];
@@ -163,7 +184,15 @@ if (want('budget')) {
 
   // 5. The generated table size, which is what the cache above is protecting.
   const entries = (read('addon/functions/fn_tr.sqf').match(/^\s+\["(en|fr)\./gm) || []).length;
-  budget('tr: generated entries', entries, 400, '');
+  // The regex counts one entry per (language, key). Since the in-Eden panel
+  // took over the page text, the SQF table carries only the keys SQF asks for
+  // (launcher.* and page-only panel.* stay in the JS table, tools/gen_i18n.cjs):
+  // 126 entries = 63 keys x 2 languages when this was last set. The limit is
+  // 250, about 2x: enough for ~60 more SQF-side keys, small enough that a
+  // regression which re-emits the whole 536-key table into SQF (about 1070
+  // entries, built at load) is caught. It was 1200 for a while; that number was
+  // a fit to the pre-panel table and would have hidden exactly that regression.
+  budget('tr: generated entries', entries, 250, '');
 
   // 6. The dialog's per-open cost: localize + wire + tab, all of which run
   //    synchronously when the menu opens. The entries are [idc, "key"], so the
@@ -180,6 +209,19 @@ if (want('budget')) {
   budget('picker: cells in config', cells, 40, '');
   const literalIdc = (cfg.match(/idc\s*=\s*\d+\s*[+]/g) || []).length;
   budget('config: idc computed from a variable', literalIdc, 0, '');
+
+  // 8. The web panel is one generated file, loaded and parsed by CT_WEBBROWSER
+  //    on every open of the panel, and shipped inside the PBO. 140717 bytes when
+  //    this budget was set (gen_panel output, i18n tables inlined); the limit is
+  //    200 KB, about +40 %. It exists to catch an accidental inline of a font, an
+  //    image or a second copy of the string table, not to police normal growth:
+  //    if a feature legitimately needs more, raise it in the same change and say
+  //    why here.
+  const panelPath = path.join(root, 'addon', 'ui', 'panel.html');
+  const panelBytes = fs.existsSync(panelPath) ? fs.statSync(panelPath).size : 0;
+  budget('panel.html: generated size (bytes)', panelBytes, 200000, ' B');
+  // A file that is missing or empty must not pass as "0 bytes, within budget".
+  budget('panel.html: exists and is not empty', panelBytes > 1000 ? 1 : 0, 1, '');
   console.log('');
 }
 

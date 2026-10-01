@@ -1,2 +1,2 @@
     [] call EEM_fnc_sendVerify;
-    systemChat ("[EEM] " + (["msg.verifySent"] call EEM_fnc_tr));
+    [(["msg.verifySent"] call EEM_fnc_tr), 0] call EEM_fnc_menuSay;

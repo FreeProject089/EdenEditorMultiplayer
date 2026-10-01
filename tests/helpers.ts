@@ -177,6 +177,10 @@ class SimEden {
   emitted: number;        // ops submitted via local() — loop-freedom means no growth from inbound
   broadcasts: WsMessage[];
   _pump: boolean;
+  /** Secret issued by the server at first join; required to re-adopt this clientId. */
+  resumeToken: string;
+  /** Capabilities advertised on join (e.g. ['frag']). */
+  caps: string[] | undefined;
 
   constructor(clientId: string, sessionId: string) {
     this.clientId = clientId; this.sessionId = sessionId;
@@ -192,12 +196,34 @@ class SimEden {
     this.emitted = 0;
     this.broadcasts = [];
     this._pump = true;
+    this.resumeToken = '';
+    this.caps = undefined;
   }
   async connect(port: number, since?: number): Promise<WsMessage> {
     await this.ws.connect(port);
-    this.ws.send({ v: 1, kind: 'session.join', sessionId: this.sessionId, clientId: this.clientId, name: this.clientId, since: since === undefined ? this.lastApplied : since });
+    const join: WsMessage = { v: 1, kind: 'session.join', sessionId: this.sessionId, clientId: this.clientId, name: this.clientId, since: since === undefined ? this.lastApplied : since };
+    if (this.resumeToken) join.resumeToken = this.resumeToken;
+    if (this.caps) join.caps = this.caps;
+    this.ws.send(join);
     // wait for session.state FIRST (single consumer — pump starts after handshake)
-    const st = await this.ws.nextKind('session.state', 8000);
+    // Fail fast on a refusal: waiting 8 s for a session.state that will never
+    // come hid the real cause (an error frame) behind a bare timeout.
+    // Frames that arrive BEFORE session.state (presence, ...) are parked in a
+    // local list and put back afterwards. Pushing them straight back onto
+    // ws.inbox made next() hand the same frame out again forever: a microtask
+    // livelock that froze the whole process (the "tests never exit" hang).
+    let st: WsMessage | null = null;
+    const parked: WsMessage[] = [];
+    const deadline = Date.now() + 8000;
+    while (!st) {
+      const m = await this.ws.next(Math.max(1, deadline - Date.now()));
+      if (m.kind === 'session.state') st = m;
+      else if (m.kind === 'error') throw new Error('join refused: ' + String(m.code) + (m.detail ? ' (' + String(m.detail) + ')' : ''));
+      else parked.push(m);
+    }
+    if (parked.length) this.ws.inbox.unshift(...parked);
+    const you = st && (st.you as { resumeToken?: string } | undefined);
+    if (you && typeof you.resumeToken === 'string' && you.resumeToken) this.resumeToken = you.resumeToken;
     // pump inbound from here on
     const loop = async (): Promise<void> => {
       while (this._pump) {

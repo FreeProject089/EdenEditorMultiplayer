@@ -1,28 +1,40 @@
-'use strict';
-// The load mode of bench: run the real scenarios against a real server, print
-// the numbers, compare them with the last run.
+// The load mode of bench: run the real scale/contention scenarios against a real
+// server, REPEATED, and report median / p95 - never a single shot.
 //
 // Separate from bench.mjs on purpose. That file measures things that cost
-// nothing to run - generators, a palette derivation - so it can be executed
-// twenty times. This one starts a server, connects up to 56 sockets and takes
-// seconds, so it is a mode and not the default. Running it by accident would
-// make the fast path slow, and a tool people stop running is a tool that stops
-// finding anything.
+// nothing to run (generators, a palette derivation) so it can be executed twenty
+// times. This one starts a server and connects up to 56 sockets, N times over.
+// It is reachable both ways:
 //
-//   node bench/bench.mjs load             measure, then compare with the baseline
-//   node bench/bench.mjs load --update    measure, then overwrite the baseline
-//   node bench/bench.mjs load --strict    fail on a regression instead of reporting
+//   node bench/load.mjs                         5 samples, compare with baseline
+//   node bench/bench.mjs load                   same thing (forwards to this file)
+//   node bench/load.mjs --samples 9
+//   node bench/load.mjs --update                overwrite bench/baseline.json
+//   node bench/load.mjs --strict                a failing regression is exit 1
+//   node bench/load.mjs --out bench/results/load.json
 //
-// An .mjs file is an ES module by extension, so `require` does not exist in it -
-// the same class of mistake as the export/require one, caught by extension
-// rather than by syntax. createRequire is the bridge, and everything required
-// through it (server.ts, tests/load.ts) is CommonJS, which is what it is for.
+// Two files, on purpose:
+//   bench/baseline.json       committed, per-machine, only rewritten by --update
+//   bench/results/load.json   THIS run's measurement, always written (CI keeps it
+//                             and compares the next run with it)
+// The earlier version wrote only the baseline and CI then uploaded the
+// committed file as if it were a measurement.
+//
+// An .mjs file is an ES module by extension, so `require` does not exist in it;
+// createRequire is the bridge, and everything required through it is CommonJS.
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
+process.env.EEM_LOG_LEVEL = process.env.EEM_LOG_LEVEL || 'warn';
+
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+function arg(name, def) {
+  const i = process.argv.indexOf(name);
+  return i >= 0 && process.argv[i + 1] && !process.argv[i + 1].startsWith('--') ? process.argv[i + 1] : def;
+}
 
 async function main() {
   const { createServer } = require(path.join(ROOT, 'server', 'src', 'server.ts'));
@@ -31,69 +43,77 @@ async function main() {
 
   const update = process.argv.includes('--update');
   const strict = process.argv.includes('--strict');
+  const samples = Math.max(1, parseInt(arg('--samples', '5'), 10) || 5);
+  const out = path.resolve(ROOT, arg('--out', base.RESULTS));
 
   const dataDir = path.join(ROOT, 'bench', '.tmp-load');
   const { httpServer } = createServer({ dataDir });
   await new Promise((r) => httpServer.listen(0, () => r()));
   const port = httpServer.address().port;
 
-  console.log('\nBENCH — load, real server, real sockets\n');
-  console.log('='.repeat(72));
-  console.log('  scenario                          converge   fanout    ops/s   verdict');
-  console.log('='.repeat(72));
+  console.log(`\nBENCH - load, real server, real sockets, ${samples} sample(s) per scenario (median, p95)\n`);
+  console.log('='.repeat(84));
+  console.log('  scenario                          converge med   p95     ops/s   fanout   verdict');
+  console.log('='.repeat(84));
 
-  const records = [];
+  const entries = {};
   const scenarios = [...scaleWorkloads(), ...contentionWorkloads()];
+  // Warm-up, discarded: the first scenario of a cold process pays for JIT and
+  // socket setup, which made the smallest room look 3x slower on one run and
+  // not on the next.
+  for (let i = 0; i < 2; i += 1) await runLoad(port, scenarios[1]);
   for (const w of scenarios) {
-    const r = await runLoad(port, w);
-    if (r.sessionError) {
-      console.log(`  ${base.key(r).padEnd(32)} ${'FAILED'.padStart(9)}   ${r.sessionError}`);
-      records.push({ ...base.toRecord(r), convergeMs: 0 });
-      continue;
-    }
-    records.push(base.toRecord(r));
+    await runLoad(port, w); // per-scenario warm-up, discarded
+    const runs = [];
+    for (let i = 0; i < samples; i += 1) runs.push(await runLoad(port, w));
+    const entry = base.toEntry(runs);
+    entries[base.key(runs[0])] = entry;
+    const m = entry.metrics;
     console.log(
-      `  ${base.key(r).padEnd(32)} ${(r.convergeMs + 'ms').padStart(9)}` +
-      `  ${String(r.fanout).padStart(6)}  ${String(r.throughputOpsPerSec).padStart(6)}` +
-      `   ${r.converged ? 'converged' : 'STALLED'}`
+      `  ${base.key(runs[0]).padEnd(32)} ${(m.convergeMs.median + 'ms').padStart(9)}` +
+      `  ${(m.convergeMs.p95 + 'ms').padStart(7)}  ${String(m.opsPerSec.median).padStart(6)}` +
+      `  ${String(entry.counters.fanout).padStart(6)}   ${entry.ok ? 'converged' : 'FAILED'}`
     );
+    for (const f of entry.failures) console.log('      ! ' + f);
   }
 
-  console.log('='.repeat(72));
+  const doc = base.buildDoc(samples, entries);
+  base.writeDoc(out, doc);
+  console.log('='.repeat(84));
+  console.log(`  measurement written: ${path.relative(ROOT, out)}`);
+
   const before = base.readBaseline(ROOT);
   if (before) {
-    console.log(`  baseline: ${before.takenAt} on ${before.platform}, ${before.cpus || '?'} cpu, node ${before.node}`);
+    console.log(`  baseline: ${before.takenAt} on ${before.platform}, ${before.cpus || '?'} cpu, node ${before.node}, ${before.samples} sample(s)`);
+    if (before.platform !== doc.platform || before.cpus !== doc.cpus) {
+      console.log('  NOTE: the baseline is from a different machine class; slowdowns below are informational');
+    }
   } else {
-    console.log('  baseline: none');
+    console.log('  baseline: none (or a legacy single-sample file) - use --update to record one');
   }
-
-  const verdict = base.compare(records, before, strict);
+  const verdict = base.compare(doc, before);
   for (const n of verdict.notes) console.log('  ' + n);
 
-  if (update || !before) {
-    const written = base.writeBaseline(ROOT, { tolerance: base.TOLERANCE }, records);
-    console.log(`  baseline written: ${base.BASELINE} (${written.scenarios.length} scenarios)`);
+  if (update) {
+    base.writeDoc(base.baselinePath(ROOT), doc);
+    console.log(`  baseline written: ${base.BASELINE} (${Object.keys(entries).length} scenarios)`);
   }
-
-  console.log('='.repeat(72) + '\n');
+  console.log('='.repeat(84) + '\n');
   httpServer.close();
 
-  if (strict && verdict.regressions.length) {
-    console.log('LOAD BENCH FAILED — a regression against the stored baseline\n');
-    process.exit(1);
+  // A scenario that did not converge is always a failure: the bad-link profile is
+  // not part of this list, so anything failing here is news.
+  const failed = Object.entries(entries).filter(([, e]) => !e.ok);
+  if (failed.length) {
+    console.log(`LOAD BENCH FAILED - ${failed.length} scenario(s) did not converge or were refused: ${failed.map(([k]) => k).join(', ')}\n`);
+    return 1;
   }
-  // A scenario that did not converge is always worth failing on in this mode,
-  // even outside --strict: the bad-link profile is the documented exception and
-  // it is not part of this scenario list, so anything STALLED here is news.
-  const stalled = records.filter((r) => !r.converged);
-  if (stalled.length) {
-    console.log(`LOAD BENCH FAILED — ${stalled.length} scenario(s) did not converge\n`);
-    process.exit(1);
+  const sameMachine = before && before.platform === doc.platform && before.cpus === doc.cpus;
+  if (strict && sameMachine && verdict.regressions.length) {
+    console.log('LOAD BENCH FAILED - a regression against the stored baseline\n');
+    return 1;
   }
-  process.exit(0);
+  return 0;
 }
 
-main().catch((e) => {
-  console.error(e);
-  process.exit(1);
-});
+main().then((code) => process.exit(code), (e) => { console.error(e); process.exit(1); });

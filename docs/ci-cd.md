@@ -42,6 +42,9 @@ pull_request / push(main) / schedule(hebdo) / dispatch
         │                   (appel réutilisable de dast.yml)
         └── security-gate   décision unique   → gate-summary.md
                             (23 tests d'abord)
+
+  performance.yml : check-windows, tests-linux, slow-tests, bench (§14)
+  pentest.yml     : sonde active du protocole WebSocket/HTTP  (§14.2)
 ```
 
 **Un seul endroit décide.** Chaque scanner a son propre code de sortie et son
@@ -435,3 +438,81 @@ test.
 Ces adresses ont été revérifiées le 2026-09-27, sauf celles de GitHub et
 Docker Hub, qui n'ont pas été contrôlées une à une : elles sont des points
 d'entrée stables, et les versions épinglées sont, elles, vérifiées par digest.
+
+---
+
+## 14. Performance, comparaison avec le run précédent, pentest
+
+Trois workflows portent la qualité hors sécurité statique : `performance.yml`,
+`pentest.yml`, et `security.yml` (§2). Ils ne déploient rien.
+
+### 14.1 `performance.yml`
+
+| Job | Runner | Rôle | Quand |
+|---|---|---|---|
+| `check-windows` | `windows-latest` | `tools\check.bat` : tier rapide, typecheck, linters, tests de la porte, budgets | PR, push, nuit |
+| `tests-linux` | `ubuntu-latest` | typecheck, `module_shape`, tier rapide sans `install`/`launcher`/`armamods` (arbres Windows factices, joués par `check-windows`), test du lecteur de RPT, budgets | PR, push, nuit |
+| `slow-tests` | `ubuntu-latest` | `node tests/run.ts --slow` (stress, quatre scénarios pleine taille) | push `main`, nuit, manuel |
+| `bench` | `ubuntu-latest` | scénarios + charge, 5 échantillons, **comparaison au run précédent** | PR, push, nuit |
+
+**Ce qui était cassé** : l'ancienne version exécutait `tools\check.bat` avec
+`shell: cmd` sur `ubuntu-latest`, où `cmd.exe` n'existe pas — le seul job censé
+bloquer une PR ne pouvait donc jamais passer. Et le job de charge téléversait
+`bench/baseline.json` (le fichier **commité**, pris sur une station de travail à
+24 cœurs) comme s'il s'agissait de la mesure du run : rien n'était comparé à
+rien.
+
+**Comment le « run précédent » est retrouvé** (`bench/compare.mjs`) :
+
+1. `actions/cache` : chaque run sur `main` sauvegarde sa mesure sous
+   `bench-<os>-main-<run id>` ; chaque run restaure la clé la plus récente de ce
+   préfixe. Une PR restaure (lecture seule) ce que `main` a sauvegardé en dernier.
+   Seul `main` écrit la référence : une PR ne devient jamais la base du run
+   suivant.
+2. Repli si le cache est vide (premier run, éviction après 7 jours) : l'artefact
+   `bench-results` du dernier run réussi sur `main`, via `gh run download`
+   (permission `actions: read`).
+3. Ni l'un ni l'autre : le run le dit, et **devient** la référence. Il n'invente
+   pas de base, et ne compare jamais à un fichier commité depuis une autre
+   machine.
+
+**La règle de comparaison** (`bench/stats.cjs`) est sensible au bruit : médiane de
+5 échantillons (p95 et MAD conservés), un changement ne compte que s'il dépasse
+la bande de bruit (3 × MAD d'un côté ou de l'autre, plus un plancher par métrique)
+**et** le seuil relatif : +35 % = avertissement (annotation + tableau du résumé de
+job), +100 % (2×) = échec. Un run d'une autre classe de machine (plateforme ou
+nombre de CPU) est signalé mais non appliqué. La correction n'est pas comparée,
+elle est affirmée : un scénario qui ne converge pas, perd une opération ou en
+applique une deux fois échoue à n'importe quelle vitesse. La variable de dépôt
+`BENCH_STRICT=true` fait aussi échouer les avertissements.
+
+Le tableau de comparaison est écrit dans `$GITHUB_STEP_SUMMARY` ; les mesures
+brutes (JSON) sont dans l'artefact `bench-results` (30 jours).
+
+**Limite connue** : les runners GitHub sont partagés et leur bruit dépasse celui
+d'un poste local ; les seuils (35 % / 2×, planchers de 50 ms) sont des valeurs de
+départ **non réglées sur de vrais runs** — ils le seront au premier historique.
+Les jobs Linux et Windows n'ont pas été exécutés sur GitHub (pas de remote
+configuré) ; seuls les fichiers YAML ont été parsés.
+
+### 14.2 `pentest.yml`
+
+`security/pentest.mjs` démarre un vrai serveur sur `127.0.0.1` dans le runner et
+en abuse le protocole WebSocket et HTTP (trames géantes, JSON malformé, kinds
+hostiles, usurpation d'identité, sessions à mot de passe, inondations). C'est ce
+qui couvre la surface que ZAP et Nuclei ne voient pas (`security/dast-paths.txt` :
+ils ne font que des GET). Code de sortie 1 sur `FAIL` ; une sonde listée dans
+`security/pentest.known-open.json` est `KNOWN-OPEN` (rapportée, exit 0, correctif
+en attente) ; `PENTEST_STRICT=true` la fait échouer. Détails et statuts :
+`docs/TESTING.md` §5c. Le rapport JSON (`security/reports/pentest.json`) est
+téléversé en artefact, et un tableau est écrit dans le résumé de job.
+
+### 14.3 Reproduire localement
+
+```powershell
+tools\check.bat                  # ce que fait check-windows
+tools\check.bat --slow           # + tier lent
+tools\check.bat --pentest        # + sondes de protocole
+node bench/scenarios.mjs && node bench/load.mjs
+node bench/compare.mjs --prev <dossier d'une mesure précédente> --cur bench/results
+```

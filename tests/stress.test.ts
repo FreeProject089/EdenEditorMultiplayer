@@ -1,5 +1,7 @@
 'use strict';
-// Multi-client load, contention and network profiles.
+// @tier slow
+// Stress: room size, contention, and the four connection-quality scenarios at
+// FULL size. Slow tier: `node tests/run.ts --slow` (or --all).
 //
 // The question these answer is the one that decides whether EEM is usable at
 // all: at what room size does the server stop converging, and how does that move
@@ -10,22 +12,19 @@
 // are deliberately loose - a budget that is tight enough to catch a regression
 // is also tight enough to fail on a slow CI box. What they are for is noticing a
 // change of order of magnitude, not a 5% difference; for that there is
-// bench/bench.mjs, which compares against a stored baseline.
+// bench/scenarios.mjs, which compares against the PREVIOUS run (median of
+// several samples, noise-aware).
 //
-// A scenario that does not converge is reported as a FAIL with the timeout
-// rather than skipped, because "the room did not settle" is the bug this whole
-// file exists to find.
+// Every scenario asserts convergence, and the bad-link case is no exception:
+// it used to run 20 s, report converge=false and PASS. It now asserts that the
+// room converges once the link recovers, within a bound.
 const assert = require('assert');
 import type { LoadResult } from './load.ts';
+import type { ScenarioResult } from './scenarios.ts';
 
-const { WsRelay, resetStats, stats: relayStats }: {
-  WsRelay: new (up: { delayMs?: number; jitterMs?: number; dupEvery?: number; dropEvery?: number }, down: { delayMs?: number; jitterMs?: number; dupEvery?: number; dropEvery?: number }) => { listen(targetPort: number): Promise<number>; stop(): Promise<void> };
+const { WsRelay, resetStats }: {
+  WsRelay: new (up: { delayMs?: number; jitterMs?: number }, down: { delayMs?: number; jitterMs?: number }) => { listen(targetPort: number): Promise<number>; stop(): Promise<void> };
   resetStats(): void;
-  // An OBJECT, not a function: tests/relay.ts exports `stats: S`, and
-  // chaos.test.ts destructures it the same way. The mistake was mine, not the
-  // relay's, and it is aliased to relayStats here so it cannot be mistaken for
-  // a getter a second time.
-  stats: { delivered: number; dropped: number; duplicated: number; overtakes: number };
 } = require('./relay.ts');
 const {
   runLoad, scaleWorkloads, contentionWorkloads, networkWorkload, CONTENTIONS
@@ -36,19 +35,17 @@ const {
   networkWorkload: (p: 'good' | 'bad') => { clients: number; opsPerClient: number; contention: 2; thinkMs: number };
   CONTENTIONS: { label: string; value: 0 | 1 | 2 | 3 }[];
 } = require('./load.ts');
+const { runScenario, buildScenarios, startEnv }: {
+  runScenario(env: unknown, spec: unknown): Promise<ScenarioResult>;
+  buildScenarios(size: 'quick' | 'full'): { name: string }[];
+  startEnv(): Promise<{ port: number; close(): Promise<void> }>;
+} = require('./scenarios.ts');
 
 /**
  * Convergence budget per room size, in milliseconds, at contention 0.
- *
- * A committed operation must reach every client. On a loopback server with no
- * fault injection that is a few round trips - 56 clients converged in 475ms when
- * this was written - so these are roughly ten times the measured cost. They are
- * for catching a fanout that stopped being per-client, not for policing a
- * microsecond; bench/bench.mjs compares against a stored baseline for that.
- *
- * Keyed off the SAME list the scenarios come from, so adding a room size without
- * a budget is a failure with a clear message rather than a comparison against
- * undefined, which is what happened the first time.
+ * Roughly ten times the cost measured when this was written (56 clients
+ * converged in ~250-475 ms). Keyed off the SAME list the scenarios come from, so
+ * adding a room size without a budget is a failure with a clear message.
  */
 const CONVERGE_BUDGET_MS: Record<number, number> = { 4: 2000, 16: 4000, 32: 6000, 56: 10000 };
 
@@ -56,6 +53,8 @@ const CONVERGE_BUDGET_MS: Record<number, number> = { 4: 2000, 16: 4000, 32: 6000
 const THROUGHPUT_FLOOR_OPS_SEC = 200;
 
 function check(r: LoadResult, budgetMs: number, label: string): void {
+  assert.ok(!r.sessionError, `${label}: ${r.sessionError}`);
+  assert.deepStrictEqual(r.serverErrors, {}, `${label}: the server refused ops: ${JSON.stringify(r.serverErrors)}`);
   assert.ok(
     r.converged,
     `${label}: la session n'a pas convergé en ${r.convergeMs}ms (${r.stragglers} client(s) en attente, ${r.distinctStates} états distincts)`
@@ -76,9 +75,8 @@ async function test(port: number): Promise<string> {
   const lines: string[] = [];
 
   // ---- 1. Scale: does the room grow? --------------------------------------
-  // Direct connections, deliberately. A relay in front of 64 clients measures
-  // the relay's single-threaded event loop, and the number would be about the
-  // test rather than about the server.
+  // Direct connections, deliberately: a relay in front of 56 clients measures
+  // the relay's single-threaded event loop, not the server.
   for (const w of scaleWorkloads()) {
     const budget = CONVERGE_BUDGET_MS[w.clients];
     assert.ok(budget, `aucun budget de convergence pour ${w.clients} clients : ajoute-le a CONVERGE_BUDGET_MS`);
@@ -88,8 +86,6 @@ async function test(port: number): Promise<string> {
   }
 
   // ---- 2. Contention: what happens when they edit the same thing ----------
-  // The levels are ordered by how hard the merge is. Level 3 is create racing
-  // delete, which is the one that has produced a disagreement before.
   for (const w of contentionWorkloads()) {
     const label = CONTENTIONS.find((c) => c.value === w.contention)!.label;
     const r = await runLoad(port, w);
@@ -97,10 +93,7 @@ async function test(port: number): Promise<string> {
     lines.push(`${label} ${r.convergeMs}ms fanout=${r.fanout}`);
   }
 
-  // ---- 3. Network profiles ------------------------------------------------
-  // Through a relay, because here the relay IS the point: it is the only way to
-  // make 8 clients believe they are on a bad link. A good profile is the
-  // control, so the bad number means something.
+  // ---- 3. Good link, control ----------------------------------------------
   const good = new WsRelay({ delayMs: 2, jitterMs: 1 }, { delayMs: 2, jitterMs: 1 });
   const gp = await good.listen(port);
   try {
@@ -112,47 +105,26 @@ async function test(port: number): Promise<string> {
     await good.stop();
   }
 
-  // A bad link: 90ms each way with 60ms of jitter, so arrival order genuinely
-  // varies, plus 1 in 20 dropped.
-  //
-  // THIS ONE DOES NOT ASSERT CONVERGENCE, and the reason is the point of the
-  // whole file rather than a shortfall in it.
-  //
-  // The protocol has no NACK path (documented in chaos.test.ts), so a client
-  // that loses an op.broadcast has a hole in its sequence. The thing that
-  // repairs it is the Eden client's 10Hz poll - EEM_fnc_netPollTick asks for
-  // what it missed - and SimEden has no poll. So a dropped frame stalls a
-  // SimEden for ever while the real client would close the gap in about a tenth
-  // of a second, and asserting convergence here would be asserting a property of
-  // the harness rather than of EEM.
-  //
-  // What IS asserted: the server survives it, keeps answering, and does not hand
-  // two clients contradictory state it invented. And convergence is REPORTED, so
-  // a change here is visible in the test output rather than hidden behind an
-  // assertion that was quietly removed.
-  const bad = new WsRelay(
-    { delayMs: 90, jitterMs: 60, dropEvery: 20 },
-    { delayMs: 90, jitterMs: 60, dropEvery: 20 }
-  );
-  const bp = await bad.listen(port);
+  // ---- 4. The four room shapes at full size --------------------------------
+  // many-users-good (50 on a LAN), bad-link (300 ms + jitter + 5 % loss),
+  // mixed (good/avg/bad/awful tiers side by side) and flappy (reconnect
+  // storms). Each has its own verdict: convergence with the SERVER digest, no
+  // lost op, no duplicate op, bounded time. The bad-link and flappy ones need
+  // the recovery phase - and they FAIL if the room does not converge after it.
+  const env = await startEnv();
   try {
-    resetStats();
-    const r = await runLoad(bp, networkWorkload('bad'));
-    const s = relayStats;
-    // The server must still be there and still consistent with ITSELF: a client
-    // is allowed to be behind, never to be wrong about what the server said.
-    assert.ok(!r.sessionError, `bad-link: ${r.sessionError}`);
-    assert.ok(r.convergeMs > 0, 'bad-link: la mesure n\'a rien produit');
-    lines.push(
-      `bad-link ${r.convergeMs}ms rtt≈${r.sampleRttMs}ms dropped=${s.dropped} ` +
-      `dup=${s.duplicated} reordered=${s.overtakes} converge=${r.converged} ` +
-      `(non-convergence attendu : pas de NACK, le poll du client Eden répare)`
-    );
+    for (const spec of buildScenarios('full')) {
+      const r = await runScenario(env, spec);
+      assert.ok(r.ok, `${r.name}: ${r.failures.join(' | ')}`);
+      lines.push(`${r.name} ${r.clients}c ${r.convergeMs}ms apply p95=${r.applyP95Ms}ms p99=${r.applyP99Ms}ms ${r.opsPerSec}/s` +
+        (r.relayDropped ? ` dropped=${r.relayDropped}` : '') + (r.reconnects ? ` reconnects=${r.reconnects}` : '') +
+        (r.recoveryMs ? ` recovery=${r.recoveryMs}ms` : ''));
+    }
   } finally {
-    await bad.stop();
+    await env.close();
   }
 
-  return `scale + contention + network profiles | ${lines.join(' | ')}`;
+  return `scale + contention + scenarios | ${lines.join(' | ')}`;
 }
 
-module.exports = { test };
+module.exports = { test, slow: true };

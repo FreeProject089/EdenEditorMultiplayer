@@ -3,6 +3,7 @@
     // Array-form callExtension on a missing extension yields [] (or ""), so
     // normalize defensively instead of assuming select 0 exists.
     private _res = _ext callExtension [_fn, _args];
+    [_res] call EEM_fnc_extState;
     private _r0 = "";
     if (_res isEqualType []) then {
         if ((count _res) > 0) then { _r0 = _res select 0; };

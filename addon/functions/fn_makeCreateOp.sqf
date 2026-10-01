@@ -21,6 +21,11 @@
     _payload set ["class", _dump select 2];
     _payload set ["position", _dump select 0];
     _payload set ["rotation", _dump select 1];
+    // K2: which mod defines the class ('' for vanilla, and then the key is left
+    // out). A client without the class parks the create and can say WHICH content
+    // is missing instead of only "unknown class".
+    private _cmod = [_edenKind, _dump select 2] call EEM_fnc_classMod;
+    if (_cmod != "") then { _payload set ["mod", _cmod]; };
     // Digest rule: [] means "absent" on both sides — never send it as a value
     // (server would fold name=[] while SQF skips it → permanent mismatch).
     private _attrs = createHashMap;

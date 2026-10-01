@@ -1,0 +1,172 @@
+/* Shared helpers of the launcher UI: DOM, the API layer with its CSRF header,
+ * toasts, time, author colours, and the three feedback patterns every action
+ * uses (busy, inline status, two-step confirm).
+ *
+ * Nothing here knows about a view. launcher.js, console.js and identity.js import
+ * from this file and never from each other, so there is no import cycle. */
+import { t } from './i18n.js';
+
+export const $ = (sel, root) => (root || document).querySelector(sel);
+export const el = (tag, cls, text) => {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text !== undefined) n.textContent = text;
+  return n;
+};
+const SVGNS = 'http://www.w3.org/2000/svg';
+export const sv = (tag, attrs) => {
+  const n = document.createElementNS(SVGNS, tag);
+  for (const k of Object.keys(attrs || {})) n.setAttribute(k, String(attrs[k]));
+  return n;
+};
+/** An icon from the inline sprite in index.html (no external request). */
+export function icon(id, cls) {
+  const s = sv('svg', { class: 'ico' + (cls ? ' ' + cls : ''), 'aria-hidden': 'true' });
+  s.appendChild(sv('use', { href: '#' + id }));
+  return s;
+}
+
+/* ── toast ─────────────────────────────────────────────────────────── */
+export function toast(msg, kind) {
+  const n = el('div', 'toast' + (kind ? ' toast--' + kind : ''), msg);
+  $('#toasts').appendChild(n);
+  setTimeout(() => n.remove(), kind === 'err' ? 7000 : 3800);
+}
+
+/* ── api ───────────────────────────────────────────────────────────── */
+const csrfToken = () => {
+  const m = document.querySelector('meta[name="eem-csrf"]');
+  return m ? m.getAttribute('content') || '' : '';
+};
+
+export async function api(path, opts) {
+  const res = await fetch(path, opts);
+  const text = await res.text();
+  let body = null;
+  try { body = text ? JSON.parse(text) : null; } catch (_) { body = { error: 'bad-json' }; }
+  if (!res.ok) {
+    const detail = body && (body.detail || body.message || body.error) ? (body.detail || body.message || body.error) : 'HTTP ' + res.status;
+    const err = new Error(detail);
+    err.status = res.status;
+    err.body = body;
+    throw err;
+  }
+  return body;
+}
+export const post = (p, b) => api(p, {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json', 'x-eem-csrf': csrfToken() },
+  body: JSON.stringify(b || {})
+});
+
+/** A poll that stops while the tab is hidden (nobody is looking at it) and,
+ *  when a predicate is given, while its view is not the one on screen. */
+export function every(fn, ms, when) {
+  return setInterval(() => { if (!document.hidden && (!when || when())) fn(); }, ms);
+}
+
+/* ── time ──────────────────────────────────────────────────────────── */
+export function ago(ms) {
+  if (!ms) return '';
+  const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
+  if (s < 60) return t('launcher.ago.s', s);
+  if (s < 3600) return t('launcher.ago.min', Math.round(s / 60));
+  if (s < 86400) return t('launcher.ago.h', Math.round(s / 3600));
+  return t('launcher.ago.d', Math.round(s / 86400));
+}
+
+/* ── colours: a collaborator is a pencil colour ────────────────────── */
+/** Name -> the colour that person drew with, filled from presence. */
+export const peerColors = new Map();
+
+/** Peer colours come from the server and end up in a CSS custom property, so only
+ *  a plain #rgb / #rrggbb / #rrggbbaa value may pass: anything else could smuggle
+ *  url(...) in. */
+export function safeColor(c) {
+  return typeof c === 'string' && /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(c) ? c : '';
+}
+
+/** A colour as the server may send it - '#rrggbb', '#rrggbbaa', or the older
+ *  [r,g,b] triple in 0..1 (or 0..255) - as a safe '#rrggbb' string, or ''. */
+export function toHexColor(c) {
+  if (typeof c === 'string') return safeColor(c) && c.length >= 7 ? c.toLowerCase() : '';
+  if (Array.isArray(c) && c.length >= 3 && c.slice(0, 3).every((x) => typeof x === 'number' && isFinite(x))) {
+    const big = c.slice(0, 3).some((x) => x > 1);
+    const h = (x) => Math.max(0, Math.min(255, Math.round(big ? x : x * 255))).toString(16).padStart(2, '0');
+    return '#' + h(c[0]) + h(c[1]) + h(c[2]);
+  }
+  return '';
+}
+
+/** The colour a person drew with. Presence carries the real one; a name with no
+ *  presence gets a stable pick from the eight defaults, so the same author is
+ *  always the same colour on every screen. */
+export function authorColor(name) {
+  const known = peerColors.get(String(name || ''));
+  if (known) return known;
+  let h = 0;
+  const s = String(name || '?');
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+  return 'var(--peer-' + (h % 8) + ')';
+}
+
+/* ── feedback patterns ─────────────────────────────────────────────── */
+/** The text of a failed call, in the user's words: the server's message when it
+ *  gave one, the code otherwise. */
+export function errText(e) {
+  if (e && e.body && typeof e.body === 'object') {
+    if (e.body.message) return String(e.body.message);
+    if (e.body.detail) return String(e.body.detail);
+  }
+  return e && e.message ? String(e.message) : String(e);
+}
+
+/** Run an async action behind a button: the button is disabled and marked busy
+ *  for the duration, restored afterwards, and the action's own result returned.
+ *  A second click while one is running is ignored. */
+export async function busy(btn, fn) {
+  if (btn && btn.getAttribute('aria-busy') === 'true') return undefined;
+  if (btn) { btn.setAttribute('aria-busy', 'true'); btn.disabled = true; }
+  try {
+    return await fn();
+  } finally {
+    if (btn) { btn.removeAttribute('aria-busy'); btn.disabled = false; }
+  }
+}
+
+/** One line under a form: idle (hidden), busy, ok or err. Always written, never
+ *  left showing a previous outcome. */
+export function setStatus(node, kind, text) {
+  if (!node) return;
+  node.hidden = !kind;
+  node.dataset.state = kind || '';
+  node.textContent = text || '';
+}
+
+/** A destructive action asks twice, on the button itself: the first click turns
+ *  it into "Confirm?" for four seconds, the second one runs `fn`. No modal, no
+ *  window.confirm, and it works the same by keyboard. */
+export function confirmClick(btn, fn) {
+  if (btn.dataset.armed === '1') {
+    clearTimeout(Number(btn.dataset.armTimer));
+    btn.dataset.armed = '';
+    btn.textContent = btn.dataset.label || btn.textContent;
+    return fn();
+  }
+  btn.dataset.armed = '1';
+  btn.dataset.label = btn.textContent;
+  btn.textContent = t('launcher.confirm');
+  btn.dataset.armTimer = String(setTimeout(() => {
+    btn.dataset.armed = '';
+    btn.textContent = btn.dataset.label || btn.textContent;
+  }, 4000));
+  return undefined;
+}
+
+/** A button made in script: type, label, class, handler in one call. */
+export function button(label, cls, onClick) {
+  const b = el('button', 'btn ' + (cls || 'btn--ghost btn--sm'), label);
+  b.type = 'button';
+  if (onClick) b.addEventListener('click', onClick);
+  return b;
+}

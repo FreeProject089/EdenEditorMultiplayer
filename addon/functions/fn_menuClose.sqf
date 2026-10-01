@@ -5,8 +5,6 @@
     // nothing: no localisation, no wiring, no tab. That is a bug that would look
     // exactly like the one it replaces, and only on the second try, which is the
     // worst way to find it.
-    if (is3DEN) then {
-        closeDialog 0;
-    };
+    closeDialog 0;
     missionNamespace setVariable ["EEM_menuInitialised", false];
     diag_log "[EEM] menuClose: dialog closed, initialisation guard cleared";

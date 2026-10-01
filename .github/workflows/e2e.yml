@@ -1,0 +1,38 @@
+# EEM - end-to-end click tests (launcher UI + in-game panel page).
+#
+# Drives the real launcher and addon/ui/panel.html in headless Edge (preinstalled
+# on windows-latest) through the DevTools protocol, against a real EEM server on
+# free ports. Every visible control is clicked; a control with no observable
+# effect fails the run. Zero npm dependencies: node + Edge only.
+# It cannot say anything about the in-game rendering (CT_WEBBROWSER): only the
+# page logic, with a fake A3API answered by a Node shim playing the SQF side.
+name: e2e
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  ui-e2e:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Click tests (launcher + panel)
+        shell: bash
+        run: node tests/e2e/ui.e2e.mjs --json=e2e-report.json
+        env:
+          EEM_E2E_BROWSER: 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
+      - name: Live-test peer against a stand-in game (no Arma)
+        shell: cmd
+        run: tools\test_live.bat --dry-run
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-report
+          path: e2e-report.json
+          if-no-files-found: ignore

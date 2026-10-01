@@ -142,7 +142,9 @@ async function test(port: number): Promise<string> {
     assert.ok(arrivedOutOfOrder, 'reordering: at least one client really saw ops arrive out of order');
     assert.ok(converged([A, B]), 'reordering: gap buffer reorders and both clients converge');
     assert.strictEqual(B.pending.size, 0, 'reordering: gap buffer fully drained');
-    void stats.overtakes;
+    // The relay's own counter agrees with what the client saw (it used to be
+    // computed against wall-clock delivery order and could never be non-zero).
+    assert.ok(stats.overtakes > 0, 'reordering: the relay counted real overtakes, got ' + stats.overtakes);
 
     A.close(); B.close();
     await relay.stop();

@@ -78,3 +78,14 @@ for (const lang of ['en', 'fr']) {
 fs.writeFileSync(stringsPath, JSON.stringify(s, null, 2) + '\n');
 
 console.log(`gen_version: addon ${v.addon} | server ${v.server} | launcher ${v.launcher} | protocol v${v.protocol}`);
+
+// 6. The generated artefacts that embed a version or the label. The panel prints
+//    "EEM Addon <version>" from version.json, and fn_tr.sqf carries the label, so
+//    a bump that stopped at step 5 would leave both stale until somebody noticed
+//    the title reading the old number. Chained here so a bump is one command.
+const { execFileSync } = require('child_process');
+for (const gen of ['gen_i18n.cjs', 'gen_panel.cjs']) {
+  const p = path.join(__dirname, gen);
+  if (!fs.existsSync(p)) continue;
+  execFileSync(process.execPath, [p], { cwd: root, stdio: 'inherit' });
+}

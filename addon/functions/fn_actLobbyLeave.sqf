@@ -1,0 +1,23 @@
+    // K5 lobby.leave {}
+    //   [args] call EEM_fnc_actLobbyLeave  ->  {ok, data:{left:sessionId}} | {ok:false, error, message}
+    //
+    // Tells the server, then goes back to LISTENING (connected, in no session), so
+    // the browser can place this client again. Parked missing-content records and
+    // per-session state are dropped by resetSessionState: they belong to the
+    // session that was left.
+    params [["_a", createHashMap, [createHashMap]]];
+    private _g = [true] call EEM_fnc_actGuard;
+    if (_g isEqualType createHashMap) exitWith { _g };
+    private _sid = call EEM_fnc_actSid;
+    ["session.leave", createHashMap] call EEM_fnc_actSend;
+    ["session"] call EEM_fnc_resetSessionState;
+    missionNamespace setVariable ["EEM_joined", false];
+    missionNamespace setVariable ["EEM_sessionId", ""];
+    missionNamespace setVariable ["EEM_menuSession", ""];
+    missionNamespace setVariable ["EEM_listening", true];
+    missionNamespace setVariable ["EEM_peerDraw", createHashMap];
+    missionNamespace setVariable ["EEM_ghosts", createHashMap];
+    call EEM_fnc_liveEnd;
+    missionNamespace setVariable ["EEM_presenceCache", []];
+    diag_log text format ["[EEM] actLobbyLeave: left %1", _sid];
+    [createHashMapFromArray [["left", _sid]]] call EEM_fnc_actOk

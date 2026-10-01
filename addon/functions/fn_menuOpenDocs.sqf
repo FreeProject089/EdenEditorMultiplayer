@@ -32,7 +32,7 @@
 
     diag_log text format ["[EEM] docs.open %1 -> %2", _doc, _status];
     if (_status != "" && {_status != "no answer from the launcher"}) then {
-        systemChat (["msg.docsOpened", _doc] call EEM_fnc_tr);
+        [(["msg.docsOpened", _doc] call EEM_fnc_tr), 0] call EEM_fnc_menuSay;
     } else {
-        systemChat (["msg.docsUnavailable", _doc] call EEM_fnc_tr);
+        [(["msg.docsUnavailable", _doc] call EEM_fnc_tr), 0] call EEM_fnc_menuSay;
     };
