@@ -32,6 +32,9 @@
     // Parked missing-content records belong to the session they came from. A
     // restore re-parks what it still cannot create, so clearing here is correct
     // for both modes; the "mission" mode above keeps them (they are not Eden ids).
+    missionNamespace setVariable ["EEM_ghosts", createHashMap];
+    missionNamespace setVariable ["EEM_liveActive", false];
+    missionNamespace setVariable ["EEM_liveArmed", false];
     missionNamespace setVariable ["EEM_missing", createHashMap];
     missionNamespace setVariable ["EEM_missingDirty", true];
     missionNamespace setVariable ["EEM_baselineFor", ""];

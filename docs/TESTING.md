@@ -426,8 +426,16 @@ FakePeer joins the session the real Eden hosts (it waits for a public lobby, or
 times, rotates it, moves the soldier, deletes both; meanwhile it sends presence
 (orbiting camera, selection, editing marker, name FakePeer, orange) at under 4 Hz
 and prints every op and presence change it receives from the real Eden.
-**The human checks**: in Eden, Tools > EEM, host a lobby: a peer named FakePeer,
-its camera, its selection, and a crate that appears, moves and disappears.
+Since K7 it also selects the crate (presence selection), then streams a 3 s
+drag as `live.update` phase `drag` at 10 Hz along a path, `end`, and the committed
+`entity.transform`; it prints `<- live <name> drag|end ...` for every `live.state`
+it receives. **The human checks**: in Eden, Tools > EEM, host a lobby: a peer named
+FakePeer, its camera, its selection halo, a crate that appears, moves and disappears,
+and a ghost in FakePeer's colour gliding during the drag. The other direction: select
+and drag something in Eden; the peer log prints `<- presence Eden ... selection`
+and `<- live Eden drag` lines. `test_live.bat` prints these instructions in French.
+`tests/live_peer.test.ts` covers the K7 relay: relay to other members only, no
+revision and no op, sanitising, 32-item cap, per-client rate limit, non-member refused.
 
 `--dry-run` runs the very same server and peer processes with a `SimEden` in place
 of Arma and asserts both directions (also `tests/live_peer.test.ts`, in the fast

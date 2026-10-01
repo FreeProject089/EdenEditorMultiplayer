@@ -830,16 +830,111 @@ async function persistence(done: string[]): Promise<void> {
   done.push('restart keeps world/mods/colour/branch parents/snapshot ids');
 }
 
+// --------------------------------------------------------------------- K7 live edit stream
+async function k7Live(port: number, done: string[]): Promise<void> {
+  const fs = require('fs');
+  const path = require('path');
+  const sid = 'sess_fs_live_' + RUN;
+  const { host: H } = await createSession(port, sid, 'fs_l_host', {});
+  const A = await join(port, sid, 'fs_l_a');
+  const B = await join(port, sid, 'fs_l_b');
+  const V = await observer(port, sid, 'fs_l_v');
+  const live = (ws: WsClientLike, extra: Record<string, unknown>): void => ws.send(Object.assign({ v: 1, kind: 'live.update', sessionId: sid, phase: 'drag' }, extra) as unknown as WsMessage);
+  const item = (id: string, x: number): Record<string, unknown> => ({ entityId: id, pos: [x, 2, 3], rot: [0, 90, 0] });
+  const lives = (s: SimEdenLike): WsMessage[] => s.broadcasts.filter((m) => m.kind === 'live.state');
+  H.broadcasts.length = 0; B.broadcasts.length = 0; A.broadcasts.length = 0;
+  live(A.ws, { items: [item('ent_l_1', 1), { entityId: 'bad id', pos: [1, 1, 1] }, { entityId: 'ent_l_2', pos: [NaN, 1, 1] }, { entityId: 'ent_l_3', pos: [1e9, 1, 1] }] });
+  await until('B receives live.state', () => lives(B).length > 0);
+  const m = lives(B)[0] as WsMessage & { items: { entityId: string }[] };
+  assert.strictEqual(m.clientId, 'fs_l_a'); assert.strictEqual(m.phase, 'drag');
+  assert.ok(typeof m.name === 'string' && typeof m.color === 'string', 'name and colour attached by the server');
+  assert.deepStrictEqual(m.items.map((i) => i.entityId), ['ent_l_1'], 'invalid, non-finite and out-of-bounds items are dropped');
+  await until('host receives it too', () => lives(H).length > 0);
+  await sleep(100);
+  assert.strictEqual(lives(A).length, 0, 'the sender does not get its own live.state');
+  // Cap at 32 items.
+  await sleep(120);
+  B.broadcasts.length = 0;
+  live(A.ws, { items: Array.from({ length: 50 }, (_, i) => item('ent_l_c' + i, i)) });
+  await until('capped frame', () => lives(B).length > 0);
+  assert.strictEqual((lives(B)[0].items as unknown[]).length, 32, 'at most 32 items');
+  // Rate limit: 10 frames in a burst yield far fewer than 10 relays; end is never dropped.
+  await sleep(120);
+  B.broadcasts.length = 0;
+  for (let i = 0; i < 10; i++) live(A.ws, { items: [item('ent_l_1', i)] });
+  live(A.ws, { phase: 'end', items: [item('ent_l_1', 99)] });
+  await until('end relayed', () => lives(B).some((x) => x.phase === 'end'));
+  assert.ok(lives(B).filter((x) => x.phase === 'drag').length <= 2, 'burst is rate limited to ~10 Hz');
+  // Alternating drag/end cannot bypass the limit.
+  await sleep(120);
+  B.broadcasts.length = 0;
+  for (let i = 0; i < 10; i++) { live(A.ws, { items: [item('ent_l_1', i)] }); live(A.ws, { phase: 'end', items: [] }); }
+  await sleep(150);
+  assert.ok(lives(B).length <= 3, 'alternating drag/end is rate limited');
+  // Viewer (no edit right) is refused and nothing is relayed.
+  B.broadcasts.length = 0;
+  live(V.ws, { items: [item('ent_l_1', 5)] });
+  const den = await V.ws.nextKind('error') as WsMessage;
+  assert.strictEqual(den.code, 'op-denied');
+  await sleep(150);
+  assert.strictEqual(lives(B).length, 0, 'a viewer frame is not relayed');
+  // Non-member refused.
+  const X = new WsClient(); await X.connect(port);
+  X.send({ v: 1, kind: 'live.update', sessionId: sid, phase: 'drag', items: [item('ent_l_1', 5)] } as unknown as WsMessage);
+  const nj = await X.nextKind('error') as WsMessage;
+  assert.ok(nj.code === 'not-joined' || nj.code === 'op-denied', 'non-member refused: ' + nj.code);
+  X.close();
+  // Bad phase refused.
+  A.broadcasts.length = 0;
+  A.ws.send({ v: 1, kind: 'live.update', sessionId: sid, phase: 'wat', items: [item('ent_l_1', 5)] } as unknown as WsMessage);
+  await until('bad phase error', () => A.broadcasts.some((x) => x.kind === 'error' && x.code === 'live-bad-phase'));
+  // Not stored, no revision: the session log has no live frame and revision is unchanged.
+  assert.strictEqual(H.broadcasts.filter((x) => x.kind === 'op.broadcast').length, 0, 'live frames never become ops');
+  done.push('K7 live.update relays to others only, refuses viewers/non-members/bad phase, caps+bounds, rate-limits');
+}
+
+async function k7NotPersisted(done: string[]): Promise<void> {
+  const fs = require('fs');
+  const path = require('path');
+  const { createServer }: { createServer(o: Record<string, unknown>): { httpServer: import('http').Server; close(): Promise<void> } } = require('../server/src/server.ts');
+  const dir = path.join(__dirname, '.tmp-data-fs-live');
+  fs.rmSync(dir, { recursive: true, force: true });
+  const srv = createServer({ dataDir: dir });
+  await new Promise<void>((r) => srv.httpServer.listen(0, () => r()));
+  const a = srv.httpServer.address();
+  const port = typeof a === 'object' && a ? a.port : 0;
+  const sid = 'sess_fs_livep_' + RUN;
+  const { host: H } = await createSession(port, sid, 'fs_lp_host', {});
+  const B = await join(port, sid, 'fs_lp_b');
+  const rev0 = H.lastApplied;
+  for (let i = 0; i < 3; i++) { H.ws.send({ v: 1, kind: 'live.update', sessionId: sid, phase: 'drag', items: [{ entityId: 'ent_lp_1', pos: [i, 0, 0], rot: [0, 0, 0] }] } as unknown as WsMessage); await sleep(120); }
+  H.ws.send({ v: 1, kind: 'live.update', sessionId: sid, phase: 'end', items: [] } as unknown as WsMessage);
+  await sleep(200);
+  H.local(makeOp({ sessionId: sid, entityId: eid(), type: 'entity.create', payload: { classname: 'B_Soldier_F', position: [1, 1, 1] } }));
+  await until('first real op', () => H.lastApplied > rev0);
+  assert.strictEqual(H.lastApplied, rev0 + 1, 'live frames consumed no revision');
+  await srv.close();
+  let text = '';
+  for (const f of fs.readdirSync(dir)) { const fp = path.join(dir, f); if (fs.statSync(fp).isFile()) text += fs.readFileSync(fp, 'utf8'); }
+  assert.ok(text.includes('ent_lp_1') === false && text.length > 0, 'the log is non-empty (the real op was stored)');
+  assert.ok(!/live\./.test(text) && !text.includes('ent_lp_1'), 'nothing about live.update reaches the log or meta');
+  void B;
+  fs.rmSync(dir, { recursive: true, force: true });
+  done.push('K7 frames are never stored nor revisioned');
+}
+
 async function test(port: number): Promise<string> {
   const done: string[] = [];
   await k1Lobby(port, done);
   await k2Content(port, done);
   await k3Presence(port, done);
+  await k7Live(port, done);
   await k4Activity(port, done);
   await k5Branches(port, done);
   await k5Snapshots(port, done);
   await adminRoutes(done);
   await persistence(done);
+  await k7NotPersisted(done);
   return 'functional server: ' + done.join(' | ');
 }
 

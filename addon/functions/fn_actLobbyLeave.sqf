@@ -16,6 +16,8 @@
     missionNamespace setVariable ["EEM_menuSession", ""];
     missionNamespace setVariable ["EEM_listening", true];
     missionNamespace setVariable ["EEM_peerDraw", createHashMap];
+    missionNamespace setVariable ["EEM_ghosts", createHashMap];
+    call EEM_fnc_liveEnd;
     missionNamespace setVariable ["EEM_presenceCache", []];
     diag_log text format ["[EEM] actLobbyLeave: left %1", _sid];
     [createHashMapFromArray [["left", _sid]]] call EEM_fnc_actOk

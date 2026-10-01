@@ -1375,6 +1375,71 @@
     private _okRt38 = ((_r38 getOrDefault ["ok", false]) isEqualTo true) && {(_v38 isEqualTo false)} && {((_c38 getOrDefault ["error", ""]) isEqualTo "bad-view")} && {((_b38 getOrDefault ["ok", true]) isEqualTo false)};
     ["AT38.panelRoutesToActs", _okRt38, format ["prefs=%1 after=%2 badView=%3 badPref=%4", _r38 getOrDefault ["ok", "?"], _v38, _c38 getOrDefault ["error", "?"], _b38 getOrDefault ["ok", "?"]]] call EEM_fnc_atCheck;
 
+    // AT39 - live edit stream (K7). A synthetic live.state frame must populate the
+    // ghost list, must NOT move the local entity, 'end' must clear it, and a ghost
+    // nobody refreshed for 1.5 s must be swept. Also the outgoing shape: 32 items
+    // at most, phase kept, junk dropped. Live state is put back afterwards.
+    private _svG39 = missionNamespace getVariable ["EEM_ghosts", createHashMap];
+    private _svCid39 = missionNamespace getVariable ["EEM_clientId", ""];
+    private _svU39 = missionNamespace getVariable ["EEM_uuidToEden", createHashMap];
+    missionNamespace setVariable ["EEM_ghosts", createHashMap];
+    missionNamespace setVariable ["EEM_clientId", "at39-me"];
+    private _obj39 = objNull;
+    {
+        if ((isNull _obj39) && {_x isEqualType objNull}) then { _obj39 = _x; };
+    } forEach (all3DENEntities select 0);
+    private _uu39 = "at39_ghost_uuid";
+    private _p0 = [];
+    if (!isNull _obj39) then {
+        _p0 = getPosATL _obj39;
+        _svU39 set [_uu39, get3DENEntityID _obj39];
+    };
+    private _it39 = createHashMapFromArray [["entityId", _uu39], ["pos", [10, 20, 0]], ["rot", [0, 0, 90]]];
+    private _fr39 = createHashMapFromArray [["kind", "live.state"], ["clientId", "at39-peer"], ["name", "Peer39"], ["color", "#ff8800"], ["items", [_it39]], ["phase", "drag"]];
+    [_fr39] call EEM_fnc_onLiveState;
+    private _g39 = missionNamespace getVariable ["EEM_ghosts", createHashMap];
+    private _r39 = _g39 getOrDefault ["at39-peer", createHashMap];
+    private _okPop39 = ((count _g39) == 1) && {((count (_r39 getOrDefault ["items", []])) == 1)} && {((_r39 getOrDefault ["name", ""]) isEqualTo "Peer39")};
+    ["AT39a.ghostPopulated", _okPop39, format ["ghosts=%1 items=%2", count _g39, count (_r39 getOrDefault ["items", []])]] call EEM_fnc_atCheck;
+    // Own frames are ignored.
+    private _own39 = +_fr39;
+    _own39 set ["clientId", "at39-me"];
+    [_own39] call EEM_fnc_onLiveState;
+    ["AT39b.ownFrameIgnored", (count (missionNamespace getVariable ["EEM_ghosts", createHashMap])) == 1, "self frame must not draw a ghost"] call EEM_fnc_atCheck;
+    // The local entity is only read.
+    if (isNull _obj39) then {
+        ["AT39c.localEntityUntouched", false, "no Eden object in the scene to test against", "no object in the scene"] call EEM_fnc_atCheck;
+    } else {
+        private _p1 = getPosATL _obj39;
+        private _rl39 = (((_r39 get "items") select 0) select 2);
+        ["AT39c.localEntityUntouched", ((_p1 isEqualTo _p0) && {((count _rl39) == 3)}), format ["before=%1 after=%2 realPos=%3", _p0, _p1, _rl39]] call EEM_fnc_atCheck;
+    };
+    // Stale timeout: judged 2 s after the last frame.
+    private _swept39 = [diag_tickTime + 2] call EEM_fnc_liveSweep;
+    ["AT39d.staleSwept", (_swept39 == 1) && {((count (missionNamespace getVariable ["EEM_ghosts", createHashMap])) == 0)}, format ["dropped=%1", _swept39]] call EEM_fnc_atCheck;
+    // 'end' clears at once.
+    [_fr39] call EEM_fnc_onLiveState;
+    private _en39 = +_fr39;
+    _en39 set ["phase", "end"];
+    [_en39] call EEM_fnc_onLiveState;
+    ["AT39e.endClears", (count (missionNamespace getVariable ["EEM_ghosts", createHashMap])) == 0, "phase end must drop the ghosts"] call EEM_fnc_atCheck;
+    // A peer that left the presence frame leaves no ghost behind.
+    [_fr39] call EEM_fnc_onLiveState;
+    private _lv39 = [diag_tickTime, ["someone-else"]] call EEM_fnc_liveSweep;
+    ["AT39f.peerLeaveClears", (_lv39 == 1) && {((count (missionNamespace getVariable ["EEM_ghosts", createHashMap])) == 0)}, format ["dropped=%1", _lv39]] call EEM_fnc_atCheck;
+    // Outgoing frame: max 32 items, phase kept, junk dropped, numbers rounded.
+    private _src39 = [];
+    for "_i39" from 1 to 40 do { _src39 pushBack [(format ["u%1", _i39]), [_i39 + 0.123456, 2, 3], [0, 0, 45.678]]; };
+    _src39 pushBack ["", [1, 2, 3], [0, 0, 0]];
+    _src39 pushBack ["bad", [1, 2], [0, 0, 0]];
+    private _m39 = [_src39, "end"] call EEM_fnc_liveMsg;
+    private _mi39 = _m39 getOrDefault ["items", []];
+    private _okMsg39 = ((_m39 getOrDefault ["kind", ""]) isEqualTo "live.update") && {((_m39 getOrDefault ["phase", ""]) isEqualTo "end")} && {((count _mi39) == 32)} && {((((_mi39 select 0) get "pos") select 0) isEqualTo 1.12)} && {(((_m39 get "v")) isEqualTo 1)};
+    ["AT39g.updateShape", _okMsg39, format ["items=%1 phase=%2", count _mi39, _m39 getOrDefault ["phase", "?"]]] call EEM_fnc_atCheck;
+    missionNamespace setVariable ["EEM_ghosts", _svG39];
+    missionNamespace setVariable ["EEM_clientId", _svCid39];
+    _svU39 deleteAt _uu39;
+
     // Summary
     //
     // Wait for the dialog test first. AT12/AT13 run in a spawn because the Eden

@@ -56,12 +56,19 @@ missionNamespace setVariable ["EEM_baseline", createHashMap];
 };
 
 // Event handlers (coarse notifications; diffs do the rest — see 3DEN_API_AUDIT.md)
-missionNamespace setVariable ["EEM_ehHistory", add3DENEventHandler ["OnHistoryChange", { call EEM_fnc_captureOnHistory; call EEM_fnc_drainInbox; }]];
+missionNamespace setVariable ["EEM_ehHistory", add3DENEventHandler ["OnHistoryChange", { call EEM_fnc_liveEnd; call EEM_fnc_captureOnHistory; call EEM_fnc_drainInbox; }]];
 missionNamespace setVariable ["EEM_ehSelection", add3DENEventHandler ["OnSelectionChange", {
     private _sel = call EEM_fnc_selectedAll;
     missionNamespace setVariable ["EEM_selectionCache", _sel];
     // presenceTick turns the selection into uuids only when this flag is up.
     missionNamespace setVariable ["EEM_selDirty", true];
+    // K7: a new selection while the button is down must be re-armed, not dragged.
+    if (!(missionNamespace getVariable ["EEM_liveActive", false])) then { missionNamespace setVariable ["EEM_liveArmed", false]; };
+    // Presence at once, still capped at 4 Hz: presenceTick refuses inside 0.25 s
+    // and the flag above stays up, so zeroing the pump timer retries next frame.
+    if (missionNamespace getVariable ["EEM_joined", false]) then {
+        if (!(call EEM_fnc_presenceTick)) then { missionNamespace setVariable ["EEM_lastPresence", 0]; };
+    };
     call EEM_fnc_drainInbox;
 }]];
 missionNamespace setVariable ["EEM_ehUndo", add3DENEventHandler ["OnUndo", {
@@ -125,10 +132,21 @@ addMissionEventHandler ["EachFrame", {
     ((findDisplay 313) displayAddEventHandler ["MouseMoving", {
         call EEM_fnc_drainInbox;
     }]);
+    // K7: the left button, to tell a mouse transform from a click elsewhere.
+    ((findDisplay 313) displayAddEventHandler ["MouseButtonDown", {
+        if ((_this select 1) == 0) then {
+            missionNamespace setVariable ["EEM_mouseDown", true];
+            missionNamespace setVariable ["EEM_liveArmed", false];
+        };
+    }]);
+    ((findDisplay 313) displayAddEventHandler ["MouseButtonUp", {
+        if ((_this select 1) == 0) then { missionNamespace setVariable ["EEM_mouseDown", false]; };
+    }]);
 };
 // Collaborator visualization (Draw3D; presence-driven, throttled inside).
 addMissionEventHandler ["Draw3D", {
     call EEM_fnc_drawPresence;
+    call EEM_fnc_drawGhosts;
 }];
 
 systemChat format ["[EEM] %1 as %2 - session %3", _name, _clientId, if (_sessionId == "") then { "en ecoute (placement depuis le navigateur)" } else { _sessionId }];

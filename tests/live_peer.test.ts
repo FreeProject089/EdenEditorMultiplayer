@@ -40,7 +40,7 @@ async function test(port: number): Promise<string> {
   assert.ok(crateCreate, 'Eden received the crate create');
   const id = (crateCreate as { entityId: string }).entityId;
   const kinds = eden.allOps.filter((o) => o.entityId === id).map((o) => o.type);
-  assert.deepStrictEqual(kinds, ['entity.create', 'entity.transform', 'entity.transform', 'entity.transform', 'entity.transform', 'entity.delete'], 'crate lifecycle: ' + kinds.join(','));
+  assert.deepStrictEqual(kinds, ['entity.create', 'entity.transform', 'entity.transform', 'entity.transform', 'entity.transform', 'entity.transform', 'entity.delete'], 'crate lifecycle: ' + kinds.join(','));
   const ent = (eden.state.entities || {})[id];
   assert.ok(!ent || ent.deleted, 'the crate is deleted in Eden after the cycle');
   // Not the LAST presence.state: by then the peer has said goodbye and left.
@@ -57,6 +57,67 @@ async function test(port: number): Promise<string> {
   // And the other direction: the peer prints what the real Eden sends.
   assert.ok(s.foreignOps.some((o) => o.entityId === mine && o.type === 'entity.create'), 'peer received Eden\'s create');
   assert.ok(s.others['Eden'], 'peer saw Eden in presence.state');
+  // K7: the peer streamed a drag; the SimEden got live.state (not ops) and the ghosts end.
+  assert.ok(s.sent.live >= 25 && s.sent.liveEnds >= 1, 'peer streamed live.update: ' + JSON.stringify(s.sent));
+  const liveFrames = eden.broadcasts.filter((b) => b.kind === 'live.state' && b.name === 'FakePeer');
+  assert.ok(liveFrames.some((b) => b.phase === 'drag') && liveFrames.some((b) => b.phase === 'end'), 'Eden received live.state drag then end');
+  assert.ok(liveFrames.length <= s.sent.live + s.sent.liveEnds, 'live.state is relayed, never multiplied');
+  assert.ok(liveFrames.every((b) => typeof b.clientId === 'string' && b.color !== undefined), 'live.state carries clientId, name, colour');
+
+  // K7 relay in isolation: two members, sanitising, rate limit, no storage.
+  const sid2 = 'sess_live_k7';
+  const a = new SimEden('cli_k7_a', sid2);
+  const b = new SimEden('cli_k7_b', sid2);
+  await a.connect(port, 0);
+  await b.connect(port, 0);
+  const sa = (o: Record<string, unknown>): void => (a as unknown as { ws: { send(o: unknown): void } }).ws.send(o);
+  const kent = newEntId();
+  const liveOf = (): Record<string, unknown>[] => b.broadcasts.filter((m) => m.kind === 'live.state') as unknown as Record<string, unknown>[];
+  sa({ v: 1, kind: 'live.update', sessionId: sid2, items: [{ entityId: kent, pos: [1, 2, 3], rot: [0, 0, 90] }], phase: 'drag' });
+  await sleep(300);
+  assert.strictEqual(liveOf().length, 1, 'one live.update gives one live.state');
+  const f = liveOf()[0] as { clientId: string; items: { entityId: string; pos: number[]; rot: number[] }[]; phase: string; revision?: unknown };
+  assert.strictEqual(f.clientId, 'cli_k7_a');
+  assert.strictEqual(f.phase, 'drag');
+  assert.deepStrictEqual(f.items[0].pos, [1, 2, 3]);
+  assert.strictEqual(f.revision, undefined, 'a live frame has no revision');
+  assert.ok(!a.broadcasts.some((m) => m.kind === 'live.state'), 'the sender does not get its own frame back');
+  // sanitising: non-finite / huge / bad uuid items are dropped, over 32 is capped
+  const before = liveOf().length;
+  sa({ v: 1, kind: 'live.update', sessionId: sid2, items: [{ entityId: 'not a uuid!', pos: [1, 2, 3], rot: [0, 0, 0] }, { entityId: kent, pos: [1e30, 0, 0], rot: [0, 0, 0] }, { entityId: kent, pos: ['x', 0, 0], rot: [0, 0, 0] }], phase: 'drag' });
+  await sleep(250);
+  const bad = liveOf().slice(before);
+  assert.ok(bad.every((m) => ((m.items as unknown[]) || []).length === 0), 'bad items are not relayed');
+  await sleep(300);
+  const many = Array.from({ length: 40 }, (_, i) => ({ entityId: 'ent_k7_' + i, pos: [i, 0, 0], rot: [0, 0, 0] }));
+  const before2 = liveOf().length;
+  sa({ v: 1, kind: 'live.update', sessionId: sid2, items: many, phase: 'drag' });
+  await sleep(300);
+  const capped = liveOf().slice(before2);
+  assert.ok(capped.every((m) => ((m.items as unknown[]) || []).length <= 32), 'at most 32 items per frame');
+  // rate limit: a tight burst of 60 frames is throttled well below 60
+  await sleep(300);
+  const before3 = liveOf().length;
+  for (let i = 0; i < 60; i += 1) sa({ v: 1, kind: 'live.update', sessionId: sid2, items: [{ entityId: kent, pos: [i, 0, 0], rot: [0, 0, 0] }], phase: 'drag' });
+  await sleep(400);
+  const burst = liveOf().length - before3;
+  assert.ok(burst >= 1 && burst < 30, 'live.update is rate-limited per client, relayed ' + burst + ' of 60');
+  // an end frame is never swallowed by the limiter's cadence for the next drag
+  await sleep(300);
+  sa({ v: 1, kind: 'live.update', sessionId: sid2, items: [], phase: 'end' });
+  await sleep(250);
+  assert.ok(liveOf().some((m) => m.phase === 'end'), 'phase end is relayed');
+  // never stored: no revision, no ops
+  assert.strictEqual(b.allOps.length, 0, 'live frames never become ops');
+  assert.strictEqual(b.lastApplied, 0, 'live frames never advance the revision');
+  // a connection that is not a member of the session cannot relay
+  const outsider = new SimEden('cli_k7_out', 'sess_live_other');
+  await outsider.connect(port, 0);
+  const n0 = liveOf().length;
+  (outsider as unknown as { ws: { send(o: unknown): void } }).ws.send({ v: 1, kind: 'live.update', sessionId: sid2, items: [{ entityId: kent, pos: [9, 9, 9], rot: [0, 0, 0] }], phase: 'drag' });
+  await sleep(300);
+  assert.strictEqual(liveOf().length, n0, 'a non-member cannot inject live.state into another session');
+  outsider.close(); a.close(); b.close();
   eden.close();
   return `live peer vs SimEden: ${JSON.stringify(s.sent)}, Eden saw FakePeer (camera+selection), peer saw ${s.foreignOps.length} Eden op(s)`;
 }

@@ -18,6 +18,9 @@
         // Presence carries a clientId and a session: nothing to say until joined.
         if (missionNamespace getVariable ["EEM_joined", false]) then { call EEM_fnc_presenceTick; };
     };
+    // K7: stream the local mouse drag (10 Hz inside) and expire stale ghosts.
+    call EEM_fnc_liveTick;
+    call EEM_fnc_liveSweep;
     // Toasts: what other authors did (K4, coalesced per author per 2 s) and what
     // content this client is missing (K2). Both return at once when idle.
     call EEM_fnc_activityFlush;

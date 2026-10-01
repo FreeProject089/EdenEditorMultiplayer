@@ -125,10 +125,11 @@ async function main() {
   if (sid) peerArgs.push('--session', sid); else peerArgs.push('--listen');
   if (DRY) peerArgs.push('--duration', '1');
   else if (val('--duration', '')) peerArgs.push('--duration', val('--duration', '0'));
-  const seen = { edenOp: false, edenPresence: false };
+  const seen = { edenOp: false, edenPresence: false, edenLive: false };
   const peer = run('peer', peerArgs, (l) => {
     if (/<- op entity\.create .* by Eden/.test(l)) seen.edenOp = true;
     if (/<- presence Eden /.test(l)) seen.edenPresence = true;
+    if (/<- live Eden /.test(l)) seen.edenLive = true;
   });
   const peerDone = new Promise((resolve) => peer.on('exit', (code) => resolve(code)));
 
@@ -142,8 +143,15 @@ async function main() {
     const mine = newEntId();
     eden.local(makeOp({ sessionId: sid, entityId: mine, type: 'entity.create', payload: { kind: 'Object', class: 'B_Soldier_F', position: [4000, 4000, 0], rotation: [0, 0, 0] } }));
     eden.ws.send({ v: 1, kind: 'presence.update', sessionId: sid, clientId: 'cli_live_dry', name: 'Eden', color: '#00aaff', camera: [[3990, 3990, 20], [0.7, 0.7, -0.2]], selection: [mine], editing: mine });
+    // The human's drag, simulated: live.update frames, then the release.
+    await sleep(400);
+    for (let i = 0; i < 5; i += 1) { eden.ws.send({ v: 1, kind: 'live.update', sessionId: sid, items: [{ entityId: mine, pos: [4000 + i, 4000, 0], rot: [0, 0, 0] }], phase: 'drag' }); await sleep(120); }
+    eden.ws.send({ v: 1, kind: 'live.update', sessionId: sid, items: [{ entityId: mine, pos: [4005, 4000, 0], rot: [0, 0, 0] }], phase: 'end' });
     const code = await peerDone;
     await sleep(300);
+    const liveGhost = eden.broadcasts.filter((b) => b.kind === 'live.state' && b.name === 'FakePeer');
+    const liveDrag = liveGhost.some((b) => b.phase === 'drag');
+    const liveEnd = liveGhost.some((b) => b.phase === 'end');
     const created = eden.allOps.filter((o) => o.type === 'entity.create' && o.payload && o.payload.class === 'Box_NATO_Ammo_F').length;
     const del = eden.allOps.filter((o) => o.type === 'entity.delete').length;
     const pres = eden.broadcasts.some((b) => b.kind === 'presence.state' && (b.clients || []).some((c) => c.name === 'FakePeer'));
@@ -155,26 +163,43 @@ async function main() {
     if (!pres) problems.push('the SimEden never saw FakePeer in presence.state');
     if (!seen.edenOp) problems.push('the peer did not print the SimEden create');
     if (!seen.edenPresence) problems.push('the peer did not print the SimEden presence');
+    if (!liveDrag || !liveEnd) problems.push(`the SimEden never received FakePeer live.state drag+end (drag=${liveDrag}, end=${liveEnd})`);
+    if (!seen.edenLive) problems.push('the peer did not print the SimEden live drag');
     console.log('\n--- dry run verdict ---');
     console.log(`SimEden received: crate creates=${created}, deletes=${del}, FakePeer presence=${pres}`);
-    console.log(`peer received from SimEden: op=${seen.edenOp}, presence=${seen.edenPresence}`);
+    console.log(`peer received from SimEden: op=${seen.edenOp}, presence=${seen.edenPresence}, live=${seen.edenLive}`);
+    console.log(`SimEden received FakePeer live.state: ${liveGhost.length} frame(s), drag=${liveDrag}, end=${liveEnd}`);
     console.log(problems.length ? 'FAIL: ' + problems.join('; ') : 'OK: server + peer + game-side loop work; the real Eden is what is left to check by hand.');
     return problems.length ? 1 : 0;
   }
 
   // 3b. the real thing
   console.log(`
-What to do in the game (Arma is starting with @EEM, straight into Eden):
-  1. Tools > EEM. In the connection field use  ws://127.0.0.1:${port}
-  2. ${sid ? `Join / host the session "${sid}".` : 'Host a PUBLIC lobby (Sessions tab). FakePeer waits for it and joins by itself.'}
-  3. You should see, within a few seconds:
-       - a peer named FakePeer (orange) in the Players / People list
-       - its camera marker circling around map position ~4000,4000 and its selection highlighted
-       - a crate (Box_NATO_Ammo_F) that appears, moves 3 times, rotates 90 deg and disappears,
-         then a soldier that appears, moves and disappears; the cycle repeats
-  4. Place / move / delete something yourself: the lines "<- op ..." and "<- presence Eden ..."
-     below are what FakePeer receives from your Eden.
-Ctrl-C here (or closing Arma) stops the peer, the server and cleans up.
+============================ INSTRUCTIONS (dans Arma) ============================
+Arma demarre avec @EEM, directement dans l'editeur Eden.
+
+ 1. Outils > EEM. Adresse du serveur :  ws://127.0.0.1:${port}
+ 2. ${sid ? `Rejoindre / heberger la session "${sid}".` : 'Onglet Sessions : heberger un lobby PUBLIC. FakePeer attend ce lobby et le rejoint tout seul.'}
+
+CE QUE VOUS DEVEZ VOIR (FakePeer, en orange) :
+   - FakePeer dans la liste des joueurs
+   - sa camera qui tourne autour de la position carte ~4000,4000
+   - sa SELECTION : un halo autour de la caisse qu'il a selectionnee
+   - une caisse (Box_NATO_Ammo_F) qui apparait, puis un soldat
+   - pendant 3 secondes, un FANTOME de la caisse qui GLISSE le long d'un trajet,
+     dans la couleur de FakePeer (c'est le flux live K7, pas une operation) ;
+     au relachement le fantome disparait et la caisse est a sa position finale
+   - la caisse pivote de 90 deg puis disparait, puis le soldat ; le cycle recommence
+
+POUR TESTER L'AUTRE SENS (Eden vers FakePeer) :
+   - selectionnez un objet : la ligne  "<- presence Eden ... selection=[...]"  apparait ici tout de suite
+   - placez / deplacez / supprimez un objet : lignes  "<- op ..."
+   - maintenez la souris pour GLISSER un objet : des lignes  "<- live Eden drag ..."
+     defilent (~10 par seconde) puis  "<- live Eden end"  au relachement
+   Si rien ne s'affiche ici, le probleme est du cote Eden (pas du pair).
+
+Ctrl-C ici (ou fermer Arma) arrete le pair, le serveur et nettoie.
+===============================================================================
 `);
   if (NO_ARMA) console.log('(--no-arma: start Arma yourself)\n');
   let launched = false;

@@ -22,7 +22,7 @@ const CLIENT_KINDS: Set<string> = new Set([
   'session.create', 'session.join', 'session.leave', 'session.list', 'session.close',
   'op.submit', 'sync.request', 'snapshot.request',
   'snapshot.create', 'snapshot.list', 'snapshot.restore', 'sync.verify',
-  'presence.update', 'lock.request', 'lock.release', 'ping',
+  'presence.update', 'live.update', 'lock.request', 'lock.release', 'ping',
   'lobby.update', 'lobby.settings', 'lobby.role', 'lobby.kick',
   // Opens the web control surface in the OS browser. The Eden dialog does not
   // render it - there is no webview control in RscDisplayEEM - so the client

@@ -87,6 +87,14 @@ class CfgFunctions {
             class sendPresence {};
             class onPresenceState {};
             class drawPresence {};
+            class drawGhosts {};
+            class liveMsg {};
+            class liveSend {};
+            class liveEnd {};
+            class liveTick {};
+            class liveItem {};
+            class liveSweep {};
+            class onLiveState {};
             class shortId {};
         };
         class Locks {

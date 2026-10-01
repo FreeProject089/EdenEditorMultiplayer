@@ -116,6 +116,7 @@
         case "session.state";
         case "snapshot.state": { [_m] call EEM_fnc_onSessionState; };
         case "presence.state": { [_m getOrDefault ["clients", []]] call EEM_fnc_onPresenceState; };
+        case "live.state": { [_m] call EEM_fnc_onLiveState; };
         case "lock.state": { [_m getOrDefault ["locks", []]] call EEM_fnc_onLockState; };
         case "op.ack": {};
         case "sync.ok": {

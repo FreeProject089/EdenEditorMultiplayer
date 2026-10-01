@@ -14,9 +14,9 @@
 //
 // Options: --name FakePeer  --color #ff8800  --center 4000,4000,60  --step 1500 (ms per script step)
 //          --duration 0 (seconds, 0 = until Ctrl-C)  --wait 120 (seconds to wait for a lobby / the session)
-//          --password X  --quiet
+//          --password X  --quiet  --drag 3000 (ms of scripted live drag, K7)
 //
-// Protocol use is v:1 only (session.join, op.submit, presence.update): nothing here
+// Protocol use is v:1 only (session.join, op.submit, presence.update, live.update K7): nothing here
 // is a new frame. Presence is capped at 4 Hz, as the contract (K3) says.
 import type { Op, WsMessage } from '../../server/src/types.ts';
 const http = require('node:http');
@@ -37,6 +37,8 @@ interface PeerOptions {
   stepMs?: number;
   durationMs?: number;
   waitMs?: number;
+  /** Length of the scripted live drag (K7), ms. Default 3000. */
+  dragMs?: number;
   password?: string;
   clientId?: string;
   log?: (line: string) => void;
@@ -45,12 +47,14 @@ interface PeerOptions {
 interface PeerSummary {
   sessionId: string;
   clientId: string;
-  sent: { creates: number; moves: number; rotates: number; deletes: number; presence: number };
+  sent: { creates: number; moves: number; rotates: number; deletes: number; presence: number; live: number; liveEnds: number };
   /** Ops received from someone else (the real Eden). */
   foreignOps: { type: string; entityId: string; by: string }[];
   /** Other clients seen in presence.state (name -> last row). */
   others: Record<string, { color: unknown; camera: unknown; selection: unknown; editing: unknown }>;
   errors: string[];
+  /** live.state frames (K7) received from someone else: the real Eden dragging. */
+  liveSeen: { name: string; phase: string; items: number }[];
 }
 
 interface LobbyRow { sessionId: string; title?: string; players?: number }
@@ -110,8 +114,8 @@ function startPeer(o: PeerOptions): { done: Promise<PeerSummary>; stop(): void; 
   const stepMs = Math.max(200, o.stepMs || 1500);
   const clientId = o.clientId || 'cli_fakepeer_' + randomBytes(3).toString('hex');
   const summary: PeerSummary = {
-    sessionId: '', clientId, sent: { creates: 0, moves: 0, rotates: 0, deletes: 0, presence: 0 },
-    foreignOps: [], others: {}, errors: []
+    sessionId: '', clientId, sent: { creates: 0, moves: 0, rotates: 0, deletes: 0, presence: 0, live: 0, liveEnds: 0 },
+    foreignOps: [], others: {}, errors: [], liveSeen: []
   };
   let stopped = false;
   let stopNow: () => void = () => { stopped = true; };
@@ -149,6 +153,14 @@ function startPeer(o: PeerOptions): { done: Promise<PeerSummary>; stop(): void; 
             names.set(c.clientId, nm);
             log(`  <- presence ${nm} color=${JSON.stringify(c.color)} camera=${JSON.stringify(c.camera)} selection=${JSON.stringify(c.selection)} editing=${JSON.stringify(c.editing || '')}`);
           }
+        }
+      } else if (m.kind === 'live.state') {
+        const lm = m as { clientId?: string; name?: string; phase?: string; items?: { entityId: string; pos?: number[]; rot?: number[] }[] };
+        if (lm.clientId !== clientId) {
+          const who = lm.name || lm.clientId || '?';
+          const its = lm.items || [];
+          summary.liveSeen.push({ name: who, phase: String(lm.phase), items: its.length });
+          log(`  <- live ${who} ${String(lm.phase)} ${its.map((i) => i.entityId + '@' + JSON.stringify(i.pos)).join(' ')}`);
         }
       } else if (m.kind === 'error') {
         summary.errors.push(String(m.code) + (m.detail ? ' (' + String(m.detail) + ')' : ''));
@@ -218,6 +230,7 @@ function startPeer(o: PeerOptions): { done: Promise<PeerSummary>; stop(): void; 
       summary.sent.creates += 1;
       log(`-> create crate ${crate} at ${JSON.stringify(P(15 + off, 0, 0))}`);
       selection = [crate]; editing = '';
+      log(`-> select crate (presence selection, held for a few seconds)`);
       await sleep(stepMs);
       submit(soldier, 'entity.create', { kind: 'Object', class: 'B_Soldier_F', position: P(20 + off, 6, 0), rotation: [0, 0, 0], mod: '' });
       summary.sent.creates += 1;
@@ -229,6 +242,29 @@ function startPeer(o: PeerOptions): { done: Promise<PeerSummary>; stop(): void; 
         submit(crate, 'entity.transform', { position: P(15 + off + i * 4, i * 2, 0) });
         summary.sent.moves += 1;
         log(`-> move crate to ${JSON.stringify(P(15 + off + i * 4, i * 2, 0))}`);
+        await sleep(Math.round(stepMs / 2));
+      }
+      // K7: a 3 s drag streamed at 10 Hz (phase 'drag'), then 'end', then the
+      // committed transform through the normal op path.
+      {
+        const dragMs = o.dragMs === undefined ? 3000 : o.dragMs;
+        const frames = Math.max(1, Math.round(dragMs / 100));
+        const from = P(15 + off + 12, 6, 0);
+        log(`-> drag crate: ${frames} live.update frames at 10 Hz`);
+        selection = [crate]; editing = crate;
+        for (let f = 1; f <= frames; f += 1) {
+          const t = f / frames;
+          const pos = [from[0] + Math.sin(t * Math.PI * 2) * 6, from[1] + t * 20, from[2]].map((v) => Math.round(v * 10) / 10);
+          ws.send({ v: 1, kind: 'live.update', sessionId: sid, clientId, items: [{ entityId: crate, pos, rot: [0, 0, Math.round(t * 90)] }], phase: 'drag' });
+          summary.sent.live += 1;
+          await sleep(100);
+        }
+        const fin = P(15 + off + 12, 26, 0);
+        ws.send({ v: 1, kind: 'live.update', sessionId: sid, clientId, items: [{ entityId: crate, pos: fin, rot: [0, 0, 90] }], phase: 'end' });
+        summary.sent.liveEnds += 1;
+        submit(crate, 'entity.transform', { position: fin, rotation: [0, 0, 90] });
+        summary.sent.moves += 1;
+        log(`-> drag released: live.update end + committed transform to ${JSON.stringify(fin)}`);
         await sleep(Math.round(stepMs / 2));
       }
       submit(crate, 'entity.transform', { rotation: [0, 0, 90] });
@@ -284,7 +320,7 @@ if (require.main === module) {
     name: arg('--name', 'FakePeer'), color: arg('--color', '#ff8800'),
     center: [c[0] || 4000, c[1] || 4000, Number.isFinite(c[2]) ? c[2] : 60],
     stepMs: parseInt(arg('--step', '1500'), 10), durationMs: parseInt(arg('--duration', '0'), 10) * 1000,
-    waitMs: parseInt(arg('--wait', '120'), 10) * 1000, password: has('--password') ? arg('--password', '') : undefined
+    waitMs: parseInt(arg('--wait', '120'), 10) * 1000, dragMs: parseInt(arg('--drag', '3000'), 10), password: has('--password') ? arg('--password', '') : undefined
   };
   if (!opts.session && !opts.listen) opts.session = 'default';
   const t0 = Date.now();
@@ -293,7 +329,8 @@ if (require.main === module) {
   process.on('SIGINT', () => peer.stop());
   peer.done.then((s) => {
     const seen = Object.keys(s.others);
-    console.log(`\nFakePeer finished. sent creates=${s.sent.creates} moves=${s.sent.moves} rotates=${s.sent.rotates} deletes=${s.sent.deletes} presence=${s.sent.presence}`);
+    console.log(`\nFakePeer finished. sent creates=${s.sent.creates} moves=${s.sent.moves} rotates=${s.sent.rotates} deletes=${s.sent.deletes} presence=${s.sent.presence} live=${s.sent.live}`);
+    console.log(`live.state received from others: ${s.liveSeen.length}`);
     console.log(`received from others: ${s.foreignOps.length} op(s); presence seen for: ${seen.length ? seen.join(', ') : '(nobody)'}`);
     if (s.errors.length) console.log('errors: ' + s.errors.join('; '));
     process.exit(s.errors.length ? 1 : 0);

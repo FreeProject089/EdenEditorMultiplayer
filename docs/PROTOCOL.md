@@ -283,6 +283,22 @@ printable chars, bounded arrays), an absent field keeps its last value, and
 relays `presence.state { clients: [{ clientId, name, color, camera, selection,
 editing, role }] }` (fan-out throttled, trailing flush, heartbeat every 1.5 s).
 
+### K7 - live edit stream (additive, ephemeral)
+While the local user drags, rotates or scales with the mouse in Eden (positions read from
+the live entity before Eden commits history), the client sends at most 10 Hz:
+`live.update { sessionId, items: [{ entityId: uuid, pos: [x,y,z], rot: [x,y,z] }] (max 32), phase: 'drag' | 'end' }`.
+The server requires membership (`not-joined`) and the `edit` right (`op-denied`; viewers are
+refused), rejects an unknown phase (`live-bad-phase`) and an empty `drag` (`live-bad-payload`),
+and sanitises like K3: ids match the entity-id format, `pos`/`rot` are finite and bounded
+(|v| <= 100000), invalid items are dropped, at most 32 kept. Per client, `drag` frames closer
+than ~100 ms are silently dropped; `end` is never dropped. It relays to every OTHER member
+`live.state { sessionId, clientId, name, color, items, phase }`. Nothing is stored, no
+revision is assigned, nothing is folded or snapshotted; the log never mentions it. `phase:'end'`
+(mouse release / history commit) tells peers to drop the ghosts; the real `entity.transform`
+op follows through the normal `op.submit` path.
+Selection (K3): clients send `presence.update` with `selection` immediately on a 3DEN
+SelectionChange (still capped at 4 Hz), not only on the periodic tick.
+
 ### K4 - activity attribution
 Every `op.broadcast` carries `by: { clientId, name, color }`. `GET
 /admin/api/activity` returns `entries` and `groups`: the same entries coalesced

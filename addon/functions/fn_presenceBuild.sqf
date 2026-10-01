@@ -101,4 +101,6 @@
     } forEach _clients;
     missionNamespace setVariable ["EEM_peerDraw", _next];
     missionNamespace setVariable ["EEM_peerNames", _names];
+    // K7: a peer that left the frame leaves its ghosts behind.
+    [diag_tickTime, (keys _next)] call EEM_fnc_liveSweep;
     true

@@ -17,8 +17,10 @@ REM  and refuses to run if @EEM is not installed). Set EEM_ARMA_DIR if Arma is n
 REM  in the default Steam folder.
 REM
 REM  WHAT YOU CHECK (no script can see it): in Eden, Tools > EEM, host a lobby: a
-REM  peer named FakePeer, its camera, its selection and a crate that appears,
-REM  moves and disappears. Details are printed when it starts.
+REM  peer named FakePeer, its camera, its selection halo, a crate that appears and
+REM  moves, and a coloured ghost gliding during its 3 s drag (K7 live stream).
+REM  Then drag something yourself: the peer log prints "<- live Eden drag".
+REM  French instructions are printed when it starts.
 REM
 REM  EXIT CODE  0 = clean / dry run verified, 1 = a check failed, 4 = environment.
 REM ===========================================================================

@@ -71,6 +71,7 @@ const { buildSnapshot, validateSnapshot, snapshotList, foldToRevision, foldOps, 
   foldOps(ops: Op[], fromRevision?: number): MissionState;
   digestState(state: MissionState): string;
 } = require('./snapshots.ts');
+const { sanitizeLiveItems }: { sanitizeLiveItems(v: unknown): { entityId: string; pos: number[]; rot: number[] }[] } = require('./presence.ts');
 const { updatePresence, presenceList, FANOUT_INTERVAL_MS, sanitizeHexColor, clientColor, presenceName }: {
   updatePresence(session: SessionState, clientId: string, presence: WsMessage, now?: number): { status: string; changed: boolean; identity: boolean };
   presenceList(session: SessionState): (PresenceEntry & { name: string; role: string })[];
@@ -596,6 +597,7 @@ function createServer(opts?: ServerOpts): {
     const s = peer.sessionId ? sessions.get(peer.sessionId) : undefined;
     if (s && memberId(peer, s)) {
       const hadPresence = s.presence.has(peer.clientId as string);
+      liveAt.delete(s.sessionId + '|' + (peer.clientId as string));
       sessions.leave(s, peer.clientId as string);
       s.lastActive = Date.now();
       persistMeta(s);
@@ -667,6 +669,8 @@ function createServer(opts?: ServerOpts): {
 
   const lockTouch = new Map<string, number>(); // `${sessionId}|${clientId}` -> last presence ms
   const presenceTimers = new Map<string, NodeJS.Timeout>();
+  // K7: last accepted live.update per session|client. Ephemeral, never stored.
+  const liveAt = new Map<string, { drag: number; end: number; open: boolean }>();
 
   function lobbyPeerRow(session: SessionState, id: string): Record<string, unknown> {
     const c = session.clients.get(id) as ClientRecord;
@@ -1578,6 +1582,7 @@ function createServer(opts?: ServerOpts): {
             try { p.close(); } catch (_) {}
           }
         }
+        liveAt.delete(session.sessionId + '|' + target);
         sessionsMap.leave(session, target);
         persistMeta(session);
         broadcastLobby(session);
@@ -1703,6 +1708,35 @@ function createServer(opts?: ServerOpts): {
             presenceTimers.set(session.sessionId, t);
           }
         }
+        break;
+      }
+
+      case 'live.update': {
+        // K7: ephemeral edit stream. Relayed to the OTHER members only, never
+        // stored, never given a revision, never folded. Needs the edit right.
+        const sc = scoped(peer, msg, sessionsMap); if (!sc) break;
+        const { session, me } = sc;
+        if (!canDo(session, me, 'edit')) { peer.send({ v: 1, kind: 'error', code: 'op-denied', detail: 'live.update needs edit' }); break; }
+        const phase = msg.phase === 'end' ? 'end' : (msg.phase === 'drag' ? 'drag' : '');
+        if (!phase) { peer.send({ v: 1, kind: 'error', code: 'live-bad-phase' }); break; }
+        const now = Date.now();
+        const key = session.sessionId + '|' + me;
+        // At most 10 Hz of 'drag' per client. 'end' is not reset-exempt: it is
+        // only relayed when a drag was relayed since the last 'end' (so peers
+        // can always clear ghosts) and is itself limited to one per 95 ms.
+        const st = liveAt.get(key) || { drag: 0, end: 0, open: false };
+        if (phase === 'drag') {
+          if (now - st.drag < 95) break;
+          st.drag = now; st.open = true;
+        } else {
+          if (!st.open || now - st.end < 95) break;
+          st.end = now; st.open = false;
+        }
+        liveAt.set(key, st);
+        const items = sanitizeLiveItems(msg.items);
+        if (phase === 'drag' && items.length === 0) { peer.send({ v: 1, kind: 'error', code: 'live-bad-payload' }); break; }
+        const rec = session.clients.get(me);
+        broadcast(session, { v: 1, kind: 'live.state', sessionId: session.sessionId, clientId: me, name: rec ? rec.name : me, color: clientColor(session, me), items, phase }, peer);
         break;
       }
 
@@ -2353,6 +2387,7 @@ function createServer(opts?: ServerOpts): {
         if (s.revision === 0 && s.clients.size === 0) { if (s.code) diskCodes.delete(s.code); sessions.close(s.sessionId); fileLog.remove(s.sessionId); }
         else { persistMeta(s); sessions.close(s.sessionId); }
         for (const k of Array.from(lockTouch.keys())) if (k.startsWith(s.sessionId + '|')) lockTouch.delete(k);
+        for (const k of Array.from(liveAt.keys())) if (k.startsWith(s.sessionId + '|')) liveAt.delete(k);
       }
       // Liveness: ping everybody every PING_MS; cut off peers that have said
       // nothing for 2.5 intervals (a half-open socket otherwise lives forever).
