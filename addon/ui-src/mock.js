@@ -1,0 +1,77 @@
+/* Preview backend, used ONLY when there is no A3API (the page opened in an
+ * ordinary browser to look at it, or run by the node tests). Inside the game
+ * A3API exists, bridge.mode is 'a3' and this function is never called.
+ *
+ * Preview switches, in the URL hash after the view name:
+ *   #sessions!offline    server down            #git!nosession   connected, no session
+ *   #people!empty        no list has anything   #content!none    nothing missing
+ *   #git!fail            every K5 action fails with a message
+ *   #snapshots!diff  #git!merge  #git!dlg  #you!toast   open a result / dialog / toasts
+ *   #status!fr           French */
+var mockPrefs = { showPeers: true, toasts: true };
+function eemMock(name, args) {
+  var now = Date.now();
+  var hash = (typeof location !== 'undefined' && location.hash) || '';
+  var empty = hash.indexOf('!empty') >= 0;
+  var me = { clientId: 'cli_me', name: 'Preview', color: '#ffb000', role: 'host' };
+  var peers = [me,
+    { clientId: 'cli_b', name: 'Bravo', color: '#4aa3e0', role: 'editor' },
+    { clientId: 'cli_c', name: 'Charlie', color: '#e06a4a', role: 'viewer' }];
+  var presence = [
+    { clientId: 'cli_me', name: 'Preview', color: '#ffb000', role: 'host', selection: ['ent_91cd'], editing: '', camera: [[1200, 900, 40], [0, 1, -0.2]] },
+    { clientId: 'cli_b', name: 'Bravo', color: '#4aa3e0', role: 'editor', selection: ['ent_44ab', 'ent_44ac', 'ent_44ad'], editing: 'ent_44ab', camera: [[3400, 5200, 60], [1, 0, -0.3]] },
+    { clientId: 'cli_c', name: 'Charlie', color: '#e06a4a', role: 'viewer', selection: [], editing: '', camera: [[900, 300, 90], [0, -1, -0.5]] }];
+  var fail = hash.indexOf('!fail') >= 0;
+  var K5 = ['lobby.create', 'lobby.join', 'lobby.leave', 'branch.create', 'branch.switch', 'branch.merge', 'branch.delete',
+    'snapshot.save', 'snapshot.list', 'snapshot.diff', 'snapshot.restore', 'identity.set', 'camera.goto', 'console.open', 'prefs.set'];
+  if (fail && K5.indexOf(name) >= 0) return { ok: false, error: 'not-implemented', message: 'Preview: this action is refused on purpose (#fail).' };
+  switch (name) {
+    case 'info':
+      if (hash.indexOf('!offline') >= 0) return { addon: '0.0.0', arma: '2.22 (preview)', profile: 'Preview', displayName: 'Preview', connected: false, listening: false, clientId: '', sessionId: '', url: '127.0.0.1:8090', revision: 0, branch: 'main', lang: 'en', color: '#ffb000ff', world: 'Altis', peers: [] };
+      if (hash.indexOf('!nosession') >= 0) return { addon: '0.0.0', arma: '2.22 (preview)', profile: 'Preview', displayName: 'Preview', connected: true, listening: true, clientId: 'cli_me', sessionId: '', url: '127.0.0.1:8090', revision: 0, branch: 'main', lang: 'en', color: '#ffb000ff', world: 'Altis', peers: [] };
+      return { addon: '0.0.0', arma: '2.22 (preview)', profile: 'Preview', displayName: 'Preview', connected: true, listening: false, clientId: 'cli_me',
+        sessionId: 'sess_preview', url: '127.0.0.1:8090', revision: 128, branch: 'main', lang: hash.indexOf('!fr') >= 0 ? 'fr' : 'en', color: '#ffb000ff', world: 'Altis', peers: empty ? [] : presence };
+    case 'query':
+      switch (args[0]) {
+        case 'status': return { serverVersion: '0.0.0', protocol: 1, sessionId: 'sess_preview', revision: 128, clients: empty ? [me] : peers };
+        case 'sessions': return { v: 1, server: '0.0.0', lobbies: empty ? [] : [
+          { sessionId: 'sess_a', title: 'Operation Night Owl', topic: '', hostName: 'Alpha', players: 3, maxPlayers: 8, hasPassword: false, revision: 412, world: 'Altis', visibility: 'public', requiredMods: [{ mod: '@RHSUSAF', classes: 12 }, { mod: '@CUP_Terrains', classes: 3 }, { mod: '@ACE', classes: 40 }] },
+          { sessionId: 'sess_b', title: 'Range rebuild', topic: '', hostName: 'Delta', players: 1, maxPlayers: 4, hasPassword: true, revision: 12, world: 'Altis', visibility: 'public', requiredMods: [] },
+          { sessionId: 'sess_c', title: 'Coastal assault', topic: '', hostName: 'Echo', players: 2, maxPlayers: 6, hasPassword: false, revision: 77, world: 'Stratis', visibility: 'public', requiredMods: [{ mod: '@RHSUSAF', classes: 5 }] }] };
+        case 'git': return { sessionId: 'sess_preview', revision: 128,
+          branches: [{ name: 'main', base: 0, head: 128, commits: 128, by: 'Preview' }, { name: 'feature-roads', base: 90, head: 111, commits: 21, by: 'Bravo' }, { name: 'night-pass', base: 100, head: 104, commits: 4, by: 'Charlie' }],
+          snapshots: empty ? [] : [{ revision: 60, label: 'before-roads', digest: 'a1b2c3d4e5f6', createdAt: now - 3600000, by: 'Bravo' }, { revision: 120, label: 'Preview 902', digest: '0f9e8d7c6b5a', createdAt: now - 120000, by: 'Preview' }],
+          byBranch: { main: ['Preview', 'Charlie'], 'feature-roads': ['Bravo'] }, players: peers };
+        case 'activity': return { sessionId: 'sess_preview', revision: 128, total: 128, presence: [],
+          entries: empty ? [] : [{ revision: 128, author: 'Bravo', text: 'moved ent_44ab', at: now - 20000, branch: 'main', type: 'entity.transform', entityId: 'ent_44ab' },
+            { revision: 127, author: 'Preview', text: 'created B_Soldier_F', at: now - 90000, branch: 'main', type: 'entity.create', entityId: 'ent_91cd' },
+            { revision: 126, author: 'Charlie', text: 'edited attribute skill on ent_7710', at: now - 400000, branch: 'feature-roads', conflict: 1, type: 'entity.attribute', entityId: 'ent_7710' }],
+          authors: [{ name: 'Preview', ops: 71 }, { name: 'Bravo', ops: 40 }, { name: 'Charlie', ops: 17 }] };
+        default: return {};
+      }
+    case 'lobby.create': return { ok: true, data: { sessionId: 'sess_new', code: 'K7Q2-MX' } };
+    case 'lobby.join': case 'lobby.leave': case 'branch.create': case 'branch.switch': case 'branch.delete':
+    case 'snapshot.save': case 'snapshot.list': case 'snapshot.restore': case 'identity.set': case 'console.open':
+      return { ok: true, data: {} };
+    case 'prefs.set': { var pa = (args && args[0]) || {}; mockPrefs = { showPeers: typeof pa.showPeers === 'boolean' ? pa.showPeers : mockPrefs.showPeers, toasts: typeof pa.toasts === 'boolean' ? pa.toasts : mockPrefs.toasts }; return { ok: true, data: { showPeers: mockPrefs.showPeers, toasts: mockPrefs.toasts } }; }
+    case 'camera.goto': return { ok: true, data: { clientId: args && args[0] && args[0].clientId } };
+    case 'branch.merge': {
+      var a = (args && args[0]) || {};
+      if (a.strategy === 'fail') return { ok: false, error: 'merge-conflict', message: 'Merge refused: 2 conflicts, nothing was written.', data: { strategy: 'fail', merged: 0, conflicts: [{ entityId: 'ent_7710', text: 'attribute skill' }, { entityId: 'ent_44ab', text: 'position' }] } };
+      return { ok: true, data: { strategy: a.strategy, merged: 21, conflicts: [] } };
+    }
+    case 'snapshot.diff': return { ok: true, data: { rev: 60, head: 128, changes: [
+      { type: 'entity.create', entityId: 'ent_91cd', class: 'B_Soldier_F', author: 'Preview' },
+      { type: 'entity.transform', entityId: 'ent_44ab', class: 'Land_HBarrier_5_F', author: 'Bravo', text: 'moved 42 m' },
+      { type: 'entity.transform', entityId: 'ent_44ac', class: 'Land_HBarrier_5_F', author: 'Bravo', text: 'moved 42 m' },
+      { type: 'entity.attribute', entityId: 'ent_7710', class: 'B_Soldier_F', author: 'Charlie', text: 'skill' },
+      { type: 'entity.delete', entityId: 'ent_0012', class: 'Land_Cargo20_F', author: 'Charlie' }] } };
+    case 'content.missing':
+      if (hash.indexOf('!none') >= 0 || empty) return { ok: true, data: { total: 0, groups: [] } };
+      return { ok: true, data: { total: 15, groups: [
+        { mod: '@RHSUSAF', count: 12, classes: ['rhs_weap_m4a1', 'rhsusf_army_ocp_rifleman', 'RHS_M2A2', 'rhsusf_m1025_w_m2', 'rhsusf_stryker_m1126_m2_d'] },
+        { mod: '@CUP_Terrains', count: 2, classes: ['CUP_B_nM_Pier', 'CUP_bunker_small'] },
+        { mod: '', count: 1, classes: ['Old_Mod_Crate'] }] } };
+    default: return { ok: true };
+  }
+}

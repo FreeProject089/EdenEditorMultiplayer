@@ -109,8 +109,9 @@ function isFiniteVec(v: unknown, n: number): v is number[] {
  *  (a number), still accepted. Anything else is dropped, not relayed. */
 function sanitizeCamera(v: unknown): unknown {
   if (!Array.isArray(v) || v.length !== 2 || !isFiniteVec(v[0], 3)) return null;
+  if (v[0].some((x: number) => Math.abs(x) > 100000)) return null;
   const d = v[1];
-  if (isFiniteVec(d, 3)) return [v[0].slice(), d.slice()];
+  if (isFiniteVec(d, 3) && Math.hypot(d[0], d[1], d[2]) > 0.001 && Math.hypot(d[0], d[1], d[2]) < 1000) return [v[0].slice(), d.slice()];
   if (typeof d === 'number' && Number.isFinite(d)) return [v[0].slice(), d];
   return null;
 }
@@ -118,6 +119,30 @@ function sanitizeCamera(v: unknown): unknown {
 /** K3 editing: one entity uuid, or ''. */
 function sanitizeEditing(v: unknown): string {
   return typeof v === 'string' && ENTITY_RE.test(v) ? v : '';
+}
+
+/** K7: one live edit frame's items. Invalid items are dropped, at most
+ *  MAX_LIVE_ITEMS are kept, positions/rotations must be finite and bounded. */
+const MAX_LIVE_ITEMS = 32;
+function sanitizeLiveItems(v: unknown): { entityId: string; pos: number[]; rot: number[] }[] {
+  if (!Array.isArray(v)) return [];
+  const out: { entityId: string; pos: number[]; rot: number[] }[] = [];
+  const cap = Math.min(v.length, MAX_LIVE_ITEMS * 2);
+  for (let i = 0; i < cap; i++) {
+    const it = v[i];
+    if (out.length >= MAX_LIVE_ITEMS) break;
+    if (!it || typeof it !== 'object') continue;
+    const o = it as Record<string, unknown>;
+    const id = sanitizeEditing(o.entityId);
+    if (!id || !isFiniteVec(o.pos, 3) || o.pos.some((x: number) => Math.abs(x) > 100000)) continue;
+    let rot: number[] = [0, 0, 0];
+    if (o.rot !== undefined) {
+      if (!isFiniteVec(o.rot, 3) || o.rot.some((x: number) => Math.abs(x) > 100000)) continue;
+      rot = o.rot.slice();
+    }
+    out.push({ entityId: id, pos: o.pos.slice(), rot });
+  }
+  return out;
 }
 
 function sanitizeSelection(v: unknown): string[] {
@@ -184,6 +209,6 @@ function presenceName(v: unknown): string | undefined { return cleanText(v, MAX_
 
 module.exports = {
   updatePresence, presenceList, sanitizeColor, sanitizeHexColor, hexToRgba, defaultColor, clientColor,
-  sanitizeCamera, sanitizeEditing, sanitizeSelection, presenceName,
+  sanitizeCamera, sanitizeEditing, sanitizeLiveItems, sanitizeSelection, presenceName,
   PEER_COLORS, INBOUND_MIN_INTERVAL_MS, FANOUT_INTERVAL_MS, MAX_SELECTION, MAX_NAME
 };

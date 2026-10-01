@@ -1,0 +1,213 @@
+import ctypes, socket, threading, hashlib, base64, struct, time, json, sys, os
+
+# Out-of-engine self-test of the transport extension (Windows, 64-bit Python).
+#   python extension/ext_selftest.py [path	o\EEM_x64.dll]
+# Starts a scripted WebSocket server on 127.0.0.1:18090 and drives the DLL through
+# the same RVExtensionArgs entry point Arma uses. It proves: poll output is always
+# well-formed and inside the 10240-byte buffer, an oversized frame arrives as
+# ext.chunk parts that reassemble byte-identical (quotes, backslashes, newlines,
+# multibyte), listen mode sends no join, and a reconnect replays the last join.
+# NOT proven here: the real in-engine outputSize.
+HERE = os.path.dirname(os.path.abspath(__file__))
+DLL = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, '..', 'build', 'dll', 'EEM_x64.dll')
+dll = ctypes.WinDLL(os.path.abspath(DLL))
+dll.RVExtensionArgs.argtypes = [ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.POINTER(ctypes.c_char_p), ctypes.c_int]
+dll.RVExtensionArgs.restype = ctypes.c_int
+
+def call(fn, *args, size=10240):
+    buf = ctypes.create_string_buffer(size)
+    arr = (ctypes.c_char_p * max(1, len(args)))(*[a.encode('utf-8') for a in args])
+    rc = dll.RVExtensionArgs(buf, size, fn.encode(), arr, len(args))
+    return rc, buf.value.decode('utf-8')
+
+received = []          # frames the server received from the DLL
+srv_ready = threading.Event()
+send_after = []        # frames to push once the client is connected
+
+def ws_frame(payload: bytes):
+    n = len(payload)
+    if n < 126: h = bytes([0x81, n])
+    elif n < 65536: h = bytes([0x81, 126]) + struct.pack('>H', n)
+    else: h = bytes([0x81, 127]) + struct.pack('>Q', n)
+    return h + payload
+
+def read_frames(conn, out):
+    conn.settimeout(0.3)
+    buf = b''
+    while True:
+        try:
+            d = conn.recv(65536)
+            if not d: return
+            buf += d
+        except socket.timeout:
+            pass
+        except Exception:
+            return
+        while len(buf) >= 2:
+            op = buf[0] & 0x0F; ln = buf[1] & 0x7F; off = 2
+            if ln == 126:
+                if len(buf) < 4: break
+                ln = struct.unpack('>H', buf[2:4])[0]; off = 4
+            elif ln == 127:
+                if len(buf) < 10: break
+                ln = struct.unpack('>Q', buf[2:10])[0]; off = 10
+            masked = buf[1] & 0x80
+            need = off + (4 if masked else 0) + ln
+            if len(buf) < need: break
+            mk = buf[off:off+4] if masked else b''
+            pl = buf[off + (4 if masked else 0):need]
+            if masked: pl = bytes(b ^ mk[i % 4] for i, b in enumerate(pl))
+            buf = buf[need:]
+            if op == 1: out.append(pl.decode('utf-8'))
+        if stop.is_set(): return
+
+stop = threading.Event()
+conns = []
+
+def server():
+    ls = socket.socket(); ls.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    ls.bind(('127.0.0.1', 18090)); ls.listen(4); srv_ready.set()
+    ls.settimeout(0.5)
+    while not stop.is_set():
+        try:
+            c, _ = ls.accept()
+        except socket.timeout:
+            continue
+        data = b''
+        while b'\r\n\r\n' not in data: data += c.recv(4096)
+        key = [l.split(b': ')[1] for l in data.split(b'\r\n') if l.lower().startswith(b'sec-websocket-key')][0]
+        acc = base64.b64encode(hashlib.sha1(key + b'258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest())
+        c.sendall(b'HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ' + acc + b'\r\n\r\n')
+        conns.append(c)
+        threading.Thread(target=read_frames, args=(c, received), daemon=True).start()
+
+threading.Thread(target=server, daemon=True).start()
+srv_ready.wait()
+
+ok = True
+def check(name, cond, detail=''):
+    global ok
+    print(('PASS ' if cond else 'FAIL ') + name + ' ' + detail)
+    if not cond: ok = False
+
+# ---- openConsole before any connect has no server address to build from: refused, opens nothing
+rc, out = call('openConsole', 'git')
+check('openConsole before connect is refused', out == 'error:not-connected', out)
+
+# ---- listen mode: connect with EMPTY sessionId
+rc, out = call('connect', 'ws://127.0.0.1:18090', '', 'client1', 'Tester')
+check('connect ok', rc == 0 and out == 'ok', out)
+time.sleep(1.0)
+check('listen-mode connect sends NO join', not any('session.join' in f for f in received), str(received))
+# SQF sends session.list
+lst = '{"v":1,"kind":"session.list","clientId":"client1","name":"Tester","caps":["frag"]}'
+rc, out = call('send', '"' + lst.replace('"', '""') + '"')
+time.sleep(0.8)
+check('session.list arrived', any('session.list' in f for f in received), str(received))
+
+# ---- inbound: small, huge (with quotes, backslashes, unicode, newlines), small
+small1 = json.dumps({"v": 1, "kind": "presence.state", "clients": []})
+big_obj = {"v": 1, "kind": "session.state", "ops": [{"operationId": "op_%d" % i, "payload": {"name": 'quo"te \\ back \n nl ' + chr(233) + chr(0x6f22) + ' ' + 'x' * 40}} for i in range(700)]}
+big = json.dumps(big_obj, ensure_ascii=False)
+small2 = json.dumps({"v": 1, "kind": "lock.state", "locks": []})
+print('big frame bytes', len(big.encode('utf-8')))
+c = conns[-1]
+c.sendall(ws_frame(small1.encode())); c.sendall(ws_frame(big.encode('utf-8'))); c.sendall(ws_frame(small2.encode()))
+time.sleep(1.0)
+
+frames = []
+chunks = {}
+polls = 0
+maxlen = 0
+for _ in range(200):
+    rc, out = call('poll', '100')
+    polls += 1
+    maxlen = max(maxlen, len(out.encode('utf-8')))
+    arr = json.loads(out)          # must ALWAYS be well-formed JSON
+    if not arr and polls > 5 and len(frames) >= 2 and not chunks: break
+    for m in arr:
+        if m.get('kind') == 'ext.chunk':
+            chunks.setdefault(m['id'], {})[m['i']] = m['d']
+            if len(chunks[m['id']]) == m['n']:
+                frames.append(''.join(chunks[m['id']][i] for i in range(m['n'])))
+                del chunks[m['id']]
+        else:
+            frames.append(json.dumps(m, ensure_ascii=False))
+    if len(frames) >= 3: break
+check('every poll output well-formed and within the buffer', maxlen < 10240, 'maxlen=%d' % maxlen)
+check('3 frames delivered', len(frames) == 3, 'got %d' % len(frames))
+if len(frames) == 3:
+    kinds = [json.loads(f)['kind'] for f in frames]
+    check('order preserved', kinds == ['presence.state', 'session.state', 'lock.state'], str(kinds))
+    check('big frame identical after reassembly', json.loads(frames[1]) == big_obj)
+rc, out = call('poll', '100')
+check('inbox empty afterwards', out == '[]', out[:80])
+
+# ---- reconnect replays the last join frame
+jn = '{"v":1,"kind":"session.join","sessionId":"abc","clientId":"client1","name":"Tester","caps":["frag"],"since":7}'
+call('send', '"' + jn.replace('"', '""') + '"')
+time.sleep(0.8)
+n_before = sum('session.join' in f for f in received)
+conns[-1].close()
+time.sleep(6)
+n_after = sum('session.join' in f for f in received)
+check('reconnect replays the session.join', n_after > n_before, 'before=%d after=%d' % (n_before, n_after))
+
+# ---- the resume token is spliced into the replayed join (server refuses a rejoin without it)
+tok = 'ab' * 32
+rc, out = call('resume', tok)
+check('resume accepted', rc == 0 and out == 'ok', out)
+rc, out = call('resume', 'not hex!')
+check('resume rejects a non-hex token', rc != 0, out)
+time.sleep(0.5)
+conns[-1].close()
+time.sleep(6)
+last = [f for f in received if 'session.join' in f][-1]
+check('replayed join carries the resumeToken', ('"resumeToken":"' + tok + '"') in last and json.loads(last).get('sessionId') == 'abc', last[:120])
+
+# ---- openConsole: URL built from the connect address only, scheme/view checks, rate limit.
+# EEM_OPEN_CAPTURE makes the DLL append the URL to a file instead of opening a browser;
+# EEM_LAUNCHER_PORT points the launcher probe at a port this script controls.
+import tempfile
+cap = os.path.join(tempfile.gettempdir(), 'eem_open_capture_%d.txt' % os.getpid())
+if os.path.exists(cap): os.remove(cap)
+os.environ['EEM_OPEN_CAPTURE'] = cap
+kernel = ctypes.WinDLL('kernel32')
+kernel.SetEnvironmentVariableW('EEM_OPEN_CAPTURE', cap)   # the DLL reads the process block, not os.environ
+def captured():
+    return open(cap).read().split() if os.path.exists(cap) else []
+def free_port():
+    t = socket.socket(); t.bind(('127.0.0.1', 0)); p = t.getsockname()[1]; t.close(); return p
+dead = free_port()
+kernel.SetEnvironmentVariableW('EEM_LAUNCHER_PORT', str(dead))
+
+call('connect', 'ws://127.0.0.1:18090', '', 'client1', 'Tester'); time.sleep(0.5)
+
+rc, out = call('openConsole', '"git"')
+check('no launcher: opens the server console', out == 'server', out)
+check('server URL is built from the connect address', captured() == ['http://127.0.0.1:18090/admin/#git'], str(captured()))
+for bad in ['', 'a b', 'GIT', 'x/../y', 'a' * 25, 'git#x', 'git?x=1', 'http://evil', '..']:
+    rc, out = call('openConsole', bad)
+    check('bad view refused: %r' % bad[:30], out == 'error:bad-view', out)
+check('refused views opened nothing', len(captured()) == 1, str(captured()))
+
+rc, out = call('openConsole', 'activity')
+check('a second open inside 2 s is rate-limited', out == 'error:rate-limited', out)
+time.sleep(2.2)
+lst = socket.socket(); lst.bind(('127.0.0.1', 0)); lst.listen(1)
+lport = lst.getsockname()[1]
+kernel.SetEnvironmentVariableW('EEM_LAUNCHER_PORT', str(lport))
+rc, out = call('openConsole', 'activity')
+check('launcher answering: opens the launcher', out == 'launcher', out)
+check('launcher URL is loopback + view hash', captured()[-1] == 'http://127.0.0.1:%d/#activity' % lport, str(captured()))
+lst.close()
+check('every captured URL is http(s)', all(u.startswith('http://') or u.startswith('https://') for u in captured()), str(captured()))
+check('no URL carries anything but the fixed hosts', all(u.startswith('http://127.0.0.1:') for u in captured()), str(captured()))
+kernel.SetEnvironmentVariableW('EEM_OPEN_CAPTURE', None)
+kernel.SetEnvironmentVariableW('EEM_LAUNCHER_PORT', None)
+if os.path.exists(cap): os.remove(cap)
+
+call('disconnect')
+stop.set()
+print('RESULT', 'OK' if ok else 'FAILED')
+sys.exit(0 if ok else 1)

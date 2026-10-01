@@ -12,7 +12,7 @@
     _op set ["type", "entity.delete"];
     _op set ["timestamp", floor diag_tickTime * 1000];
     _op set ["payload", createHashMap];
-    private _ci = 6;
+    private _ci = 0; // all3DENEntities index 0 = OBJECTS (measured, RPT shape line), not 6
     if ((count _old) >= 5) then { _ci = _old select 4; };
     _op set ["_pre", [_old select 2, _ci]];
     _op

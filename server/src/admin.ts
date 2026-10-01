@@ -11,6 +11,18 @@
 //   POST /admin/api/kick     { sessionId, clientId } -> { ok }
 // Token: query ?token= or header x-eem-admin.
 //
+// Session mutations (same frames and checks as the websocket path, see
+// docs/BRANCHES.md): POST with { sessionId, ... }, answered { ok, data } or
+// { ok: false, error, message, data? } with status 200; 403 admin-denied when
+// neither credential is valid.
+//   POST /admin/api/branch { action: create|switch|delete|merge, name, from, into, strategy, clientId? }
+//   POST /admin/api/snapshot { label? }             (also works for a member)
+//   POST /admin/api/snapshot/diff    { id | revision | rev }
+//   POST /admin/api/snapshot/restore { id | revision | rev }
+// Credentials: the admin token (acts as the session host, or as `clientId` for
+// a branch switch), OR a member's own clientId + resumeToken (body, or header
+// x-eem-token), which acts as that member with that member's role rights.
+//
 // Read-only session views (git, activity, presence, session) are ALSO open to a
 // session member: a request that carries the session's join code (header
 // x-eem-code, or ?code=) is served for that one session, provided the session
@@ -80,6 +92,14 @@ export interface AdminDeps {
   /** Close a session for good (notify + drop peers + forget on disk). Optional:
    *  without it the admin route only unregisters the in-memory session. */
   dropSession?(session: SessionState): void;
+  /** Run one v:1 frame as a session member and return what the handler sent.
+   *  The branch and snapshot routes below go through it: one implementation,
+   *  the same role checks as the websocket path. */
+  runAs(session: SessionState, actorId: string, msg: Record<string, unknown>, forward: boolean): WsMessage[];
+  /** The member an admin-token call acts as (the named client, else the host). */
+  adminActor(session: SessionState, want: unknown): string | null;
+  /** The member named by clientId when `token` is its resume token, else null. */
+  memberActor(session: SessionState, clientId: unknown, token: unknown): string | null;
 }
 
 function createAdmin(deps: AdminDeps): {
@@ -280,6 +300,71 @@ function createAdmin(deps: AdminDeps): {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ log: eventLog.filter((e) => e.seq > since).slice(-300) }));
       return true;
+    }
+    if (req.method === 'POST' && (path === '/admin/api/branch' || path === '/admin/api/snapshot/diff' || path === '/admin/api/snapshot/restore' || path === '/admin/api/snapshot')) {
+      let body: Record<string, unknown> = {};
+      try { const pj = JSON.parse(await readBody(req)); body = pj && typeof pj === 'object' && !Array.isArray(pj) ? pj : {}; } catch (_) { body = {}; }
+      const send = (code: number, obj: unknown): boolean => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); return true; };
+      const s = sessions.get(String(body.sessionId || ''));
+      // A member acts with its own credentials and rights; otherwise the admin
+      // token is required. An unknown session answers like a bad credential so
+      // the route cannot be used to probe which ids exist.
+      const th = req.headers['x-eem-token'];
+      const presented = typeof body.resumeToken === 'string' ? body.resumeToken : (Array.isArray(th) ? th[0] : th);
+      let actor: string | null = null;
+      let isAdminCall = false;
+      if (s && presented) actor = deps.memberActor(s, body.clientId, presented);
+      if (!actor && tokenOk(req, url, body)) {
+        if (!s) return send(200, { ok: false, error: 'unknown-session', message: 'unknown session' });
+        isAdminCall = true;
+      } else if (!actor) return send(403, { error: 'admin-denied' });
+      if (!s) return send(403, { error: 'admin-denied' });
+      // Snapshot save by an admin keeps the original direct path (no member needed).
+      if (path === '/admin/api/snapshot' && isAdminCall) {
+        const snap = takeSnapshot(s, typeof body.label === 'string' && body.label ? body.label.slice(0, 80) : 'admin');
+        return send(200, { ok: true, revision: snap.revision, digest: snap.digest });
+      }
+      if (isAdminCall) actor = deps.adminActor(s, path === '/admin/api/branch' && body.action === 'switch' ? body.clientId : undefined);
+      if (!actor) return send(200, { ok: false, error: 'no-actor', message: 'the session has no host to act as' });
+      const str = (k: string, max: number): string => (typeof body[k] === 'string' ? (body[k] as string).slice(0, max) : '');
+      let frame: Record<string, unknown>;
+      let okKinds: string[];
+      if (path === '/admin/api/branch') {
+        const action = str('action', 16);
+        if (action === 'create') {
+          frame = { kind: 'branch.create', name: str('name', 64), label: str('label', 80) };
+          if (str('from', 64)) frame.from = str('from', 64);
+          okKinds = ['branch.state'];
+        } else if (action === 'switch') { frame = { kind: 'branch.switch', name: str('name', 64) }; okKinds = ['branch.state']; }
+        else if (action === 'delete') { frame = { kind: 'branch.delete', name: str('name', 64) }; okKinds = ['branch.deleted']; }
+        else if (action === 'merge') {
+          frame = { kind: 'branch.merge', from: str('from', 64) || str('name', 64), into: str('into', 64) || 'main', strategy: str('strategy', 8) || 'fail' };
+          if (frame.strategy !== 'fail' && frame.strategy !== 'ours' && frame.strategy !== 'theirs') return send(200, { ok: false, error: 'bad-strategy', message: 'fail, ours or theirs' });
+          okKinds = ['branch.merged', 'branch.mergeFailed'];
+        } else return send(200, { ok: false, error: 'unknown-action', message: 'create, switch, delete or merge' });
+      } else if (path === '/admin/api/snapshot') {
+        frame = { kind: 'snapshot.create', label: str('label', 80) || 'manual' };
+        okKinds = ['snapshot.saved'];
+      } else {
+        frame = { kind: path === '/admin/api/snapshot/diff' ? 'snapshot.diff' : 'snapshot.restore' };
+        if (str('id', 64)) frame.id = str('id', 64);
+        else {
+          const rv = Number.isInteger(body.revision) ? body.revision : (Number.isInteger(body.rev) ? body.rev : undefined);
+          if (rv === undefined || (rv as number) < 0) return send(200, { ok: false, error: 'bad-revision', message: 'a snapshot id or revision is required' });
+          frame.revision = rv;
+        }
+        okKinds = [path === '/admin/api/snapshot/diff' ? 'snapshot.diffState' : 'snapshot.restored'];
+      }
+      const frames = deps.runAs(s, actor, frame, isAdminCall && path === '/admin/api/branch');
+      const errF = frames.find((f) => f.kind === 'error');
+      if (errF) return send(200, { ok: false, error: String(errF.code || 'refused'), message: String(errF.detail || errF.code || 'refused') });
+      const got = frames.find((f) => okKinds.indexOf(f.kind) >= 0);
+      if (!got) return send(200, { ok: false, error: 'no-result', message: 'the server did not answer the ' + String(frame.kind) + ' request' });
+      const data: Record<string, unknown> = Object.assign({}, got);
+      delete data.v; delete data.kind;
+      if (got.kind === 'branch.mergeFailed') return send(200, { ok: false, error: 'merge-conflict', message: String(got.summary || 'conflicts'), data });
+      if (got.kind === 'snapshot.saved') return send(200, { ok: true, revision: got.revision, digest: got.digest, data });
+      return send(200, { ok: true, data });
     }
     if (req.method === 'POST' && (path === '/admin/api/snapshot' || path === '/admin/api/close' || path === '/admin/api/kick')) {
       let body: Record<string, unknown> = {};

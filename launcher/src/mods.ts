@@ -15,6 +15,10 @@
 import type { PresetMod, LocalMod } from '../../server/src/armamods.ts';
 const fs = require('node:fs');
 const path = require('node:path');
+import type { DiscoveredMod, SourceOpts } from './modsources.ts';
+const modsources: {
+  discoverAll(o: SourceOpts): DiscoveredMod[];
+} = require('./modsources.ts');
 const armamods: {
   scanLocalMods(dir: string): LocalMod[];
   readModPreset(content: string): { mods: PresetMod[]; meta: { isPreset: boolean; modCount: number; reject?: string } };
@@ -81,8 +85,9 @@ function sanitiseEntry(raw: unknown): EnabledMod | null {
   if (!name) return null;
   const folderRaw = typeof o.folder === 'string' ? o.folder.trim() : '';
   // A folder becomes part of a command line, so it is validated, not trusted.
-  // No @, no path separator, no spaces.
-  const folder = /^@[A-Za-z0-9_.-]+$/.test(folderRaw) ? folderRaw : '';
+  // Leading @, no path separator, no shell characters (a space is allowed: the
+  // Workshop folders carry their title).
+  const folder = /^@[A-Za-z0-9_. -]+$/.test(folderRaw) ? folderRaw : '';
   const idRaw = typeof o.workshopId === 'string' ? o.workshopId : '';
   const workshopId = /^[0-9]{1,20}$/.test(idRaw) ? idRaw : '';
   return {
@@ -154,6 +159,17 @@ function saveSet(state: ModState, name: unknown, keys: unknown): { ok: true; set
   sets.unshift({ name: clean, keys: list, updatedAt: Date.now() });
   state.activationSets = sets.slice(0, MAX_SETS);
   return { ok: true, sets: state.activationSets };
+}
+
+/** Remove an activation set by name. The other sets and every mod flag stay as they are. */
+function deleteSet(state: ModState, name: unknown): { ok: true; sets: ActivationSet[] } | { ok: false; error: string } {
+  if (typeof name !== 'string' || !name.trim()) return { ok: false, error: 'set name is required' };
+  const want = name.trim().toLowerCase();
+  const before = state.activationSets || [];
+  const after = before.filter((s) => s.name.toLowerCase() !== want);
+  if (after.length === before.length) return { ok: false, error: `no such activation set: ${name}` };
+  state.activationSets = after;
+  return { ok: true, sets: after };
 }
 
 /** Turn an activation set into the enabled-flag list the toggle path uses. */
@@ -234,11 +250,11 @@ function writeState(dataDir: string, st: ModState): { ok: boolean; error?: strin
  */
 function mergeDiscovered(state: ModState, discovered: { folder: string; name: string; workshopId: string; source: 'steam' | 'local' }[]): ModState {
   const byKey = new Map<string, EnabledMod>();
-  for (const m of state.mods) {
-    byKey.set((m.workshopId ? 'w:' + m.workshopId : 'f:' + m.folder.toLowerCase()) || 'n:' + m.name.toLowerCase(), m);
-  }
+  const keyOf = (m: { folder: string; name: string; workshopId: string }): string =>
+    m.workshopId ? 'w:' + m.workshopId : (m.folder ? 'f:' + m.folder.toLowerCase() : 'n:' + m.name.toLowerCase());
+  for (const m of state.mods) byKey.set(keyOf(m), m);
   for (const d of discovered.slice(0, MAX_ITEMS)) {
-    const key = d.workshopId ? 'w:' + d.workshopId : 'f:' + d.folder.toLowerCase();
+    const key = keyOf(d);
     const existing = byKey.get(key);
     if (existing) {
       // Refresh the label, keep the choice.
@@ -260,46 +276,81 @@ function mergeDiscovered(state: ModState, discovered: { folder: string; name: st
   return { ...state, mods: Array.from(byKey.values()).slice(0, MAX_ITEMS) };
 }
 
-/** A mod can be put on the Arma command line only if it has a usable @folder. */
-function isFolderRepresentable(m: { folder: string; name: string }): boolean {
-  const raw = m.folder || m.name;
-  if (typeof raw !== 'string') return false;
-  const folder = raw.trim().startsWith('@') ? raw.trim() : '@' + raw.trim().replace(/^[@\s]+/, '');
-  return /^@[A-Za-z0-9_.\-]+$/.test(folder);
+/** What the state needs to know about a discovered mod. */
+function asEntry(d: DiscoveredMod): { folder: string; name: string; workshopId: string; source: 'steam' | 'local' } {
+  return {
+    folder: d.folder && /^@[A-Za-z0-9_. -]+$/.test(d.folder) ? d.folder : '',
+    name: d.name || d.folder || d.workshopId,
+    workshopId: d.workshopId,
+    source: d.workshopId ? 'steam' : 'local'
+  };
 }
 
+/** Find the disk entry for a stored mod: workshop id, then folder, then name. */
+function findDiscovered(list: DiscoveredMod[], m: { folder: string; name: string; workshopId: string }): DiscoveredMod | null {
+  if (m.workshopId) {
+    const w = list.find((d) => d.workshopId === m.workshopId);
+    if (w) return w;
+  }
+  if (m.folder) {
+    const f = list.find((d) => d.folder && d.folder.toLowerCase() === m.folder.toLowerCase());
+    if (f) return f;
+  }
+  return list.find((d) => !d.workshopId && !d.folder && d.name === m.name) || null;
+}
+
+/** Where the launcher reads mods from besides the game folder. */
+interface MoreSources { steamRoots?: string[]; launcherDir?: string | null }
+
 /** Everything the mods page needs in one payload. */
-function describe(dataDir: string, armaDir: string, eemFolder: string) {
+function describe(dataDir: string, armaDir: string, eemFolder: string, more?: MoreSources) {
   const local = armamods.scanLocalMods(armaDir);
-  const state = mergeDiscovered(readState(dataDir), local.map((m: LocalMod) => ({
-    folder: m.folder,
-    name: m.name,
-    workshopId: '',
-    source: 'local' as const
-  })));
+  const discovered = modsources.discoverAll({ armaDir, steamRoots: more && more.steamRoots, launcherDir: more && more.launcherDir });
+  const state = mergeDiscovered(readState(dataDir), discovered.map(asEntry));
   const enabled = state.mods.filter((m: { enabled: boolean }) => m.enabled);
-  const representable = enabled.filter(isFolderRepresentable);
-  const needsPreset = enabled.filter((m: { folder: string; name: string }) => !isFolderRepresentable(m));
+
+  // -mod= comes from the DISK scan only (d.arg), never from stored text. An
+  // enabled mod that is not on disk (typically one imported from a preset) has
+  // no path to hand Arma and is counted as needing the preset.
+  const args: string[] = [eemFolder];
+  const seen = new Set<string>([eemFolder.toLowerCase()]);
+  const TEST_VARIANT = new Set(['@eem-test', '@eem_test', '@eemtest']);
+  let onCli = 0;
+  let needsPreset = 0;
+  for (const m of enabled) {
+    const d = findDiscovered(discovered, m);
+    if (!d || !d.arg) { needsPreset += 1; continue; }
+    const k = d.arg.toLowerCase();
+    if (TEST_VARIANT.has(k) || seen.has(k)) continue;
+    seen.add(k);
+    args.push(d.arg);
+    onCli += 1;
+  }
 
   return {
     armaDir,
     eemFolder,
     localMods: local,
-    mods: state.mods,
+    discovered: discovered.map((d) => ({
+      key: d.key, name: d.name, source: d.source, origin: d.origin, folder: d.folder,
+      workshopId: d.workshopId, path: d.path, sizeBytes: d.sizeBytes
+    })),
+    mods: state.mods.map((m) => {
+      const d = findDiscovered(discovered, m);
+      return Object.assign({}, m, {
+        origin: d ? d.origin : 'preset',
+        sizeBytes: d ? d.sizeBytes : 0,
+        path: d ? d.path : '',
+        onDisk: !!d
+      });
+    }),
     enabledCount: enabled.length,
     // The value that actually goes on the command line.
-    modArg: armamods.buildModArgument(
-      representable.map((m) => ({ folder: m.folder, name: m.folder || m.name })),
-      { eemFolder }
-    ),
-    // HONEST COUNTING. A Workshop mod has no @folder: Arma's launcher resolves
-    // those from the preset, not from -mod=. So an enabled set of 52 Workshop
-    // mods yields a -mod= line of a dozen entries, and applying only that line
-    // would silently give the user a tenth of the mods they ticked. The UI says
-    // so and points at the preset export instead of pretending the line is
-    // complete.
-    onCommandLine: representable.length,
-    needsPreset: needsPreset.length,
+    modArg: args.join(';'),
+    // HONEST COUNTING: an enabled mod with no path on this machine cannot be on
+    // the -mod= line, and the UI says so rather than pretending it is complete.
+    onCommandLine: onCli,
+    needsPreset,
     extraArgs: state.extraArgs,
     // How many mods each saved set would enable RIGHT NOW. A set that names a
     // mod which has since been uninstalled still applies, it just enables fewer
@@ -362,7 +413,95 @@ function preset(content: string): { ok: boolean; mods: PresetMod[]; reason?: str
   return { ok: true, mods: parsed, modCount: parsed.length };
 }
 
+
+// ---- terrains --------------------------------------------------------------
+/** The terrains that ship with the game, by worldName (what `worldName` returns
+ *  in Eden and what the lobby carries). `dlc` is only a label. */
+const OFFICIAL_TERRAINS: { world: string; dlc: string }[] = [
+  { world: 'Altis', dlc: 'Arma 3' },
+  { world: 'Stratis', dlc: 'Arma 3' },
+  { world: 'Malden', dlc: 'Arma 3: Malden' },
+  { world: 'Tanoa', dlc: 'Arma 3: Apex' },
+  { world: 'Enoch', dlc: 'Arma 3: Contact' },
+  { world: 'VR', dlc: 'Arma 3' }
+];
+
+const HEADER_BYTES = 256 * 1024;
+
+/**
+ * The names of the .wrp files listed in a PBO header. A PBO starts with a
+ * table of entries (name, then five little-endian uint32), ended by an entry
+ * with an empty name, so the terrain a mod adds is found WITHOUT unpacking the
+ * archive: a terrain PBO is gigabytes and only its first bytes are read.
+ * A file that does not parse yields [], never a throw and never a guess.
+ */
+function pboWorlds(file: string): string[] {
+  let fd = -1;
+  try {
+    fd = fs.openSync(file, 'r');
+    const buf = Buffer.alloc(HEADER_BYTES);
+    const n = fs.readSync(fd, buf, 0, HEADER_BYTES, 0);
+    const out: string[] = [];
+    let pos = 0;
+    const cstr = (): string | null => {
+      const end = buf.indexOf(0, pos);
+      if (end < 0 || end >= n) return null;
+      const s = buf.toString('latin1', pos, end);
+      pos = end + 1;
+      return s;
+    };
+    for (let guard = 0; guard < 8192 && pos < n; guard++) {
+      const name = cstr();
+      if (name === null || pos + 20 > n) break;
+      const method = buf.readUInt32LE(pos);
+      pos += 20;
+      if (name === '') {
+        // The first empty entry may carry product properties ("Vers"): skip the
+        // key/value strings up to the empty key. Any other empty entry ends the table.
+        if (method !== 0x56657273) break;
+        for (let i = 0; i < 64; i++) { const k = cstr(); if (k === null || k === '') break; if (cstr() === null) break; }
+        continue;
+      }
+      const m = /([^\\/]+)\.wrp$/i.exec(name);
+      if (m) out.push(m[1]);
+    }
+    return out;
+  } catch (_) {
+    return [];
+  } finally {
+    if (fd >= 0) { try { fs.closeSync(fd); } catch (_) { /* nothing to close */ } }
+  }
+}
+
+/** Terrains available on this machine: the official ones, and the ones found in
+ *  the addons of the @mod folders next to the game. Read-only. */
+function scanTerrains(armaDir: string): { world: string; label: string; source: 'official' | 'mod'; mod: string; dlc: string }[] {
+  const out: { world: string; label: string; source: 'official' | 'mod'; mod: string; dlc: string }[] = [];
+  const seen = new Set<string>();
+  for (const t of OFFICIAL_TERRAINS) {
+    seen.add(t.world.toLowerCase());
+    out.push({ world: t.world, label: t.world, source: 'official', mod: '', dlc: t.dlc });
+  }
+  let entries: string[] = [];
+  try { entries = fs.readdirSync(armaDir); } catch (_) { return out; }
+  for (const e of entries.sort()) {
+    if (!e.startsWith('@')) continue;
+    const addons = path.join(armaDir, e, 'addons');
+    let pbos: string[] = [];
+    try { pbos = fs.readdirSync(addons).filter((f: string) => f.toLowerCase().endsWith('.pbo')); } catch (_) { continue; }
+    for (const f of pbos.slice(0, 400)) {
+      for (const w of pboWorlds(path.join(addons, f))) {
+        const key = w.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push({ world: w, label: w, source: 'mod', mod: e, dlc: '' });
+      }
+    }
+  }
+  return out;
+}
+
 module.exports = {
-  readState, writeState, mergeDiscovered, describe, entriesFromPreset, exportPreset,
-  preset, stateFile, saveSet, applySet
+  scanTerrains, pboWorlds, readState, writeState, mergeDiscovered, describe, entriesFromPreset, exportPreset,
+  preset, stateFile, saveSet, applySet, deleteSet, asEntry
 };

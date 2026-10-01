@@ -231,7 +231,7 @@ function sessionMeta(session: SessionState): Record<string, unknown> {
   }
   return {
     v: 1, sessionId: session.sessionId, code: session.code, hostId: session.hostId,
-    createdAt: session.createdAt, settings: session.settings, clients, branches,
+    createdAt: session.createdAt, creatorHash: session.creatorHash || '', settings: session.settings, clients, branches,
     deleted: Array.from(session.deletedBranches || [])
   };
 }
@@ -263,6 +263,7 @@ function applyMeta(session: SessionState, meta: unknown, byCode?: Map<string, st
     if (byCode) byCode.set(m.code, session.sessionId);
   }
   if (typeof m.createdAt === 'number') session.createdAt = m.createdAt;
+  if (typeof m.creatorHash === 'string' && /^[0-9a-f]{64}$/.test(m.creatorHash)) session.creatorHash = m.creatorHash;
   if (Array.isArray(m.clients)) {
     for (const c of m.clients.slice(0, 256)) {
       if (!c || typeof c.clientId !== 'string' || !c.clientId || c.clientId.length > 64) continue;

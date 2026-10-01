@@ -21,7 +21,7 @@ function headKey(op: Op): string {
   let k = op.entityId;
   if (op.type === 'connection.add' || op.type === 'connection.remove') k = 'connection|' + String(p.connection) + '|' + String(p.from) + '|' + String(p.to);
   else if (op.type === 'mission.attribute') k = 'mission|' + String(p.section || 'Scenario') + '.' + String(p.key);
-  return b === 'main' ? k : b + '' + k;
+  return b === 'main' ? k : b + '\x01' + k;
 }
 
 /** Record an op in the per-session indexes (dedupe set, revision map, entity

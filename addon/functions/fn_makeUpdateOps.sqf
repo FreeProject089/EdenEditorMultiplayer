@@ -22,8 +22,13 @@
     };
     // name/description/init as attribute ops (first differing key; rest next window).
     // A new [] value means "removed" — not representable as set-attribute: skip.
+    // init is only sent when the session allows it: receivers refuse a
+    // non-empty init unless EEM_allowInit is on (fn_attrAllowed), so sending it
+    // would only produce a permanent digest mismatch on their side.
+    private _allowInit = missionNamespace getVariable ["EEM_allowInit", false];
     private _keys = ["name", "description", "init"];
     {
+      if ((_x != "init") || {_allowInit}) then {
         private _i = 3 + _forEachIndex;
         if (((_oldDump select _i) isNotEqualTo (_newDump select _i)) && {!(((_newDump select _i) isEqualTo []))}) then {
             private _op = createHashMap;
@@ -39,5 +44,6 @@
             _op set ["_pre", _oldDump];
             _out pushBack _op;
         };
+      };
     } forEach _keys;
     _out

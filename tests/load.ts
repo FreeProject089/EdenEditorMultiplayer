@@ -80,6 +80,9 @@ export interface LoadResult {
   distinctStates: number;
   /** Per-client round trip measured on a no-op, ms. Sample, not a benchmark. */
   sampleRttMs: number;
+  /** Error frames the server sent to any client during the run, by code. A
+   *  refused op is not a slow op: it must never be hidden inside "converged". */
+  serverErrors: Record<string, number>;
   /** Set when the session could not be created, so the report says why. */
   sessionError?: string;
 }
@@ -107,7 +110,7 @@ function payloadFor(contention: number, clientIdx: number, opIdx: number, entity
       // keep both, and a field-level last-write-wins would lose one.
       return opIdx % 2 === 0
         ? { type: 'entity.transform', payload: { position: [opIdx, clientIdx, 0] } }
-        : { type: 'entity.attribute', payload: { name: 'description', value: `c${clientIdx}-${opIdx}` } };
+        : { type: 'entity.attribute', payload: { key: 'description', value: `c${clientIdx}-${opIdx}` } };
     case 2:
       if (opIdx % 5 === 0) {
         return { type: 'entity.create', payload: { kind: 'Object', class: 'B_Soldier_F', position: [0, 0, 0], rotation: [0, 0, 0] } };
@@ -187,7 +190,7 @@ async function runLoad(port: number, w: Workload): Promise<LoadResult> {
     return {
       clients: w.clients, opsPerClient: w.opsPerClient, contention: w.contention,
       opsSent: 0, convergeMs: 0, throughputOpsPerSec: 0, fanout: 0,
-      converged: false, stragglers: 0, distinctStates: 0, sampleRttMs: 0,
+      converged: false, stragglers: 0, distinctStates: 0, sampleRttMs: 0, serverErrors: {},
       sessionError: created.detail
     };
   }
@@ -205,7 +208,7 @@ async function runLoad(port: number, w: Workload): Promise<LoadResult> {
   // A round-trip sample, taken before any load, so the reported RTT is not the
   // RTT of a saturated server.
   const rtt0 = Date.now();
-  clients[0].local(makeOp({ sessionId, entityId: mine[0], type: 'entity.attribute', payload: { name: 'probe', value: 'x' } }));
+  clients[0].local(makeOp({ sessionId, entityId: mine[0], type: 'entity.attribute', payload: { key: 'probe', value: 'x' } }));
   await sleep(60);
   const sampleRttMs = Date.now() - rtt0;
 
@@ -241,6 +244,10 @@ async function runLoad(port: number, w: Workload): Promise<LoadResult> {
     received += clients[i].pending.size;
   }
 
+  const serverErrors: Record<string, number> = {};
+  for (const c of clients) {
+    for (const m of c.broadcasts) if (m.kind === 'error') serverErrors[String(m.code)] = (serverErrors[String(m.code)] || 0) + 1;
+  }
   const distinctStates = new Set(clients.map((c) => c.stateKey())).size;
   const stragglers = clients.filter((c) => c.pending.size > 0).length;
   for (const c of clients) c.close();
@@ -256,7 +263,8 @@ async function runLoad(port: number, w: Workload): Promise<LoadResult> {
     converged: ok,
     stragglers,
     distinctStates,
-    sampleRttMs
+    sampleRttMs,
+    serverErrors
   };
 }
 
@@ -277,10 +285,18 @@ function contentionWorkloads(): Workload[] {
   return CONTENTIONS.map((c) => ({ clients: 8, opsPerClient: 8, contention: c.value }));
 }
 
+/**
+ * The relayed control run. Only the FAST link is here: the bad link is a
+ * scenario (tests/scenarios.ts, 'bad-link'), because expressing it needs a
+ * per-client policy and an explicit recovery phase, which this harness has
+ * neither of. (This function used to return the same object for 'good' and
+ * 'bad', so the two profiles differed only by what the caller put in front of
+ * them; the parameter is kept for callers, the duplication is gone.)
+ */
 function networkWorkload(profile: 'good' | 'bad'): Workload {
   return profile === 'good'
     ? { clients: 8, opsPerClient: 8, contention: 2, thinkMs: 4 }
-    : { clients: 8, opsPerClient: 8, contention: 2, thinkMs: 4 };
+    : { clients: 8, opsPerClient: 8, contention: 2, thinkMs: 25, convergeTimeoutMs: 30000 };
 }
 
 module.exports = {
