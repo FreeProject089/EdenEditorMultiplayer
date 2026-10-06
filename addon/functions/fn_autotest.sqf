@@ -1766,7 +1766,10 @@
     // 2 = [group, position]. A create that returns nothing but adds one counts.
     {
         private _wcl61 = _x;
-        for "_fi61" from 0 to 2 do {
+        // Forms 1 (group) and 2 ([group, position]) are measured invalid on
+        // 2026-10-06 ("Type Groupement, Tableau attendu", "2 elements fournis, 3
+        // attendus") and only polluted the RPT; only the position form is tried.
+        for "_fi61" from 0 to 0 do {
             if (!([_w61] call EEM_fnc_entAlive)) then {
                 private _third61 = _pw61;
                 private _skip61 = false;
