@@ -311,6 +311,21 @@ export class SqfShim {
         if (st.connected) this.sendServer({ kind: 'presence.update', sessionId: sid || undefined, clientId: this.clientId, name: st.name, color: st.color });
         return good({ name: st.name, color: st.color });
       }
+      // Mirrors fn_actServerSet / fn_actPrefsSet: validation and refusals, no persistence.
+      case 'server.set': {
+        const u = String((a && a.url) || '').trim();
+        if (u !== '' && !/^wss?:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?(\/\S*)?$/.test(u)) return bad('bad-url', 'ws:// or wss:// address expected');
+        if (st.sessionId) return bad('in-session', 'leave the session first');
+        return good({ url: u || 'ws://127.0.0.1:8090', custom: u !== '' });
+      }
+      case 'prefs.set': {
+        const hasP = !!a && 'showPeers' in a; const hasT = !!a && 'toasts' in a;
+        if (!hasP && !hasT) return bad('bad-request', 'nothing to set');
+        if ((hasP && typeof a.showPeers !== 'boolean') || (hasT && typeof a.toasts !== 'boolean')) return bad('bad-value', 'booleans only');
+        if (hasP) st.showPeers = a.showPeers;
+        if (hasT) st.toasts = a.toasts;
+        return good({ showPeers: st.showPeers !== false, toasts: st.toasts !== false });
+      }
       case 'camera.goto': this.opened.push('camera:' + JSON.stringify(a || args[0] || {})); return good();
       case 'content.missing': return good({ missing: [], summary: '' });
       case 'openLauncher': case 'console.open': {

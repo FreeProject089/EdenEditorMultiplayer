@@ -353,8 +353,9 @@ pass means these inputs were handled, not that other flaws do not exist.
 ### UI click tests (`tests/e2e/ui.e2e.mjs`)
 
 ```bash
-node tests/e2e/ui.e2e.mjs                 # launcher + panel (minutes: every control gets a fresh page load)
-node tests/e2e/ui.e2e.mjs --launcher      # or --panel
+node tests/e2e/ui.e2e.mjs                 # launcher + panel, 4 parallel child processes (~5-8 min)
+node tests/e2e/ui.e2e.mjs --launcher      # or --panel, or --panel --shard=0/3
+node tests/e2e/ui.e2e.mjs --serial        # one process, one browser (~30 min: slower than the CI cap)
 node tests/e2e/ui.e2e.mjs --only=regex --verbose --json=out.json --shots=dir
 ```
 
@@ -384,7 +385,11 @@ observable and nothing real is touched.
   `data-act="call:NAME"` must produce that CALL.
 * A DEAD control (renders, does nothing), a BROKEN one (request 5xx / page
   exception) or a failed flow fails the run (exit 1); a hard cap
-  (`EEM_E2E_TIMEOUT_MS`, default 20 min) kills a hung page (exit 3).
+  (`EEM_E2E_TIMEOUT_MS`, default 20 min) kills a hung page (exit 3). Progress is
+  printed per scope and every 10 controls; one control gets `EEM_E2E_STEP_MS`
+  (30 s) and one retry from a fresh page when the renderer stops answering, and
+  every CDP call has a 12 s timeout. Browser, servers and temp dirs are removed
+  on every exit path (pass, fail, timeout, SIGINT/SIGTERM, a crashed child).
 
 What it does NOT prove: that CT_WEBBROWSER in Arma renders the panel, or that the
 real SQF answers the way the shim does. The shim is a stand-in written from the
