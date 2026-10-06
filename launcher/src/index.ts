@@ -484,7 +484,18 @@ function createLauncher(opts?: LauncherOpts): {
   // ---- session metadata (contract K1) ---------------------------------------
   /** Terrain names are worldName values: printable, bounded, no markup. */
   function cleanWorld(x: unknown): string {
-    return typeof x === 'string' ? x.replace(/[\u0000-\u001f\u007f<>"'`]/g, '').trim().slice(0, 64) : '';
+    const w = typeof x === 'string' ? x.replace(/[\u0000-\u001f\u007f<>"'`]/g, '').trim().slice(0, 64) : '';
+    // '-world=empty' is a launch flag (an Eden with no terrain), not a terrain.
+    // Recorded as a session's world it made every joiner refuse the session:
+    // measured 2026-10-06, "Le terrain empty n'est pas installe".
+    return w.toLowerCase() === 'empty' ? '' : w;
+  }
+  /** The game's address for the configured server: the launcher talks to it in
+   *  http(s), the addon accepts only ws(s). Measured: an http:// serverUrl in the
+   *  intent was refused by the addon (server=(none)) and the game fell back to
+   *  127.0.0.1, which only works on the server's own machine. */
+  function gameUrl(u: string): string {
+    return String(u || '').replace(/^http:\/\//i, 'ws://').replace(/^https:\/\//i, 'wss://');
   }
   /** What a create request may carry. Unknown keys are dropped, every value is bounded. */
   function lobbySettings(body: Record<string, unknown>): Record<string, unknown> {
@@ -667,7 +678,11 @@ function createLauncher(opts?: LauncherOpts): {
     const raw = x.trim();
     if (!raw || raw.length > 200 || /[\u0000-\u001f\u007f\s]/.test(raw)) return '';
     try {
-      const u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : 'http://' + raw);
+      // The game's address (ws/wss) and the launcher's (http/https) name the same
+      // server. A wss:// address pasted from a tunnel was refused here and the
+      // launcher silently stayed on the local server; it is now stored as https.
+      const norm = raw.replace(/^ws:\/\//i, 'http://').replace(/^wss:\/\//i, 'https://');
+      const u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(norm) ? norm : 'http://' + norm);
       if (u.protocol !== 'http:' && u.protocol !== 'https:') return '';
       if (u.username || u.password || !u.hostname) return '';
       return u.origin + (u.pathname === '/' ? '' : u.pathname.replace(/\/+$/, ''));
@@ -1146,8 +1161,8 @@ function createLauncher(opts?: LauncherOpts): {
       const idn = readIdentity();
       const now = Date.now();
       const intent: Record<string, unknown> = {
-        v: 1, serverUrl: config.serverUrl, sessionId: joinSession, code: joinCode,
-        name: idn.name, color: idn.color, autoEden, world: worldOk || 'empty',
+        v: 1, serverUrl: gameUrl(config.serverUrl), sessionId: joinSession, code: joinCode,
+        name: idn.name, color: idn.color, autoEden, world: worldOk,
         instance: second ? 'second' : 'main', createdAt: now, expiresAt: now + INTENT_TTL_MS
       };
       if (typeof body.password === 'string' && body.password) intent.password = body.password;

@@ -181,8 +181,10 @@ function sanitizeSettings(input: unknown): SettingsInput {
   // so the lobby list, which has always shown `map`, shows it too.
   if (typeof input.world === 'string') {
     const w = input.world.replace(/[\x00-\x1f\x7f]/g, '').trim().slice(0, 64);
-    out.world = w;
-    if (out.map === undefined) out.map = w;
+    // 'empty' is Arma's no-terrain launch flag, not a terrain: a session recorded
+    // with it made every joiner refuse to join (measured 2026-10-06).
+    out.world = w.toLowerCase() === 'empty' ? '' : w;
+    if (out.map === undefined) out.map = out.world;
   }
   if (Array.isArray(input.requiredMods)) {
     // Two shapes are accepted and normalised to one that carries both spellings:

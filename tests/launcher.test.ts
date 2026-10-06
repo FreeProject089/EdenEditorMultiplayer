@@ -644,7 +644,7 @@ async function test(): Promise<string> {
     assert.strictEqual(spawned[0].cmd, a.exe, 'arma3_x64.exe is started directly');
     const intent = JSON.parse(fs.readFileSync(intentFile, 'utf8')) as Record<string, unknown>;
     assert.deepStrictEqual([intent.v, intent.serverUrl, intent.sessionId, intent.code, intent.password, intent.name, intent.color, intent.autoEden, intent.world],
-      [1, 'http://127.0.0.1:' + fakePort, 's1', 'ABC123', 'pw', 'Alice', '#aabbcc', true, 'Stratis'], 'the intent has the agreed shape: ' + JSON.stringify(intent));
+      [1, 'ws://127.0.0.1:' + fakePort, 's1', 'ABC123', 'pw', 'Alice', '#aabbcc', true, 'Stratis'], 'the intent has the agreed shape: ' + JSON.stringify(intent));
     assert.ok(typeof intent.createdAt === 'number', 'the intent is dated');
     assert.ok(typeof intent.expiresAt === 'number' && (intent.expiresAt as number) > (intent.createdAt as number), 'and expires, so a stale order is ignorable');
     assert.ok(!fs.existsSync(intentFile + '.tmp'), 'written atomically: no temp file left');
@@ -704,7 +704,13 @@ async function test(): Promise<string> {
     assert.strictEqual(rm.status, 200, 'remote mode saved, got ' + rm.body);
     assert.strictEqual(l.config.serverUrl, 'http://127.0.0.1:' + fakePort, 'the launcher follows the chosen URL');
     await req(port, 'POST', '/api/play', { sessionId: 's1' });
-    assert.strictEqual((JSON.parse(fs.readFileSync(intentFile, 'utf8')) as { serverUrl: string }).serverUrl, 'http://127.0.0.1:' + fakePort, 'the intent carries the chosen server URL');
+    assert.strictEqual((JSON.parse(fs.readFileSync(intentFile, 'utf8')) as { serverUrl: string }).serverUrl, 'ws://127.0.0.1:' + fakePort, 'the intent carries the chosen server URL');
+    // A wss:// address pasted from a tunnel is kept (stored as https for the
+    // launcher's own calls) and reaches the game as wss://.
+    const ws1 = await req(port, 'POST', '/api/settings', { netMode: 'remote', remoteUrl: 'wss://abc.trycloudflare.com' });
+    assert.strictEqual(ws1.status, 200, 'a wss:// remote address is accepted, got ' + ws1.body);
+    assert.strictEqual(l.config.serverUrl, 'https://abc.trycloudflare.com', 'wss:// is stored as https://');
+    await req(port, 'POST', '/api/settings', { netMode: 'remote', remoteUrl: '127.0.0.1:' + fakePort });
     fs.unlinkSync(intentFile);
 
     // Saved servers: add / validate / persist / probe (by id only) / select drives Play.
@@ -747,7 +753,7 @@ async function test(): Promise<string> {
       assert.strictEqual(l.config.serverUrl, 'http://127.0.0.1:' + infoPort, 'the active favourite becomes the launcher server (ws -> http)');
       assert.strictEqual((JSON.parse((await req(port, 'GET', '/api/servers')).body) as { active: string }).active, a2.id, 'and is listed as active');
       await req(port, 'POST', '/api/play', { sessionId: 's1' });
-      assert.strictEqual((JSON.parse(fs.readFileSync(intentFile, 'utf8')) as { serverUrl: string }).serverUrl, 'http://127.0.0.1:' + infoPort, 'Play carries the favourite URL in the intent');
+      assert.strictEqual((JSON.parse(fs.readFileSync(intentFile, 'utf8')) as { serverUrl: string }).serverUrl, 'ws://127.0.0.1:' + infoPort, 'Play carries the favourite URL in the intent');
       fs.unlinkSync(intentFile);
       await req(port, 'POST', '/api/settings', { remoteUrl: '127.0.0.1:' + fakePort });
       assert.strictEqual((JSON.parse((await req(port, 'GET', '/api/servers')).body) as { active: string }).active, '', 'typing a URL by hand detaches the favourite');
