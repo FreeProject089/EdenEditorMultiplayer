@@ -9,7 +9,7 @@
     //   * high-rate kinds only set a timestamp; a pump in fn_panelInit turns that
     //     into at most two "dirty" pushes a second, and the page re-queries what
     //     it is showing. Nothing is serialised per message;
-    //   * only ui.result, session.created and error are forwarded as content.
+    //   * only ui.result, session.created, error and the merge verdict are forwarded as content.
     //
     // The two updates before the panel check are NOT panel work. They keep
     // addon state right even when the window is closed:
@@ -50,6 +50,19 @@
         private _e = createHashMapFromArray [["code", _m getOrDefault ["code", "?"]], ["detail", _m getOrDefault ["detail", ""]]];
         ["server.error", _e] call EEM_fnc_panelPush;
         true
+    };
+
+    // The outcome of a merge. fn_actBranchMerge only SENT the request and answered
+    // "requested"; the verdict is these two frames, and the page waits for it on the
+    // merge.result channel (it used to show "merged" at once, then never learn that the
+    // server had refused). Conflicts are capped: the page lists at most 40.
+    if ((_kind == "branch.merged") || {_kind == "branch.mergeFailed"}) then {
+        private _mok = (_kind == "branch.merged");
+        private _mcf = _m getOrDefault ["conflicts", []];
+        if !(_mcf isEqualType []) then { _mcf = []; };
+        if ((count _mcf) > 50) then { _mcf = _mcf select [0, 50]; };
+        private _mr = createHashMapFromArray [["ok", _mok], ["from", _m getOrDefault ["from", (_m getOrDefault ["branch", ""])]], ["into", _m getOrDefault ["into", "main"]], ["strategy", _m getOrDefault ["strategy", "fail"]], ["merged", _m getOrDefault ["applied", 0]], ["conflicts", _mcf]];
+        ["merge.result", _mr] call EEM_fnc_panelPush;
     };
 
     // The first session.state of a join: tell the page, so a Host / Join request

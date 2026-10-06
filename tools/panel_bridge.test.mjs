@@ -694,11 +694,25 @@ t('You view: the two live-view toggles send prefs.set with a real boolean and fo
   eq(pg.$('#pref-toasts').getAttribute('aria-pressed'), 'false');
 });
 
+t('Every action ends: the page never supersedes an in-flight refresh, and every answer that arrives as a server event has a channel and a timeout', () => {
+  const app = read('addon/ui-src/app.js');
+  const tap = read('addon/functions/fn_panelTap.sqf');
+  const act = read('addon/functions/fn_panelAct.sqf');
+  assert(/flight\.again = true/.test(app) && /function showNow\(/.test(app), 'show() must coalesce into one flight per view (a refresh that bumps seq starves every reply)');
+  assert(/function settle\(\)/.test(app) && /settle\(\);/.test(app), 'a successful action must refresh twice (now, and after the server event)');
+  // snapshot.diff / branch.merge answer "pending" / "requested": the verdict is an event the page must wait for.
+  assert(/B\.on\('diff\.state'/.test(app) && /B\.on\('merge\.result'/.test(app), 'the page does not listen for diff.state / merge.result');
+  assert(/pendStart\('diff'/.test(app) && /pendStart\('merge'/.test(app), 'diff / merge have no timeout of their own');
+  assert(/branch\.mergeFailed/.test(tap) && /"merge\.result"/.test(tap), 'panelTap does not forward the merge verdict');
+  assert(/EEM_panelDirtyAt/.test(act) && /"branch\.create"/.test(act), 'panelAct does not stamp the panel dirty after a mutation');
+  assert(!/"snapshot\.list", "snapshot\.diff"|"content\.missing"\]\) then \{\s*uiNamespace setVariable \["EEM_panelDirtyAt"/.test(act), 'read-only acts must not stamp dirty (content.missing runs on every draw)');
+});
+
 t('Host / Join end in a visible state: awaitServer on all three buttons, session.joined pushed by SQF, server.error ends the wait', () => {
   const app = read('addon/ui-src/app.js');
   eq((app.match(/awaitServer\(/g) || []).length >= 4, true, 'awaitServer is not used by Host, Join and the lobby-row Join');
   assert(/B\.on\('session\.joined'/.test(app) && /endWait\(true/.test(app), 'the page does not end the wait on session.joined');
-  assert(/B\.on\('server\.error'.*endWait\(false/.test(app), 'a server error does not end the wait');
+  assert(/B\.on\('server\.error'[\s\S]*?endWait\(false/.test(app), 'a server error does not end the wait');
   assert(/WAIT_MS = 8000/.test(app) && /panel\.sessions\.noReply/.test(app), 'no 8 s timeout with a visible error');
   const tap = read('addon/functions/fn_panelTap.sqf');
   assert(/"session\.joined"/.test(tap), 'panelTap never pushes session.joined');

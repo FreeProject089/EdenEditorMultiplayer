@@ -61,4 +61,11 @@
     if (!(_r getOrDefault ["ok", true])) then {
         diag_log text format ["[EEM] panelAct: %1 failed: %2", _name, _r getOrDefault ["error", "?"]];
     };
+    // A mutation changes what the views show: stamp the panel dirty NOW, so the page
+    // re-queries even if the server's own event is late, lost or never sent (an act
+    // answers "requested" at once; the data lands later). The read-only ones do not
+    // stamp: the content view calls content.missing on every draw, which would loop.
+    if ((_r getOrDefault ["ok", true]) && {_name in ["lobby.create", "lobby.join", "lobby.leave", "branch.create", "branch.switch", "branch.merge", "branch.delete", "snapshot.save", "snapshot.restore", "identity.set"]}) then {
+        uiNamespace setVariable ["EEM_panelDirtyAt", diag_tickTime];
+    };
     _r

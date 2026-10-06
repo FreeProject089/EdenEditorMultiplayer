@@ -161,4 +161,133 @@ export const panelFlows = [
     need(rec && rec.name === 'E2E Pilot', 'the server still knows this client as "' + (rec && rec.name) + '"');
     if (hexSel) need(/12ab34/i.test(JSON.stringify(rec) + JSON.stringify(s.presence ? Array.from(s.presence.values ? s.presence.values() : []) : [])), 'the colour #12ab34 did not reach the server');
   }],
+
+  // Regression: every action ENDS and its view shows the result WITHOUT reconnecting.
+  // The game answers a CALL at once ("requested") and the data arrives later, over a
+  // path with real latency, while other players' presence stamps the panel dirty at
+  // 2 Hz. The shim reproduces that (latency + noise + the 0.5 s pump); the first
+  // version of the panel never repainted under that traffic.
+  ...lagFlows()
 ];
+
+const LOADING = 'Loading\\.\\.\\.|Chargement\\.\\.\\.';
+const END_MS = 14000;
+
+/** Real-game conditions: replies take 900 ms, a peer's presence stamps the panel every 300 ms. */
+async function lagged(shim, fn) {
+  shim.latency = 900; shim.noise(300);
+  try { return await fn(); } finally { shim.noise(0); shim.latency = 0; }
+}
+const mark = (page) => page.eval('window.__eemKeep = 1; 0');
+const kept = (page) => page.eval('window.__eemKeep === 1');
+const noReconnect = (shim, n, what) => {
+  const bad = shim.log.slice(n).filter((c) => ['connect', 'reconnect', 'disconnect'].includes(c.name));
+  need(!bad.length, what + ': the test reconnected (' + bad.map((c) => c.name).join(',') + '), which would hide the bug');
+};
+/** No busy button and no "Loading..." anywhere in the page. */
+const idle = (page) => page.eval(`(() => !document.querySelector('[aria-busy="true"]') && !/${LOADING}/.test(document.body.innerText))()`);
+const rowOf = (text) => `Array.from(document.querySelectorAll('table tr')).find((r) => r.textContent.includes(${JSON.stringify(text)}))`;
+const have = (page, sel) => until('the view shows ' + sel, () => page.eval(`!!document.querySelector(${JSON.stringify(sel)})`), END_MS);
+const rid = () => Math.random().toString(16).slice(2, 6);
+
+function lagFlows() {
+  const t = (name, fn) => [name, async (ctx) => { await prepare(ctx.shim, 'session', ctx.seeded.sid); return lagged(ctx.shim, () => fn(ctx)); }];
+  const dump = async (page) => String(await textOf(page)).replace(/\s+/g, ' ').slice(0, 400);
+  return [
+    t('Lag: creating a branch ends and the new branch is listed without reconnecting', async ({ page, shim }) => {
+      await loadPanel(page, 'git'); await mark(page);
+      const n0 = shim.mark();
+      const name = 'lag-b-' + rid();
+      await have(page, '#f-bname');
+      await setField(page, '#f-bname', name);
+      await clickSel(page, '[data-act="call:branch.create"]');
+      await until('the branch row (' + name + ') is in the page', () => page.eval(`!!(${rowOf(name)})`), END_MS).catch(async (e) => { throw new Error(e.message + '; page: ' + await dump(page)); });
+      await until('nothing is busy or loading', () => idle(page), END_MS);
+      need(await kept(page), 'the page was reloaded');
+      noReconnect(shim, n0, 'branch.create');
+    }),
+    t('Lag: saving a snapshot ends and the snapshot is listed without reconnecting', async ({ page, shim }) => {
+      await loadPanel(page, 'snapshots'); await mark(page);
+      await have(page, '[data-act="call:snapshot.save"]');
+      const n0 = shim.mark();
+      const label = 'lag-s-' + rid();
+      await page.eval(`(() => { const i = document.querySelector('#f-slabel') || document.querySelector('input[type=text]'); i.focus(); i.value = ${JSON.stringify(label)}; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+      await clickSel(page, '[data-act="call:snapshot.save"]');
+      await until('the snapshot "' + label + '" is in the page', () => page.eval(`document.body.innerText.includes(${JSON.stringify(label)})`), END_MS).catch(async (e) => { throw new Error(e.message + '; page: ' + await dump(page)); });
+      await until('nothing is busy or loading', () => idle(page), END_MS);
+      need(await kept(page), 'the page was reloaded');
+      noReconnect(shim, n0, 'snapshot.save');
+    }),
+    t('Lag: the snapshot list button ends', async ({ page, shim }) => {
+      await loadPanel(page, 'snapshots');
+      await have(page, '[data-act="call:snapshot.list"]');
+      await clickSel(page, '[data-act="call:snapshot.list"]');
+      await until('nothing is busy or loading', () => idle(page), END_MS);
+      need(shim.log.some((c) => c.name === 'snapshot.list'), 'no snapshot.list CALL');
+    }),
+    t('Lag: a snapshot diff ends with its result, not with "pending"', async ({ page }) => {
+      await loadPanel(page, 'snapshots');
+      await until('a Diff button', () => page.eval(`!!document.querySelector('[data-act="call:snapshot.diff"]')`), END_MS);
+      await clickSel(page, '[data-act="call:snapshot.diff"]');
+      await until('the diff report is final, not "Comparing..."', () => page.eval(`(() => { const r = document.querySelector('.report'); return !!r && !/Comparing|Comparaison/.test(r.textContent) && r.textContent.trim().length > 0; })()`), END_MS)
+        .catch(async (e) => { throw new Error(e.message + '; report: ' + await page.eval(`(document.querySelector('.report') || {}).textContent || '(none)'`)); });
+      const txt = await page.eval(`document.querySelector('.report').textContent`);
+      need(!/pending/i.test(txt), 'diff report shows "pending": ' + txt.slice(0, 200));
+    }),
+    t('Lag: a merge ends with the server verdict', async ({ page, shim }) => {
+      await loadPanel(page, 'git');
+      const src = 'lag-m-' + rid();
+      await have(page, '#f-bname');
+      await setField(page, '#f-bname', src);
+      await clickSel(page, '[data-act="call:branch.create"]');
+      await until('the source branch is listed', () => page.eval(`!!(${rowOf(src)})`), END_MS);
+      await until('idle', () => idle(page), END_MS);
+      await page.eval(`(() => { const s = document.querySelector('#f-mfrom'); s.value = ${JSON.stringify(src)}; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+      await clickSel(page, '[data-act="confirm:branch.merge"]');
+      await clickSel(page, '[data-act="local:dlg-ok"]');
+      await until('the merge report is final (merged or refused), not "Merging..."', () => page.eval(`(() => { const r = Array.from(document.querySelectorAll('.report')).pop(); return !!r && !/Merging|Fusion de/.test(r.textContent) && r.textContent.trim().length > 0; })()`), END_MS)
+        .catch(async (e) => { throw new Error(e.message + '; page: ' + await dump(page) + ' errors: ' + shim.serverErrors.join('|')); });
+      await until('nothing is busy', () => idle(page), END_MS);
+    }),
+    t('Lag: switching to a branch and deleting it update the table', async ({ page }) => {
+      await loadPanel(page, 'git');
+      const name = 'lag-w-' + rid();
+      await have(page, '#f-bname');
+      await setField(page, '#f-bname', name);
+      await clickSel(page, '[data-act="call:branch.create"]');
+      await until('the branch is listed', () => page.eval(`!!(${rowOf(name)})`), END_MS);
+      await until('idle', () => idle(page), END_MS);
+      const tag = (who, act) => page.eval(`(() => { document.querySelectorAll('[data-e2e-x]').forEach((e) => e.removeAttribute('data-e2e-x')); const r = ${rowOf(who)}; const b = r && r.querySelector('[data-act="${act}"]'); if (!b) return false; b.setAttribute('data-e2e-x', '1'); return true; })()`);
+      const isHere = (who) => page.eval(`(() => { const r = ${rowOf(who)}; return !!r && r.classList.contains('here'); })()`);
+      await until('Switch button', () => tag(name, 'confirm:branch.switch'), END_MS);
+      await clickSel(page, '[data-e2e-x]');
+      await clickSel(page, '[data-act="local:dlg-ok"]');
+      await until('the row of ' + name + ' is the current one', () => isHere(name), END_MS);
+      await until('idle', () => idle(page), END_MS);
+      await until('Switch button on main', () => tag('main', 'confirm:branch.switch'), END_MS);
+      await clickSel(page, '[data-e2e-x]');
+      await clickSel(page, '[data-act="local:dlg-ok"]');
+      await until('main is current again', () => isHere('main'), END_MS);
+      await until('Delete button', () => tag(name, 'confirm:branch.delete'), END_MS);
+      await clickSel(page, '[data-e2e-x]');
+      await clickSel(page, '[data-act="local:dlg-ok"]');
+      await until('the branch row is gone', () => page.eval(`!(${rowOf(name)})`), END_MS);
+      await until('idle', () => idle(page), END_MS);
+    }),
+    t('Lag: identity, server address and leaving all end', async ({ page, shim }) => {
+      await loadPanel(page, 'you');
+      await have(page, '[data-act="call:identity.set"]');
+      await clickSel(page, '[data-act="call:identity.set"]');
+      await until('identity answered', () => idle(page), END_MS);
+      await clickSel(page, '[data-act="call:server.set"]');
+      await until('server.set answered', () => idle(page), END_MS);
+      need(shim.log.some((c) => c.name === 'server.set'), 'no server.set CALL');
+      await loadPanel(page, 'sessions');
+      await have(page, '[data-act="call:lobby.leave"]');
+      await clickSel(page, '[data-act="call:lobby.leave"]');
+      await until('the room is left and the page shows it', () => page.eval(`!document.querySelector('[data-act="call:lobby.leave"]')`), END_MS);
+      await until('idle', () => idle(page), END_MS);
+      need(!shim.state.sessionId, 'still in a session');
+    })
+  ];
+}

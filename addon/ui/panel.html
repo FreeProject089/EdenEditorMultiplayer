@@ -1657,7 +1657,7 @@ window.EEMP = createBridge({
     return B.call(name, args || []).then(function (r) {
       if (r && r.ok === false) { toast(failText(r), 'err'); return r; }
       if (okMsg) toast(okMsg, 'ok');
-      schedule(250);
+      settle();
       return r;
     }, function (e) { toast(errText(e), 'err'); return { ok: false }; });
   }
@@ -1688,7 +1688,7 @@ window.EEMP = createBridge({
       say(good ? 'ok' : '', good || '');
       if (good) toast(good, 'ok');
       if (o.onOk) o.onOk(r);
-      if (!o.noRefresh) schedule(250);
+      if (!o.noRefresh) settle();
       return r || { ok: true };
     }, function (e) {
       finish();
@@ -1731,6 +1731,13 @@ window.EEMP = createBridge({
   function schedule(ms) {
     clearTimeout(refreshTimer);
     refreshTimer = setTimeout(function () { show(false); }, ms || 300);
+  }
+  /** After a mutation: refresh now, and once more when the server's own event has had time to land. */
+  var settleTimer = 0;
+  function settle() {
+    schedule(250);
+    clearTimeout(settleTimer);
+    settleTimer = setTimeout(function () { schedule(10); }, 1800);
   }
   function loadInfo() {
     return B.call('info').then(function (i) {
@@ -2335,7 +2342,15 @@ window.EEMP = createBridge({
         repaint();
         run('branch.merge', { from: a, into: b, strategy: s }, {
           noRefresh: false,
-          onOk: function (r) { S.merge = { state: 'ok', data: (r && r.data) || {}, from: a, into: b }; repaint(); },
+          /* SQF only SENT the request: the outcome is branch.merged / branch.mergeFailed, pushed as merge.result. */
+          onOk: function (r) {
+            var d = (r && r.data) || {};
+            if (d.requested) {
+              pendStart('merge', function () { if (S.merge && S.merge.state === 'run') { S.merge = { state: 'err', data: {}, msg: t('panel.sessions.noReply'), from: a, into: b }; repaint(); } });
+              return;
+            }
+            S.merge = { state: 'ok', data: d, from: a, into: b }; repaint();
+          },
           onFail: function (r) { S.merge = { state: 'err', data: (r && r.data) || {}, msg: failText(r), from: a, into: b }; repaint(); }
         });
       });
@@ -2356,7 +2371,7 @@ window.EEMP = createBridge({
     var arr = Array.isArray(data) ? data : plain(data && (data.changes || data.entries || data.ops || data.items));
     var items = arr.map(function (x) {
       if (typeof x === 'string') return { verb: 'edited', id: '', text: x };
-      return { verb: verbOf(x.type || x.op || x.kind || x.verb), id: x.entityId || x.id || '', cls: x.class || '', text: x.text || '', author: x.author || '' };
+      return { verb: verbOf(x.type || x.op || x.kind || x.verb || x.change), id: x.entityId || x.id || '', cls: x.class || '', text: x.text || (Array.isArray(x.fields) ? x.fields.join(', ') : ''), author: x.author || '' };
     });
     var counts = { moved: 0, created: 0, deleted: 0, edited: 0 };
     items.forEach(function (x) { counts[x.verb] += 1; });
@@ -2423,12 +2438,27 @@ window.EEMP = createBridge({
     root.appendChild(h('div', { class: 'g12' }, kids));
     setSub(sessionSub((d && d.revision) || 0, plain(d && d.players).length));
   }
+  /** Own timeouts for the answers that arrive as server events, so no state can stay "running". */
+  var pendT = {};
+  function pendStart(kind, onTimeout) {
+    clearTimeout(pendT[kind]);
+    pendT[kind] = setTimeout(function () { pendT[kind] = 0; onTimeout(); }, 12000);
+  }
+  function pendEnd(kind) { clearTimeout(pendT[kind]); pendT[kind] = 0; }
   function doDiff(rev) {
     S.diff = { state: 'run', rev: rev };
     repaint();
     run('snapshot.diff', { rev: rev }, {
       noRefresh: true,
-      onOk: function (r) { S.diff = { state: 'ok', rev: rev, data: r && r.data }; repaint(); },
+      /* pending: SQF asked the server (diff.get); the summary comes back as diff.state. */
+      onOk: function (r) {
+        var d = r && r.data;
+        if (d && d.pending) {
+          pendStart('diff', function () { if (S.diff && S.diff.state === 'run' && S.diff.rev === rev) { S.diff = { state: 'err', rev: rev, msg: t('panel.sessions.noReply') }; repaint(); } });
+          return;
+        }
+        S.diff = { state: 'ok', rev: rev, data: d }; repaint();
+      },
       onFail: function (r) { S.diff = { state: 'err', rev: rev, msg: failText(r) }; repaint(); }
     });
   }
@@ -2794,11 +2824,35 @@ window.EEMP = createBridge({
     return undefined;
   }
   /** Fetch, then draw only what changed. force = navigation or an explicit redraw. */
+  /* One fetch in flight per view. A refresh that arrives while it runs does NOT
+     replace it (that used to bump `seq`, so under steady presence traffic every
+     answer arrived "stale" and was dropped: the view stayed on Loading... for
+     good). It only sets `again`, and one more fetch runs when this one ends.
+     The flight is also abandoned after FLIGHT_MS, so a lost reply cannot hold
+     the view hostage: the queries have their own 8-10 s timeouts anyway. */
+  var FLIGHT_MS = 14000;
+  var flight = null;
   function show(force, skipInfo) {
+    if (!force && flight && flight.name === S.view && Date.now() - flight.at < FLIGHT_MS) {
+      flight.again = true;
+      return flight.p;
+    }
+    var f = { name: S.view, at: Date.now(), again: false, p: null };
+    flight = f;
+    var p = showNow(force, skipInfo);
+    f.p = p;
+    var end = function () {
+      if (flight === f) flight = null;
+      if (f.again) schedule(60);
+    };
+    p.then(end, end);
+    return p;
+  }
+  function showNow(force, skipInfo) {
     var my = ++seq;
     var view = V[S.view];
     var name = S.view;
-    (skipInfo ? Promise.resolve() : loadInfo()).then(function () {
+    return (skipInfo ? Promise.resolve() : loadInfo()).then(function () {
       if (my !== seq) return null;
       relabel();
       var i = S.info || {};
@@ -2904,7 +2958,33 @@ window.EEMP = createBridge({
     if (S.view === 'sessions') schedule(300);
   });
   B.on('session.created', function (m) { if (m && m.code) { S.lastCode = String(m.code); toast(t('panel.sessions.created') + ' ' + S.lastCode, 'ok'); if (S.view === 'sessions') show(true); } });
-  B.on('server.error', function (m) { if (m) endWait(false, t('panel.err.server', m.code || '?') + (m.detail ? ' ' + m.detail : '')); if (m) toast(t('panel.err.server', m.code || '?') + (m.detail ? ' ' + m.detail : ''), 'err'); });
+  B.on('server.error', function (m) {
+    if (!m) return;
+    var why = t('panel.err.server', m.code || '?') + (m.detail ? ' ' + m.detail : '');
+    endWait(false, why);
+    /* a refused merge / diff must end too, not wait for a result that will never come */
+    if (S.merge && S.merge.state === 'run') { pendEnd('merge'); S.merge = { state: 'err', data: {}, msg: why, from: S.merge.from, into: S.merge.into }; repaint(); }
+    if (S.diff && S.diff.state === 'run') { pendEnd('diff'); S.diff = { state: 'err', rev: S.diff.rev, msg: why }; repaint(); }
+    toast(why, 'err');
+    schedule(400);
+  });
+  B.on('diff.state', function (m) {
+    if (!S.diff || S.diff.state !== 'run') return;
+    if (m && m.from != null && Number(m.from) !== Number(S.diff.rev)) return;
+    pendEnd('diff');
+    S.diff = { state: 'ok', rev: S.diff.rev, data: m };
+    repaint();
+  });
+  B.on('merge.result', function (m) {
+    if (!m) return;
+    if (S.merge && S.merge.state === 'run') {
+      pendEnd('merge');
+      var n = plain(m.conflicts).length;
+      S.merge = { state: m.ok ? 'ok' : 'err', data: m, msg: m.ok ? '' : t('panel.err.server', 'merge-conflict') + ' (' + n + ')', from: S.merge.from || m.from, into: S.merge.into || m.into };
+      repaint();
+    }
+    schedule(300);
+  });
   setInterval(function () { if (!document.hidden && !V[S.view].static) show(false); }, 6000);
   B.ready.then(function (info) { start(info); }, function () { start(null); });
   B.hello();

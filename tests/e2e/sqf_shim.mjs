@@ -37,8 +37,26 @@ export class SqfShim {
     this.chunks = new Map();
     this.fragsIn = new Map();
     this.peer = null;
+    // The real round trip is not instantaneous: a ui.query goes page -> SQF ->
+    // extension -> server -> extension poll -> SQF -> ExecJS. `latency` is what that
+    // costs, applied to every ui.result / diff / merge push (never to a CALL answer:
+    // panelResolve is immediate). 0 keeps the old, synchronous behaviour.
+    this.latency = 0;
+    this.noiseTimer = null;
+    this.dirtyAt = -1; this.dirtySent = -1;
+    this.pump = null;
     this.reset();
   }
+
+  /** Other players' presence reaches the tap at 2 Hz per peer: simulate that traffic. */
+  noise(ms) {
+    if (this.noiseTimer) clearInterval(this.noiseTimer);
+    this.noiseTimer = ms ? setInterval(() => this.stamp(), ms) : null;
+    if (this.noiseTimer && this.noiseTimer.unref) this.noiseTimer.unref();
+  }
+
+  /** fn_panelTap only stamps a time; the pump of fn_panelInit turns stamps into <= 2 dirty pushes a second. */
+  stamp() { this.dirtyAt = Date.now(); }
 
   reset() {
     if (this.peer) { try { this.peer.close(); } catch (_) { /* gone */ } }
@@ -48,11 +66,17 @@ export class SqfShim {
     this.clientId = 'cli_panel_' + Math.random().toString(16).slice(2, 8);
   }
 
-  close() { this.reset(); }
+  close() { this.noise(0); this.reset(); }
 
   /** Wire the fake A3API into a page (once per page object; survives reloads). */
   async attach(page) {
     this.page = page;
+    if (!this.pump) {
+      this.pump = setInterval(() => {
+        if (this.dirtyAt > this.dirtySent) { this.dirtySent = this.dirtyAt; this.push('dirty', true); }
+      }, 500);
+      if (this.pump.unref) this.pump.unref();
+    }
     await page.send('Runtime.addBinding', { name: 'eemSend' });
     await page.send('Page.addScriptToEvaluateOnNewDocument', { source: 'window.A3API = { SendAlert: function (s) { window.eemSend(String(s)); } };' });
     page.on('Runtime.bindingCalled', (p) => { if (p.name === 'eemSend') this.onFrame(p.payload); });
@@ -121,20 +145,31 @@ export class SqfShim {
         this.dirty();
         break;
       case 'ui.result': this.push('ui.result', m); break;
+      // fn_dispatchMsg: diff.state is summarised and pushed to the page on its own channel.
+      case 'diff.state': {
+        const ents = Array.isArray(m.diff && m.diff.entities) ? m.diff.entities : [];
+        this.push('diff.state', { from: m.from, to: m.to, counts: (m.diff && m.diff.counts) || {}, total: ents.length, entries: ents.slice(0, 200).map((e) => ({ entityId: e.entityId || e.id || '?', change: e.change || 'modified', fields: e.fields || [] })) });
+        break;
+      }
+      // fn_panelTap: the merge outcome is forwarded as merge.result.
+      case 'branch.merged': case 'branch.mergeFailed': {
+        this.push('merge.result', { ok: m.kind === 'branch.merged', from: m.from || m.branch || '', into: m.into || 'main', strategy: m.strategy || 'fail', merged: m.applied || 0, conflicts: (m.conflicts || []).slice(0, 50) });
+        this.dirty();
+        break;
+      }
       case 'error': case 'join.refused': this.serverErrors.push((m.code || '?') + (m.detail ? ' ' + m.detail : '')); this.push('server.error', { code: m.code || '?', detail: m.detail || '' }); break;
       case 'branch.switched': if (m.branch) st.branch = m.branch; this.dirty(); break;
+      case 'branch.state': if (m.switched && m.branch) st.branch = m.branch; this.dirty(); break;
       default:
         if (/^(branch|snapshot|lock|lobby)\./.test(m.kind)) this.dirty();
     }
   }
 
-  dirty() {
-    if (this._dirtyTimer) return;
-    this._dirtyTimer = setTimeout(() => { this._dirtyTimer = null; this.push('dirty', { t: Date.now() }); }, 120);
-  }
+  dirty() { this.stamp(); }
 
   async push(channel, value) {
     if (!this.page) return;
+    if (this.latency && channel !== 'dirty') await sleep(this.latency);
     try { await this.page.eval(`window.EEMP && window.EEMP._push(${JSON.stringify(channel)}, ${JSON.stringify(b64(value))})`); } catch (_) { /* page is reloading */ }
   }
 
@@ -225,7 +260,7 @@ export class SqfShim {
         const m = { kind: 'session.create', clientId: this.clientId, name: st.name, color: st.color, eemVersion: '0.2.0', armaVersion: '2.22', caps: [], since: 0, maxPlayers, world: 'Altis', requiredMods: [], settings: { visibility, title, map: 'Altis' } };
         if (o.password) m.password = String(o.password);
         this.sendServer(m);
-        return good({ sent: true });
+        return good({ requested: true, world: 'Altis', mods: [] });
       }
       case 'join': case 'lobby.join': {
         const off = needServer(); if (off) return off;
@@ -236,64 +271,83 @@ export class SqfShim {
         if (o.code) m.code = o.code;
         if (o.password) m.password = o.password;
         this.sendServer(m);
-        return good({ sent: true });
+        return good({ requested: true });
       }
       case 'leave': case 'lobby.leave': {
         const off = needServer(); if (off) return off;
         this.sendServer({ kind: 'session.leave', sessionId: sid, clientId: this.clientId });
         st.sessionId = ''; st.peers = [];
         this.dirty();
-        return good();
+        return good({ left: sid });
       }
       case 'branchCreate': case 'branch.create': {
         const err = needSession(); if (err) return err;
         const n = a ? a.name : args[0];
         if (!n) return bad('bad-name', 'a branch name is required');
-        this.sendServer(Object.assign({ kind: 'branch.create', sessionId: sid, name: n }, a && a.from ? { from: a.from } : {}));
-        return good({ sent: true });
+        // fn_actBranchCreate: a revision number in `from` is forwarded, a branch name is refused.
+        const ex = {};
+        if (a && typeof a.from === 'number' && a.from >= 0) ex.from = Math.floor(a.from);
+        else if (a && typeof a.from === 'string' && a.from !== '' && a.from !== 'main') return bad('unsupported-from', 'the server forks from main only');
+        this.sendServer(Object.assign({ kind: 'branch.create', sessionId: sid, name: n }, ex));
+        this.dirty();
+        return good({ name: n, requested: true });
       }
       case 'branchSwitch': case 'branch.switch': {
         const err = needSession(); if (err) return err;
         const n = a ? a.name : args[0];
         if (!n) return bad('bad-name');
+        if (n === st.branch) return good({ name: n, unchanged: true });
         this.sendServer({ kind: 'branch.switch', sessionId: sid, name: n });
-        return good({ sent: true });
+        this.dirty();
+        return good({ name: n, requested: true });
       }
       case 'branchMerge': case 'branch.merge': {
         const err = needSession(); if (err) return err;
         const from = a ? a.from : args[0];
         const strategy = a ? a.strategy : args[1];
         if (!from) return bad('bad-name');
-        this.sendServer({ kind: 'branch.merge', sessionId: sid, name: from, into: a && a.into, strategy: ['fail', 'ours', 'theirs'].includes(strategy) ? strategy : 'ours' });
-        return good({ sent: true });
+        const into = (a && a.into) || 'main';
+        const strat = ['fail', 'ours', 'theirs'].includes(strategy) ? strategy : 'fail';
+        this.sendServer({ kind: 'branch.merge', sessionId: sid, from, into, name: from, strategy: strat });
+        this.dirty();
+        // The real act answers at once; the outcome is branch.merged / branch.mergeFailed.
+        return good({ from, into, strategy: strat, requested: true });
       }
       case 'branch.delete': {
         const err = needSession(); if (err) return err;
         if (!(a && a.name)) return bad('bad-name');
         this.sendServer({ kind: 'branch.delete', sessionId: sid, name: a.name });
-        return good({ sent: true });
+        this.dirty();
+        return good({ name: a.name, requested: true });
       }
       case 'snapshotSave': case 'snapshot.save': {
         const err = needSession(); if (err) return err;
-        this.sendServer({ kind: 'snapshot.create', sessionId: sid, label: (a && a.label) || 'panel' });
-        return good({ sent: true });
+        const label = String((a && a.label) || 'E2E Player ' + Math.round(Date.now() / 1000)).slice(0, 80);
+        this.sendServer({ kind: 'snapshot.create', sessionId: sid, label });
+        this.dirty();
+        return good({ label, requested: true });
       }
       case 'snapshot.list': {
         const err = needSession(); if (err) return err;
         this.sendServer({ kind: 'snapshot.list', sessionId: sid });
-        return good({ sent: true });
+        return good({ snapshots: [], requested: true });
       }
       case 'snapshot.diff': {
         const err = needSession(); if (err) return err;
-        this.sendServer({ kind: 'snapshot.diff', sessionId: sid, revision: a && a.rev });
-        return good({ sent: true });
+        // fn_actSnapshotDiff: asks the server with diff.get {from}; answers PENDING,
+        // the summary arrives later as diff.state (pushed on the diff.state channel).
+        const drev = Math.floor(Number(a && a.rev));
+        if (!(drev >= 0)) return bad('bad-revision');
+        this.sendServer({ kind: 'diff.get', sessionId: sid, from: drev });
+        return good({ rev: drev, pending: true });
       }
       case 'snapshotRestore': case 'snapshot.restore': {
         const err = needSession(); if (err) return err;
         const rev = a ? a.rev : args[0];
         if (!Number.isInteger(rev)) return bad('bad-revision');
         this.sendServer({ kind: 'snapshot.restore', sessionId: sid, revision: rev });
-        return good({ sent: true });
+        this.dirty();
+        return good({ rev, requested: true });
       }
       case 'verify': {
         const err = needSession(); if (err) return err;
