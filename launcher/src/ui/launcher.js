@@ -207,15 +207,8 @@ function tabKeys(e) {
   showView(tabs[i].dataset.view);
 }
 
-/** Grid-reference letters across the top of every map sheet. */
+/** Check marks inside the pre-flight rows. */
 function decorateSheets() {
-  for (const sheet of document.querySelectorAll('.sheet--map')) {
-    if (sheet.querySelector('.ruler')) continue;
-    const x = el('div', 'ruler ruler--x');
-    x.setAttribute('aria-hidden', 'true');
-    for (const c of 'ABCDEFGH') x.appendChild(el('span', null, c));
-    sheet.appendChild(x);
-  }
   for (const mark of document.querySelectorAll('.check__mark')) {
     if (mark.firstChild) continue;
     mark.append(icon('i-check', 'm-ok'), icon('i-cross', 'm-bad'), icon('i-warn', 'm-warn'));

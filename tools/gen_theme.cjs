@@ -209,6 +209,14 @@ const hexes = (obj) => Object.entries(obj)
   .filter(([k, v]) => !k.startsWith('$') && typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v));
 const rgbOf = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
 
+// Minimal data-URI encoding: only the characters that break a url("...") or a
+// fragment need escaping; single quotes replace the double quotes inside.
+function svgDataUri(file) {
+  const svg = fs.readFileSync(file, 'utf8').trim().replace(/"/g, "'").replace(/\s*[\r\n]+\s*/g, '');
+  const enc = svg.replace(/%/g, '%25').replace(/#/g, '%23').replace(/</g, '%3C').replace(/>/g, '%3E');
+  return 'url("data:image/svg+xml,' + enc + '")';
+}
+
 const acetateLines = [
   '',
   '  /* ACETATE: the table and the sheets printed on it. */',
@@ -236,7 +244,9 @@ const acetateLines = [
   '',
   ...Object.entries(t.texture)
     .filter(([k, v]) => !k.startsWith('$') && typeof v === 'string')
-    .map(([k, v]) => `  --tex-${kebabD(k)}: ${v};`)
+    .map(([k, v]) => `  --tex-${kebabD(k)}: ${v};`),
+  '  /* topographic contour tiles (tools/gen_texture.cjs): --tex-table on the table, --tex-paper on sheets. 576px, seamless, use as background-image with background-size 576px */',
+  ...['table', 'paper'].map((k) => `  --tex-${k}: ${svgDataUri(path.join(ROOT, 'theme', 'texture', `contours-${k}.svg`))};`)
 ];
 
 const fontFaceCss = [

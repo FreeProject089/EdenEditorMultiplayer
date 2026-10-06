@@ -40,7 +40,14 @@ h1, h2, h3, p { overflow-wrap: break-word; }
   background: var(--table-2); border-bottom: 1px solid var(--amber-dim);
   box-shadow: inset 0 1px 0 var(--amber-hair); min-width: 0;
 }
-.brand { display: flex; align-items: baseline; gap: .6rem; white-space: nowrap; }
+.brand { display: flex; align-items: center; gap: .6rem; white-space: nowrap; }
+.brand .mark { display: inline-block; flex: none; width: 2.1rem; height: 1.85rem; color: var(--amber); }
+.mark svg { display: block; width: 100%; height: 100%; }
+.hero .mark-xl { display: block; width: 5.4rem; height: 4.7rem; margin: 0 0 1rem; color: var(--ink); }
+/* the table texture sits under everything; sheets and bars stay opaque */
+.topo { position: absolute; inset: 0; z-index: 0; pointer-events: none; }
+.topo svg { display: block; }
+.app > header, .app > .body { position: relative; z-index: 1; }
 .brand b { font: 800 1.25rem var(--font-cond); letter-spacing: .2em; text-transform: uppercase; color: var(--amber); }
 .brand span { font-size: var(--fs-cap); color: var(--fg-dim); font-variant-numeric: tabular-nums; }
 .bar .conn { display: flex; align-items: center; gap: .7rem; min-width: 0; margin-left: .4rem; }

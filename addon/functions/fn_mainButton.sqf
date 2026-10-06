@@ -39,6 +39,9 @@
     private _lastMade = -100;
     private _nullLogged = false;
     private _btn2 = controlNull;
+    private _pic = controlNull;
+    private _picH = 0.03;
+    private _picW = 0.03;
     private _hintShown = "";
     private _uh = 0.04;
     private _btnH = 0.04;
@@ -68,6 +71,7 @@
                 if (_need) then {
                     if (!isNull _btn) then { ctrlDelete _btn; };
                     if (!isNull _btn2) then { ctrlDelete _btn2; };
+                    if (!isNull _pic) then { ctrlDelete _pic; };
                     _hintShown = _hint;
                     _last = _m;
                     _nullLogged = false;
@@ -87,6 +91,16 @@
                     _btn ctrlEnable true;
                     _btn ctrlShow true;
                     _btn ctrlCommit 0;
+                    // The logo, left inside the button. A separate RscPicture: RscButtonMenu takes no
+                    // image. Created AFTER the button so it draws above it; disabled so a click goes
+                    // through to the button.
+                    _picH = _btnH * 0.8;
+                    _picW = _picH * pixelH / pixelW;
+                    _pic = _m ctrlCreate ["RscPicture", -1];
+                    _pic ctrlSetPosition [safeZoneX + safeZoneW - 0.33 + (0.2 * _picW), safeZoneY + pixelH + (0.1 * _btnH), _picW, _picH];
+                    _pic ctrlSetText "\eem\data\logo_ca.paa";
+                    _pic ctrlEnable false;
+                    _pic ctrlCommit 0;
                     if (_hint != "") then {
                         _btn2 = _m ctrlCreate ["RscButtonMenu", -1];
                         // Hint: bottom centre, just above the BI "All missions" button (idc 104,

@@ -77,10 +77,9 @@ ul, ol { padding: 0; list-style: none; }
   grid-template-columns: 216px minmax(0, 1fr);
   min-height: 100vh;
   min-height: 100dvh;
-  /* the drafting mat: a faint 48px grid and a lamp glow from the top left */
+  /* the drafting mat: a topographic contour texture and a lamp glow from the top left */
   background:
-    linear-gradient(var(--grid-a8) 1px, transparent 1px) 0 0 / 48px 48px,
-    linear-gradient(90deg, var(--grid-a8) 1px, transparent 1px) 0 0 / 48px 48px,
+    var(--tex-table) 0 0 / 576px 576px,
     radial-gradient(1100px 620px at 24% -8%, var(--table-raised), transparent 72%),
     var(--table);
 }
@@ -99,7 +98,7 @@ ul, ol { padding: 0; list-style: none; }
   border-right: 1px solid var(--table-line);
 }
 .brand { display: flex; align-items: center; gap: var(--sp-3); padding-right: var(--sp-3); }
-.brand__mark { width: 36px; height: 36px; color: var(--signal); flex: none; }
+.brand__mark { width: 34px; height: 34px; color: var(--signal); flex: none; }
 .brand__text { display: flex; flex-direction: column; min-width: 0; }
 .brand__word { font: 400 var(--type-title)/1 var(--font-display); letter-spacing: 0.12em; }
 .brand__sub {
@@ -228,6 +227,9 @@ ul, ol { padding: 0; list-style: none; }
 }
 .emptybox--wide { margin-bottom: var(--sp-5); }
 .emptybox__ico { width: 24px; height: 24px; color: var(--tx-3); }
+.emptybox__ico--logo { width: 40px; height: 40px; opacity: 0.7; }
+.hero__mark { position: absolute; right: 0; top: 0; width: 72px; height: 72px; color: var(--signal); opacity: 0.9; }
+.view__head:has(> .hero__mark) { position: relative; }
 .emptybox__t { font-size: var(--type-small); max-width: 56ch; line-height: 1.45; }
 .sheet .emptybox { border-color: var(--pp-3); color: var(--pp-2); }
 
@@ -241,10 +243,9 @@ ul, ol { padding: 0; list-style: none; }
   box-shadow: var(--shadow-sheet);
 }
 .sheet--map {
-  padding: 36px var(--sp-5) var(--sp-5);
+  padding: var(--sp-5);
   background:
-    linear-gradient(var(--grid-a24) 1px, transparent 1px) 0 0 / 28px 28px,
-    linear-gradient(90deg, var(--grid-a24) 1px, transparent 1px) 0 0 / 28px 28px,
+    var(--tex-paper) 0 0 / 576px 576px,
     var(--sheet);
 }
 /* registration marks in the four corners, painted through a mask so they take any colour */
@@ -257,13 +258,6 @@ ul, ol { padding: 0; list-style: none; }
   -webkit-mask-size: 14px 14px; mask-size: 14px 14px;
   -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
 }
-/* letters across the top edge only: a ruler down the side never lined up with
-   the rows it sat next to */
-.ruler {
-  position: absolute; display: flex; justify-content: space-between;
-  font: 400 var(--type-tiny)/1 var(--mono); color: var(--pp-3); letter-spacing: 0.1em; pointer-events: none;
-}
-.ruler--x { top: 10px; left: var(--sp-5); right: var(--sp-5); }
 .sheet--form { background: var(--sheet-2); }
 .sheet__head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); margin-bottom: var(--sp-4); min-height: 28px; }
 .sheet__title {

@@ -195,6 +195,16 @@
     return h('span', { 'aria-hidden': 'true', class: 'ico', html: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">' + ICONS[name] + '</svg>' });
   }
   /** One shared displacement filter gives every stroke the same slightly uneven edge. */
+  /* The logo: one path, filled with currentColor so the CSS picks amber / paper / ink. */
+  function markIcon(cls) {
+    var m = DATA.mark;
+    return h('span', { 'aria-hidden': 'true', class: cls, html: '<svg viewBox="' + m.viewBox + '" fill="currentColor" focusable="false"><path d="' + m.d + '"/></svg>' });
+  }
+  /* The table texture: contour lines, tiled with an SVG pattern (the page may not use a CSS image reference). */
+  function topoLayer() {
+    var o = DATA.topo;
+    return h('div', { class: 'topo', 'aria-hidden': 'true', html: '<svg width="100%" height="100%" focusable="false"><defs><pattern id="eem-topo" width="' + o.size + '" height="' + o.size + '" patternUnits="userSpaceOnUse">' + o.body + '</pattern></defs><rect width="100%" height="100%" fill="url(#eem-topo)"/></svg>' });
+  }
   var WOBBLE = '<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><filter id="eem-wob" x="-10%" y="-60%" width="120%" height="220%"><feTurbulence type="fractalNoise" baseFrequency="0.06" numOctaves="2" seed="4" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2" xChannelSelector="R" yChannelSelector="G"/></filter></svg>';
   /** The author lane: a pencil stroke in the person's colour, in place of a dot. */
   function pen(color, big) {
@@ -507,8 +517,9 @@
        placed top right by CSS) so that Tab starts on the navigation. */
     var shell = [
       h('div', { class: 'app' },
+        topoLayer(),
         h('header', { class: 'bar' },
-          h('div', { class: 'brand' }, h('b', { id: 'brandName' }), h('span', { id: 'brandVer' })),
+          h('div', { class: 'brand' }, markIcon('mark'), h('b', { id: 'brandName' }), h('span', { id: 'brandVer' })),
           h('div', { class: 'conn', id: 'conn' })),
         h('div', { class: 'body' },
           h('nav', { class: 'rail', 'aria-label': 'EEM' }, nav,
@@ -1431,6 +1442,7 @@
     var on = !!(S.info && S.info.connected);
     root.appendChild(h('div', { class: 'g12' },
       sheet(null, { cls: 'c7 hero' },
+        markIcon('mark mark-xl'),
         h('h2', { text: v.label.addon + ' ' + v.addon }), h('p', { class: 'muted', text: t('panel.about.tagline') }), h('span', { class: 'stamp', text: t('panel.about.stamp') }),
         h('h3', { text: t('panel.about.how') }), h('p', { text: t('panel.about.howBody') }), h('p', { class: 'muted', text: t('panel.about.credit') })),
       h('div', { class: 'stack c5' },

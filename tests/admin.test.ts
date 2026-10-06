@@ -403,7 +403,7 @@ async function test(port: number): Promise<string> {
   // and the view hash (the contract with the addon) has to resolve.
   const html = page.body;
   assert.ok(!/(src|href)\s*=\s*["']?(https?:)?\/\//i.test(html), 'the console loads nothing from another origin');
-  assert.ok(!/@import|<link\b|url\(\s*["']?https?:/i.test(html), 'the console has no external stylesheet, font or import');
+  assert.ok(!/@import|<link\b(?![^>]*\brel="icon"[^>]*href="data:)|url\(\s*["']?https?:/i.test(html), 'the console has no external stylesheet, font or import');
   assert.ok(/#ffb000/i.test(html) && /#12140f/i.test(html) && /#ece5d2/i.test(html), 'the console carries the ACETATE palette');
   const navViews = Array.from(html.matchAll(/<a href="#([a-z]+)" data-v="([a-z]+)">/g)).map((m) => [m[1], m[2]]);
   assert.deepStrictEqual(navViews.map((n) => n[0]), ['sessions', 'clients', 'git', 'activity'], 'four views in the nav');
