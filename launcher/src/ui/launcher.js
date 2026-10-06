@@ -17,7 +17,7 @@
 import { t, setLang, getLang, LANGS } from './i18n.js';
 import { renderMarkdown } from './markdown.js';
 import {
-  $, el, icon, toast, api, post, every, ago, busy, setStatus, confirmClick, button, errText, peerColors
+  $, el, icon, toast, api, post, every, ago, busy, setStatus, confirmClick, button, errText
 } from './kit.js';
 import { initConsole, enterConsole, focusSession, consoleRevision } from './console.js';
 import { initIdentity } from './identity.js';
@@ -42,7 +42,7 @@ function applyI18n(root) {
   // The rail collapses to icons under 1180px: the label becomes the tooltip.
   for (const tab of root.querySelectorAll('.tab')) {
     const label = tab.querySelector('.tab__txt');
-    if (label) tab.title = label.textContent;
+    if (label) { tab.title = label.textContent; tab.setAttribute('aria-label', label.textContent); }
   }
 }
 
@@ -150,6 +150,8 @@ function humanSize(n) {
 function showView(name, opts) {
   if (!VIEWS.includes(name)) return;
   state.view = name;
+  const appEl = document.getElementById('app');
+  if (appEl) appEl.dataset.view = name;
   for (const v of document.querySelectorAll('.view')) v.hidden = v.dataset.view !== name;
   for (const tab of document.querySelectorAll('.tab')) tab.setAttribute('aria-selected', String(tab.dataset.view === name));
   if (!opts || opts.hash !== false) {
@@ -168,6 +170,7 @@ function onEnter(name) {
   else if (name === 'sessions') { loadLobbies(); loadTerrains(); }
   else if (name === 'mods') reloadMods();
   else if (name === 'logs') loadLogs();
+  else if (name === 'setup') { loadNet(); loadServers(true); }
 }
 
 /** #console/<sessionId> opens the console on that session; #<view> opens a view. */
@@ -204,15 +207,8 @@ function tabKeys(e) {
   showView(tabs[i].dataset.view);
 }
 
-/** Grid-reference letters across the top of every map sheet. */
+/** Check marks inside the pre-flight rows. */
 function decorateSheets() {
-  for (const sheet of document.querySelectorAll('.sheet--map')) {
-    if (sheet.querySelector('.ruler')) continue;
-    const x = el('div', 'ruler ruler--x');
-    x.setAttribute('aria-hidden', 'true');
-    for (const c of 'ABCDEFGH') x.appendChild(el('span', null, c));
-    sheet.appendChild(x);
-  }
   for (const mark of document.querySelectorAll('.check__mark')) {
     if (mark.firstChild) continue;
     mark.append(icon('i-check', 'm-ok'), icon('i-cross', 'm-bad'), icon('i-warn', 'm-warn'));
@@ -270,9 +266,18 @@ function renderSpark() {
  *  is fine and the FIX when it is not; the tooltip carries both. */
 function setPfCheck(id, c) {
   if (!c) { setCheck(id, 'unknown', ''); return; }
-  setCheck(id, c.level === 'ok' ? 'ok' : (c.level === 'warn' ? 'warn' : 'err'), c.level === 'ok' ? c.detail : (c.fix || c.detail));
+  const bad = c.level !== 'ok';
+  // The server's detail is English: a failing row is shown with the translated
+  // headline (the full server text stays in the tooltip).
+  const heads = id === 'pfExt'
+    ? { warn: t('launcher.pf.fix.ext.warn'), err: t('launcher.pf.fix.ext.fail') }
+    : { warn: t('launcher.pf.fix.be.warn'), err: c.fix || c.detail };
+  const head = c.level === 'warn' ? heads.warn : heads.err;
+  setCheck(id, c.level === 'ok' ? 'ok' : (c.level === 'warn' ? 'warn' : 'err'), bad ? head : (id === 'pfBE' ? t('launcher.pf.fix.be.ok') : c.detail));
   const li = $('#' + id);
   if (li) li.title = c.fix ? c.detail + ' - ' + c.fix : c.detail;
+  const fix = li && $('#' + id + 'Fix');
+  if (fix) fix.hidden = !bad || id === 'pfBE';
 }
 
 async function loadPreflight() {
@@ -298,10 +303,16 @@ function renderPreflight() {
     else if (s.mod.outdated) setCheck('pfMod', 'warn', t('launcher.install.outdated'));
     else setCheck('pfMod', 'ok', s.mod.version ? 'v' + s.mod.version : t('launcher.install.upToDate'));
   }
+  const modFix = $('#pfModFix');
+  if (modFix) modFix.hidden = !(s && s.arma && (!s.mod.installed || s.mod.outdated));
   const c = state.client;
   if (c && c.reachable && c.server) setCheck('pfServer', 'ok', 'v' + c.server.server);
   else if (c && (c.tried || c.launcher !== '—')) setCheck('pfServer', 'err', t('launcher.server.downShort'));
   else setCheck('pfServer', 'unknown', '');
+  const stampEl = $('#serverStamp');
+  if (stampEl && (stampEl.dataset.state === 'ok' || stampEl.dataset.state === 'warn')) {
+    stampEl.dataset.state = document.querySelectorAll('#pfList .check[data-state="err"], #pfList .check[data-state="warn"]').length ? 'warn' : 'ok';
+  }
   if (!state.modsLoaded) setCheck('pfMods', 'unknown', '');
   else if (state.needsPreset > 0) setCheck('pfMods', 'warn', t('launcher.pf.needPreset', state.needsPreset));
   else setCheck('pfMods', 'ok', state.enabledCount > 0 ? t('launcher.pf.modsN', state.enabledCount, state.onCommandLine) : t('launcher.pf.modsNone'));
@@ -633,7 +644,7 @@ function playOutcome(r) {
 }
 
 const JOIN_ERRORS = ['wrong-password', 'bad-code', 'session-full', 'unknown-session', 'missing-mods', 'world-mismatch',
-  'incompatible-eem', 'rate-limited', 'arma-not-found', 'admin-denied', 'eem-server-unreachable', 'mod-not-installed', 'spawn-failed'];
+  'incompatible-eem', 'rate-limited', 'arma-running', 'intent-pending', 'lan-exited', 'lan-not-ready', 'timeout', 'arma-not-found', 'admin-denied', 'eem-server-unreachable', 'mod-not-installed', 'spawn-failed'];
 
 /** A refused join, in words: the reason for the code, then what the server (or
  *  the failing step) said about it. */
@@ -656,7 +667,14 @@ async function doJoin(payload, meta) {
   return busy($('#btnJoinCode'), async () => {
     setStatus(st, 'busy', t('launcher.working'));
     try {
-      const r = await post('/api/play', payload);
+      let r;
+      try {
+        r = await post('/api/play', payload, 90000);
+      } catch (e) {
+        // Arma already runs: the person decides, nothing is launched behind their back.
+        if (e.body && e.body.error === 'arma-running' && window.confirm(t('launcher.net.runningAsk'))) r = await post('/api/play', Object.assign({}, payload, { confirmRunning: true }), 90000);
+        else throw e;
+      }
       playOutcome(r);
       setStatus(st, 'ok', r.placed ? t('launcher.play.placed', r.sessionId || '') : t('launcher.play.started'));
       if (meta) rememberRecent(meta);
@@ -903,7 +921,7 @@ async function hostCreate() {
     toast(t('launcher.host.created', r.code || r.sessionId), 'ok');
     focusSession(r.sessionId, r.code || '');
     await loadLobbies();
-    if ($('#hostLaunch').checked) await doJoin({ sessionId: r.sessionId, code: r.code, password }, { sessionId: r.sessionId, title, map: world });
+    if ($('#hostLaunch').checked) await doJoin({ sessionId: r.sessionId, code: r.code, password, world }, { sessionId: r.sessionId, title, map: world });
   });
 }
 
@@ -1503,6 +1521,178 @@ async function saveGameFolder() {
   });
 }
 
+/* ── network: local / LAN host / remote server, and the launch preferences ── */
+async function loadNet() {
+  try {
+    const n = await api('/api/net');
+    state.net = n;
+    renderNet();
+  } catch (e) { setStatus($('#netStatus'), 'err', t('launcher.failed', errText(e))); }
+}
+
+function renderNet() {
+  const n = state.net;
+  if (!n) return;
+  for (const b of document.querySelectorAll('.netmode')) b.setAttribute('aria-checked', String(b.dataset.netmode === n.mode));
+  $('#netLan').hidden = n.mode !== 'lan';
+  $('#netRemote').hidden = n.mode !== 'remote';
+  $('#netAutoEden').checked = n.autoEden !== false;
+  if (document.activeElement !== $('#netPort')) $('#netPort').value = String(n.port);
+  if (document.activeElement !== $('#netUrl')) $('#netUrl').value = n.remoteUrl || '';
+  const share = $('#netShare');
+  share.textContent = '';
+  if (n.running) for (const a of n.share) share.appendChild(el('li', 'mono', a));
+  if (n.running && !n.share.length) share.appendChild(el('li', '', t('launcher.net.noAddr')));
+  $('#netFirewall').textContent = n.firewall || '';
+  $('#btnLanStart').disabled = !!n.running;
+  $('#btnLanStop').disabled = !n.running;
+  const chip = $('#netChip');
+  chip.dataset.state = n.mode === 'lan' ? (n.running ? 'ok' : 'warn') : 'ok';
+  chip.textContent = t('launcher.net.chip.' + n.mode) + (n.mode === 'lan' && n.running ? ' :' + n.port : '');
+}
+
+async function setNet(patch, btn) {
+  const st = $('#netStatus');
+  await busy(btn || $('#btnNetSave'), async () => {
+    setStatus(st, 'busy', t('launcher.working'));
+    try {
+      const r = await post('/api/settings', patch, 40000);
+      if (r.net) state.net = r.net;
+      renderNet();
+      setStatus(st, 'ok', t('launcher.net.saved'));
+    } catch (e) {
+      setStatus(st, 'err', t('launcher.net.failed', (e.body && e.body.detail) || errText(e)));
+      await loadNet();
+    }
+  });
+}
+
+// ---- saved servers ----------------------------------------------------------
+// The list comes from /api/servers; "probe" asks the launcher to call /v1/info of each
+// STORED server (never a URL typed here). One probe in flight at a time.
+let srvProbing = false;
+
+function renderServers(list, active, probes) {
+  const ul = $('#srvList');
+  ul.textContent = '';
+  if (!list.length) { ul.appendChild(el('li', 'note note--tight', t('launcher.srv.none'))); return; }
+  for (const s of list) {
+    const li = el('li', 'srvlist__row');
+    li.appendChild(el('span', 'srvlist__name', s.name));
+    const p = probes && probes[s.id];
+    const meta = el('span', 'srvlist__meta mono', s.url + (p ? ' - ' + (p.ok ? t('launcher.srv.up', p.ms, p.serverVersion || '?', p.sessions === null || p.sessions === undefined ? '?' : p.sessions) : t('launcher.srv.down', p.detail)) : ''));
+    li.appendChild(meta);
+    const chip = el('span', 'chip', s.id === active ? t('launcher.srv.active') : '');
+    chip.dataset.state = p ? (p.ok ? 'ok' : 'err') : 'unknown';
+    li.appendChild(chip);
+    if (s.id !== active) {
+      const use = el('button', 'btn btn--secondary btn--sm', t('launcher.srv.use'));
+      use.type = 'button';
+      use.addEventListener('click', () => srvAct({ action: 'select', id: s.id }, use));
+      li.appendChild(use);
+    }
+    const rm = el('button', 'btn btn--ghost btn--sm', t('launcher.srv.remove'));
+    rm.type = 'button';
+    rm.addEventListener('click', () => srvAct({ action: 'remove', id: s.id }, rm));
+    li.appendChild(rm);
+    ul.appendChild(li);
+  }
+}
+
+let srvState = { servers: [], active: '', probes: {} };
+
+async function loadServers(probe) {
+  const st = $('#netStatus');
+  try {
+    const r = await api('/api/servers');
+    srvState.servers = r.servers; srvState.active = r.active;
+    renderServers(srvState.servers, srvState.active, srvState.probes);
+    if (probe && r.servers.length && !srvProbing) {
+      srvProbing = true;
+      try {
+        const pr = await post('/api/servers/probe', {}, 20000);
+        srvState.probes = {};
+        for (const x of pr.results) srvState.probes[x.id] = x;
+        renderServers(srvState.servers, srvState.active, srvState.probes);
+      } finally { srvProbing = false; }
+    }
+  } catch (e) { setStatus(st, 'err', t('launcher.net.failed', errText(e))); }
+}
+
+async function srvAct(body, btn) {
+  const st = $('#netStatus');
+  await busy(btn, async () => {
+    try {
+      const r = await post('/api/servers', body, 15000);
+      if (r.net) state.net = r.net;
+      setStatus(st, 'ok', t(body.action === 'add' ? 'launcher.srv.added' : body.action === 'remove' ? 'launcher.srv.removed' : 'launcher.net.saved'));
+      await loadNet();
+      await loadServers(true);
+    } catch (e) { setStatus(st, 'err', t('launcher.net.failed', (e.body && e.body.detail) || errText(e))); }
+  });
+}
+
+function wireServers() {
+  $('#srvAdd').addEventListener('click', async () => {
+    await srvAct({ action: 'add', name: $('#srvName').value, url: $('#srvUrl').value }, $('#srvAdd'));
+    $('#srvName').value = ''; $('#srvUrl').value = '';
+  });
+  $('#srvRefresh').addEventListener('click', () => busy($('#srvRefresh'), () => loadServers(true)));
+  $('#srvLocal').addEventListener('click', () => srvAct({ action: 'select', id: '' }, $('#srvLocal')));
+}
+
+function wireNet() {
+  for (const b of document.querySelectorAll('.netmode')) {
+    b.addEventListener('click', () => {
+      const mode = b.dataset.netmode;
+      if (mode === 'remote' && !(state.net && state.net.remoteUrl)) {
+        // The URL comes first: show its field instead of refusing in silence.
+        state.net = Object.assign({}, state.net, { mode: 'remote' });
+        renderNet();
+        $('#netUrl').focus();
+        return;
+      }
+      setNet({ netMode: mode }, b);
+    });
+  }
+  $('#netAutoEden').addEventListener('change', (e) => setNet({ autoEden: !!e.target.checked }, $('#netAutoEden')));
+  $('#btnLanStart').addEventListener('click', async () => {
+    const port = parseInt($('#netPort').value, 10);
+    await setNet({ lanPort: port, netMode: 'lan' }, $('#btnLanStart'));
+  });
+  $('#btnLanStop').addEventListener('click', async () => {
+    const st = $('#netStatus');
+    await busy($('#btnLanStop'), async () => {
+      try { const r = await post('/api/net/lan', { action: 'stop' }); state.net = r.net; renderNet(); setStatus(st, 'ok', t('launcher.net.stopped')); }
+      catch (e) { setStatus(st, 'err', t('launcher.net.failed', errText(e))); }
+    });
+  });
+  $('#btnNetProbe').addEventListener('click', async () => {
+    const st = $('#netStatus');
+    await busy($('#btnNetProbe'), async () => {
+      setStatus(st, 'busy', t('launcher.working'));
+      try {
+        const r = await post('/api/net/probe', { url: $('#netUrl').value }, 15000);
+        setStatus(st, r.ok ? 'ok' : 'err', r.ok ? t('launcher.net.probeOk', r.ms) : t('launcher.net.probeBad', r.detail));
+      } catch (e) { setStatus(st, 'err', t('launcher.net.probeBad', (e.body && e.body.detail) || errText(e))); }
+    });
+  });
+  $('#btnNetSave').addEventListener('click', () => setNet({ remoteUrl: $('#netUrl').value, netMode: 'remote' }, $('#btnNetSave')));
+  $('#btnSecond').addEventListener('click', async () => {
+    const st = $('#netStatus');
+    const sid = (state.created && state.created.sessionId) || (state.selected && state.selected.sessionId) || '';
+    if (!sid) { setStatus(st, 'err', t('launcher.net.secondNeeds')); return; }
+    await busy($('#btnSecond'), async () => {
+      setStatus(st, 'busy', t('launcher.working'));
+      try {
+        const r = await post('/api/play', { sessionId: sid, secondInstance: true, password: (state.created && state.created.password) || '' }, 90000);
+        playOutcome(r);
+        setStatus(st, 'ok', t('launcher.play.started'));
+      } catch (e) { setStatus(st, 'err', joinFailText(e)); }
+    });
+  });
+}
+
 /* ── docs: list + search on the left, rendered page on the right ───── */
 async function docText(name) {
   if (state.docTexts.has(name)) return state.docTexts.get(name);
@@ -1800,9 +1990,13 @@ function init() {
   $('#btnHostCreate').addEventListener('click', hostCreate);
 
   $('#btnInstall').addEventListener('click', (e) => busy(e.currentTarget, doInstall));
+  $('#pfModFix').addEventListener('click', () => $('#btnInstall').click());
+  $('#pfExtFix').addEventListener('click', () => $('#btnInstall').click());
   $('#btnInitData').addEventListener('click', (e) => busy(e.currentTarget, doInitData));
   $('#btnUninstall').addEventListener('click', (e) => confirmClick(e.currentTarget, () => busy(e.currentTarget, doUninstall)));
   $('#btnOpenFolder').addEventListener('click', (e) => busy(e.currentTarget, openGameFolder));
+  wireNet();
+  wireServers();
   $('#btnGameFolder').addEventListener('click', () => toggleGameFolder(!state.gameFolderOpen));
   $('#btnGameFolderSave').addEventListener('click', saveGameFolder);
   $('#btnGameFolderCancel').addEventListener('click', () => toggleGameFolder(false));

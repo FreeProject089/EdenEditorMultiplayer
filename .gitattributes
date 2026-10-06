@@ -42,3 +42,15 @@ tests/** text eol=lf
 # Windows-only native sources
 *.rc text eol=crlf
 *.bat text eol=crlf
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.ico binary
+*.paa binary
+*.woff2 binary
+*.woff binary
+*.ttf binary
+*.dll binary
+*.exe binary
+*.zip binary

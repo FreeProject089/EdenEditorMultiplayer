@@ -75,5 +75,5 @@ Implemented (`addon/functions/fn_undoMyLast.sqf`, ENGINE-VERIFIED):
 ## 4. What is NOT attempted
 
 - Operational transformation of 3D drags (overkill for commit-granularity sync).
-- Hard write locks (would freeze collaborators on network partition).
+- Hard write locks by default (would freeze collaborators on network partition). Locks are advisory: automatic soft locks, a warning when you edit what someone else holds, and `op.overridden` to the author who lost a conflict. The host may turn on the session setting `strictLocks` to make the server refuse such edits (`op.rejected`).
 - Cross-branch merge in M1 (see `docs/SYNC.md` for the branch model target).

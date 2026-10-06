@@ -20,6 +20,8 @@
     private _maxOps = missionNamespace getVariable ["EEM_maxOpsPerWindow", 200];
     private _limited = false;
     private _dead = [];
+    private _cKeys = [];
+    private _dRecs = [];
 
     // Created or changed. Each processed entity is also written into _base, so
     // if the cap below truncates the pass the baseline holds exactly what was
@@ -31,6 +33,7 @@
         if (isNil "_old") then {
             // created (or adopted)
             _ops pushBack (["entity.create", _rec] call EEM_fnc_makeCreateOp);
+            _cKeys pushBack _edenKey;
         } else {
             if ((_old select 1) != (_rec select 1)) then {
                 _ops append (["entity.attribute-or-transform", _old, _rec] call EEM_fnc_makeUpdateOps);
@@ -49,10 +52,16 @@
                 private _old = _y; // [uuid, hash, dump, entity, catIndex]
                 _ops pushBack (["entity.delete", _old] call EEM_fnc_makeDeleteOp);
                 _dead pushBack _edenKey;
+                _dRecs pushBack _old;
             };
             if (count _ops >= _maxOps) then { _limited = true; break; };
         } forEach _base;
     };
+
+    // A local class swap (Eden replaced the object) is a delete + a create at the
+    // same place: merged into one entity.type for the existing uuid. Skipped on a
+    // truncated pass, where one half may not have been seen yet.
+    if (!_limited) then { [_ops, _now, _base, _cKeys, _dRecs] call EEM_fnc_coalesceSwaps; };
 
     if (_limited) then {
         // Cap reached. The old code replaced the baseline with the FULL
@@ -66,8 +75,21 @@
         missionNamespace setVariable ["EEM_baseline", _now];
     };
 
+    // Connections and mission attributes ride after the entity ops, so a link
+    // never reaches a peer before its endpoints. Skipped on a truncated pass.
+    if (!_limited) then {
+        _ops append (call EEM_fnc_captureConns);
+        _ops append (call EEM_fnc_captureMission);
+    };
+
     // Idempotency is enforced inside EEM_fnc_sendOp / the seen-op filter.
+    // Every op of this window is ONE user action: they share a batch id, which is
+    // what undo/redo operate on (a unit, its auto group and their link are three
+    // ops but a single "undo my last change").
+    private _batch = "";
+    if ((count _ops) > 0) then { _batch = call EEM_fnc_newOpId; };
     {
+        _x set ["batch", _batch];
         [_x] call EEM_fnc_sendOp;
     } forEach _ops;
     missionNamespace setVariable ["EEM_capturingSince", -1];

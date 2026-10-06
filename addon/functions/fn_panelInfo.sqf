@@ -23,7 +23,11 @@
     _h set ["displayName", _dn];
     private _on = missionNamespace getVariable ["EEM_connected", false];
     if !(_on isEqualType false) then { _on = false; };
+    // "connected" for the page means the SOCKET is up, not just that the transport started.
+    private _sock = missionNamespace getVariable ["EEM_wsUp", true];
+    if (_sock isEqualTo false) then { _on = false; };
     _h set ["connected", _on];
+    _h set ["wsError", missionNamespace getVariable ["EEM_wsErr", ""]];
     _h set ["extState", missionNamespace getVariable ["EEM_extState", "unknown"]];
     _h set ["eden", is3DEN];
     _h set ["listening", missionNamespace getVariable ["EEM_listening", false]];

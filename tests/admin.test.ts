@@ -403,17 +403,17 @@ async function test(port: number): Promise<string> {
   // and the view hash (the contract with the addon) has to resolve.
   const html = page.body;
   assert.ok(!/(src|href)\s*=\s*["']?(https?:)?\/\//i.test(html), 'the console loads nothing from another origin');
-  assert.ok(!/@import|<link\b|url\(\s*["']?https?:/i.test(html), 'the console has no external stylesheet, font or import');
+  assert.ok(!/@import|<link\b(?![^>]*\brel="icon"[^>]*href="data:)|url\(\s*["']?https?:/i.test(html), 'the console has no external stylesheet, font or import');
   assert.ok(/#ffb000/i.test(html) && /#12140f/i.test(html) && /#ece5d2/i.test(html), 'the console carries the ACETATE palette');
   const navViews = Array.from(html.matchAll(/<a href="#([a-z]+)" data-v="([a-z]+)">/g)).map((m) => [m[1], m[2]]);
-  assert.deepStrictEqual(navViews.map((n) => n[0]), ['git', 'activity', 'sessions', 'clients'], 'four views in the nav');
+  assert.deepStrictEqual(navViews.map((n) => n[0]), ['sessions', 'clients', 'git', 'activity'], 'four views in the nav');
   assert.ok(navViews.every((n) => n[0] === n[1]), 'each nav link targets the view it names');
   const fence = /\/\*VIEW-BEGIN\*\/([\s\S]*?)\/\*VIEW-END\*\//.exec(html);
   assert.ok(fence, 'viewFromHash is fenced so it can be tested alone');
   const viewFromHash = vm.runInNewContext((fence as RegExpExecArray)[1] + '; viewFromHash') as (h: string) => string;
   const want: [string, string][] = [
     ['#git', 'git'], ['#activity', 'activity'], ['#sessions', 'sessions'], ['#clients', 'clients'],
-    ['#status', 'sessions'], ['', 'git'], ['#', 'git'], ['#nope', 'git'], ['#GIT', 'git'], ['#<script>', 'git'], ['#a/b', 'git'], ['#git/x', 'git']
+    ['#status', 'sessions'], ['', 'sessions'], ['#', 'sessions'], ['#nope', 'sessions'], ['#GIT', 'sessions'], ['#<script>', 'sessions'], ['#a/b', 'sessions'], ['#git/x', 'git']
   ];
   for (const [hh, vv] of want) assert.strictEqual(viewFromHash(hh), vv, 'hash ' + JSON.stringify(hh) + ' -> ' + vv + ', got ' + viewFromHash(hh));
   // Every token the addon can send lands on a real page.
@@ -442,6 +442,8 @@ async function test(port: number): Promise<string> {
     assert.strictEqual((await get(tp, '/admin/api/presence?sessionId=sess_member', codeH)).status, 200, 'the code opens presence');
     const who = JSON.parse((await get(tp, '/admin/api/session', codeH)).body) as { session?: { sessionId: string } };
     assert.strictEqual(who.session && who.session.sessionId, 'sess_member', 'a code resolves to its session');
+    assert.strictEqual((await get(tp, '/admin/api/export?sessionId=sess_member&format=json')).status, 403, 'no credential: export is refused');
+    assert.strictEqual((await get(tp, '/admin/api/export?sessionId=sess_member&format=json', codeH)).status, 200, 'a member code downloads the export');
     // A code opens ITS session only, and reads nothing else.
     await post(tp, '/v1/session', { sessionId: 'sess_other', settings: {} });
     assert.strictEqual((await get(tp, '/admin/api/git?sessionId=sess_other', codeH)).status, 403, 'a code does not open another session');
@@ -461,6 +463,36 @@ async function test(port: number): Promise<string> {
     await tsrv.close();
     fs.rmSync(tdir, { recursive: true, force: true });
   }
+
+  // ---- export: the authoritative state as a download ------------------
+  {
+    const exSid = 'sess_admin';
+    const j = await get(port, '/admin/api/export?sessionId=' + exSid + '&format=json');
+    assert.strictEqual(j.status, 200, 'export json is 200, got ' + j.status);
+    assert.ok(/attachment; filename="EEM_sess_admin_main_r\d+\.json"/.test(String((await new Promise<string>((r) => { http.get({ host: '127.0.0.1', port, path: '/admin/api/export?sessionId=' + exSid + '&format=json' }, (rs: import('http').IncomingMessage) => { r(String(rs.headers['content-disposition'] || '')); rs.resume(); }); })))), 'export is a named attachment');
+    const jd = JSON.parse(j.body) as { kind: string; meta: { revision: number; sessionId: string }; entities: { class: string; entityId: string }[] };
+    assert.strictEqual(jd.kind, 'eem.export', 'export json kind');
+    assert.strictEqual(jd.meta.sessionId, exSid, 'export names its session');
+    assert.ok(jd.entities.some((e) => e.class === 'Land_CamoBox'), 'the folded entity is exported');
+    assert.ok(!/resumeToken|password|"code"/.test(j.body), 'the export carries no secret');
+    const sq = await get(port, '/admin/api/export?sessionId=' + exSid + '&format=sqm');
+    assert.strictEqual(sq.status, 200, 'export sqm is 200');
+    assert.ok(/class Mission/.test(sq.body) && /class Item0/.test(sq.body) && /type="Land_CamoBox";/.test(sq.body), 'sqm text has the entity');
+    assert.ok(/sqm-like/.test(sq.body.split('\n')[0]), 'the file says it is not an Eden save');
+    const bf = await get(port, '/admin/api/export?sessionId=' + exSid + '&format=xml');
+    assert.strictEqual(JSON.parse(bf.body).error, 'bad-format', 'unknown format refused');
+    const bb = await get(port, '/admin/api/export?sessionId=' + exSid + '&format=json&branch=nope');
+    assert.strictEqual(JSON.parse(bb.body).error, 'unknown-branch', 'unknown branch refused');
+    const un = await get(port, '/admin/api/export?sessionId=nope');
+    assert.strictEqual(JSON.parse(un.body).error, 'unknown-session', 'unknown session reported');
+  }
+
+  // People on the console: one colorFor, names not ids.
+  assert.ok(/function colorFor\(/.test(html) && (html.match(/function colorFor\(/g) || []).length === 1, 'the console has exactly one colorFor');
+  assert.ok(!/function pencil\(/.test(html) && !/pencil\(/.test(html), 'the old second colour function is gone');
+  assert.ok((html.match(/charCodeAt\(/g) || []).length === 1, 'only colorFor hashes a name');
+  assert.ok(/pin\(colorFor\(/.test(html) && /displayName\(a\)/.test(html) && /displayName\(p\)/.test(html), 'people rows use colorFor and displayName');
+  assert.ok(!/h\('span', \{ class: 'mono dim' \}, \[c\.clientId\]\)/.test(html), 'the clients list does not print the full client id');
 
   A.close();
   return 'admin: /admin/ page served, API 200, git view matches v:1, activity readable, lobby map published, ui.open queued, join over HTTP works, client.join routes, clients list reports placement, console landing self-contained + view hash, member code reads one session only, 404 fallback OK';

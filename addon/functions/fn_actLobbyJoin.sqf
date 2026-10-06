@@ -29,8 +29,10 @@
     if ((_sid != "") && {_sid == _cur}) then { _since = missionNamespace getVariable ["EEM_lastApplied", 0]; };
     if ((_sid != "") && {_sid != _cur}) then { ["session"] call EEM_fnc_resetSessionState; };
     private _m = [_sid, _code, _pass, _since] call EEM_fnc_joinMsg;
+    _m set ["reqId", (call EEM_fnc_actReqId)];
     [_m, _sid] call EEM_fnc_identityAttach;
     missionNamespace setVariable ["EEM_joined", false];
+    uiNamespace setVariable ["EEM_panelJoinedSid", ""];
     ["EEM", "send", [([_m] call EEM_fnc_msgToJson)]] call EEM_fnc_extCall;
     diag_log text format ["[EEM] actLobbyJoin: requested (id=%1, by code=%2, password=%3)", _sid, _code != "", _pass != ""];
     [createHashMapFromArray [["requested", true]]] call EEM_fnc_actOk

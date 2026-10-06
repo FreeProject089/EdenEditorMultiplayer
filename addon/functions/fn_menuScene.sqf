@@ -18,7 +18,9 @@
     // two flags also cover the terrain location labels; the log line below
     // prints what the getter returned so the next run settles it.
     //
-    // SECOND LEVER, off by default: EEM_hideActions (missionNamespace), a list of
+    // LOCATION LABELS (measured cause, game config 2026-10-06): see the
+    // bis_fnc_3DENDrawLocations_show lever below, it is always applied.
+    // OTHER LEVER, off by default: EEM_hideActions (missionNamespace), a list of
     // do3DENAction ids. do3DENAction on a toggle action FLIPS an unknown state, so
     // nothing is toggled unless the tester puts a name in the list, and the same
     // list is run again on restore to flip it back. Candidates to try, none
@@ -42,6 +44,8 @@
     private _offLines = [];
     private _acts = [];
     private _done = [];
+    private _locOn = false;
+    private _locBack = false;
 
     if (_hide) then {
         if (_hidden) then {
@@ -64,6 +68,16 @@
             set3DENIconsVisible _offIcons;
             set3DENLinesVisible _offLines;
             diag_log text format ["[EEM] menuScene: set icons=%1 lines=%2, now icons=%3 lines=%4", _offIcons, _offLines, get3DENIconsVisible, get3DENLinesVisible];
+            // FACT (3den.pbo Functions\fn_3DENDrawLocations.sqf, read 2026-10-06): the white
+            // "Camp Rogain" text and the map pin are a draw3D handler (View > Locations,
+            // action "[] call bis_fnc_3DENDrawLocations;", data "ToggleLocations") that draws
+            // drawIcon3D with location_ca.paa + text _x while uiNamespace
+            // bis_fnc_3DENDrawLocations_show is true. That flag is the lever: remember it,
+            // set it false, put it back on close. No blind do3DENAction toggle needed.
+            _locOn = uiNamespace getVariable ["bis_fnc_3DENDrawLocations_show", false];
+            missionNamespace setVariable ["EEM_sceneLoc", _locOn];
+            uiNamespace setVariable ["bis_fnc_3DENDrawLocations_show", false];
+            diag_log text format ["[EEM] menuScene: location labels (bis_fnc_3DENDrawLocations_show) were %1, now false", _locOn];
             _acts = missionNamespace getVariable ["EEM_hideActions", []];
             if (_acts isEqualType []) then {
                 {
@@ -87,6 +101,10 @@
             if (_lines isEqualType []) then {
                 if ((count _lines) > 1) then { set3DENLinesVisible _lines; };
             };
+            _locOn = missionNamespace getVariable ["EEM_sceneLoc", false];
+            _locBack = _locOn isEqualTo true;
+            uiNamespace setVariable ["bis_fnc_3DENDrawLocations_show", _locBack];
+            diag_log text format ["[EEM] menuScene: location labels restored to %1", _locOn];
             _done = missionNamespace getVariable ["EEM_sceneActions", []];
             if (_done isEqualType []) then {
                 {

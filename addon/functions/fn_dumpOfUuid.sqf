@@ -34,7 +34,7 @@
         private _mrec = _miss getOrDefault [_uuid, nil];
         if (!isNil "_mrec") then {
             private _mat = _mrec getOrDefault ["attrs", createHashMap];
-            private _mci = (missionNamespace getVariable ["EEM_kindsList", []]) find (_mrec getOrDefault ["kind", "Object"]);
+            private _mci = (missionNamespace getVariable ["EEM_kindsList", ["Object", "Group", "Trigger", "Logic", "Waypoint", "Marker", "Layer"]]) find (_mrec getOrDefault ["kind", "Object"]);
             if (_mci < 0) then { _mci = 0; };
             _found = [[_mrec getOrDefault ["position", [0, 0, 0]], _mrec getOrDefault ["rotation", [0, 0, 0]], _mrec getOrDefault ["class", ""], _mat getOrDefault ["name", []], _mat getOrDefault ["description", []], _mat getOrDefault ["init", []]], _mci];
         };

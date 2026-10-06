@@ -18,6 +18,10 @@
                 private _ci = _pre select 1;
                 if ((count _dump) < 6) then { _ok = false; } else {
                     private _attrs = createHashMapFromArray [["name", _dump select 3], ["description", _dump select 4], ["init", _dump select 5]];
+                    // Extension attributes (dump element 6) go back with the entity.
+                    if ((count _dump) >= 7) then {
+                        { _attrs set [("x." + (_x select 0)), (_x select 1)]; } forEach (_dump select 6);
+                    };
                     _inner set ["type", "entity.create"];
                     _inner set ["payload", createHashMapFromArray [
                         ["kind", [_ci] call EEM_fnc_kindAt],
@@ -43,9 +47,27 @@
                 case "description": { _di = 4; };
                 case "init": { _di = 5; };
             };
-            if ((_pre isEqualTo []) || {_di < 0} || {(count _pre) <= _di}) then { _ok = false; } else {
-                _inner set ["type", "entity.attribute"];
-                _inner set ["payload", createHashMapFromArray [["key", _key], ["value", _pre select _di]]];
+            // An extension attribute ("x." + name) is restored from the pre-edit
+            // ext list (dump element 6); one that had no value cannot be unset.
+            private _xv = [];
+            private _xHas = false;
+            if ((_key select [0, 2]) == "x.") then {
+                if (((count _pre) >= 7) && {((_pre select 6) isEqualType [])}) then {
+                    {
+                        if ((_x select 0) == (_key select [2])) then { _xv = _x select 1; _xHas = true; };
+                    } forEach (_pre select 6);
+                };
+                if (_xHas) then {
+                    _inner set ["type", "entity.attribute"];
+                    _inner set ["payload", createHashMapFromArray [["key", _key], ["value", _xv]]];
+                } else {
+                    _ok = false;
+                };
+            } else {
+                if ((_pre isEqualTo []) || {_di < 0} || {(count _pre) <= _di}) then { _ok = false; } else {
+                    _inner set ["type", "entity.attribute"];
+                    _inner set ["payload", createHashMapFromArray [["key", _key], ["value", _pre select _di]]];
+                };
             };
         };
         case "connection.add": {

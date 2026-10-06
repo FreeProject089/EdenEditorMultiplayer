@@ -17,6 +17,7 @@
     if (missionNamespace getVariable ["EEM_rebaselinePending", false]) then {
         missionNamespace setVariable ["EEM_rebaselinePending", false];
         missionNamespace setVariable ["EEM_baseline", call EEM_fnc_snapshotLocal];
+        call EEM_fnc_connRebase;
         diag_log "[EEM] baseline ready";
     };
     // K2: parked missing-content entities whose class is available now (a mission
@@ -41,3 +42,4 @@
         [_op] call EEM_fnc_applyRemoteOp;
     };
     missionNamespace setVariable ["EEM_inbox", _box];
+    ["apply", (diag_tickTime - _t0), _n] call EEM_fnc_perfNote;
