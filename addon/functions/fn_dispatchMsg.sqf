@@ -129,7 +129,14 @@
             systemChat ("[EEM] " + (["msg.desync"] call EEM_fnc_tr));
             diag_log text format ["[EEM] mismatch rev=%1 expected=%2", _m getOrDefault ["revision", -1], _m getOrDefault ["expected", "?"]];
             missionNamespace setVariable ["EEM_desyncAt", diag_tickTime];
+            // Auto-heal: repair only the entities that differ (never a wipe).
+            [] call EEM_fnc_healStart;
         };
+        case "sync.digests.page": { [_m] call EEM_fnc_healOnDigests; };
+        case "sync.entities.page": { [_m] call EEM_fnc_healOnEntities; };
+        case "lock.warning";
+        case "op.rejected": { [_m] call EEM_fnc_lockWarn; };
+        case "op.overridden": { [_m] call EEM_fnc_onOverridden; };
         case "snapshot.saved": {
             private _cache = missionNamespace getVariable ["EEM_snapshots", []];
             _cache pushBack [_m getOrDefault ["revision", 0], _m getOrDefault ["label", ""], _m getOrDefault ["digest", ""]];
@@ -155,10 +162,14 @@
         // out-of-band in a parallel array by fn_menuShowLobbies, because the
         // listbox only carries display text.
         case "session.created": {
-            private _ok = _m getOrDefault ["ok", false];
+            // An older server omits `ok` on session.created; absent means success (measured
+            // 2026-10-04: sid valid, ok=false). Only an explicit false is a refusal.
+            private _ok = !((_m getOrDefault ["ok", true]) isEqualTo false);
             private _d = findDisplay 313831;
             if (isNull _d) exitWith {
-                systemChat (["msg.sessionCreated", _m getOrDefault ["sessionId", "?"]] call EEM_fnc_tr);
+                private _sc = _m getOrDefault ["sessionId", "?"];
+                private _st = ["msg.inSession", _sc] call EEM_fnc_tr;
+                [ "session", _st, _sc ] call EEM_fnc_stateNotify;
             };
             private _res = controlNull;
             if (!isNull _res) then {
@@ -229,6 +240,7 @@
             missionNamespace setVariable ["EEM_lastDiff", _df];
             // Compact form for the panel (fn_actSnapshotDiff reads it back).
             private _dsum = [_df, (_m getOrDefault ["from", 0]), (_m getOrDefault ["to", 0])] call EEM_fnc_diffSummary;
+            if ((_m getOrDefault ["reqId", ""]) isEqualType "") then { if ((_m getOrDefault ["reqId", ""]) != "") then { _dsum set ["reqId", (_m getOrDefault ["reqId", ""])]; }; };
             missionNamespace setVariable ["EEM_lastDiffSummary", _dsum];
             if (!isNil "EEM_fnc_panelPush") then { ["diff.state", _dsum] call EEM_fnc_panelPush; };
             private _c = _df getOrDefault ["counts", createHashMap];

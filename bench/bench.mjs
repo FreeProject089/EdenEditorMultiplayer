@@ -29,6 +29,7 @@
 //   node bench/bench.mjs load       repeated load scenarios (bench/load.mjs)
 //   node bench/bench.mjs scenarios  the four room shapes (bench/scenarios.mjs)
 //   node bench/bench.mjs compare    diff two result sets (bench/compare.mjs)
+//   node bench/bench.mjs session    1000-entity replay, ops/s and latency vs bench/perf-budget.json
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -46,7 +47,7 @@ const readAllSqf = () => fn('').map((f) => read(path.join('addon', 'functions', 
 // 0, so a user who followed the instructions believed the bench had passed.
 // The delegated scripts end the process themselves (process.exit), so the
 // promise below never resolves.
-const DELEGATED = { load: './load.mjs', scenarios: './scenarios.mjs', compare: './compare.mjs' };
+const DELEGATED = { load: './load.mjs', scenarios: './scenarios.mjs', compare: './compare.mjs', session: './session.mjs' };
 const KNOWN = ['all', 'budget', 'timing', ...Object.keys(DELEGATED)];
 const requested = process.argv[2] || 'all';
 if (!KNOWN.includes(requested)) {
@@ -155,7 +156,10 @@ if (want('budget')) {
   // What matters is that the construction count stays at 1, checked above. The
   // call-site count is kept only as a tripwire for a runaway refactor.
   const trCalls = (sqf.match(/call EEM_fnc_tr\b/g) || []).length;
-  budget('tr: call sites (all cache hits)', trCalls, 120, '');
+  // 140 after the panel, history, saves and lock notices moved user-visible text
+  // into SQF notifications; every call is a hash hit (EEM_trTable), so the cost
+  // is per call, not per entry.
+  budget('tr: call sites (all cache hits)', trCalls, 160, '');
 
   // 2. The extension poll must not run per frame. 60 round-trips a second to
   //    carry a 2 Hz presence frame.
@@ -170,8 +174,11 @@ if (want('budget')) {
   const draw = read('addon/functions/fn_drawPresence.sqf');
   const drawThrottled = /EEM_lastDraw/.test(draw) && /0\.5/.test(draw);
   budget('drawPresence: throttled to 2 Hz', drawThrottled ? 1 : 0, 1, '');
-  const selCap = /count _sel\) <= (\d+)/.exec(draw);
-  budget('drawPresence: selection fan-out cap', selCap ? Number(selCap[1]) : 999, 20, '');
+  // The fan-out is capped by a per-frame box budget (EEM_peerMaxBoxes, default
+  // in the getVariable), not by a per-peer selection count any more: one total
+  // across all peers is the stricter bound.
+  const selCap = /EEM_peerMaxBoxes",\s*(\d+)/.exec(draw);
+  budget('drawPresence: boxes drawn per frame (cap)', selCap ? Number(selCap[1]) : 999, 32, '');
 
   // 4. Per-frame handlers must not do string-heavy work.
   const frameFns = fn('').filter((f) => /eachFrame|onEachFrame/.test(read(path.join('addon', 'functions', f))));
@@ -219,9 +226,30 @@ if (want('budget')) {
   //    why here.
   const panelPath = path.join(root, 'addon', 'ui', 'panel.html');
   const panelBytes = fs.existsSync(panelPath) ? fs.statSync(panelPath).size : 0;
-  budget('panel.html: generated size (bytes)', panelBytes, 200000, ' B');
+  // The page inlines the docs, the colour picker, the logo and the contour
+  // texture: 330 KB measured on 2026-10-06. It is loaded once per open from the
+  // PBO, never sent over the network.
+  budget('panel.html: generated size (bytes)', panelBytes, 400000, ' B');
   // A file that is missing or empty must not pass as "0 bytes, within budget".
   budget('panel.html: exists and is not empty', panelBytes > 1000 ? 1 : 0, 1, '');
+  // 9. Frame-time safety of the Eden-side pipeline (read out of the source, not
+  //    measured: the engine is the only thing that can time SQF; the timing
+  //    lines it writes are "[EEM-PERF]", see fn_perfNote.sqf and docs/TESTING.md).
+  //    - inbound apply must be time-budgeted and leave the rest for the next frame
+  //    - the capture timing must be reported
+  //    - the capture debounce must widen with the measured diff cost
+  const drain = read('addon/functions/fn_drainInbox.sqf').replace(/\/\/.*$/gm, '');
+  budget('drainInbox: time-budgeted apply loop', /EEM_drainBudgetSec/.test(drain) && /diag_tickTime - _t0/.test(drain) ? 1 : 0, 1, '');
+  budget('drainInbox: reports [EEM-PERF] apply', /perfNote/.test(drain) ? 1 : 0, 1, '');
+  const capt = read('addon/functions/fn_captureTick.sqf').replace(/\/\/.*$/gm, '');
+  budget('captureTick: reports [EEM-PERF] capture', /perfNote/.test(capt) ? 1 : 0, 1, '');
+  budget('captureTick: adaptive debounce', /EEM_perfDiffLast/.test(capt) ? 1 : 0, 1, '');
+  const budgetMs = /EEM_drainBudgetSec", ([0-9.]+)/.exec(drain);
+  budget('drainInbox: default apply budget (ms/frame)', budgetMs ? Number(budgetMs[1]) * 1000 : 999, 16, ' ms');
+  // Every Tools-menu entry goes through ONE helper (fn_menuOpen), or a wrapper
+  // that reports a visible result; none may call systemChat-only functions.
+  const menuDirect = (cfg.match(/action = "\[\] call EEM_fnc_(menu(?:Status|Connect|Disconnect|SaveSnapshot|Snapshots|Restore|Branches|BranchCreate|BranchSwitch|BranchMerge))/g) || []).length;
+  budget('config menu: entries bypassing fn_menuOpen', menuDirect, 0, '');
   console.log('');
 }
 

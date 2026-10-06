@@ -25,6 +25,9 @@
     if !(missionNamespace getVariable ["EEM_connected", false]) exitWith {
         missionNamespace setVariable ["EEM_joined", false];
     };
+    // Is the socket really up? (1 Hz inside; see fn_extWsState.) Done here, in the
+    // one place that already talks to the extension on a timer.
+    call EEM_fnc_extWsState;
     if (missionNamespace getVariable ["EEM_polling", false]) exitWith {};
     missionNamespace setVariable ["EEM_polling", true];
     private _res = "EEM" callExtension ["poll", ["100"]];

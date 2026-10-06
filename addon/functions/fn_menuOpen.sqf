@@ -1,0 +1,56 @@
+    // THE ONE ENTRY POINT of the Eden Tools > Eden Multiplayer menu.
+    //
+    //   [view]            open the panel on that view
+    //   [view, action]    ... and ask the page to do `action` (focus a form, start
+    //                     a confirmation); connect / disconnect / save run here
+    //
+    // view   : status | sessions | git | activity | you | docs | about | snapshots
+    //          | people | content   (the numbering of VIEWS in addon/ui-src/app.js)
+    // action : "" | connect | disconnect | create | switch | merge | save | restore
+    //
+    // How it reaches the page: the window is created if it is not open (the config
+    // onLoad runs the one initialisation path), then the view is selected through
+    // fn_menuTab ("nav" push) and the action travels as a "menu.act" push. Both
+    // pushes wait in the panel queue until the page says HELLO, so they work on a
+    // window that was opened a frame ago. A page that does not know "menu.act"
+    // simply ignores it: the user still lands on the right view.
+    //
+    // Every exit leaves a trace in the RPT (AGENTS 4.7).
+    params [["_view", "status", [""]], ["_action", "", [""]]];
+    private _views = ["status", "sessions", "git", "activity", "you", "docs", "about", "snapshots", "people", "content"];
+    private _idx = _views find _view;
+    private _ok = true;
+    private _msg = createHashMap;
+    if (_idx < 0) exitWith {
+        diag_log text format ["[EEM] menuOpen: unknown view %1, nothing opened", _view];
+        false
+    };
+    if (isNull (findDisplay 313831)) then {
+        _ok = [] call EEM_fnc_menuStatus;
+    };
+    diag_log text format ["[EEM] menuOpen: view=%1 action=%2 window=%3", _view, _action, _ok];
+    if (!_ok) exitWith {
+        diag_log "[EEM] menuOpen: the window could not be created";
+        false
+    };
+    [_idx] call EEM_fnc_menuTab;
+    if (_action == "connect") exitWith {
+        [] call EEM_fnc_menuConnect;
+        true
+    };
+    if (_action == "disconnect") exitWith {
+        [] call EEM_fnc_menuDisconnect;
+        true
+    };
+    // A snapshot is cheap and harmless, so Save does not wait for the page: the
+    // view opens AND the snapshot is requested (the answer shows in the list).
+    if (_action == "save") exitWith {
+        [] call EEM_fnc_menuSaveSnapshot;
+        true
+    };
+    if (_action != "") then {
+        _msg set ["view", _view];
+        _msg set ["action", _action];
+        ["menu.act", _msg] call EEM_fnc_panelPush;
+    };
+    true

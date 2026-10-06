@@ -39,9 +39,29 @@ const csrfToken = () => {
   return m ? m.getAttribute('content') || '' : '';
 };
 
+/** Every call ends: a request with no answer becomes an error, never a spinner.
+ *  `timeoutMs` (default 25 s) can be raised for a call that really takes long. */
 export async function api(path, opts) {
-  const res = await fetch(path, opts);
-  const text = await res.text();
+  const o = Object.assign({}, opts || {});
+  const ms = o.timeoutMs || 25000;
+  delete o.timeoutMs;
+  const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer = ctl ? setTimeout(() => ctl.abort(), ms) : null;
+  if (ctl) o.signal = ctl.signal;
+  let res;
+  let text;
+  try {
+    res = await fetch(path, o);
+    text = await res.text();
+  } catch (e) {
+    if (e && e.name === 'AbortError') {
+      const err = new Error('timeout after ' + Math.round(ms / 1000) + ' s');
+      err.status = 0;
+      err.body = { error: 'timeout' };
+      throw err;
+    }
+    throw e;
+  } finally { if (timer) clearTimeout(timer); }
   let body = null;
   try { body = text ? JSON.parse(text) : null; } catch (_) { body = { error: 'bad-json' }; }
   if (!res.ok) {
@@ -53,7 +73,8 @@ export async function api(path, opts) {
   }
   return body;
 }
-export const post = (p, b) => api(p, {
+export const post = (p, b, timeoutMs) => api(p, {
+  timeoutMs,
   method: 'POST',
   headers: { 'Content-Type': 'application/json', 'x-eem-csrf': csrfToken() },
   body: JSON.stringify(b || {})
@@ -98,14 +119,45 @@ export function toHexColor(c) {
   return '';
 }
 
-/** The colour a person drew with. Presence carries the real one; a name with no
- *  presence gets a stable pick from the eight defaults, so the same author is
- *  always the same colour on every screen. */
-export function authorColor(name) {
-  const known = peerColors.get(String(name || ''));
+/** A client id is machine text. When it is all there is, show the last six
+ *  characters of it rather than the whole thing. */
+export function shortId(id) {
+  const s = String(id || '');
+  return s.length > 10 ? s.slice(-6) : s;
+}
+
+/** The person as people should read them: the display name, or - only when no
+ *  name is known - a short form of the id. `person` is a name, or an object
+ *  with name / author and clientId. */
+export function displayName(person) {
+  const p = person && typeof person === 'object' ? person : { name: person };
+  const id = String(p.clientId || '');
+  const n = String(p.name || p.author || '').trim();
+  if (n && n !== id) return n;
+  if (id) return shortId(id);
+  return n || '?';
+}
+
+/** Remember what presence told us: the colour a person chose, by name and by id. */
+export function rememberPerson(p) {
+  if (!p || typeof p !== 'object') return;
+  const c = toHexColor(p.color);
+  if (!c) return;
+  if (p.name) peerColors.set(String(p.name), c);
+  if (p.clientId) peerColors.set(String(p.clientId), c);
+}
+
+/** THE colour of a person, for every screen: the one they chose (presence,
+ *  activity), else a stable pick from the eight peer colours keyed on the name.
+ *  Nothing else in the UI may derive a colour for a person. */
+export function colorFor(person) {
+  const p = person && typeof person === 'object' ? person : { name: person };
+  const own = toHexColor(p.color);
+  const name = String(p.name || p.author || '');
+  const known = own || (name && peerColors.get(name)) || (p.clientId && peerColors.get(String(p.clientId)));
   if (known) return known;
   let h = 0;
-  const s = String(name || '?');
+  const s = name || String(p.clientId || '?');
   for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
   return 'var(--peer-' + (h % 8) + ')';
 }

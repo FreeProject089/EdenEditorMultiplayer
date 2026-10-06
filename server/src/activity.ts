@@ -249,4 +249,87 @@ function coalesceActivity(entries: ActivityEntry[], windowMs?: number): Activity
   return done.sort((a, b) => b.lastRevision - a.lastRevision);
 }
 
-module.exports = { activityFeed, authorStats, describeOp, coalesceActivity };
+/** The coarse kind a history row is filtered by. Unknown types are 'other'. */
+function opKind(type: string): string {
+  switch (type) {
+    case 'entity.create': return 'create';
+    case 'entity.delete': return 'delete';
+    case 'entity.transform': return 'move';
+    case 'entity.attribute': case 'entity.type': return 'edit';
+    case 'connection.add': case 'connection.remove': return 'link';
+    case 'mission.attribute': return 'mission';
+    case 'undo.inverse': return 'undo';
+    default: return 'other';
+  }
+}
+
+export interface HistoryEntry {
+  revision: number; seq?: number; branch: string; clientId: string; author: string; color?: string;
+  type: string; kind: string; entityId: string; text: string; at: number; conflict?: number;
+}
+export interface HistoryAuthor { clientId: string; name: string; color?: string; role: string; count: number; lastAt: number; kinds: Record<string, number> }
+export interface HistoryResult {
+  branch: string; total: number; window: number; entries: HistoryEntry[]; authors: HistoryAuthor[];
+  entity: null | { entityId: string; total: number; changes: HistoryEntry[] };
+}
+
+const HISTORY_SCAN_CAP = 50000;
+const ENTITY_CHANGES = 20;
+
+/**
+ * "Who changed what", per branch. Read-only, bounded on every axis:
+ *  - `entries` / `authors` cover the last `limit` ops of the branch only;
+ *  - `entity` (when asked) holds at most ENTITY_CHANGES rows, found by walking the
+ *    branch log backwards, never more than HISTORY_SCAN_CAP ops.
+ * An op belongs to the branch it was stamped with (absent == main).
+ */
+function historyView(session: SessionState, branch: string, limit: number, entityId: string,
+  nameOf: (clientId: string) => { name: string; role: string; color?: string }): HistoryResult {
+  const all = session.ops || [];
+  const cap = Math.max(1, Math.min(Math.floor(limit) || 1, 200));
+  const row = (op: Op): HistoryEntry => {
+    const who = nameOf(op.clientId || '');
+    return {
+      revision: op.revision, seq: op.seq, branch: op.branch || 'main', clientId: op.clientId || '',
+      author: who.name, color: who.color, type: op.type, kind: opKind(op.type),
+      entityId: op.entityId || '', text: describeOp(op), at: op.timestamp,
+      conflict: op.conflict ? op.conflict.withRevision : undefined
+    };
+  };
+  const mine = (op: Op): boolean => (op.branch || 'main') === branch;
+  const entries: HistoryEntry[] = [];
+  let total = 0;
+  for (const op of all) if (mine(op)) total += 1;
+  const by = new Map<string, HistoryAuthor>();
+  let scanned = 0;
+  for (let i = all.length - 1; i >= 0 && entries.length < cap && scanned < HISTORY_SCAN_CAP; i--, scanned++) {
+    const op = all[i];
+    if (!mine(op)) continue;
+    const e = row(op);
+    entries.push(e);
+    const a = by.get(e.clientId) || { clientId: e.clientId, name: e.author, color: e.color, role: nameOf(e.clientId).role, count: 0, lastAt: 0, kinds: {} };
+    a.count += 1;
+    if (e.at > a.lastAt) a.lastAt = e.at;
+    a.kinds[e.kind] = (a.kinds[e.kind] || 0) + 1;
+    by.set(e.clientId, a);
+  }
+  let entity: HistoryResult['entity'] = null;
+  if (entityId) {
+    const changes: HistoryEntry[] = [];
+    let n = 0;
+    let seen = 0;
+    for (let i = all.length - 1; i >= 0 && seen < HISTORY_SCAN_CAP; i--, seen++) {
+      const op = all[i];
+      if (op.entityId !== entityId || !mine(op)) continue;
+      n += 1;
+      if (changes.length < ENTITY_CHANGES) changes.push(row(op));
+    }
+    entity = { entityId, total: n, changes };
+  }
+  return {
+    branch, total, window: entries.length, entries, entity,
+    authors: Array.from(by.values()).sort((x, y) => y.count - x.count || y.lastAt - x.lastAt)
+  };
+}
+
+module.exports = { activityFeed, authorStats, describeOp, coalesceActivity, historyView, opKind };

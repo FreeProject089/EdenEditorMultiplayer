@@ -1,0 +1,35 @@
+    // The real state of the websocket, polled at most once a second.
+    //   [] call EEM_fnc_extWsState  ->  true when the websocket is (or may be) up
+    // "connect" answers ok as soon as its thread starts, so EEM_connected only means
+ // "transport started". The extension's "state" answers
+    // "up|<queued>|<reason>"; this keeps in step:
+    //   EEM_wsUp         false only when the extension says down/stopped
+    //   EEM_wsConfirmed  true once the socket was seen up (intentApply waits on it)
+    //   EEM_wsErr        the extension's last reason, shown to the user
+    // An older DLL without "state" answers a usage string, treated as up.
+    private _now = diag_tickTime;
+    private _last = missionNamespace getVariable ["EEM_wsStateAt", -10];
+    if ((_now - _last) < 1) exitWith { missionNamespace getVariable ["EEM_wsUp", true] };
+    missionNamespace setVariable ["EEM_wsStateAt", _now];
+    private _r = "EEM" callExtension ["state", []];
+    private _raw = "";
+    if (_r isEqualType []) then {
+        if ((count _r) > 0) then { _raw = _r select 0; };
+    };
+    if (!(_raw isEqualType "")) then { _raw = ""; };
+    private _parts = _raw splitString "|";
+    private _st = "";
+    if ((count _parts) > 0) then { _st = _parts select 0; };
+    if (!(_st in ["up", "down", "stopped"])) exitWith { true };
+    private _err = "";
+    if ((count _parts) > 2) then { _err = _parts select 2; };
+    private _was = missionNamespace getVariable ["EEM_wsUp", true];
+    private _up = (_st == "up");
+    missionNamespace setVariable ["EEM_wsUp", _up];
+    missionNamespace setVariable ["EEM_wsErr", _err];
+    if (_up) then { missionNamespace setVariable ["EEM_wsConfirmed", true]; };
+    if (!(_was isEqualTo _up)) then {
+        diag_log text format ["[EEM] socket %1 (%2)", _st, _err];
+        uiNamespace setVariable ["EEM_panelDirtyAt", diag_tickTime];
+    };
+    _up
