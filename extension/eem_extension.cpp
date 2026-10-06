@@ -206,13 +206,25 @@ static bool isJoinFrame(const std::string &f) {
     return f.find("\"kind\":\"session.join\"") != std::string::npos ||
            f.find("\"kind\":\"session.list\"") != std::string::npos;
 }
-static void pushOutbox(const std::string &s) {
+// "kind" of a JSON frame, for the DROP lines (never the frame itself: it may hold a password).
+static std::string frameKind(const std::string &f) {
+    size_t a = f.find("\"kind\":\"");
+    if (a == std::string::npos) return "?";
+    a += 8;
+    size_t b = f.find('"', a);
+    if (b == std::string::npos || b - a > 40) return "?";
+    return f.substr(a, b - a);
+}
+static bool pushOutbox(const std::string &s) {
     std::lock_guard<std::mutex> lk(g_mu);
     if (isJoinFrame(s)) g_joinFrame = s;
     if (g_outbox.size() < 1000) {
         g_outbox.push_back(s);
         g_outboxT.push_back(std::chrono::steady_clock::now());
+        return true;
     }
+    logLine("DROP", "outbox full (1000), frame kind=" + frameKind(s) + " bytes=" + std::to_string(s.size()) + " dropped");
+    return false;
 }
 // A frame that asks the server for something and sat in the outbox while it was
 // unreachable is STALE: its caller timed out long ago. Replaying it at the next
@@ -358,9 +370,14 @@ static bool wsRecvText(SOCKET s, std::string &out, const std::atomic<bool> &runF
             for (size_t i = 0; i < chunk.size(); i++) chunk[i] ^= ((char*)&pm)[i % 4];
             pong += chunk;
             sendAll(s, pong.data(), (int)pong.size());
+            // Return (empty out) when no data message is half-received: the caller must
+            // get back to its outbox flush. Looping here waited for the NEXT data frame
+            // and stalled every outbound frame behind an idle socket (measured
+            // 2026-10-06: a session.join queued after our 25 s ping's pong never left).
+            if (out.empty()) return true;
             continue;
         }
-        if (opcode == 0xA) continue;                  // pong
+        if (opcode == 0xA) { if (out.empty()) return true; continue; }   // pong
         if (opcode == 0x1 || opcode == 0x0) {
             out += chunk;
             if (h[0] & 0x80) return true;             // FIN
@@ -479,7 +496,13 @@ static int tlsRecv(TlsConn *c, std::string &out, int waitMs) {
     return c->closed ? -1 : 0;
 }
 
+static std::mutex g_workerMu;   // held for the whole life of a worker: one socket at a time
 static void workerMain(unsigned gen) {
+    // connect() no longer waits for the previous worker (that wait blocked the game
+    // thread for up to 2 s: callExtension err 301). The new worker waits HERE, on its
+    // own thread, until the old one has retired (it sees g_gen changed and leaves).
+    std::lock_guard<std::mutex> workerLock(g_workerMu);
+    if (g_gen.load() != gen) { logLine("INFO", "worker superseded before it started"); return; }
     g_workerAlive.store(true);
     auto live = [gen]() { return g_run.load() && g_gen.load() == gen; };
     int backoff = 1;
@@ -595,8 +618,16 @@ static void workerMain(unsigned gen) {
                   auto t = g_outboxT.empty() ? std::chrono::steady_clock::now() : g_outboxT.front();
                   if (!g_outboxT.empty()) g_outboxT.pop_front();
                   stale = isStaleUiOpen(frame, t); }
-                if (stale) { logLine("DROP", "stale ui.open frame (older than 5 s) dropped"); continue; }
-                if (!(tc ? tlsSend(tc, frame) : wsSendText(s, frame))) { drop = true; break; }
+                if (stale) { logLine("DROP", "stale frame kind=" + frameKind(frame) + " (waited too long for a socket: ui 5 s, session.create/join 10 s) dropped"); continue; }
+                if (!(tc ? tlsSend(tc, frame) : wsSendText(s, frame))) {
+                    // The frame was popped: put it back at the front so the next socket sends it
+                    // (the stale check still discards it if it waits too long).
+                    { std::lock_guard<std::mutex> lk(g_mu);
+                      if (g_outbox.size() < 1000) { g_outbox.push_front(frame); g_outboxT.push_front(std::chrono::steady_clock::now()); }
+                      else logLine("DROP", "send failed and outbox full, frame kind=" + frameKind(frame) + " dropped"); }
+                    logLine("INFO", "send failed, frame kind=" + frameKind(frame) + " kept for the next socket");
+                    drop = true; break;
+                }
                 logLine("SEND", frame);
             }
             if (drop || !live()) break;
@@ -628,6 +659,7 @@ static void workerMain(unsigned gen) {
             if (r == 0) continue;
             std::string msg;
             if (!wsRecvText(s, msg, g_run)) break;
+            if (msg.empty()) continue;   // a control frame: back to the outbox flush
             pushInbox(msg);
             logLine("RECV", msg);
         }
@@ -860,7 +892,6 @@ __declspec(dllexport) int __stdcall RVExtensionArgs(char *output, int outputSize
         ensureWSA();
         g_run.store(false);
         g_gen.fetch_add(1);
-        for (int i = 0; i < 40 && g_workerAlive.load(); i++) std::this_thread::sleep_for(std::chrono::milliseconds(50));
         g_wsUp.store(false);
         { std::lock_guard<std::mutex> lk(g_mu);
           g_cfg = c; g_inbox.clear(); g_inboxBytes = 0; g_ckEnds.clear(); g_ckIdx = 0;
@@ -972,7 +1003,8 @@ __declspec(dllexport) int __stdcall RVExtensionArgs(char *output, int outputSize
             }
             frame = un;
         }
-        pushOutbox(frame);
+        if (!g_run.load()) logLine("INFO", "send while the transport is stopped, frame kind=" + frameKind(frame) + " queued (dropped if no connect comes within its age limit)");
+        if (!pushOutbox(frame)) { copyOut(output, outputSize, "outbox full"); return 4; }
         copyOut(output, outputSize, "ok");
         return 0;
     }

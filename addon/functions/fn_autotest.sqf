@@ -1948,6 +1948,47 @@
     if (!isNull _g60) then { delete3DENEntities [_g60]; };
     call EEM_fnc_connRebase;
 
+    // AT65 - a join by session id reaches the extension's send call, and no connect carries
+    // "default" or an empty clientId. Measured 2026-10-06: the join by id left no trace in the
+    // extension and the intent timed out after 15 s. The send is captured through the
+    // EEM_lastSent / EEM_sentRing hook of fn_extCall (nothing here depends on a server).
+    private _sv65c = missionNamespace getVariable ["EEM_connected", false];
+    private _sv65w = missionNamespace getVariable ["EEM_wsUp", true];
+    private _sv65s = missionNamespace getVariable ["EEM_sessionId", ""];
+    private _sv65j = missionNamespace getVariable ["EEM_joined", false];
+    private _sv65r = missionNamespace getVariable ["EEM_sentRing", []];
+    missionNamespace setVariable ["EEM_connected", true];
+    missionNamespace setVariable ["EEM_wsUp", true];
+    missionNamespace setVariable ["EEM_sessionId", "sess_at65"];
+    missionNamespace setVariable ["EEM_sentRing", []];
+    private _a65 = createHashMapFromArray [["sessionId", "sess_at65"], ["password", ""]];
+    private _r65 = [_a65] call EEM_fnc_actLobbyJoin;
+    private _l65 = missionNamespace getVariable ["EEM_lastSent", ""];
+    private _l65s = "";
+    _l65s = _l65 select [0, 160];
+    ["AT65a.joinByIdSends", ((_r65 getOrDefault ["ok", false]) isEqualTo true) && {("session.join" in _l65)} && {("sess_at65" in _l65)}, format ["ok=%1 last=%2", _r65 getOrDefault ["ok", false], _l65s]] call EEM_fnc_atCheck;
+    missionNamespace setVariable ["EEM_sentRing", []];
+    private _b65 = createHashMapFromArray [["code", "AT65AA"], ["password", ""]];
+    private _rb65 = [_b65] call EEM_fnc_actLobbyJoin;
+    private _lb65 = missionNamespace getVariable ["EEM_lastSent", ""];
+    private _lb65s = "";
+    _lb65s = _lb65 select [0, 160];
+    ["AT65b.joinByCodeSends", ((_rb65 getOrDefault ["ok", false]) isEqualTo true) && {("AT65AA" in _lb65)}, format ["last=%1", _lb65s]] call EEM_fnc_atCheck;
+    private _nSent65 = count (missionNamespace getVariable ["EEM_sentRing", []]);
+    missionNamespace setVariable ["EEM_connected", false];
+    private _ro65 = [_a65] call EEM_fnc_actLobbyJoin;
+    private _nOff65 = count (missionNamespace getVariable ["EEM_sentRing", []]);
+    ["AT65c.offlineRefusedLoudly", ((_ro65 getOrDefault ["ok", true]) isEqualTo false) && {(_nOff65 == _nSent65)}, format ["ok=%1 sends before=%2 after=%3", _ro65 getOrDefault ["ok", true], _nSent65, _nOff65]] call EEM_fnc_atCheck;
+    private _c65a = ["default", ""] call EEM_fnc_connectArgs;
+    private _c65b = ["", "ent_abc"] call EEM_fnc_connectArgs;
+    private _c65c = ["sess_x", "ent_abc"] call EEM_fnc_connectArgs;
+    ["AT65d.noDefaultNoEmptyClient", ((_c65a select 0) == "") && {((_c65a select 1) != "")} && {((_c65b select 0) == "")} && {((_c65b select 1) == "ent_abc")} && {((_c65c select 0) == "sess_x")} && {((_c65c select 1) == "ent_abc")}, format ["%1 %2 %3", _c65a, _c65b, _c65c]] call EEM_fnc_atCheck;
+    missionNamespace setVariable ["EEM_connected", _sv65c];
+    missionNamespace setVariable ["EEM_wsUp", _sv65w];
+    missionNamespace setVariable ["EEM_sessionId", _sv65s];
+    missionNamespace setVariable ["EEM_joined", _sv65j];
+    missionNamespace setVariable ["EEM_sentRing", _sv65r];
+
     // Summary
     //
     // Wait for the dialog test first. AT12/AT13 run in a spawn because the Eden

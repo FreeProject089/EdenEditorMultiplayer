@@ -1,4 +1,8 @@
     params ["_url", "_sessionId", "_clientId", "_name"];
+    // Never connect as "default" and never without a clientId: see fn_connectArgs.
+    private _ca = [_sessionId, _clientId] call EEM_fnc_connectArgs;
+    _sessionId = _ca select 0;
+    _clientId = _ca select 1;
     // Connecting to a DIFFERENT session than the one this client was in: forget
     // the old one's watermark, identity maps, undo stacks and queued ops first.
     // Reconnecting to the SAME session keeps them on purpose (since=lastApplied).

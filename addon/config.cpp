@@ -356,6 +356,7 @@ class CfgFunctions {
             class requestSnapshot {};
             class sendVerify {};
             class netConnect {};
+            class connectArgs {};
             class netPollTick {};
             class onNetFrame {};
             class dispatchMsg {};
