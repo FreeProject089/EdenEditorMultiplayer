@@ -301,6 +301,7 @@ function validatePayload(type: string, payload: unknown, inner?: boolean): strin
       // K2: the mod the class comes from ('' = vanilla). Relayed to peers who
       // may not have it, so it is bounded and free of control characters.
       if (p.mod !== undefined && (!boundedString(p.mod, 64) || /[\x00-\x1f\x7f]/.test(p.mod))) return 'op-bad-payload';
+      if (p.group !== undefined && (!boundedString(p.group, 128) || /[\x00-\x1f\x7f]/.test(p.group))) return 'op-bad-payload';
       if (p.position !== undefined && !isVec3(p.position)) return 'op-bad-position';
       if (p.rotation !== undefined && !isVec3(p.rotation)) return 'op-bad-rotation';
       if (p.attrs !== undefined) {

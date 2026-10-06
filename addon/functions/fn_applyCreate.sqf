@@ -32,6 +32,7 @@
         diag_log text format ["[EEM] applyCreate PARKED uuid=%1 kind=%2 class=%3 (class not in this installation's config)", _uuid, _kind, _class];
         [_uuid, _payload] call EEM_fnc_missingPark;
     };
+    if (_kind isEqualTo "Waypoint") exitWith { [_uuid, _payload] call EEM_fnc_applyCreateWaypoint; };
     // Unconditional: the 2026-09-29 redo failure was invisible because a create
     // with kind=Group (wrong category map) left NO line at all after the guard.
     diag_log text format ["[EEM] applyCreate creating uuid=%1 kind=%2 class=%3", _uuid, _kind, _class];

@@ -80,6 +80,10 @@ class CfgFunctions {
             class groupAdopt {};
             class groupMaterialize {};
             class groupSweep {};
+            class createWaypoint {};
+            class swapPairs {};
+            class coalesceSwaps {};
+            class applyCreateWaypoint {};
             class applyCreateGroup {};
             class connKey {};
             class connKeys {};

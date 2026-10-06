@@ -187,6 +187,8 @@ export interface MissionEntity {
   attrs?: Record<string, unknown>;
   /** K2: configSourceMod of the class ('' = vanilla). Relayed, never trusted. */
   mod?: string;
+  /** A waypoint: uuid of the group it belongs to (additive field). */
+  group?: string;
   deleted?: boolean;
   rev?: number;
 }
