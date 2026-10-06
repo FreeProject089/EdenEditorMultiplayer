@@ -5,6 +5,15 @@ vous laisse dans l'éditeur d'Eden, connecté.
 
 ---
 
+## Vous avez recu un zip de test ?
+
+Si on vous a envoye `EEM-<version>.zip` (voir `docs/RELEASE.md`), vous n'avez ni depot, ni npm, ni
+Python a installer : Node.js 22.18+ suffit. Extrayez, lisez `README_FIRST.txt`, puis suivez
+`docs/TESTERS.md` (francais puis anglais). `Start EEM Launcher.bat` lance le launcher,
+`Start EEM Server.bat` lance un serveur. Le reste de ce guide concerne le depot de developpement.
+
+---
+
 ## Ce qu'il vous faut
 
 | | |

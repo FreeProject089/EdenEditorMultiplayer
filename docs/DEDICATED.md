@@ -5,9 +5,13 @@ anywhere with the launcher's "Saved servers" list. The server has no npm depende
 22.18 or newer, nothing else.
 
 Status: the configuration, `/v1/info`, refusal rules and persistence across a restart are covered by
-`tests/dedicated.test.ts`. The Docker image, compose file and systemd unit were written and checked
-by reading only: Docker and systemd were not available when they were produced. Try them on a
-throwaway machine first.
+`tests/dedicated.test.ts`. The Docker image was built and run on a free port, reported `healthy`,
+and answered `/v1/health` (2026-10-06). The systemd unit was checked by reading only.
+
+**Fastest way, with Docker:** `tools\docker_up.bat` (Windows) or `tools/docker_up.sh` (Linux)
+creates `deploy/.env` with a random admin token if missing, then runs
+`docker compose -f deploy/docker-compose.yml up -d --build`. If you already have `deploy/.env`,
+the one-liner is `docker compose -f deploy/docker-compose.yml up -d`.
 
 ## 1. The configuration file
 
@@ -40,6 +44,8 @@ Make a token: `openssl rand -hex 24` (Linux) or
 
 ## 2. Windows PC
 
+0. From a release zip (`docs/RELEASE.md`), just run `Start EEM Server.bat`: it creates
+   `eem-server.json` and `admin.token` on first start, then runs the server.
 1. Install Node 22.18+ and copy the repository (or just the `server` and `tools` folders).
 2. Copy `server\eem-server.example.json` to `tools\eem-server.json`; set `adminToken` (or put it in
    `tools\admin.token` and use `adminTokenFile`).
@@ -53,7 +59,8 @@ Make a token: `openssl rand -hex 24` (Linux) or
 
 ```bash
 git clone <your copy of the repository> eem && cd eem
-echo "EEM_ADMIN_TOKEN=$(openssl rand -hex 24)" > deploy/.env
+cp deploy/.env.example deploy/.env      # or run tools/docker_up.sh, which also makes the token
+# edit deploy/.env: EEM_ADMIN_TOKEN (required), EEM_PORT, EEM_LOG_LEVEL, EEM_RETENTION_DAYS
 docker compose -f deploy/docker-compose.yml up -d --build
 docker compose -f deploy/docker-compose.yml logs -f
 curl http://127.0.0.1:8090/v1/info

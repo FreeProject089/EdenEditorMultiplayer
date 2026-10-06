@@ -97,7 +97,7 @@
     <!-- ── ticker tape: live state, monospace ─────────────────────────── -->
     <header class="ticker" role="status" data-i18n-aria="launcher.tk.aria" aria-label="État">
       <span class="tk"><span class="tk__k" data-i18n="launcher.tk.server">SERVEUR</span>
-        <span class="chip" id="serverState" data-state="unknown" data-i18n="launcher.server.unknown">serveur —</span></span>
+        <span class="chip" id="serverState" data-state="unknown" data-i18n="launcher.server.unknown">Serveur : inconnu</span></span>
       <span class="tk"><span class="tk__k" data-i18n="launcher.tk.latency">LATENCE</span> <span class="tk__v" id="tkLatency">—</span>
         <svg class="spark" id="tkSpark" viewBox="0 0 60 14" preserveAspectRatio="none" aria-hidden="true"><polyline id="tkSparkLine" points="" /></svg></span>
       <span class="tk"><span class="tk__k" data-i18n="launcher.tk.rev">RÉV</span> <span class="tk__v" id="tkRev">—</span></span>
@@ -112,9 +112,7 @@
       <!-- ═══════════════ PLAY ═══════════════ -->
       <section class="view" id="view-play" data-view="play" role="tabpanel" aria-labelledby="tab-play">
         <header class="view__head">
-          <p class="kicker mono" data-i18n="launcher.play.kicker">FEUILLE 01 · PLANIFICATION DE MISSION</p>
           <h1 class="display" data-i18n="launcher.nav.play">Jouer</h1>
-          <span class="pencil" aria-hidden="true"></span>
           <p class="lede"><span data-i18n="launcher.hero.tag1">Éditeur Eden collaboratif en temps réel pour Arma 3.</span>
             <span data-i18n="launcher.hero.tag2">Un serveur autoritaire ordonne chaque changement : deux personnes ne se battent jamais pour le même objet.</span></p>
         </header>
@@ -122,8 +120,8 @@
         <div class="cols cols--play">
           <article class="sheet sheet--map">
             <header class="sheet__head">
-              <h2 class="sheet__title" data-i18n="launcher.play.pre">Pré-vol</h2>
-              <span class="stamp" id="serverStamp" data-state="unknown" data-i18n="launcher.server.unknown">serveur —</span>
+              <h2 class="sheet__title" data-i18n="launcher.play.pre">Vérifications</h2>
+              <span class="stamp" id="serverStamp" data-state="unknown" data-i18n="launcher.server.unknown">Serveur : inconnu</span>
             </header>
             <ul class="checks" id="pfList">
               <li class="check" id="pfArma" data-state="unknown">
@@ -168,10 +166,10 @@
               <button class="mode" type="button" role="radio" id="btnHost" data-mode="host" aria-checked="false" data-i18n="launcher.play.modeHost">Héberger</button>
               <button class="mode" type="button" role="radio" id="modeJoin" data-mode="join" aria-checked="false" data-i18n="launcher.play.modeJoin">Rejoindre</button>
             </div>
-            <p class="hint hint--play" id="playHint" data-i18n="launcher.play.hintSolo">Lance Arma 3 avec tes mods activés et ouvre l'éditeur Eden.</p>
+            <p class="hint hint--play" id="playHint" data-i18n="launcher.play.hintSolo">Lance Arma 3 avec vos mods activés et ouvre l'éditeur Eden.</p>
             <button class="stampbtn" id="btnPlay" type="button" data-mode="solo">
               <span class="stampbtn__row">
-                <span class="stampbtn__word" id="playWord" data-i18n="launcher.play.go">JOUER</span>
+                <span class="stampbtn__word" id="playWord" data-i18n="launcher.play.go">Jouer</span>
                 <svg class="stampbtn__go" aria-hidden="true"><use href="#i-go" /></svg>
               </span>
               <span class="stampbtn__sub" id="playSub">-mod=@EEM</span>
@@ -195,9 +193,7 @@
       <section class="view" id="view-sessions" data-view="sessions" role="tabpanel" aria-labelledby="tab-sessions" hidden>
         <header class="view__head view__head--row">
           <div>
-            <p class="kicker mono" data-i18n="launcher.sessions.kicker">FEUILLE 02 · LOBBIES</p>
             <h1 class="display" data-i18n="launcher.sessions.title">Sessions</h1>
-            <span class="pencil" aria-hidden="true"></span>
           </div>
           <div class="tools">
             <input class="input input--sm" id="lobbySearch" type="search" data-i18n-ph="launcher.sessions.filter" placeholder="Filtrer…" autocomplete="off" />
@@ -286,9 +282,7 @@
       <section class="view" id="view-console" data-view="console" data-idle="true" role="tabpanel" aria-labelledby="tab-console" hidden>
         <header class="view__head view__head--row">
           <div>
-            <p class="kicker mono" data-i18n="launcher.con.kicker">FEUILLE 03 · CONSOLE DE SESSION</p>
             <h1 class="display" data-i18n="launcher.con.title">Console de session</h1>
-            <span class="pencil" aria-hidden="true"></span>
           </div>
           <div class="tools tools--wrap">
             <label class="tools__lab" for="gitSession" data-i18n="launcher.git.session">Session</label>
@@ -457,9 +451,7 @@
       <section class="view" id="view-mods" data-view="mods" role="tabpanel" aria-labelledby="tab-mods" hidden>
         <header class="view__head view__head--row">
           <div>
-            <p class="kicker mono" data-i18n="launcher.mods.kicker">FEUILLE 04 · PLANCHE À DESSIN</p>
             <h1 class="display" data-i18n="launcher.mods.title">Mods</h1>
-            <span class="pencil" aria-hidden="true"></span>
           </div>
           <div class="tools tools--wrap">
             <input class="input input--sm" id="modSearch" type="search" data-i18n-ph="launcher.mods.search" placeholder="Chercher un mod…" autocomplete="off" />
@@ -539,18 +531,16 @@
       <!-- ═══════════════ SETUP (install + settings) ═══════════════ -->
       <section class="view" id="view-setup" data-view="setup" role="tabpanel" aria-labelledby="tab-setup" hidden>
         <header class="view__head">
-          <p class="kicker mono" data-i18n="launcher.setup.kicker">FEUILLE 05 · RÉGLAGES</p>
           <h1 class="display" data-i18n="launcher.nav.setup">Réglages</h1>
-          <span class="pencil" aria-hidden="true"></span>
         </header>
 
         <div class="cols cols--setup">
           <!-- YOU: the name and pencil colour this person draws with. -->
           <article class="sheet sheet--form sheet--you" id="panel-you">
             <header class="sheet__head">
-              <h2 class="sheet__title" data-i18n="launcher.you.title">Toi</h2>
+              <h2 class="sheet__title" data-i18n="launcher.you.title">Vous</h2>
             </header>
-            <p class="note note--tight" data-i18n="launcher.you.note">Ton nom et la couleur de ton crayon : ils suivent chaque session que tu rejoins, dans Eden comme ici.</p>
+            <p class="note note--tight" data-i18n="launcher.you.note">Votre nom et votre couleur vous suivent dans chaque session, dans Eden comme ici.</p>
             <div class="you">
               <div class="you__form">
                 <label class="field">
@@ -596,7 +586,7 @@
               <h2 class="sheet__title" data-i18n="launcher.net.title">Reseau et lancement</h2>
               <span class="chip" id="netChip" data-state="unknown">-</span>
             </header>
-            <p class="note note--tight" data-i18n="launcher.net.note">Ou tourne le serveur EEM, et ce qui se passe quand tu lances Arma depuis le launcher.</p>
+            <p class="note note--tight" data-i18n="launcher.net.note">Emplacement du serveur EEM et comportement au lancement d’Arma depuis ce launcher.</p>
             <div class="btnrow" role="radiogroup" aria-label="Network mode">
               <button class="btn btn--secondary btn--sm netmode" type="button" role="radio" aria-checked="false" data-netmode="local" data-i18n="launcher.net.local">Local seulement</button>
               <button class="btn btn--secondary btn--sm netmode" type="button" role="radio" aria-checked="false" data-netmode="lan" data-i18n="launcher.net.lan">Heberger (LAN / Internet)</button>
@@ -628,7 +618,7 @@
             </div>
             <section class="srvbox" id="netServers" aria-labelledby="srvTitle">
               <h3 class="srvbox__title" id="srvTitle" data-i18n="launcher.srv.title">Serveurs enregistrés</h3>
-              <p class="note note--tight" data-i18n="launcher.srv.note">Garde ici tes serveurs dédiés et choisis celui qu'utilisent Jouer, Héberger et Rejoindre.</p>
+              <p class="note note--tight" data-i18n="launcher.srv.note">Serveurs dédiés enregistrés. Choisissez celui que Jouer, Héberger et Rejoindre utilisent.</p>
               <ul class="srvlist" id="srvList"></ul>
               <div class="btnrow btnrow--tight">
                 <label class="field">
@@ -709,9 +699,7 @@
       <section class="view" id="view-logs" data-view="logs" role="tabpanel" aria-labelledby="tab-logs" hidden>
         <header class="view__head view__head--row">
           <div>
-            <p class="kicker mono" data-i18n="launcher.logs.kicker">FEUILLE 06 · CARNET DE TERRAIN</p>
             <h1 class="display" data-i18n="launcher.logs.title">Journaux</h1>
-            <span class="pencil" aria-hidden="true"></span>
           </div>
           <div class="tools">
             <span class="chip" id="logsChip" data-state="unknown">—</span>
@@ -754,9 +742,7 @@
       <!-- ═══════════════ DOCS: two panes ═══════════════ -->
       <section class="view view--docs" id="view-docs" data-view="docs" role="tabpanel" aria-labelledby="tab-docs" hidden>
         <header class="view__head">
-          <p class="kicker mono" data-i18n="launcher.docs.kicker">FEUILLE 07 · DOCUMENTATION</p>
           <h1 class="display" data-i18n="launcher.nav.docs">Documentation</h1>
-          <span class="pencil" aria-hidden="true"></span>
         </header>
         <div class="docs">
           <aside class="docs__side">
@@ -775,10 +761,8 @@
       <!-- ═══════════════ ABOUT: the map legend ═══════════════ -->
       <section class="view" id="view-about" data-view="about" role="tabpanel" aria-labelledby="tab-about" hidden>
         <header class="view__head">
-          <p class="kicker mono" data-i18n="launcher.about.kicker">FEUILLE 08 · LÉGENDE</p>
           <svg class="hero__mark" aria-hidden="true"><use href="#i-logo" /></svg>
           <h1 class="display" data-i18n="launcher.nav.about">À propos</h1>
-          <span class="pencil" aria-hidden="true"></span>
         </header>
         <div class="cols cols--about">
           <article class="sheet sheet--map legendbox">
@@ -791,7 +775,7 @@
               <li><span class="stamp stamp--sm" data-state="ok" data-i18n="launcher.stamp.online">EN LIGNE</span><span data-i18n="launcher.about.keyOnline">Le serveur répond.</span></li>
               <li><span class="stamp stamp--sm" data-state="warn" data-i18n="launcher.stamp.outdated">PÉRIMÉ</span><span data-i18n="launcher.about.keyOutdated">La version installée est plus ancienne que celle du launcher.</span></li>
               <li><span class="stamp stamp--sm" data-state="err" data-i18n="launcher.stamp.desync">DÉSYNC</span><span data-i18n="launcher.about.keyDesync">L'état d'un client diffère de celui du serveur.</span></li>
-              <li><span class="swatch swatch--pencils" aria-hidden="true"></span><span data-i18n="launcher.about.keyOverlay">Chaque collaborateur est un calque d'acétate, dans la couleur de son crayon gras.</span></li>
+              <li><span class="swatch swatch--pencils" aria-hidden="true"></span><span data-i18n="launcher.about.keyOverlay">Chaque collaborateur a sa propre couleur.</span></li>
             </ul>
             <p class="note note--tight" data-i18n="launcher.about.fonts">Typographie : Saira Stencil One, IBM Plex Sans Condensed et IBM Plex Mono, sous licence SIL OFL 1.1, hébergées localement.</p>
           </article>

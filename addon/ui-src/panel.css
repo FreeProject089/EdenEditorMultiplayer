@@ -123,14 +123,6 @@ kbd { font: 600 var(--fs-cap) var(--font-mono); padding: .05rem .4rem; border: 1
   padding: 1rem 1.25rem 1.1rem; position: relative; min-width: 0;
   box-shadow: inset .22rem 0 0 var(--st), 0 1px 0 var(--line-hi);
 }
-.sheet::before {
-  content: ""; position: absolute; inset: .4rem; pointer-events: none;
-  background:
-    linear-gradient(var(--c), var(--c)) left top / 9px 1px no-repeat, linear-gradient(var(--c), var(--c)) left top / 1px 9px no-repeat,
-    linear-gradient(var(--c), var(--c)) right top / 9px 1px no-repeat, linear-gradient(var(--c), var(--c)) right top / 1px 9px no-repeat,
-    linear-gradient(var(--c), var(--c)) left bottom / 9px 1px no-repeat, linear-gradient(var(--c), var(--c)) left bottom / 1px 9px no-repeat,
-    linear-gradient(var(--c), var(--c)) right bottom / 9px 1px no-repeat, linear-gradient(var(--c), var(--c)) right bottom / 1px 9px no-repeat;
-}
 .sheet[data-state="ok"] { --st: var(--green); }
 .sheet[data-state="err"] { --st: var(--red); }
 .sheet[data-state="info"] { --st: var(--blue); }
@@ -210,7 +202,7 @@ label.f { display: block; margin: .9rem 0 .3rem; font-size: var(--fs-cap); color
 .bar .state.on { color: var(--green-lit); }
 .bar .state.listen { color: var(--blue-lit); }
 .bar .state.off { color: var(--red-hi); }
-.stamp { display: inline-block; border: 2px solid currentColor; padding: .05rem .55rem; letter-spacing: .18em; font-weight: 800; text-transform: uppercase; transform: rotate(var(--tilt)); border-radius: var(--r); }
+.stamp { display: inline-block; border: 2px solid currentColor; padding: .05rem .55rem; letter-spacing: .04em; font-weight: 700; border-radius: var(--r); }
 .tag { display: inline-flex; align-items: center; gap: .35rem; height: 1.4rem; padding: 0 .6rem; border-radius: 1rem; background: var(--neutral-tint); color: var(--ink-2); font-size: var(--fs-cap); font-weight: 600; white-space: nowrap; }
 .tag.ok { background: var(--green-tint); color: var(--green-ink); }
 .tag.info { background: var(--blue-tint); color: var(--blue-ink); }
