@@ -23,6 +23,9 @@ const CLIENT_KINDS: Set<string> = new Set([
   'op.submit', 'sync.request', 'snapshot.request',
   'snapshot.create', 'snapshot.list', 'snapshot.restore', 'sync.verify',
   'presence.update', 'live.update', 'lock.request', 'lock.release', 'ping',
+  // Desync auto-heal (additive): per-entity digest pages, then the authoritative
+  // state of just the entities that differ.
+  'sync.digests', 'sync.entities',
   'lobby.update', 'lobby.settings', 'lobby.role', 'lobby.kick',
   // Opens the web control surface in the OS browser. The Eden dialog does not
   // render it - there is no webview control in RscDisplayEEM - so the client
@@ -204,6 +207,7 @@ function sanitizeSettings(input: unknown): SettingsInput {
     out.requiredMods = rm;
   }
   if (typeof input.enforceMods === 'boolean') out.enforceMods = input.enforceMods;
+  if (typeof input.strictLocks === 'boolean') out.strictLocks = input.strictLocks;
   if (validVisibility(input.visibility)) out.visibility = input.visibility;
   const title = cleanText(input.title, 64);
   if (title !== undefined) out.title = title;
@@ -308,6 +312,8 @@ function validatePayload(type: string, payload: unknown, inner?: boolean): strin
         const v = p[k];
         if (v !== undefined && v !== null && !boundedString(v, MAX_KEY_LEN) && typeof v !== 'number') return 'op-bad-payload';
       }
+      // A type change must name a type: an empty payload would be a silent no-op.
+      if ((p.objectType === undefined || p.objectType === null) && (p.logicType === undefined || p.logicType === null)) return 'op-bad-payload';
       return null;
     }
     case 'connection.add':
@@ -315,11 +321,19 @@ function validatePayload(type: string, payload: unknown, inner?: boolean): strin
       for (const k of ['connection', 'from', 'to']) {
         if (!boundedString(p[k], MAX_KEY_LEN) || (p[k] as string).length === 0) return 'op-bad-payload';
       }
+      if (p.from === p.to) return 'op-bad-payload'; // a link to itself is never an Eden connection
       return null;
     }
     case 'mission.attribute': {
       if (p.section !== undefined && !boundedString(p.section, 64)) return 'op-bad-payload';
       if (!boundedString(p.key, MAX_KEY_LEN) || p.key.length === 0 || FORBIDDEN_KEYS.has(p.key)) return 'op-bad-attrs';
+      // Bounded scalar (or short scalar list) only: no nested objects in mission state.
+      const mv = p.value;
+      if (mv !== undefined && mv !== null) {
+        const scalar = (x: unknown): boolean => typeof x === 'boolean' || (typeof x === 'number' && Number.isFinite(x)) || (typeof x === 'string' && x.length <= 20000);
+        if (Array.isArray(mv)) { if (mv.length > 64 || !mv.every(scalar)) return 'op-bad-payload'; }
+        else if (!scalar(mv)) return 'op-bad-payload';
+      }
       return null;
     }
     case 'undo.inverse': {

@@ -46,6 +46,7 @@
     // of on every snapshotLocal call (every capture tick and once per applied op)
     // where the result was thrown away 24 times out of 25.
     private _connsRaw = [];
+    private _seenConn = createHashMap;
     private _allEnts = all3DENEntities;
     {
         {
@@ -66,7 +67,14 @@
                 private _toUuid = "";
                 if (!isNull _toEnt) then { _toUuid = [get3DENEntityID _toEnt] call EEM_fnc_uuidOfEden; };
                 if ((_fromUuid != "") && {_toUuid != ""}) then {
-                    _cl pushBack ((_x select 0) + "|" + _fromUuid + "|" + _toUuid);
+                    // Same canonical key as captureConns (Sync endpoints sorted) and
+                    // deduped: a Sync link listed from both ends is ONE link, like the
+                    // server's fold, or every verify reports a desync.
+                    private _kv = [(_x select 0), _fromUuid, _toUuid] call EEM_fnc_connKey;
+                    if (!((_kv select 0) in _seenConn)) then {
+                        _seenConn set [(_kv select 0), true];
+                        _cl pushBack (_kv select 0);
+                    };
                 };
             };
         } forEach (_x select 1);

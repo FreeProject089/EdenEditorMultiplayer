@@ -1,6 +1,6 @@
 'use strict';
 // Snapshots: fold op log into mission state, restore, validate, compact.
-import type { MissionState, Op, SessionState, Snapshot } from './types.ts';
+import type { MissionEntity, MissionState, Op, SessionState, Snapshot } from './types.ts';
 
 const { FORBIDDEN_KEYS }: { FORBIDDEN_KEYS: Set<string> } = require('./protocol.ts');
 
@@ -89,12 +89,16 @@ function applyOpToState(state: MissionState, op: Op): MissionState {
       break;
     case 'connection.add':
       state.connections = state.connections || [];
-      state.connections.push({
-        connection: p.connection as string,
-        from: p.from as string,
-        to: p.to as string,
-        rev: op.revision
-      });
+      // Idempotent: re-adding an existing link (a retransmit, a bidirectional
+      // echo) must not fold a second copy, or one remove would leave a ghost.
+      if (!state.connections.some((c) => c.connection === p.connection && c.from === p.from && c.to === p.to)) {
+        state.connections.push({
+          connection: p.connection as string,
+          from: p.from as string,
+          to: p.to as string,
+          rev: op.revision
+        });
+      }
       break;
     case 'connection.remove': {
       state.connections = state.connections || [];
@@ -176,19 +180,23 @@ function buildSnapshot(session: SessionState, label?: string, by?: { id: string;
 // - connections: `type|from|to` sorted (NO revision: SQF doesn't track them).
 // - the `init` attribute is EXCLUDED (see canonicalState; SQF must skip it too),
 // - mission attributes EXCLUDED (SQF doesn't baseline them in M1).
+function entityLine(id: string, e: MissionEntity, onlyAttrs?: string[]): string {
+  const q = (v: unknown): string => (Array.isArray(v) ? v.map((n) => Math.round(Number(n) * 1000)).join(',') : '');
+  const attrs = e.attrs || {};
+  // `init` is EXCLUDED from the digest: the addon refuses remote init text
+  // unless EEM_allowInit is on, so a peer that refused it can never agree with
+  // one that did. Digest = what every peer is guaranteed to hold.
+  const ak = Object.keys(attrs).filter((k) => k !== 'init' && (!onlyAttrs || onlyAttrs.includes(k))).sort().map((k) => `${k}=${JSON.stringify(attrs[k])}`).join(';');
+  return [id, e.kind || '', e.class || '', q(e.position), q(e.rotation), ak].join('|');
+}
+
 function canonicalState(state: MissionState): string {
   const parts: string[] = [];
   const ids = Object.keys(state.entities || {}).sort();
   for (const id of ids) {
     const e = state.entities[id];
     if (!e || e.deleted) continue;
-    const q = (v: unknown): string => (Array.isArray(v) ? v.map((n) => Math.round(Number(n) * 1000)).join(',') : '');
-    const attrs = e.attrs || {};
-    // `init` is EXCLUDED from the digest: the addon refuses remote init text
-    // unless EEM_allowInit is on, so a peer that refused it can never agree with
-    // one that did. Digest = what every peer is guaranteed to hold.
-    const ak = Object.keys(attrs).filter((k) => k !== 'init').sort().map((k) => `${k}=${JSON.stringify(attrs[k])}`).join(';');
-    parts.push([id, e.kind || '', e.class || '', q(e.position), q(e.rotation), ak].join('|'));
+    parts.push(entityLine(id, e));
   }
   const conns = (state.connections || []).map((c) => `${c.connection}|${c.from}|${c.to}`).sort();
   return parts.join(';') + '#' + conns.join(';');
@@ -207,6 +215,20 @@ function djb2(str: string): string {
 /** DJB2-32 digest of a mission state (matches SQF EEM_fnc_stateDigest). */
 function digestState(state: MissionState): string {
   return djb2(canonicalState(state));
+}
+
+/** One page of per-entity digests (desync auto-heal). Each digest is the DJB2
+ *  of the entity's canonical line, i.e. the exact substring digestState folds
+ *  for that entity, so a client that computes the same line can compare
+ *  entity by entity. `onlyAttrs` restricts the attribute part to those keys (the
+ *  Eden client only baselines name/description, so it asks for that view).
+ *  Sorted by id; offset/limit bound the page (limit <= 500). */
+function entityDigests(state: MissionState, offset: number, limit: number, onlyAttrs?: string[]): { total: number; entries: { id: string; d: string }[] } {
+  const ids = Object.keys(state.entities || {}).filter((id) => { const e = state.entities[id]; return !!e && !e.deleted; }).sort();
+  const off = Math.max(0, Math.floor(offset) || 0);
+  const lim = Math.min(500, Math.max(1, Math.floor(limit) || 200));
+  const entries = ids.slice(off, off + lim).map((id) => ({ id, d: djb2(entityLine(id, state.entities[id], onlyAttrs)) }));
+  return { total: ids.length, entries };
 }
 
 /** Metadata-only view of the snapshot ring (no folded state). */
@@ -286,5 +308,5 @@ function compact(session: SessionState, keepTail?: number): { compacted: number;
 module.exports = {
   emptyMissionState, nullMap, asState, applyOpToState, foldOps,
   buildSnapshot, validateSnapshot, compact,
-  canonicalState, djb2, digestState, snapshotList, foldToRevision, lineageOps, newSnapshotId
+  canonicalState, entityLine, entityDigests, djb2, digestState, snapshotList, foldToRevision, lineageOps, newSnapshotId
 };

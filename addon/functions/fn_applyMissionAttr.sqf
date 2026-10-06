@@ -10,3 +10,13 @@
         diag_log text format ["[EEM] applyMissionAttr REFUSED section=%1 key=%2", _section, _key];
     };
     _section set3DENMissionAttribute [_key, _val];
+    // Refresh this attribute in the mission baseline (re-read: the engine may
+    // normalise the value) so captureMission does not echo the remote write.
+    if (missionNamespace getVariable ["EEM_missionReady", false]) then {
+        private _rv = _section get3DENMissionAttribute _key;
+        if (isNil "_rv") then { _rv = _val; };
+        private _mb = missionNamespace getVariable ["EEM_missionBaseline", createHashMap];
+        private _mk = _section + "." + _key;
+        _mb set [_mk, [_section, _key, _rv]];
+        missionNamespace setVariable ["EEM_missionBaseline", _mb];
+    };

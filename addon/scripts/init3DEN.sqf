@@ -125,6 +125,8 @@ missionNamespace setVariable ["EEM_ehMissionLoad", add3DENEventHandler ["OnMissi
 [_url, _sessionId, _clientId, _name] call EEM_fnc_netConnect;
 // The launcher asked for a session (host or join): do it as soon as the socket is up.
 [] spawn EEM_fnc_intentApply;
+// Periodic local backup of the session (every 2 min, last 5 kept).
+[] call EEM_fnc_backupStart;
 
 missionNamespace setVariable ["EEM_lastPresence", diag_tickTime];
 addMissionEventHandler ["EachFrame", {

@@ -23,7 +23,7 @@ function eemMock(name, args) {
     { clientId: 'cli_c', name: 'Charlie', color: '#e06a4a', role: 'viewer', selection: [], editing: '', camera: [[900, 300, 90], [0, -1, -0.5]] }];
   var fail = hash.indexOf('!fail') >= 0;
   var K5 = ['lobby.create', 'lobby.join', 'lobby.leave', 'branch.create', 'branch.switch', 'branch.merge', 'branch.delete',
-    'snapshot.save', 'snapshot.list', 'snapshot.diff', 'snapshot.restore', 'identity.set', 'camera.goto', 'console.open', 'prefs.set'];
+    'snapshot.save', 'snapshot.list', 'snapshot.diff', 'snapshot.restore', 'save.sqm', 'save.backup', 'save.list', 'save.restore', 'identity.set', 'camera.goto', 'console.open', 'prefs.set'];
   if (fail && K5.indexOf(name) >= 0) return { ok: false, error: 'not-implemented', message: 'Preview: this action is refused on purpose (#fail).' };
   switch (name) {
     case 'info':
@@ -64,6 +64,12 @@ function eemMock(name, args) {
         default: return {};
       }
     case 'selection': return { ok: true, data: { uuids: empty ? [] : ['ent_44ab'], selected: empty ? 0 : 1 } };
+    case 'save.sqm': return { ok: true, data: { name: 'EEM_sess_preview_main', folder: 'Documents\Arma 3 - Other Profiles\Preview\missions' } };
+    case 'save.backup': return { ok: true, data: { count: 2 } };
+    case 'save.restore': return { ok: true, data: { created: 12, skipped: 1, host: true } };
+    case 'save.list': return { ok: true, data: { name: 'EEM_sess_preview_main', folder: 'Documents\Arma 3 - Other Profiles\Preview\missions', backups: empty ? [] : [
+      { id: 'b2_128', session: 'sess_preview', branch: 'main', revision: 128, at: '2026-10-06 21:40', world: 'Altis', count: 42, total: 42 },
+      { id: 'b1_100', session: 'sess_preview', branch: 'main', revision: 100, at: '2026-10-06 21:38', world: 'Altis', count: 1500, total: 1800 }] } };
     case 'lobby.create': return { ok: true, data: { sessionId: 'sess_new', code: 'K7Q2-MX' } };
     case 'lobby.join': case 'lobby.leave': case 'branch.create': case 'branch.switch': case 'branch.delete':
     case 'snapshot.save': case 'snapshot.list': case 'snapshot.restore': case 'identity.set': case 'console.open':

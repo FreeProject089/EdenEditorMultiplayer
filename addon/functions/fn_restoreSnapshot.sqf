@@ -86,6 +86,7 @@
         } forEach _miss;
     };
     missionNamespace setVariable ["EEM_baseline", call EEM_fnc_snapshotLocal];
+    call EEM_fnc_connRebase;
     missionNamespace setVariable ["EEM_rebaselinePending", false];
     missionNamespace setVariable ["EEM_applyDepth", (missionNamespace getVariable ["EEM_applyDepth", 0]) - 1];
     missionNamespace setVariable ["EEM_captureSuspendUntil", diag_tickTime + 0.5];

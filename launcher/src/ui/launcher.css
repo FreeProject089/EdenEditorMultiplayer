@@ -922,3 +922,11 @@ td.rowacts { white-space: normal; min-width: 0; }
 td.rowacts .btn { margin-bottom: 0; }
 
 #lobbyScopeNote { margin: var(--sp-4) 0 0; max-width: 60ch; font-size: var(--type-small); color: var(--ct-2); text-align: left; }
+
+/* Saved servers (Setup > Network) */
+.srvbox { margin-top: var(--sp-4); }
+.srvbox__title { font-size: var(--fs-body, 1rem); margin: 0 0 var(--sp-2); }
+.srvlist { list-style: none; margin: var(--sp-3) 0; padding: 0; display: grid; gap: var(--sp-2); }
+.srvlist__row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.srvlist__name { font-weight: 600; }
+.srvlist__meta { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }

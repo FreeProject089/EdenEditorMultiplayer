@@ -129,7 +129,14 @@
             systemChat ("[EEM] " + (["msg.desync"] call EEM_fnc_tr));
             diag_log text format ["[EEM] mismatch rev=%1 expected=%2", _m getOrDefault ["revision", -1], _m getOrDefault ["expected", "?"]];
             missionNamespace setVariable ["EEM_desyncAt", diag_tickTime];
+            // Auto-heal: repair only the entities that differ (never a wipe).
+            [] call EEM_fnc_healStart;
         };
+        case "sync.digests.page": { [_m] call EEM_fnc_healOnDigests; };
+        case "sync.entities.page": { [_m] call EEM_fnc_healOnEntities; };
+        case "lock.warning";
+        case "op.rejected": { [_m] call EEM_fnc_lockWarn; };
+        case "op.overridden": { [_m] call EEM_fnc_onOverridden; };
         case "snapshot.saved": {
             private _cache = missionNamespace getVariable ["EEM_snapshots", []];
             _cache pushBack [_m getOrDefault ["revision", 0], _m getOrDefault ["label", ""], _m getOrDefault ["digest", ""]];

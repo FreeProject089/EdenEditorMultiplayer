@@ -175,6 +175,15 @@ nous avons fait parce que l'onglet HOST crée aussi la session.
 
 ---
 
+## Sauvegardes
+
+Chaque participant garde sa propre copie de la session. Tout est dans la vue Snapshots du panneau (et la liste des sauvegardes dans la vue Sessions, hors session).
+
+- **Enregistrer en .sqm** : ouvre la fenêtre Enregistrer sous d'Eden, avec le nom `EEM_<session>_<branche>` dans le presse-papiers. Collez-le et validez : vous obtenez un vrai dossier de mission avec son `.sqm` dans `Documents\Arma 3 - Other Profiles\<profil>\missions`. Votre propre scénario n'est jamais écrasé (EEM n'appelle jamais « Enregistrer » sur le fichier courant). Eden n'offre aucune sauvegarde sous un nom imposé par script : le clic final est le vôtre.
+- **Sauvegarde locale** : toutes les 2 minutes (si quelque chose a bougé), au départ de la session et sur « Sauvegarder maintenant ». Les 5 dernières sont gardées dans le profil (objets seulement, 1500 au plus : au-delà, la liste affiche `gardés/total`).
+- **Restaurer** : hors session seulement. Les objets de la sauvegarde sont recréés dans la scène ; hébergez ensuite une nouvelle session pour continuer depuis cet état.
+- **Export du serveur** : `GET /admin/api/export?sessionId=<id>&format=json|sqm[&branch=<nom>]`, avec le jeton admin (en-tête `x-eem-admin`) ou le code de la session (en-tête `x-eem-code`, session sans mot de passe). Le JSON est l'état faisant autorité ; le format `sqm` est un texte de type `.sqm`, lisible et archivable, **non garanti** d'ouvrir tel quel dans Eden. Borné (20 000 entités, 8 Mo, sinon `too-large`) ; ni mot de passe ni jeton dedans. Le panneau copie ce lien dans le presse-papiers.
+
 ## En cas de problème
 
 | Symptôme | Cause probable | Où regarder |

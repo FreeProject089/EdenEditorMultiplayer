@@ -170,7 +170,7 @@ function onEnter(name) {
   else if (name === 'sessions') { loadLobbies(); loadTerrains(); }
   else if (name === 'mods') reloadMods();
   else if (name === 'logs') loadLogs();
-  else if (name === 'setup') loadNet();
+  else if (name === 'setup') { loadNet(); loadServers(true); }
 }
 
 /** #console/<sessionId> opens the console on that session; #<view> opens a view. */
@@ -1567,6 +1567,80 @@ async function setNet(patch, btn) {
   });
 }
 
+// ---- saved servers ----------------------------------------------------------
+// The list comes from /api/servers; "probe" asks the launcher to call /v1/info of each
+// STORED server (never a URL typed here). One probe in flight at a time.
+let srvProbing = false;
+
+function renderServers(list, active, probes) {
+  const ul = $('#srvList');
+  ul.textContent = '';
+  if (!list.length) { ul.appendChild(el('li', 'note note--tight', t('launcher.srv.none'))); return; }
+  for (const s of list) {
+    const li = el('li', 'srvlist__row');
+    li.appendChild(el('span', 'srvlist__name', s.name));
+    const p = probes && probes[s.id];
+    const meta = el('span', 'srvlist__meta mono', s.url + (p ? ' - ' + (p.ok ? t('launcher.srv.up', p.ms, p.serverVersion || '?', p.sessions === null || p.sessions === undefined ? '?' : p.sessions) : t('launcher.srv.down', p.detail)) : ''));
+    li.appendChild(meta);
+    const chip = el('span', 'chip', s.id === active ? t('launcher.srv.active') : '');
+    chip.dataset.state = p ? (p.ok ? 'ok' : 'err') : 'unknown';
+    li.appendChild(chip);
+    if (s.id !== active) {
+      const use = el('button', 'btn btn--secondary btn--sm', t('launcher.srv.use'));
+      use.type = 'button';
+      use.addEventListener('click', () => srvAct({ action: 'select', id: s.id }, use));
+      li.appendChild(use);
+    }
+    const rm = el('button', 'btn btn--ghost btn--sm', t('launcher.srv.remove'));
+    rm.type = 'button';
+    rm.addEventListener('click', () => srvAct({ action: 'remove', id: s.id }, rm));
+    li.appendChild(rm);
+    ul.appendChild(li);
+  }
+}
+
+let srvState = { servers: [], active: '', probes: {} };
+
+async function loadServers(probe) {
+  const st = $('#netStatus');
+  try {
+    const r = await api('/api/servers');
+    srvState.servers = r.servers; srvState.active = r.active;
+    renderServers(srvState.servers, srvState.active, srvState.probes);
+    if (probe && r.servers.length && !srvProbing) {
+      srvProbing = true;
+      try {
+        const pr = await post('/api/servers/probe', {}, 20000);
+        srvState.probes = {};
+        for (const x of pr.results) srvState.probes[x.id] = x;
+        renderServers(srvState.servers, srvState.active, srvState.probes);
+      } finally { srvProbing = false; }
+    }
+  } catch (e) { setStatus(st, 'err', t('launcher.net.failed', errText(e))); }
+}
+
+async function srvAct(body, btn) {
+  const st = $('#netStatus');
+  await busy(btn, async () => {
+    try {
+      const r = await post('/api/servers', body, 15000);
+      if (r.net) state.net = r.net;
+      setStatus(st, 'ok', t(body.action === 'add' ? 'launcher.srv.added' : body.action === 'remove' ? 'launcher.srv.removed' : 'launcher.net.saved'));
+      await loadNet();
+      await loadServers(true);
+    } catch (e) { setStatus(st, 'err', t('launcher.net.failed', (e.body && e.body.detail) || errText(e))); }
+  });
+}
+
+function wireServers() {
+  $('#srvAdd').addEventListener('click', async () => {
+    await srvAct({ action: 'add', name: $('#srvName').value, url: $('#srvUrl').value }, $('#srvAdd'));
+    $('#srvName').value = ''; $('#srvUrl').value = '';
+  });
+  $('#srvRefresh').addEventListener('click', () => busy($('#srvRefresh'), () => loadServers(true)));
+  $('#srvLocal').addEventListener('click', () => srvAct({ action: 'select', id: '' }, $('#srvLocal')));
+}
+
 function wireNet() {
   for (const b of document.querySelectorAll('.netmode')) {
     b.addEventListener('click', () => {
@@ -1922,6 +1996,7 @@ function init() {
   $('#btnUninstall').addEventListener('click', (e) => confirmClick(e.currentTarget, () => busy(e.currentTarget, doUninstall)));
   $('#btnOpenFolder').addEventListener('click', (e) => busy(e.currentTarget, openGameFolder));
   wireNet();
+  wireServers();
   $('#btnGameFolder').addEventListener('click', () => toggleGameFolder(!state.gameFolderOpen));
   $('#btnGameFolderSave').addEventListener('click', saveGameFolder);
   $('#btnGameFolderCancel').addEventListener('click', () => toggleGameFolder(false));

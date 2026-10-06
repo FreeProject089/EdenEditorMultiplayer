@@ -80,3 +80,26 @@ main ──●──●──●──────────── (revisions 
 - `restore/revert` = submit inverse ops to head (never rewrite).
 - `branches` = named pointers; `merge` = replay branch ops onto main with the
   §2 conflict markers. No history rewriting, ever — Eden state is a pure fold.
+
+## Auto-heal of a detected desync
+
+`sync.verify` every 25 revisions gives one digest for the whole mission. On
+`sync.mismatch` the addon no longer only warns:
+
+1. `healStart` (`sync.digests`) walks the server's per-entity digests of the
+   verified revision (pages of 200).
+2. `healOnDigests` compares them with `healLocal` (same line as
+   `stateDigest`, restricted to name/description). Divergent or missing ids are
+   fetched with `sync.entities` (chunks of 40); local ids the server does not
+   have are "extra".
+3. `healApplyEntity` re-applies the authoritative state through
+   `EEM_fnc_applySingle` (create the missing, transform + attributes for the
+   diverged). `healFinish` deletes extras. Capture is suspended by
+   `applySingle`, so nothing is echoed to the server.
+4. RPT: `[EEM] heal: N entities repaired`.
+
+Safeguards: converged entities are never touched; the scenario is never wiped;
+an extra entity on which this client has an op of its own is kept (it may be a
+create still in flight); the heal aborts if the client moved past the verified
+revision while paging (the next verify retries); one heal per 30 s on the client
+and one digest walk per 5 s per client on the server.

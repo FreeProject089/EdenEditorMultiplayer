@@ -348,6 +348,21 @@ export class SqfShim {
         this.dirty();
         return good({ name: a.name, requested: true });
       }
+      // save.* : local copies. The shim keeps its own backups list (SQF keeps them in profileNamespace).
+      case 'save.sqm': return good({ name: 'EEM_' + (sid || 'local') + '_main', folder: 'missions' });
+      case 'save.backup': {
+        this.backups = this.backups || [];
+        this.backups.push({ id: 'b' + (this.backups.length + 1), session: sid || '', branch: 'main', revision: st.revision, at: '2026-10-06 21:40', world: 'Altis', count: 3, total: 3 });
+        while (this.backups.length > 5) this.backups.shift();
+        return good({ count: this.backups.length });
+      }
+      case 'save.list': return good({ backups: (this.backups || []).slice().reverse(), name: 'EEM_' + (sid || 'local') + '_main', folder: 'missions' });
+      case 'save.restore': {
+        if (sid) return bad('in-session');
+        const hit = (this.backups || []).find((b) => b.id === (a && a.id));
+        if (!hit) return bad('no-backup');
+        return good({ created: hit.count, skipped: 0, host: true });
+      }
       case 'snapshotSave': case 'snapshot.save': {
         const err = needSession(); if (err) return err;
         const label = String((a && a.label) || 'E2E Player ' + Math.round(Date.now() / 1000)).slice(0, 80);

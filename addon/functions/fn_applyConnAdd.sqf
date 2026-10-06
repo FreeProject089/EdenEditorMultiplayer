@@ -9,3 +9,11 @@
         missionNamespace setVariable ["EEM_parkedConns", _parked];
     };
     add3DENConnection [_payload get "connection", [_from], _to];
+    // Account for the link in the connection baseline so captureConns does not
+    // echo it back (same key shape as connKeys).
+    if (missionNamespace getVariable ["EEM_connReady", false]) then {
+        private _kv = [(_payload get "connection"), (_payload get "from"), (_payload get "to")] call EEM_fnc_connKey;
+        private _cb = missionNamespace getVariable ["EEM_connBaseline", createHashMap];
+        _cb set [(_kv select 0), [(_kv select 1), (_kv select 2), (_kv select 3)]];
+        missionNamespace setVariable ["EEM_connBaseline", _cb];
+    };

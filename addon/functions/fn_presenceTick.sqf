@@ -26,6 +26,8 @@
         } forEach _sel;
         missionNamespace setVariable ["EEM_selUuids", _uuids];
     };
+    // Soft locks: let go of what is no longer selected (fn_lockSweep).
+    [_uuids] call EEM_fnc_lockSweep;
     // get3DENCamera returns the camera OBJECT, not an array: position and
     // direction are read from it.
     private _camObj = get3DENCamera;

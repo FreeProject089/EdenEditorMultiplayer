@@ -5,3 +5,9 @@
         diag_log text format ["[EEM] applyConnRemove SKIP from=%1 to=%2 (an endpoint is unresolved)", (_payload get "from"), (_payload get "to")];
     };
     remove3DENConnection [_payload get "connection", [_from], _to];
+    if (missionNamespace getVariable ["EEM_connReady", false]) then {
+        private _kv = [(_payload get "connection"), (_payload get "from"), (_payload get "to")] call EEM_fnc_connKey;
+        private _cb = missionNamespace getVariable ["EEM_connBaseline", createHashMap];
+        _cb deleteAt (_kv select 0);
+        missionNamespace setVariable ["EEM_connBaseline", _cb];
+    };

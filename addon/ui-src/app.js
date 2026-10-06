@@ -900,7 +900,7 @@
     };
     var listCard = sheet(t('panel.sessions.listTitle'), { cls: 'c12', aux: h('span', { class: 'cap muted', text: t('panel.sessions.yourTerrain', i.world || '?') }) },
       search, h('div', { style: 'margin-top:.6rem' }, listBox));
-    root.appendChild(h('div', { class: 'g12' }, here, listCard, joinCard, hostCard));
+    root.appendChild(h('div', { class: 'g12' }, here, listCard, joinCard, hostCard, savesSheet(!ins)));
     var patch = function (data) {
       lobbies = (data && (data.lobbies || data.sessions)) || [];
       drawList();
@@ -1055,6 +1055,68 @@
     setSub(sessionSub((d && d.revision) || 0, plain(d && d.players).length));
   }
 
+  /* saves: copies on THIS PC (Eden save, local backups) and the server's export */
+  function httpBase() {
+    var u = String((S.info && S.info.url) || '');
+    return u.replace(/^ws(s?):\/\//, 'http$1:\/\/').replace(/\/+$/, '');
+  }
+  function exportUrl(fmt) {
+    var b = httpBase();
+    if (!b || !sid()) return '';
+    return b + '/admin/api/export?sessionId=' + encodeURIComponent(sid()) + '&format=' + fmt + (S.lastCode ? '&code=' + encodeURIComponent(S.lastCode) : '');
+  }
+  function savesSheet(canRestore) {
+    var msg = msgLine();
+    var box = h('div');
+    var sqmBtn = btn(t('panel.save.sqm'), 'primary', 'call:save.sqm', function () {
+      run('save.sqm', {}, { btn: sqmBtn, msg: msg, busy: t('panel.save.opening'), noRefresh: true,
+        ok: function (r) { return t('panel.save.sqmOk', (r && r.data && r.data.name) || ''); } });
+    });
+    var bakBtn = btn(t('panel.save.backupNow'), '', 'call:save.backup', function () {
+      run('save.backup', {}, { btn: bakBtn, msg: msg, busy: t('panel.save.backingUp'), noRefresh: true,
+        ok: t('panel.save.backupOk'), onOk: function () { fillBackups(); } });
+    });
+    var jUrl = exportUrl('json'), qUrl = exportUrl('sqm');
+    var row = h('div', { class: 'row' }, sqmBtn, bakBtn,
+      jUrl ? btn(t('panel.save.copyJson'), 'sm', 'call:copy', function (ev) { act('copy', [jUrl, trusted(ev)], t('panel.copied')); }) : null,
+      qUrl ? btn(t('panel.save.copySqm'), 'sm', 'call:copy', function (ev) { act('copy', [qUrl, trusted(ev)], t('panel.copied')); }) : null);
+    /* inside a session a restore would edit it for everybody: the button is there but off, and says why */
+    function restoreBtn(onclick) {
+      var rb = btn(t('panel.save.restore'), 'sm', 'confirm:save.restore', onclick);
+      if (!canRestore) { rb.disabled = true; rb.title = t('panel.save.inSession'); }
+      return rb;
+    }
+    function fillBackups() {
+      B.call('save.list', [{}]).then(function (r) {
+        var d = (r && r.data) || {};
+        var rows = plain(d.backups);
+        box.textContent = '';
+        if (!rows.length) { box.appendChild(h('p', { class: 'empty', text: t('panel.save.none') })); return; }
+        var tb = h('tbody');
+        rows.forEach(function (b) {
+          tb.appendChild(h('tr', null,
+            h('td', { class: 'num', text: String(b.at || '-') }),
+            h('td', { text: String(b.session || '-') + ' / ' + String(b.branch || 'main') }),
+            h('td', { class: 'num', text: 'r' + (b.revision || 0) }),
+            h('td', { class: 'num', text: (b.count || 0) + (b.total > b.count ? '/' + b.total : '') }),
+            h('td', { class: 'act' }, h('div', { class: 'acts' },
+              restoreBtn(function () {
+                confirmDlg(t('panel.save.restoreTitle'), t('panel.save.restoreBody', b.at), t('panel.save.restore')).then(function (ok) {
+                  if (!ok) return;
+                  run('save.restore', { id: b.id }, { msg: msg, busy: t('panel.save.restoring'), noRefresh: true,
+                    ok: function (r2) { var q = (r2 && r2.data) || {}; return t('panel.save.restoredOk', q.created || 0, q.skipped || 0); } });
+                });
+              })))));
+        });
+        box.appendChild(h('table', null, cols(['9rem', null, '5rem', '6rem', '8rem']),
+          h('thead', null, h('tr', null, h('th', { class: 'num', text: t('panel.save.colAt') }), h('th', { text: t('panel.save.colSession') }), h('th', { class: 'num', text: t('panel.git.colRev') }), h('th', { class: 'num', text: t('panel.save.colObjects') }), h('th', { class: 'act' }))), tb));
+        if (d.folder) box.appendChild(h('p', { class: 'muted cap', text: t('panel.save.folder', d.folder) }));
+      }, function (e) { box.textContent = ''; box.appendChild(h('p', { class: 'msg err', text: errText(e) })); });
+    }
+    fillBackups();
+    return sheet(t('panel.save.title'), { cls: 'c12' }, h('p', { class: 'muted', text: t('panel.save.hint') }), row, msg, box);
+  }
+
   /* snapshots */
   function diffItems(data) {
     var arr = Array.isArray(data) ? data : plain(data && (data.changes || data.entries || data.ops || data.items));
@@ -1135,7 +1197,7 @@
         : h('p', { class: 'empty', text: t('panel.git.noSnaps') }),
       h('div', { class: 'row', style: 'margin-top:1rem' }, lbtn,
         btn(t('panel.verify'), '', 'call:verify', function () { act('verify', [], t('panel.verifySent')); })), lmsg);
-    var kids = [save, list];
+    var kids = [save, list, savesSheet(false)];
     if (S.diff) kids.push(sheet(t('panel.snap.diffHead'), { cls: 'c12' }, diffBox(S.diff)));
     root.appendChild(h('div', { class: 'g12' }, kids));
     setSub(sessionSub((d && d.revision) || 0, plain(d && d.players).length));

@@ -29,6 +29,7 @@
 //   node bench/bench.mjs load       repeated load scenarios (bench/load.mjs)
 //   node bench/bench.mjs scenarios  the four room shapes (bench/scenarios.mjs)
 //   node bench/bench.mjs compare    diff two result sets (bench/compare.mjs)
+//   node bench/bench.mjs session    1000-entity replay, ops/s and latency vs bench/perf-budget.json
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -46,7 +47,7 @@ const readAllSqf = () => fn('').map((f) => read(path.join('addon', 'functions', 
 // 0, so a user who followed the instructions believed the bench had passed.
 // The delegated scripts end the process themselves (process.exit), so the
 // promise below never resolves.
-const DELEGATED = { load: './load.mjs', scenarios: './scenarios.mjs', compare: './compare.mjs' };
+const DELEGATED = { load: './load.mjs', scenarios: './scenarios.mjs', compare: './compare.mjs', session: './session.mjs' };
 const KNOWN = ['all', 'budget', 'timing', ...Object.keys(DELEGATED)];
 const requested = process.argv[2] || 'all';
 if (!KNOWN.includes(requested)) {
@@ -222,6 +223,24 @@ if (want('budget')) {
   budget('panel.html: generated size (bytes)', panelBytes, 200000, ' B');
   // A file that is missing or empty must not pass as "0 bytes, within budget".
   budget('panel.html: exists and is not empty', panelBytes > 1000 ? 1 : 0, 1, '');
+  // 9. Frame-time safety of the Eden-side pipeline (read out of the source, not
+  //    measured: the engine is the only thing that can time SQF; the timing
+  //    lines it writes are "[EEM-PERF]", see fn_perfNote.sqf and docs/TESTING.md).
+  //    - inbound apply must be time-budgeted and leave the rest for the next frame
+  //    - the capture timing must be reported
+  //    - the capture debounce must widen with the measured diff cost
+  const drain = read('addon/functions/fn_drainInbox.sqf').replace(/\/\/.*$/gm, '');
+  budget('drainInbox: time-budgeted apply loop', /EEM_drainBudgetSec/.test(drain) && /diag_tickTime - _t0/.test(drain) ? 1 : 0, 1, '');
+  budget('drainInbox: reports [EEM-PERF] apply', /perfNote/.test(drain) ? 1 : 0, 1, '');
+  const capt = read('addon/functions/fn_captureTick.sqf').replace(/\/\/.*$/gm, '');
+  budget('captureTick: reports [EEM-PERF] capture', /perfNote/.test(capt) ? 1 : 0, 1, '');
+  budget('captureTick: adaptive debounce', /EEM_perfDiffLast/.test(capt) ? 1 : 0, 1, '');
+  const budgetMs = /EEM_drainBudgetSec", ([0-9.]+)/.exec(drain);
+  budget('drainInbox: default apply budget (ms/frame)', budgetMs ? Number(budgetMs[1]) * 1000 : 999, 16, ' ms');
+  // Every Tools-menu entry goes through ONE helper (fn_menuOpen), or a wrapper
+  // that reports a visible result; none may call systemChat-only functions.
+  const menuDirect = (cfg.match(/action = "\[\] call EEM_fnc_(menu(?:Status|Connect|Disconnect|SaveSnapshot|Snapshots|Restore|Branches|BranchCreate|BranchSwitch|BranchMerge))/g) || []).length;
+  budget('config menu: entries bypassing fn_menuOpen', menuDirect, 0, '');
   console.log('');
 }
 

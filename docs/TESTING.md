@@ -315,6 +315,39 @@ ops/s, bounded by the think time of the simulated users); `bad-link` 4 clients
 load scale 56 clients ~600 ms. These are facts about
 that machine on that day; the comparison, not the number, is what CI enforces.
 
+## 5b2. Performance on big missions
+
+Two layers, and they measure different things.
+
+**Protocol level (no Arma).** `node bench/bench.mjs session` replays 1000 creates
+plus 1000 moves through the real server with two SimEden clients, paced like a
+well-behaved client (the server drops messages past 200 msg/s sustained, burst
+1500, `server.ts` MSG_PER_SEC / MSG_BURST: an unpaced replay lost 229 of 2000
+ops). It prints ops/s and submit-to-peer latency and compares them with
+`bench/perf-budget.json`. A 600-op version runs in the fast tier
+(`tests/perf_session.test.ts`, loose floor). It says nothing about Eden itself.
+
+**Engine level (RPT).** Eden's cost is only visible in the engine. Three
+mechanisms write it down, all in the RPT:
+
+```
+[EEM-PERF] capture n=20 avgMs=41.3 maxMs=88.1 items=1012 backlog=0 debounce=0.25
+[EEM-PERF] apply   n=20 avgMs=9.8  maxMs=12.4 items=14 backlog=212 debounce=0.25
+```
+
+- `capture`: one `captureDiff` (snapshotLocal + diff + send), `items` = baseline
+  size. The debounce widens to 4x the last diff (cap 2 s), so the scan never takes
+  more than about a fifth of the time.
+- `apply`: one `drainInbox` frame. The budget is `EEM_drainBudgetSec` (12 ms) and
+  at least one op always runs; `backlog` is what is left for the next frame. A burst
+  of 500 remote ops should show `maxMs` near the budget and a shrinking backlog,
+  never one 500-op frame.
+- `EEM_perfEvery` (default 20) sets how many notes make one line.
+
+Static budgets (`node bench/bench.mjs budget`) check that these hooks stay in
+place. NOT done: true incremental capture (needs a change in snapshotLocal /
+captureDiff, which diff only entities touched since the last tick).
+
 ## 5c. Active pentest (`security/pentest.mjs`)
 
 ```powershell

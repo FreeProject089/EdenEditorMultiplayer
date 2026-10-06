@@ -358,7 +358,11 @@ class SimEden {
     const ents = Object.values(this.state.entities || {}).filter((e) => !e.deleted)
       .map((e) => [e.entityId, e.class, (e.position || []).join(','), (e.rotation || []).join(','), JSON.stringify(e.attrs || {})].join('|'))
       .sort().join(';');
-    return ents;
+    // Links and mission settings are part of convergence too (additive: both
+    // are empty for every pre-existing test, so their keys are unchanged).
+    const conns = (this.state.connections || []).map((c) => [c.connection, c.from, c.to].join('>')).sort().join(';');
+    const mis = Object.keys(this.state.mission || {}).sort().map((k) => k + '=' + JSON.stringify((this.state.mission as Record<string, unknown>)[k])).join(';');
+    return (conns || mis) ? ents + '#' + conns + '#' + mis : ents;
   }
   close(): void { this._pump = false; this.ws.close(); }
 }

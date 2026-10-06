@@ -72,6 +72,38 @@ All messages: `{ "v": 1, "kind": "<kind>", ... }`. Unknown fields are ignored
   broadcast only when the table actually changed. At most 64 locks per client,
   `entityId` at most 64 chars. A lock expires 30 s after its holder was last
   heard from (`lock.request` refresh or any `presence.update`).
+- Additive (desync-locks): `lock.state.locks[]` entries also carry `name`,
+  `color` (`#rrggbb`) and `soft`. A **soft** lock is taken by the server itself
+  on a client's first accepted `entity.*` edit of a free entity (main branch),
+  refreshed by every later edit, and released when idle (`lockIdleMs`, default
+  15 s), on `lock.release`, or on disconnect. `lock.release` with an empty
+  `entityId` releases every lock the caller holds. An explicit `lock.request`
+  by the holder pins a soft lock (`soft:false`).
+- Locks are **advisory**: an `op.submit` on an entity held by someone else is
+  applied and the submitter gets `lock.warning { entityId, holder, holderName,
+  color }` (at most once per entity per 2 s). With the session setting
+  `strictLocks: true` (additive, set by the host only via `session.create` /
+  `lobby.settings`; non-hosts get `lobby-denied`) the op is refused instead:
+  `op.rejected { operationId, entityId, code:"entity-locked", holder,
+  holderName }`, no revision is taken.
+
+### Conflict notice (additive)
+- `op.ack` carries `conflict: <withRevision>` when the op arrived behind a
+  concurrent one. The author of the **overridden** op receives
+  `op.overridden { entityId, type, yourOperationId, yourRevision, by, byName,
+  byColor, revision, newType }` (at most once per entity per 1.5 s).
+
+### Desync heal (additive): `sync.digests`, `sync.entities`
+- `sync.digests { revision?, offset?, limit?<=500, attrs? }` ->
+  `sync.digests.page { revision, offset, total, entries:[{id,d}], done }`.
+  `d` = DJB2 hex of the entity's canonical line (the substring `sync.verify`
+  folds); `attrs` restricts the attribute part to those keys (the Eden client
+  asks for `["name","description"]`, the only ones it baselines). A walk
+  (offset 0) is limited to one per client per 5 s: `error heal-rate-limited`.
+- `sync.entities { revision?, ids:[<=50] }` -> `sync.entities.page { revision,
+  entities:[{entityId,kind,class,position,rotation,attrs}], absent:[ids] }`.
+- The client compares per entity, fetches only the divergent ones and
+  re-applies them locally without emitting ops. See `docs/SYNC.md`.
 
 ### `reqId` (optional correlation id, additive)
 Any client message may carry `reqId`: a string of at most 32 characters from

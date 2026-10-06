@@ -1,0 +1,24 @@
+# docker compose -f deploy/docker-compose.yml up -d --build
+# Put the token in deploy/.env as:  EEM_ADMIN_TOKEN=<openssl rand -hex 24>
+services:
+  eem:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: eem-server
+    restart: unless-stopped
+    ports:
+      - "8090:8090"
+    environment:
+      EEM_ADMIN_TOKEN: ${EEM_ADMIN_TOKEN:?set EEM_ADMIN_TOKEN in deploy/.env}
+      EEM_LOG_LEVEL: info
+      EEM_RETENTION_DAYS: "90"
+    volumes:
+      - eem-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+volumes:
+  eem-data:

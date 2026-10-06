@@ -442,6 +442,8 @@ async function test(port: number): Promise<string> {
     assert.strictEqual((await get(tp, '/admin/api/presence?sessionId=sess_member', codeH)).status, 200, 'the code opens presence');
     const who = JSON.parse((await get(tp, '/admin/api/session', codeH)).body) as { session?: { sessionId: string } };
     assert.strictEqual(who.session && who.session.sessionId, 'sess_member', 'a code resolves to its session');
+    assert.strictEqual((await get(tp, '/admin/api/export?sessionId=sess_member&format=json')).status, 403, 'no credential: export is refused');
+    assert.strictEqual((await get(tp, '/admin/api/export?sessionId=sess_member&format=json', codeH)).status, 200, 'a member code downloads the export');
     // A code opens ITS session only, and reads nothing else.
     await post(tp, '/v1/session', { sessionId: 'sess_other', settings: {} });
     assert.strictEqual((await get(tp, '/admin/api/git?sessionId=sess_other', codeH)).status, 403, 'a code does not open another session');
@@ -460,6 +462,29 @@ async function test(port: number): Promise<string> {
   } finally {
     await tsrv.close();
     fs.rmSync(tdir, { recursive: true, force: true });
+  }
+
+  // ---- export: the authoritative state as a download ------------------
+  {
+    const exSid = 'sess_admin';
+    const j = await get(port, '/admin/api/export?sessionId=' + exSid + '&format=json');
+    assert.strictEqual(j.status, 200, 'export json is 200, got ' + j.status);
+    assert.ok(/attachment; filename="EEM_sess_admin_main_r\d+\.json"/.test(String((await new Promise<string>((r) => { http.get({ host: '127.0.0.1', port, path: '/admin/api/export?sessionId=' + exSid + '&format=json' }, (rs: import('http').IncomingMessage) => { r(String(rs.headers['content-disposition'] || '')); rs.resume(); }); })))), 'export is a named attachment');
+    const jd = JSON.parse(j.body) as { kind: string; meta: { revision: number; sessionId: string }; entities: { class: string; entityId: string }[] };
+    assert.strictEqual(jd.kind, 'eem.export', 'export json kind');
+    assert.strictEqual(jd.meta.sessionId, exSid, 'export names its session');
+    assert.ok(jd.entities.some((e) => e.class === 'Land_CamoBox'), 'the folded entity is exported');
+    assert.ok(!/resumeToken|password|"code"/.test(j.body), 'the export carries no secret');
+    const sq = await get(port, '/admin/api/export?sessionId=' + exSid + '&format=sqm');
+    assert.strictEqual(sq.status, 200, 'export sqm is 200');
+    assert.ok(/class Mission/.test(sq.body) && /class Item0/.test(sq.body) && /type="Land_CamoBox";/.test(sq.body), 'sqm text has the entity');
+    assert.ok(/sqm-like/.test(sq.body.split('\n')[0]), 'the file says it is not an Eden save');
+    const bf = await get(port, '/admin/api/export?sessionId=' + exSid + '&format=xml');
+    assert.strictEqual(JSON.parse(bf.body).error, 'bad-format', 'unknown format refused');
+    const bb = await get(port, '/admin/api/export?sessionId=' + exSid + '&format=json&branch=nope');
+    assert.strictEqual(JSON.parse(bb.body).error, 'unknown-branch', 'unknown branch refused');
+    const un = await get(port, '/admin/api/export?sessionId=nope');
+    assert.strictEqual(JSON.parse(un.body).error, 'unknown-session', 'unknown session reported');
   }
 
   // People on the console: one colorFor, names not ids.

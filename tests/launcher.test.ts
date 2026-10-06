@@ -707,6 +707,62 @@ async function test(): Promise<string> {
     assert.strictEqual((JSON.parse(fs.readFileSync(intentFile, 'utf8')) as { serverUrl: string }).serverUrl, 'http://127.0.0.1:' + fakePort, 'the intent carries the chosen server URL');
     fs.unlinkSync(intentFile);
 
+    // Saved servers: add / validate / persist / probe (by id only) / select drives Play.
+    {
+      const info = http.createServer((rq: IncomingMessage, rs: import('http').ServerResponse) => {
+        rs.setHeader('content-type', 'application/json');
+        if (rq.url === '/v1/info') { rs.end(JSON.stringify({ ok: true, serverVersion: '9.9.9', sessions: 3, uptimeSec: 42, mode: 'dedicated', auth: true })); return; }
+        if (rq.url === '/v1/join') { rs.end(JSON.stringify({ sessionId: 's1', code: 'ABC123' })); return; }
+        rs.statusCode = 404; rs.end('{"error":"not-found"}');
+      });
+      const infoPort = await listen(info);
+      const old = http.createServer((rq: IncomingMessage, rs: import('http').ServerResponse) => {
+        rs.setHeader('content-type', 'application/json');
+        if (rq.url === '/health') { rs.end('{"ok":true,"mode":"local"}'); return; }
+        rs.statusCode = 404; rs.end('{}');
+      });
+      const oldPort = await listen(old);
+      const add = async (name: string, url: string): Promise<Reply> => req(port, 'POST', '/api/servers', { action: 'add', name, url });
+      for (const bad of ['', 'file:///x', 'ftp://h', 'ws://u:p@h:1', 'javascript:alert(1)', 'x'.repeat(300)]) assert.strictEqual((await add('n', bad)).status, 400, 'a favourite refuses url ' + bad.slice(0, 20));
+      assert.strictEqual((await add('', 'ws://127.0.0.1:1')).status, 400, 'a favourite needs a name');
+      const a1 = JSON.parse((await add('Dead', 'ws://127.0.0.1:9')).body) as { id: string };
+      const a2 = JSON.parse((await add('Info', 'ws://127.0.0.1:' + infoPort)).body) as { id: string };
+      const a3 = JSON.parse((await add('Health', 'http://127.0.0.1:' + oldPort)).body) as { id: string };
+      assert.ok(/^srv_[a-f0-9]{8}$/.test(a1.id), 'ids are opaque: ' + a1.id);
+      assert.strictEqual((await add('Again', 'ws://127.0.0.1:9')).status, 409, 'the same URL is not saved twice');
+      const saved = JSON.parse(fs.readFileSync(path.join(a.root, 'data', 'launcher-settings.json'), 'utf8')) as { servers: { name: string; url: string }[] };
+      assert.deepStrictEqual(saved.servers.map((s) => s.name), ['Dead', 'Info', 'Health'], 'the list is persisted in the launcher settings file');
+      assert.strictEqual(saved.servers[1].url, 'ws://127.0.0.1:' + infoPort, 'the scheme the user typed is kept');
+      const pr2 = JSON.parse((await req(port, 'POST', '/api/servers/probe', {})).body) as { results: { id: string; ok: boolean; ms: number; serverVersion?: string; sessions?: number; source?: string; detail: string }[] };
+      const by = (id: string) => pr2.results.filter((x) => x.id === id)[0];
+      assert.strictEqual(by(a1.id).ok, false, 'a dead server is reported down with a reason: ' + by(a1.id).detail);
+      assert.deepStrictEqual([by(a2.id).ok, by(a2.id).serverVersion, by(a2.id).sessions, by(a2.id).source], [true, '9.9.9', 3, 'info'], 'ws:// is probed over http and /v1/info is read');
+      assert.ok(by(a2.id).ms >= 0, 'with a latency');
+      assert.strictEqual(by(a3.id).source, 'health', 'an older server falls back to /health');
+      assert.strictEqual((await req(port, 'POST', '/api/servers/probe', { id: 'srv_00000000' })).status, 404, 'probing an unknown id is refused');
+      assert.strictEqual((await req(port, 'POST', '/api/servers/probe', { id: a2.id, url: 'http://169.254.169.254' })).status, 200, 'a url in the body is ignored');
+      assert.strictEqual((await req(port, 'POST', '/api/servers', { action: 'select', id: 'nope' })).status, 404, 'selecting an unknown id is refused');
+      const sel = await req(port, 'POST', '/api/servers', { action: 'select', id: a2.id });
+      assert.strictEqual(sel.status, 200, 'select works, got ' + sel.body);
+      assert.strictEqual(l.config.serverUrl, 'http://127.0.0.1:' + infoPort, 'the active favourite becomes the launcher server (ws -> http)');
+      assert.strictEqual((JSON.parse((await req(port, 'GET', '/api/servers')).body) as { active: string }).active, a2.id, 'and is listed as active');
+      await req(port, 'POST', '/api/play', { sessionId: 's1' });
+      assert.strictEqual((JSON.parse(fs.readFileSync(intentFile, 'utf8')) as { serverUrl: string }).serverUrl, 'http://127.0.0.1:' + infoPort, 'Play carries the favourite URL in the intent');
+      fs.unlinkSync(intentFile);
+      await req(port, 'POST', '/api/settings', { remoteUrl: '127.0.0.1:' + fakePort });
+      assert.strictEqual((JSON.parse((await req(port, 'GET', '/api/servers')).body) as { active: string }).active, '', 'typing a URL by hand detaches the favourite');
+      await req(port, 'POST', '/api/servers', { action: 'select', id: a2.id });
+      const rmv = await req(port, 'POST', '/api/servers', { action: 'remove', id: a2.id });
+      assert.strictEqual((JSON.parse(rmv.body) as { active: string }).active, '', 'removing the active favourite clears it');
+      assert.strictEqual((await req(port, 'POST', '/api/servers', { action: 'bogus' })).status, 400, 'unknown action refused');
+      const back = await req(port, 'POST', '/api/servers', { action: 'select', id: '' });
+      assert.strictEqual(back.status, 200, 'select "" returns to local');
+      assert.ok(/^http:\/\/127\.0\.0\.1:/.test(l.config.serverUrl) && l.config.serverUrl !== 'http://127.0.0.1:' + infoPort, 'the base server is restored');
+      await new Promise<void>((r) => { info.close(() => r()); });
+      await new Promise<void>((r) => { old.close(() => r()); });
+      await req(port, 'POST', '/api/settings', { netMode: 'remote', remoteUrl: '127.0.0.1:' + fakePort });
+    }
+
     // LAN host: the bundled server is a managed child on the chosen port.
     const nSpawn = spawned.length;
     const lan = await req(port, 'POST', '/api/settings', { netMode: 'lan', lanPort: fakePort });

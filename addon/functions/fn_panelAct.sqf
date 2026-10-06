@@ -31,6 +31,10 @@
         case "snapshot.list": { _fn = "EEM_fnc_actSnapshotList"; };
         case "snapshot.diff": { _fn = "EEM_fnc_actSnapshotDiff"; };
         case "snapshot.restore": { _fn = "EEM_fnc_actSnapshotRestore"; };
+        case "save.sqm": { _fn = "EEM_fnc_saveSqm"; };
+        case "save.backup": { _fn = "EEM_fnc_saveBackup"; };
+        case "save.list": { _fn = "EEM_fnc_saveList"; };
+        case "save.restore": { _fn = "EEM_fnc_saveRestore"; };
         case "identity.set": { _fn = "EEM_fnc_actIdentitySet"; };
         case "content.missing": { _fn = "EEM_fnc_actContentMissing"; };
         default {};
@@ -42,7 +46,7 @@
     // Outside Eden (main-menu window) there is no 3DEN world: anything that reads or
     // writes one is refused with the reason. Leaving a lobby, the identity and the
     // listing views stay available.
-    if (!is3DEN && {!(_name in ["lobby.leave", "identity.set", "snapshot.list"])}) exitWith {
+    if (!is3DEN && {!(_name in ["lobby.leave", "identity.set", "snapshot.list", "save.list"])}) exitWith {
         diag_log text format ["[EEM] panelAct: %1 refused, not in Eden", _name];
         createHashMapFromArray [["ok", false], ["error", "needs-eden"], ["message", (["panel.msg.needsEden"] call EEM_fnc_tr)]]
     };

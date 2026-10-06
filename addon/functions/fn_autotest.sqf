@@ -1500,6 +1500,21 @@
     private _s41f = ["wait", false, false, false, 2, 1] call EEM_fnc_intentEdenNext;
     ["AT41b.intentEdenNext", (_s41a == "done") && {(_s41b == "pressEditor")} && {(_s41c == "pickWorld")} && {(_s41d == "retry")} && {(_s41e == "giveup")} && {(_s41f == "wait")}, format ["%1 %2 %3 %4 %5 %6", _s41a, _s41b, _s41c, _s41d, _s41e, _s41f]] call EEM_fnc_atCheck;
 
+    // ATS1 - local backups: capped at 5, newest first, EEM_ names, profile restored after.
+    private _sv0 = profileNamespace getVariable ["EEM_backups", []];
+    private _sv1 = [];
+    private _sv2 = [];
+    private _sv3 = "";
+    private _sv4 = false;
+    profileNamespace setVariable ["EEM_backups", []];
+    for "_i" from 1 to 7 do { _sv4 = ["manual"] call EEM_fnc_backupNow; };
+    _sv1 = profileNamespace getVariable ["EEM_backups", []];
+    _sv2 = ([createHashMap] call EEM_fnc_saveList) getOrDefault ["data", createHashMap];
+    _sv3 = call EEM_fnc_saveName;
+    profileNamespace setVariable ["EEM_backups", _sv0];
+    saveProfileNamespace;
+    ["ATS1.backupCap", (_sv4 isEqualTo true) && {((count _sv1) == 5)} && {((count (_sv2 getOrDefault ["backups", []])) == 5)} && {(((_sv3 select [0, 4]) == "EEM_"))}, format ["stored=%1 listed=%2 name=%3", count _sv1, count (_sv2 getOrDefault ["backups", []]), _sv3]] call EEM_fnc_atCheck;
+
     // AT42 - terrain decision and notification dedupe, logic only (pure, no UI, no Eden exit).
     private _p42a = ["VR", "vr", 5, 0, true] call EEM_fnc_intentWorldPlan;
     private _p42b = ["", "Altis", 5, 0, true] call EEM_fnc_intentWorldPlan;
@@ -1520,6 +1535,88 @@
     uiNamespace setVariable ["EEM_notifyAt", _t42];
     uiNamespace setVariable ["EEM_notifySession", _s42];
     ["AT42b.notifyDedupe", (_n42a isEqualTo true) && {(_n42b isEqualTo false)} && {(_n42c isEqualTo false)}, format ["first=%1 duplicate=%2 staleListening=%3", _n42a, _n42b, _n42c]] call EEM_fnc_atCheck;
+
+    // AT50 - outbound capture of a connection (Sync add, then remove), no network.
+    // captureConns only RETURNS ops; nothing is sent. Both soldiers are registered
+    // by snapshotLocal (adoption) so their uuids resolve.
+    private _p50a = [50] call EEM_fnc_atPos;
+    private _p50b = [51] call EEM_fnc_atPos;
+    private _a50 = create3DENEntity ["Object", "B_Soldier_F", _p50a];
+    private _b50 = create3DENEntity ["Object", "B_Soldier_F", _p50b];
+    call EEM_fnc_snapshotLocal;
+    call EEM_fnc_connRebase;
+    add3DENConnection ["Sync", [_a50], _b50];
+    private _o50 = call EEM_fnc_captureConns;
+    private _n50 = count _o50;
+    private _t50 = "";
+    private _c50 = "";
+    if (_n50 > 0) then {
+        private _f50 = _o50 select 0;
+        _t50 = _f50 getOrDefault ["type", ""];
+        private _pl50 = _f50 get "payload";
+        _c50 = _pl50 getOrDefault ["connection", ""];
+    };
+    ["AT50a.connAddCaptured", (_n50 == 1) && {(_t50 == "connection.add")} && {(_c50 == "Sync")}, format ["n=%1 type=%2 conn=%3", _n50, _t50, _c50]] call EEM_fnc_atCheck;
+    private _o50b = call EEM_fnc_captureConns;
+    private _n50b = count _o50b;
+    ["AT50b.connNoEcho", (_n50b == 0), format ["second pass n=%1", _n50b]] call EEM_fnc_atCheck;
+    remove3DENConnection ["Sync", [_a50], _b50];
+    private _o50c = call EEM_fnc_captureConns;
+    private _n50c = count _o50c;
+    private _t50c = "";
+    if (_n50c > 0) then {
+        private _f50c = _o50c select 0;
+        _t50c = _f50c getOrDefault ["type", ""];
+    };
+    ["AT50c.connRemoveCaptured", (_n50c == 1) && {(_t50c == "connection.remove")}, format ["n=%1 type=%2", _n50c, _t50c]] call EEM_fnc_atCheck;
+    delete3DENEntities [_a50, _b50];
+    call EEM_fnc_connRebase;
+
+    // AT51 - outbound capture of a mission attribute (Intel/briefingName).
+    private _old51 = "Intel" get3DENMissionAttribute "briefingName";
+    if (isNil "_old51") then {
+        ["AT51.missionAttrCaptured", false, "briefingName unreadable in this build", "attribute name not verified in this engine"] call EEM_fnc_atCheck;
+    } else {
+        call EEM_fnc_connRebase;
+        "Intel" set3DENMissionAttribute ["briefingName", "EEM at51"];
+        private _o51 = call EEM_fnc_captureMission;
+        private _n51 = count _o51;
+        private _k51 = "";
+        if (_n51 > 0) then {
+            private _f51 = _o51 select 0;
+            private _pl51 = _f51 get "payload";
+            _k51 = _pl51 getOrDefault ["key", ""];
+        };
+        ["AT51.missionAttrCaptured", (_n51 >= 1) && {(_k51 == "briefingName")}, format ["n=%1 key=%2", _n51, _k51]] call EEM_fnc_atCheck;
+        "Intel" set3DENMissionAttribute ["briefingName", _old51];
+        call EEM_fnc_connRebase;
+    };
+
+    // AT52 - class change in place yields entity.type (makeUpdateOps, pure diff).
+    private _p52 = [52] call EEM_fnc_atPos;
+    private _e52 = create3DENEntity ["Object", "B_Soldier_F", _p52];
+    call EEM_fnc_snapshotLocal;
+    private _id52 = get3DENEntityID _e52;
+    private _u52 = [_id52] call EEM_fnc_uuidOfEden;
+    private _h52a = [_e52] call EEM_fnc_hashEntity;
+    private _r52a = [_u52, _h52a select 0, _h52a select 1, _e52, 0];
+    [_e52] set3DENObjectType "O_Soldier_F";
+    private _h52b = [_e52] call EEM_fnc_hashEntity;
+    private _r52b = [_u52, _h52b select 0, _h52b select 1, _e52, 0];
+    private _o52 = ["t", _r52a, _r52b] call EEM_fnc_makeUpdateOps;
+    private _ty52 = "";
+    {
+        private _tt52 = _x getOrDefault ["type", ""];
+        if (_tt52 == "entity.type") then { _ty52 = _tt52; };
+    } forEach _o52;
+    private _cl52 = _h52b select 1;
+    private _cls52 = _cl52 select 2;
+    if (_cls52 == "O_Soldier_F") then {
+        ["AT52.entityTypeCaptured", (_ty52 == "entity.type"), format ["class=%1 ops=%2", _cls52, count _o52]] call EEM_fnc_atCheck;
+    } else {
+        ["AT52.entityTypeCaptured", false, format ["class after swap=%1", _cls52], "set3DENObjectType did not change the read class in this build"] call EEM_fnc_atCheck;
+    };
+    delete3DENEntities [_e52];
 
     // Summary
     //

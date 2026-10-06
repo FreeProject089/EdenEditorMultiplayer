@@ -46,4 +46,31 @@
         };
       };
     } forEach _keys;
+    // Class changed in place (Attributes > type swap, set3DENObjectType): one
+    // entity.type op. Logic entities carry it as logicType, everything else as
+    // objectType. Both classes must be non-empty strings (no type is "removed").
+    private _oc = _oldDump select 2;
+    private _nc = _newDump select 2;
+    private _typeChanged = false;
+    if ((_oc isEqualType "") && {(_nc isEqualType "")}) then {
+        _typeChanged = ((_oc != "") && {(_nc != "")} && {(_oc != _nc)});
+    };
+    if (_typeChanged) then {
+        private _tk = "objectType";
+        if ((count _new) >= 5) then {
+            if (([(_new select 4)] call EEM_fnc_kindAt) == "Logic") then { _tk = "logicType"; };
+        };
+        private _op = createHashMap;
+        _op set ["operationId", call EEM_fnc_newOpId];
+        _op set ["clientId", missionNamespace getVariable ["EEM_clientId", ""]];
+        _op set ["sessionId", missionNamespace getVariable ["EEM_sessionId", ""]];
+        _op set ["revision", 0];
+        _op set ["entityId", _uuid];
+        _op set ["baseRevision", _baseRev];
+        _op set ["type", "entity.type"];
+        _op set ["timestamp", floor diag_tickTime * 1000];
+        _op set ["payload", createHashMapFromArray [[_tk, _nc]]];
+        _op set ["_pre", _oldDump];
+        _out pushBack _op;
+    };
     _out

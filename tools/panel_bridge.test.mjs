@@ -918,6 +918,54 @@ t('panelGoto bounds peer camera; panelAct has no private-assigned call; colour m
   assert(/colors: Object\.create\(null\)/.test(read('addon/ui-src/app.js')), 'S.colors must be prototype-free');
 });
 
+t('Saves: the Save section is in the snapshots and sessions views, each button sends its CALL, restore is refused inside a session', async () => {
+  const en = (k) => JSON.parse(read('i18n/strings.json')).en[k];
+  const pg = loadPage({ hash: '#snapshots', spy: true });
+  await settle();
+  const sqm = pg.$$('button').filter((b) => b.attrs['data-act'] === 'call:save.sqm')[0];
+  assert(sqm, 'no Save as .sqm button in the snapshots view');
+  sqm.dispatch('click'); await settle();
+  assert(pg.calls.some((c) => c[0] === 'save.sqm'), 'Save as .sqm sent no save.sqm CALL');
+  const bak = pg.$$('button').filter((b) => b.attrs['data-act'] === 'call:save.backup')[0];
+  assert(bak, 'no Back up now button');
+  bak.dispatch('click'); await settle();
+  assert(pg.calls.some((c) => c[0] === 'save.backup'), 'Back up now sent no save.backup CALL');
+  assert(pg.calls.some((c) => c[0] === 'save.list'), 'the backups list was never requested');
+  assert(pg.$$('button').some((b) => b.attrs['data-act'] === 'call:copy' && b.textContent === en('panel.save.copyJson')), 'no export link button while in a session');
+  await settle(); await settle();
+  const rs = pg.$$('button').filter((b) => b.attrs['data-act'] === 'confirm:save.restore')[0];
+  assert(rs, 'the backups list shows no Restore button');
+  assert(rs.disabled, 'Restore must be disabled inside a session (it would edit the session for everybody)');
+  // outside a session (sessions view, no room) Restore is live and asks first
+  const pg2 = loadPage({ hash: '#sessions!nosession', spy: true });
+  await settle();
+  await settle(); await settle();
+  const rs2 = pg2.$$('button').filter((b) => b.attrs['data-act'] === 'confirm:save.restore')[0];
+  assert(rs2, 'no Restore button in the sessions view');
+  assert(!rs2.disabled, 'Restore should be available when not in a session');
+});
+
+t('Saves: SQF never overwrites the user scenario, keeps 5 backups, is registered and dispatched', () => {
+  const sqm = read('addon/functions/fn_saveSqm.sqf').replace(/\/\/.*$/gm, '');
+  assert(/do3DENAction "MissionSaveAs"/.test(sqm) && !/do3DENAction "MissionSave"/.test(sqm), 'only MissionSaveAs may be used, never MissionSave on the user file');
+  assert(/EEM_fnc_saveName/.test(sqm), 'the suggested name must come from saveName (EEM_ prefix)');
+  assert(/"EEM_%1_%2"/.test(read('addon/functions/fn_saveName.sqf')), 'saves must carry the EEM_<session>_<branch> name');
+  const now = read('addon/functions/fn_backupNow.sqf');
+  assert(/count _list\) > 5/.test(now), 'backups are not capped at 5');
+  assert(/unchanged since/.test(now), 'an idle timer backup must be skipped (and say so)');
+  assert(/\[ ?"timer" ?\] call EEM_fnc_backupNow|\["timer"\] call EEM_fnc_backupNow/.test(read('addon/functions/fn_backupStart.sqf')), 'backupStart does not run the timer backup');
+  assert(/\["leave"\] call EEM_fnc_backupNow/.test(read('addon/functions/fn_actLobbyLeave.sqf')), 'leaving a session takes no backup');
+  assert(/EEM_fnc_backupStart/.test(read('addon/scripts/init3DEN.sqf')), 'init3DEN never starts the periodic backup');
+  const cfg = read('addon/config.cpp');
+  for (const f of ['saveName', 'saveSqm', 'saveBackup', 'saveList', 'saveRestore', 'backupCapture', 'backupPad', 'backupNow', 'backupStart']) assert(new RegExp('class ' + f + ' \{\};').test(cfg), 'not in CfgFunctions: ' + f);
+  const act = read('addon/functions/fn_panelAct.sqf');
+  for (const [n, f] of [['save.sqm', 'saveSqm'], ['save.backup', 'saveBackup'], ['save.list', 'saveList'], ['save.restore', 'saveRestore']]) {
+    assert(act.includes('case "' + n + '": { _fn = "EEM_fnc_' + f + '"; };'), 'panelAct does not route ' + n);
+    assert(read('addon/functions/fn_panelCall.sqf').includes('case "' + n + '": {'), 'panelCall does not forward ' + n);
+  }
+  assert(/in-session/.test(read('addon/functions/fn_saveRestore.sqf')), 'restore must refuse inside a session');
+});
+
 for (const [name, fn] of pending) {
   try {
     await fn();

@@ -53,8 +53,54 @@ async function test(port: number): Promise<string> {
   await C.waitForRevision(5);
   assert.strictEqual(C.stateKey(), A.stateKey(), 'late joiner converges');
 
+  // 6. coverage kinds: connections, type change, mission attributes (3 clients)
+  // Fresh session with three clients joined at revision 0 (a snapshot-joined
+  // SimEden has no seq watermark, which would gap-buffer every later op).
   A.close(); B.close(); C.close();
-  return 'sync: create/move/rotate/attribute/delete + late-join convergence OK';
+  {
+  const sid = 'sess_cov';
+  const A = new SimEden('cli_A', sid);
+  const B = new SimEden('cli_B', sid);
+  const C = new SimEden('cli_C', sid);
+  await A.connect(port); await B.connect(port); await C.connect(port);
+  const e1 = newEntId(); const e2 = newEntId();
+  const send = async (A_: typeof A, o: Op, rev: number): Promise<void> => {
+    A_.local(o); await A.waitForRevision(rev); await B.waitForRevision(rev); await C.waitForRevision(rev);
+  };
+  await send(A, makeOp({ sessionId: sid, entityId: e1, type: 'entity.create', payload: { kind: 'Object', class: 'B_Soldier_F', position: [1, 1, 0], rotation: [0, 0, 0] } }), 1);
+  await send(A, makeOp({ sessionId: sid, entityId: e2, type: 'entity.create', payload: { kind: 'Logic', class: 'Module_F', position: [2, 2, 0], rotation: [0, 0, 0] } }), 2);
+  for (const conn of ['Sync', 'Group', 'TriggerOwner', 'WaypointActivation', 'RandomStart']) {
+    const pl = { connection: conn, from: e1, to: e2 };
+    const before = (A.state.connections || []).length;
+    await send(A, makeOp({ sessionId: sid, entityId: 'connection', type: 'connection.add', payload: pl }), A.lastApplied + 1);
+    assert.strictEqual((B.state.connections || []).length, before + 1, conn + ' link folded on B');
+    assert.strictEqual(A.stateKey(), C.stateKey(), 'converge after link ' + conn);
+  }
+  // duplicate add is idempotent, then every link unlinks cleanly
+  await send(A, makeOp({ sessionId: sid, entityId: 'connection', type: 'connection.add', payload: { connection: 'Sync', from: e1, to: e2 } }), A.lastApplied + 1);
+  assert.strictEqual((C.state.connections || []).length, 5, 'duplicate link not folded twice');
+  for (const conn of ['Sync', 'Group', 'TriggerOwner', 'WaypointActivation', 'RandomStart']) {
+    await send(B, makeOp({ sessionId: sid, entityId: 'connection', type: 'connection.remove', payload: { connection: conn, from: e1, to: e2 } }), A.lastApplied + 1);
+  }
+  assert.strictEqual((A.state.connections || []).length, 0, 'all links removed');
+  assert.strictEqual(A.stateKey(), C.stateKey(), 'converge after unlink');
+  // entity.type + mission attribute
+  await send(A, makeOp({ sessionId: sid, entityId: e1, type: 'entity.type', payload: { objectType: 'O_Soldier_F' } }), A.lastApplied + 1);
+  assert.strictEqual(C.state.entities[e1].objectType, 'O_Soldier_F', 'type change folded');
+  await send(C, makeOp({ sessionId: sid, entityId: 'mission', type: 'mission.attribute', payload: { section: 'Intel', key: 'briefingName', value: 'Op Test' } }), A.lastApplied + 1);
+  assert.strictEqual(B.state.mission['Intel.briefingName'], 'Op Test', 'mission attribute folded');
+  assert.strictEqual(A.stateKey(), B.stateKey(), 'converge after mission attribute');
+  // invalid payloads are refused, state untouched
+  const rev0 = A.lastApplied;
+  A.local(makeOp({ sessionId: sid, entityId: 'connection', type: 'connection.add', payload: { connection: 'Sync', from: e1, to: e1 } }));
+  A.local(makeOp({ sessionId: sid, entityId: 'mission', type: 'mission.attribute', payload: { section: 'Intel', key: 'x', value: { a: 1 } } }));
+  A.local(makeOp({ sessionId: sid, entityId: e1, type: 'entity.type', payload: {} }));
+  await sleep(300);
+  assert.strictEqual(A.lastApplied, rev0, 'invalid coverage ops not applied');
+
+  A.close(); B.close(); C.close();
+  }
+  return 'sync: create/move/rotate/attribute/delete + late-join + connections/type/mission convergence OK';
 }
 
 module.exports = { test };

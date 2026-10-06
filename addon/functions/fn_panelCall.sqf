@@ -170,6 +170,18 @@
         case "snapshot.restore": {
             _res = [_name, _args param [0, createHashMap, [createHashMap]]] call EEM_fnc_panelAct;
         };
+        case "save.sqm": {
+            _res = [_name, _args param [0, createHashMap, [createHashMap]]] call EEM_fnc_panelAct;
+        };
+        case "save.backup": {
+            _res = [_name, _args param [0, createHashMap, [createHashMap]]] call EEM_fnc_panelAct;
+        };
+        case "save.list": {
+            _res = [_name, _args param [0, createHashMap, [createHashMap]]] call EEM_fnc_panelAct;
+        };
+        case "save.restore": {
+            _res = [_name, _args param [0, createHashMap, [createHashMap]]] call EEM_fnc_panelAct;
+        };
         case "identity.set": {
             _res = [_name, _args param [0, createHashMap, [createHashMap]]] call EEM_fnc_panelAct;
         };

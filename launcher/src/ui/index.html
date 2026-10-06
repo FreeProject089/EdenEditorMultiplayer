@@ -626,6 +626,26 @@
                 <button class="btn btn--primary btn--sm" id="btnNetSave" type="button" data-i18n="launcher.net.save">Utiliser ce serveur</button>
               </div>
             </div>
+            <section class="srvbox" id="netServers" aria-labelledby="srvTitle">
+              <h3 class="srvbox__title" id="srvTitle" data-i18n="launcher.srv.title">Serveurs enregistrés</h3>
+              <p class="note note--tight" data-i18n="launcher.srv.note">Garde ici tes serveurs dédiés et choisis celui qu'utilisent Jouer, Héberger et Rejoindre.</p>
+              <ul class="srvlist" id="srvList"></ul>
+              <div class="btnrow btnrow--tight">
+                <label class="field">
+                  <span data-i18n="launcher.srv.name">Nom</span>
+                  <input class="input" id="srvName" maxlength="60" autocomplete="off" placeholder="Ops FR" />
+                </label>
+                <label class="field">
+                  <span data-i18n="launcher.srv.url">Adresse ws:// ou wss://</span>
+                  <input class="input" id="srvUrl" maxlength="200" autocomplete="off" placeholder="wss://eem.example.org" />
+                </label>
+              </div>
+              <div class="btnrow">
+                <button class="btn btn--primary btn--sm" id="srvAdd" type="button" data-i18n="launcher.srv.add">Ajouter</button>
+                <button class="btn btn--secondary btn--sm" id="srvRefresh" type="button" data-i18n="launcher.srv.refresh">Actualiser</button>
+                <button class="btn btn--ghost btn--sm" id="srvLocal" type="button" data-i18n="launcher.srv.local">Retour au serveur local</button>
+              </div>
+            </section>
             <label class="check">
               <input type="checkbox" id="netAutoEden" checked /> <span data-i18n="launcher.net.autoEden">Ouvrir Eden automatiquement en rejoignant / hebergeant</span>
             </label>

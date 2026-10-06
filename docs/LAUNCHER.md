@@ -154,6 +154,24 @@ them. Routes: `GET /api/net`, `POST /api/net/lan {action:start|stop}`,
 `POST /api/net/probe {url}`, `POST /api/settings {netMode, remoteUrl, lanPort,
 autoEden}`. Every UI request has a time limit and ends in a visible error.
 
+### Saved servers (Settings > Network)
+
+A list of dedicated servers kept in `launcher-settings.json` (`servers`: id, name, url; `activeServer`).
+The URL may be `ws://`, `wss://`, `http://` or `https://` (no credentials, at most 50 entries); the
+launcher talks http(s), so `ws` becomes `http` and `wss` becomes `https` internally.
+
+| Route | Body | Effect |
+|---|---|---|
+| `GET /api/servers` | | `{ servers, active }` |
+| `POST /api/servers` | `{ action: "add", name, url }` | saves it (400 bad url/name, 409 duplicate) |
+| | `{ action: "remove", id }` | removes it; clears `active` if it was the active one |
+| | `{ action: "select", id }` | makes it THE server for Play / Host / Join (remote mode); `id: ""` returns to local |
+| `POST /api/servers/probe` | `{}` or `{ id }` | calls `/v1/info` (fallback `/health`) of the stored servers: `ok`, `ms`, `serverVersion`, `sessions`, `uptimeSec`, `auth` |
+
+Probing only ever targets a stored favourite by id: a URL in the request body is ignored, so the
+route cannot be used to scan other hosts. Typing a URL by hand in the "Remote server" field detaches
+the active favourite. Setup guide for the server side: `docs/DEDICATED.md`.
+
 ### Two games on one PC (testing)
 
 Settings > Network > Advanced > *Launch a second instance*: starts another Arma
