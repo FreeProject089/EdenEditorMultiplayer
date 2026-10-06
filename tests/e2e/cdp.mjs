@@ -48,10 +48,6 @@ export class Page {
     this.id = 0;
     this.waiting = new Map();
     this.listeners = new Map();
-    ws.addEventListener('close', () => {
-      for (const [, w] of this.waiting) w.reject(new Error(`${w.method}: DevTools socket closed`));
-      this.waiting.clear();
-    });
     ws.addEventListener('message', (ev) => {
       const m = JSON.parse(String(ev.data));
       if (m.id && this.waiting.has(m.id)) {
@@ -64,19 +60,11 @@ export class Page {
       }
     });
   }
-  send(method, params = {}, timeoutMs = 12000) {
+  send(method, params = {}) {
     const id = ++this.id;
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        if (this.waiting.delete(id)) reject(new Error(`${method}: no answer within ${timeoutMs} ms`));
-      }, timeoutMs);
-      this.waiting.set(id, {
-        resolve: (v) => { clearTimeout(timer); resolve(v); },
-        reject: (e) => { clearTimeout(timer); reject(e); },
-        method
-      });
-      try { this.ws.send(JSON.stringify({ id, method, params })); }
-      catch (e) { this.waiting.delete(id); clearTimeout(timer); reject(e); }
+      this.waiting.set(id, { resolve, reject, method });
+      this.ws.send(JSON.stringify({ id, method, params }));
     });
   }
   on(method, fn) {

@@ -185,25 +185,7 @@ interface LauncherConfig {
 }
 
 type NetMode = 'local' | 'lan' | 'remote';
-/** A saved server (Servers list in settings). `url` keeps the scheme the user typed: ws, wss, http or https. */
-interface ServerFav { id: string; name: string; url: string }
-const MAX_FAVS = 50;
-interface LauncherSettings { armaDir?: string; autoEden: boolean; netMode: NetMode; remoteUrl: string; lanPort: number; servers: ServerFav[]; activeServer: string }
-
-/** A favourite's URL: ws/wss/http/https (scheme optional = http), no credentials. '' when refused. */
-function cleanFavUrl(raw: unknown): string {
-  if (typeof raw !== 'string') return '';
-  const r = raw.trim();
-  if (!r || r.length > 200 || /[\u0000-\u001f\u007f\s]/.test(r)) return '';
-  try {
-    const u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(r) ? r : 'http://' + r);
-    if (['ws:', 'wss:', 'http:', 'https:'].indexOf(u.protocol) < 0) return '';
-    if (u.username || u.password || !u.hostname) return '';
-    return u.origin + (u.pathname === '/' ? '' : u.pathname.replace(/\/+$/, ''));
-  } catch (_) { return ''; }
-}
-/** The http(s) form the launcher and the addon talk to (ws -> http, wss -> https). */
-function favHttp(url: string): string { return url.replace(/^ws(s?):/i, 'http$1:'); }
+interface LauncherSettings { armaDir?: string; autoEden: boolean; netMode: NetMode; remoteUrl: string; lanPort: number }
 
 /** Thrown by readBody so the top-level handler can answer 413 / 400. */
 class HttpError extends Error {
@@ -299,7 +281,7 @@ function createLauncher(opts?: LauncherOpts): {
   // ---- persisted settings --------------------------------------------------
   const settingsFile = (): string => path.join(config.dataDir, 'launcher-settings.json');
   function readSettings(): LauncherSettings {
-    const out: LauncherSettings = { autoEden: true, netMode: 'local', remoteUrl: '', lanPort: DEFAULT_LAN_PORT, servers: [], activeServer: '' };
+    const out: LauncherSettings = { autoEden: true, netMode: 'local', remoteUrl: '', lanPort: DEFAULT_LAN_PORT };
     try {
       const j = JSON.parse(fs.readFileSync(settingsFile(), 'utf8')) as Record<string, unknown>;
       if (typeof j.armaDir === 'string') out.armaDir = j.armaDir;
@@ -307,16 +289,6 @@ function createLauncher(opts?: LauncherOpts): {
       if (j.netMode === 'lan' || j.netMode === 'remote') out.netMode = j.netMode;
       if (typeof j.remoteUrl === 'string') out.remoteUrl = j.remoteUrl;
       if (typeof j.lanPort === 'number' && Number.isInteger(j.lanPort) && j.lanPort >= 1024 && j.lanPort <= 65535) out.lanPort = j.lanPort;
-      if (Array.isArray(j.servers)) {
-        for (const x of j.servers.slice(0, MAX_FAVS)) {
-          const f = x as Record<string, unknown>;
-          const url = cleanFavUrl(f && f.url);
-          if (f && typeof f.id === 'string' && /^srv_[a-f0-9]{8}$/.test(f.id) && typeof f.name === 'string' && url && !out.servers.some((y) => y.id === f.id)) {
-            out.servers.push({ id: f.id, name: f.name.slice(0, 60), url });
-          }
-        }
-      }
-      if (typeof j.activeServer === 'string' && out.servers.some((y) => y.id === j.activeServer)) out.activeServer = j.activeServer;
     } catch (_) { /* defaults */ }
     return out;
   }
@@ -326,7 +298,7 @@ function createLauncher(opts?: LauncherOpts): {
       const next = Object.assign(readSettings(), patch);
       fs.mkdirSync(config.dataDir, { recursive: true });
       const tmp = settingsFile() + '.tmp';
-      fs.writeFileSync(tmp, JSON.stringify({ v: 1, armaDir: next.armaDir, autoEden: next.autoEden, netMode: next.netMode, remoteUrl: next.remoteUrl, lanPort: next.lanPort, servers: next.servers, activeServer: next.activeServer }, null, 2));
+      fs.writeFileSync(tmp, JSON.stringify({ v: 1, armaDir: next.armaDir, autoEden: next.autoEden, netMode: next.netMode, remoteUrl: next.remoteUrl, lanPort: next.lanPort }, null, 2));
       fs.renameSync(tmp, settingsFile());
       return { ok: true };
     } catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
@@ -484,18 +456,7 @@ function createLauncher(opts?: LauncherOpts): {
   // ---- session metadata (contract K1) ---------------------------------------
   /** Terrain names are worldName values: printable, bounded, no markup. */
   function cleanWorld(x: unknown): string {
-    const w = typeof x === 'string' ? x.replace(/[\u0000-\u001f\u007f<>"'`]/g, '').trim().slice(0, 64) : '';
-    // '-world=empty' is a launch flag (an Eden with no terrain), not a terrain.
-    // Recorded as a session's world it made every joiner refuse the session:
-    // measured 2026-10-06, "Le terrain empty n'est pas installe".
-    return w.toLowerCase() === 'empty' ? '' : w;
-  }
-  /** The game's address for the configured server: the launcher talks to it in
-   *  http(s), the addon accepts only ws(s). Measured: an http:// serverUrl in the
-   *  intent was refused by the addon (server=(none)) and the game fell back to
-   *  127.0.0.1, which only works on the server's own machine. */
-  function gameUrl(u: string): string {
-    return String(u || '').replace(/^http:\/\//i, 'ws://').replace(/^https:\/\//i, 'wss://');
+    return typeof x === 'string' ? x.replace(/[\u0000-\u001f\u007f<>"'`]/g, '').trim().slice(0, 64) : '';
   }
   /** What a create request may carry. Unknown keys are dropped, every value is bounded. */
   function lobbySettings(body: Record<string, unknown>): Record<string, unknown> {
@@ -678,11 +639,7 @@ function createLauncher(opts?: LauncherOpts): {
     const raw = x.trim();
     if (!raw || raw.length > 200 || /[\u0000-\u001f\u007f\s]/.test(raw)) return '';
     try {
-      // The game's address (ws/wss) and the launcher's (http/https) name the same
-      // server. A wss:// address pasted from a tunnel was refused here and the
-      // launcher silently stayed on the local server; it is now stored as https.
-      const norm = raw.replace(/^ws:\/\//i, 'http://').replace(/^wss:\/\//i, 'https://');
-      const u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(norm) ? norm : 'http://' + norm);
+      const u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : 'http://' + raw);
       if (u.protocol !== 'http:' && u.protocol !== 'https:') return '';
       if (u.username || u.password || !u.hostname) return '';
       return u.origin + (u.pathname === '/' ? '' : u.pathname.replace(/\/+$/, ''));
@@ -725,7 +682,7 @@ function createLauncher(opts?: LauncherOpts): {
       mode: s.netMode, running, port, url: 'http://127.0.0.1:' + port,
       share: lanChild ? lanAddresses(port) : [],
       firewall: 'netsh advfirewall firewall add rule name="EEM server" dir=in action=allow protocol=TCP localport=' + port,
-      remoteUrl: s.remoteUrl, serverUrl: config.serverUrl, autoEden: s.autoEden, activeServer: s.activeServer
+      remoteUrl: s.remoteUrl, serverUrl: config.serverUrl, autoEden: s.autoEden
     };
   }
 
@@ -734,29 +691,6 @@ function createLauncher(opts?: LauncherOpts): {
     try {
       const r = await callServer(base, 'GET', '/health');
       return { ok: r.status === 200, status: r.status, ms: Date.now() - t0, detail: r.status === 200 ? 'ok' : 'HTTP ' + r.status };
-    } catch (e) {
-      return { ok: false, status: 0, ms: Date.now() - t0, detail: e instanceof Error ? e.message : String(e) };
-    }
-  }
-
-  /** /v1/info (version, uptime, sessions) with a /health fallback for older servers. */
-  async function probeInfo(base: string): Promise<Record<string, unknown>> {
-    const t0 = Date.now();
-    try {
-      let r = await callServer(base, 'GET', '/v1/info');
-      let src = 'info';
-      if (r.status !== 200) { r = await callServer(base, 'GET', '/health'); src = 'health'; }
-      const ms = Date.now() - t0;
-      const j = (r.json && typeof r.json === 'object' ? r.json : {}) as Record<string, unknown>;
-      if (r.status !== 200) return { ok: false, status: r.status, ms, detail: 'HTTP ' + r.status };
-      return {
-        ok: true, status: 200, ms, detail: 'ok', source: src,
-        serverVersion: typeof j.serverVersion === 'string' ? j.serverVersion : '',
-        sessions: typeof j.sessions === 'number' ? j.sessions : null,
-        uptimeSec: typeof j.uptimeSec === 'number' ? j.uptimeSec : null,
-        mode: typeof j.mode === 'string' ? j.mode : '',
-        auth: j.auth === true
-      };
     } catch (e) {
       return { ok: false, status: 0, ms: Date.now() - t0, detail: e instanceof Error ? e.message : String(e) };
     }
@@ -817,16 +751,10 @@ function createLauncher(opts?: LauncherOpts): {
   }
 
   // ---- launch intent: how the game learns it must join a session -----------------
-  // One file per Arma profile (-name): %LOCALAPPDATA%/EEM/intents/<profile>.json, or
-  // default.json for a launch without -name. The extension is given profileName and
-  // reads its own file, so two instances on one PC never race for a shared one.
-  function intentPath(profile: string): string {
-    const la = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
-    const name = /^[A-Za-z0-9_]{1,24}$/.test(profile) ? profile : 'default';
-    return path.join(la, 'EEM', 'intents', name + '.json');
-  }
-  function writeIntent(profile: string, intent: Record<string, unknown>): { ok: boolean; path: string; error?: string } {
-    const file = intentPath(profile);
+  const INTENT_FILE = 'eem_launch.json';
+  function intentPath(armaDir: string): string { return path.join(armaDir, eemFolder(), INTENT_FILE); }
+  function writeIntent(armaDir: string, intent: Record<string, unknown>): { ok: boolean; path: string; error?: string } {
+    const file = intentPath(armaDir);
     try {
       fs.mkdirSync(path.dirname(file), { recursive: true });
       const tmp = file + '.tmp';
@@ -836,27 +764,27 @@ function createLauncher(opts?: LauncherOpts): {
       return { ok: true, path: file };
     } catch (e) { return { ok: false, path: file, error: e instanceof Error ? e.message : String(e) }; }
   }
-  function removeIntent(profile: string): void { try { fs.unlinkSync(intentPath(profile)); } catch (_) { /* none */ } }
+  function removeIntent(armaDir: string): void { try { fs.unlinkSync(intentPath(armaDir)); } catch (_) { /* none */ } }
   // An order the game never read must not outlive the launch that wrote it: it
   // holds the session password and a later start would obey it. The addon also
   // honours `expiresAt`; this side deletes the file after the TTL and on exit.
   const INTENT_TTL_MS = 120000;
   const pendingIntents = new Map<string, { createdAt: number; timer: ReturnType<typeof setTimeout> | null }>();
-  function dropIntentIfUnread(profile: string, createdAt: number): void {
-    const ent = pendingIntents.get(profile);
+  function dropIntentIfUnread(armaDir: string, createdAt: number): void {
+    const ent = pendingIntents.get(armaDir);
     if (ent && ent.timer) clearTimeout(ent.timer);
-    pendingIntents.delete(profile);
+    pendingIntents.delete(armaDir);
     try {
-      const cur = JSON.parse(fs.readFileSync(intentPath(profile), 'utf8')) as { createdAt?: unknown };
-      if (cur && cur.createdAt === createdAt) removeIntent(profile); // never delete a newer launch's order
+      const cur = JSON.parse(fs.readFileSync(intentPath(armaDir), 'utf8')) as { createdAt?: unknown };
+      if (cur && cur.createdAt === createdAt) removeIntent(armaDir); // never delete a newer launch's order
     } catch (_) { /* already read and removed, or unreadable */ }
   }
-  function trackIntent(profile: string, createdAt: number): void {
-    const old = pendingIntents.get(profile);
+  function trackIntent(armaDir: string, createdAt: number): void {
+    const old = pendingIntents.get(armaDir);
     if (old && old.timer) clearTimeout(old.timer);
-    const timer = setTimeout(() => dropIntentIfUnread(profile, createdAt), INTENT_TTL_MS);
+    const timer = setTimeout(() => dropIntentIfUnread(armaDir, createdAt), INTENT_TTL_MS);
     if (timer && typeof (timer as { unref?: () => void }).unref === 'function') (timer as { unref: () => void }).unref();
-    pendingIntents.set(profile, { createdAt, timer });
+    pendingIntents.set(armaDir, { createdAt, timer });
   }
   cleanups.add(() => { for (const [dir, ent] of Array.from(pendingIntents)) dropIntentIfUnread(dir, ent.createdAt); return true; });
 
@@ -1091,10 +1019,9 @@ function createLauncher(opts?: LauncherOpts): {
       steps.push({ name: 'running', ok: false, detail: 'Arma 3 is already running' });
       return fail(409, 'arma-running');
     }
-    const intentProfile = second ? (typeof body.profile === 'string' && /^[A-Za-z0-9_]{1,24}$/.test(body.profile) ? body.profile : 'EEM2') : '';
-    if (second && fs.existsSync(intentPath(intentProfile))) {
-      // This profile's intent file is read once: launching again would overwrite
-      // an order the game has not read yet.
+    if (second && fs.existsSync(intentPath(arma.dir))) {
+      // One intent file, read once: a second launch would overwrite the first
+      // instance's order before it was read.
       steps.push({ name: 'running', ok: false, detail: 'the first instance has not read its launch order yet' });
       return fail(409, 'intent-pending');
     }
@@ -1150,7 +1077,8 @@ function createLauncher(opts?: LauncherOpts): {
     if (missing.length) steps.push({ name: 'mods', ok: true, detail: 'WARNING required mods not found on this machine: ' + missing.slice(0, 8).join(', ') });
     const built = buildArgv(wantFlags, arma.dir, modArg);
     if (second) {
-      built.argv.push('-name=' + intentProfile);
+      const prof = typeof body.profile === 'string' && /^[A-Za-z0-9_]{1,24}$/.test(body.profile) ? body.profile : 'EEM2';
+      built.argv.push('-name=' + prof);
     }
     steps.push({ name: 'mods', ok: true, detail: d.onCommandLine + ' enabled mod(s) + ' + eem + ' -> ' + modArg });
     if (built.dropped.length) steps.push({ name: 'flags', ok: true, detail: 'ignored: ' + built.dropped.join(' ') });
@@ -1161,23 +1089,23 @@ function createLauncher(opts?: LauncherOpts): {
       const idn = readIdentity();
       const now = Date.now();
       const intent: Record<string, unknown> = {
-        v: 1, serverUrl: gameUrl(config.serverUrl), sessionId: joinSession, code: joinCode,
-        name: idn.name, color: idn.color, autoEden, world: worldOk,
+        v: 1, serverUrl: config.serverUrl, sessionId: joinSession, code: joinCode,
+        name: idn.name, color: idn.color, autoEden, world: worldOk || 'empty',
         instance: second ? 'second' : 'main', createdAt: now, expiresAt: now + INTENT_TTL_MS
       };
       if (typeof body.password === 'string' && body.password) intent.password = body.password;
-      const w = writeIntent(intentProfile, intent);
+      const w = writeIntent(arma.dir, intent);
       steps.push({ name: 'intent', ok: w.ok, detail: w.ok ? 'launch order written for the game' : String(w.error) });
       if (!w.ok) return fail(500, 'intent-failed');
       intentWritten = true;
-      trackIntent(intentProfile, now);
+      trackIntent(arma.dir, now);
     }
 
     // 4. Start it.
     const started = startArma(arma, built.argv, body.direct === true);
     if (!started) {
       steps.push({ name: 'launch', ok: false, detail: 'the process could not be started' });
-      if (intentWritten) { removeIntent(intentProfile); pendingIntents.delete(intentProfile); }
+      if (intentWritten) { removeIntent(arma.dir); pendingIntents.delete(arma.dir); }
       return fail(500, 'spawn-failed');
     }
     steps.push({ name: 'launch', ok: true, detail: 'directly (' + path.basename(arma.exe) + '), BattlEye off' });
@@ -1326,7 +1254,6 @@ function createLauncher(opts?: LauncherOpts): {
           const u = body.remoteUrl === '' ? '' : cleanServerUrl(body.remoteUrl);
           if (body.remoteUrl !== '' && !u) { json(res, 400, { error: 'bad-url', detail: 'an http(s) URL without credentials is required' }); return; }
           patch.remoteUrl = u;
-          patch.activeServer = ''; // typed by hand: no longer a saved server
         }
         if (body.lanPort !== undefined) {
           const n = Number(body.lanPort);
@@ -1380,69 +1307,6 @@ function createLauncher(opts?: LauncherOpts): {
       if (body.action !== 'start') { json(res, 400, { error: 'unknown-action' }); return; }
       const r = await startLan();
       json(res, r.ok ? 200 : 502, Object.assign({ ok: r.ok }, r.ok ? {} : { error: r.error, detail: r.detail }, { net: lanStatus() }));
-      return;
-    }
-    // Saved servers. Probing only ever targets a STORED favourite (by id), never a URL
-    // sent in the request, so this route cannot be used to scan arbitrary hosts.
-    if (p === '/api/servers' && method === 'GET') {
-      const st = readSettings();
-      json(res, 200, { servers: st.servers, active: st.activeServer });
-      return;
-    }
-    if (p === '/api/servers' && method === 'POST') {
-      const body = (await readBody(req)) as { action?: unknown; id?: unknown; name?: unknown; url?: unknown };
-      const st = readSettings();
-      if (body.action === 'add') {
-        const url = cleanFavUrl(body.url);
-        const name = typeof body.name === 'string' ? body.name.trim().replace(/[\u0000-\u001f\u007f]/g, '') : '';
-        if (!url) { json(res, 400, { error: 'bad-url', detail: 'a ws, wss, http or https URL without credentials is required' }); return; }
-        if (!name || name.length > 60) { json(res, 400, { error: 'bad-name', detail: 'a name of 1 to 60 characters is required' }); return; }
-        if (st.servers.length >= MAX_FAVS) { json(res, 400, { error: 'too-many', detail: 'at most ' + MAX_FAVS + ' saved servers' }); return; }
-        if (st.servers.some((y) => y.url === url)) { json(res, 409, { error: 'duplicate', detail: 'this server is already saved' }); return; }
-        let id = '';
-        do { id = 'srv_' + crypto.randomBytes(4).toString('hex'); } while (st.servers.some((y) => y.id === id));
-        const servers = st.servers.concat([{ id, name, url }]);
-        const w = writeSettings({ servers });
-        if (!w.ok) { json(res, 500, { error: 'persist-failed', detail: w.error }); return; }
-        json(res, 200, { ok: true, id, servers, active: st.activeServer });
-        return;
-      }
-      if (body.action === 'remove') {
-        if (!st.servers.some((y) => y.id === body.id)) { json(res, 404, { error: 'unknown-server' }); return; }
-        const servers = st.servers.filter((y) => y.id !== body.id);
-        const wasActive = st.activeServer === body.id;
-        const w = writeSettings({ servers, activeServer: wasActive ? '' : st.activeServer });
-        if (!w.ok) { json(res, 500, { error: 'persist-failed', detail: w.error }); return; }
-        json(res, 200, { ok: true, servers, active: wasActive ? '' : st.activeServer });
-        return;
-      }
-      if (body.action === 'select') {
-        // '' goes back to the local server. A favourite becomes THE server for Play / Host / Join.
-        if (body.id === '' || body.id === undefined) {
-          const w = writeSettings({ activeServer: '', netMode: 'local' });
-          if (!w.ok) { json(res, 500, { error: 'persist-failed', detail: w.error }); return; }
-          stopLan(); applyNetMode();
-          json(res, 200, { ok: true, active: '', net: lanStatus() });
-          return;
-        }
-        const fav = st.servers.find((y) => y.id === body.id);
-        if (!fav) { json(res, 404, { error: 'unknown-server' }); return; }
-        const w = writeSettings({ activeServer: fav.id, netMode: 'remote', remoteUrl: favHttp(fav.url) });
-        if (!w.ok) { json(res, 500, { error: 'persist-failed', detail: w.error }); return; }
-        stopLan(); applyNetMode();
-        json(res, 200, { ok: true, active: fav.id, net: lanStatus() });
-        return;
-      }
-      json(res, 400, { error: 'unknown-action' });
-      return;
-    }
-    if (p === '/api/servers/probe' && method === 'POST') {
-      const body = (await readBody(req)) as { id?: unknown };
-      const st = readSettings();
-      const targets = body.id === undefined ? st.servers : st.servers.filter((y) => y.id === body.id);
-      if (body.id !== undefined && !targets.length) { json(res, 404, { error: 'unknown-server' }); return; }
-      const results = await Promise.all(targets.map(async (f) => Object.assign({ id: f.id, url: f.url }, await probeInfo(favHttp(f.url)))));
-      json(res, 200, { results });
       return;
     }
     if (p === '/api/net/probe' && method === 'POST') {

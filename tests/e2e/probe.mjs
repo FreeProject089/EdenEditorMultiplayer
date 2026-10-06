@@ -25,7 +25,6 @@
 import { Page } from './cdp.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const STEP_MS = Number(process.env.EEM_E2E_STEP_MS) || 30000;
 
 /** Injected before any page script runs. */
 export const PROBE_SOURCE = `(() => {
@@ -120,10 +119,6 @@ export const PROBE_SOURCE = `(() => {
       const b = el.getBoundingClientRect();
       if (cs.visibility === 'hidden' || cs.display === 'none' || b.width < 1 || b.height < 1) continue;
       if (el.closest('[hidden], [aria-hidden="true"], [inert]')) continue;
-      // Inside a closed <details> only its <summary> is reachable: the rest
-      // appears (as children of the summary click) once a person opens it.
-      const dt = el.closest('details:not([open])');
-      if (dt && !(el.tagName === 'SUMMARY' && el.parentElement === dt)) continue;
       const base = el.tagName.toLowerCase() + (el.type && el.tagName === 'INPUT' ? ':' + el.type : '') + '#' + (el.id || '') + '|' + describe(el);
       counts[base] = (counts[base] || 0) + 1;
       const key = base + '|' + counts[base];
@@ -171,13 +166,6 @@ export async function armPage(page) {
   await page.send('Page.addScriptToEvaluateOnNewDocument', { source: PROBE_SOURCE });
   const node = { chooser: [], jsErrors: [] };
   page.on('Page.fileChooserOpened', (p) => { node.chooser.push(p); });
-  // A native dialog (beforeunload, alert opened before the probe was injected)
-  // blocks the renderer and with it every later CDP input: answer it, and say so.
-  node.dialogs = [];
-  page.on('Page.javascriptDialogOpening', (p) => {
-    node.dialogs.push(p.type + ': ' + String(p.message).slice(0, 120));
-    page.send('Page.handleJavaScriptDialog', { accept: p.type === 'beforeunload' }).catch(() => {});
-  });
   page.on('Runtime.exceptionThrown', (p) => {
     const d = p.exceptionDetails;
     node.jsErrors.push((d.exception && (d.exception.description || d.exception.value)) || d.text);
@@ -251,7 +239,6 @@ export async function sweep({ page, node, scopes, log, settleMs = 650, seenKeys 
     const before = await page.eval('({ n: window.__probe.ev.length, t: performance.now(), l: location.href })');
     const m0 = scope.mark ? scope.mark() : 0;
     const jsE0 = node.jsErrors.length;
-    const dlg0 = node.dialogs.length;
     const ch0 = node.chooser.length;
     let how = 'click';
     let typed = false;
@@ -295,7 +282,7 @@ export async function sweep({ page, node, scopes, log, settleMs = 650, seenKeys 
     for (const e of evs) {
       if (e.k === 'dom') { if (!noise.has(e.d)) dom += 1; }
       else if (e.k === 'req') effects.push('req ' + e.d);
-      else if (e.k === 'res') { effects.push('res ' + e.d); if (/^(FAIL|5\d\d) /.test(e.d) && !(scope.tolerate && scope.tolerate(e.d.replace(/^(\d+ \w+) \S*?(\/api\/\S*)$/, '$1 $2')))) errors.push('request failed: ' + e.d); }
+      else if (e.k === 'res') { effects.push('res ' + e.d); if (/^(FAIL|5\d\d) /.test(e.d)) errors.push('request failed: ' + e.d); }
       else if (e.k === 'focus') { if (isTextLike(ctl)) effects.push('focus'); }
       else effects.push(e.k + ' ' + e.d);
     }
@@ -307,7 +294,6 @@ export async function sweep({ page, node, scopes, log, settleMs = 650, seenKeys 
     const sideEffects = scope.since ? scope.since(m0) : [];
     for (const s of sideEffects) effects.push(s);
     for (const je of node.jsErrors.slice(jsE0)) errors.push('js: ' + je);
-    if (node.dialogs.length > dlg0) errors.push('native dialog blocked the page: ' + node.dialogs.slice(dlg0).join(' | '));
     if (scope.problems) for (const pr of scope.problems(m0)) errors.push(pr);
     // A control that DECLARES what it does (data-act="call:NAME") must do that.
     const declared = /^call:(.+)$/.exec(ctl.dataAct || '');
@@ -339,22 +325,7 @@ export async function sweep({ page, node, scopes, log, settleMs = 650, seenKeys 
     if (ctl.disabled) { results.push(Object.assign(rec, { status: 'SKIP', note: 'disabled in this state' })); return; }
     const skipWhy = scope.skip ? scope.skip(ctl) : null;
     if (skipWhy) { results.push(Object.assign(rec, { status: 'SKIP', note: skipWhy })); return; }
-    // A renderer that stops answering (CDP timeout) is retried once from a fresh
-    // page load: Edge stalls now and then under load, and that is not the control's
-    // fault. A control that fails twice is reported.
-    let r = null;
-    for (let attempt = 1; attempt <= 2 && !r; attempt += 1) {
-      let timer = null;
-      try {
-        r = await Promise.race([
-          test(scope, ctl, chain, noise),
-          new Promise((_, rej) => { timer = setTimeout(() => rej(new Error('control step exceeded ' + STEP_MS + ' ms')), STEP_MS); })
-        ]);
-      } catch (e) {
-        if (attempt === 2) r = { status: 'ok', how: 'click', effects: [], errors: ['step failed twice: ' + String(e.message)], anchors: [], kids: [] };
-        else if (log) log({ scope: scope.name, label: ctl.label, status: 'retry (' + String(e.message).slice(0, 60) + ')' });
-      } finally { clearTimeout(timer); }
-    }
+    const r = await test(scope, ctl, chain, noise);
     const kids = r.kids || [];
     delete r.kids;
     Object.assign(rec, r);

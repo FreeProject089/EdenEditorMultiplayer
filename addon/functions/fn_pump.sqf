@@ -24,6 +24,4 @@
     // Toasts: what other authors did (K4, coalesced per author per 2 s) and what
     // content this client is missing (K2). Both return at once when idle.
     call EEM_fnc_activityFlush;
-    // A group announced by a peer that no unit adopted is created here after 3 s.
-    call EEM_fnc_groupSweep;
     call EEM_fnc_missingNotify;

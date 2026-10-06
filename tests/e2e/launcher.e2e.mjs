@@ -8,7 +8,6 @@ const VIEWS = ['play', 'sessions', 'console', 'mods', 'setup', 'logs', 'docs', '
 export function launcherScopes({ stack, page, ensure }) {
   const load = async (view) => {
     await ensure();
-    await resetLauncher(stack);
     await page.goto(stack.launcherUrl + '/');
     for (let i = 0; i < 60; i += 1) {
       const ready = await page.eval(`!!document.querySelector('#tab-play') && document.readyState === 'complete'`).catch(() => false);
@@ -30,19 +29,10 @@ export function launcherScopes({ stack, page, ensure }) {
       // The "Uninstall" and "Install" buttons are clicked: the launcher was built
       // against a throw-away Arma folder, and confirm() is answered "cancel" by the probe.
       skip: () => null,
-      // "Host (LAN)" asks the launcher to start a LAN server; spawn is a recorder
-      // here, so that server never exists and the launcher answers 502 to the
-      // calls it would proxy. That is its documented answer, not a broken control.
-      tolerate: (d) => /^502 (POST \/api\/settings|GET \/api\/sessions)/.test(d),
       // The docs view is a list of ~60 near-identical entries (every heading of
       // every document). Sweeping each costs a page load; four samples are swept
       // and the flow 'every docs entry opens its document' clicks them all.
-      // The Mods view lists every mod of the machine (dozens of identical rows):
-      // three rows are swept, the flows toggle and enable/disable all of them.
-      dedupe: v === 'mods' ? (c) => {
-        const row = /^input:checkbox#\|on\|(\d+)$/.exec(c.key);
-        return row ? 'mods::row' + Math.min(Number(row[1]), 4) : 'mods::' + c.key;
-      } : v === 'docs' ? (c) => ((c.tag === 'button' || c.tag === 'a') && !c.id ? 'docs::entry' + (c.label.length % 4) : 'docs::' + c.key) : undefined
+      dedupe: v === 'docs' ? (c) => ((c.tag === 'button' || c.tag === 'a') && !c.id ? 'docs::entry' + (c.label.length % 4) : 'docs::' + c.key) : undefined
     });
   }
   return scopes;
@@ -55,14 +45,6 @@ const post = async (stack, route, body) => {
   const r = await fetch(stack.launcherUrl + route, { method: 'POST', headers: { 'content-type': 'application/json', 'x-eem-csrf': m ? m[1] : '' }, body: JSON.stringify(body || {}) });
   return { status: r.status, json: await r.json().catch(() => null) };
 };
-
-/** The sweep clicks the network-mode buttons, and the launcher persists them: put it back to the default (local). */
-export async function resetLauncher(stack) {
-  try {
-    const cur = await (await fetch(stack.launcherUrl + '/api/settings')).json();
-    if (cur && cur.netMode && cur.netMode !== 'local') await post(stack, '/api/settings', { netMode: 'local' });
-  } catch (_) { /* the launcher is gone: the flow will say so */ }
-}
 
 const need = (cond, msg) => { if (!cond) throw new Error(msg); };
 
@@ -106,12 +88,8 @@ export const launcherFlows = [
     const before = await page.eval(`document.querySelector('#tab-play').textContent.trim() + '|' + document.documentElement.lang`);
     const p = await page.eval(`(() => { const b = document.querySelector('#btnLang').getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()`);
     await page.clickAt(p.x, p.y);
-    // The click reloads the page: an evaluate issued mid-navigation never answers, so retry briefly.
-    let after = before;
-    for (let i = 0; i < 40 && after === before; i += 1) {
-      await new Promise((r) => setTimeout(r, 250));
-      after = await Promise.race([page.eval(`document.querySelector('#tab-play').textContent.trim() + '|' + document.documentElement.lang`), new Promise((r) => setTimeout(() => r(before), 1500))]).catch(() => before);
-    }
+    await new Promise((r) => setTimeout(r, 400));
+    const after = await page.eval(`document.querySelector('#tab-play').textContent.trim() + '|' + document.documentElement.lang`);
     need(before !== after, `language did not change: ${before} -> ${after}`);
   }],
 
@@ -156,23 +134,22 @@ export const launcherFlows = [
     need(/-mod=.*@EEM/i.test(JSON.stringify(last.args)), 'the launch line has no -mod=@EEM: ' + JSON.stringify(last.args));
   }],
 
-  ['mods: "disable all" reaches the launcher and the -mod= line', async ({ page, stack, sleep, until }) => {
+  ['mods: "disable all" reaches the launcher and the -mod= line', async ({ page, stack, sleep }) => {
     await page.goto(stack.launcherUrl + '/');
     await sleep(600);
     await page.eval(`document.querySelector('#tab-mods').click()`);
     await sleep(900);
     const rows = await page.eval(`document.querySelectorAll('#view-mods input[type=checkbox]').length`);
     need(rows > 0, 'the Mods view lists no mod although the fake Arma folder has three');
-    const p = await page.eval(`(() => { const e = document.querySelector('#btnModsAll'); e.scrollIntoView({ block: 'center' }); const b = e.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()`);
+    const p = await page.eval(`(() => { const b = document.querySelector('#btnModsAll').getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()`);
     await page.clickAt(p.x, p.y);
-    const readLine = () => page.eval(`document.querySelector('#tkArg') ? document.querySelector('#tkArg').textContent : ''`);
-    await until('the enabled mods on the -mod= line', async () => /CBA_A3/i.test(await readLine()), 5000).catch(() => null);
-    const line = await readLine();
+    await sleep(700);
+    const line = await page.eval(`document.querySelector('#tkArg') ? document.querySelector('#tkArg').textContent : ''`);
     need(/CBA_A3/i.test(line), '"enable all" did not put the fake mods in the -mod= line: ' + line);
-    const q = await page.eval(`(() => { const e = document.querySelector('#btnModsNone'); e.scrollIntoView({ block: 'center' }); const b = e.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()`);
+    const q = await page.eval(`(() => { const b = document.querySelector('#btnModsNone').getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()`);
     await page.clickAt(q.x, q.y);
-    await until('the mods off the -mod= line', async () => !/CBA_A3/i.test(await readLine()), 5000).catch(() => null);
-    const line2 = await readLine();
+    await sleep(700);
+    const line2 = await page.eval(`document.querySelector('#tkArg') ? document.querySelector('#tkArg').textContent : ''`);
     need(!/CBA_A3/i.test(line2), '"disable all" left CBA_A3 in the -mod= line: ' + line2);
   }],
 

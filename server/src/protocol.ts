@@ -12,7 +12,7 @@ import type { ModEntry, Permissions, Role, SettingsInput, Visibility } from './t
 const PROTOCOL_VERSION = 1;
 
 // Must match addon CfgPatches EEM versionStr (see docs/COMPAT.md).
-const EEM_VERSION = '0.3.0';
+const EEM_VERSION = '0.2.0';
 function eemMajor(v: unknown): number | null {
   const m = String(v || '').match(/^(\d+)\./);
   return m ? parseInt(m[1], 10) : null;
@@ -23,9 +23,6 @@ const CLIENT_KINDS: Set<string> = new Set([
   'op.submit', 'sync.request', 'snapshot.request',
   'snapshot.create', 'snapshot.list', 'snapshot.restore', 'sync.verify',
   'presence.update', 'live.update', 'lock.request', 'lock.release', 'ping',
-  // Desync auto-heal (additive): per-entity digest pages, then the authoritative
-  // state of just the entities that differ.
-  'sync.digests', 'sync.entities',
   'lobby.update', 'lobby.settings', 'lobby.role', 'lobby.kick',
   // Opens the web control surface in the OS browser. The Eden dialog does not
   // render it - there is no webview control in RscDisplayEEM - so the client
@@ -181,10 +178,8 @@ function sanitizeSettings(input: unknown): SettingsInput {
   // so the lobby list, which has always shown `map`, shows it too.
   if (typeof input.world === 'string') {
     const w = input.world.replace(/[\x00-\x1f\x7f]/g, '').trim().slice(0, 64);
-    // 'empty' is Arma's no-terrain launch flag, not a terrain: a session recorded
-    // with it made every joiner refuse to join (measured 2026-10-06).
-    out.world = w.toLowerCase() === 'empty' ? '' : w;
-    if (out.map === undefined) out.map = out.world;
+    out.world = w;
+    if (out.map === undefined) out.map = w;
   }
   if (Array.isArray(input.requiredMods)) {
     // Two shapes are accepted and normalised to one that carries both spellings:
@@ -209,7 +204,6 @@ function sanitizeSettings(input: unknown): SettingsInput {
     out.requiredMods = rm;
   }
   if (typeof input.enforceMods === 'boolean') out.enforceMods = input.enforceMods;
-  if (typeof input.strictLocks === 'boolean') out.strictLocks = input.strictLocks;
   if (validVisibility(input.visibility)) out.visibility = input.visibility;
   const title = cleanText(input.title, 64);
   if (title !== undefined) out.title = title;
@@ -271,19 +265,6 @@ function optString(p: Record<string, unknown>, k: string, max: number): boolean 
   return p[k] === undefined || boundedString(p[k], max);
 }
 
-// Extension attributes: the Eden attributes of groups, waypoints, markers and
-// triggers travel as entity attributes keyed "x." + name. The key is a short
-// identifier and the value a bounded scalar or a flat list of at most 8 scalars:
-// no nested object ever reaches the folded state or another client.
-const EXT_KEY_RE = /^x\.[A-Za-z0-9_]{1,48}$/;
-function extScalar(x: unknown): boolean {
-  return typeof x === 'boolean' || (typeof x === 'number' && Number.isFinite(x) && Math.abs(x) < 1e9) || (typeof x === 'string' && x.length <= 20000);
-}
-function extValueOk(v: unknown): boolean {
-  if (Array.isArray(v)) return v.length <= 8 && v.every((x) => extScalar(x) && (typeof x !== 'string' || x.length <= 200));
-  return extScalar(v);
-}
-
 /** Per-type payload validation. `inner` is true for the op wrapped by an
  *  undo.inverse: that inner op may not itself be an undo.inverse, which is
  *  what bounds the recursion. Returns an error code or null. */
@@ -301,17 +282,13 @@ function validatePayload(type: string, payload: unknown, inner?: boolean): strin
       // K2: the mod the class comes from ('' = vanilla). Relayed to peers who
       // may not have it, so it is bounded and free of control characters.
       if (p.mod !== undefined && (!boundedString(p.mod, 64) || /[\x00-\x1f\x7f]/.test(p.mod))) return 'op-bad-payload';
-      if (p.group !== undefined && (!boundedString(p.group, 128) || /[\x00-\x1f\x7f]/.test(p.group))) return 'op-bad-payload';
       if (p.position !== undefined && !isVec3(p.position)) return 'op-bad-position';
       if (p.rotation !== undefined && !isVec3(p.rotation)) return 'op-bad-rotation';
       if (p.attrs !== undefined) {
         if (!isObject(p.attrs)) return 'op-bad-attrs';
         const keys = Object.keys(p.attrs);
         if (keys.length > MAX_ATTRS) return 'op-bad-attrs';
-        for (const k of keys) {
-          if (k.length === 0 || k.length > MAX_KEY_LEN || FORBIDDEN_KEYS.has(k)) return 'op-bad-attrs';
-          if (k.startsWith('x.') && (!EXT_KEY_RE.test(k) || !extValueOk((p.attrs as Record<string, unknown>)[k]))) return 'op-bad-attrs';
-        }
+        for (const k of keys) if (k.length === 0 || k.length > MAX_KEY_LEN || FORBIDDEN_KEYS.has(k)) return 'op-bad-attrs';
       }
       return null;
     }
@@ -324,10 +301,6 @@ function validatePayload(type: string, payload: unknown, inner?: boolean): strin
     case 'entity.attribute': {
       if (!boundedString(p.key, MAX_KEY_LEN) || p.key.length === 0 || FORBIDDEN_KEYS.has(p.key)) return 'op-bad-attrs';
       if (p.remove !== undefined && typeof p.remove !== 'boolean') return 'op-bad-payload';
-      if (p.key.startsWith('x.')) {
-        if (!EXT_KEY_RE.test(p.key)) return 'op-bad-attrs';
-        if (p.remove !== true && !extValueOk(p.value)) return 'op-bad-attrs';
-      }
       return null;
     }
     case 'entity.type': {
@@ -335,8 +308,6 @@ function validatePayload(type: string, payload: unknown, inner?: boolean): strin
         const v = p[k];
         if (v !== undefined && v !== null && !boundedString(v, MAX_KEY_LEN) && typeof v !== 'number') return 'op-bad-payload';
       }
-      // A type change must name a type: an empty payload would be a silent no-op.
-      if ((p.objectType === undefined || p.objectType === null) && (p.logicType === undefined || p.logicType === null)) return 'op-bad-payload';
       return null;
     }
     case 'connection.add':
@@ -344,19 +315,11 @@ function validatePayload(type: string, payload: unknown, inner?: boolean): strin
       for (const k of ['connection', 'from', 'to']) {
         if (!boundedString(p[k], MAX_KEY_LEN) || (p[k] as string).length === 0) return 'op-bad-payload';
       }
-      if (p.from === p.to) return 'op-bad-payload'; // a link to itself is never an Eden connection
       return null;
     }
     case 'mission.attribute': {
       if (p.section !== undefined && !boundedString(p.section, 64)) return 'op-bad-payload';
       if (!boundedString(p.key, MAX_KEY_LEN) || p.key.length === 0 || FORBIDDEN_KEYS.has(p.key)) return 'op-bad-attrs';
-      // Bounded scalar (or short scalar list) only: no nested objects in mission state.
-      const mv = p.value;
-      if (mv !== undefined && mv !== null) {
-        const scalar = (x: unknown): boolean => typeof x === 'boolean' || (typeof x === 'number' && Number.isFinite(x)) || (typeof x === 'string' && x.length <= 20000);
-        if (Array.isArray(mv)) { if (mv.length > 64 || !mv.every(scalar)) return 'op-bad-payload'; }
-        else if (!scalar(mv)) return 'op-bad-payload';
-      }
       return null;
     }
     case 'undo.inverse': {
@@ -389,11 +352,6 @@ function validateOp(op: unknown): string | null {
   // predate branching keep working untouched.
   if (op.branch !== undefined) {
     if (typeof op.branch !== 'string' || !BRANCH_RE.test(op.branch) || op.branch.length > 40) return 'op-bad-branch';
-  }
-  // Batch tag (additive): every op one user action produced shares it, so undo can
-  // invert the whole action. Optional, opaque, bounded; the server only relays it.
-  if (op.batch !== undefined) {
-    if (!boundedString(op.batch, MAX_ID_LEN) || op.batch.length === 0 || /[\x00-\x1f\x7f]/.test(op.batch)) return 'op-bad-batch';
   }
   if (typeof op.timestamp !== 'number' || !Number.isFinite(op.timestamp)) return 'op-missing-timestamp';
   const bad = validatePayload(op.type as string, op.payload);
