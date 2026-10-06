@@ -176,7 +176,56 @@ async function test(port: number): Promise<string> {
   assert.strictEqual(D.stateKey(), A.stateKey(), 'late joiner converges on groups, waypoints, markers, triggers');
   A.close(); B.close(); C.close(); D.close();
   }
-  return 'sync: create/move/rotate/attribute/delete + late-join + connections/type/mission + group/waypoint/marker/trigger convergence OK';
+  // 7. batches: one user action = several ops sharing `batch`; undo inverts ALL
+  // of them (one undo.inverse per op, last first, under a new batch id).
+  {
+  const sid = 'sess_batch';
+  const A = new SimEden('cli_A', sid);
+  const B = new SimEden('cli_B', sid);
+  await A.connect(port); await B.connect(port);
+  const unit = newEntId(); const grp = newEntId();
+  const b1 = 'bt_one';
+  const withBatch = (o: Op, b: string): Op => { o.batch = b; return o; };
+  const send = async (o: Op): Promise<void> => {
+    A.local(o); const r = A.lastApplied + 1; await A.waitForRevision(r); await B.waitForRevision(r);
+  };
+  const o1 = withBatch(makeOp({ sessionId: sid, entityId: unit, type: 'entity.create', payload: { kind: 'Object', class: 'B_Soldier_F', position: [5, 5, 0], rotation: [0, 0, 0] } }), b1);
+  const o2 = withBatch(makeOp({ sessionId: sid, entityId: grp, type: 'entity.create', payload: { kind: 'Group', class: 'WEST' } }), b1);
+  const o3 = withBatch(makeOp({ sessionId: sid, entityId: 'connection', type: 'connection.add', payload: { connection: 'Group', from: unit, to: grp } }), b1);
+  await send(o1); await send(o2); await send(o3);
+  assert.strictEqual(B.state.entities[unit].deleted !== true, true, 'unit exists on B');
+  assert.strictEqual((B.state.connections || []).length, 1, 'link exists on B');
+  assert.deepStrictEqual(B.allOps.map((o) => o.batch), [b1, b1, b1], 'batch relayed untouched on every op');
+  // The undo of the whole batch: inverses in reverse order, one new batch id.
+  const b2 = 'bt_two';
+  const inv = (target: Op, inner: Op['payload'] & object, type: string): Op =>
+    withBatch(makeOp({ sessionId: sid, entityId: target.entityId, type: 'undo.inverse', payload: { undoes: target.operationId, inverse: { type, payload: inner } } }), b2);
+  await send(inv(o3, { connection: 'Group', from: unit, to: grp }, 'connection.remove'));
+  await send(inv(o2, {}, 'entity.delete'));
+  await send(inv(o1, {}, 'entity.delete'));
+  assert.strictEqual(B.state.entities[unit].deleted, true, 'unit undone on B');
+  assert.strictEqual(B.state.entities[grp].deleted, true, 'group undone on B');
+  assert.strictEqual((B.state.connections || []).length, 0, 'link undone on B');
+  assert.deepStrictEqual(B.allOps.slice(3).map((o) => o.batch), [b2, b2, b2], 'inverse batch relayed');
+  assert.strictEqual(A.stateKey(), B.stateKey(), 'converge after a multi-op undo');
+  // Redo = the same three ops again, in order, same uuids, one more batch id.
+  const b3 = 'bt_three';
+  for (const o of [o1, o2, o3]) await send(withBatch(makeOp({ sessionId: sid, entityId: o.entityId, type: o.type, payload: o.payload as Record<string, unknown> }), b3));
+  assert.strictEqual(B.state.entities[unit].deleted !== true, true, 'unit redone with its uuid');
+  assert.strictEqual((B.state.connections || []).length, 1, 'link redone');
+  assert.strictEqual(A.stateKey(), B.stateKey(), 'converge after redo');
+  // A bad batch tag is refused and changes nothing.
+  const rv = A.lastApplied;
+  const X = new SimEden('cli_X', sid);
+  await X.connect(port);
+  X.local(withBatch(makeOp({ sessionId: sid, entityId: unit, type: 'entity.transform', payload: { position: [1, 1, 0] } }), 'x'.repeat(65)));
+  X.local(withBatch(makeOp({ sessionId: sid, entityId: unit, type: 'entity.transform', payload: { position: [1, 1, 0] } }), ''));
+  X.local(withBatch(makeOp({ sessionId: sid, entityId: unit, type: 'entity.transform', payload: { position: [1, 1, 0] } }), 'a\nb'));
+  await sleep(300);
+  assert.strictEqual(A.lastApplied, rv, 'oversized, empty and control-character batch ids refused');
+  X.close(); A.close(); B.close();
+  }
+  return 'sync: create/move/rotate/attribute/delete + late-join + connections/type/mission + group/waypoint/marker/trigger convergence + multi-op undo/redo batch OK';
 }
 
 module.exports = { test };

@@ -158,6 +158,8 @@ export interface Op {
    *  that predate branching). Revisions stay globally monotonic across all
    *  branches; only delivery is branch-scoped. */
   branch?: string;
+  /** Additive: id shared by every op of one user action (undo/redo unit). */
+  batch?: string;
   /** Dense per-branch sequence (1,2,3... no holes). Stamped by the server.
    *  A client on branch B gap-buffers on `seq`, never on the global
    *  `revision`, which is interleaved with other branches. */

@@ -14,7 +14,7 @@
         if (_kind == "Group") then {
             _v = [_ent, _name] call EEM_fnc_groupAttrRead;
         } else {
-            _v = [_ent, _name] call EEM_fnc_getAttr;
+            _v = [_ent, _name, []] call EEM_fnc_attrOr;
         };
         if (!(_v isEqualTo [])) then {
             if ([_v, _isCode] call EEM_fnc_extValid) then {

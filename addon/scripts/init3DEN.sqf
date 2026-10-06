@@ -3,6 +3,12 @@
 // ENGINE-VERIFIED 2026-09-27: manual-compile assignment files only define
 // scope-local globals, which silently breaks spawns and display EHs).
 if (!is3DEN) exitWith {};
+// preInit does not fire when the game goes straight into Eden with -editor:
+// no RPT of 2026-10-06 has a preInit line, and EEM_kindsList was unset, so
+// groups and markers were skipped silently. fn_preInit only fills what is
+// missing, so running it here as well is safe.
+[] call EEM_fnc_preInit;
+diag_log "[EEM] init3DEN: defaults ensured (preInit called)";
 diag_log "[EEM] init3DEN: Eden session starting";
 
 missionNamespace setVariable ["EEM_inbox", []];

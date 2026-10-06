@@ -42,6 +42,7 @@ class CfgFunctions {
         class Snapshot {
             file = "\eem\functions";
             class getAttr {};
+            class attrOr {};
             class hashEntity {};
             class resolveEnt {};
             class snapshotLocal {};
@@ -246,6 +247,7 @@ class CfgFunctions {
     // did NOT remove them. They survived a first pass that assumed otherwise.
     class undoMyLast {};
     class redoMyLast {};
+    class batchTail {};
     class menuBranchCreate {};
     class menuBranchSwitch {};
     class menuBranchMerge {};

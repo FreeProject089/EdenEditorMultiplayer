@@ -12,4 +12,6 @@
         [] spawn EEM_fnc_mainButton;
         diag_log "[EEM] preStart: mainButton spawned";
     };
+    // Same reason as init3DEN: preInit is not guaranteed to run (see there).
+    [] call EEM_fnc_preInit;
     true

@@ -27,7 +27,7 @@
     };
     if (_kind isEqualType "") then {
         if (_kind != "") then {
-            private _k = (missionNamespace getVariable ["EEM_kindsList", []]) find _kind;
+            private _k = (missionNamespace getVariable ["EEM_kindsList", ["Object", "Group", "Trigger", "Logic", "Waypoint", "Marker", "Layer"]]) find _kind;
             if (_k >= 0) then { _ci = _k; };
         };
     };
@@ -35,7 +35,7 @@
     // caller named (applyDispatch passes the payload kind, which may be absent).
     private _ra = [_ent] call EEM_fnc_resolveAny;
     if ((_ra select 0) != "Object") then {
-        private _sk = (missionNamespace getVariable ["EEM_kindsList", []]) find (_ra select 0);
+        private _sk = (missionNamespace getVariable ["EEM_kindsList", ["Object", "Group", "Trigger", "Logic", "Waypoint", "Marker", "Layer"]]) find (_ra select 0);
         if (_sk >= 0) then { _ci = _sk; };
     };
     private _h = [_ent, _ci] call EEM_fnc_hashAny;

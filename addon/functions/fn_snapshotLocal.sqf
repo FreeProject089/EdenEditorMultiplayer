@@ -5,7 +5,7 @@
     };
     private _map = createHashMap;
     private _all = all3DENEntities;
-    private _kinds = missionNamespace getVariable ["EEM_kindsList", []];
+    private _kinds = missionNamespace getVariable ["EEM_kindsList", ["Object", "Group", "Trigger", "Logic", "Waypoint", "Marker", "Layer"]];
     // Indexed loop: the category index rides along in the rec so undo can
     // recreate the right kind (rec = [uuid, hash, dump, entity, catIndex]).
     // Objects keep the category they were listed under (measured: 0 = objects,

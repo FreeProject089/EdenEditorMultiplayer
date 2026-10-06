@@ -26,15 +26,15 @@
         private _ext = [_ent, "Group"] call EEM_fnc_extRead;
         [(format ["%1|G|%2|%3", _id, _cls, _ext]), [[0, 0, 0], [0, 0, 0], _cls, [], [], [], _ext]]
     };
-    private _pos = [_ent, "position"] call EEM_fnc_getAttr;
+    private _pos = [_ent, "position", []] call EEM_fnc_attrOr;
     if (!(_pos isEqualType [])) then { _pos = [0, 0, 0]; };
     if ((count _pos) == 2) then { _pos = [(_pos select 0), (_pos select 1), 0]; };
     if ((count _pos) != 3) then { _pos = [0, 0, 0]; };
-    private _cls2 = [_ent, "itemClass"] call EEM_fnc_getAttr;
+    private _cls2 = [_ent, "itemClass", ""] call EEM_fnc_attrOr;
     if (!(_cls2 isEqualType "")) then { _cls2 = ""; };
     private _rot = [0, 0, 0];
     if (_ent isEqualType "") then {
-        private _rv = [_ent, "rotation"] call EEM_fnc_getAttr;
+        private _rv = [_ent, "rotation", []] call EEM_fnc_attrOr;
         if (_rv isEqualType 0) then { _rot = [0, 0, _rv]; };
     };
     private _ext2 = [_ent, _kind] call EEM_fnc_extRead;

@@ -464,13 +464,21 @@
     private _nMy14 = count (missionNamespace getVariable ["EEM_myOps", []]);
     ["AT14a.captured", (_nMy14 >= 1), format ["myOps=%1", _nMy14]] call EEM_fnc_atCheck;
     [] call EEM_fnc_undoMyLast;
-    private _myAfter = missionNamespace getVariable ["EEM_myOps", []];
-    private _inv14 = _myAfter select ((count _myAfter) - 1);
-    private _isInv = ((_inv14 getOrDefault ["type", ""]) == "undo.inverse");
-    ["AT14b.inverseSubmitted", _isInv, ""] call EEM_fnc_atCheck;
-    // Emulate the server round-trip: stamp next revision, apply as broadcast.
-    _inv14 set ["revision", (missionNamespace getVariable ["EEM_lastApplied", 0]) + 1];
-    [_inv14] call EEM_fnc_applyRemoteOp;
+    // One user action = one batch: undo submits one inverse per op of it, so the
+    // tail batch of myOps must be exactly as many undo.inverse as ops captured.
+    private _invs14 = call EEM_fnc_batchTail;
+    private _isInv = ((count _invs14) == _nMy14);
+    {
+        if ((_x getOrDefault ["type", ""]) != "undo.inverse") then { _isInv = false; };
+    } forEach _invs14;
+    ["AT14b.inverseSubmitted", _isInv, format ["inverses=%1 captured=%2", count _invs14, _nMy14]] call EEM_fnc_atCheck;
+    // Emulate the server round-trip: stamp the next revisions, apply as broadcast.
+    private _r14 = missionNamespace getVariable ["EEM_lastApplied", 0];
+    {
+        _r14 = _r14 + 1;
+        _x set ["revision", _r14];
+        [_x] call EEM_fnc_applyRemoteOp;
+    } forEach _invs14;
     ["AT14c.undone", isNull ([_uuid14] call EEM_fnc_edenOfUuid), ""] call EEM_fnc_atCheck;
 
     // AT15 — redo: resubmit the original effect, apply, entity is back.
@@ -484,8 +492,13 @@
     ["AT15a.goneAfterUndo", _gone, format ["back-before-redo=%1", _gone]] call EEM_fnc_atCheck;
 
     [] call EEM_fnc_redoMyLast;
-    private _myRedo = missionNamespace getVariable ["EEM_myOps", []];
-    private _re15 = _myRedo select ((count _myRedo) - 1);
+    // The redo re-submits the whole batch; the create of the entity under test is
+    // looked up in it by uuid and type (it is not necessarily the last op).
+    private _myRedo = call EEM_fnc_batchTail;
+    private _re15 = createHashMap;
+    {
+        if (((_x getOrDefault ["type", ""]) == "entity.create") && {((_x getOrDefault ["entityId", ""]) == _uuid14)}) then { _re15 = _x; };
+    } forEach _myRedo;
     private _isCreate = ((_re15 getOrDefault ["type", ""]) == "entity.create");
     private _rePayload = _re15 getOrDefault ["payload", createHashMap];
     private _reClass = _rePayload getOrDefault ["class", "<none>"];
@@ -1067,34 +1080,48 @@
         call EEM_fnc_captureDiff;
     };
     private _my15 = missionNamespace getVariable ["EEM_myOps", []];
+    // The create of the unit must be among the ops of the last batch (a unit also
+    // brings its auto group and a link in the same window).
     private _cap15 = false;
-    if ((count _my15) > 0) then { _cap15 = (((_my15 select ((count _my15) - 1)) getOrDefault ["type", ""]) isEqualTo "entity.create"); };
+    {
+        if (((_x getOrDefault ["type", ""]) isEqualTo "entity.create") && {((_x getOrDefault ["entityId", ""]) isEqualTo _u15)}) then { _cap15 = true; };
+    } forEach (call EEM_fnc_batchTail);
+    private _nCap15 = count (call EEM_fnc_batchTail);
     isNil { [] call EEM_fnc_undoMyLast; };
-    private _my15b = missionNamespace getVariable ["EEM_myOps", []];
-    private _inv15 = createHashMap;
-    private _invOk15 = false;
-    if ((count _my15b) > 0) then {
-        _inv15 = _my15b select ((count _my15b) - 1);
-        _invOk15 = ((_inv15 getOrDefault ["type", ""]) isEqualTo "undo.inverse");
-    };
+    // One inverse per captured op, and the one that undoes the create is a delete
+    // of the unit's uuid.
+    private _invs15 = call EEM_fnc_batchTail;
+    private _invOk15 = ((count _invs15) == _nCap15) && {(_nCap15 > 0)};
+    private _invDel15 = false;
+    {
+        if ((_x getOrDefault ["type", ""]) isNotEqualTo "undo.inverse") then { _invOk15 = false; };
+        if (((_x getOrDefault ["entityId", ""]) isEqualTo _u15) && {((((_x getOrDefault ["payload", createHashMap]) getOrDefault ["inverse", createHashMap]) getOrDefault ["type", ""]) isEqualTo "entity.delete")}) then { _invDel15 = true; };
+    } forEach _invs15;
+    _invOk15 = _invOk15 && {_invDel15};
     if (_invOk15) then {
-        [_inv15] call _stamp;
-        isNil { [_inv15] call EEM_fnc_applyRemoteOp; };
+        {
+            [_x] call _stamp;
+            isNil { [_x] call EEM_fnc_applyRemoteOp; };
+        } forEach _invs15;
     };
     private _left15a = call _settle;
     private _gone15 = isNull ([_u15] call EEM_fnc_edenOfUuid);
     isNil { [] call EEM_fnc_redoMyLast; };
-    private _my15c = missionNamespace getVariable ["EEM_myOps", []];
+    // The redo re-submits the whole batch in its original order; the unit's create
+    // is in it and keeps the uuid.
+    private _my15c = call EEM_fnc_batchTail;
     private _re15 = createHashMap;
     private _reOk15 = false;
-    if ((count _my15c) > 0) then {
-        _re15 = _my15c select ((count _my15c) - 1);
-        _reOk15 = (((_re15 getOrDefault ["type", ""]) isEqualTo "entity.create") && {((_re15 getOrDefault ["entityId", ""]) isEqualTo _u15)});
-    };
+    {
+        if (((_x getOrDefault ["type", ""]) isEqualTo "entity.create") && {((_x getOrDefault ["entityId", ""]) isEqualTo _u15)}) then { _re15 = _x; _reOk15 = true; };
+    } forEach _my15c;
+    _reOk15 = _reOk15 && {((count _my15c) == _nCap15)};
     diag_log text format ["[EEM-AT] AT15c redo payload kind=%1 class=%2 (kind must be Object for a soldier; measured 2026-09-29: it was Group, all3DENEntities index 0 is OBJECTS)", ((_re15 getOrDefault ["payload", createHashMap]) getOrDefault ["kind", "<none>"]), ((_re15 getOrDefault ["payload", createHashMap]) getOrDefault ["class", "<none>"])];
     if (_reOk15) then {
-        [_re15] call _stamp;
-        isNil { [_re15] call EEM_fnc_applyRemoteOp; };
+        {
+            [_x] call _stamp;
+            isNil { [_x] call EEM_fnc_applyRemoteOp; };
+        } forEach _my15c;
     };
     private _left15b = call _settle;
     private _back15 = [_u15] call EEM_fnc_edenOfUuid;
@@ -1158,20 +1185,28 @@
         _e25 = create3DENEntity ["Object", "B_Soldier_F", _p25a];
         if (!isNull _e25) then { [_u25, get3DENEntityID _e25] call EEM_fnc_registerEntity; };
         missionNamespace setVariable ["EEM_baseline", call EEM_fnc_snapshotLocal];
+        // The create above (and its link to the auto group) is the baseline; only
+        // the move is the edit under test.
+        missionNamespace setVariable ["EEM_connBaseline", call EEM_fnc_connKeys];
+        missionNamespace setVariable ["EEM_connReady", true];
         if (!isNull _e25) then { _e25 set3DENAttribute ["position", _p25b]; };
         call EEM_fnc_captureDiff;
     };
-    private _my25 = missionNamespace getVariable ["EEM_myOps", []];
+    // The move must be captured as a transform of the unit, and nothing else: a
+    // group or link op riding along a pure transform is noise.
     private _tr25 = false;
-    if ((count _my25) > 0) then { _tr25 = (((_my25 select ((count _my25) - 1)) getOrDefault ["type", ""]) isEqualTo "entity.transform"); };
+    private _noise25 = 0;
+    {
+        if (((_x getOrDefault ["type", ""]) isEqualTo "entity.transform") && {((_x getOrDefault ["entityId", ""]) isEqualTo _u25)}) then { _tr25 = true; } else { _noise25 = _noise25 + 1; };
+    } forEach (call EEM_fnc_batchTail);
+    _tr25 = _tr25 && {(_noise25 == 0)};
     private _step25 = {
-        // Submit the last own op (already pushed by undo/redo) as the broadcast.
-        private _l = missionNamespace getVariable ["EEM_myOps", []];
-        if ((count _l) > 0) then {
-            private _o = _l select ((count _l) - 1);
-            [_o] call _stamp;
-            isNil { [_o] call EEM_fnc_applyRemoteOp; };
-        };
+        // Submit the last batch (already pushed by undo/redo) as the broadcast,
+        // in order, one revision per op.
+        {
+            [_x] call _stamp;
+            isNil { [_x] call EEM_fnc_applyRemoteOp; };
+        } forEach (call EEM_fnc_batchTail);
         call _settle;
         private _en = [_u25] call EEM_fnc_edenOfUuid;
         private _pp = [];
@@ -1187,7 +1222,7 @@
     private _okA25 = [_pos25a, _p25a] call _near;
     private _okB25 = [_pos25b, _p25b] call _near;
     private _okC25 = [_pos25c, _p25a] call _near;
-    ["AT25.undoRedoUndo", _tr25 && {_okA25} && {_okB25} && {_okC25}, format ["captured-transform=%1 undo->original=%2 redo->moved=%3 undo-again->original=%4 (original=%5 moved=%6 got=%7 / %8 / %9)", _tr25, _okA25, _okB25, _okC25, _p25a, _p25b, _pos25a, _pos25b, _pos25c]] call EEM_fnc_atCheck;
+    ["AT25.undoRedoUndo", _tr25 && {_okA25} && {_okB25} && {_okC25}, format ["captured-transform-only=%1 (noise ops=%10) undo->original=%2 redo->moved=%3 undo-again->original=%4 (original=%5 moved=%6 got=%7 / %8 / %9)", _tr25, _okA25, _okB25, _okC25, _p25a, _p25b, _pos25a, _pos25b, _pos25c, _noise25]] call EEM_fnc_atCheck;
     private _end25 = [_u25] call EEM_fnc_edenOfUuid;
     if (!isNull _end25) then { isNil { delete3DENEntities [_end25]; }; };
     [_u25] call EEM_fnc_forgetEntity;
@@ -1618,33 +1653,44 @@
     private _r52a = [_u52, _h52a select 0, _h52a select 1, _e52, 0];
     private _form52 = "none";
     _e52 set3DENAttribute ["ItemClass", "O_Soldier_F"];
-    private _cls52 = [_e52, "itemClass"] call EEM_fnc_getAttr;
+    // Measured 2026-10-06: the handle held before the write stops reading back
+    // ([]), so the class is read from what the Eden id resolves to NOW.
+    private _cur52 = _e52;
+    private _t52 = get3DENEntity _id52;
+    if (!isNil "_t52") then {
+        if (_t52 isEqualType objNull) then { if (!isNull _t52) then { _cur52 = _t52; }; };
+    };
+    private _cls52 = [_cur52, "itemClass", []] call EEM_fnc_attrOr;
     if (_cls52 isEqualTo "O_Soldier_F") then { _form52 = "ItemClass"; };
     if (_form52 == "none") then {
-        [_e52] set3DENObjectType "O_Soldier_F";
-        _cls52 = [_e52, "itemClass"] call EEM_fnc_getAttr;
+        [_cur52] set3DENObjectType "O_Soldier_F";
+        private _t52b = get3DENEntity _id52;
+        if (!isNil "_t52b") then {
+            if (_t52b isEqualType objNull) then { if (!isNull _t52b) then { _cur52 = _t52b; }; };
+        };
+        _cls52 = [_cur52, "itemClass", []] call EEM_fnc_attrOr;
         if (_cls52 isEqualTo "O_Soldier_F") then { _form52 = "set3DENObjectType"; };
     };
-    // The swap may have replaced the entity: re-resolve it by its Eden id.
-    private _cur52 = get3DENEntity _id52;
     private _same52 = (_cur52 isEqualTo _e52);
-    private _typeOf52 = typeOf _e52;
+    private _newId52 = get3DENEntityID _cur52;
+    private _typeOf52 = typeOf _cur52;
+    diag_log text format ["[EEM-AT] AT52 swap: oldId=%1 idNow=%2 sameHandle=%3 typeOfNow=%4 class=%5", _id52, _newId52, _same52, _typeOf52, _cls52];
     if (_form52 != "none") then {
-        private _h52b = [_e52] call EEM_fnc_hashEntity;
-        private _r52b = [_u52, _h52b select 0, _h52b select 1, _e52, 0];
+        private _h52b = [_cur52] call EEM_fnc_hashEntity;
+        private _r52b = [_u52, _h52b select 0, _h52b select 1, _cur52, 0];
         private _o52 = ["t", _r52a, _r52b] call EEM_fnc_makeUpdateOps;
         private _ty52 = "";
         {
             private _tt52 = _x getOrDefault ["type", ""];
             if (_tt52 == "entity.type") then { _ty52 = _tt52; };
         } forEach _o52;
-        ["AT52.entityTypeCaptured", (_ty52 == "entity.type"), format ["form=%1 class=%2 ops=%3 sameEntity=%4", _form52, _cls52, count _o52, _same52]] call EEM_fnc_atCheck;
+        ["AT52.entityTypeCaptured", (_ty52 == "entity.type"), format ["form=%1 class=%2 ops=%3 sameHandle=%4 idKept=%5", _form52, _cls52, count _o52, _same52, (_newId52 == _id52)]] call EEM_fnc_atCheck;
     } else {
-        ["AT52.entityTypeCaptured", false, format ["class after both forms=%1 typeOf=%2 sameEntity=%3", _cls52, _typeOf52, _same52], "neither ItemClass nor set3DENObjectType changed the class read back in this build"] call EEM_fnc_atCheck;
+        ["AT52.entityTypeCaptured", false, format ["class after both forms=%1 typeOf=%2 sameHandle=%3 idNow=%4 oldId=%5", _cls52, _typeOf52, _same52, _newId52, _id52], "neither ItemClass nor set3DENObjectType changed the class read back in this build"] call EEM_fnc_atCheck;
     };
-    // Cleanup by id too: a swap that replaced the entity would leave the new one.
-    delete3DENEntities [_e52];
-    if (_cur52 isEqualType objNull) then { if (!isNull _cur52) then { delete3DENEntities [_cur52]; }; };
+    // Cleanup of both handles: a swap that replaced the entity would leave the new one.
+    delete3DENEntities [_cur52];
+    if (!(_cur52 isEqualTo _e52)) then { delete3DENEntities [_e52]; };
 
     // AT60..AT64 - groups, waypoints, markers, triggers: identity, kind, links,
     // extension attributes, no echo. Local capture only (nothing is sent). Every
@@ -1673,7 +1719,9 @@
             _ext60 = ((_rec60 select 2) select 6);
         };
     };
-    ["AT60a.groupCaptured", (!isNull _g60) && {(_gu60 != "")} && {(_rk60 == "Group")} && {(_cls60 isEqualType "")} && {(_cls60 != "")}, format ["group=%1 id=%2 kind=%3 class=%4", _g60, _gid60, _rk60, _cls60]] call EEM_fnc_atCheck;
+    private _kl60 = missionNamespace getVariable ["EEM_kindsList", "unset"];
+    private _sk60 = keys _s60a;
+    ["AT60a.groupCaptured", (!isNull _g60) && {(_gu60 != "")} && {(_rk60 == "Group")} && {(_cls60 isEqualType "")} && {(_cls60 != "")}, format ["group=%1 id=%2 kind=%3 class=%4 rec=%5 kindsList=%6 snapshotKeys=%7", _g60, _gid60, _rk60, _cls60, count _rec60, _kl60, _sk60]] call EEM_fnc_atCheck;
     private _o60 = createHashMap;
     private _pk60 = "";
     private _pc60 = "";
@@ -1712,14 +1760,39 @@
     private _pw61 = [61] call EEM_fnc_atPos;
     private _w61 = objNull;
     private _wc61 = "";
+    private _wlist61 = ["Move", "MOVE"];
+    // Forms tried in order, each logged with what it returned and how the waypoint
+    // count of all3DENEntities (index 4) moved: 0 = position, 1 = the group,
+    // 2 = [group, position]. A create that returns nothing but adds one counts.
     {
-        if (!([_w61] call EEM_fnc_entAlive)) then {
-            private _try61 = create3DENEntity ["Waypoint", _x, _pw61];
-            if ([_try61] call EEM_fnc_entAlive) then { _w61 = _try61; _wc61 = _x; };
+        private _wcl61 = _x;
+        for "_fi61" from 0 to 2 do {
+            if (!([_w61] call EEM_fnc_entAlive)) then {
+                private _third61 = _pw61;
+                private _skip61 = false;
+                if (_fi61 == 1) then { _third61 = _g60; };
+                if (_fi61 == 2) then { _third61 = [_g60, _pw61]; };
+                if ((_fi61 > 0) && {isNull _g60}) then { _skip61 = true; };
+                if (!_skip61) then {
+                    private _n0 = count (all3DENEntities select 4);
+                    private _try61 = create3DENEntity ["Waypoint", _wcl61, _third61];
+                    private _n1 = count (all3DENEntities select 4);
+                    private _rt61 = "nil";
+                    if (!isNil "_try61") then { _rt61 = format ["%1 %2", typeName _try61, _try61]; };
+                    diag_log text format ["[EEM-AT] AT61 try class=%1 form=%2 returned=%3 waypoints %4->%5", _wcl61, _fi61, _rt61, _n0, _n1];
+                    if (!isNil "_try61") then {
+                        if ([_try61] call EEM_fnc_entAlive) then { _w61 = _try61; _wc61 = format ["%1/form%2", _wcl61, _fi61]; };
+                    };
+                    if ((_n1 > _n0) && {!([_w61] call EEM_fnc_entAlive)}) then {
+                        _w61 = (all3DENEntities select 4) select (_n1 - 1);
+                        _wc61 = format ["%1/form%2/listed", _wcl61, _fi61];
+                    };
+                };
+            };
         };
-    } forEach ["Move", "MOVE"];
+    } forEach _wlist61;
     if (!([_w61] call EEM_fnc_entAlive)) then {
-        ["AT61.waypointCaptured", false, "create3DENEntity Waypoint (Move, MOVE) returned nothing", "this build did not create a waypoint from create3DENEntity"] call EEM_fnc_atCheck;
+        ["AT61.waypointCaptured", false, "create3DENEntity Waypoint (Move, MOVE; position, group, [group, position]) created nothing, see the AT61 try lines", "this build did not create a waypoint from create3DENEntity"] call EEM_fnc_atCheck;
     } else {
         if (!isNull _g60) then { add3DENConnection ["Group", [_w61], _g60]; };
         private _s61 = call EEM_fnc_snapshotLocal;
@@ -1758,6 +1831,10 @@
     // AT62 - a marker: create, capture, attribute change as an op, no echo.
     private _p62 = [62] call EEM_fnc_atPos;
     private _m62 = create3DENEntity ["Marker", "mil_dot", _p62];
+    if (isNil "_m62") then { _m62 = ""; };
+    private _mt62 = typeName _m62;
+    private _mn62 = count (all3DENEntities select 5);
+    diag_log text format ["[EEM-AT] AT62 marker create returned %1 %2, all3DENEntities marker count=%3", _mt62, _m62, _mn62];
     if (!([_m62] call EEM_fnc_entAlive)) then {
         ["AT62.markerCaptured", false, "create3DENEntity Marker mil_dot returned nothing", "this build did not create a marker from create3DENEntity"] call EEM_fnc_atCheck;
     } else {
@@ -1795,6 +1872,7 @@
     // AT63 - a trigger: kind through its category, area attribute, and the code policy.
     private _p63 = [63] call EEM_fnc_atPos;
     private _t63 = create3DENEntity ["Trigger", "EmptyDetector", _p63];
+    if (isNil "_t63") then { _t63 = objNull; };
     if (!([_t63] call EEM_fnc_entAlive)) then {
         ["AT63.triggerCaptured", false, "create3DENEntity Trigger EmptyDetector returned nothing", "this build did not create a trigger from create3DENEntity"] call EEM_fnc_atCheck;
     } else {

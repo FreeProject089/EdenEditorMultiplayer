@@ -44,6 +44,7 @@ All messages: `{ "v": 1, "kind": "<kind>", ... }`. Unknown fields are ignored
 ```
 - `revision` MUST be 0 from clients; server stamps the next integer.
 - `baseRevision`: client's `lastApplied` when the edit was captured (conflict detection).
+- `batch` (optional, additive): opaque id (at most 64 characters) shared by every op one user action produced. Clients use it to undo or redo the whole action; the server only relays it.
 
 ### `sync.request` `{ since }` → server replays `op.broadcast` for `(since, head]`
 (capped: ranges > 200 ops get `resync.required` instead — storm dampening)

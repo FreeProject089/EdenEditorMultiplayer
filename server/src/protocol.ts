@@ -387,6 +387,11 @@ function validateOp(op: unknown): string | null {
   if (op.branch !== undefined) {
     if (typeof op.branch !== 'string' || !BRANCH_RE.test(op.branch) || op.branch.length > 40) return 'op-bad-branch';
   }
+  // Batch tag (additive): every op one user action produced shares it, so undo can
+  // invert the whole action. Optional, opaque, bounded; the server only relays it.
+  if (op.batch !== undefined) {
+    if (!boundedString(op.batch, MAX_ID_LEN) || op.batch.length === 0 || /[\x00-\x1f\x7f]/.test(op.batch)) return 'op-bad-batch';
+  }
   if (typeof op.timestamp !== 'number' || !Number.isFinite(op.timestamp)) return 'op-missing-timestamp';
   const bad = validatePayload(op.type as string, op.payload);
   if (bad) return bad;
