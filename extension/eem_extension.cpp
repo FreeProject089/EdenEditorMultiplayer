@@ -1,6 +1,8 @@
 // EEM transport extension v1 — Windows 64-bit, zero dependencies.
 // Implements extension/EEM_EXTENSION_SPEC.md (array-args callExtension):
-//   connect(url, sessionId, clientId, name) -> "ok"
+//   connect(url, sessionId, clientId, name) -> "ok"   (url: ws://host[:port][/path] raw TCP,
+//                                              or wss://host[:port][/path] via WinHTTP, TLS cert validated)
+//   parseUrl(url)                           -> "<ws|wss>|host|port|path" or "bad" (debug)
 //   poll(timeoutMs)                         -> JSON array of inbound frames ("[]" empty).
 //                                              Never truncates: frames that fit are packed
 //                                              whole; one that does not fit the output buffer
@@ -25,7 +27,7 @@
 // Traffic log: %TEMP%\EEM_traffic.log (SEND/RECV/INFO lines) for verification.
 //
 // Build (VS2022 x64 Native Tools prompt):
-//   cl /nologo /LD /EHsc /O2 /std:c++17 eem_extension.cpp ws2_32.lib /FeEEM_x64.dll
+//   cl /nologo /LD /EHsc /O2 /std:c++17 eem_extension.cpp ws2_32.lib winhttp.lib /FeEEM_x64.dll
 // Deploy: copy EEM_x64.dll next to arma3_x64.exe (game root, NOT inside @mod).
 
 #define _WINSOCK_DEPRECATED_NO_WARNINGS
@@ -34,8 +36,10 @@
 #include <shellapi.h>
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#include <winhttp.h>
 
 #include <atomic>
+#include <condition_variable>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -48,6 +52,7 @@
 
 #pragma comment(lib, "ws2_32.lib")
 #pragma comment(lib, "shell32.lib")
+#pragma comment(lib, "winhttp.lib")
 
 namespace eem {
 
@@ -148,6 +153,7 @@ static void logLine(const char *kind, const std::string &msg) {
 // ---------------- global session state ---------------------------------------
 struct Config {
     std::string host, port = "80", path = "/";
+    bool tls = false;
     std::string sessionId, clientId, name;
 };
 
@@ -241,15 +247,22 @@ static bool parseUrl(const std::string &urlIn, Config &c) {
     // ws://host[:port][/path] only in v1. Tolerant: trims wrapping quotes /
     // whitespace (ENGINE-VERIFIED 2026-09-27: array-args arrive decorated).
     std::string url = trimQ(urlIn);
-    const std::string pre = "ws://";
-    if (url.compare(0, pre.size(), pre) != 0) return false;
-    std::string rest = url.substr(pre.size());
+    const std::string pre = "ws://", pres = "wss://";
+    std::string rest;
+    c.tls = false;
+    if (url.compare(0, pres.size(), pres) == 0) { c.tls = true; rest = url.substr(pres.size()); }
+    else if (url.compare(0, pre.size(), pre) == 0) rest = url.substr(pre.size());
+    else return false;
     size_t slash = rest.find('/');
     std::string hp = (slash == std::string::npos) ? rest : rest.substr(0, slash);
     c.path = (slash == std::string::npos) ? "/" : rest.substr(slash);
+    std::string defPort = c.tls ? "443" : "80";
     size_t colon = hp.find(':');
-    if (colon == std::string::npos) { c.host = hp; c.port = "80"; }
+    if (colon == std::string::npos) { c.host = hp; c.port = defPort; }
     else { c.host = hp.substr(0, colon); c.port = hp.substr(colon + 1); }
+    for (char ch : c.port) if (ch < '0' || ch > '9') return false;
+    if (c.port.size() > 5 || (!c.port.empty() && atoi(c.port.c_str()) > 65535)) return false;
+    for (char ch : c.host) if ((unsigned char)ch <= 32 || ch == '"' || ch == '\\') return false;
     return !c.host.empty() && !c.port.empty();
 }
 
@@ -357,6 +370,115 @@ static bool wsRecvText(SOCKET s, std::string &out, const std::atomic<bool> &runF
     }
 }
 
+// ---------------- wss:// transport (WinHTTP WebSocket, TLS validated) --------
+// A reader thread blocks in WinHttpWebSocketReceive and queues whole text
+// messages; the worker polls that queue, so the worker loop is transport-neutral.
+struct TlsConn {
+    HINTERNET hSes = nullptr, hCon = nullptr, hReq = nullptr, hWs = nullptr;
+    std::mutex mu;
+    std::condition_variable cv;
+    std::deque<std::string> q;
+    bool closed = false;
+    std::thread reader;
+};
+
+static std::wstring widen(const std::string &s) {
+    if (s.empty()) return L"";
+    int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), nullptr, 0);
+    std::wstring w((size_t)n, L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), &w[0], n);
+    return w;
+}
+
+static void tlsReader(TlsConn *c) {
+    std::string acc;
+    std::vector<char> buf(65536);
+    for (;;) {
+        DWORD got = 0; WINHTTP_WEB_SOCKET_BUFFER_TYPE bt;
+        DWORD rc = WinHttpWebSocketReceive(c->hWs, buf.data(), (DWORD)buf.size(), &got, &bt);
+        if (rc != NO_ERROR) break;
+        if (bt == WINHTTP_WEB_SOCKET_CLOSE_BUFFER_TYPE) break;
+        if (bt == WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE || bt == WINHTTP_WEB_SOCKET_UTF8_FRAGMENT_BUFFER_TYPE) {
+            acc.append(buf.data(), got);
+            if (acc.size() > 8u * 1024 * 1024) break;
+            if (bt == WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE) {
+                { std::lock_guard<std::mutex> lk(c->mu); c->q.push_back(std::move(acc)); }
+                acc.clear();
+                c->cv.notify_all();
+            }
+        } else {
+            acc.clear();   // binary: skipped, like the ws:// path
+        }
+    }
+    { std::lock_guard<std::mutex> lk(c->mu); c->closed = true; }
+    c->cv.notify_all();
+}
+
+static void tlsClose(TlsConn *c) {
+    if (!c) return;
+    if (c->hWs) WinHttpWebSocketClose(c->hWs, WINHTTP_WEB_SOCKET_SUCCESS_CLOSE_STATUS, nullptr, 0);
+    if (c->hWs) { WinHttpCloseHandle(c->hWs); c->hWs = nullptr; }
+    if (c->hReq) { WinHttpCloseHandle(c->hReq); c->hReq = nullptr; }
+    if (c->hCon) { WinHttpCloseHandle(c->hCon); c->hCon = nullptr; }
+    if (c->hSes) { WinHttpCloseHandle(c->hSes); c->hSes = nullptr; }
+    if (c->reader.joinable()) c->reader.join();
+    delete c;
+}
+
+static std::string winErr(const char *what, DWORD e) {
+    std::string r = what;
+    switch (e) {
+        case ERROR_WINHTTP_SECURE_FAILURE: r += ": TLS certificate or handshake rejected"; break;
+        case ERROR_WINHTTP_CANNOT_CONNECT: r += ": cannot connect"; break;
+        case ERROR_WINHTTP_NAME_NOT_RESOLVED: r += ": host name not found"; break;
+        case ERROR_WINHTTP_TIMEOUT: r += ": timed out"; break;
+        default: r += ": winhttp error " + std::to_string((unsigned long)e); break;
+    }
+    return r;
+}
+
+// Opens the TLS WebSocket. On failure returns nullptr and fills err.
+static TlsConn *tlsOpen(const Config &cfg, std::string &err) {
+    TlsConn *c = new TlsConn();
+    c->hSes = WinHttpOpen(L"EEM/1", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    if (!c->hSes) { err = winErr("wss open", GetLastError()); delete c; return nullptr; }
+    WinHttpSetTimeouts(c->hSes, 10000, 10000, 10000, 10000);
+    c->hCon = WinHttpConnect(c->hSes, widen(cfg.host).c_str(), (INTERNET_PORT)atoi(cfg.port.c_str()), 0);
+    if (!c->hCon) { err = winErr("wss connect", GetLastError()); tlsClose(c); return nullptr; }
+    c->hReq = WinHttpOpenRequest(c->hCon, L"GET", widen(cfg.path).c_str(), nullptr, WINHTTP_NO_REFERER,
+                                 WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
+    if (!c->hReq) { err = winErr("wss request", GetLastError()); tlsClose(c); return nullptr; }
+    // Certificate validation stays ON: no SECURITY_FLAG_IGNORE_* is ever set.
+    if (!WinHttpSetOption(c->hReq, WINHTTP_OPTION_UPGRADE_TO_WEB_SOCKET, nullptr, 0)) {
+        err = winErr("wss upgrade option", GetLastError()); tlsClose(c); return nullptr; }
+    if (!WinHttpSendRequest(c->hReq, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
+        !WinHttpReceiveResponse(c->hReq, nullptr)) {
+        err = winErr("wss handshake", GetLastError()); tlsClose(c); return nullptr; }
+    DWORD status = 0, sl = sizeof(status);
+    WinHttpQueryHeaders(c->hReq, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status, &sl, WINHTTP_NO_HEADER_INDEX);
+    if (status != 101) { err = "wss handshake refused (http " + std::to_string((unsigned long)status) + ")"; tlsClose(c); return nullptr; }
+    c->hWs = WinHttpWebSocketCompleteUpgrade(c->hReq, 0);
+    if (!c->hWs) { err = winErr("wss complete upgrade", GetLastError()); tlsClose(c); return nullptr; }
+    WinHttpCloseHandle(c->hReq); c->hReq = nullptr;
+    DWORD ka = 25000;
+    WinHttpSetOption(c->hWs, WINHTTP_OPTION_WEB_SOCKET_KEEPALIVE_INTERVAL, &ka, sizeof(ka));
+    c->reader = std::thread(tlsReader, c);
+    return c;
+}
+
+static bool tlsSend(TlsConn *c, const std::string &payload) {
+    return WinHttpWebSocketSend(c->hWs, WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE,
+        (PVOID)payload.data(), (DWORD)payload.size()) == NO_ERROR;
+}
+
+// 1 = message in out, 0 = timeout, -1 = closed
+static int tlsRecv(TlsConn *c, std::string &out, int waitMs) {
+    std::unique_lock<std::mutex> lk(c->mu);
+    if (c->q.empty() && !c->closed) c->cv.wait_for(lk, std::chrono::milliseconds(waitMs));
+    if (!c->q.empty()) { out = std::move(c->q.front()); c->q.pop_front(); return 1; }
+    return c->closed ? -1 : 0;
+}
+
 static void workerMain(unsigned gen) {
     g_workerAlive.store(true);
     auto live = [gen]() { return g_run.load() && g_gen.load() == gen; };
@@ -366,54 +488,68 @@ static void workerMain(unsigned gen) {
         Config cfg;
         { std::lock_guard<std::mutex> lk(g_mu); cfg = g_cfg; }
         logLine("INFO", "connecting " + cfg.host + ":" + cfg.port + cfg.path);
-        SOCKET s = INVALID_SOCKET;
-        bool ok = false;
-        addrinfo hints{}, *res = nullptr;
-        hints.ai_family = AF_UNSPEC; hints.ai_socktype = SOCK_STREAM;
-        if (getaddrinfo(cfg.host.c_str(), cfg.port.c_str(), &hints, &res) == 0) {
-            for (addrinfo *p = res; p && !ok; p = p->ai_next) {
-                s = socket(p->ai_family, p->ai_socktype, p->ai_protocol);
-                if (s == INVALID_SOCKET) continue;
-                DWORD to = 5000;
-                setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (const char*)&to, sizeof(to));
-                setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, (const char*)&to, sizeof(to));
-                if (connect(s, p->ai_addr, (int)p->ai_addrlen) == 0) ok = true;
-                else { closesocket(s); s = INVALID_SOCKET; }
+        TlsConn *tc = nullptr;
+        if (cfg.tls) {
+            std::string terr;
+            tc = tlsOpen(cfg, terr);
+            if (!tc) {
+                setErr(terr);
+                logLine("INFO", "wss connect failed: " + terr);
+                for (int i = 0; i < backoff * 4 && live(); i++) std::this_thread::sleep_for(std::chrono::milliseconds(250));
+                if (backoff < 3) backoff += 1;
+                continue;
             }
-            freeaddrinfo(res);
         }
-        if (!ok) {
-            setErr("tcp connect failed to " + cfg.host + ":" + cfg.port);
-            logLine("INFO", "tcp connect failed, retry");
-            for (int i = 0; i < backoff * 4 && live(); i++) std::this_thread::sleep_for(std::chrono::milliseconds(250));
-            if (backoff < 3) backoff += 1;
-            continue;
+        SOCKET s = INVALID_SOCKET;
+        if (!cfg.tls) {
+            bool ok = false;
+            addrinfo hints{}, *res = nullptr;
+            hints.ai_family = AF_UNSPEC; hints.ai_socktype = SOCK_STREAM;
+            if (getaddrinfo(cfg.host.c_str(), cfg.port.c_str(), &hints, &res) == 0) {
+                for (addrinfo *p = res; p && !ok; p = p->ai_next) {
+                    s = socket(p->ai_family, p->ai_socktype, p->ai_protocol);
+                    if (s == INVALID_SOCKET) continue;
+                    DWORD to = 5000;
+                    setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (const char*)&to, sizeof(to));
+                    setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, (const char*)&to, sizeof(to));
+                    if (connect(s, p->ai_addr, (int)p->ai_addrlen) == 0) ok = true;
+                    else { closesocket(s); s = INVALID_SOCKET; }
+                }
+                freeaddrinfo(res);
+            }
+            if (!ok) {
+                setErr("tcp connect failed to " + cfg.host + ":" + cfg.port);
+                logLine("INFO", "tcp connect failed, retry");
+                for (int i = 0; i < backoff * 4 && live(); i++) std::this_thread::sleep_for(std::chrono::milliseconds(250));
+                if (backoff < 3) backoff += 1;
+                continue;
+            }
+            // Handshake
+            uint8_t keyBytes[16];
+            for (int i = 0; i < 16; i++) keyBytes[i] = (uint8_t)xrnd();
+            std::string key = base64(keyBytes, 16);
+            std::string req = "GET " + cfg.path + " HTTP/1.1\r\nHost: " + cfg.host + ":" + cfg.port +
+                "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: " + key +
+                "\r\nSec-WebSocket-Version: 13\r\n\r\n";
+            if (!sendAll(s, req.data(), (int)req.size())) { closesocket(s); continue; }
+            std::string resp;
+            char c; bool hdrDone = false;
+            for (int i = 0; i < 16384 && !hdrDone && live(); i++) {
+                fd_set rf; FD_ZERO(&rf); FD_SET(s, &rf);
+                timeval tv{2, 0};
+                if (select(0, &rf, nullptr, nullptr, &tv) <= 0) break;
+                int n = recv(s, &c, 1, 0);
+                if (n <= 0) break;
+                resp += c;
+                if (resp.size() >= 4 && resp.compare(resp.size() - 4, 4, "\r\n\r\n") == 0) hdrDone = true;
+            }
+            uint8_t digest[20];
+            std::string acceptSrc = key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+            sha1((const uint8_t*)acceptSrc.data(), acceptSrc.size(), digest);
+            bool hsOk = hdrDone && resp.find("101") != std::string::npos &&
+                        resp.find(base64(digest, 20)) != std::string::npos;
+            if (!hsOk) { setErr("websocket handshake refused"); logLine("INFO", "handshake failed: " + resp.substr(0, 120)); closesocket(s); continue; }
         }
-        // Handshake
-        uint8_t keyBytes[16];
-        for (int i = 0; i < 16; i++) keyBytes[i] = (uint8_t)xrnd();
-        std::string key = base64(keyBytes, 16);
-        std::string req = "GET " + cfg.path + " HTTP/1.1\r\nHost: " + cfg.host + ":" + cfg.port +
-            "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: " + key +
-            "\r\nSec-WebSocket-Version: 13\r\n\r\n";
-        if (!sendAll(s, req.data(), (int)req.size())) { closesocket(s); continue; }
-        std::string resp;
-        char c; bool hdrDone = false;
-        for (int i = 0; i < 16384 && !hdrDone && live(); i++) {
-            fd_set rf; FD_ZERO(&rf); FD_SET(s, &rf);
-            timeval tv{2, 0};
-            if (select(0, &rf, nullptr, nullptr, &tv) <= 0) break;
-            int n = recv(s, &c, 1, 0);
-            if (n <= 0) break;
-            resp += c;
-            if (resp.size() >= 4 && resp.compare(resp.size() - 4, 4, "\r\n\r\n") == 0) hdrDone = true;
-        }
-        uint8_t digest[20];
-        std::string acceptSrc = key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
-        sha1((const uint8_t*)acceptSrc.data(), acceptSrc.size(), digest);
-        bool hsOk = hdrDone && resp.find("101") != std::string::npos &&
-                    resp.find(base64(digest, 20)) != std::string::npos;
-        if (!hsOk) { setErr("websocket handshake refused"); logLine("INFO", "handshake failed: " + resp.substr(0, 120)); closesocket(s); continue; }
         logLine("INFO", "websocket connected");
         backoff = 1;
         g_wsUp.store(true);
@@ -440,7 +576,7 @@ static void workerMain(unsigned gen) {
                     "\",\"caps\":[\"frag\"],\"since\":0}";
             firstConn = false;
             if (!join.empty()) {
-                wsSendText(s, join);
+                if (tc) tlsSend(tc, join); else wsSendText(s, join);
                 logLine("SEND", join);
             } else {
                 logLine("INFO", "no join sent (listen mode, or the SQF join is already queued)");
@@ -460,11 +596,11 @@ static void workerMain(unsigned gen) {
                   if (!g_outboxT.empty()) g_outboxT.pop_front();
                   stale = isStaleUiOpen(frame, t); }
                 if (stale) { logLine("DROP", "stale ui.open frame (older than 5 s) dropped"); continue; }
-                if (!wsSendText(s, frame)) { drop = true; break; }
+                if (!(tc ? tlsSend(tc, frame) : wsSendText(s, frame))) { drop = true; break; }
                 logLine("SEND", frame);
             }
             if (drop || !live()) break;
-            if (std::chrono::steady_clock::now() - lastPing > std::chrono::seconds(25)) {
+            if (!tc && std::chrono::steady_clock::now() - lastPing > std::chrono::seconds(25)) {
                 lastPing = std::chrono::steady_clock::now();
                 // Masked empty ping (RFC6455 §5.3: client MUST mask; an
                 // unmasked ping got this connection killed by the server —
@@ -474,6 +610,15 @@ static void workerMain(unsigned gen) {
                     (char)(pm2 & 0xFF), (char)((pm2 >> 8) & 0xFF),
                     (char)((pm2 >> 16) & 0xFF), (char)((pm2 >> 24) & 0xFF)};
                 if (!sendAll(s, ping, 6)) break;
+            }
+            if (tc) {
+                std::string tmsg;
+                int tr = tlsRecv(tc, tmsg, 200);
+                if (tr < 0) break;
+                if (tr == 0) continue;
+                pushInbox(tmsg);
+                logLine("RECV", tmsg);
+                continue;
             }
             // wait for inbound with short timeout, then loop (flush outbox again)
             fd_set rf; FD_ZERO(&rf); FD_SET(s, &rf);
@@ -486,7 +631,7 @@ static void workerMain(unsigned gen) {
             pushInbox(msg);
             logLine("RECV", msg);
         }
-        closesocket(s);
+        if (tc) tlsClose(tc); else closesocket(s);
         g_wsUp.store(false);
         setErr("connection to the server lost");
         logLine("INFO", "disconnected, retry");
@@ -696,13 +841,19 @@ __declspec(dllexport) int __stdcall RVExtensionArgs(char *output, int outputSize
     std::string fn = function ? function : "";
     auto arg = [&](int i) -> std::string { return (i < argc && argv[i]) ? argv[i] : ""; };
 
+    if (fn == "parseUrl") {
+        Config pc;
+        if (!parseUrl(arg(0), pc)) { copyOut(output, outputSize, "bad"); return 0; }
+        copyOut(output, outputSize, std::string(pc.tls ? "wss" : "ws") + "|" + pc.host + "|" + pc.port + "|" + pc.path);
+        return 0;
+    }
     if (fn == "connect") {
         if (argc < 4) { copyOut(output, outputSize, "usage: connect url sessionId clientId name"); return 1; }
         { std::string dbg = "connect argv:";
           for (int i = 0; i < argc && i < 6; i++) { dbg += " [" + std::to_string(i) + "]=" + arg(i); }
           logLine("DBG", dbg); }
         Config c;
-        if (!parseUrl(arg(0), c)) { copyOut(output, outputSize, "bad url (want ws://host:port/path)"); return 2; }
+        if (!parseUrl(arg(0), c)) { copyOut(output, outputSize, "bad url (want ws://host:port/path or wss://host/path)"); return 2; }
         // ENGINE-VERIFIED: array-args arrive quoted — trim all identity fields
         // or the server echoes quoted ids and own-op matching breaks (echo loop).
         c.sessionId = trimQ(arg(1)); c.clientId = trimQ(arg(2)); c.name = trimQ(arg(3));

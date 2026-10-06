@@ -259,6 +259,22 @@ call('connect', 'ws://127.0.0.1:%d' % dead, '', 'client1', 'Tester'); time.sleep
 rc, st = call('state')
 check('dead server: state is down with a reason', st.startswith('down|') and 'tcp connect failed' in st, st)
 
+# ---- wss:// support (added 2026-10-07) --------------------------------------------
+for u, want in [('wss://abc.trycloudflare.com', 'wss|abc.trycloudflare.com|443|/'),
+                ('wss://h.example:8443/x/y', 'wss|h.example|8443|/x/y'),
+                ('"ws://127.0.0.1:18090/p"', 'ws|127.0.0.1|18090|/p'),
+                ('ws://host', 'ws|host|80|/'),
+                ('http://host', 'bad'), ('wss://', 'bad'), ('wss://h:99999', 'bad'), ('wss://h:x/', 'bad')]:
+    rc, out = call('parseUrl', u)
+    check('parseUrl %s' % u, out == want, out)
+# unreachable TLS host: must report a clear down|<reason>, never block the caller
+t0 = time.time()
+rc, out = call('connect', 'wss://eem-unreachable.invalid/', '', 'client1', 'Tester')
+check('wss connect returns promptly', out == 'ok' and time.time() - t0 < 3.0, out)  # connect() waits up to 2 s for the previous worker
+time.sleep(4.0)
+rc, st = call('state')
+check('wss unreachable: state is down with a wss reason', st.startswith('down|') and 'wss' in st, st)
+
 call('disconnect')
 stop.set()
 print('RESULT', 'OK' if ok else 'FAILED')
