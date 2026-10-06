@@ -60,6 +60,9 @@ export interface SessionSettings {
   /** K1: terrain class name (worldName). Same value as `map`, under the name
    *  clients compare against their own worldName. */
   world: string;
+  /** Additive: when true a lock held by someone else REJECTS edits to that
+   *  entity (op.rejected). Default false: locks are advisory (a warning). */
+  strictLocks: boolean;
 }
 
 export interface SettingsInput {
@@ -73,6 +76,7 @@ export interface SettingsInput {
   topic?: string;
   map?: string;
   world?: string;
+  strictLocks?: boolean;
 }
 
 /** One entry of the public discovery list (GET /v1/sessions).
@@ -154,6 +158,8 @@ export interface Op {
    *  that predate branching). Revisions stay globally monotonic across all
    *  branches; only delivery is branch-scoped. */
   branch?: string;
+  /** Additive: id shared by every op of one user action (undo/redo unit). */
+  batch?: string;
   /** Dense per-branch sequence (1,2,3... no holes). Stamped by the server.
    *  A client on branch B gap-buffers on `seq`, never on the global
    *  `revision`, which is interleaved with other branches. */
@@ -298,7 +304,7 @@ export interface SessionState {
   clients: Map<string, ClientRecord>;
   presence: Map<string, PresenceEntry>;
   presenceFanoutAt: number; // last presence.state fan-out (ms epoch)
-  locks: Map<string, { clientId: string; since: number }>;
+  locks: Map<string, { clientId: string; since: number; soft?: boolean }>;
   snapshot: Snapshot | null;
   snapshots: Snapshot[];
   compactedBefore: number;

@@ -231,10 +231,49 @@ open(ipath, 'w').write('{"x":"' + 'a' * 5000 + '"}')
 rc, out = call('intent')
 check('an oversized intent is refused and deleted', out == '' and not os.path.exists(ipath))
 kernel.SetEnvironmentVariableW('EEM_INTENT_DIR', None)
+# per-profile lookup: %LOCALAPPDATA%\EEM\intents\<profile>.json, then default.json
+la_old = os.environ.get('LOCALAPPDATA')
+la = tempfile.mkdtemp(prefix='eem_la_')
+kernel.SetEnvironmentVariableW('LOCALAPPDATA', la)
+os.makedirs(os.path.join(la, 'EEM', 'intents'))
+def ifile(name): return os.path.join(la, 'EEM', 'intents', name + '.json')
+open(ifile('EEMDUO_A'), 'w').write('{"code":"AAAAAA"}')
+open(ifile('EEMDUO_B'), 'w').write('{"code":"BBBBBB"}')
+rc, out = call('intent', 'EEMDUO_B')
+check('profile B gets its own file, not the other profile', json.loads(out).get('code') == 'BBBBBB' and os.path.exists(ifile('EEMDUO_A')) and not os.path.exists(ifile('EEMDUO_B')), out)
+rc, out = call('intent', 'EEMDUO_A')
+check('profile A gets its own file and it is deleted', json.loads(out).get('code') == 'AAAAAA' and not os.path.exists(ifile('EEMDUO_A')), out)
+open(ifile('default'), 'w').write('{"code":"DEFAUL"}')
+rc, out = call('intent', 'NoSuchProfile')
+check('unknown profile falls back to default.json', json.loads(out).get('code') == 'DEFAUL' and not os.path.exists(ifile('default')), out)
+open(ifile('default'), 'w').write('{"code":"DEFAUL"}')
+open(os.path.join(la, 'EEM', 'intents', 'x.json'), 'w').write('{"code":"EVIL00"}')
+rc, out = call('intent', '../x')
+check('invalid profile name is ignored (default used, no traversal)', json.loads(out).get('code') == 'DEFAUL' and os.path.exists(os.path.join(la, 'EEM', 'intents', 'x.json')), out)
+open(ifile('default'), 'w').write('{"code":"DEFAUL"}')
+rc, out = call('intent', 'a' * 65)
+check('over-long profile name is ignored', json.loads(out).get('code') == 'DEFAUL', out)
+kernel.SetEnvironmentVariableW('LOCALAPPDATA', la_old)
 # a dead server: state must say down, and a stale session.create is dropped, not replayed later
 call('connect', 'ws://127.0.0.1:%d' % dead, '', 'client1', 'Tester'); time.sleep(3.5)
 rc, st = call('state')
 check('dead server: state is down with a reason', st.startswith('down|') and 'tcp connect failed' in st, st)
+
+# ---- wss:// support (added 2026-10-07) --------------------------------------------
+for u, want in [('wss://abc.trycloudflare.com', 'wss|abc.trycloudflare.com|443|/'),
+                ('wss://h.example:8443/x/y', 'wss|h.example|8443|/x/y'),
+                ('"ws://127.0.0.1:18090/p"', 'ws|127.0.0.1|18090|/p'),
+                ('ws://host', 'ws|host|80|/'),
+                ('http://host', 'bad'), ('wss://', 'bad'), ('wss://h:99999', 'bad'), ('wss://h:x/', 'bad')]:
+    rc, out = call('parseUrl', u)
+    check('parseUrl %s' % u, out == want, out)
+# unreachable TLS host: must report a clear down|<reason>, never block the caller
+t0 = time.time()
+rc, out = call('connect', 'wss://eem-unreachable.invalid/', '', 'client1', 'Tester')
+check('wss connect returns promptly', out == 'ok' and time.time() - t0 < 3.0, out)  # connect() waits up to 2 s for the previous worker
+time.sleep(4.0)
+rc, st = call('state')
+check('wss unreachable: state is down with a wss reason', st.startswith('down|') and 'wss' in st, st)
 
 call('disconnect')
 stop.set()

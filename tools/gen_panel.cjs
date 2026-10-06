@@ -123,7 +123,19 @@ function build() {
     return { id, title, lang, names, md };
   });
 
+  // The logo (theme/logo/eem-mark.svg) and the topographic table texture
+  // (theme/texture/contours-table.svg) travel as DATA, not as url(): the page may
+  // not contain a CSS image reference or an http(s) string (the xmlns), so app.js builds
+  // inline <svg> from the path / the tile body (url(#id) is the one allowed form).
+  const markSvg = read(path.join(ROOT, 'theme', 'logo', 'eem-mark.svg'));
+  const mark = { viewBox: /viewBox="([^"]+)"/.exec(markSvg)[1], d: /<path d="([^"]+)"/.exec(markSvg)[1] };
+  const topoSvg = read(path.join(ROOT, 'theme', 'texture', 'contours-table.svg')).trim();
+  const topoM = /^<svg[^>]*width="(\d+)"[^>]*>([\s\S]*)<\/svg>$/.exec(topoSvg);
+  if (!topoM) fail('contours-table.svg has an unexpected shape');
+  const topo = { size: Number(topoM[1]), body: topoM[2].replace(/\s*[\r\n]+\s*/g, '') };
+
   const data = {
+    mark, topo,
     versions: { addon: version.addon, server: version.server, launcher: version.launcher, protocol: version.protocol, label: version.label },
     presets,
     i18n,

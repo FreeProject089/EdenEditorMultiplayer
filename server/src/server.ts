@@ -60,7 +60,8 @@ const { submitOp, opsAfter, indexOp, firstAfter }: {
   indexOp(session: SessionState, op: Op): void;
   firstAfter(ops: Op[], since: number): number;
 } = require('./operations.ts');
-const { buildSnapshot, validateSnapshot, snapshotList, foldToRevision, foldOps, digestState, asState, lineageOps, newSnapshotId }: {
+const { buildSnapshot, validateSnapshot, snapshotList, foldToRevision, foldOps, digestState, asState, lineageOps, newSnapshotId, entityDigests }: {
+  entityDigests(state: MissionState, offset: number, limit: number, onlyAttrs?: string[]): { total: number; entries: { id: string; d: string }[] };
   buildSnapshot(session: SessionState, label?: string, by?: { id: string; name: string }): Snapshot;
   validateSnapshot(snap: unknown, head: number): string | null;
   snapshotList(session: SessionState): { id: string; revision: number; createdAt: number; label: string; digest: string; by: string; byName: string }[];
@@ -119,7 +120,9 @@ const {
   revertOps(from: MissionState, to: MissionState, entityId?: string): Op[];
   mergeStates(base: MissionState, ours: MissionState, theirs: MissionState, strategy?: string): import('./types.ts').MergeResult;
   } = require('./gitops.ts');
-const { activityFeed, authorStats }: {
+const { activityFeed, authorStats, historyView }: {
+  historyView(session: SessionState, branch: string, limit: number, entityId: string,
+    nameOf: (clientId: string) => { name: string; role: string; color?: string }): Record<string, unknown>;
   activityFeed(session: SessionState, limit: number, nameOf: (clientId: string) => { name: string; role: string }): unknown[];
   authorStats(session: SessionState, nameOf: (clientId: string) => { name: string; role: string }): unknown[];
 } = require('./activity.ts');
@@ -229,6 +232,14 @@ function fragmentText(text: string): string[] {
  *  at most once more for peers that advertised the `frag` capability. */
 interface EncodeCache { text: string; plain: Buffer | null; frag: Buffer[] | null }
 
+/** Optional client correlation id: string, <=32 chars, [A-Za-z0-9_-]. */
+const REQID_RE = /^[A-Za-z0-9_-]{1,32}$/;
+/** Frames that are not direct replies (fan-out that may loop back to the sender). */
+const REQID_SKIP = /^(op\.broadcast|presence\.|live\.|lobby\.|activity\.|kicked$|ui\.result$|lock\.(granted|released|warning)|op\.(overridden|rejected))/;
+function cleanReqId(v: unknown): string | null {
+  return typeof v === 'string' && REQID_RE.test(v) ? v : null;
+}
+
 class Peer {
   socket: SocketLike;
   isWs: boolean;
@@ -325,6 +336,10 @@ export interface ServerOpts {
   pingMs?: number;
   idleSessionMs?: number;
   lockTtlMs?: number;
+  /** A SOFT (automatic) lock is released after this long without an edit by its holder. */
+  lockIdleMs?: number;
+  /** Minimum gap between two heal digest requests from one client. */
+  healMinMs?: number;
 }
 
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
@@ -355,7 +370,16 @@ function createServer(opts?: ServerOpts): {
   const PING_MS = o.pingMs || 30000;
   const IDLE_SESSION_MS = o.idleSessionMs || Number(process.env.EEM_IDLE_MS) || 10 * 60 * 1000;
   const LOCK_TTL_MS = o.lockTtlMs || 30000;
+  const LOCK_IDLE_MS = o.lockIdleMs || 15000;
+  const HEAL_MIN_MS = o.healMinMs === undefined ? 5000 : o.healMinMs;
   const MAX_LOCKS_PER_CLIENT = 64;
+  // Heal bookkeeping: last digest-walk start per `${session}|${client}`, a tiny
+  // fold cache so paging a 5000-entity mission does not re-fold the log per
+  // page, and the notice throttle (one per client+entity per 1.5 s, because a
+  // drag is dozens of conflicting transforms).
+  const healAt = new Map<string, number>();
+  const foldCache = new Map<string, { at: number; state: MissionState }>();
+  const noticeAt = new Map<string, number>();
   const MAX_BRANCHES = 32;
 
   // Password / code guessing: failures only, per (target, source address).
@@ -447,7 +471,7 @@ function createServer(opts?: ServerOpts): {
     // `settings`; `settings` wins on conflict. Only this whitelist is read from
     // the top level, so an unrelated frame key can never become a setting.
     const top: Record<string, unknown> = {};
-    for (const k of ['password', 'maxPlayers', 'title', 'topic', 'visibility', 'world', 'map', 'requiredMods', 'enforceMods']) {
+    for (const k of ['password', 'maxPlayers', 'title', 'topic', 'visibility', 'world', 'map', 'requiredMods', 'enforceMods', 'strictLocks']) {
       if (msg[k] !== undefined) top[k] = msg[k];
     }
     const s = sanitizeSettings(Object.assign({}, top, isObject(msg.settings) ? msg.settings : {}));
@@ -588,6 +612,44 @@ function createServer(opts?: ServerOpts): {
   }
 
   /** Resolve a session-scoped request to (session, caller) or answer the error. */
+  /** The wire form of the lock table. name/color/soft are additive: they let a
+   *  client draw a badge in the owner's colour without a second lookup. */
+  function lockList(session: SessionState): Record<string, unknown>[] {
+    return Array.from(session.locks.entries()).map(([entityId, l]) => {
+      const c = session.clients.get(l.clientId);
+      return { entityId, clientId: l.clientId, name: c ? c.name : l.clientId, color: clientColor(session, l.clientId), soft: !!l.soft };
+    });
+  }
+  function broadcastLocks(session: SessionState): void {
+    broadcast(session, { v: 1, kind: 'lock.state', locks: lockList(session) }, null);
+  }
+  /** Send a push frame to a member by clientId (no-op when not connected). */
+  function sendToClient(session: SessionState, clientId: string, obj: WsMessage): void {
+    const rec = session.clients.get(clientId);
+    const w: Peer | null = rec ? (rec.ws as Peer | null) : null;
+    if (w && w.alive) w.send(obj);
+  }
+  /** True at most once per `ms` for a key (notice throttle). */
+  function throttled(key: string, ms: number): boolean {
+    const now = Date.now();
+    const last = noticeAt.get(key) || 0;
+    if (now - last < ms) return true;
+    noticeAt.set(key, now);
+    if (noticeAt.size > 4000) { for (const [k, t] of noticeAt) if (now - t > 10000) noticeAt.delete(k); }
+    return false;
+  }
+  function foldCached(session: SessionState, rev: number, branch: string): MissionState | null {
+    const key = session.sessionId + '|' + branch + '|' + rev;
+    const now = Date.now();
+    const hit = foldCache.get(key);
+    if (hit && now - hit.at < 15000) return hit.state;
+    const st = foldToRevision(session, rev, branch);
+    if (!st) return null;
+    foldCache.set(key, { at: now, state: st });
+    if (foldCache.size > 8) { for (const [k, v] of foldCache) { if (now - v.at >= 15000 || foldCache.size > 8) foldCache.delete(k); if (foldCache.size <= 8) break; } }
+    return st;
+  }
+
   function scoped(peer: Peer, msg: any, sessionsMap: SessionStoreLike): { session: SessionState; me: string } | null {
     const session = sessionsMap.get(String(msg.sessionId || peer.sessionId || ''));
     if (!session) { peer.send({ v: 1, kind: 'error', code: 'unknown-session' }); return null; }
@@ -686,6 +748,20 @@ function createServer(opts?: ServerOpts): {
    * (validateEnvelope + per-kind guards); intentionally typed as
    * `any` for the JSON.parse site. */
   function handleMessage(peer: Peer, msg: any, sessionsMap: SessionStoreLike): void {
+    // Optional correlation id: every direct reply / error produced while
+    // handling this message echoes it as `reqId`. Invalid values are dropped.
+    const rid = cleanReqId(msg && msg.reqId);
+    if (rid === null) { handleMessageInner(peer, msg, sessionsMap); return; }
+    const orig = peer.send;
+    peer.send = function (this: Peer, obj: WsMessage): void {
+      const k = obj && typeof obj.kind === 'string' ? obj.kind : '';
+      if (obj && obj.reqId === undefined && !REQID_SKIP.test(k)) orig.call(this, Object.assign({}, obj, { reqId: rid }));
+      else orig.call(this, obj);
+    };
+    try { handleMessageInner(peer, msg, sessionsMap); }
+    finally { peer.send = orig; }
+  }
+  function handleMessageInner(peer: Peer, msg: any, sessionsMap: SessionStoreLike): void {
     const bad = validateEnvelope(msg);
     if (bad) { peer.send({ v: 1, kind: 'error', code: bad }); return; }
     // Capability negotiation (contract C2): `caps` may ride any message.
@@ -976,6 +1052,23 @@ function createServer(opts?: ServerOpts): {
             break;
           }
         }
+        // Locks (additive). Advisory by default: an edit to an entity someone
+        // else holds goes through and the editor gets a `lock.warning`. With the
+        // session setting strictLocks it is REJECTED (`op.rejected`) instead.
+        const lockable = typeof op.entityId === 'string' && ((op.type || '').startsWith('entity.') || op.type === 'undo.inverse');
+        const entLock = lockable ? session.locks.get(op.entityId) : undefined;
+        if (entLock && entLock.clientId !== me) {
+          const holder = session.clients.get(entLock.clientId);
+          const hname = holder ? holder.name : entLock.clientId;
+          if (session.settings.strictLocks) {
+            peer.send({ v: 1, kind: 'op.rejected', sessionId: session.sessionId, operationId: op.operationId, entityId: op.entityId, code: 'entity-locked', holder: entLock.clientId, holderName: hname });
+            logEvent('op-rejected', `locked by ${entLock.clientId}`, session.sessionId, me);
+            break;
+          }
+          if (!throttled('w|' + session.sessionId + '|' + me + '|' + op.entityId, 2000)) {
+            peer.send({ v: 1, kind: 'lock.warning', sessionId: session.sessionId, entityId: op.entityId, holder: entLock.clientId, holderName: hname, color: clientColor(session, entLock.clientId) });
+          }
+        }
         const res = submitOp(session, op, (sid, op) => fileLog.append(sid, op));
         if (res.status === 'invalid') { peer.send({ v: 1, kind: 'error', code: res.reason }); break; }
         if (res.status === 'duplicate') {
@@ -987,7 +1080,36 @@ function createServer(opts?: ServerOpts): {
         session.lastActive = Date.now();
         // NOTE: the branch head ref and the dense per-branch seq are advanced
         // inside submitOp (the single authority choke point).
-        peer.send({ v: 1, kind: 'op.ack', operationId: stamped.operationId, revision: stamped.revision, seq: stamped.seq, branch: wantBranch });
+        peer.send({ v: 1, kind: 'op.ack', operationId: stamped.operationId, revision: stamped.revision, seq: stamped.seq, branch: wantBranch,
+          conflict: stamped.conflict ? stamped.conflict.withRevision : undefined });
+        // Automatic SOFT lock: the first accepted edit of a free entity takes it,
+        // every later edit by the holder refreshes it (released on idle, on
+        // deselect by the client, or on disconnect). Never evicts another holder.
+        if (typeof stamped.entityId === 'string' && (stamped.type || '').startsWith('entity.') && stamped.type !== 'entity.create' && stamped.type !== 'entity.delete' && wantBranch === MAIN) {
+          const cur = session.locks.get(stamped.entityId);
+          if (cur && cur.clientId === me) cur.since = Date.now();
+          else if (!cur) {
+            let mine = 0;
+            for (const l of session.locks.values()) if (l.clientId === me) mine += 1;
+            if (mine < MAX_LOCKS_PER_CLIENT) { session.locks.set(stamped.entityId, { clientId: me, since: Date.now(), soft: true }); broadcastLocks(session); }
+          }
+        }
+        // Lost-conflict notice: this op arrived after a concurrent one on the same
+        // thing (baseRevision behind the head). The author of that earlier op has
+        // just been overridden and used to learn nothing. Tell them, throttled.
+        if (stamped.conflict) {
+          const wr = stamped.conflict.withRevision;
+          const wi = firstAfter(session.ops, wr - 1);
+          const lost = (wi < session.ops.length && session.ops[wi].revision === wr) ? session.ops[wi] : null;
+          if (lost && lost.clientId && lost.clientId !== me && !throttled('o|' + session.sessionId + '|' + lost.clientId + '|' + stamped.entityId, 1500)) {
+            sendToClient(session, lost.clientId, {
+              v: 1, kind: 'op.overridden', sessionId: session.sessionId, entityId: stamped.entityId,
+              type: lost.type, yourOperationId: lost.operationId, yourRevision: lost.revision,
+              by: me, byName: meRec ? meRec.name : me, byColor: clientColor(session, me),
+              revision: stamped.revision, newType: stamped.type
+            });
+          }
+        }
         // Delivery is branch-scoped: peers on other branches must not see it.
         broadcastBranch(session, opFrame(session, stamped), wantBranch, null);
         if (session.ops.length % 100 === 0) takeSnapshot(session, 'auto');
@@ -1405,7 +1527,7 @@ function createServer(opts?: ServerOpts): {
           okRes({ v: 1, lobbies: listLobbies(sessionsMap.sessions.values(), {}), server: EEM_VERSION });
           break;
         }
-        if (view !== 'status' && view !== 'git' && view !== 'activity' && view !== 'clients') { fail('bad-view'); break; }
+        if (view !== 'status' && view !== 'git' && view !== 'activity' && view !== 'history' && view !== 'clients') { fail('bad-view'); break; }
         const sid = String(params.sessionId || peer.sessionId || '');
         const session = sessionsMap.get(sid);
         if (!session) { fail('unknown-session'); break; }
@@ -1423,6 +1545,20 @@ function createServer(opts?: ServerOpts): {
               return { clientId: cid, name: c.name, color: clientColor(session, cid), role: c.role };
             })
           });
+        } else if (view === 'history') {
+          // Per author and per kind over the last N ops of one branch, plus the
+          // last changes of one entity. Read-only and bounded (activity.ts).
+          const names = branchList(session).map((b) => b.name);
+          const wantBranch = params.branch === undefined ? branchOfClient(session, me) : params.branch;
+          if (typeof wantBranch !== 'string' || !names.includes(wantBranch)) { fail('unknown-branch'); break; }
+          const ent = params.entityId === undefined || params.entityId === '' ? '' : params.entityId;
+          if (typeof ent !== 'string' || (ent !== '' && !/^[A-Za-z0-9_.:-]{1,64}$/.test(ent))) { fail('bad-request'); break; }
+          const hl = Math.min(200, Math.max(1, Number.isInteger(params.limit) ? params.limit as number : 50));
+          const nameOf = (cid: string) => {
+            const c = cid ? session.clients.get(cid) : undefined;
+            return { name: (c && c.name) || cid || '?', role: (c && c.role) || 'editor', color: clientColor(session, cid) };
+          };
+          okRes(Object.assign({ sessionId: session.sessionId, revision: session.revision, branches: names }, historyView(session, wantBranch, hl, ent, nameOf)));
         } else if (view === 'git') okRes(admin.gitView(session));
         else if (view === 'activity') okRes(admin.activityView(session, limit));
         else okRes({ sessionId: session.sessionId, clients: Array.from(session.clients.keys()).map((cid) => lobbyPeerRow(session, cid)) });
@@ -1523,6 +1659,49 @@ function createServer(opts?: ServerOpts): {
         break;
       }
 
+      // Desync auto-heal. The client walks the per-entity digests of the revision
+      // it verified, compares with its own, then asks for ONLY the entities that
+      // differ. Both answers are bounded pages; the server stays the authority.
+      case 'sync.digests': {
+        const sc = scoped(peer, msg, sessionsMap); if (!sc) break;
+        const { session, me } = sc;
+        const off = Number.isInteger(msg.offset) && msg.offset > 0 ? msg.offset : 0;
+        const lim = Number.isInteger(msg.limit) && msg.limit > 0 ? Math.min(msg.limit, 500) : 200;
+        if (off === 0 && HEAL_MIN_MS > 0) {
+          const k = session.sessionId + '|' + me;
+          const last = healAt.get(k) || 0;
+          if (Date.now() - last < HEAL_MIN_MS) { peer.send({ v: 1, kind: 'error', code: 'heal-rate-limited', detail: `min ${HEAL_MIN_MS} ms` }); break; }
+          healAt.set(k, Date.now());
+          if (healAt.size > 4000) healAt.clear();
+        }
+        const rev = Number.isInteger(msg.revision) && msg.revision >= 0 && msg.revision <= session.revision ? msg.revision : session.revision;
+        const st = foldCached(session, rev, branchOfClient(session, me));
+        if (!st) { peer.send({ v: 1, kind: 'resync.required', sessionId: session.sessionId, head: session.revision }); break; }
+        const only = Array.isArray(msg.attrs) ? msg.attrs.filter((x: unknown) => typeof x === 'string' && x.length <= 64).slice(0, 16) : undefined;
+        const pg = entityDigests(st, off, lim, only);
+        peer.send({ v: 1, kind: 'sync.digests.page', sessionId: session.sessionId, revision: rev, offset: off, total: pg.total, entries: pg.entries, done: off + pg.entries.length >= pg.total });
+        break;
+      }
+
+      case 'sync.entities': {
+        const sc = scoped(peer, msg, sessionsMap); if (!sc) break;
+        const { session, me } = sc;
+        if (HEAL_MIN_MS > 0 && throttled('e|' + session.sessionId + '|' + me, 100)) { peer.send({ v: 1, kind: 'error', code: 'heal-rate-limited', detail: 'sync.entities min 100 ms' }); break; }
+        const want: string[] = Array.isArray(msg.ids) ? msg.ids.filter((x: unknown) => typeof x === 'string' && x.length > 0 && x.length <= 64).slice(0, 50) : [];
+        const rev = Number.isInteger(msg.revision) && msg.revision >= 0 && msg.revision <= session.revision ? msg.revision : session.revision;
+        const st = foldCached(session, rev, branchOfClient(session, me));
+        if (!st) { peer.send({ v: 1, kind: 'resync.required', sessionId: session.sessionId, head: session.revision }); break; }
+        const ents: unknown[] = [];
+        const absent: string[] = [];
+        for (const id of want) {
+          const e = Object.prototype.hasOwnProperty.call(st.entities, id) ? st.entities[id] : undefined;
+          if (!e || e.deleted) { absent.push(id); continue; }
+          ents.push({ entityId: id, kind: e.kind || '', class: e.class || '', position: e.position || null, rotation: e.rotation || null, attrs: e.attrs || {} });
+        }
+        peer.send({ v: 1, kind: 'sync.entities.page', sessionId: session.sessionId, revision: rev, entities: ents, absent });
+        break;
+      }
+
       case 'lobby.update': {
         const sc = scoped(peer, msg, sessionsMap);
         if (!sc) break;
@@ -1547,6 +1726,8 @@ function createServer(opts?: ServerOpts): {
         const { session, me } = sc;
         if (!isPrivileged(session, me)) { peer.send({ v: 1, kind: 'error', code: 'lobby-denied', detail: 'host/admin only' }); break; }
         const s = sanitizeSettings(msg.settings || msg);
+        // strictLocks changes what other people may do: host only.
+        if (s.strictLocks !== undefined && roleOf(session, me) !== 'host') { delete s.strictLocks; peer.send({ v: 1, kind: 'error', code: 'lobby-denied', detail: 'strictLocks is host only' }); }
         applySettings(session, s);
         persistMeta(session);
         logEvent('lobby-settings', `by ${me}`, session.sessionId, me);
@@ -1755,6 +1936,13 @@ function createServer(opts?: ServerOpts): {
         const me = memberId(peer, session);
         if (!session || !me) break;
         const ent = String(msg.entityId || '');
+        if (!ent && msg.kind === 'lock.release') {
+          // Empty id on release = drop every lock I hold (additive: this used to be an error).
+          let any = false;
+          for (const [e2, l2] of Array.from(session.locks)) if (l2.clientId === me) { session.locks.delete(e2); any = true; }
+          if (any) broadcastLocks(session);
+          break;
+        }
         if (!ent) { peer.send({ v: 1, kind: 'error', code: 'lock-missing-entity' }); break; }
         if (ent.length > 64) { peer.send({ v: 1, kind: 'error', code: 'lock-bad-entity' }); break; }
         let changed = false;
@@ -1769,6 +1957,7 @@ function createServer(opts?: ServerOpts): {
             changed = true;
           } else if (existing.clientId === me) {
             existing.since = Date.now(); // refresh, no state change
+            if (existing.soft) { existing.soft = false; changed = true; } // an explicit request pins it
           } else {
             // Denied: say so to the requester, instead of a silent no-op.
             peer.send({ v: 1, kind: 'lock.denied', entityId: ent, holder: existing.clientId });
@@ -1777,12 +1966,7 @@ function createServer(opts?: ServerOpts): {
           const existing = session.locks.get(ent);
           if (existing && existing.clientId === me) { session.locks.delete(ent); changed = true; }
         }
-        if (changed) {
-          broadcast(session, {
-            v: 1, kind: 'lock.state',
-            locks: Array.from(session.locks.entries()).map(([entityId, l]) => ({ entityId, clientId: l.clientId }))
-          }, null);
-        }
+        if (changed) broadcastLocks(session);
         break;
       }
 
@@ -2282,14 +2466,14 @@ function createServer(opts?: ServerOpts): {
         catch (_) { dbg(`bad json ${peerLabel}: ${text.slice(0, 120)}`); peer.send({ v: 1, kind: 'error', code: 'bad-json' }); return; }
         if (peer.bucket && !peer.bucket.take()) {
           peer.dropped += 1;
-          if (peer.dropped % 100 === 1) peer.send({ v: 1, kind: 'error', code: 'rate-limited' });
+          if (peer.dropped % 100 === 1) { const r = cleanReqId(msg && msg.reqId); peer.send(r === null ? { v: 1, kind: 'error', code: 'rate-limited' } : { v: 1, kind: 'error', code: 'rate-limited', reqId: r }); }
           if (peer.dropped > 2000) violate(1008, 'message flood');
           return;
         }
         peer.dropped = 0;
         dbg(`msg ${peerLabel}: kind=${msg && msg.kind}`);
         try { handleMessage(peer, msg, sessions); }
-        catch (e) { peer.send({ v: 1, kind: 'error', code: 'internal', detail: e instanceof Error ? (e.message || String(e)) : String(e) }); }
+        catch (e) { { const r = cleanReqId(msg && msg.reqId); peer.send(r === null ? { v: 1, kind: 'error', code: 'internal', detail: e instanceof Error ? (e.message || String(e)) : String(e) } : { v: 1, kind: 'error', code: 'internal', detail: e instanceof Error ? (e.message || String(e)) : String(e), reqId: r }); } }
       };
       socket.on('data', (chunk: Buffer) => {
         if (!peer.alive) return;
@@ -2385,10 +2569,11 @@ function createServer(opts?: ServerOpts): {
         for (const [ent, l] of s.locks) {
           const touched = Math.max(l.since, lockTouch.get(s.sessionId + '|' + l.clientId) || 0);
           if (now - touched > LOCK_TTL_MS) { s.locks.delete(ent); changed = true; }
+          // A soft (automatic) lock also lapses when its holder stops EDITING,
+          // presence heartbeats notwithstanding.
+          else if (l.soft && now - l.since > LOCK_IDLE_MS) { s.locks.delete(ent); changed = true; }
         }
-        if (changed) {
-          broadcast(s, { v: 1, kind: 'lock.state', locks: Array.from(s.locks.entries()).map(([entityId, l]) => ({ entityId, clientId: l.clientId })) }, null);
-        }
+        if (changed) broadcastLocks(s);
       }
       // Sessions nobody is connected to for a while are unloaded from memory
       // (their ops, meta and snapshots stay on disk and come back on the next

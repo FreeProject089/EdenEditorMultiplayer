@@ -20,6 +20,8 @@
     missionNamespace setVariable ["EEM_uuidToEden", createHashMap];
     missionNamespace setVariable ["EEM_edenToUuid", createHashMap];
     missionNamespace setVariable ["EEM_baseline", createHashMap];
+    missionNamespace setVariable ["EEM_connReady", false];
+    missionNamespace setVariable ["EEM_missionReady", false];
     missionNamespace setVariable ["EEM_myOps", []];
     missionNamespace setVariable ["EEM_myPreimages", createHashMap];
     missionNamespace setVariable ["EEM_redoStack", []];

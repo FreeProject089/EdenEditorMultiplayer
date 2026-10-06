@@ -59,8 +59,27 @@ async function test(port: number): Promise<string> {
   assert.deepStrictEqual(st.position, [7, 7, 0], 'transform survives');
   assert.strictEqual(st.attrs && st.attrs.name, 'Merged', 'attribute survives (merge)');
 
+  // The loser is told: whoever's transform arrived second overrode the other's,
+  // and the OVERRIDDEN author gets op.overridden naming who did it.
+  const ent4 = newEntId();
+  A.local(makeOp({ sessionId: 'sess_conf', entityId: ent4, type: 'entity.create',
+    payload: { kind: 'Object', class: 'B_Soldier_F', position: [0, 0, 0] } }));
+  await A.waitForRevision(10); await B.waitForRevision(10);
+  A.local(makeOp({ sessionId: 'sess_conf', entityId: ent4, type: 'entity.transform', payload: { position: [31, 0, 0] } }));
+  B.local(makeOp({ sessionId: 'sess_conf', entityId: ent4, type: 'entity.transform', payload: { position: [32, 0, 0] } }));
+  await A.waitForRevision(12); await B.waitForRevision(12);
+  await new Promise((r) => setTimeout(r, 150));
+  const lostA = A.broadcasts.find((m) => m.kind === 'op.overridden' && m.entityId === ent4);
+  const lostB = B.broadcasts.find((m) => m.kind === 'op.overridden' && m.entityId === ent4);
+  assert.ok(!!lostA !== !!lostB, 'exactly one client is told its change was overridden');
+  const note = (lostA || lostB) as Record<string, unknown>;
+  assert.strictEqual(note.entityId, ent4, 'notice names the entity');
+  assert.strictEqual(note.by, lostA ? 'cli_B' : 'cli_A', 'and the author who overrode it');
+  assert.ok(typeof note.byName === 'string' && note.byName, 'with a display name');
+  assert.ok(Number.isInteger(note.yourRevision), 'and the revision that was overridden');
+
   A.close(); B.close();
-  return 'conflicts: LWW + delete-wins + attr/transform merge OK';
+  return 'conflicts: LWW + delete-wins + attr/transform merge + overridden notice OK';
 }
 
 module.exports = { test };

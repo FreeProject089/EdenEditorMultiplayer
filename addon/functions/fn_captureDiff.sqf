@@ -66,8 +66,21 @@
         missionNamespace setVariable ["EEM_baseline", _now];
     };
 
+    // Connections and mission attributes ride after the entity ops, so a link
+    // never reaches a peer before its endpoints. Skipped on a truncated pass.
+    if (!_limited) then {
+        _ops append (call EEM_fnc_captureConns);
+        _ops append (call EEM_fnc_captureMission);
+    };
+
     // Idempotency is enforced inside EEM_fnc_sendOp / the seen-op filter.
+    // Every op of this window is ONE user action: they share a batch id, which is
+    // what undo/redo operate on (a unit, its auto group and their link are three
+    // ops but a single "undo my last change").
+    private _batch = "";
+    if ((count _ops) > 0) then { _batch = call EEM_fnc_newOpId; };
     {
+        _x set ["batch", _batch];
         [_x] call EEM_fnc_sendOp;
     } forEach _ops;
     missionNamespace setVariable ["EEM_capturingSince", -1];
