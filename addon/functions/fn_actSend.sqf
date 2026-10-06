@@ -12,6 +12,7 @@
         ["clientId", missionNamespace getVariable ["EEM_clientId", ""]]
     ];
     { _m set [_x, _y]; } forEach _extra;
+    _m set ["reqId", (call EEM_fnc_actReqId)];
     ["EEM", "send", [([_m] call EEM_fnc_msgToJson)]] call EEM_fnc_extCall;
     diag_log text format ["[EEM] act sent %1", _kind];
     true

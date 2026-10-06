@@ -24,6 +24,7 @@ class CfgFunctions {
         class Core {
             file = "\eem\functions";
             class preInit { preInit = 1; };
+            class preStart { preStart = 1; };
         };
         class Identity {
             file = "\eem\functions";
@@ -41,6 +42,7 @@ class CfgFunctions {
         class Snapshot {
             file = "\eem\functions";
             class getAttr {};
+            class attrOr {};
             class hashEntity {};
             class resolveEnt {};
             class snapshotLocal {};
@@ -56,6 +58,34 @@ class CfgFunctions {
             class makeCreateOp {};
             class makeUpdateOps {};
             class makeDeleteOp {};
+            class makeConnOp {};
+            class makeMissionOp {};
+            class captureConns {};
+            class captureMission {};
+            class resolveAny {};
+            class entAlive {};
+            class edenAny {};
+            class extSpec {};
+            class extValid {};
+            class groupAttrRead {};
+            class extRead {};
+            class extWrite {};
+            class setAttrAny {};
+            class unitGroup {};
+            class groupPending {};
+            class groupMark {};
+            class hashAny {};
+            class connRaw {};
+            class kindOfUuid {};
+            class groupAdopt {};
+            class groupMaterialize {};
+            class groupSweep {};
+            class applyCreateGroup {};
+            class connKey {};
+            class connKeys {};
+            class connRebase {};
+            class missionAttrList {};
+            class missionAttrSnap {};
             class newOpId {};
         };
         class Apply {
@@ -102,6 +132,20 @@ class CfgFunctions {
             class lockRequest {};
             class lockRelease {};
             class onLockState {};
+            class lockSweep {};
+            class lockWarn {};
+            class onOverridden {};
+        };
+        // Desync auto-heal: per-entity digests, repair only what differs.
+        class Heal {
+            file = "\eem\functions";
+            class healStart {};
+            class healOnDigests {};
+            class healOnEntities {};
+            class healApplyEntity {};
+            class healFinish {};
+            class healLine {};
+            class healLocal {};
         };
         // Live view of the other Eden users, missing content, terrain check and
         // the SQF entry points behind the in-game panel (K1-K6).
@@ -140,6 +184,7 @@ class CfgFunctions {
             class actGuard {};
             class actSid {};
             class actSend {};
+            class actReqId {};
             class actValidName {};
             class actLobbyCreate {};
             class actLobbyJoin {};
@@ -152,6 +197,15 @@ class CfgFunctions {
             class actSnapshotList {};
             class actSnapshotRestore {};
             class actSnapshotDiff {};
+            class saveName {};
+            class saveSqm {};
+            class saveBackup {};
+            class saveList {};
+            class saveRestore {};
+            class backupCapture {};
+            class backupPad {};
+            class backupNow {};
+            class backupStart {};
             class actIdentitySet {};
             class actPrefsSet {};
             class actServerSet {};
@@ -161,6 +215,10 @@ class CfgFunctions {
         class Menu {
             file = "\eem\functions";
             class menuStatus {};
+            class menuOpen {};
+            class menuUndo {};
+            class menuRedo {};
+            class perfNote {};
             class menuRefresh {};
             class menuOnLoad {};
             class menuWire {};
@@ -189,6 +247,7 @@ class CfgFunctions {
     // did NOT remove them. They survived a first pass that assumed otherwise.
     class undoMyLast {};
     class redoMyLast {};
+    class batchTail {};
     class menuBranchCreate {};
     class menuBranchSwitch {};
     class menuBranchMerge {};
@@ -258,6 +317,12 @@ class CfgFunctions {
             class mainStart {};
             class mainStop {};
             class intentEden {};
+            class intentEdenNext {};
+            class intentEdenPick {};
+            class intentWorld {};
+            class intentWorldPlan {};
+            class edenLeave {};
+            class stateNotify {};
         };
         // GENERATED from theme/tokens.json by tools/gen_theme.cjs
         class Theme {
@@ -369,39 +434,39 @@ class display3DEN {
                     text = "EEM Sync status...";
                     tooltip = "Open the EEM panel: session, collaborators and the action buttons";
                     opensNewWindow = 1;
-                    action = "[] call EEM_fnc_menuStatus;";
+                    action = "['status'] call EEM_fnc_menuOpen;";
                 };
                 class EEM_Connect {
                     text = "EEM Connect";
                     tooltip = "Ask the server for a session code, then join that session";
-                    action = "[] call EEM_fnc_menuConnect;";
+                    action = "['sessions', 'connect'] call EEM_fnc_menuOpen;";
                 };
                 class EEM_Disconnect {
                     text = "EEM Disconnect";
                     tooltip = "Leave the session. Your local objects are kept; remote changes simply stop";
-                    action = "[] call EEM_fnc_menuDisconnect;";
+                    action = "['sessions', 'disconnect'] call EEM_fnc_menuOpen;";
                 };
                 class EEM_UndoMine {
                     text = "Undo my last change";
                     tooltip = "Submit the inverse of your most recent change. Everyone sees it, and it is logged";
-                    action = "[] call EEM_fnc_undoMyLast;";
+                    action = "[] call EEM_fnc_menuUndo;";
                 };
                 class EEM_RedoMine {
                     text = "Redo my last change";
                     tooltip = "Re-submit a change you just undid";
-                    action = "[] call EEM_fnc_redoMyLast;";
+                    action = "[] call EEM_fnc_menuRedo;";
                 };
                 class EEM_SnapSave {
                     text = "EEM Save snapshot";
                     tooltip = "Store the current state on the server, for anyone in the session to restore later";
-                    action = "[] call EEM_fnc_menuSaveSnapshot;";
+                    action = "['snapshots', 'save'] call EEM_fnc_menuOpen;";
                 };
                 // fn_menuSnapshots existed and worked, but nothing in the menu
                 // called it: unreachable code that had a real job to do.
                 class EEM_SnapList {
                     text = "EEM List snapshots";
                     tooltip = "Ask the server which snapshots it holds. The answer is written to the RPT, not to a window";
-                    action = "[] call EEM_fnc_menuSnapshots;";
+                    action = "['snapshots'] call EEM_fnc_menuOpen;";
                 };
                 class EEM_SnapRestore {
                     text = "EEM Restore latest snapshot";
@@ -409,7 +474,7 @@ class display3DEN {
                     // It now confirms on a second press instead of firing on a
                     // single misclick.
                     tooltip = "REPLACE this mission with the latest server snapshot. Asks for confirmation";
-                    action = "[] call EEM_fnc_menuRestore;";
+                    action = "['snapshots', 'restore'] call EEM_fnc_menuOpen;";
                 };
                 class EEM_Verify {
                     text = "EEM Verify sync";
@@ -422,12 +487,12 @@ class display3DEN {
                 class EEM_BranchList {
                     text = "EEM List branches / current";
                     tooltip = "Show the branch list; toggles: the first press queries the server, later presses print the answer";
-                    action = "[] call EEM_fnc_menuBranches;";
+                    action = "['git'] call EEM_fnc_menuOpen;";
                 };
                 class EEM_BranchNew {
                     text = "EEM New branch";
                     tooltip = "Fork the current main head. Without a name, one is generated from your profile name";
-                    action = "[] call EEM_fnc_menuBranchCreate;";
+                    action = "['git', 'create'] call EEM_fnc_menuOpen;";
                 };
                 class EEM_BranchSwitch {
                     text = "EEM Switch branch (REBUILDS mission)";
@@ -435,7 +500,7 @@ class display3DEN {
                     // branch, which rebuilt the whole mission in order to
                     // change nothing. It now requires a name and says so.
                     tooltip = "Rebuild this mission from another branch. Needs a branch name, and confirms first";
-                    action = "[] call EEM_fnc_menuBranchSwitch;";
+                    action = "['git', 'switch'] call EEM_fnc_menuOpen;";
                 };
                 class EEM_BranchMerge {
                     text = "EEM Merge branch into main";
@@ -447,7 +512,7 @@ class display3DEN {
                     // (security/semgrep-sqf.yml) and would otherwise fire on
                     // the very line documenting the bug.
                     tooltip = "Host/admin. Needs a branch name; optional strategy: ours (default), theirs, fail";
-                    action = "[] call EEM_fnc_menuBranchMerge;";
+                    action = "['git', 'merge'] call EEM_fnc_menuOpen;";
                 };
             };
         };

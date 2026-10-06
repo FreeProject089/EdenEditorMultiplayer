@@ -372,6 +372,92 @@ async function k4Activity(port: number, done: string[]): Promise<void> {
   done.push('K4 op attribution + coalesced activity');
 }
 
+// ------------------------------------------------------------- history (who changed what)
+async function k4History(port: number, done: string[]): Promise<void> {
+  type HRow = { revision: number; clientId: string; author: string; color: string; type: string; kind: string; entityId: string; text: string; at: number; branch: string };
+  type HData = { branch: string; branches: string[]; total: number; window: number; entries: HRow[]; authors: { clientId: string; name: string; color: string; count: number; lastAt: number; kinds: Record<string, number> }[]; entity: null | { entityId: string; total: number; changes: HRow[] } };
+  const sid = 'sess_fs_hist_' + RUN;
+  const { host: H } = await createSession(port, sid, 'fs_h_host', {});
+  const A = await join(port, sid, 'fs_h_alice', 'Alice');
+  send(A, { kind: 'lobby.update', color: '#336699' });
+  await sleep(150);
+  const [e1, e2] = [eid(), eid()];
+  create(H, e1, 'B_Soldier_F', [0, 0, 0]);
+  create(H, e2, 'B_Soldier_F', [1, 1, 1]);
+  await until('both exist', () => !!A.state.entities[e1] && !!A.state.entities[e2]);
+  move(A, e1, [5, 5, 0]); move(A, e1, [6, 6, 0]); move(A, e2, [9, 9, 9]);
+  await until('moves applied', () => posOf(H, e1) === '[6,6,0]' && posOf(H, e2) === '[9,9,9]');
+  const mem = await observer(port, sid, 'fs_h_member');
+  const raw = new WsClient();
+  await raw.connect(port);
+  let rid = 100;
+  const q = async (c: WsClientLike, params: Record<string, unknown>, view?: string): Promise<WsMessage> => {
+    c.send({ v: 1, kind: 'ui.query', reqId: ++rid, view: view || 'history', params } as WsMessage);
+    return c.nextKind('ui.result', 3000);
+  };
+  // A joined member (A) queries; the raw socket is a non-member of a public room.
+  const r1 = await q(mem.ws, { sessionId: sid });
+  assert.strictEqual(r1.ok, true, 'history answers a member: ' + String(r1.error));
+  const d1 = r1.data as HData;
+  assert.strictEqual(d1.branch, 'main');
+  assert.ok(d1.branches.includes('main'));
+  assert.strictEqual(d1.total, 5, 'five ops on main: ' + d1.total);
+  assert.strictEqual(d1.window, 5);
+  assert.deepStrictEqual(d1.entries.map((e) => e.kind), ['move', 'move', 'move', 'create', 'create'], 'newest first, kinds mapped');
+  const al = d1.authors.find((a) => a.clientId === 'fs_h_alice');
+  assert.ok(al && al.count === 3 && al.name === 'Alice' && al.color === '#336699' && al.kinds.move === 3, 'author summary: ' + JSON.stringify(al));
+  const ho = d1.authors.find((a) => a.clientId === 'fs_h_host');
+  assert.ok(ho && ho.count === 2 && ho.kinds.create === 2, 'host summary');
+  assert.strictEqual(d1.entity, null, 'no entity unless asked');
+  assert.ok(d1.entries.every((e) => e.entityId && e.text && e.at > 0 && /^#[0-9a-f]{6}/.test(e.color)), 'rows are complete');
+  // The window bounds entries and authors, total stays whole.
+  const r2 = await q(mem.ws, { sessionId: sid, limit: 2 });
+  const d2 = r2.data as HData;
+  assert.deepStrictEqual([d2.window, d2.total, d2.entries.length], [2, 5, 2]);
+  assert.strictEqual(d2.authors.reduce((n, a) => n + a.count, 0), 2, 'authors cover the window only');
+  assert.strictEqual(((await q(mem.ws, { sessionId: sid, limit: 100000 })).data as HData).window, 5, 'limit is clamped, not an error');
+  // One entity: its own changes, newest first, with who and what.
+  const d3 = (await q(mem.ws, { sessionId: sid, entityId: e1 })).data as HData;
+  assert.ok(d3.entity && d3.entity.entityId === e1 && d3.entity.total === 3, 'entity total: ' + JSON.stringify(d3.entity));
+  assert.deepStrictEqual(d3.entity!.changes.map((c) => [c.author, c.kind]), [['Alice', 'move'], ['Alice', 'move'], ['fs_h_host', 'create']]);
+  const d4 = (await q(mem.ws, { sessionId: sid, entityId: 'ent_nobody' })).data as HData;
+  assert.deepStrictEqual([d4.entity!.total, d4.entity!.changes.length], [0, 0], 'an unknown entity is an empty history, not an error');
+  // Bad input is refused, never guessed.
+  assert.strictEqual((await q(mem.ws, { sessionId: sid, entityId: 'x'.repeat(65) })).error, 'bad-request');
+  assert.strictEqual((await q(mem.ws, { sessionId: sid, entityId: 'a b"c' })).error, 'bad-request');
+  assert.strictEqual((await q(mem.ws, { sessionId: sid, entityId: 5 })).error, 'bad-request');
+  assert.strictEqual((await q(mem.ws, { sessionId: sid, branch: 'nope' })).error, 'unknown-branch');
+  assert.strictEqual((await q(mem.ws, { sessionId: sid, branch: { a: 1 } })).error, 'unknown-branch');
+  assert.strictEqual((await q(mem.ws, { sessionId: 'nope_nope' })).error, 'unknown-session');
+  // Branches are separate histories.
+  await ask(A, { kind: 'branch.create', name: 'hist-b' }, 'branch.state');
+  await switchTo(A, 'hist-b');
+  move(A, e2, [3, 3, 3]);
+  await until('branch op acked', () => A.lastSeq >= 1);
+  await sleep(100);
+  mem.ws.send({ v: 1, kind: 'branch.switch', sessionId: sid, name: 'hist-b' } as WsMessage);
+  { const bs = await mem.ws.nextKind('branch.state', 3000).catch((e: Error) => { throw new Error('viewer branch.switch: ' + e.message); }); assert.ok(bs); }
+  const onB = (await q(mem.ws, { sessionId: sid })).data as HData;
+  assert.strictEqual(onB.branch, 'hist-b', 'defaults to the caller branch');
+  assert.strictEqual(onB.total, 1);
+  assert.strictEqual(onB.entries.length, 1);
+  const onMain = (await q(mem.ws, { sessionId: sid, branch: 'main' })).data as HData;
+  assert.strictEqual(onMain.total, 5, 'main is unaffected by the other branch');
+  // Membership: a stranger reads a public room, but not a private one.
+  assert.strictEqual((await q(raw, { sessionId: sid })).ok, true, 'public room is readable');
+  const sid2 = 'sess_fs_hist_priv_' + RUN;
+  const pr = await createSession(port, sid2, 'fs_h_priv', { visibility: 'private' });
+  const denied = await q(raw, { sessionId: sid2 });
+  assert.deepStrictEqual([denied.ok, denied.error], [false, 'forbidden'], 'a non-member cannot read a private session history');
+  const prm = await observer(port, sid2, 'fs_h_privmem');
+  assert.strictEqual((await q(prm.ws, { sessionId: sid2 })).ok, true, 'its member can');
+  prm.ws.close();
+  assert.ok(!('history' in (A.state as object)), 'the client state is untouched');
+  raw.close(); mem.ws.close();
+  for (const c of [H, A, pr.host]) c.close();
+  done.push('history view (authors, kinds, entity, bounds, membership)');
+}
+
 // ---------------------------------------------------------------------- K5 branches
 async function k5Branches(port: number, done: string[]): Promise<void> {
   const sid = 'sess_fs_br_' + RUN;
@@ -923,13 +1009,47 @@ async function k7NotPersisted(done: string[]): Promise<void> {
   done.push('K7 frames are never stored nor revisioned');
 }
 
+async function kReqId(port: number, done: string[]): Promise<void> {
+  const sid = 'sess_fs_rid_' + RUN;
+  const { host: H } = await createSession(port, sid, 'fs_rid_host', {});
+  void H;
+  const { ws } = await observer(port, sid, 'fs_rid_obs');
+  const take = async (kind: string): Promise<WsMessage> => ws.nextKind(kind);
+  // success: a direct reply echoes the id
+  ws.send({ v: 1, kind: 'branch.list', sessionId: sid, reqId: 'r-ok_1' } as unknown as WsMessage);
+  const bl = await take('branch.list');
+  assert.strictEqual(bl.reqId, 'r-ok_1', 'direct reply echoes reqId');
+  ws.send({ v: 1, kind: 'ping', reqId: 'p1' } as unknown as WsMessage);
+  assert.strictEqual((await take('pong')).reqId, 'p1', 'pong echoes reqId');
+  // error: echoed on the error frame
+  ws.send({ v: 1, kind: 'branch.delete', sessionId: sid, name: 'nope', reqId: 'r-err' } as unknown as WsMessage);
+  const er = await take('error');
+  assert.strictEqual(er.reqId, 'r-err', 'error echoes reqId');
+  // absent when not sent
+  ws.send({ v: 1, kind: 'branch.list', sessionId: sid } as unknown as WsMessage);
+  const nb = await take('branch.list');
+  assert.ok(!('reqId' in nb), 'no reqId when none was sent');
+  // invalid values are dropped (too long, bad chars, wrong type)
+  for (const bad of ['x'.repeat(33), 'a b', 'a"b', 7, {}, '']) {
+    ws.send({ v: 1, kind: 'branch.list', sessionId: sid, reqId: bad } as unknown as WsMessage);
+    const r = await take('branch.list');
+    assert.ok(!('reqId' in r), 'invalid reqId dropped: ' + JSON.stringify(bad));
+  }
+  ws.send({ v: 1, kind: 'branch.delete', sessionId: sid, name: 'nope', reqId: 'a b' } as unknown as WsMessage);
+  assert.ok(!('reqId' in (await take('error'))), 'invalid reqId dropped on error');
+  ws.close();
+  done.push('reqId echoed on replies and errors, dropped when invalid');
+}
+
 async function test(port: number): Promise<string> {
   const done: string[] = [];
   await k1Lobby(port, done);
   await k2Content(port, done);
   await k3Presence(port, done);
   await k7Live(port, done);
+  await kReqId(port, done);
   await k4Activity(port, done);
+  await k4History(port, done);
   await k5Branches(port, done);
   await k5Snapshots(port, done);
   await adminRoutes(done);

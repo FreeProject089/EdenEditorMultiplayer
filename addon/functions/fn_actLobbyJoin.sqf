@@ -29,6 +29,7 @@
     if ((_sid != "") && {_sid == _cur}) then { _since = missionNamespace getVariable ["EEM_lastApplied", 0]; };
     if ((_sid != "") && {_sid != _cur}) then { ["session"] call EEM_fnc_resetSessionState; };
     private _m = [_sid, _code, _pass, _since] call EEM_fnc_joinMsg;
+    _m set ["reqId", (call EEM_fnc_actReqId)];
     [_m, _sid] call EEM_fnc_identityAttach;
     missionNamespace setVariable ["EEM_joined", false];
     uiNamespace setVariable ["EEM_panelJoinedSid", ""];

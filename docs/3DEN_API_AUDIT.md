@@ -661,3 +661,87 @@ native header, LED, status word and Close belong to the fallback path (`fn_panel
 the control's pixel height (16 px per 1000 px, 15..32 px). `tools/config_geometry.py` evaluates the
 `safeZone*` expressions for 16:9 and 21:9 at safe zones of 1.0 and 0.75 (a model: it assumes the safe
 zone is the centred fraction of the screen; real values depend on the UI size setting).
+
+## Read from the game configs, 2026-10-06
+
+Source: the game's own PBOs, read-only, with `tools/arma_config_dump.py` (PBO reader plus a raP
+`config.bin` to text converter, no dependency):
+
+```
+python tools/arma_config_dump.py "<Arma 3>/Addons/ui_f.pbo"  --out <dir>
+python tools/arma_config_dump.py "<Arma 3>/Addons/3den.pbo"  --out <dir>
+python tools/arma_config_dump.py "<Arma 3>/Addons/ui_f.pbo"  --entry scripts/GUI/RscDisplayMain.sqf --out <dir>
+python tools/arma_config_dump.py "<Arma 3>/Addons/3den.pbo"  --list
+```
+
+Re-run it after a game update and diff the output to see what moved. These are config and script
+FACTS; none of them is an engine-run result (see the end of this section).
+
+**Main menu (`ui_f.pbo` config.bin).**
+
+| Fact | Value |
+|---|---|
+| Display | `RscDisplayMain : RscStandardDisplay`, `idd = 0`, `scriptName "RscDisplayMain"` |
+| Editor entry | `RscDisplayMain >> Controls >> GroupSingleplayer >> Controls >> Editor : Campaigns`, `idc = 142`, text `$STR_A3_RscDisplayMain_ButtonEditor`, `onbuttonclick = ""` (the action is native). The group is `GroupSingleplayer`, `idc = 1001` |
+| BI itself presses it | `scripts\GUI\RscDisplayMain.sqf`: the Editor spotlight (group 3) does `ctrlactivate (_display displayctrl IDC_SP_EDITOR)`, so `(findDisplay 0) displayCtrl 142` + `ctrlActivate` is the route BI uses |
+| Island screen | `RscDisplaySelectIsland : RscStandardDisplay`, no `idd` in the config. Controls: `IslandsBox : RscListBox` `idc = 101` (rows carry `lbData` = CfgWorlds class; the script reads `_ctrl lbdata _cursel`), title `idc = 24691`, `ButtonContinue : RscButtonMenuOK` `idc = 1`, `ButtonCancel` `idc = 2`, `ButtonPurchase` `idc = 107` |
+| Selection reading | `scripts\GUI\RscDisplaySelectIsland.sqf` adds an `lbselchanged` handler on idc 101; the engine reads the current row when idc 1 is activated |
+| Top row geometry | with `u = pixelW * pixelGrid * 2`: BI row `y = safezoneY + 2u`, `h = 2u` (Exit idc 106 at the right edge, TitleSession idc 1015 left of it); Profile/Session group idc 1005 below; `AllMissions` idc 104 at the bottom centre, `Footer` along the bottom |
+
+**Main menu z-order.** `RscDisplayMain` draws `ControlsBackground` (MouseArea, BackgroundLeft/Right,
+Picture), then `Controls` in config order (BackgroundSpotlight, Spotlight1-3, SpotlightPrev/Next,
+BackgroundBar, Logo, Title*/TitleIcon*/Group*, TitleSession, GroupSession, Exit, Info*, Footer,
+AllMissions, ProofsOfConcept), then what the `onLoad` script ctrlCreates (custom spotlight groups
+`RscMainMenuSpotlight`, warning panels, RscVideo inside groups). A control created later with
+`display ctrlCreate [...]` is appended after all of them and so draws on top; only a later ctrlCreate
+(by BI or by a mod) can cover it, hence the re-create in `fn_mainButton`. The config offers no layer
+concept for `RscDisplayMain`; a layer (`cutRsc`) would need a config patch, which we avoid.
+
+**Display3DEN (`3den.pbo` config.bin).** `Display3DEN`, `idd = 313`. The menu strip is
+`Controls >> MenuStrip` (`idc = 120`), its items carry `data = "<action>"` (the name for
+`do3DENAction`) and sometimes an `action =` script:
+
+| Item | `data` | `action` / note |
+|---|---|---|
+| `MissionNew` (File > New) | `"MissionNew"` | `opensNewWindow = 1`, shortcut Ctrl+N; opens `Display3DENNew` |
+| `Exit` | `"Exit3DEN"` | |
+| `Map` | `"ToggleMap"` | CheckBox, key 50 (the 2D map view) |
+| `MapTextures` | `"ToggleMapTextures"` | CheckBox, Ctrl+T; map view only |
+| `MapIDs` | `"MapIDs"` | `enable = 0` (disabled) |
+| `ToggleLocations` | `"ToggleLocations"` | `action = "[] call bis_fnc_3DENDrawLocations;"` |
+| `ToggleVegetation` | `"ToggleVegetation"` | CheckBox, Ctrl+V |
+| `InterfaceToggle` | `"InterfaceToggle"` | `action = ... 'showInterface' call BIS_fnc_3DENInterface` |
+
+The View menu list is `{"ViewRandom","ViewSelected","ViewPlayer","Map","MapTextures","VisionMode",
+"ToggleFlashlight","ToggleLocations","ToggleVegetation","Search","Interface"}`.
+
+**The location label (the "Camp Rogain" text).** `3den.pbo Functions\fn_3DENDrawLocations.sqf`:
+a `draw3D` mission event handler draws, for every `nameVillage/nameCity/nameCityCapital` location within
+2000 m of the Eden camera, `drawIcon3D` with `\a3\3DEN\Data\Displays\Display3DEN\PanelLeft\location_ca.paa`
+(the pin) and `text _x` (white text), but only while
+`uiNamespace getVariable "bis_fnc_3DENDrawLocations_show"` is true. Calling the function with no
+argument flips the flag. That matches the measured symptom (white text with a pin, drawn after the UI),
+so `fn_menuScene` now saves that flag, sets it to false while the panel is open and restores it on
+close. `set3DENIconsVisible` / `set3DENLinesVisible` never touched it. No blind `do3DENAction` toggle is
+needed, so `EEM_hideActions` stays an empty opt-in list.
+
+**New scenario / change terrain.** `Display3DENNew : DisplaySimulated`, `idd = 316`: `IslandsBox`
+`idc = 101` (`lbData` = world class; its `onLoad` pre-selects `worldName`), `ButtonContinue : ctrlButtonOK`
+`idc = 1`, `ButtonCancel` `idc = 2`, `ButtonPurchase` idc 107, title idc 24691.
+`UI\Displays\display3DENNew.sqf` only handles `lbselchanged` (name, author, picture, lng/lat); the
+scenario creation on Continue is native ("this is now moved to the engine" in `display3DEN.sqf`). So the
+scripted route is `do3DENAction "MissionNew"`, wait for display 316, `lbSetCurSel` the row whose `lbData`
+is the wanted world, `ctrlActivate (display displayCtrl 1)`. `fn_edenLeave` does that and falls back to
+`closeDisplay 2` plus the main-menu path when display 316 does not appear within 8 s.
+
+**Code changes that rely on these facts:** `fn_intentEden` (idc 142 and idc 101/24691/1, text scan kept
+as logged fallback), `fn_intentEdenPick` (lbData on idc 101, Continue idc 1), `fn_edenLeave` (MissionNew
+route), `fn_menuScene` (location flag), `fn_mainButton` (positions from the BI row geometry).
+
+**Still UNVERIFIED (needs an engine run).** That `ctrlActivate` on idc 142 from our script opens the
+island screen; the island display's `idd` (absent from the config, detected by its controls instead);
+that `do3DENAction "MissionNew"` opens display 316 without a prompt and Continue switches terrain
+without leaving Eden; that the location flag is the only source of the label; the final pixel position
+of the main-menu button on 16:9 and 21:9. RPT lines to look for: `intentEden: route: Editor found by idc 142`,
+`route: island display found by idc 101/24691/1`, `pick: selected row N by lbData`, `pick: Continue activated`,
+`edenLeave: scripted: display 316 is up`, `menuScene: location labels ... were`, `mainButton: EEM button on top`.

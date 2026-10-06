@@ -17,7 +17,7 @@
 import { t, setLang, getLang, LANGS } from './i18n.js';
 import { renderMarkdown } from './markdown.js';
 import {
-  $, el, icon, toast, api, post, every, ago, busy, setStatus, confirmClick, button, errText, peerColors
+  $, el, icon, toast, api, post, every, ago, busy, setStatus, confirmClick, button, errText
 } from './kit.js';
 import { initConsole, enterConsole, focusSession, consoleRevision } from './console.js';
 import { initIdentity } from './identity.js';
@@ -42,7 +42,7 @@ function applyI18n(root) {
   // The rail collapses to icons under 1180px: the label becomes the tooltip.
   for (const tab of root.querySelectorAll('.tab')) {
     const label = tab.querySelector('.tab__txt');
-    if (label) tab.title = label.textContent;
+    if (label) { tab.title = label.textContent; tab.setAttribute('aria-label', label.textContent); }
   }
 }
 
@@ -150,6 +150,8 @@ function humanSize(n) {
 function showView(name, opts) {
   if (!VIEWS.includes(name)) return;
   state.view = name;
+  const appEl = document.getElementById('app');
+  if (appEl) appEl.dataset.view = name;
   for (const v of document.querySelectorAll('.view')) v.hidden = v.dataset.view !== name;
   for (const tab of document.querySelectorAll('.tab')) tab.setAttribute('aria-selected', String(tab.dataset.view === name));
   if (!opts || opts.hash !== false) {
@@ -168,7 +170,7 @@ function onEnter(name) {
   else if (name === 'sessions') { loadLobbies(); loadTerrains(); }
   else if (name === 'mods') reloadMods();
   else if (name === 'logs') loadLogs();
-  else if (name === 'setup') loadNet();
+  else if (name === 'setup') { loadNet(); loadServers(true); }
 }
 
 /** #console/<sessionId> opens the console on that session; #<view> opens a view. */
@@ -205,15 +207,8 @@ function tabKeys(e) {
   showView(tabs[i].dataset.view);
 }
 
-/** Grid-reference letters across the top of every map sheet. */
+/** Check marks inside the pre-flight rows. */
 function decorateSheets() {
-  for (const sheet of document.querySelectorAll('.sheet--map')) {
-    if (sheet.querySelector('.ruler')) continue;
-    const x = el('div', 'ruler ruler--x');
-    x.setAttribute('aria-hidden', 'true');
-    for (const c of 'ABCDEFGH') x.appendChild(el('span', null, c));
-    sheet.appendChild(x);
-  }
   for (const mark of document.querySelectorAll('.check__mark')) {
     if (mark.firstChild) continue;
     mark.append(icon('i-check', 'm-ok'), icon('i-cross', 'm-bad'), icon('i-warn', 'm-warn'));
@@ -271,9 +266,18 @@ function renderSpark() {
  *  is fine and the FIX when it is not; the tooltip carries both. */
 function setPfCheck(id, c) {
   if (!c) { setCheck(id, 'unknown', ''); return; }
-  setCheck(id, c.level === 'ok' ? 'ok' : (c.level === 'warn' ? 'warn' : 'err'), c.level === 'ok' ? c.detail : (c.fix || c.detail));
+  const bad = c.level !== 'ok';
+  // The server's detail is English: a failing row is shown with the translated
+  // headline (the full server text stays in the tooltip).
+  const heads = id === 'pfExt'
+    ? { warn: t('launcher.pf.fix.ext.warn'), err: t('launcher.pf.fix.ext.fail') }
+    : { warn: t('launcher.pf.fix.be.warn'), err: c.fix || c.detail };
+  const head = c.level === 'warn' ? heads.warn : heads.err;
+  setCheck(id, c.level === 'ok' ? 'ok' : (c.level === 'warn' ? 'warn' : 'err'), bad ? head : (id === 'pfBE' ? t('launcher.pf.fix.be.ok') : c.detail));
   const li = $('#' + id);
   if (li) li.title = c.fix ? c.detail + ' - ' + c.fix : c.detail;
+  const fix = li && $('#' + id + 'Fix');
+  if (fix) fix.hidden = !bad || id === 'pfBE';
 }
 
 async function loadPreflight() {
@@ -299,10 +303,16 @@ function renderPreflight() {
     else if (s.mod.outdated) setCheck('pfMod', 'warn', t('launcher.install.outdated'));
     else setCheck('pfMod', 'ok', s.mod.version ? 'v' + s.mod.version : t('launcher.install.upToDate'));
   }
+  const modFix = $('#pfModFix');
+  if (modFix) modFix.hidden = !(s && s.arma && (!s.mod.installed || s.mod.outdated));
   const c = state.client;
   if (c && c.reachable && c.server) setCheck('pfServer', 'ok', 'v' + c.server.server);
   else if (c && (c.tried || c.launcher !== '—')) setCheck('pfServer', 'err', t('launcher.server.downShort'));
   else setCheck('pfServer', 'unknown', '');
+  const stampEl = $('#serverStamp');
+  if (stampEl && (stampEl.dataset.state === 'ok' || stampEl.dataset.state === 'warn')) {
+    stampEl.dataset.state = document.querySelectorAll('#pfList .check[data-state="err"], #pfList .check[data-state="warn"]').length ? 'warn' : 'ok';
+  }
   if (!state.modsLoaded) setCheck('pfMods', 'unknown', '');
   else if (state.needsPreset > 0) setCheck('pfMods', 'warn', t('launcher.pf.needPreset', state.needsPreset));
   else setCheck('pfMods', 'ok', state.enabledCount > 0 ? t('launcher.pf.modsN', state.enabledCount, state.onCommandLine) : t('launcher.pf.modsNone'));
@@ -1557,6 +1567,80 @@ async function setNet(patch, btn) {
   });
 }
 
+// ---- saved servers ----------------------------------------------------------
+// The list comes from /api/servers; "probe" asks the launcher to call /v1/info of each
+// STORED server (never a URL typed here). One probe in flight at a time.
+let srvProbing = false;
+
+function renderServers(list, active, probes) {
+  const ul = $('#srvList');
+  ul.textContent = '';
+  if (!list.length) { ul.appendChild(el('li', 'note note--tight', t('launcher.srv.none'))); return; }
+  for (const s of list) {
+    const li = el('li', 'srvlist__row');
+    li.appendChild(el('span', 'srvlist__name', s.name));
+    const p = probes && probes[s.id];
+    const meta = el('span', 'srvlist__meta mono', s.url + (p ? ' - ' + (p.ok ? t('launcher.srv.up', p.ms, p.serverVersion || '?', p.sessions === null || p.sessions === undefined ? '?' : p.sessions) : t('launcher.srv.down', p.detail)) : ''));
+    li.appendChild(meta);
+    const chip = el('span', 'chip', s.id === active ? t('launcher.srv.active') : '');
+    chip.dataset.state = p ? (p.ok ? 'ok' : 'err') : 'unknown';
+    li.appendChild(chip);
+    if (s.id !== active) {
+      const use = el('button', 'btn btn--secondary btn--sm', t('launcher.srv.use'));
+      use.type = 'button';
+      use.addEventListener('click', () => srvAct({ action: 'select', id: s.id }, use));
+      li.appendChild(use);
+    }
+    const rm = el('button', 'btn btn--ghost btn--sm', t('launcher.srv.remove'));
+    rm.type = 'button';
+    rm.addEventListener('click', () => srvAct({ action: 'remove', id: s.id }, rm));
+    li.appendChild(rm);
+    ul.appendChild(li);
+  }
+}
+
+let srvState = { servers: [], active: '', probes: {} };
+
+async function loadServers(probe) {
+  const st = $('#netStatus');
+  try {
+    const r = await api('/api/servers');
+    srvState.servers = r.servers; srvState.active = r.active;
+    renderServers(srvState.servers, srvState.active, srvState.probes);
+    if (probe && r.servers.length && !srvProbing) {
+      srvProbing = true;
+      try {
+        const pr = await post('/api/servers/probe', {}, 20000);
+        srvState.probes = {};
+        for (const x of pr.results) srvState.probes[x.id] = x;
+        renderServers(srvState.servers, srvState.active, srvState.probes);
+      } finally { srvProbing = false; }
+    }
+  } catch (e) { setStatus(st, 'err', t('launcher.net.failed', errText(e))); }
+}
+
+async function srvAct(body, btn) {
+  const st = $('#netStatus');
+  await busy(btn, async () => {
+    try {
+      const r = await post('/api/servers', body, 15000);
+      if (r.net) state.net = r.net;
+      setStatus(st, 'ok', t(body.action === 'add' ? 'launcher.srv.added' : body.action === 'remove' ? 'launcher.srv.removed' : 'launcher.net.saved'));
+      await loadNet();
+      await loadServers(true);
+    } catch (e) { setStatus(st, 'err', t('launcher.net.failed', (e.body && e.body.detail) || errText(e))); }
+  });
+}
+
+function wireServers() {
+  $('#srvAdd').addEventListener('click', async () => {
+    await srvAct({ action: 'add', name: $('#srvName').value, url: $('#srvUrl').value }, $('#srvAdd'));
+    $('#srvName').value = ''; $('#srvUrl').value = '';
+  });
+  $('#srvRefresh').addEventListener('click', () => busy($('#srvRefresh'), () => loadServers(true)));
+  $('#srvLocal').addEventListener('click', () => srvAct({ action: 'select', id: '' }, $('#srvLocal')));
+}
+
 function wireNet() {
   for (const b of document.querySelectorAll('.netmode')) {
     b.addEventListener('click', () => {
@@ -1906,10 +1990,13 @@ function init() {
   $('#btnHostCreate').addEventListener('click', hostCreate);
 
   $('#btnInstall').addEventListener('click', (e) => busy(e.currentTarget, doInstall));
+  $('#pfModFix').addEventListener('click', () => $('#btnInstall').click());
+  $('#pfExtFix').addEventListener('click', () => $('#btnInstall').click());
   $('#btnInitData').addEventListener('click', (e) => busy(e.currentTarget, doInitData));
   $('#btnUninstall').addEventListener('click', (e) => confirmClick(e.currentTarget, () => busy(e.currentTarget, doUninstall)));
   $('#btnOpenFolder').addEventListener('click', (e) => busy(e.currentTarget, openGameFolder));
   wireNet();
+  wireServers();
   $('#btnGameFolder').addEventListener('click', () => toggleGameFolder(!state.gameFolderOpen));
   $('#btnGameFolderSave').addEventListener('click', saveGameFolder);
   $('#btnGameFolderCancel').addEventListener('click', () => toggleGameFolder(false));

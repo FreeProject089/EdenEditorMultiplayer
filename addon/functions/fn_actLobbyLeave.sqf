@@ -9,6 +9,8 @@
     private _g = [true] call EEM_fnc_actGuard;
     if (_g isEqualType createHashMap) exitWith { _g };
     private _sid = call EEM_fnc_actSid;
+    // A local copy of the session before it is forgotten (kept: the last 5, see backupNow).
+    isNil { ["leave"] call EEM_fnc_backupNow; };
     uiNamespace setVariable ["EEM_panelJoinedSid", ""];
     ["session.leave", createHashMap] call EEM_fnc_actSend;
     ["session"] call EEM_fnc_resetSessionState;
