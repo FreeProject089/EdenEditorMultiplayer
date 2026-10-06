@@ -21,6 +21,12 @@
         // The game is on the main menu with a session to open: try to press Editor.
         [] spawn EEM_fnc_intentEden;
     };
+    // Z-ORDER (facts from the game config, docs/3DEN_API_AUDIT.md): RscDisplayMain draws
+    // ControlsBackground, then Controls in config order (BackgroundSpotlight, Spotlight1-3,
+    // Title*, Group*, Exit, Info*, Footer, AllMissions), then whatever its onLoad script
+    // ctrlCreates (custom spotlight groups, warning panels). A control we ctrlCreate on the
+    // display is appended after all of those, so it draws on top, until the engine or BI
+    // scripts create something later; hence the re-create below.
     // Z-ORDER. Controls of a display draw in creation order, so a button created
     // once at start sat UNDER everything the main menu added afterwards (spotlight
     // tiles, news, the BI buttons it rebuilds). Measured by the person: the entry
@@ -34,6 +40,9 @@
     private _nullLogged = false;
     private _btn2 = controlNull;
     private _hintShown = "";
+    private _uh = 0.04;
+    private _btnH = 0.04;
+    private _hintY = 0.9;
     while { true } do {
         uiNamespace setVariable ["EEM_mainBeat", diag_tickTime];
         if (isNull (findDisplay 313)) then {
@@ -63,7 +72,13 @@
                     _last = _m;
                     _nullLogged = false;
                     _btn = _m ctrlCreate ["RscButtonMenu", -1];
-                    _btn ctrlSetPosition [safeZoneX + safeZoneW - 0.33, safeZoneY + 0.02, 0.31, 0.055];
+                    // FACT (ui_f RscDisplayMain config): the BI top row (TitleSingleplayer..., Exit idc 106,
+                    // TitleSession idc 1015) sits at y = safezoneY + 2u, h = 2u, u = pixelH * pixelGrid * 2,
+                    // and the Profile/Session dropdown group (idc 1005) hangs below it. Our button takes
+                    // the free strip ABOVE that row (y = safezoneY, h = 2u - 2 px), right aligned.
+                    _uh = pixelH * pixelGrid * 2;
+                    _btnH = (2 * _uh) - (2 * pixelH);
+                    _btn ctrlSetPosition [safeZoneX + safeZoneW - 0.33, safeZoneY + pixelH, 0.31, _btnH];
                     _btn ctrlSetText "EEM - Eden Multiplayer";
                     _btn ctrlSetBackgroundColor [0.063, 0.075, 0.082, 0.92];
                     _btn ctrlSetTextColor [0.639, 0.749, 0.208, 1];
@@ -74,7 +89,10 @@
                     _btn ctrlCommit 0;
                     if (_hint != "") then {
                         _btn2 = _m ctrlCreate ["RscButtonMenu", -1];
-                        _btn2 ctrlSetPosition [safeZoneX + safeZoneW - 0.83, safeZoneY + 0.085, 0.81, 0.055];
+                        // Hint: bottom centre, just above the BI "All missions" button (idc 104,
+                        // y = safezoneY + safezoneH - 2.5u), clear of the spotlight tiles.
+                        _hintY = safeZoneY + safeZoneH - (5 * _uh);
+                        _btn2 ctrlSetPosition [0.5 - 0.405, _hintY, 0.81, 2 * _uh];
                         _btn2 ctrlSetText _hint;
                         _btn2 ctrlSetBackgroundColor [0.063, 0.075, 0.082, 0.92];
                         _btn2 ctrlSetTextColor [0.95, 0.75, 0.2, 1];
