@@ -288,6 +288,33 @@
     });
   }
 
+  /** After a host/join request was SENT, wait for the server's word. Success is
+      session.created / session.joined (pushed by SQF), failure is server.error or
+      silence: the message line goes to an error with the same button as Retry. */
+  var WAIT_MS = 8000;
+  function awaitServer(msg, btnEl, busyText) {
+    if (S.wait && S.wait.timer) clearTimeout(S.wait.timer);
+    var w = { msg: msg, btn: btnEl, timer: 0 };
+    S.wait = w;
+    if (msg) { msg.className = 'msg busy'; msg.textContent = busyText; }
+    if (btnEl) { btnEl.disabled = true; btnEl.setAttribute('aria-busy', 'true'); }
+    w.timer = setTimeout(function () {
+      if (S.wait !== w) return;
+      S.wait = null;
+      if (btnEl) { btnEl.disabled = false; btnEl.removeAttribute('aria-busy'); }
+      if (msg) { msg.className = 'msg err'; msg.textContent = t('panel.sessions.noReply'); }
+      toast(t('panel.sessions.noReply'), 'err');
+    }, WAIT_MS);
+  }
+  function endWait(ok, text) {
+    var w = S.wait;
+    if (!w) return;
+    clearTimeout(w.timer);
+    S.wait = null;
+    if (w.btn) { w.btn.disabled = false; w.btn.removeAttribute('aria-busy'); }
+    if (w.msg) { w.msg.className = 'msg ' + (ok ? 'ok' : 'err'); w.msg.textContent = text || ''; }
+  }
+
   /* ---- data ---------------------------------------------------------- */
   var refreshTimer = 0;
   function schedule(ms) {
@@ -696,7 +723,7 @@
     var joinBtn = btn(t('panel.sessions.join'), 'primary', 'call:lobby.join', function () {
       var code = jcode.value.trim();
       if (!code) { jmsg.className = 'msg err'; jmsg.textContent = t('panel.sessions.needCode'); return; }
-      run('lobby.join', { code: code, password: jpass.value }, { btn: joinBtn, msg: jmsg, busy: t('panel.sessions.joining'), ok: t('panel.sessions.requested') });
+      run('lobby.join', { code: code, password: jpass.value }, { btn: joinBtn, msg: jmsg, busy: t('panel.sessions.joining'), ok: t('panel.sessions.requested'), noRefresh: true, onOk: function () { awaitServer(jmsg, joinBtn, t('panel.sessions.requested')); } });
     });
     var joinCard = sheet(t('panel.sessions.joinTitle'), { cls: 'c5' },
       label(t('panel.sessions.code'), 'f-jcode'), jcode,
@@ -716,7 +743,7 @@
     var hostBtn = btn(t('panel.sessions.host'), 'primary', 'call:lobby.create', function () {
       var mp = parseInt(maxp.value, 10); if (!(mp >= 1)) mp = 8; if (mp > 64) mp = 64;
       run('lobby.create', { title: title.value.trim(), visibility: S.visibility, password: hpass.value, maxPlayers: mp },
-        { btn: hostBtn, msg: hmsg, busy: t('panel.sessions.hosting'), ok: t('panel.sessions.hostSent') });
+        { btn: hostBtn, msg: hmsg, busy: t('panel.sessions.hosting'), ok: t('panel.sessions.hostSent'), noRefresh: true, onOk: function () { awaitServer(hmsg, hostBtn, t('panel.sessions.hostSent')); } });
     });
     var auto = h('p', { class: 'auto' }, icon('tick'), h('span', { text: t('panel.sessions.auto', i.world || '?') }));
     var hostCard = sheet(t('panel.sessions.hostTitle'), { cls: 'c7' },
@@ -759,7 +786,7 @@
           var ppass = l.hasPassword ? h('input', { class: 'in mini', type: 'password', 'aria-label': t('panel.sessions.password'), placeholder: t('panel.sessions.password') }) : null;
           var rmsg = h('span', { class: 'rowmsg', role: 'status' });
           var jb = btn(t('panel.sessions.join'), 'sm primary', 'call:lobby.join', function () {
-            run('lobby.join', { sessionId: l.sessionId, password: ppass ? ppass.value : '' }, { btn: jb, msg: rmsg, busy: t('panel.sessions.joining'), ok: t('panel.sessions.requested') });
+            run('lobby.join', { sessionId: l.sessionId, password: ppass ? ppass.value : '' }, { btn: jb, msg: rmsg, busy: t('panel.sessions.joining'), ok: t('panel.sessions.requested'), noRefresh: true, onOk: function () { awaitServer(rmsg, jb, t('panel.sessions.requested')); } });
           });
           cell = h('div', { class: 'acts' }, ppass, jb);
           cell.appendChild(rmsg);
@@ -1139,6 +1166,12 @@
       paint();
       return h('div', { class: 'row', style: 'margin-top:.6rem;align-items:center' }, b, h('span', null, h('strong', { text: title }), h('br'), h('span', { class: 'muted cap', text: help })));
     };
+    /* The server this game talks to (LAN host's address, or a dedicated server). */
+    var srvMsg = msgLine();
+    var srvIn = field('yserver', { maxlength: 200, placeholder: 'ws://127.0.0.1:8090', spellcheck: 'false' }, i.url || '');
+    var srvBtn = btn(t('panel.you.serverSave'), '', 'call:server.set', function () {
+      run('server.set', { url: srvIn.value.trim() }, { btn: srvBtn, msg: srvMsg, busy: t('panel.connecting'), ok: t('panel.you.serverSaved'), onOk: function (r) { var d = (r && r.data) || {}; if (d.url) srvIn.value = d.url; schedule(1200); } });
+    });
     var host = h('div', { class: 'pickhost' });
     root.appendChild(h('div', { class: 'g12' },
       sheet(t('panel.you.identity'), { cls: 'c7' },
@@ -1152,7 +1185,11 @@
       sheet(t('panel.you.liveTitle'), { cls: 'c7' },
         h('p', { class: 'msg', text: t('panel.you.liveHelp') }),
         prefRow('showPeers', t('panel.you.showPeers'), t('panel.you.showPeersHelp')),
-        prefRow('toasts', t('panel.you.toasts'), t('panel.you.toastsHelp')), prefMsg)));
+        prefRow('toasts', t('panel.you.toasts'), t('panel.you.toastsHelp')), prefMsg),
+      sheet(t('panel.you.serverTitle'), { cls: 'c12' },
+        h('p', { class: 'msg', text: t('panel.you.serverHelp') }),
+        label(t('panel.you.serverLabel'), 'f-yserver'), srvIn, srvMsg,
+        h('div', { class: 'row', style: 'margin-top:1rem' }, srvBtn))));
     picker = CP.createColorPicker(host, {
       value: S.pick, presets: DATA.presets,
       labels: { hex: t('panel.you.hexLabel'), opacity: t('panel.you.opacity'), invalid: t('panel.you.hexInvalid'), hue: t('panel.you.hue'), alpha: t('panel.you.opacity'), preset: t('panel.you.preset') },
@@ -1448,8 +1485,15 @@
     schedule(350);
   });
   B.on('toast', function (m) { if (m && m.text) toast(String(m.text), m.kind || ''); });
+  B.on('session.joined', function (m) {
+    if (!m) return;
+    var txt = t('panel.sessions.inSession', String(m.sessionId || '?'), String(m.branch || 'main'), String(m.peers == null ? 1 : m.peers));
+    endWait(true, txt);
+    toast(txt, 'ok');
+    if (S.view === 'sessions') schedule(300);
+  });
   B.on('session.created', function (m) { if (m && m.code) { S.lastCode = String(m.code); toast(t('panel.sessions.created') + ' ' + S.lastCode, 'ok'); if (S.view === 'sessions') show(true); } });
-  B.on('server.error', function (m) { if (m) toast(t('panel.err.server', m.code || '?') + (m.detail ? ' ' + m.detail : ''), 'err'); });
+  B.on('server.error', function (m) { if (m) endWait(false, t('panel.err.server', m.code || '?') + (m.detail ? ' ' + m.detail : '')); if (m) toast(t('panel.err.server', m.code || '?') + (m.detail ? ' ' + m.detail : ''), 'err'); });
   setInterval(function () { if (!document.hidden && !V[S.view].static) show(false); }, 6000);
   B.ready.then(function (info) { start(info); }, function () { start(null); });
   B.hello();

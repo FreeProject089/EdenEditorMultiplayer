@@ -9,8 +9,20 @@
     private _res = [];
     private _on = missionNamespace getVariable ["EEM_connected", false];
     if !(_on isEqualType true) then { _on = false; };
+    // The transport is "started" but the extension reports the socket down (no
+    // server there): sending would only park the request in the extension, and an
+    // honest error now beats a spinner (measured 2026-10-04, 11 minutes of it).
+    private _wsUp = missionNamespace getVariable ["EEM_wsUp", true];
+    if (_on && {_wsUp isEqualTo false}) then {
+        private _why = missionNamespace getVariable ["EEM_wsErr", ""];
+        if (_why == "") then { _why = missionNamespace getVariable ["EEM_menuUrl", "?"]; };
+        _res = ["server-unreachable", (["act.unreachable", _why] call EEM_fnc_tr)] call EEM_fnc_actErr;
+        _on = false;
+    };
     if (!_on) then {
-        _res = ["offline", (["act.offline"] call EEM_fnc_tr)] call EEM_fnc_actErr;
+        if (_res isEqualTo []) then {
+            _res = ["offline", (["act.offline"] call EEM_fnc_tr)] call EEM_fnc_actErr;
+        };
     } else {
         if (_needSession) then {
             private _sid = call EEM_fnc_actSid;

@@ -14,6 +14,12 @@
     if ((_name == "") || {_name == profileName}) then { _name = call EEM_fnc_myName; };
     missionNamespace setVariable ["EEM_sessionId", _sessionId];
     missionNamespace setVariable ["EEM_clientId", _clientId];
+    // A new transport: assume the socket is coming up until the extension says
+    // otherwise (fn_extWsState polls it once a second).
+    missionNamespace setVariable ["EEM_wsUp", true];
+    missionNamespace setVariable ["EEM_wsConfirmed", false];
+    missionNamespace setVariable ["EEM_wsStateAt", -10];
+    missionNamespace setVariable ["EEM_wsErr", ""];
     private _res = "EEM" callExtension ["connect", [_url, _sessionId, _clientId, _name]];
     // Is the extension even loaded? ["",-1,403] is the BattlEye block (measured
     // 2026-10-01): nothing below can work, so say why and stop, instead of a bare

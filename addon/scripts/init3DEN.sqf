@@ -18,8 +18,20 @@ missionNamespace setVariable ["EEM_branches", []];
 // set3DENMissionAttribute ["EEM_url", ...] before sharing the mission file).
 // BINARY form: section get3DENMissionAttribute class. Unknown attributes
 // return nil (no config needed for reading) → fall back to defaults.
-private _url = "Scenario" get3DENMissionAttribute "EEM_url";
-if (isNil "_url" || {_url == ""}) then { _url = "ws://127.0.0.1:8090"; };
+//
+// The address comes from EEM_fnc_serverUrl: the launcher's intent first (the
+// launcher decides local / LAN host / remote), then what the person typed in the
+// panel, then the mission attribute EEM_url, then ws://127.0.0.1:8090.
+// The intent (eem_launch.json, deleted on read) is read once per process; it is
+// normally read already by the main-menu watcher, and this call is then a no-op.
+private _intent = [] call EEM_fnc_intentRead;
+if (_intent isEqualType createHashMap) then {
+    private _in = _intent getOrDefault ["name", ""];
+    if (_in != "") then { missionNamespace setVariable ["EEM_displayName", _in]; };
+    private _ic = _intent getOrDefault ["color", ""];
+    if (_ic != "") then { missionNamespace setVariable ["EEM_myColor", _ic]; };
+};
+private _url = [] call EEM_fnc_serverUrl;
 // The session to join, or EMPTY to listen.
 //
 // This used to default to "default", which meant every Eden opened joined a
@@ -35,11 +47,10 @@ if (isNil "_sessionId" || {_sessionId == ""}) then { _sessionId = ""; };
 missionNamespace setVariable ["EEM_menuUrl", _url];
 missionNamespace setVariable ["EEM_menuSession", _sessionId];
 private _name = call EEM_fnc_myName;
-private _clientId = missionNamespace getVariable ["EEM_clientId", ""];
-if (_clientId == "") then {
-    _clientId = call EEM_fnc_newUuid;
-    missionNamespace setVariable ["EEM_clientId", _clientId];
-};
+// One id per game PROCESS (never from the profile: two Arma instances on one PC
+// share it, and then they are the same client to the server).
+private _clientId = call EEM_fnc_clientId;
+missionNamespace setVariable ["EEM_clientId", _clientId];
 
 // Baseline AFTER Eden display exists. During scenario load all3DENEntities
 // has no stable shape yet (ENGINE-VERIFIED 2026-09-27: raw IDs crash isNull),
@@ -112,6 +123,8 @@ missionNamespace setVariable ["EEM_ehMissionLoad", add3DENEventHandler ["OnMissi
 // Remote APPLY is unscheduled-only (collect3DENHistory); drainInbox enforces
 // this with canSuspend.
 [_url, _sessionId, _clientId, _name] call EEM_fnc_netConnect;
+// The launcher asked for a session (host or join): do it as soon as the socket is up.
+[] spawn EEM_fnc_intentApply;
 
 missionNamespace setVariable ["EEM_lastPresence", diag_tickTime];
 addMissionEventHandler ["EachFrame", {

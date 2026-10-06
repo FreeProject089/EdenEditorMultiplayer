@@ -694,6 +694,33 @@ t('You view: the two live-view toggles send prefs.set with a real boolean and fo
   eq(pg.$('#pref-toasts').getAttribute('aria-pressed'), 'false');
 });
 
+t('Host / Join end in a visible state: awaitServer on all three buttons, session.joined pushed by SQF, server.error ends the wait', () => {
+  const app = read('addon/ui-src/app.js');
+  eq((app.match(/awaitServer\(/g) || []).length >= 4, true, 'awaitServer is not used by Host, Join and the lobby-row Join');
+  assert(/B\.on\('session\.joined'/.test(app) && /endWait\(true/.test(app), 'the page does not end the wait on session.joined');
+  assert(/B\.on\('server\.error'.*endWait\(false/.test(app), 'a server error does not end the wait');
+  assert(/WAIT_MS = 8000/.test(app) && /panel\.sessions\.noReply/.test(app), 'no 8 s timeout with a visible error');
+  const tap = read('addon/functions/fn_panelTap.sqf');
+  assert(/"session\.joined"/.test(tap), 'panelTap never pushes session.joined');
+});
+
+t('You view: the server address field sends server.set and shows what the addon answers', async () => {
+  const pg = loadPage({ hash: '#you', spy: true });
+  await settle();
+  const inp = pg.$('#f-yserver');
+  assert(inp, 'the You view has no server address field');
+  inp.value = 'ws://192.168.1.20:8090'; inp.dispatch('input');
+  const save = pg.$$('.btn').filter((b) => b.textContent === en('panel.you.serverSave'))[0];
+  assert(save, 'no Save and reconnect button');
+  save.dispatch('click');
+  await settle();
+  const call = pg.calls.filter((c) => c[0] === 'server.set').pop();
+  assert(call, 'Save did not call server.set');
+  eq(call[1][0].url, 'ws://192.168.1.20:8090');
+  const pc = read('addon/functions/fn_panelCall.sqf');
+  assert(/case "server\.set"[\s\S]*EEM_fnc_actServerSet/.test(pc), 'server.set is not routed to actServerSet');
+});
+
 t('SQF wiring: every join path builds its frame with joinMsg (K1 world); panelCall delegates console.open and prefs.set', () => {
   for (const f of ['fn_actLobbyJoin', 'fn_netConnect', 'fn_panelJoin', 'fn_dispatchMsg']) {
     assert(/EEM_fnc_joinMsg/.test(read(`addon/functions/${f}.sqf`)), `${f}.sqf does not build session.join with joinMsg (no world)`);

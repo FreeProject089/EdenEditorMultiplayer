@@ -53,6 +53,7 @@ function eemMock(name, args) {
     case 'lobby.join': case 'lobby.leave': case 'branch.create': case 'branch.switch': case 'branch.delete':
     case 'snapshot.save': case 'snapshot.list': case 'snapshot.restore': case 'identity.set': case 'console.open':
       return { ok: true, data: {} };
+    case 'server.set': { var su = String(((args && args[0]) || {}).url || ''); return { ok: true, data: { url: su || 'ws://127.0.0.1:8090', custom: su !== '' } }; }
     case 'prefs.set': { var pa = (args && args[0]) || {}; mockPrefs = { showPeers: typeof pa.showPeers === 'boolean' ? pa.showPeers : mockPrefs.showPeers, toasts: typeof pa.toasts === 'boolean' ? pa.toasts : mockPrefs.toasts }; return { ok: true, data: { showPeers: mockPrefs.showPeers, toasts: mockPrefs.toasts } }; }
     case 'camera.goto': return { ok: true, data: { clientId: args && args[0] && args[0].clientId } };
     case 'branch.merge': {

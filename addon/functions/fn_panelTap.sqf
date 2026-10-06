@@ -52,6 +52,24 @@
         true
     };
 
+    // The first session.state of a join: tell the page, so a Host / Join request
+    // ends in a visible success (session id, branch, number of players) instead
+    // of a message that says "request sent" forever. Once per session id;
+    // lobby.create / join / leave clear the memory so a rejoin tells it again.
+    if (_kind == "session.state") then {
+        private _sid2 = _m getOrDefault ["sessionId", ""];
+        if (_sid2 isEqualType "") then {
+            if ((_sid2 != "") && {_sid2 != (uiNamespace getVariable ["EEM_panelJoinedSid", ""])}) then {
+                uiNamespace setVariable ["EEM_panelJoinedSid", _sid2];
+                private _cl = _m getOrDefault ["clients", []];
+                private _n = 1;
+                if (_cl isEqualType []) then { _n = count _cl; };
+                private _jn = createHashMapFromArray [["sessionId", _sid2], ["branch", _m getOrDefault ["branch", "main"]], ["peers", _n]];
+                ["session.joined", _jn] call EEM_fnc_panelPush;
+            };
+        };
+    };
+
     private _dirty = false;
     if ((_kind == "session.state") || {_kind == "presence.state"} || {_kind == "lock.state"} || {_kind == "op.broadcast"}) then { _dirty = true; };
     if ((_kind find "branch.") == 0) then { _dirty = true; };

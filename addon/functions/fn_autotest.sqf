@@ -1440,6 +1440,52 @@
     missionNamespace setVariable ["EEM_clientId", _svCid39];
     _svU39 deleteAt _uu39;
 
+    // AT40 - launch intent, server address, per-process id (2026-10-06).
+    // 40a: the URL gate. 40b: a hostile intent is cut down field by field.
+    // 40c: one client id per process, not from the profile. 40d: a down socket
+    // refuses an action with a visible error. 40e: session.created WITHOUT an
+    // `ok` field (an older server) still records the session.
+    private _okU40 = ([("ws://192.168.1.20:8090")] call EEM_fnc_urlValid) && {([("wss://eem.example.org/ws")] call EEM_fnc_urlValid)} && {(!([("http://x.y:80")] call EEM_fnc_urlValid))} && {(!([("ws://a b:80")] call EEM_fnc_urlValid))} && {(!([("ws://x:1/""q")] call EEM_fnc_urlValid))} && {(!([("")] call EEM_fnc_urlValid))};
+    ["AT40a.urlValid", _okU40, "ws/wss accepted; http, space, quote and empty refused"] call EEM_fnc_atCheck;
+
+    private _raw40 = "{""v"":1,""role"":""join"",""serverUrl"":""ws://10.0.0.5:8090"",""code"":""ABC123"",""name"":""Alice"",""color"":""#33ccff"",""world"":""Stratis"",""autoEden"":true}";
+    private _i40 = [_raw40] call EEM_fnc_intentParse;
+    private _okI40 = ((_i40 getOrDefault ["role", ""]) == "join") && {((_i40 getOrDefault ["code", ""]) == "ABC123")} && {((_i40 getOrDefault ["serverUrl", ""]) == "ws://10.0.0.5:8090")} && {((_i40 getOrDefault ["world", ""]) == "Stratis")} && {((_i40 getOrDefault ["autoEden", false]) isEqualTo true)};
+    private _bad40 = "{""role"":""host"",""serverUrl"":""http://evil"",""sessionId"":""sess_1;drop"",""code"":""ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789ABCDEF"",""world"":""../x"",""color"":""red"",""autoEden"":false}";
+    private _b40 = [_bad40] call EEM_fnc_intentParse;
+    private _okB40 = (!("serverUrl" in _b40)) && {(!("sessionId" in _b40))} && {(!("code" in _b40))} && {(!("world" in _b40))} && {(!("color" in _b40))} && {((_b40 getOrDefault ["autoEden", true]) isEqualTo false)} && {((_b40 getOrDefault ["role", ""]) == "host")};
+    private _n40 = [("[1,2]")] call EEM_fnc_intentParse;
+    private _g40 = [("not json")] call EEM_fnc_intentParse;
+    ["AT40b.intentParse", _okI40 && {_okB40} && {((count _n40) == 0)} && {((count _g40) == 0)}, format ["good=%1 hostileDropped=%2 array=%3 garbage=%4", _okI40, _okB40, count _n40, count _g40]] call EEM_fnc_atCheck;
+
+    private _c40a = call EEM_fnc_clientId;
+    private _c40b = call EEM_fnc_clientId;
+    ["AT40c.clientIdPerProcess", (_c40a == _c40b) && {((count _c40a) == 20)} && {((_c40a select [0, 4]) == "ent_")} && {(isNil {profileNamespace getVariable "EEM_clientId"})}, format ["id=%1 inProfile=%2", _c40a, !(isNil {profileNamespace getVariable "EEM_clientId"})]] call EEM_fnc_atCheck;
+
+    private _svOn40 = missionNamespace getVariable ["EEM_connected", false];
+    private _svWs40 = missionNamespace getVariable ["EEM_wsUp", true];
+    missionNamespace setVariable ["EEM_connected", true];
+    missionNamespace setVariable ["EEM_wsUp", false];
+    private _gd40 = [false] call EEM_fnc_actGuard;
+    private _gdDown40 = (_gd40 isEqualType createHashMap) && {((_gd40 getOrDefault ["error", ""]) == "server-unreachable")};
+    missionNamespace setVariable ["EEM_wsUp", true];
+    private _gd40b = [false] call EEM_fnc_actGuard;
+    private _gdUp40 = !(_gd40b isEqualType createHashMap);
+    missionNamespace setVariable ["EEM_connected", _svOn40];
+    missionNamespace setVariable ["EEM_wsUp", _svWs40];
+    ["AT40d.guardSocketDown", _gdDown40 && {_gdUp40}, format ["downRefused=%1 upAllowed=%2 msg=%3", _gdDown40, _gdUp40, _gd40 getOrDefault ["message", ""]]] call EEM_fnc_atCheck;
+
+    private _svSid40 = missionNamespace getVariable ["EEM_sessionId", ""];
+    private _svMs40 = missionNamespace getVariable ["EEM_menuSession", ""];
+    private _svLi40 = missionNamespace getVariable ["EEM_listening", false];
+    private _f40 = createHashMapFromArray [["v", 1], ["kind", "session.created"], ["sessionId", "sess_at40"], ["code", "AT40AA"]];
+    [_f40] call EEM_fnc_dispatchMsg;
+    private _sidGot40 = missionNamespace getVariable ["EEM_sessionId", ""];
+    missionNamespace setVariable ["EEM_sessionId", _svSid40];
+    missionNamespace setVariable ["EEM_menuSession", _svMs40];
+    missionNamespace setVariable ["EEM_listening", _svLi40];
+    ["AT40e.createdWithoutOk", _sidGot40 == "sess_at40", format ["sessionId=%1", _sidGot40]] call EEM_fnc_atCheck;
+
     // Summary
     //
     // Wait for the dialog test first. AT12/AT13 run in a spawn because the Eden

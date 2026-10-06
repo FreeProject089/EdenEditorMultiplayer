@@ -323,3 +323,8 @@ Merging into `main` is host/admin only. Errors carry a stable `code`
 (`unknown-branch`, `role-denied`, `bad-merge`, `already-merged`,
 `branch-has-children`, `cannot-delete-main`, `no-snapshot`, `op-denied`,
 `world-mismatch`, `wrong-password`, ...).
+
+### Addendum: `session.created.ok`
+
+`session.created` now also carries `ok: true` (additive). The addon reads `ok`
+and previously logged `ok=false` for a valid reply.

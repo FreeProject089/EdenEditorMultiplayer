@@ -415,3 +415,14 @@ export interface SimEdenLike {
   presence(selection?: string[], camera?: unknown): void;
   close(): void;
 }
+
+export interface LaunchConfig {
+  port: number;
+  dataDir: string;
+  adminToken: string;
+  generatedToken: boolean;
+  bind: string;
+  mode: string;
+  /** --require-password: session.create without a password is refused (lan/dedicated hardening). */
+  requirePassword?: boolean;
+}

@@ -18,9 +18,10 @@ const { createServer }: { createServer(opts?: { dataDir?: string; adminToken?: s
 interface UiPoller { start(): void; stop(): void; tick(): Promise<{ opened: number; cursor: number | null }>; cursor(): number | null }
 interface LauncherOpts {
   serverUrl?: string; armaPath?: string; modPath?: string; adminToken?: string; port?: number; dataDir?: string;
-  spawn?: (cmd: string, args: string[], o: Record<string, unknown>) => { pid?: number; unref(): void };
+  spawn?: (cmd: string, args: string[], o: Record<string, unknown>) => { pid?: number; unref(): void; kill?(): void; on?(ev: string, cb: () => void): void };
   openUrl?: (url: string) => void; openPath?: (target: string) => void; uiPollMs?: number;
-  modSources?: { steamRoots?: string[]; launcherDir?: string | null }; rptDir?: string | null;
+  modSources?: { steamRoots?: string[]; launcherDir?: string | null }; rptDir?: string | null; lanReadyMs?: number; lanSettleMs?: number;
+  isArmaRunning?: () => boolean; netInterfaces?: () => Record<string, { address: string; family: string | number; internal: boolean }[] | undefined>;
 }
 const { createLauncher }: { createLauncher(opts?: LauncherOpts): { httpServer: import('http').Server; config: { serverUrl: string; port: number; armaPath: string }; uiPoll: UiPoller; csrfToken: string } } = require('../launcher/src/index.ts');
 
@@ -592,6 +593,159 @@ async function test(): Promise<string> {
 
     await close(l.httpServer);
     await close(fake);
+    fs.rmSync(a.root, { recursive: true, force: true });
+  }
+
+  // =====================================================================
+  // Host / Join straight into Eden: argv, launch intent, network modes
+  // =====================================================================
+  {
+    const a = fakeArma('intent');
+    const fake = http.createServer((rq: IncomingMessage, rs: import('http').ServerResponse) => {
+      rs.setHeader('content-type', 'application/json');
+      if (rq.url === '/health') { rs.end('{"ok":true}'); return; }
+      if (rq.url === '/v1/join') { rs.end(JSON.stringify({ sessionId: 's1', code: 'ABC123' })); return; }
+      if (String(rq.url).indexOf('/v1/sessions') === 0) { rs.end(JSON.stringify({ lobbies: [{ sessionId: 's1', world: 'Stratis', requiredMods: [] }] })); return; }
+      rs.end('{}');
+    });
+    const fakePort = await listen(fake);
+    const spawned: { cmd: string; args: string[]; opts: Record<string, unknown> }[] = [];
+    const killed: number[] = [];
+    let running = false;
+    let failSpawn = false;
+    const l = createLauncher({
+      serverUrl: 'http://127.0.0.1:' + fakePort, armaPath: a.exe, dataDir: path.join(a.root, 'data'), lanReadyMs: 3000,
+      isArmaRunning: () => running,
+      netInterfaces: () => ({ Ethernet: [{ address: '192.168.1.20', family: 'IPv4', internal: false }, { address: '127.0.0.1', family: 'IPv4', internal: true }] }),
+      spawn: (cmd, args, opts) => {
+        if (failSpawn) throw new Error('boom');
+        spawned.push({ cmd, args, opts });
+        const n = spawned.length;
+        return { pid: 100 + n, unref() { /* recorder */ }, kill() { killed.push(100 + n); }, on() { /* recorder */ } };
+      }
+    });
+    const port = await listen(l.httpServer);
+    fs.mkdirSync(path.join(a.dir, '@EEM', 'addons'), { recursive: true });
+    fs.writeFileSync(path.join(a.dir, '@EEM', 'addons', 'eem.pbo'), 'PBO');
+    const intentFile = path.join(a.dir, '@EEM', 'eem_launch.json');
+    await req(port, 'POST', '/api/identity', { name: 'Alice', color: '#aabbcc' });
+
+    // Join: Eden on the session's terrain, and the order written for the game.
+    const j = await req(port, 'POST', '/api/play', { sessionId: 's1', password: 'pw' });
+    assert.strictEqual(j.status, 200, 'join launches, got ' + j.status + ' ' + j.body);
+    const jj = JSON.parse(j.body) as { argv: string[]; world: string; autoEden: boolean };
+    for (const f of ['-noSplash', '-skipIntro', '-editor', '-world=Stratis']) assert.ok(jj.argv.indexOf(f) >= 0, 'join argv has ' + f + ': ' + JSON.stringify(jj.argv));
+    assert.ok(jj.argv.some((x) => /^-mod=@EEM/.test(x)), 'join argv carries -mod=@EEM');
+    assert.ok(!spawned[0].args.some((x) => /beservice/i.test(x)), 'no BattlEye');
+    assert.strictEqual(spawned[0].cmd, a.exe, 'arma3_x64.exe is started directly');
+    const intent = JSON.parse(fs.readFileSync(intentFile, 'utf8')) as Record<string, unknown>;
+    assert.deepStrictEqual([intent.v, intent.serverUrl, intent.sessionId, intent.code, intent.password, intent.name, intent.color, intent.autoEden, intent.world],
+      [1, 'http://127.0.0.1:' + fakePort, 's1', 'ABC123', 'pw', 'Alice', '#aabbcc', true, 'Stratis'], 'the intent has the agreed shape: ' + JSON.stringify(intent));
+    assert.ok(typeof intent.createdAt === 'number', 'the intent is dated');
+    assert.ok(typeof intent.expiresAt === 'number' && (intent.expiresAt as number) > (intent.createdAt as number), 'and expires, so a stale order is ignorable');
+    assert.ok(!fs.existsSync(intentFile + '.tmp'), 'written atomically: no temp file left');
+    if (process.platform !== 'win32') assert.strictEqual(fs.statSync(intentFile).mode & 0o077, 0, 'the intent file is private to the user');
+
+    // A second instance is refused while the first order is unread, then allowed
+    // with a distinct profile.
+    const pend = await req(port, 'POST', '/api/play', { sessionId: 's1', secondInstance: true });
+    assert.strictEqual(pend.status, 409, 'second instance with an unread intent is refused');
+    assert.strictEqual(JSON.parse(pend.body).error, 'intent-pending', 'and says why');
+    fs.unlinkSync(intentFile); // the addon read it
+    const sec = await req(port, 'POST', '/api/play', { sessionId: 's1', secondInstance: true, profile: 'EEM_B' });
+    assert.strictEqual(sec.status, 200, 'second instance launches, got ' + sec.body);
+    assert.ok((JSON.parse(sec.body) as { argv: string[] }).argv.indexOf('-name=EEM_B') >= 0, 'with its own -name= profile');
+    assert.strictEqual((JSON.parse(fs.readFileSync(intentFile, 'utf8')) as { instance: string }).instance, 'second', 'the intent says which instance');
+    fs.unlinkSync(intentFile);
+
+    // Arma already running: refused unless confirmed.
+    running = true;
+    const n0 = spawned.length;
+    const ref = await req(port, 'POST', '/api/play', { sessionId: 's1' });
+    assert.strictEqual(ref.status, 409, 'a running Arma refuses the launch');
+    assert.strictEqual(JSON.parse(ref.body).error, 'arma-running', 'with the reason');
+    assert.strictEqual(spawned.length, n0, 'nothing was spawned');
+    assert.ok(!fs.existsSync(intentFile), 'and no intent was left behind');
+    const conf = await req(port, 'POST', '/api/play', { sessionId: 's1', confirmRunning: true });
+    assert.strictEqual(conf.status, 200, 'confirmed, it launches');
+    fs.unlinkSync(intentFile);
+    running = false;
+
+    // Setting off: no -editor/-world, but the order is still written.
+    assert.strictEqual((await req(port, 'POST', '/api/settings', { autoEden: false })).status, 200, 'autoEden can be turned off');
+    const off = JSON.parse((await req(port, 'POST', '/api/play', { sessionId: 's1' })).body) as { argv: string[]; autoEden: boolean };
+    assert.ok(off.argv.indexOf('-editor') < 0 && !off.argv.some((x) => /^-world=/.test(x)), 'autoEden off: the game opens on its menu: ' + JSON.stringify(off.argv));
+    assert.strictEqual((JSON.parse(fs.readFileSync(intentFile, 'utf8')) as { autoEden: boolean }).autoEden, false, 'the intent carries autoEden=false');
+    fs.unlinkSync(intentFile);
+    await req(port, 'POST', '/api/settings', { autoEden: true });
+    assert.strictEqual((await req(port, 'POST', '/api/settings', { autoEden: 'yes' })).status, 400, 'a non-boolean setting is refused');
+
+    // A spawn failure leaves no order for the next start to obey.
+    failSpawn = true;
+    const sf = await req(port, 'POST', '/api/play', { sessionId: 's1' });
+    assert.strictEqual(sf.status, 500, 'spawn failure is reported');
+    assert.ok(!fs.existsSync(intentFile), 'and the intent is removed');
+    failSpawn = false;
+
+    // Remote server: probe, validation, and the URL follows into the intent.
+    const pr = JSON.parse((await req(port, 'POST', '/api/net/probe', { url: 'http://127.0.0.1:' + fakePort })).body) as { ok: boolean; status: number };
+    assert.deepStrictEqual([pr.ok, pr.status], [true, 200], 'the probe reaches a healthy server');
+    const dead = JSON.parse((await req(port, 'POST', '/api/net/probe', { url: 'http://127.0.0.1:9' })).body) as { ok: boolean; detail: string };
+    assert.strictEqual(dead.ok, false, 'the probe reports a dead server with a reason: ' + dead.detail);
+    for (const bad of ['file:///etc/passwd', 'http://user:pw@127.0.0.1:1', 'javascript:alert(1)', '']) assert.strictEqual((await req(port, 'POST', '/api/net/probe', { url: bad })).status, 400, 'probe refuses ' + bad);
+    assert.strictEqual((await req(port, 'POST', '/api/settings', { netMode: 'remote' })).status, 400, 'remote needs a URL');
+    const rm = await req(port, 'POST', '/api/settings', { netMode: 'remote', remoteUrl: '127.0.0.1:' + fakePort });
+    assert.strictEqual(rm.status, 200, 'remote mode saved, got ' + rm.body);
+    assert.strictEqual(l.config.serverUrl, 'http://127.0.0.1:' + fakePort, 'the launcher follows the chosen URL');
+    await req(port, 'POST', '/api/play', { sessionId: 's1' });
+    assert.strictEqual((JSON.parse(fs.readFileSync(intentFile, 'utf8')) as { serverUrl: string }).serverUrl, 'http://127.0.0.1:' + fakePort, 'the intent carries the chosen server URL');
+    fs.unlinkSync(intentFile);
+
+    // LAN host: the bundled server is a managed child on the chosen port.
+    const nSpawn = spawned.length;
+    const lan = await req(port, 'POST', '/api/settings', { netMode: 'lan', lanPort: fakePort });
+    assert.strictEqual(lan.status, 200, 'LAN mode starts the managed server, got ' + lan.body);
+    const ls = JSON.parse(lan.body) as { net: { running: boolean; port: number; share: string[]; firewall: string } };
+    assert.strictEqual(spawned.length, nSpawn + 1, 'exactly one server process was started');
+    const sp = spawned[spawned.length - 1];
+    assert.strictEqual(sp.cmd, process.execPath, 'the server runs on this node');
+    assert.ok(/server[\\/]src[\\/]index\.ts$/.test(sp.args[0]) && sp.args.indexOf('--lan') >= 0 && sp.args[sp.args.indexOf('--port') + 1] === String(fakePort), 'with --lan and the chosen port: ' + JSON.stringify(sp.args));
+    assert.ok(!sp.args.some((x) => /admin|token/i.test(x)), 'the admin token is not on the command line');
+    assert.ok(typeof (sp.opts.env as Record<string, string>).EEM_ADMIN_TOKEN === 'string', 'it travels in the environment');
+    assert.ok(ls.net.running && ls.net.share.indexOf('http://192.168.1.20:' + fakePort) >= 0, 'the address to share is shown: ' + JSON.stringify(ls.net));
+    assert.ok(/netsh/.test(ls.net.firewall) && ls.net.firewall.indexOf(String(fakePort)) >= 0, 'with a firewall hint');
+    assert.strictEqual(l.config.serverUrl, 'http://127.0.0.1:' + fakePort, 'the launcher talks to its own server');
+    await req(port, 'POST', '/api/net/lan', { action: 'start' });
+    assert.strictEqual(spawned.length, nSpawn + 1, 'start is idempotent');
+    const st = await req(port, 'POST', '/api/net/lan', { action: 'stop' });
+    assert.strictEqual(JSON.parse(st.body).net.running, false, 'stop is reported');
+    assert.strictEqual(killed.length, 1, 'the child was killed');
+    await req(port, 'POST', '/api/net/lan', { action: 'start' });
+    await req(port, 'POST', '/api/settings', { netMode: 'local' });
+    assert.strictEqual(killed.length, 2, 'leaving LAN mode stops the server');
+    assert.strictEqual(l.config.serverUrl, 'http://127.0.0.1:' + fakePort, 'local mode restores the base URL');
+    await req(port, 'POST', '/api/settings', { netMode: 'lan', lanPort: fakePort });
+    await close(l.httpServer);
+    assert.strictEqual(killed.length, 3, 'closing the launcher stops the managed server');
+    assert.ok((ls.net as unknown as { warnings: string[] }).warnings.some((w) => /^lan-open/.test(w)), 'LAN mode warns that the server is open');
+    await close(fake);
+    fs.rmSync(a.root, { recursive: true, force: true });
+  }
+
+  // A port already owned by another server: the probe answers, our child dies.
+  {
+    const a = fakeArma('lanbusy');
+    const other = http.createServer((_rq: IncomingMessage, rs: import('http').ServerResponse) => { rs.setHeader('content-type', 'application/json'); rs.end('{"ok":true}'); });
+    const busyPort = await listen(other);
+    const l = createLauncher({
+      serverUrl: 'http://127.0.0.1:' + busyPort, armaPath: a.exe, dataDir: path.join(a.root, 'data'), lanReadyMs: 3000, lanSettleMs: 300,
+      spawn: () => ({ pid: 1, unref() { /* recorder */ }, kill() { /* recorder */ }, on(ev: string, cb: () => void) { if (ev === 'exit') setTimeout(cb, 50); } })
+    });
+    const port = await listen(l.httpServer);
+    const r = await req(port, 'POST', '/api/settings', { netMode: 'lan', lanPort: busyPort });
+    assert.ok(r.status !== 200 || JSON.parse(r.body).net.running === false, 'a dead child is not reported as running: ' + r.body);
+    await close(l.httpServer);
+    await close(other);
     fs.rmSync(a.root, { recursive: true, force: true });
   }
 

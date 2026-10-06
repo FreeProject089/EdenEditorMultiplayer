@@ -90,6 +90,14 @@ avec **Play** (sans BattlEye), voir docs/TROUBLESHOOTING.md.
 
 ---
 
+## Heberger ou rejoindre depuis le launcher
+
+Reglages > **Reseau et lancement** : *Local seulement*, *Heberger (LAN / Internet)*
+(le launcher demarre le serveur et affiche l'adresse a donner, plus la regle de
+pare-feu), ou *Serveur distant* (une URL, avec un bouton Tester). Quand tu
+heberges ou rejoins, Arma s'ouvre directement dans Eden, sur le terrain de la
+session, et entre dans la session tout seul (decoche l'option pour garder le menu).
+
 ## Deux personnes
 
 Sur la machine A, créez une session **Publique** ou **Privée**.

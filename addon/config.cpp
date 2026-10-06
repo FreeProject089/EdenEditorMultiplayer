@@ -154,6 +154,7 @@ class CfgFunctions {
             class actSnapshotDiff {};
             class actIdentitySet {};
             class actPrefsSet {};
+            class actServerSet {};
             class actContentMissing {};
             class actConsoleOpen {};
         };
@@ -256,6 +257,7 @@ class CfgFunctions {
             class mainOpen {};
             class mainStart {};
             class mainStop {};
+            class intentEden {};
         };
         // GENERATED from theme/tokens.json by tools/gen_theme.cjs
         class Theme {
@@ -298,6 +300,14 @@ class CfgFunctions {
             class resumeStore {};
             class identityAttach {};
             class pump {};
+            class clientId {};
+            class serverUrl {};
+            class urlValid {};
+            class intentClean {};
+            class intentParse {};
+            class intentRead {};
+            class intentApply {};
+            class extWsState {};
         };
         class Test {
             file = "\eem\functions";

@@ -24,6 +24,8 @@
 //      and the docs root are resolved here. A request may name a mod, and only
 //      as a validated @Folder that sits directly under the resolved Arma dir.
 const http = require('http');
+const https = require('https');
+const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 // The launcher's own log. Required, not imported, because this file is
@@ -78,7 +80,7 @@ interface LauncherModState {
 const LAUNCHER_VERSION = '0.3.0';
 
 /** Minimal shape of a spawned child, so tests can inject a recorder. */
-interface ChildLike { pid?: number; unref(): void }
+interface ChildLike { pid?: number; unref(): void; kill?(): unknown; on?(ev: string, fn: (...a: unknown[]) => void): unknown; exitCode?: number | null }
 type SpawnFn = (cmd: string, args: string[], opts: Record<string, unknown>) => ChildLike;
 
 /** Launcher options (all fields optional; see env/CLI defaults). */
@@ -109,6 +111,14 @@ interface LauncherOpts {
   modSources?: { steamRoots?: string[]; launcherDir?: string | null };
   /** Where Arma writes its RPT files. Tests pass null to skip the real one. */
   rptDir?: string | null;
+  /** Is arma3_x64.exe already running? Tests inject; production asks the OS. */
+  isArmaRunning?: () => boolean;
+  /** Network interfaces for the "address to share" list. Tests inject. */
+  netInterfaces?: () => Record<string, { address: string; family: string | number; internal: boolean }[] | undefined>;
+  /** How long to wait for the managed LAN server to answer /health, ms. */
+  lanReadyMs?: number;
+  /** Test hook: pause between a healthy probe and the "child still alive" check. */
+  lanSettleMs?: number;
 }
 
 const DEFAULT_ARMA = 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Arma 3\\arma3_x64.exe';
@@ -134,9 +144,10 @@ function callServer(base: string, method: string, route: string, body?: unknown,
     }
     if (token) headers['x-eem-admin'] = token;
     if (extra) for (const k of Object.keys(extra)) headers[k] = extra[k];
-    const req = http.request({
+    const tls = u.protocol === 'https:';
+    const req = (tls ? https : http).request({
       hostname: u.hostname,
-      port: u.port || 80,
+      port: u.port || (tls ? 443 : 80),
       path: u.pathname + u.search,
       method,
       headers
@@ -172,6 +183,9 @@ interface LauncherConfig {
   adminToken: string;
   dataDir: string;
 }
+
+type NetMode = 'local' | 'lan' | 'remote';
+interface LauncherSettings { armaDir?: string; autoEden: boolean; netMode: NetMode; remoteUrl: string; lanPort: number }
 
 /** Thrown by readBody so the top-level handler can answer 413 / 400. */
 class HttpError extends Error {
@@ -219,6 +233,10 @@ const FLAG_CANON: Record<string, string> = {
   '-enableht': '-enableHT', '-hugepages': '-hugePages'
 };
 const WORLD_RE = /^-world=[A-Za-z0-9_]{1,40}$/;
+const DEFAULT_LAN_PORT = 8091;
+/** Managed children to stop when the launcher process ends (one listener, many launchers in tests). */
+const cleanups = new Set<() => unknown>();
+process.on('exit', () => { for (const f of cleanups) { try { f(); } catch (_) { /* best effort */ } } });
 const DEFAULT_PLAY_FLAGS = ['-noSplash', '-skipIntro', '-world=empty', '-editor'];
 
 function createLauncher(opts?: LauncherOpts): {
@@ -262,17 +280,25 @@ function createLauncher(opts?: LauncherOpts): {
 
   // ---- persisted settings --------------------------------------------------
   const settingsFile = (): string => path.join(config.dataDir, 'launcher-settings.json');
-  function readSettings(): { armaDir?: string } {
+  function readSettings(): LauncherSettings {
+    const out: LauncherSettings = { autoEden: true, netMode: 'local', remoteUrl: '', lanPort: DEFAULT_LAN_PORT };
     try {
-      const j = JSON.parse(fs.readFileSync(settingsFile(), 'utf8')) as { armaDir?: unknown };
-      return typeof j.armaDir === 'string' ? { armaDir: j.armaDir } : {};
-    } catch (_) { return {}; }
+      const j = JSON.parse(fs.readFileSync(settingsFile(), 'utf8')) as Record<string, unknown>;
+      if (typeof j.armaDir === 'string') out.armaDir = j.armaDir;
+      if (j.autoEden === false) out.autoEden = false;
+      if (j.netMode === 'lan' || j.netMode === 'remote') out.netMode = j.netMode;
+      if (typeof j.remoteUrl === 'string') out.remoteUrl = j.remoteUrl;
+      if (typeof j.lanPort === 'number' && Number.isInteger(j.lanPort) && j.lanPort >= 1024 && j.lanPort <= 65535) out.lanPort = j.lanPort;
+    } catch (_) { /* defaults */ }
+    return out;
   }
-  function writeSettings(s: { armaDir: string }): { ok: boolean; error?: string } {
+  /** Merge a patch into the persisted settings (atomic write). */
+  function writeSettings(patch: Partial<LauncherSettings>): { ok: boolean; error?: string } {
     try {
+      const next = Object.assign(readSettings(), patch);
       fs.mkdirSync(config.dataDir, { recursive: true });
       const tmp = settingsFile() + '.tmp';
-      fs.writeFileSync(tmp, JSON.stringify({ v: 1, armaDir: s.armaDir }, null, 2));
+      fs.writeFileSync(tmp, JSON.stringify({ v: 1, armaDir: next.armaDir, autoEden: next.autoEden, netMode: next.netMode, remoteUrl: next.remoteUrl, lanPort: next.lanPort }, null, 2));
       fs.renameSync(tmp, settingsFile());
       return { ok: true };
     } catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
@@ -599,6 +625,179 @@ function createLauncher(opts?: LauncherOpts): {
     return crypto.timingSafeEqual(Buffer.from(got), Buffer.from(csrfToken));
   }
 
+  // ---- network mode: local / LAN host (managed server) / remote server --------
+  // The URL every later call uses (join, create, intent) follows the mode, so the
+  // game and the launcher can never disagree about which server they talk to.
+  const baseServerUrl = config.serverUrl;
+  let lanChild: ChildLike | null = null;
+  let lanToken = '';
+  let lanStartedPort = 0;
+
+  /** http(s) URL, no credentials, bounded; returns the normalised base or ''. */
+  function cleanServerUrl(x: unknown): string {
+    if (typeof x !== 'string') return '';
+    const raw = x.trim();
+    if (!raw || raw.length > 200 || /[\u0000-\u001f\u007f\s]/.test(raw)) return '';
+    try {
+      const u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : 'http://' + raw);
+      if (u.protocol !== 'http:' && u.protocol !== 'https:') return '';
+      if (u.username || u.password || !u.hostname) return '';
+      return u.origin + (u.pathname === '/' ? '' : u.pathname.replace(/\/+$/, ''));
+    } catch (_) { return ''; }
+  }
+
+  function applyNetMode(): void {
+    const s = readSettings();
+    if (s.netMode === 'lan') config.serverUrl = 'http://127.0.0.1:' + s.lanPort;
+    else if (s.netMode === 'remote' && cleanServerUrl(s.remoteUrl)) config.serverUrl = cleanServerUrl(s.remoteUrl);
+    else config.serverUrl = baseServerUrl;
+  }
+
+  function lanAddresses(port: number): string[] {
+    const ifs = o.netInterfaces ? o.netInterfaces() : os.networkInterfaces();
+    const out: string[] = [];
+    for (const name of Object.keys(ifs || {})) {
+      for (const a of (ifs[name] || [])) {
+        const v4 = a.family === 'IPv4' || a.family === 4;
+        if (v4 && !a.internal) out.push('http://' + a.address + ':' + port);
+      }
+    }
+    return out;
+  }
+
+  function lanStatus(): Record<string, unknown> {
+    const s = readSettings();
+    const running = !!lanChild;
+    const port = running ? lanStartedPort : s.lanPort;
+    // Not forced (a password-less create would then be refused by the server),
+    // but never silent: the UI shows these next to the share addresses.
+    const warnings: string[] = [];
+    if (running) warnings.push('lan-open: anyone on this network can reach the server; give every session a password');
+    if (running) warnings.push('plain-http: session passwords travel unencrypted on the LAN');
+    if (s.netMode === 'remote' && /^http:\/\//i.test(String(s.remoteUrl)) && !/^http:\/\/(127\.0\.0\.1|localhost|\[::1\])/i.test(String(s.remoteUrl))) {
+      warnings.push('plain-http: the remote server is not HTTPS, passwords travel unencrypted');
+    }
+    return {
+      warnings,
+      mode: s.netMode, running, port, url: 'http://127.0.0.1:' + port,
+      share: lanChild ? lanAddresses(port) : [],
+      firewall: 'netsh advfirewall firewall add rule name="EEM server" dir=in action=allow protocol=TCP localport=' + port,
+      remoteUrl: s.remoteUrl, serverUrl: config.serverUrl, autoEden: s.autoEden
+    };
+  }
+
+  async function probeServer(base: string): Promise<{ ok: boolean; status: number; ms: number; detail: string }> {
+    const t0 = Date.now();
+    try {
+      const r = await callServer(base, 'GET', '/health');
+      return { ok: r.status === 200, status: r.status, ms: Date.now() - t0, detail: r.status === 200 ? 'ok' : 'HTTP ' + r.status };
+    } catch (e) {
+      return { ok: false, status: 0, ms: Date.now() - t0, detail: e instanceof Error ? e.message : String(e) };
+    }
+  }
+
+  function stopLan(): boolean {
+    const c = lanChild;
+    lanChild = null;
+    lanStartedPort = 0;
+    if (!c) return false;
+    try { if (typeof c.kill === 'function') c.kill(); } catch (_) { /* already gone */ }
+    log.info('launcher.lan_stopped', {});
+    return true;
+  }
+  cleanups.add(stopLan);
+
+  /** Start the bundled EEM server as a managed child, bound to the LAN. */
+  async function startLan(): Promise<{ ok: boolean; error?: string; detail?: string }> {
+    if (lanChild) return { ok: true };
+    const port = readSettings().lanPort;
+    const entry = path.join(repoRoot, 'server', 'src', 'index.ts');
+    lanToken = config.adminToken || crypto.randomBytes(18).toString('hex');
+    let c: ChildLike;
+    try {
+      // Token via env, not argv: argv is visible to every process on the machine.
+      c = spawnFn(process.execPath, [entry, '--lan', '--port', String(port), '--data', path.join(config.dataDir, 'lan-server')],
+        { cwd: repoRoot, stdio: 'ignore', windowsHide: true, env: Object.assign({}, process.env, { EEM_ADMIN_TOKEN: lanToken, EEM_PORT: String(port) }) });
+    } catch (e) {
+      return { ok: false, error: 'lan-spawn-failed', detail: e instanceof Error ? e.message : String(e) };
+    }
+    lanChild = c;
+    lanStartedPort = port;
+    if (!config.adminToken) config.adminToken = lanToken;
+    if (typeof c.on === 'function') c.on('exit', () => { if (lanChild === c) { lanChild = null; lanStartedPort = 0; } });
+    const deadline = Date.now() + (o.lanReadyMs || 10000);
+    for (;;) {
+      const pr = await probeServer('http://127.0.0.1:' + port);
+      if (pr.ok) {
+        // A foreign or leftover server may already own the port: our child then
+        // dies on EADDRINUSE while the probe still succeeds. Let it settle, then
+        // require that the child is still alive before calling this a success.
+        await new Promise((r) => setTimeout(r, o.lanSettleMs !== undefined ? o.lanSettleMs : 500));
+        if (!lanChild || lanChild !== c) return { ok: false, error: 'lan-exited', detail: 'the server process exited: port ' + port + ' is probably used by another server' };
+        log.info('launcher.lan_started', { port });
+        return { ok: true };
+      }
+      if (!lanChild) return { ok: false, error: 'lan-exited', detail: 'the server process exited (is port ' + port + ' already in use?)' };
+      if (Date.now() > deadline) { stopLan(); return { ok: false, error: 'lan-not-ready', detail: 'no answer on port ' + port + ' (' + pr.detail + ')' }; }
+      await new Promise((r) => setTimeout(r, 250));
+    }
+  }
+
+  /** Before any server call: in LAN mode the managed server must be up. */
+  async function ensureNet(): Promise<{ ok: boolean; error?: string; detail?: string }> {
+    applyNetMode();
+    if (readSettings().netMode === 'lan' && !lanChild) return startLan();
+    return { ok: true };
+  }
+
+  // ---- launch intent: how the game learns it must join a session -----------------
+  const INTENT_FILE = 'eem_launch.json';
+  function intentPath(armaDir: string): string { return path.join(armaDir, eemFolder(), INTENT_FILE); }
+  function writeIntent(armaDir: string, intent: Record<string, unknown>): { ok: boolean; path: string; error?: string } {
+    const file = intentPath(armaDir);
+    try {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      const tmp = file + '.tmp';
+      fs.writeFileSync(tmp, JSON.stringify(intent), { mode: 0o600 });
+      try { fs.chmodSync(tmp, 0o600); } catch (_) { /* not supported on this FS */ }
+      fs.renameSync(tmp, file);
+      return { ok: true, path: file };
+    } catch (e) { return { ok: false, path: file, error: e instanceof Error ? e.message : String(e) }; }
+  }
+  function removeIntent(armaDir: string): void { try { fs.unlinkSync(intentPath(armaDir)); } catch (_) { /* none */ } }
+  // An order the game never read must not outlive the launch that wrote it: it
+  // holds the session password and a later start would obey it. The addon also
+  // honours `expiresAt`; this side deletes the file after the TTL and on exit.
+  const INTENT_TTL_MS = 120000;
+  const pendingIntents = new Map<string, { createdAt: number; timer: ReturnType<typeof setTimeout> | null }>();
+  function dropIntentIfUnread(armaDir: string, createdAt: number): void {
+    const ent = pendingIntents.get(armaDir);
+    if (ent && ent.timer) clearTimeout(ent.timer);
+    pendingIntents.delete(armaDir);
+    try {
+      const cur = JSON.parse(fs.readFileSync(intentPath(armaDir), 'utf8')) as { createdAt?: unknown };
+      if (cur && cur.createdAt === createdAt) removeIntent(armaDir); // never delete a newer launch's order
+    } catch (_) { /* already read and removed, or unreadable */ }
+  }
+  function trackIntent(armaDir: string, createdAt: number): void {
+    const old = pendingIntents.get(armaDir);
+    if (old && old.timer) clearTimeout(old.timer);
+    const timer = setTimeout(() => dropIntentIfUnread(armaDir, createdAt), INTENT_TTL_MS);
+    if (timer && typeof (timer as { unref?: () => void }).unref === 'function') (timer as { unref: () => void }).unref();
+    pendingIntents.set(armaDir, { createdAt, timer });
+  }
+  cleanups.add(() => { for (const [dir, ent] of Array.from(pendingIntents)) dropIntentIfUnread(dir, ent.createdAt); return true; });
+
+  function armaRunning(): boolean {
+    if (o.isArmaRunning) return o.isArmaRunning();
+    // EEM_MOD_SOURCES=none is the tests' switch for not reading the real machine.
+    if (process.platform !== 'win32' || process.env.EEM_MOD_SOURCES === 'none') return false;
+    try {
+      const out = String(require('child_process').execFileSync('tasklist', ['/FI', 'IMAGENAME eq ' + ARMA_EXE, '/NH', '/FO', 'CSV'], { timeout: 4000, windowsHide: true, encoding: 'utf8' }));
+      return out.toLowerCase().indexOf(ARMA_EXE) >= 0;
+    } catch (_) { return false; }
+  }
+
   // ---- mod / launch helpers --------------------------------------------------
   function knownModFolders(armaDir: string): Set<string> {
     const d = mods.describe(config.dataDir, armaDir, eemFolder(), modSources());
@@ -665,6 +864,7 @@ function createLauncher(opts?: LauncherOpts): {
   }
 
   type PlayStep = { name: string; ok: boolean; detail: string };
+  type PlayBody = { sessionId?: unknown; code?: unknown; password?: unknown; direct?: unknown; editor?: unknown; world?: unknown; autoEden?: unknown; confirmRunning?: unknown; secondInstance?: unknown; profile?: unknown };
 
   type PfCheck = { id: string; ok: boolean; level: 'ok' | 'warn' | 'fail'; detail: string; fix: string };
 
@@ -728,7 +928,7 @@ function createLauncher(opts?: LauncherOpts): {
   }
 
   /** The whole Play pipeline: check -> install -> build -mod= -> start -> report. */
-  async function play(body: { sessionId?: unknown; code?: unknown; password?: unknown; direct?: unknown; editor?: unknown }): Promise<{ status: number; body: Record<string, unknown> }> {
+  async function play(body: PlayBody): Promise<{ status: number; body: Record<string, unknown> }> {
     const steps: PlayStep[] = [];
     const fail = (status: number, error: string): { status: number; body: Record<string, unknown> } =>
       ({ status, body: { ok: false, error, steps } });
@@ -740,10 +940,17 @@ function createLauncher(opts?: LauncherOpts): {
     }
     steps.push({ name: 'arma', ok: true, detail: arma.exe });
 
+    // 0. The server this launch talks to: the managed LAN server is started now.
+    const net = await ensureNet();
+    steps.push({ name: 'server', ok: net.ok, detail: net.ok ? config.serverUrl : String(net.detail || net.error) });
+    if (!net.ok) return fail(502, String(net.error || 'server-unavailable'));
+
     // 1. The session, if one was named. Asked of the real server first, so a wrong
     //    code or password is reported before a two minute game start.
     let joinCode = '';
     let joinSession = '';
+    let sessionWorld = '';
+    let sessionMods: Record<string, unknown>[] = [];
     const wantsSession = (typeof body.sessionId === 'string' && body.sessionId !== '') || (typeof body.code === 'string' && body.code !== '');
     if (wantsSession) {
       const payload: Record<string, unknown> = Object.assign({}, identityFields());
@@ -760,6 +967,21 @@ function createLauncher(opts?: LauncherOpts): {
         joinSession = String(j.sessionId || payload.sessionId || '');
         joinCode = String(j.code || payload.code || '');
         steps.push({ name: 'session', ok: true, detail: joinSession || joinCode });
+        // The terrain and the required mods of the session, from the public
+        // listing (a private session simply is not there: the caller's `world`
+        // or the join reply is used).
+        const jw = cleanWorld((j as { world?: unknown }).world);
+        if (jw) sessionWorld = jw;
+        try {
+          const ls = await callServer(config.serverUrl, 'GET', '/v1/sessions');
+          const rows = ((ls.json || {}) as { lobbies?: Record<string, unknown>[]; sessions?: Record<string, unknown>[] });
+          const row = (rows.lobbies || rows.sessions || []).find((x) => x && x.sessionId === joinSession);
+          if (row) {
+            const lw = cleanWorld(row.world !== undefined ? row.world : row.map);
+            if (lw && !sessionWorld) sessionWorld = lw;
+            if (Array.isArray(row.requiredMods)) sessionMods = row.requiredMods as Record<string, unknown>[];
+          }
+        } catch (_) { /* the listing is a convenience */ }
       } catch (e) {
         steps.push({ name: 'session', ok: false, detail: e instanceof Error ? e.message : String(e) });
         return fail(502, 'eem-server-unreachable');
@@ -791,6 +1013,19 @@ function createLauncher(opts?: LauncherOpts): {
       }
     }
 
+    // 1b. A second Arma on top of a running one is never started by accident.
+    const second = body.secondInstance === true;
+    if (armaRunning() && body.confirmRunning !== true && !second) {
+      steps.push({ name: 'running', ok: false, detail: 'Arma 3 is already running' });
+      return fail(409, 'arma-running');
+    }
+    if (second && fs.existsSync(intentPath(arma.dir))) {
+      // One intent file, read once: a second launch would overwrite the first
+      // instance's order before it was read.
+      steps.push({ name: 'running', ok: false, detail: 'the first instance has not read its launch order yet' });
+      return fail(409, 'intent-pending');
+    }
+
     // 2. The mod must be installed, COMPLETE (PBO + extension DLL) and current.
     //    Missing extension = every callExtension fails = 'server OFFLINE'.
     const eem = eemFolder();
@@ -815,20 +1050,67 @@ function createLauncher(opts?: LauncherOpts): {
 
     // 3. -mod= from the enabled set, plus the flags this launcher allows.
     const d = mods.describe(config.dataDir, arma.dir, eem, modSources());
-    const wantFlags = DEFAULT_PLAY_FLAGS.filter((f) => f !== '-editor' || body.editor !== false).concat(d.extraArgs || []);
-    const built = buildArgv(wantFlags, arma.dir, d.modArg);
-    steps.push({ name: 'mods', ok: true, detail: d.onCommandLine + ' enabled mod(s) + ' + eem + ' -> ' + d.modArg });
+    const settings = readSettings();
+    const autoEden = settings.autoEden && body.autoEden !== false && body.editor !== false;
+    // Terrain: the caller's, else the session's, else the empty world.
+    const world = cleanWorld(body.world) || sessionWorld;
+    const worldOk = /^[A-Za-z0-9_]{1,40}$/.test(world) ? world : '';
+    if (world && !worldOk) steps.push({ name: 'world', ok: true, detail: 'ignored: ' + world.slice(0, 40) + ' is not a valid terrain name' });
+    const wantFlags = DEFAULT_PLAY_FLAGS.filter((f) => f !== '-editor' && !f.startsWith('-world=')).concat(d.extraArgs || []);
+    if (autoEden) { wantFlags.push('-editor'); wantFlags.push('-world=' + (worldOk || 'empty')); }
+    // Mods: the enabled set, plus the terrain's mod and the session's required
+    // mods that this machine has but the user left off.
+    let modArg = d.modArg;
+    const have = new Set<string>(modArg.split(';').map((x) => x.toLowerCase()));
+    const addMod = (f: string): void => {
+      if (f && inst.validModName(f) && !have.has(f.toLowerCase())) { modArg = modArg ? modArg + ';' + f : f; have.add(f.toLowerCase()); steps.push({ name: 'mods', ok: true, detail: 'added ' + f + ' (required by the session)' }); }
+    };
+    const known = knownModFolders(arma.dir);
+    const tr = worldOk ? (mods.scanTerrains(arma.dir).find((x) => x.world.toLowerCase() === worldOk.toLowerCase()) || null) : null;
+    if (tr && tr.source === 'mod' && tr.mod) addMod(tr.mod);
+    const missing: string[] = [];
+    for (const m of sessionMods) {
+      const nm = String((m && (m.mod || m.name)) || '');
+      if (!nm) continue;
+      if (known.has(nm.toLowerCase())) addMod(nm); else missing.push(nm);
+    }
+    if (missing.length) steps.push({ name: 'mods', ok: true, detail: 'WARNING required mods not found on this machine: ' + missing.slice(0, 8).join(', ') });
+    const built = buildArgv(wantFlags, arma.dir, modArg);
+    if (second) {
+      const prof = typeof body.profile === 'string' && /^[A-Za-z0-9_]{1,24}$/.test(body.profile) ? body.profile : 'EEM2';
+      built.argv.push('-name=' + prof);
+    }
+    steps.push({ name: 'mods', ok: true, detail: d.onCommandLine + ' enabled mod(s) + ' + eem + ' -> ' + modArg });
     if (built.dropped.length) steps.push({ name: 'flags', ok: true, detail: 'ignored: ' + built.dropped.join(' ') });
+
+    // 3b. The launch intent: the game reads it once at start and joins by itself.
+    let intentWritten = false;
+    if (wantsSession) {
+      const idn = readIdentity();
+      const now = Date.now();
+      const intent: Record<string, unknown> = {
+        v: 1, serverUrl: config.serverUrl, sessionId: joinSession, code: joinCode,
+        name: idn.name, color: idn.color, autoEden, world: worldOk || 'empty',
+        instance: second ? 'second' : 'main', createdAt: now, expiresAt: now + INTENT_TTL_MS
+      };
+      if (typeof body.password === 'string' && body.password) intent.password = body.password;
+      const w = writeIntent(arma.dir, intent);
+      steps.push({ name: 'intent', ok: w.ok, detail: w.ok ? 'launch order written for the game' : String(w.error) });
+      if (!w.ok) return fail(500, 'intent-failed');
+      intentWritten = true;
+      trackIntent(arma.dir, now);
+    }
 
     // 4. Start it.
     const started = startArma(arma, built.argv, body.direct === true);
     if (!started) {
       steps.push({ name: 'launch', ok: false, detail: 'the process could not be started' });
+      if (intentWritten) { removeIntent(arma.dir); pendingIntents.delete(arma.dir); }
       return fail(500, 'spawn-failed');
     }
     steps.push({ name: 'launch', ok: true, detail: 'directly (' + path.basename(arma.exe) + '), BattlEye off' });
     log.info('launcher.play', { via: started.via, mods: d.onCommandLine, session: joinSession ? 'yes' : 'no' });
-    return { status: 200, body: { ok: true, launched: true, via: started.via, pid: started.pid, argv: built.argv, sessionId: joinSession, code: joinCode, steps } };
+    return { status: 200, body: { ok: true, launched: true, via: started.via, pid: started.pid, argv: built.argv, sessionId: joinSession, code: joinCode, world: worldOk || 'empty', autoEden, steps } };
   }
 
   // ---- installed version (best effort) ---------------------------------------
@@ -955,11 +1237,45 @@ function createLauncher(opts?: LauncherOpts): {
     // The Arma folder: read here, set here, persisted, effective immediately.
     if (p === '/api/settings' && method === 'GET') {
       const a = resolveArma();
-      json(res, 200, { armaDir: a ? a.dir : '', armaExe: a ? a.exe : '', armaExists: !!a, configured: armaExplicit });
+      const st = readSettings();
+      json(res, 200, { armaDir: a ? a.dir : '', armaExe: a ? a.exe : '', armaExists: !!a, configured: armaExplicit, autoEden: st.autoEden, netMode: st.netMode, remoteUrl: st.remoteUrl, lanPort: st.lanPort });
       return;
     }
     if (p === '/api/settings' && method === 'POST') {
-      const body = (await readBody(req)) as { armaDir?: unknown };
+      const body = (await readBody(req)) as { armaDir?: unknown; autoEden?: unknown; netMode?: unknown; remoteUrl?: unknown; lanPort?: unknown };
+      // Launch / network preferences: each field is optional and validated alone.
+      if (body.armaDir === undefined && (body.autoEden !== undefined || body.netMode !== undefined || body.remoteUrl !== undefined || body.lanPort !== undefined)) {
+        const patch: Partial<LauncherSettings> = {};
+        if (body.autoEden !== undefined) {
+          if (typeof body.autoEden !== 'boolean') { json(res, 400, { error: 'bad-auto-eden' }); return; }
+          patch.autoEden = body.autoEden;
+        }
+        if (body.remoteUrl !== undefined) {
+          const u = body.remoteUrl === '' ? '' : cleanServerUrl(body.remoteUrl);
+          if (body.remoteUrl !== '' && !u) { json(res, 400, { error: 'bad-url', detail: 'an http(s) URL without credentials is required' }); return; }
+          patch.remoteUrl = u;
+        }
+        if (body.lanPort !== undefined) {
+          const n = Number(body.lanPort);
+          if (!Number.isInteger(n) || n < 1024 || n > 65535) { json(res, 400, { error: 'bad-port', detail: 'a port from 1024 to 65535 is required' }); return; }
+          patch.lanPort = n;
+        }
+        if (body.netMode !== undefined) {
+          if (body.netMode !== 'local' && body.netMode !== 'lan' && body.netMode !== 'remote') { json(res, 400, { error: 'bad-net-mode' }); return; }
+          if (body.netMode === 'remote' && !(patch.remoteUrl || (patch.remoteUrl === undefined && readSettings().remoteUrl))) { json(res, 400, { error: 'remote-url-required', detail: 'enter the server URL first' }); return; }
+          patch.netMode = body.netMode;
+        }
+        const w2 = writeSettings(patch);
+        if (!w2.ok) { json(res, 500, { error: 'persist-failed', detail: w2.error }); return; }
+        // Leaving LAN mode (or moving its port) stops the managed server.
+        const now = readSettings();
+        if (now.netMode !== 'lan' || (lanChild && lanStartedPort !== now.lanPort)) stopLan();
+        applyNetMode();
+        let lan: { ok: boolean; error?: string; detail?: string } = { ok: true };
+        if (now.netMode === 'lan') lan = await startLan();
+        json(res, lan.ok ? 200 : 502, Object.assign({ ok: lan.ok }, lan.ok ? {} : { error: lan.error, detail: lan.detail }, { net: lanStatus() }));
+        return;
+      }
       let dir = typeof body.armaDir === 'string' ? body.armaDir.trim().replace(/^"+|"+$/g, '') : '';
       if (!dir || dir.length > 400 || dir.indexOf('\0') >= 0 || !path.isAbsolute(dir)) {
         json(res, 400, { error: 'bad-arma-dir', detail: 'an absolute folder path is required' });
@@ -977,6 +1293,27 @@ function createLauncher(opts?: LauncherOpts): {
       armaExplicit = true;
       log.info('launcher.arma_dir_set', { dir });
       json(res, 200, { ok: true, armaDir: dir, armaExe: config.armaPath });
+      return;
+    }
+
+    // Network: what the launcher talks to, and the managed LAN server.
+    if (p === '/api/net' && method === 'GET') {
+      json(res, 200, lanStatus());
+      return;
+    }
+    if (p === '/api/net/lan' && method === 'POST') {
+      const body = (await readBody(req)) as { action?: unknown };
+      if (body.action === 'stop') { stopLan(); json(res, 200, { ok: true, net: lanStatus() }); return; }
+      if (body.action !== 'start') { json(res, 400, { error: 'unknown-action' }); return; }
+      const r = await startLan();
+      json(res, r.ok ? 200 : 502, Object.assign({ ok: r.ok }, r.ok ? {} : { error: r.error, detail: r.detail }, { net: lanStatus() }));
+      return;
+    }
+    if (p === '/api/net/probe' && method === 'POST') {
+      const body = (await readBody(req)) as { url?: unknown };
+      const u = cleanServerUrl(body.url);
+      if (!u) { json(res, 400, { error: 'bad-url', detail: 'an http(s) URL without credentials is required' }); return; }
+      json(res, 200, Object.assign({ url: u }, await probeServer(u)));
       return;
     }
 
@@ -1145,6 +1482,8 @@ function createLauncher(opts?: LauncherOpts): {
       if (typeof body.sessionId === 'string' && body.sessionId) payload.sessionId = body.sessionId.slice(0, 64);
       const settings = lobbySettings(body);
       if (Object.keys(settings).length) payload.settings = settings;
+      const net0 = await ensureNet();
+      if (!net0.ok) { json(res, 502, { error: net0.error, detail: net0.detail }); return; }
       try {
         const r = await callServer(config.serverUrl, 'POST', '/v1/session', payload);
         const rj = (r.json && typeof r.json === 'object' ? r.json : {}) as Record<string, unknown>;
@@ -1205,7 +1544,7 @@ function createLauncher(opts?: LauncherOpts): {
     // Play: check the install, build -mod= from the enabled set, start Arma
     // (through Steam when it is there), and say what happened step by step.
     if (p === '/api/play' && method === 'POST') {
-      const body = (await readBody(req)) as { sessionId?: unknown; code?: unknown; password?: unknown; direct?: unknown; editor?: unknown };
+      const body = (await readBody(req)) as PlayBody;
       const r = await play(body);
       json(res, r.status, r.body);
       return;
@@ -1552,7 +1891,8 @@ function createLauncher(opts?: LauncherOpts): {
     openUrl,
     intervalMs: o.uiPollMs || 1000
   });
-  httpServer.on('close', () => uiPoll.stop());
+  httpServer.on('close', () => { uiPoll.stop(); stopLan(); cleanups.delete(stopLan); });
+  applyNetMode();
 
   return { httpServer, config, uiPoll, csrfToken };
 }

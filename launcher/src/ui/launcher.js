@@ -168,6 +168,7 @@ function onEnter(name) {
   else if (name === 'sessions') { loadLobbies(); loadTerrains(); }
   else if (name === 'mods') reloadMods();
   else if (name === 'logs') loadLogs();
+  else if (name === 'setup') loadNet();
 }
 
 /** #console/<sessionId> opens the console on that session; #<view> opens a view. */
@@ -633,7 +634,7 @@ function playOutcome(r) {
 }
 
 const JOIN_ERRORS = ['wrong-password', 'bad-code', 'session-full', 'unknown-session', 'missing-mods', 'world-mismatch',
-  'incompatible-eem', 'rate-limited', 'arma-not-found', 'admin-denied', 'eem-server-unreachable', 'mod-not-installed', 'spawn-failed'];
+  'incompatible-eem', 'rate-limited', 'arma-running', 'intent-pending', 'lan-exited', 'lan-not-ready', 'timeout', 'arma-not-found', 'admin-denied', 'eem-server-unreachable', 'mod-not-installed', 'spawn-failed'];
 
 /** A refused join, in words: the reason for the code, then what the server (or
  *  the failing step) said about it. */
@@ -656,7 +657,14 @@ async function doJoin(payload, meta) {
   return busy($('#btnJoinCode'), async () => {
     setStatus(st, 'busy', t('launcher.working'));
     try {
-      const r = await post('/api/play', payload);
+      let r;
+      try {
+        r = await post('/api/play', payload, 90000);
+      } catch (e) {
+        // Arma already runs: the person decides, nothing is launched behind their back.
+        if (e.body && e.body.error === 'arma-running' && window.confirm(t('launcher.net.runningAsk'))) r = await post('/api/play', Object.assign({}, payload, { confirmRunning: true }), 90000);
+        else throw e;
+      }
       playOutcome(r);
       setStatus(st, 'ok', r.placed ? t('launcher.play.placed', r.sessionId || '') : t('launcher.play.started'));
       if (meta) rememberRecent(meta);
@@ -903,7 +911,7 @@ async function hostCreate() {
     toast(t('launcher.host.created', r.code || r.sessionId), 'ok');
     focusSession(r.sessionId, r.code || '');
     await loadLobbies();
-    if ($('#hostLaunch').checked) await doJoin({ sessionId: r.sessionId, code: r.code, password }, { sessionId: r.sessionId, title, map: world });
+    if ($('#hostLaunch').checked) await doJoin({ sessionId: r.sessionId, code: r.code, password, world }, { sessionId: r.sessionId, title, map: world });
   });
 }
 
@@ -1503,6 +1511,104 @@ async function saveGameFolder() {
   });
 }
 
+/* ── network: local / LAN host / remote server, and the launch preferences ── */
+async function loadNet() {
+  try {
+    const n = await api('/api/net');
+    state.net = n;
+    renderNet();
+  } catch (e) { setStatus($('#netStatus'), 'err', t('launcher.failed', errText(e))); }
+}
+
+function renderNet() {
+  const n = state.net;
+  if (!n) return;
+  for (const b of document.querySelectorAll('.netmode')) b.setAttribute('aria-checked', String(b.dataset.netmode === n.mode));
+  $('#netLan').hidden = n.mode !== 'lan';
+  $('#netRemote').hidden = n.mode !== 'remote';
+  $('#netAutoEden').checked = n.autoEden !== false;
+  if (document.activeElement !== $('#netPort')) $('#netPort').value = String(n.port);
+  if (document.activeElement !== $('#netUrl')) $('#netUrl').value = n.remoteUrl || '';
+  const share = $('#netShare');
+  share.textContent = '';
+  if (n.running) for (const a of n.share) share.appendChild(el('li', 'mono', a));
+  if (n.running && !n.share.length) share.appendChild(el('li', '', t('launcher.net.noAddr')));
+  $('#netFirewall').textContent = n.firewall || '';
+  $('#btnLanStart').disabled = !!n.running;
+  $('#btnLanStop').disabled = !n.running;
+  const chip = $('#netChip');
+  chip.dataset.state = n.mode === 'lan' ? (n.running ? 'ok' : 'warn') : 'ok';
+  chip.textContent = t('launcher.net.chip.' + n.mode) + (n.mode === 'lan' && n.running ? ' :' + n.port : '');
+}
+
+async function setNet(patch, btn) {
+  const st = $('#netStatus');
+  await busy(btn || $('#btnNetSave'), async () => {
+    setStatus(st, 'busy', t('launcher.working'));
+    try {
+      const r = await post('/api/settings', patch, 40000);
+      if (r.net) state.net = r.net;
+      renderNet();
+      setStatus(st, 'ok', t('launcher.net.saved'));
+    } catch (e) {
+      setStatus(st, 'err', t('launcher.net.failed', (e.body && e.body.detail) || errText(e)));
+      await loadNet();
+    }
+  });
+}
+
+function wireNet() {
+  for (const b of document.querySelectorAll('.netmode')) {
+    b.addEventListener('click', () => {
+      const mode = b.dataset.netmode;
+      if (mode === 'remote' && !(state.net && state.net.remoteUrl)) {
+        // The URL comes first: show its field instead of refusing in silence.
+        state.net = Object.assign({}, state.net, { mode: 'remote' });
+        renderNet();
+        $('#netUrl').focus();
+        return;
+      }
+      setNet({ netMode: mode }, b);
+    });
+  }
+  $('#netAutoEden').addEventListener('change', (e) => setNet({ autoEden: !!e.target.checked }, $('#netAutoEden')));
+  $('#btnLanStart').addEventListener('click', async () => {
+    const port = parseInt($('#netPort').value, 10);
+    await setNet({ lanPort: port, netMode: 'lan' }, $('#btnLanStart'));
+  });
+  $('#btnLanStop').addEventListener('click', async () => {
+    const st = $('#netStatus');
+    await busy($('#btnLanStop'), async () => {
+      try { const r = await post('/api/net/lan', { action: 'stop' }); state.net = r.net; renderNet(); setStatus(st, 'ok', t('launcher.net.stopped')); }
+      catch (e) { setStatus(st, 'err', t('launcher.net.failed', errText(e))); }
+    });
+  });
+  $('#btnNetProbe').addEventListener('click', async () => {
+    const st = $('#netStatus');
+    await busy($('#btnNetProbe'), async () => {
+      setStatus(st, 'busy', t('launcher.working'));
+      try {
+        const r = await post('/api/net/probe', { url: $('#netUrl').value }, 15000);
+        setStatus(st, r.ok ? 'ok' : 'err', r.ok ? t('launcher.net.probeOk', r.ms) : t('launcher.net.probeBad', r.detail));
+      } catch (e) { setStatus(st, 'err', t('launcher.net.probeBad', (e.body && e.body.detail) || errText(e))); }
+    });
+  });
+  $('#btnNetSave').addEventListener('click', () => setNet({ remoteUrl: $('#netUrl').value, netMode: 'remote' }, $('#btnNetSave')));
+  $('#btnSecond').addEventListener('click', async () => {
+    const st = $('#netStatus');
+    const sid = (state.created && state.created.sessionId) || (state.selected && state.selected.sessionId) || '';
+    if (!sid) { setStatus(st, 'err', t('launcher.net.secondNeeds')); return; }
+    await busy($('#btnSecond'), async () => {
+      setStatus(st, 'busy', t('launcher.working'));
+      try {
+        const r = await post('/api/play', { sessionId: sid, secondInstance: true, password: (state.created && state.created.password) || '' }, 90000);
+        playOutcome(r);
+        setStatus(st, 'ok', t('launcher.play.started'));
+      } catch (e) { setStatus(st, 'err', joinFailText(e)); }
+    });
+  });
+}
+
 /* ── docs: list + search on the left, rendered page on the right ───── */
 async function docText(name) {
   if (state.docTexts.has(name)) return state.docTexts.get(name);
@@ -1803,6 +1909,7 @@ function init() {
   $('#btnInitData').addEventListener('click', (e) => busy(e.currentTarget, doInitData));
   $('#btnUninstall').addEventListener('click', (e) => confirmClick(e.currentTarget, () => busy(e.currentTarget, doUninstall)));
   $('#btnOpenFolder').addEventListener('click', (e) => busy(e.currentTarget, openGameFolder));
+  wireNet();
   $('#btnGameFolder').addEventListener('click', () => toggleGameFolder(!state.gameFolderOpen));
   $('#btnGameFolderSave').addEventListener('click', saveGameFolder);
   $('#btnGameFolderCancel').addEventListener('click', () => toggleGameFolder(false));

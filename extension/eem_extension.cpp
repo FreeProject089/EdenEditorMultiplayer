@@ -12,6 +12,13 @@
 //   openConsole(view)                       -> "launcher" | "server" | "error:<reason>"
 //                                              (opens the browser; URL built from the connect address only)
 //   disconnect()                            -> "ok"
+//   state()                                 -> "<up|down|stopped>|<queued frames>|<last reason>"
+//                                              (truth about the SOCKET: connect() only starts the
+//                                              worker and answers "ok" whether or not a server exists)
+//   instance()                              -> "ent_<16 hex>", unique per game PROCESS (two Arma
+//                                              instances on one PC must never share a clientId)
+//   intent()                                -> the launcher's eem_launch.json (<=4096 bytes, a JSON
+//                                              object, younger than 15 min) and DELETES it; "" if none
 // Wire: RFC6455 WebSocket text frames (server speaks docs/PROTOCOL.md JSON).
 // Traffic log: %TEMP%\EEM_traffic.log (SEND/RECV/INFO lines) for verification.
 //
@@ -168,6 +175,12 @@ static unsigned g_ckSeq = 0;              // id of the frame being chunked
 static const size_t kMaxInboxBytes = 32u * 1024u * 1024u;
 static std::atomic<bool> g_run{false};
 static std::atomic<bool> g_workerAlive{false};
+// Generation of the current worker: connect() bumps it, so a worker that outlived
+// the 2 s join (blocked in a slow TCP connect) retires itself instead of running
+// beside its replacement.
+static std::atomic<unsigned> g_gen{0};
+static std::atomic<bool> g_wsUp{false};
+static std::string g_lastErr;  // guarded by g_mu
 static std::atomic<bool> g_wsa{false};
 
 static void pushInbox(const std::string &s) {
@@ -193,10 +206,20 @@ static void pushOutbox(const std::string &s) {
         g_outboxT.push_back(std::chrono::steady_clock::now());
     }
 }
+// A frame that asks the server for something and sat in the outbox while it was
+// unreachable is STALE: its caller timed out long ago. Replaying it at the next
+// reconnect created a session 11 minutes after the click (measured 2026-10-04).
+// ui.open/ui.query: 5 s ; session.create/session.join: 10 s.
 static bool isStaleUiOpen(const std::string &f, std::chrono::steady_clock::time_point t) {
-    if (f.size() > 4096 || f.find("\"kind\":\"ui.open\"") == std::string::npos) return false;
-    return std::chrono::steady_clock::now() - t > std::chrono::seconds(5);
+    if (f.size() > 8192) return false;
+    auto age = std::chrono::steady_clock::now() - t;
+    if (f.find("\"kind\":\"ui.open\"") != std::string::npos || f.find("\"kind\":\"ui.query\"") != std::string::npos)
+        return age > std::chrono::seconds(5);
+    if (f.find("\"kind\":\"session.create\"") != std::string::npos || f.find("\"kind\":\"session.join\"") != std::string::npos)
+        return age > std::chrono::seconds(10);
+    return false;
 }
+static void setErr(const std::string &e) { std::lock_guard<std::mutex> lk(g_mu); g_lastErr = e; }
 // The join to replay, with the resume token spliced in when the frame has none.
 static std::string withResumeToken(const std::string &frame, const std::string &tok) {
     if (tok.empty() || frame.empty() || frame[0] != '{') return frame;
@@ -332,11 +355,12 @@ static bool wsRecvText(SOCKET s, std::string &out, const std::atomic<bool> &runF
     }
 }
 
-static void workerMain() {
+static void workerMain(unsigned gen) {
     g_workerAlive.store(true);
+    auto live = [gen]() { return g_run.load() && g_gen.load() == gen; };
     int backoff = 1;
     bool firstConn = true;
-    while (g_run.load()) {
+    while (live()) {
         Config cfg;
         { std::lock_guard<std::mutex> lk(g_mu); cfg = g_cfg; }
         logLine("INFO", "connecting " + cfg.host + ":" + cfg.port + cfg.path);
@@ -357,9 +381,10 @@ static void workerMain() {
             freeaddrinfo(res);
         }
         if (!ok) {
+            setErr("tcp connect failed to " + cfg.host + ":" + cfg.port);
             logLine("INFO", "tcp connect failed, retry");
-            for (int i = 0; i < backoff * 4 && g_run.load(); i++) std::this_thread::sleep_for(std::chrono::milliseconds(250));
-            if (backoff < 15) backoff += 2;
+            for (int i = 0; i < backoff * 4 && live(); i++) std::this_thread::sleep_for(std::chrono::milliseconds(250));
+            if (backoff < 3) backoff += 1;
             continue;
         }
         // Handshake
@@ -372,7 +397,7 @@ static void workerMain() {
         if (!sendAll(s, req.data(), (int)req.size())) { closesocket(s); continue; }
         std::string resp;
         char c; bool hdrDone = false;
-        for (int i = 0; i < 16384 && !hdrDone && g_run.load(); i++) {
+        for (int i = 0; i < 16384 && !hdrDone && live(); i++) {
             fd_set rf; FD_ZERO(&rf); FD_SET(s, &rf);
             timeval tv{2, 0};
             if (select(0, &rf, nullptr, nullptr, &tv) <= 0) break;
@@ -386,9 +411,11 @@ static void workerMain() {
         sha1((const uint8_t*)acceptSrc.data(), acceptSrc.size(), digest);
         bool hsOk = hdrDone && resp.find("101") != std::string::npos &&
                     resp.find(base64(digest, 20)) != std::string::npos;
-        if (!hsOk) { logLine("INFO", "handshake failed: " + resp.substr(0, 120)); closesocket(s); continue; }
+        if (!hsOk) { setErr("websocket handshake refused"); logLine("INFO", "handshake failed: " + resp.substr(0, 120)); closesocket(s); continue; }
         logLine("INFO", "websocket connected");
         backoff = 1;
+        g_wsUp.store(true);
+        setErr("");
         // Join / re-join. NEVER with an empty sessionId: a listening client has
         // no session, and the server answered that join with unknown-session on
         // every start. What is sent instead:
@@ -419,7 +446,7 @@ static void workerMain() {
         }
         auto lastPing = std::chrono::steady_clock::now();
         bool drop = false;
-        while (g_run.load() && !drop) {
+        while (live() && !drop) {
             // flush outbox
             for (;;) {
                 std::string frame;
@@ -434,7 +461,7 @@ static void workerMain() {
                 if (!wsSendText(s, frame)) { drop = true; break; }
                 logLine("SEND", frame);
             }
-            if (drop || !g_run.load()) break;
+            if (drop || !live()) break;
             if (std::chrono::steady_clock::now() - lastPing > std::chrono::seconds(25)) {
                 lastPing = std::chrono::steady_clock::now();
                 // Masked empty ping (RFC6455 §5.3: client MUST mask; an
@@ -458,11 +485,13 @@ static void workerMain() {
             logLine("RECV", msg);
         }
         closesocket(s);
+        g_wsUp.store(false);
+        setErr("connection to the server lost");
         logLine("INFO", "disconnected, retry");
-        for (int i = 0; i < backoff * 4 && g_run.load(); i++) std::this_thread::sleep_for(std::chrono::milliseconds(250));
-        if (backoff < 15) backoff += 2;
+        for (int i = 0; i < backoff * 4 && live(); i++) std::this_thread::sleep_for(std::chrono::milliseconds(250));
+        if (backoff < 3) backoff += 1;
     }
-    g_workerAlive.store(false);
+    if (g_gen.load() == gen) { g_workerAlive.store(false); g_wsUp.store(false); }
 }
 
 static void ensureWSA() {
@@ -572,6 +601,61 @@ static std::string openConsole(const std::string &viewIn) {
     return how;
 }
 
+// ---------------- intent -----------------------------------------------------
+// The launcher writes eem_launch.json {serverUrl, sessionId|code, name, world, ...}
+// before starting the game. Looked up next to this DLL (the @EEM folder), then in
+// %LOCALAPPDATA%\Arma 3. Read, validated (size, object, freshness) and DELETED in
+// one call, so it can be acted on exactly once and a crashed run cannot replay a
+// stale join days later. SQF parses and validates the fields again.
+static std::string readIntent() {
+    std::vector<std::string> dirs;
+    HMODULE hm = nullptr;
+    if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                           (LPCSTR)&readIntent, &hm)) {
+        char mp[MAX_PATH] = {0};
+        DWORD n = GetModuleFileNameA(hm, mp, MAX_PATH);
+        if (n > 0 && n < MAX_PATH) {
+            std::string d(mp, n);
+            size_t sl = d.find_last_of("\\/");
+            if (sl != std::string::npos) dirs.push_back(d.substr(0, sl));
+        }
+    }
+    char la[MAX_PATH] = {0};
+    if (GetEnvironmentVariableA("LOCALAPPDATA", la, MAX_PATH) > 0) dirs.push_back(std::string(la) + "\\Arma 3");
+    char ov[MAX_PATH] = {0};
+    if (GetEnvironmentVariableA("EEM_INTENT_DIR", ov, MAX_PATH) > 0) dirs.insert(dirs.begin(), std::string(ov));  // test hook
+    for (const std::string &d : dirs) {
+        std::string path = d + "\\eem_launch.json";
+        WIN32_FILE_ATTRIBUTE_DATA fa;
+        if (!GetFileAttributesExA(path.c_str(), GetFileExInfoStandard, &fa)) continue;
+        if (fa.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+        ULARGE_INTEGER sz; sz.HighPart = fa.nFileSizeHigh; sz.LowPart = fa.nFileSizeLow;
+        FILETIME nowFt; GetSystemTimeAsFileTime(&nowFt);
+        ULARGE_INTEGER now, mt; now.HighPart = nowFt.dwHighDateTime; now.LowPart = nowFt.dwLowDateTime;
+        mt.HighPart = fa.ftLastWriteTime.dwHighDateTime; mt.LowPart = fa.ftLastWriteTime.dwLowDateTime;
+        bool tooBig = sz.QuadPart == 0 || sz.QuadPart > 4096;
+        bool old = now.QuadPart > mt.QuadPart && (now.QuadPart - mt.QuadPart) > 15ull * 60ull * 10000000ull;
+        std::string content;
+        if (!tooBig && !old) {
+            FILE *f = nullptr;
+            if (fopen_s(&f, path.c_str(), "rb") == 0 && f) {
+                char buf[4100]; size_t r = fread(buf, 1, 4097, f); fclose(f);
+                if (r > 0 && r <= 4096) content.assign(buf, r);
+            }
+        }
+        DeleteFileA(path.c_str());  // consumed, refused or stale: never read twice
+        size_t a = content.find_first_not_of(" \t\r\n"), b = content.find_last_not_of(" \t\r\n");
+        if (a == std::string::npos) { logLine("INFO", "intent file refused (empty, too big or stale), deleted"); continue; }
+        content = content.substr(a, b - a + 1);
+        if (content.size() >= 3 && (unsigned char)content[0] == 0xEF && (unsigned char)content[1] == 0xBB && (unsigned char)content[2] == 0xBF) content = content.substr(3);
+        if (content.empty() || content.front() != '{' || content.back() != '}') { logLine("INFO", "intent file refused (not an object), deleted"); continue; }
+        for (char &ch : content) if (ch == '\r' || ch == '\n') ch = ' ';
+        logLine("INFO", "intent consumed from " + d + " bytes=" + std::to_string(content.size()));
+        return content;
+    }
+    return "";
+}
+
 } // namespace eem
 
 using namespace eem;
@@ -579,7 +663,7 @@ using namespace eem;
 extern "C" {
 
 __declspec(dllexport) void __stdcall RVExtensionVersion(char *output, int outputSize) {
-    copyOut(output, outputSize < 32 ? outputSize : 32, "1.3.0");
+    copyOut(output, outputSize < 32 ? outputSize : 32, "1.4.0");
 }
 
 __declspec(dllexport) int __stdcall RVExtensionArgs(char *output, int outputSize,
@@ -599,12 +683,14 @@ __declspec(dllexport) int __stdcall RVExtensionArgs(char *output, int outputSize
         c.sessionId = trimQ(arg(1)); c.clientId = trimQ(arg(2)); c.name = trimQ(arg(3));
         ensureWSA();
         g_run.store(false);
+        g_gen.fetch_add(1);
         for (int i = 0; i < 40 && g_workerAlive.load(); i++) std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        g_wsUp.store(false);
         { std::lock_guard<std::mutex> lk(g_mu);
           g_cfg = c; g_inbox.clear(); g_inboxBytes = 0; g_ckEnds.clear(); g_ckIdx = 0;
           g_joinFrame.clear(); g_resumeToken.clear(); /* keep outbox across reconnects */ }
         g_run.store(true);
-        std::thread(workerMain).detach();
+        { unsigned gen = g_gen.load(); std::thread(workerMain, gen).detach(); }
         logLine("INFO", std::string("connect ") + arg(0) + " session=" + c.sessionId);
         copyOut(output, outputSize, "ok");
         return 0;
@@ -728,12 +814,37 @@ __declspec(dllexport) int __stdcall RVExtensionArgs(char *output, int outputSize
         copyOut(output, outputSize, openConsole(arg(0)));
         return 0;
     }
+    if (fn == "state") {
+        size_t q = 0; std::string e;
+        { std::lock_guard<std::mutex> lk(g_mu); q = g_outbox.size(); e = g_lastErr; }
+        for (auto &ch : e) if (ch == '|' || ch == '"' || ch == '\\') ch = ' ';
+        std::string st = g_wsUp.load() ? "up" : (g_run.load() ? "down" : "stopped");
+        copyOut(output, outputSize, st + "|" + std::to_string(q) + "|" + e);
+        return 0;
+    }
+    if (fn == "instance") {
+        // pid + wall clock + a performance counter, mixed: unique per process even
+        // when two games start in the same millisecond on the same profile.
+        LARGE_INTEGER pc; QueryPerformanceCounter(&pc);
+        FILETIME ft; GetSystemTimeAsFileTime(&ft);
+        uint64_t h = 1469598103934665603ull;
+        uint64_t parts[4] = { (uint64_t)GetCurrentProcessId(), ((uint64_t)ft.dwHighDateTime << 32) | ft.dwLowDateTime, (uint64_t)pc.QuadPart, (uint64_t)xrnd() };
+        for (uint64_t x : parts) { h ^= x; h *= 1099511628211ull; h ^= h >> 29; }
+        char b[40]; sprintf_s(b, "ent_%016llx", (unsigned long long)h);
+        copyOut(output, outputSize, b);
+        return 0;
+    }
+    if (fn == "intent") {
+        copyOut(output, outputSize, readIntent());
+        return 0;
+    }
     if (fn == "disconnect") {
         g_run.store(false);
+        g_gen.fetch_add(1);
         copyOut(output, outputSize, "ok");
         return 0;
     }
-    copyOut(output, outputSize, "EEM v1: connect|poll|send|resume|openConsole|disconnect");
+    copyOut(output, outputSize, "EEM v1: connect|poll|send|resume|state|instance|intent|openConsole|disconnect");
     return 3;
 }
 

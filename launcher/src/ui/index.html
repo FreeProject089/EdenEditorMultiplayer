@@ -590,6 +590,53 @@
             </div>
           </article>
 
+          <!-- NETWORK: where the session server is, and how the game starts. -->
+          <article class="sheet sheet--form" id="panel-net">
+            <header class="sheet__head">
+              <h2 class="sheet__title" data-i18n="launcher.net.title">Reseau et lancement</h2>
+              <span class="chip" id="netChip" data-state="unknown">-</span>
+            </header>
+            <p class="note note--tight" data-i18n="launcher.net.note">Ou tourne le serveur EEM, et ce qui se passe quand tu lances Arma depuis le launcher.</p>
+            <div class="btnrow" role="radiogroup" aria-label="Network mode">
+              <button class="btn btn--secondary btn--sm netmode" type="button" role="radio" aria-checked="false" data-netmode="local" data-i18n="launcher.net.local">Local seulement</button>
+              <button class="btn btn--secondary btn--sm netmode" type="button" role="radio" aria-checked="false" data-netmode="lan" data-i18n="launcher.net.lan">Heberger (LAN / Internet)</button>
+              <button class="btn btn--secondary btn--sm netmode" type="button" role="radio" aria-checked="false" data-netmode="remote" data-i18n="launcher.net.remote">Serveur distant</button>
+            </div>
+            <div id="netLan" hidden>
+              <label class="field">
+                <span data-i18n="launcher.net.port">Port</span>
+                <input class="input" id="netPort" inputmode="numeric" maxlength="5" autocomplete="off" />
+              </label>
+              <div class="btnrow">
+                <button class="btn btn--primary btn--sm" id="btnLanStart" type="button" data-i18n="launcher.net.start">Demarrer le serveur</button>
+                <button class="btn btn--ghost btn--sm" id="btnLanStop" type="button" data-i18n="launcher.net.stop">Arreter</button>
+              </div>
+              <p class="note note--tight" data-i18n="launcher.net.share">Adresse a donner aux autres joueurs :</p>
+              <ul class="steps" id="netShare"></ul>
+              <p class="note note--tight" data-i18n="launcher.net.firewall">Si personne ne peut se connecter, ouvre le port dans le pare-feu Windows (PowerShell administrateur) :</p>
+              <code class="mono" id="netFirewall"></code>
+            </div>
+            <div id="netRemote" hidden>
+              <label class="field">
+                <span data-i18n="launcher.net.url">URL du serveur</span>
+                <input class="input" id="netUrl" maxlength="200" autocomplete="off" placeholder="http://203.0.113.5:8090" />
+              </label>
+              <div class="btnrow">
+                <button class="btn btn--secondary btn--sm" id="btnNetProbe" type="button" data-i18n="launcher.net.probe">Tester</button>
+                <button class="btn btn--primary btn--sm" id="btnNetSave" type="button" data-i18n="launcher.net.save">Utiliser ce serveur</button>
+              </div>
+            </div>
+            <label class="check">
+              <input type="checkbox" id="netAutoEden" checked /> <span data-i18n="launcher.net.autoEden">Ouvrir Eden automatiquement en rejoignant / hebergeant</span>
+            </label>
+            <p class="status" id="netStatus" role="status" hidden></p>
+            <details class="note">
+              <summary data-i18n="launcher.net.advanced">Avance : tester a deux sur un PC</summary>
+              <p class="note note--tight" data-i18n="launcher.net.second">Lance une seconde instance d'Arma avec un profil distinct. Lance-la apres que la premiere a atteint Eden.</p>
+              <button class="btn btn--ghost btn--sm" id="btnSecond" type="button" data-i18n="launcher.net.secondBtn">Lancer une seconde instance</button>
+            </details>
+          </article>
+
           <article class="sheet sheet--form">
             <header class="sheet__head">
               <h2 class="sheet__title" data-i18n="launcher.setup.game">Jeu et versions</h2>

@@ -9,6 +9,7 @@
     private _g = [true] call EEM_fnc_actGuard;
     if (_g isEqualType createHashMap) exitWith { _g };
     private _sid = call EEM_fnc_actSid;
+    uiNamespace setVariable ["EEM_panelJoinedSid", ""];
     ["session.leave", createHashMap] call EEM_fnc_actSend;
     ["session"] call EEM_fnc_resetSessionState;
     missionNamespace setVariable ["EEM_joined", false];

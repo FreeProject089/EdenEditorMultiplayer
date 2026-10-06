@@ -30,6 +30,9 @@
     private _res = createHashMapFromArray [["ok", false], ["error", "unknown-method"]];
     private _connected = missionNamespace getVariable ["EEM_connected", false];
     if !(_connected isEqualType false) then { _connected = false; };
+    // Transport started but the socket is down (no server): the page must see
+    // "offline" and draw its retry state, not wait 10 s for an answer that cannot come.
+    if ((missionNamespace getVariable ["EEM_wsUp", true]) isEqualTo false) then { _connected = false; };
 
     switch (_name) do {
         case "ping": {
@@ -152,6 +155,9 @@
         case "console.open": {
             // One implementation: actConsoleOpen validates the view and opens it.
             _res = [_args param [0, createHashMap, [createHashMap]]] call EEM_fnc_actConsoleOpen;
+        };
+        case "server.set": {
+            _res = [_args param [0, createHashMap, [createHashMap]]] call EEM_fnc_actServerSet;
         };
         case "prefs.set": {
             _res = [_args param [0, createHashMap, [createHashMap]]] call EEM_fnc_actPrefsSet;

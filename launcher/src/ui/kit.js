@@ -39,9 +39,29 @@ const csrfToken = () => {
   return m ? m.getAttribute('content') || '' : '';
 };
 
+/** Every call ends: a request with no answer becomes an error, never a spinner.
+ *  `timeoutMs` (default 25 s) can be raised for a call that really takes long. */
 export async function api(path, opts) {
-  const res = await fetch(path, opts);
-  const text = await res.text();
+  const o = Object.assign({}, opts || {});
+  const ms = o.timeoutMs || 25000;
+  delete o.timeoutMs;
+  const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer = ctl ? setTimeout(() => ctl.abort(), ms) : null;
+  if (ctl) o.signal = ctl.signal;
+  let res;
+  let text;
+  try {
+    res = await fetch(path, o);
+    text = await res.text();
+  } catch (e) {
+    if (e && e.name === 'AbortError') {
+      const err = new Error('timeout after ' + Math.round(ms / 1000) + ' s');
+      err.status = 0;
+      err.body = { error: 'timeout' };
+      throw err;
+    }
+    throw e;
+  } finally { if (timer) clearTimeout(timer); }
   let body = null;
   try { body = text ? JSON.parse(text) : null; } catch (_) { body = { error: 'bad-json' }; }
   if (!res.ok) {
@@ -53,7 +73,8 @@ export async function api(path, opts) {
   }
   return body;
 }
-export const post = (p, b) => api(p, {
+export const post = (p, b, timeoutMs) => api(p, {
+  timeoutMs,
   method: 'POST',
   headers: { 'Content-Type': 'application/json', 'x-eem-csrf': csrfToken() },
   body: JSON.stringify(b || {})

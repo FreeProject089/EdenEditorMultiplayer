@@ -442,6 +442,35 @@ of Arma and asserts both directions (also `tests/live_peer.test.ts`, in the fast
 tier). It proves the harness works, so silence in the real Eden points at Eden;
 it proves nothing about Eden itself.
 
+### Two real instances on one PC (`tools\test_duo.bat`)
+
+```bat
+tools\test_duo.bat --dry-run   :: no Arma: two SimEden stand-ins play A and B (proves server leg + verdict code)
+tools\test_duo.bat             :: server + 2 x arma3_x64.exe, @EEM, -name=EEMDUO_A / EEMDUO_B, -world=VR -editor -window
+tools\test_duo.bat --manual    :: server + intents only; you start both Arma (commands printed)
+```
+
+Each instance gets its own `-profiles=<scratch>\prof_a|prof_b` (own profile AND own RPT), so the two
+cannot share `profileNamespace` (clientId / resume token / name / colour). The script tails both RPTs
+and the server log and exits 0 / 1 (4 = environment). It checks: both joined the SAME session with
+different clientIds, the server saw 2 players at once, the create / move / move-back / delete cross both
+ways with the same uuid, presence seen both ways, no "could not be loaded", no script error, no XML error.
+
+Contract with the addon (the exact text lives at the top of `tools/test_duo.cjs`):
+
+* Launch intent: one file per profile, `%LOCALAPPDATA%\EEM\intents\<profileName>.json`
+  (`--intent-dir` overrides): `{v:1, action:"host"|"join", url, sessionId, title, visibility, world, name,
+  color, openEden:true, scenario:"duo-a"|"duo-b", createdAt, ttlSec, nonce}`. The addon reader must enforce createdAt+ttlSec, delete the file after reading, sanitise profileName (no separators or `..`) and echo `nonce=` in `joined`; the verdict checks it. Profiles are `EEMDUO_A`/`EEMDUO_B`. The script
+  deletes both at start and exit. B's `sessionId` is the real id found in `/v1/sessions` after A hosts.
+* Scenario (only when `scenario` is `duo-a`/`duo-b`), log lines `[EEM-DUO] <a|b>.<event> k=v`:
+  `joined sid= me=`, `saw-presence name=`, A `create uuid=`, B `saw-create`, `move`, A `saw-move`,
+  B `moveback`, A `saw-moveback`, A `delete`, B `saw-delete`, both `selected uuid=`, then `DONE ok=1|0`
+  (`FAIL step=` on a 60 s step timeout). A creates only after it has seen B in presence.
+* Without the addon side the script still runs as a manual test; the verdict then says no `[EEM-DUO]` lines.
+
+Not verified from here: the real Arma run, the second instance actually starting alongside the first,
+and `-posX/-posY/-resX/-resY` tiling (Arma ignores flags it does not know).
+
 ## 5d. Every command, what it proves and what it does not
 
 | Command | Time | Proves | Does NOT prove |

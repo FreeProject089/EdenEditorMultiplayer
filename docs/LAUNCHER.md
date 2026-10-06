@@ -108,6 +108,57 @@ shows them as a green/red list under the Installation panel):
    has no animation (docs/3DEN_API_AUDIT.md), so it is cosmetic.
    `-noSplash -skipIntro -world=empty -editor` go straight to Eden.
 
+### Straight into Eden: the launch intent
+
+Host, Join and Play start `arma3_x64.exe` directly (never BattlEye, never the BI
+launcher) with `-noSplash -skipIntro -editor -world=<terrain of the session>
+-mod=@EEM;...`. The terrain comes from the request (`world`), else from the
+session as the server lists it, else `empty`. A terrain that lives in a mod
+adds that mod to `-mod=`; a required mod that is installed but off is added; one
+that is not installed is reported as a WARNING step, not a refusal.
+
+For a session the launcher also writes `<Arma>/@EEM/eem_launch.json`, atomically
+(temp file, rename), mode 0600 where the OS has modes, only for that launch:
+
+```json
+{ "v": 1, "serverUrl": "http://host:8090", "sessionId": "...", "code": "...",
+  "password": "...", "name": "...", "color": "#rrggbb", "autoEden": true,
+  "world": "Stratis", "instance": "main", "createdAt": 1790000000000 }
+```
+
+`password` is present only when one was typed. The addon reads the file at start
+and DELETES it; if Arma cannot be spawned the launcher removes it itself. A
+leftover file is a launch order that was never read.
+
+- Setting **Open Eden automatically when joining / hosting** (Settings > Network,
+  default on). Off: no `-editor`/`-world=`, the game opens on its menu, and the
+  intent still says `autoEden:false` so the addon joins once Eden is opened.
+- Arma already running: `POST /api/play` answers 409 `arma-running`; the UI asks
+  and re-posts with `confirmRunning:true`. Nothing is launched behind your back.
+- Host = the session is created on the chosen server first (`POST /api/session`),
+  then Play is called with its id. Join = the server is asked first (wrong code or
+  password is reported before the two-minute game start).
+
+### Network modes (Settings > Network)
+
+| Mode | Server | Intent `serverUrl` |
+|---|---|---|
+| Local only | the one given by `--server` (default `http://127.0.0.1:8090`) | that URL |
+| Host (LAN / Internet) | the launcher starts `node server/src/index.ts --lan --port N` as a managed child (admin token in the environment, not argv); stopped when you leave the mode or the launcher exits | `http://127.0.0.1:N` for you; the **addresses to share** are listed (`http://<ip>:N`) with the `netsh` firewall rule to run yourself |
+| Remote server | a URL you type; **Test** probes `GET /health` | that URL (http or https) |
+
+Friends join a host by choosing *Remote server* and typing the address you give
+them. Routes: `GET /api/net`, `POST /api/net/lan {action:start|stop}`,
+`POST /api/net/probe {url}`, `POST /api/settings {netMode, remoteUrl, lanPort,
+autoEden}`. Every UI request has a time limit and ends in a visible error.
+
+### Two games on one PC (testing)
+
+Settings > Network > Advanced > *Launch a second instance*: starts another Arma
+with `-name=<profile>` (default `EEM2`) so the two games do not share a profile.
+It is refused (`intent-pending`) while the first game has not yet read and deleted
+its `eem_launch.json`: start it after the first one reached Eden.
+
 ### Where mods come from
 
 The Mods page lists every source Arma uses, deduplicated (a Workshop mod reached
@@ -466,3 +517,14 @@ wired produces no error, no log line and no visible change; the only evidence is
 the RPT. So: open the panel, hit **Voir la fin** on the RPT, and look for
 `[EEM]`. Silence there means the code never ran, which is a different bug from a
 line that appears and reports a failure.
+## Launch order lifetime and LAN safety
+
+- `@EEM/eem_launch.json` carries `createdAt` and `expiresAt` (2 minutes). The
+  launcher deletes an order the game never read after that delay and when it
+  exits; the addon should also ignore an expired order and delete it once read.
+  It holds the session password in plaintext, readable by local users who can
+  read the Arma folder.
+- LAN mode does not force `--require-password`. `/api/net` reports `warnings`
+  (open LAN, plain http) for the UI to show; give every hosted session a password.
+- `startLan` waits for the child to stay alive after a healthy probe: a port
+  owned by another server is reported as `lan-exited`, not as running.

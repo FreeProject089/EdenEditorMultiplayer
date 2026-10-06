@@ -312,6 +312,10 @@ export interface ServerOpts {
   port?: number;
   dataDir?: string;
   adminToken?: string;
+  /** 'local' | 'lan' | 'dedicated': reported by /health so a launcher can probe it. */
+  mode?: string;
+  /** Refuse session.create that carries no password (hardening for exposed servers). */
+  requirePassword?: boolean;
   /** Test/ops knobs. Defaults are sized for a real deployment. */
   maxConnections?: number;
   maxConnectionsPerIp?: number;
@@ -726,6 +730,11 @@ function createServer(opts?: ServerOpts): {
           peer.send({ v: 1, kind: 'error', code: 'rate-limited', detail: 'too many failed joins, wait a minute' });
           break;
         }
+        if (msg.kind === 'session.create' && opts && opts.requirePassword) {
+          const st: any = isObject(msg.settings) ? msg.settings : {};
+          const pw = st.password !== undefined ? st.password : msg.password;
+          if (typeof pw !== 'string' || pw === '') { peer.send({ v: 1, kind: 'error', code: 'password-required', detail: 'this server requires a session password' }); break; }
+        }
         ensureLoaded(msg);
         const chk = checkJoin(sessionsMap, msg);
         if (!chk.ok) {
@@ -843,7 +852,7 @@ function createServer(opts?: ServerOpts): {
         persistMeta(sess);
         if (msg.kind === 'session.create') {
           peer.send({
-            v: 1, kind: 'session.created', sessionId: sess.sessionId, code: sess.code, resumeToken,
+            v: 1, kind: 'session.created', ok: true, sessionId: sess.sessionId, code: sess.code, resumeToken,
             creatorToken: creatorToken || undefined,
             world: sess.settings.world || sess.settings.map || '',
             requiredMods: (sess.settings.requiredMods || []).map((m) => Object.assign({}, m)),
@@ -1939,8 +1948,11 @@ function createServer(opts?: ServerOpts): {
     if (req.method === 'OPTIONS') { res.writeHead(allowed ? 204 : 403); res.end(); return; }
     if (req.method === 'POST' && !allowed) { json(res, 403, { error: 'origin-denied' }); return; }
 
-    if (url.pathname === '/health') {
-      json(res, 200, { ok: true, v: PROTOCOL_VERSION, sessions: sessions.sessions.size });
+    if (url.pathname === '/health' || url.pathname === '/v1/health') {
+      json(res, 200, {
+        ok: true, v: PROTOCOL_VERSION, sessions: sessions.sessions.size,
+        mode: (opts && opts.mode) || 'local', auth: adminToken !== '', serverVersion: SERVER_VERSION
+      });
       return;
     }
 

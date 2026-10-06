@@ -155,7 +155,9 @@
         // out-of-band in a parallel array by fn_menuShowLobbies, because the
         // listbox only carries display text.
         case "session.created": {
-            private _ok = _m getOrDefault ["ok", false];
+            // An older server omits `ok` on session.created; absent means success (measured
+            // 2026-10-04: sid valid, ok=false). Only an explicit false is a refusal.
+            private _ok = !((_m getOrDefault ["ok", true]) isEqualTo false);
             private _d = findDisplay 313831;
             if (isNull _d) exitWith {
                 systemChat (["msg.sessionCreated", _m getOrDefault ["sessionId", "?"]] call EEM_fnc_tr);

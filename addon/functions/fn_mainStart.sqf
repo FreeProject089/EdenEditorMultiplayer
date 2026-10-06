@@ -10,15 +10,11 @@
     if (is3DEN) exitWith {};
     private _st = [] call EEM_fnc_extProbe;
     diag_log text format ["[EEM] mainStart: extension state %1", _st];
-    private _url = missionNamespace getVariable ["EEM_menuUrl", ""];
-    if (!(_url isEqualType "") || {_url == ""}) then { _url = "ws://127.0.0.1:8090"; };
+    private _url = [] call EEM_fnc_serverUrl;
     missionNamespace setVariable ["EEM_menuUrl", _url];
     missionNamespace setVariable ["EEM_menuSession", ""];
-    private _cid = missionNamespace getVariable ["EEM_clientId", ""];
-    if (_cid == "") then {
-        _cid = call EEM_fnc_newUuid;
-        missionNamespace setVariable ["EEM_clientId", _cid];
-    };
+    private _cid = call EEM_fnc_clientId;
+    missionNamespace setVariable ["EEM_clientId", _cid];
     if ((_st == "ok") && {!(missionNamespace getVariable ["EEM_connected", false])}) then {
         [_url, "", _cid, (call EEM_fnc_myName)] call EEM_fnc_netConnect;
     };

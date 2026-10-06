@@ -197,6 +197,7 @@
 // panel.sessions.hostTitleLabel
 // panel.sessions.hostTitlePh
 // panel.sessions.hosting
+// panel.sessions.inSession
 // panel.sessions.join
 // panel.sessions.joinTitle
 // panel.sessions.joined
@@ -207,6 +208,7 @@
 // panel.sessions.needCode
 // panel.sessions.needsWorld
 // panel.sessions.needsWorldBody
+// panel.sessions.noReply
 // panel.sessions.none
 // panel.sessions.password
 // panel.sessions.private
@@ -287,6 +289,11 @@
 // panel.you.reset
 // panel.you.saved
 // panel.you.saving
+// panel.you.serverHelp
+// panel.you.serverLabel
+// panel.you.serverSave
+// panel.you.serverSaved
+// panel.you.serverTitle
 // panel.you.showPeers
 // panel.you.showPeersHelp
 // panel.you.toasts

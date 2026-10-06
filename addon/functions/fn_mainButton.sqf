@@ -13,7 +13,23 @@
     if (!hasInterface) exitWith {
         diag_log "[EEM] mainButton: no interface, nothing to decorate";
     };
+    // The launcher's launch intent is read here, once per process, as early as
+    // the first script slice (the extension deletes the file on read).
+    private _intent = [] call EEM_fnc_intentRead;
+    if (uiNamespace getVariable ["EEM_intentPending", false]) then {
+        // The game is on the main menu with a session to open: try to press Editor.
+        [] spawn EEM_fnc_intentEden;
+    };
+    // Z-ORDER. Controls of a display draw in creation order, so a button created
+    // once at start sat UNDER everything the main menu added afterwards (spotlight
+    // tiles, news, the BI buttons it rebuilds). Measured by the person: the entry
+    // was hidden behind other buttons. So it is created last and RE-created
+    // (delete, create) whenever the display's control count changed after ours,
+    // at most once every 2 s, which puts it back on top of whatever was added.
     private _last = displayNull;
+    private _btn = controlNull;
+    private _cnt = -1;
+    private _lastMade = -100;
     private _nullLogged = false;
     while { true } do {
         uiNamespace setVariable ["EEM_mainBeat", diag_tickTime];
@@ -25,18 +41,29 @@
                     diag_log "[EEM] mainButton: findDisplay 0 is null (no main menu yet)";
                 };
             };
-            if (!isNull _m && {!(_m isEqualTo _last)}) then {
-                _last = _m;
-                _nullLogged = false;
-                private _b = _m ctrlCreate ["RscButtonMenu", -1];
-                _b ctrlSetPosition [safeZoneX + safeZoneW - 0.33, safeZoneY + 0.02, 0.31, 0.055];
-                _b ctrlSetText "EEM - Eden Multiplayer";
-                _b ctrlSetBackgroundColor [0.063, 0.075, 0.082, 0.92];
-                _b ctrlSetTextColor [0.639, 0.749, 0.208, 1];
-                _b ctrlSetTooltip "Open the Eden Multiplayer window (status, sessions, docs)";
-                _b ctrlAddEventHandler ["ButtonClick", { [] call EEM_fnc_mainOpen; }];
-                _b ctrlCommit 0;
-                diag_log "[EEM] mainButton: EEM button added to the main menu";
+            if (!isNull _m) then {
+                private _now = count (allControls _m);
+                private _need = false;
+                if (!(_m isEqualTo _last)) then { _need = true; };
+                if ((_now != _cnt) && {(diag_tickTime - _lastMade) > 2}) then { _need = true; };
+                if (_need) then {
+                    if (!isNull _btn) then { ctrlDelete _btn; };
+                    _last = _m;
+                    _nullLogged = false;
+                    _btn = _m ctrlCreate ["RscButtonMenu", -1];
+                    _btn ctrlSetPosition [safeZoneX + safeZoneW - 0.33, safeZoneY + 0.02, 0.31, 0.055];
+                    _btn ctrlSetText "EEM - Eden Multiplayer";
+                    _btn ctrlSetBackgroundColor [0.063, 0.075, 0.082, 0.92];
+                    _btn ctrlSetTextColor [0.639, 0.749, 0.208, 1];
+                    _btn ctrlSetTooltip "Open the Eden Multiplayer window (status, sessions, docs)";
+                    _btn ctrlAddEventHandler ["ButtonClick", { [] call EEM_fnc_mainOpen; }];
+                    _btn ctrlEnable true;
+                    _btn ctrlShow true;
+                    _btn ctrlCommit 0;
+                    _cnt = count (allControls _m);
+                    _lastMade = diag_tickTime;
+                    diag_log text format ["[EEM] mainButton: EEM button on top of the main menu (%1 controls)", _cnt];
+                };
             };
         };
         sleep 0.5;

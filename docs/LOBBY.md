@@ -119,3 +119,28 @@ Meaning: "may an **editor** do this?" — see table above.
 `bad-role`, `unknown-client`, `lobby-denied`, `op-denied`, `test-denied`,
 `unknown-proposal`, `bad-test-mode`, `unknown-session`, `world-mismatch`, `kicked` (frame,
 not error).
+
+## LAN / peer-to-peer and dedicated launch
+
+```
+node server/src/index.ts --host [--port 8090] [--admin-token T] [--data DIR]
+```
+
+- `--host` (alias `--lan`) binds 0.0.0.0, **requires** an admin token (one is
+  generated and printed if `--admin-token` is absent), and prints the
+  `ws://<ip>:<port>` addresses of every non-internal IPv4 interface. Open the
+  firewall for the TCP port if players cannot connect. Per-session passwords
+  remain available through `lobby.create`.
+- `--bind ADDR` sets the bind address explicitly (default 127.0.0.1, local
+  only). Without `--host`, a non-loopback bind is reported as mode `dedicated`
+  and also mints an admin token if none is given.
+- The admin token only gates `/admin/api` and the admin override; it does NOT
+  stop players from creating or joining sessions. To require a password on
+  every new session, add `--require-password` (session.create without one is
+  refused with `password-required`).
+- `--data` defaults to a per-user dir (`%LOCALAPPDATA%/EEM/server`), where
+  `eem-server.log` is written.
+- `GET /v1/health` (and `/health`) returns `{ok, v, sessions, mode, auth, serverVersion}`;
+  a launcher can probe it before pointing Arma at the address.
+- Two Arma instances on one PC are fine server-side (no per-name or per-IP
+  identity limit at this scale); the clientId must simply differ per instance.
