@@ -708,6 +708,17 @@ t('Every action ends: the page never supersedes an in-flight refresh, and every 
   assert(!/"snapshot\.list", "snapshot\.diff"|"content\.missing"\]\) then \{\s*uiNamespace setVariable \["EEM_panelDirtyAt"/.test(act), 'read-only acts must not stamp dirty (content.missing runs on every draw)');
 });
 
+t('Create / switch / delete / save / restore show success only on the server confirmation (git.ack), a refusal or 12 s of silence ends them', () => {
+  const app = read('addon/ui-src/app.js');
+  const tap = read('addon/functions/fn_panelTap.sqf');
+  assert(/B\.on\('git\.ack'/.test(app) && /\["git\.ack", _ga\]/.test(tap), 'git.ack is not forwarded by panelTap or not heard by the page');
+  for (const k of ['branch.state', 'branch.deleted', 'snapshot.saved', 'snapshot.restored']) assert(tap.includes('"' + k + '"') && app.includes("'" + k + "'"), 'no confirmation handling for ' + k);
+  for (const key of ['create', 'switch', 'delete', 'save', 'restore']) assert(app.includes("pending: '" + key + "'") && (app.includes("expect({ key: '" + key + "'") || app.includes("var sp = { key: '" + key + "'")), 'the ' + key + ' action does not wait for its confirmation');
+  assert(/EXPECT_MS = 12000/.test(app) && /panel\.git\.noAnswer/.test(app) && /failExpects\(why\)/.test(app), 'no 12 s timeout or server.error handling for the git actions');
+  assert(!/run\('(branch\.(create|switch|delete)|snapshot\.(save|restore))'.*ok: t\(/.test(app), 'a git action still reports success as soon as SQF replies');
+  assert(/document\.body\.appendChild\(n\)/.test(app) && /id: 'toasts'/.test(app), 'the toast box must be appended to the body (appendChild takes one node)');
+});
+
 t('Host / Join end in a visible state: awaitServer on all three buttons, session.joined pushed by SQF, server.error ends the wait', () => {
   const app = read('addon/ui-src/app.js');
   eq((app.match(/awaitServer\(/g) || []).length >= 4, true, 'awaitServer is not used by Host, Join and the lobby-row Join');

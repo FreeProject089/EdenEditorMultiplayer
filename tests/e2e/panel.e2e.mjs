@@ -189,6 +189,24 @@ const idle = (page) => page.eval(`(() => !document.querySelector('[aria-busy="tr
 const rowOf = (text) => `Array.from(document.querySelectorAll('table tr')).find((r) => r.textContent.includes(${JSON.stringify(text)}))`;
 const have = (page, sel) => until('the view shows ' + sel, () => page.eval(`!!document.querySelector(${JSON.stringify(sel)})`), END_MS);
 const rid = () => Math.random().toString(16).slice(2, 6);
+/** Records every text the page ever shows (messages, toasts), so a success that flashes and goes is still seen. */
+const watch = (page) => page.eval(`(() => { window.__seen = []; if (window.__mo) window.__mo.disconnect(); const inBox = (n) => { const e = n && (n.nodeType === 1 ? n : n.parentElement); return !!(e && e.closest && e.closest('#toasts, .msg')); }; window.__mo = new MutationObserver((ms) => { ms.forEach((m) => { if (!inBox(m.target)) return; if (m.type === 'characterData') window.__seen.push(m.target.textContent || ''); else m.addedNodes.forEach((n) => window.__seen.push(n.textContent || '')); }); }); window.__mo.observe(document.body, { childList: true, subtree: true, characterData: true }); return 0; })()`);
+const seen = (page) => page.eval(`window.__seen.join(' | ')`);
+const sawNot = async (page, re, what) => { const x = await seen(page); need(!re.test(x), what + ' was shown although the server did not confirm it: ' + x.slice(0, 300)); };
+const sawYes = (page, re, what, ms = END_MS) => until(what, async () => re.test(await seen(page)), ms).catch(async (e) => { throw new Error(e.message + '; the page showed: ' + (await seen(page)).slice(-400) + ' | toasts: ' + await page.eval("(document.getElementById('toasts') || {outerHTML: 'NONE'}).outerHTML.slice(0, 300)")); });
+/** Tag the button `act` in the row that contains `who`, then click it and confirm. */
+const rowAct = async (page, who, act) => {
+  await until('the ' + act + ' button of ' + who, () => page.eval(`(() => { document.querySelectorAll('[data-e2e-x]').forEach((e) => e.removeAttribute('data-e2e-x')); const r = ${rowOf(who)}; const b = r && r.querySelector('[data-act="${act}"]'); if (!b) return false; b.setAttribute('data-e2e-x', '1'); return true; })()`), END_MS);
+  await clickSel(page, '[data-e2e-x]');
+  await clickSel(page, '[data-act="local:dlg-ok"]');
+};
+const createVia = async (page, name) => {
+  await have(page, '#f-bname');
+  await setField(page, '#f-bname', name);
+  await clickSel(page, '[data-act="call:branch.create"]');
+  await until('the branch ' + name + ' is listed', () => page.eval(`!!(${rowOf(name)})`), END_MS);
+  await until('idle', () => idle(page), END_MS);
+};
 
 function lagFlows() {
   const t = (name, fn) => [name, async (ctx) => { await prepare(ctx.shim, 'session', ctx.seeded.sid); return lagged(ctx.shim, () => fn(ctx)); }];
@@ -250,7 +268,7 @@ function lagFlows() {
       await until('nothing is busy', () => idle(page), END_MS);
     }),
     t('Lag: switching to a branch and deleting it update the table', async ({ page }) => {
-      await loadPanel(page, 'git');
+      await loadPanel(page, 'git'); await watch(page);
       const name = 'lag-w-' + rid();
       await have(page, '#f-bname');
       await setField(page, '#f-bname', name);
@@ -263,6 +281,7 @@ function lagFlows() {
       await clickSel(page, '[data-e2e-x]');
       await clickSel(page, '[data-act="local:dlg-ok"]');
       await until('the row of ' + name + ' is the current one', () => isHere(name), END_MS);
+      await sawYes(page, /Now on branch/, 'the switch confirmation');
       await until('idle', () => idle(page), END_MS);
       await until('Switch button on main', () => tag('main', 'confirm:branch.switch'), END_MS);
       await clickSel(page, '[data-e2e-x]');
@@ -272,7 +291,129 @@ function lagFlows() {
       await clickSel(page, '[data-e2e-x]');
       await clickSel(page, '[data-act="local:dlg-ok"]');
       await until('the branch row is gone', () => page.eval(`!(${rowOf(name)})`), END_MS);
+      await sawYes(page, new RegExp('Branch ' + name + ' deleted'), 'the delete confirmation');
       await until('idle', () => idle(page), END_MS);
+    }),
+    t('Lag: a created branch shows success only on the server confirmation', async ({ page, shim }) => {
+      await loadPanel(page, 'git'); await watch(page);
+      const name = 'lag-c-' + rid();
+      await createVia(page, name);
+      await sawYes(page, new RegExp('Branch ' + name + ' created'), 'the success message');
+      await sawYes(page, /Creating branch/, 'the pending message');
+    }),
+    t('Lag: creating an existing branch is refused and never says created', async ({ page }) => {
+      await loadPanel(page, 'git');
+      const name = 'lag-x-' + rid();
+      await createVia(page, name);
+      await watch(page);
+      await setField(page, '#f-bname', name);
+      await clickSel(page, '[data-act="call:branch.create"]');
+      await sawYes(page, /branch-exists/, 'the server refusal');
+      await until('nothing is busy', () => idle(page), END_MS);
+      await sawNot(page, new RegExp('Branch ' + name + ' created'), 'Branch created');
+    }),
+    t('Lag: a silent server ends creation with "no answer", not success', async ({ page, shim }) => {
+      await loadPanel(page, 'git');
+      shim.mute = (k) => k === 'branch.state';
+      try {
+        await have(page, '#f-bname');
+        await watch(page);
+        const name = 'lag-n-' + rid();
+        await setField(page, '#f-bname', name);
+        await clickSel(page, '[data-act="call:branch.create"]');
+        await sawYes(page, /No answer from the server/, 'the page says the server did not answer', 17000);
+        await until('nothing is busy', () => idle(page), END_MS);
+        await sawNot(page, new RegExp('Branch ' + name + ' created'), 'Branch created');
+      } finally { shim.mute = null; }
+    }),
+    t('Lag: a saved snapshot shows success only on the server confirmation', async ({ page }) => {
+      await loadPanel(page, 'snapshots'); await watch(page);
+      await have(page, '[data-act="call:snapshot.save"]');
+      const label = 'lag-ss-' + rid();
+      await setField(page, '#f-slabel', label);
+      await clickSel(page, '[data-act="call:snapshot.save"]');
+      await sawYes(page, new RegExp('Snapshot saved: ' + label), 'the success message');
+      await until('the snapshot row', () => page.eval(`!!(${rowOf(label)})`), END_MS);
+    }),
+    t('Lag: a refused snapshot save never says saved', async ({ page, shim }) => {
+      await loadPanel(page, 'snapshots');
+      shim.rewrite = (m) => (m.kind === 'snapshot.create' ? Object.assign({}, m, { sessionId: 'sess_nope' }) : m);
+      try {
+        await have(page, '[data-act="call:snapshot.save"]'); await watch(page);
+        await setField(page, '#f-slabel', 'lag-sr-' + rid());
+        await clickSel(page, '[data-act="call:snapshot.save"]');
+        await sawYes(page, /unknown-session/, 'the server refusal');
+        await until('nothing is busy', () => idle(page), END_MS);
+        await sawNot(page, /Snapshot saved/, 'Snapshot saved');
+      } finally { shim.rewrite = null; }
+    }),
+    t('Lag: restoring a snapshot shows success on confirmation, a refusal shows none', async ({ page, shim, seeded }) => {
+      // An editor may not restore (the server says op-denied: that IS a refusal, asserted first).
+      await loadPanel(page, 'snapshots');
+      await have(page, '[data-act="call:snapshot.save"]');
+      const lab0 = 'lag-sd-' + rid();
+      await setField(page, '#f-slabel', lab0);
+      await clickSel(page, '[data-act="call:snapshot.save"]');
+      await until('the snapshot row', () => page.eval(`!!(${rowOf(lab0)})`), END_MS);
+      await until('idle', () => idle(page), END_MS);
+      await watch(page);
+      await rowAct(page, lab0, 'confirm:snapshot.restore');
+      await sawYes(page, /op-denied/, 'the op-denied refusal for an editor');
+      await until('idle', () => idle(page), END_MS);
+      await sawNot(page, /Snapshot r\d+ restored/, 'Snapshot restored');
+      // Now allowed: the host makes the client an admin.
+      seeded.host.send({ kind: 'lobby.role', sessionId: seeded.sid, clientId: shim.clientId, role: 'admin' });
+      await sleep(400);
+      try {
+        await restoreFlow();
+      } finally { seeded.host.send({ kind: 'lobby.role', sessionId: seeded.sid, clientId: shim.clientId, role: 'editor' }); }
+      async function restoreFlow() {
+      await have(page, '[data-act="call:snapshot.save"]');
+      const label = 'lag-sx-' + rid();
+      await setField(page, '#f-slabel', label);
+      await clickSel(page, '[data-act="call:snapshot.save"]');
+      await until('the snapshot row', () => page.eval(`!!(${rowOf(label)})`), END_MS);
+      await until('idle', () => idle(page), END_MS);
+      await watch(page);
+      await rowAct(page, label, 'confirm:snapshot.restore');
+      await sawYes(page, /Snapshot r\d+ restored/, 'the restore success (or a refusal: ' + shim.serverErrors.slice(-2).join('|') + ')');
+      await until('idle', () => idle(page), END_MS);
+      shim.rewrite = (m) => (m.kind === 'snapshot.restore' ? Object.assign({}, m, { revision: 987654 }) : m);
+      try {
+        await watch(page);
+        await rowAct(page, label, 'confirm:snapshot.restore');
+        await sawYes(page, /no-snapshot/, 'the server refusal');
+        await until('idle', () => idle(page), END_MS);
+        await sawNot(page, /Snapshot r\d+ restored/, 'Snapshot restored');
+      } finally { shim.rewrite = null; }
+      }
+    }),
+    t('Lag: a refused switch never says "now on"', async ({ page, shim }) => {
+      await loadPanel(page, 'git');
+      const name = 'lag-sw-' + rid();
+      await createVia(page, name);
+      shim.rewrite = (m) => (m.kind === 'branch.switch' ? Object.assign({}, m, { name: 'no-such-' + rid() }) : m);
+      try {
+        await watch(page);
+        await rowAct(page, name, 'confirm:branch.switch');
+        await sawYes(page, /unknown-branch/, 'the server refusal');
+        await until('idle', () => idle(page), END_MS);
+        await sawNot(page, /Now on branch/, 'Now on branch');
+      } finally { shim.rewrite = null; }
+    }),
+    t('Lag: a refused delete (branch with children) never says deleted', async ({ page, shim }) => {
+      await loadPanel(page, 'git');
+      const parent = 'lag-dp-' + rid(); const child = 'lag-dc-' + rid();
+      await createVia(page, parent);
+      shim.sendServer({ kind: 'branch.create', sessionId: shim.state.sessionId, name: child, from: parent });
+      await until('the child branch is listed', () => page.eval(`!!(${rowOf(child)})`), END_MS);
+      await until('idle', () => idle(page), END_MS);
+      await watch(page);
+      await rowAct(page, parent, 'confirm:branch.delete');
+      await sawYes(page, /branch-has-children/, 'the server refusal');
+      await until('idle', () => idle(page), END_MS);
+      await sawNot(page, new RegExp('Branch ' + parent + ' deleted'), 'Branch deleted');
+      need(await page.eval(`!!(${rowOf(parent)})`), 'the refused branch vanished from the table');
     }),
     t('Lag: identity, server address and leaving all end', async ({ page, shim }) => {
       await loadPanel(page, 'you');

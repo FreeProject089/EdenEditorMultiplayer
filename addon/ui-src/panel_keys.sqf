@@ -98,6 +98,7 @@
 // panel.git.deleteBody
 // panel.git.deleteTitle
 // panel.git.deleted
+// panel.git.deleting
 // panel.git.fromHint
 // panel.git.fromLabel
 // panel.git.here
@@ -116,14 +117,15 @@
 // panel.git.newName
 // panel.git.newPh
 // panel.git.newTitle
+// panel.git.noAnswer
 // panel.git.noBranch
 // panel.git.noSnaps
 // panel.git.restore
 // panel.git.restoreBody
 // panel.git.restoreTitle
+// panel.git.restoredOk
 // panel.git.restoring
 // panel.git.saveSnap
-// panel.git.saved
 // panel.git.snapshots
 // panel.git.stratFail
 // panel.git.stratFailHint
@@ -137,6 +139,7 @@
 // panel.git.switch
 // panel.git.switchBody
 // panel.git.switchTitle
+// panel.git.switchedOk
 // panel.git.switching
 // panel.leave
 // panel.leaving
@@ -230,6 +233,7 @@
 // panel.snap.refresh
 // panel.snap.refreshed
 // panel.snap.saveTitle
+// panel.snap.savedOk
 // panel.snap.saving
 // panel.state.listening
 // panel.state.offline

@@ -9,7 +9,7 @@
     //   * high-rate kinds only set a timestamp; a pump in fn_panelInit turns that
     //     into at most two "dirty" pushes a second, and the page re-queries what
     //     it is showing. Nothing is serialised per message;
-    //   * only ui.result, session.created, error and the merge verdict are forwarded as content.
+    //   * only ui.result, session.created, error, the merge verdict and the git confirmations are forwarded as content.
     //
     // The two updates before the panel check are NOT panel work. They keep
     // addon state right even when the window is closed:
@@ -63,6 +63,15 @@
         if ((count _mcf) > 50) then { _mcf = _mcf select [0, 50]; };
         private _mr = createHashMapFromArray [["ok", _mok], ["from", _m getOrDefault ["from", (_m getOrDefault ["branch", ""])]], ["into", _m getOrDefault ["into", "main"]], ["strategy", _m getOrDefault ["strategy", "fail"]], ["merged", _m getOrDefault ["applied", 0]], ["conflicts", _mcf]];
         ["merge.result", _mr] call EEM_fnc_panelPush;
+    };
+
+    // The confirmation of a branch create / switch / delete and of a snapshot save /
+    // restore. The act answered "requested" at once; these frames are the server's
+    // word, and the page matches them on name / label / revision (git.ack channel)
+    // before it shows any success. A refusal arrives as `error` (server.error above).
+    if ((_kind == "branch.state") || {_kind == "branch.deleted"} || {_kind == "snapshot.saved"} || {_kind == "snapshot.restored"}) then {
+        private _ga = createHashMapFromArray [["kind", _kind], ["branch", _m getOrDefault ["branch", ""]], ["label", _m getOrDefault ["label", ""]], ["revision", _m getOrDefault ["revision", -1]], ["created", _m getOrDefault ["created", false]], ["switched", _m getOrDefault ["switched", false]]];
+        ["git.ack", _ga] call EEM_fnc_panelPush;
     };
 
     // The first session.state of a join: tell the page, so a Host / Join request

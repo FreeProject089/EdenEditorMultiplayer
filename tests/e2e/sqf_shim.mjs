@@ -45,6 +45,10 @@ export class SqfShim {
     this.noiseTimer = null;
     this.dirtyAt = -1; this.dirtySent = -1;
     this.pump = null;
+    // Test hooks. rewrite(m) -> m' changes a message on its way to the server (to provoke a
+    // real refusal); mute(kind) -> true swallows a server confirmation (to provoke silence).
+    this.rewrite = null;
+    this.mute = null;
     this.reset();
   }
 
@@ -102,7 +106,8 @@ export class SqfShim {
   }
 
   sendServer(o) {
-    const m = Object.assign({ v: 1 }, o);
+    let m = Object.assign({ v: 1 }, o);
+    if (this.rewrite) m = this.rewrite(m) || m;
     this.sent.push(m);
     if (this.peer) this.peer.send(m);
   }
@@ -159,13 +164,20 @@ export class SqfShim {
       }
       case 'error': case 'join.refused': this.serverErrors.push((m.code || '?') + (m.detail ? ' ' + m.detail : '')); this.push('server.error', { code: m.code || '?', detail: m.detail || '' }); break;
       case 'branch.switched': if (m.branch) st.branch = m.branch; this.dirty(); break;
-      case 'branch.state': if (m.switched && m.branch) st.branch = m.branch; this.dirty(); break;
+      case 'branch.state': if (m.switched && m.branch) st.branch = m.branch; this.ack(m); this.dirty(); break;
+      case 'branch.deleted': case 'snapshot.saved': case 'snapshot.restored': this.ack(m); this.dirty(); break;
       default:
         if (/^(branch|snapshot|lock|lobby)\./.test(m.kind)) this.dirty();
     }
   }
 
   dirty() { this.stamp(); }
+
+  /** fn_panelTap: the confirmations of create / switch / delete / save / restore, as git.ack. */
+  ack(m) {
+    if (this.mute && this.mute(m.kind)) return;
+    this.push('git.ack', { kind: m.kind, branch: m.branch || '', label: m.label || '', revision: m.revision == null ? -1 : m.revision, created: m.created === true, switched: m.switched === true });
+  }
 
   async push(channel, value) {
     if (!this.page) return;

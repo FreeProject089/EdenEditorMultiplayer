@@ -263,15 +263,25 @@
       m.textContent = text || '';
     };
     if (b) { b.disabled = true; b.setAttribute('aria-busy', 'true'); }
-    say(o.busy ? 'busy' : '', o.busy || '');
+    if (!o.pending) say(o.busy ? 'busy' : '', o.busy || '');
     var finish = function () { if (b) { b.disabled = false; b.removeAttribute('aria-busy'); } };
     return B.call(name, Array.isArray(args) ? args : [args || {}]).then(function (r) {
-      finish();
-      if (r && r.ok === false) {
+      var refused = !!(r && r.ok === false);
+      /* o.pending: SQF only SENT the request; the button stays busy until the server's event (see expect()). */
+      if (refused || !o.pending) finish();
+      if (refused) {
+        if (o.pending) unexpect(o.pending);
         var bad = failText(r);
         if (m) say('err', bad); else toast(bad, 'err');
         if (o.onFail) o.onFail(r);
         return r;
+      }
+      if (o.pending) {
+        if (o.onOk) o.onOk(r);
+        /* nothing was sent (e.g. already on that branch): there is no event to wait for */
+        if (!(r && r.data && r.data.requested === true)) settleExpect(o.pending, true);
+        else if (!o.noRefresh) settle();
+        return r || { ok: true };
       }
       var good = typeof o.ok === 'function' ? o.ok(r) : o.ok;
       say(good ? 'ok' : '', good || '');
@@ -281,10 +291,54 @@
       return r || { ok: true };
     }, function (e) {
       finish();
+      if (o.pending) unexpect(o.pending);
       var why = errText(e);
       if (m) say('err', why); else toast(why, 'err');
       if (o.onFail) o.onFail({ ok: false, error: 'rejected', message: why });
       return { ok: false, error: 'rejected', message: why };
+    });
+  }
+
+  /** An action the server confirms with an event (branch create / switch / delete, snapshot
+      save / restore). SQF answered "requested"; success is shown ONLY when the matching
+      git.ack arrives (matched on name / label / revision), the server's refusal (server.error)
+      is shown as it is, and 12 s of silence says so. Registered BEFORE the call so an event
+      that beats the answer is not lost. spec: {key, match(m), busy, okText, msg, btn, onOk}. */
+  var EXPECT_MS = 12000;
+  var expects = {};
+  function expect(spec) {
+    unexpect(spec.key);
+    if (spec.msg) { spec.msg.className = 'msg busy'; spec.msg.textContent = spec.busy || ''; }
+    else if (spec.busy) toast(spec.busy, '');
+    if (spec.btn) { spec.btn.disabled = true; spec.btn.setAttribute('aria-busy', 'true'); }
+    spec.timer = setTimeout(function () { endExpect(spec, false, t('panel.git.noAnswer'), false); }, EXPECT_MS);
+    expects[spec.key] = spec;
+  }
+  function releaseBtn(spec) { if (spec.btn) { spec.btn.disabled = false; spec.btn.removeAttribute('aria-busy'); } }
+  /** Forget a pending action without a verdict (the call itself failed and said why). */
+  function unexpect(key) {
+    var sp = expects[key];
+    if (!sp) return;
+    clearTimeout(sp.timer); delete expects[key]; releaseBtn(sp);
+  }
+  function endExpect(spec, ok, text, quiet) {
+    if (expects[spec.key] !== spec) return;
+    clearTimeout(spec.timer); delete expects[spec.key]; releaseBtn(spec);
+    if (spec.msg) { spec.msg.className = 'msg ' + (ok ? 'ok' : 'err'); spec.msg.textContent = text || ''; }
+    if (!quiet) toast(text, ok ? 'ok' : 'err');
+    if (ok && spec.onOk) spec.onOk();
+    settle();
+  }
+  function settleExpect(key, ok) { var sp = expects[key]; if (sp) endExpect(sp, ok, ok ? sp.okText : '', false); }
+  /** The server refused something: every pending action ends with its words (the toast is the caller's). */
+  function failExpects(why) {
+    Object.keys(expects).forEach(function (k) { endExpect(expects[k], false, why, true); });
+  }
+  function onAck(m) {
+    if (!m) return;
+    Object.keys(expects).forEach(function (k) {
+      var sp = expects[k];
+      if (sp && sp.match(m)) endExpect(sp, true, sp.okText, false);
     });
   }
 
@@ -433,7 +487,7 @@
     });
     /* ONE header, owned by the page. Its actions come LAST in the DOM (and are
        placed top right by CSS) so that Tab starts on the navigation. */
-    document.body.appendChild(
+    var shell = [
       h('div', { class: 'app' },
         h('header', { class: 'bar' },
           h('div', { class: 'brand' }, h('b', { id: 'brandName' }), h('span', { id: 'brandVer' })),
@@ -448,7 +502,9 @@
           h('button', { class: 'icon-btn', id: 'refresh', type: 'button', 'data-act': 'call:info', onclick: function () { show(true); } }, icon('refresh')),
           h('button', { class: 'icon-btn close', id: 'closeBtn', type: 'button', 'data-act': 'call:close', onclick: closePanel }, icon('close')))),
       h('span', { 'aria-hidden': 'true', html: WOBBLE }),
-      h('div', { class: 'toasts', id: 'toasts', 'aria-live': 'polite' }));
+      h('div', { class: 'toasts', id: 'toasts', 'aria-live': 'polite' })];
+    /* appendChild takes ONE node: the old three-argument call dropped the filter span and the toast box, so no toast ever showed */
+    shell.forEach(function (n) { document.body.appendChild(n); });
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape') closePanel();
     });
@@ -875,12 +931,18 @@
         acts = h('div', { class: 'acts' },
           btn(t('panel.git.switch'), 'sm', 'confirm:branch.switch', function () {
             confirmDlg(t('panel.git.switchTitle'), t('panel.git.switchBody', b.name), t('panel.git.switch')).then(function (ok) {
-              if (ok) run('branch.switch', { name: b.name }, { ok: t('panel.git.switching', b.name) });
+              if (!ok) return;
+              expect({ key: 'switch', busy: t('panel.git.switching', b.name), okText: t('panel.git.switchedOk', b.name),
+                match: function (m) { return m.kind === 'branch.state' && m.switched === true && m.branch === b.name; } });
+              run('branch.switch', { name: b.name }, { pending: 'switch', noRefresh: true });
             });
           }),
           isMain ? null : btn(t('panel.git.delete'), 'sm danger', 'confirm:branch.delete', function () {
             confirmDlg(t('panel.git.deleteTitle'), t('panel.git.deleteBody', b.name), t('panel.git.delete')).then(function (ok) {
-              if (ok) run('branch.delete', { name: b.name }, { ok: t('panel.git.deleted', b.name) });
+              if (!ok) return;
+              expect({ key: 'delete', busy: t('panel.git.deleting', b.name), okText: t('panel.git.deleted', b.name),
+                match: function (m) { return m.kind === 'branch.deleted' && m.branch === b.name; } });
+              run('branch.delete', { name: b.name }, { pending: 'delete', noRefresh: true });
             });
           }));
       }
@@ -905,7 +967,10 @@
     var cbtn = btn(t('panel.git.create'), 'primary', 'call:branch.create', function () {
       var n = nb.value.trim();
       if (!/^[A-Za-z0-9._-]{1,48}$/.test(n)) { cmsg.className = 'msg err'; cmsg.textContent = t('panel.git.badName'); return; }
-      run('branch.create', { name: n, from: from.value }, { btn: cbtn, msg: cmsg, busy: t('panel.git.creating'), ok: t('panel.git.created', n), onOk: function () { S.f.bname = ''; nb.value = ''; } });
+      expect({ key: 'create', btn: cbtn, msg: cmsg, busy: t('panel.git.creating'), okText: t('panel.git.created', n),
+        match: function (m) { return m.kind === 'branch.state' && m.created === true && m.branch === n; },
+        onOk: function () { S.f.bname = ''; nb.value = ''; } });
+      run('branch.create', { name: n, from: from.value }, { btn: cbtn, msg: cmsg, pending: 'create', noRefresh: true });
     });
     var csheet = sheet(t('panel.git.newTitle'), { cls: 'c5' },
       label(t('panel.git.newName'), 'f-bname'), nb,
@@ -1000,14 +1065,27 @@
           btn(t('panel.snap.diff'), 'sm', 'call:snapshot.diff', function () { doDiff(s.revision); }),
           btn(t('panel.git.restore'), 'sm danger', 'confirm:snapshot.restore', function () {
             confirmDlg(t('panel.git.restoreTitle'), t('panel.git.restoreBody', s.revision), t('panel.git.restore')).then(function (ok) {
-              if (ok) run('snapshot.restore', { rev: s.revision }, { ok: t('panel.git.restoring') });
+              if (!ok) return;
+              expect({ key: 'restore', busy: t('panel.git.restoring'), okText: t('panel.git.restoredOk', s.revision),
+                match: function (m) { return m.kind === 'snapshot.restored' && Number(m.revision) === Number(s.revision); } });
+              run('snapshot.restore', { rev: s.revision }, { pending: 'restore', noRefresh: true });
             });
           })))), fresh(s.revision)));
     });
     var lab = field('slabel', { maxlength: 64, placeholder: t('panel.snap.labelPh') });
     var smsg = msgLine();
     var sbtn = btn(t('panel.git.saveSnap'), 'primary', 'call:snapshot.save', function () {
-      run('snapshot.save', { label: lab.value.trim() }, { btn: sbtn, msg: smsg, busy: t('panel.snap.saving'), ok: t('panel.git.saved'), onOk: function () { S.f.slabel = ''; lab.value = ''; } });
+      var want = lab.value.trim();
+      /* an empty label is named by SQF: its answer says which, and the match follows it */
+      var sp = { key: 'save', btn: sbtn, msg: smsg, busy: t('panel.snap.saving'), okText: t('panel.snap.savedOk', want), label: want || null,
+        match: function (m) { return m.kind === 'snapshot.saved' && sp.label !== null && String(m.label) === sp.label; },
+        onOk: function () { S.f.slabel = ''; lab.value = ''; } };
+      expect(sp);
+      run('snapshot.save', { label: want }, { btn: sbtn, msg: smsg, pending: 'save', noRefresh: true,
+        onOk: function (r) {
+          var l = r && r.data && r.data.label;
+          if (l != null && expects.save === sp) { sp.label = String(l); sp.okText = t('panel.snap.savedOk', String(l)); }
+        } });
     });
     var lmsg = msgLine();
     var lbtn = btn(t('panel.snap.refresh'), '', 'call:snapshot.list', function () {
@@ -1551,12 +1629,14 @@
     if (!m) return;
     var why = t('panel.err.server', m.code || '?') + (m.detail ? ' ' + m.detail : '');
     endWait(false, why);
+    failExpects(why);
     /* a refused merge / diff must end too, not wait for a result that will never come */
     if (S.merge && S.merge.state === 'run') { pendEnd('merge'); S.merge = { state: 'err', data: {}, msg: why, from: S.merge.from, into: S.merge.into }; repaint(); }
     if (S.diff && S.diff.state === 'run') { pendEnd('diff'); S.diff = { state: 'err', rev: S.diff.rev, msg: why }; repaint(); }
     toast(why, 'err');
     schedule(400);
   });
+  B.on('git.ack', onAck);
   B.on('diff.state', function (m) {
     if (!S.diff || S.diff.state !== 'run') return;
     if (m && m.from != null && Number(m.from) !== Number(S.diff.rev)) return;
