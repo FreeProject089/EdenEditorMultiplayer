@@ -51,7 +51,8 @@
     prevSid: undefined,   // session id at the previous refresh (join / leave detection)
     feedRev: -1,          // highest activity revision already turned into a toast
     feedBuf: {},          // toast coalescing, per author and verb
-    feedTimer: 0
+    feedTimer: 0,
+    hsel: []              // History: the uuids the Eden selection resolved to
   };
 
   /* ---- helpers ------------------------------------------------------ */
@@ -157,7 +158,9 @@
     'no-gesture': 'panel.err.noGesture',
     'no-session': 'panel.git.needSession',
     'unknown-session': 'panel.git.needSession',
-    'forbidden': 'panel.err.forbidden'
+    'forbidden': 'panel.err.forbidden',
+    'bad-view': 'panel.hist.oldServer',
+    'unknown-branch': 'panel.hist.noBranch'
   };
   /** The text for a failed call: the message SQF or the server wrote, else a phrase for the code. */
   function failText(r) {
@@ -425,6 +428,7 @@
       if (now) { toast(t('panel.sessions.joined', now), 'ok'); S.feedRev = -1; }
       else if (S.prevSid) toast(t('panel.left'), 'ok');
       S.merge = null; S.diff = null;
+      S.f.hEntity = ''; S.f.hent = ''; S.f.hAuthor = ''; S.f.hBranch = ''; S.hsel = [];
     }
     S.prevSid = now;
   }
@@ -1166,12 +1170,15 @@
   /* activity */
   function loadActivity() {
     if (!inSession()) return null;
+    if (S.f.actMode === 'history') return loadHistory();
     return Promise.all([
       B.query('activity', { sessionId: sid(), limit: 60 }),
       B.query('status', { sessionId: sid() }).then(function (s) { S.status = s; learnColors(s && s.clients); return s; }, function () { return null; })
     ]).then(function (r) { learnColors(r[0] && r[0].presence); ingestActivity(r[0]); return r[0]; });
   }
   function drawActivity(root, d, fresh) {
+    root.appendChild(h('div', { class: 'row hbar' }, modeSeg(d && d.mode === 'history' ? 'history' : 'feed')));
+    if (d && d.mode === 'history') return drawHistory(root, d, fresh);
     var entries = plain(d && d.entries);
     var many = {};
     entries.forEach(function (e) { many[e.branch || 'main'] = 1; });
@@ -1200,6 +1207,131 @@
       sheet(t('panel.activity.authors'), { cls: 'c4' }, authors.length ? wl : h('p', { class: 'muted', text: t('panel.activity.none') }),
         h('p', { class: 'muted cap', style: 'margin-top:.8rem', text: t('panel.activity.toastNote') }))));
     setSub(t('panel.activity.sub', tn('panel.plural.ops', (d && d.total) || 0)));
+  }
+
+  /* history: who changed what, per author, per kind and per object (the Activity view's second mode) */
+  var HKINDS = ['all', 'create', 'move', 'edit', 'delete', 'other'];
+  var HKIND_KEY = { all: 'panel.hist.kind.all', create: 'panel.hist.kind.create', move: 'panel.hist.kind.move', edit: 'panel.hist.kind.edit', delete: 'panel.hist.kind.delete', other: 'panel.hist.kind.other' };
+  var ENT_RE = /^[A-Za-z0-9_.:-]{1,64}$/;
+  function kindGroup(k) { return k === 'create' || k === 'move' || k === 'edit' || k === 'delete' ? k : 'other'; }
+  function modeSeg(cur) {
+    return seg([{ v: 'feed', label: t('panel.activity.modeFeed') }, { v: 'history', label: t('panel.activity.modeHistory') }], cur, function (v) {
+      S.f.actMode = v;
+      show(true);
+    }, 'act-mode');
+  }
+  function histParams(withEntity) {
+    var p = { sessionId: sid(), limit: 100 };
+    if (S.f.hBranch) p.branch = S.f.hBranch;
+    if (withEntity && S.f.hEntity) p.entityId = S.f.hEntity;
+    return p;
+  }
+  /** One query, one answer. A failure of the object lookup alone must not blank the timeline,
+      and a server without the view (or a branch deleted meanwhile) falls back instead of sticking. */
+  function loadHistory() {
+    var done = function (d, entityErr) {
+      learnColors(plain(d && d.authors).map(function (a) { return { name: a.name, color: a.color }; }));
+      if (!S.f.hBranch) ingestActivity(d);
+      return { mode: 'history', hist: d, entityErr: entityErr || '' };
+    };
+    return B.query('history', histParams(true)).then(function (d) { return done(d, ''); }, function (e) {
+      var m = String((e && e.message) || '');
+      if (m === 'unknown-branch' && S.f.hBranch) { S.f.hBranch = ''; toast(t('panel.hist.noBranch'), 'err'); return loadHistory(); }
+      if (m === 'bad-request' && S.f.hEntity) return B.query('history', histParams(false)).then(function (d) { return done(d, errText(e)); });
+      if (m === 'bad-view') { S.f.actMode = 'feed'; toast(t('panel.hist.oldServer'), 'err'); return loadActivity(); }
+      throw e;
+    });
+  }
+  function histRow(e, fresh, branchToo) {
+    var c = hexOf(e.color || colorOf(e.author));
+    var parts = String(e.text || '').split(/(ent_[0-9a-zA-Z]+)/).map(function (x) { return /^ent_/.test(x) ? h('span', { class: 'mono', text: x }) : x; });
+    return flash(h('li', { style: c ? '--pc:' + c : null, title: (e.type || '') + ' ' + (e.entityId || '') },
+      h('span', { class: 'rev', text: 'r' + e.revision }),
+      h('span', { class: 'what' }, pen(c), who(e.author || '?', c), h('span', null, parts),
+        tag(t(HKIND_KEY[kindGroup(e.kind)]), 'info'),
+        branchToo ? tag(e.branch || 'main', 'info') : null,
+        e.conflict ? tag(t('panel.activity.conflict'), 'err', 'warn') : null),
+      h('span', { class: 'when', text: ago(e.at) })), fresh && fresh(e.revision));
+  }
+  function drawHistory(root, d, fresh) {
+    var hd = (d && d.hist) || {};
+    var entries = plain(hd.entries);
+    var authors = plain(hd.authors);
+    var fa = S.f.hAuthor || '';
+    var fk = S.f.hKind || 'all';
+    var shown = entries.filter(function (e) { return (!fa || e.clientId === fa) && (fk === 'all' || kindGroup(e.kind) === fk); });
+    var ul = h('ul', { class: 'feed', id: 'hist-list' });
+    if (!entries.length) ul.appendChild(h('li', { class: 'empty', text: t('panel.hist.empty') }));
+    else if (!shown.length) ul.appendChild(h('li', { class: 'empty' }, h('span', { class: 'sp', text: t('panel.hist.noMatch') }),
+      btn(t('panel.hist.clear'), 'sm', 'local:hist-clear', function () { S.f.hAuthor = ''; S.f.hKind = 'all'; repaint(); })));
+    shown.forEach(function (e) { ul.appendChild(histRow(e, fresh, false)); });
+
+    var names = plain(hd.branches);
+    var bsel = null;
+    if (names.length > 1) {
+      bsel = h('select', { class: 'in', id: 'f-hbranch', 'aria-label': t('panel.hist.branch') });
+      names.forEach(function (n) { bsel.appendChild(h('option', { value: n, text: n })); });
+      bsel.value = hd.branch || 'main';
+      bsel.addEventListener('change', function () { S.f.hBranch = bsel.value; show(true); });
+    }
+    var kinds = seg(HKINDS.map(function (k) { return { v: k, label: t(HKIND_KEY[k]) }; }), fk, function (v) { S.f.hKind = v; repaint(); }, 'hist-kind');
+
+    var chips = h('div', { class: 'achips' });
+    authors.forEach(function (a) {
+      var c = hexOf(a.color || colorOf(a.name));
+      chips.appendChild(h('button', { type: 'button', class: 'achip', 'data-act': 'local:hist-author', 'aria-pressed': String(fa === a.clientId), style: c ? '--pc:' + c : null, title: t('panel.hist.authorTip', a.name),
+        onclick: function () { S.f.hAuthor = fa === a.clientId ? '' : a.clientId; repaint(); } },
+        pen(c), h('span', { text: a.name }), h('span', { class: 'n', text: String(a.count) }), h('span', { class: 'when', text: ago(a.lastAt) })));
+    });
+
+    root.appendChild(h('div', { class: 'g12' },
+      sheet(t('panel.hist.timeline'), { cls: 'c8', aux: bsel }, h('div', { class: 'hbar' }, kinds), ul,
+        hd.total > hd.window ? h('p', { class: 'muted cap', style: 'margin-top:.6rem', text: t('panel.hist.capped', hd.window, hd.total) }) : null),
+      h('div', { class: 'stack c4' },
+        sheet(t('panel.hist.byAuthor'), null, authors.length ? chips : h('p', { class: 'muted', text: t('panel.activity.none') })),
+        objectSheet(d, hd))));
+    setSub(t('panel.hist.sub', tn('panel.plural.ops', hd.total || 0), hd.branch || 'main'));
+  }
+  /** Look the entity up: the input is validated here, the server validates again. */
+  function lookupEntity(id, msg, input) {
+    id = String(id || '').trim();
+    var say = function (text) { msg.className = 'msg err'; msg.textContent = text; };
+    if (!id) return say(t('panel.hist.needId'));
+    if (!ENT_RE.test(id)) return say(t('panel.hist.badId'));
+    if (input && input.blur) input.blur();
+    msg.className = 'msg busy'; msg.textContent = t('panel.loading');
+    S.f.hEntity = id; S.f.hent = id;
+    show(false);
+  }
+  function objectSheet(d, hd) {
+    var ent = S.f.hEntity || '';
+    var msg = msgLine();
+    var input = field('hent', { placeholder: t('panel.hist.entityPh'), 'aria-label': t('panel.hist.object'), maxlength: '64', spellcheck: 'false' }, ent);
+    input.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') lookupEntity(input.value, msg, input); });
+    var useSel = btn(t('panel.hist.useSel'), 'sm', 'call:selection', function (ev) {
+      run('selection', [], { btn: ev.currentTarget, msg: msg, busy: t('panel.loading'), noRefresh: true, onOk: function (r) {
+        var u = plain(r && r.data && r.data.uuids).filter(function (x) { return typeof x === 'string' && ENT_RE.test(x); });
+        S.hsel = u;
+        if (!u.length) { msg.className = 'msg'; msg.textContent = t('panel.hist.nothingSel'); return; }
+        lookupEntity(u[0], msg, null);
+      } });
+    });
+    var go = btn(t('panel.hist.lookup'), 'sm', 'local:hist-lookup', function () { lookupEntity(input.value, msg, input); });
+    var forget = ent ? btn(t('panel.hist.clearEnt'), 'sm', 'local:hist-forget', function () { S.f.hEntity = ''; S.f.hent = ''; S.hsel = []; show(false); }) : null;
+    var body;
+    var eh = hd && hd.entity;
+    if (!ent) body = h('p', { class: 'muted', text: t('panel.hist.objectHelp') });
+    else if (d && d.entityErr) body = h('p', { class: 'msg err', text: t('panel.hist.entityFail', d.entityErr) });
+    else if (!eh || !eh.total) body = h('p', { class: 'muted', text: t('panel.hist.noEntity', ent) });
+    else {
+      var ul = h('ul', { class: 'feed', id: 'hist-entity' });
+      plain(eh.changes).forEach(function (e) { ul.appendChild(histRow(e, null, false)); });
+      body = h('div', null, h('p', { class: 'muted cap' }, h('span', { class: 'mono', text: eh.entityId }), ' ', tn('panel.plural.ops', eh.total)), ul);
+    }
+    var many = S.hsel.length > 1 ? h('div', { class: 'stack' },
+      h('p', { class: 'muted cap', text: t('panel.hist.selMany', S.hsel.length) }),
+      h('div', { class: 'chips' }, S.hsel.slice(0, 8).map(function (u) { return btn(u, 'sm', 'local:hist-pick', function () { lookupEntity(u, msg, null); }); }))) : null;
+    return sheet(t('panel.hist.object'), { cls: 'hobj' }, h('div', { class: 'row' }, input, go, useSel, forget), msg, many, body);
   }
 
   /* people */
@@ -1521,7 +1653,7 @@
   function revOf(v, data) {
     if (!data) return undefined;
     if (v === 'git' || v === 'snapshots') return Math.max(maxRev(data.branches, 'head'), maxRev(data.snapshots, 'revision'), Number(data.revision) || 0);
-    if (v === 'activity') return maxRev(data.entries, 'revision');
+    if (v === 'activity') return maxRev(data.mode === 'history' ? plain(data.hist && data.hist.entries) : data.entries, 'revision');
     return undefined;
   }
   /** Fetch, then draw only what changed. force = navigation or an explicit redraw. */
@@ -1638,6 +1770,8 @@
     if (info && info.lang && DATA.i18n[info.lang]) S.lang = info.lang;
     else if (/^fr/i.test(navigator.language || '') && !info) S.lang = 'fr';
     if (/!fr/.test(hash) && B.mode !== 'a3') S.lang = 'fr';
+    if (/!history/.test(hash) && B.mode !== 'a3') S.f.actMode = 'history';
+    if (/!obj/.test(hash) && B.mode !== 'a3') { S.f.hEntity = 'ent_44ab'; S.f.hent = 'ent_44ab'; }
     show(true, !!info);
     if (B.mode !== 'a3') previewHooks(hash);
   }

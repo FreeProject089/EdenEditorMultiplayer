@@ -93,7 +93,7 @@ Read-only views for the in-game panel.
 { "v": 1, "kind": "ui.query", "reqId": 7, "view": "status",
   "params": { "sessionId": "sess_abc", "limit": 80 } }
 ```
-`view` is one of `status`, `sessions`, `git`, `activity`, `clients`.
+`view` is one of `status`, `sessions`, `git`, `activity`, `history`, `clients`.
 `params.sessionId` defaults to the caller's session; `limit` (activity) is
 clamped to 1..500. Answer, always with the same `reqId`:
 `{ "v": 1, "kind": "ui.result", "reqId": 7, "ok": true, "data": ... }` or
@@ -105,10 +105,24 @@ clamped to 1..500. Answer, always with the same `reqId`:
 | `sessions` | identical to `GET /v1/sessions`: `{ v, lobbies, server }` (public lobbies) |
 | `git` | identical to `GET /admin/api/git`: `{ sessionId, revision, branches, snapshots, byBranch, players }` |
 | `activity` | identical to `GET /admin/api/activity`: `{ sessionId, revision, total, entries, authors, presence }` |
+| `history` | `{ sessionId, revision, branches, branch, total, window, authors, entries, entity }` (below) |
 | `clients` | `{ sessionId, clients: [{ clientId, name, role, connected, branch, sessionId }] }` (host/admin only) |
 
-Error codes: `bad-request` (no integer `reqId`; `reqId` is then `null`),
-`bad-view`, `unknown-session`, `forbidden`. A **member** of the session may
+`history` (additive) takes `params.branch` (default: the caller's branch),
+`params.limit` (default 50, clamped to 1..200) and optionally `params.entityId`
+(`[A-Za-z0-9_.:-]{1,64}`). It covers one branch only (an op belongs to the branch
+it was stamped with). `entries` are the last `limit` ops, newest first:
+`{ revision, seq, branch, clientId, author, color, type, kind, entityId, text, at, conflict? }`
+where `kind` is `create|delete|move|edit|link|mission|undo|other`. `authors`
+groups those same entries: `{ clientId, name, color, role, count, lastAt, kinds }`,
+most active first. `total` counts every op of the branch, `window` the entries
+returned. `entity` is `null` unless `entityId` is given, then
+`{ entityId, total, changes }` with at most 20 changes (newest first, same row
+shape). Reading never changes anything; the log walk is capped at 50000 ops.
+
+Error codes: `bad-request` (no integer `reqId`, `reqId` is then `null`; or a
+malformed `history` `entityId`), `bad-view`, `unknown-session`, `unknown-branch`
+(`history` only), `forbidden`. A **member** of the session may
 query it. A **non-member** may only query a session that is public and has no
 password; otherwise `forbidden`. `clients` is `forbidden` unless the caller is
 host or admin of that session.

@@ -810,7 +810,7 @@ t('CSS: no root font clamp left, nav >= 1rem, no text below .85rem, no lime or o
    another's failure. */
 const snapshot = (n) => JSON.stringify([n.tag, n.className, n.disabled, Object.entries(n.attrs).filter(([k]) => k !== 'style'), n.children.length ? n.children.map(snapshot) : n._text]);
 t('EVERY button in EVERY view does something (a CALL, a view change, a dialog or a visible change)', async () => {
-  const states = ['#status', '#sessions', '#sessions!empty', '#git', '#git!merge', '#snapshots', '#snapshots!diff', '#activity', '#people', '#content', '#you', '#docs', '#about', '#status!offline', '#git!nosession', '#people!empty', '#content!none'];
+  const states = ['#status', '#sessions', '#sessions!empty', '#git', '#git!merge', '#snapshots', '#snapshots!diff', '#activity', '#activity!history', '#activity!history!empty', '#activity!history!obj', '#people', '#content', '#you', '#docs', '#about', '#status!offline', '#git!nosession', '#people!empty', '#content!none'];
   let clicked = 0;
   const dead = [];
   for (const hash of states) {
@@ -847,6 +847,66 @@ t('EVERY button in EVERY view does something (a CALL, a view change, a dialog or
   }
   assert(clicked > 60, 'suspiciously few controls were clicked: ' + clicked);
   assert(dead.length === 0, 'controls that do nothing:\n         ' + dead.join('\n         '));
+});
+
+t('History: the page asks the server for the view, the selection call is read-only SQF, and the lookup keeps one fetch in flight', () => {
+  const app = read('addon/ui-src/app.js');
+  const pc = read('addon/functions/fn_panelCall.sqf');
+  const srv = read('server/src/server.ts');
+  assert(/B\.query\('history'/.test(app), 'the page never queries the history view');
+  assert(/view !== 'history'/.test(srv) && /view === 'history'/.test(srv), 'the server does not serve the history view');
+  assert(/\["status", "sessions", "git", "activity", "history", "clients"\]/.test(pc), 'panelCall does not forward the history view');
+  assert(/_qp set \["branch", _qb\]/.test(pc) && /_qp set \["entityId", _qe\]/.test(pc), 'panelCall does not forward the branch and entity parameters');
+  const sel = /case "selection": \{[\s\S]*?\n        \};/.exec(pc);
+  assert(sel, 'no selection case in panelCall');
+  assert(/is3DEN/.test(sel[0]) && /EEM_fnc_selectedAll/.test(sel[0]) && /EEM_fnc_uuidOfEden/.test(sel[0]), 'selection must read the Eden selection and map it to uuids');
+  assert(!/set3DEN|do3DENAction|EEM_fnc_extCall/.test(sel[0]), 'selection must be read-only and use the safe SQF forms (AGENTS 4.15)');
+  assert(/count _uuids\) < 16/.test(sel[0]), 'selection must be bounded');
+  // an entity lookup refetches through show(false): never a second parallel flight, never a reload of the page
+  const look = /function lookupEntity[\s\S]*?\n  \}\n/.exec(app);
+  assert(look && /show\(false\)/.test(look[0]) && !/show\(true\)/.test(look[0]), 'lookupEntity must go through the single-flight show(false)');
+  assert(/ENT_RE\.test\(id\)/.test(look[0]), 'the object id is validated before it is sent');
+  assert(/m === 'bad-view'/.test(app) && /m === 'unknown-branch'/.test(app), 'history has no fallback for an old server or a deleted branch');
+});
+
+t('History view: per-author chips, a kind filter, an object lookup, and the empty / filtered / object states draw', async () => {
+  const text = (n) => (n.textContent || '').replace(/\s+/g, ' ');
+  const pg = loadPage({ hash: '#activity!history' });
+  await settle();
+  assert(pg.$('#hist-list'), 'no timeline');
+  const rows = () => pg.$('#hist-list').querySelectorAll('li');
+  eq(rows().length, 6, 'timeline rows');
+  const chips = pg.$$('button').filter((b) => b.attrs['data-act'] === 'local:hist-author');
+  eq(chips.length, 3, 'one chip per author');
+  assert(/Bravo/.test(text(chips[0])) && /3/.test(text(chips[0])), 'the chip names the author and the count');
+  assert(/--pc:#4aa3e0/.test(chips[0].attrs.style), 'the chip carries the author colour');
+  chips[0].dispatch('click');
+  await settle();
+  eq(rows().length, 3, 'filtering by author');
+  const kind = pg.$$('button').find((b) => b.attrs['data-act'] === 'local:hist-kind-delete');
+  kind.dispatch('click');
+  await settle();
+  assert(/No change matches/.test(text(pg.$('#hist-list'))), 'author x kind with no match must say so: ' + text(pg.$('#hist-list')));
+  pg.$$('button').find((b) => b.attrs['data-act'] === 'local:hist-clear').dispatch('click');
+  await settle();
+  eq(rows().length, 6, 'clear filters restores the timeline');
+  // object lookup from the Eden selection
+  pg.$$('button').find((b) => b.attrs['data-act'] === 'call:selection').dispatch('click');
+  await settle();
+  const ent = pg.$('#hist-entity');
+  assert(ent, 'the selection did not produce an object history');
+  eq(ent.querySelectorAll('li').length, 3, 'the three recorded changes of ent_44ab');
+  // empty and bad input never reach the server
+  pg.$$('button').find((b) => b.attrs['data-act'] === 'local:hist-forget').dispatch('click');
+  await settle();
+  const before = pg.calls.length;
+  pg.$$('button').find((b) => b.attrs['data-act'] === 'local:hist-lookup').dispatch('click');
+  await settle();
+  assert(/Enter an object id/.test(text(pg.body)), 'an empty lookup must say what is missing');
+  eq(pg.calls.length, before, 'an empty lookup made a call');
+  const empty = loadPage({ hash: '#activity!history!empty' });
+  await settle();
+  assert(/No change on this branch yet/.test(text(empty.body)), 'the empty history has no empty state');
 });
 
 t('panelGoto bounds peer camera; panelAct has no private-assigned call; colour map has no prototype', () => {

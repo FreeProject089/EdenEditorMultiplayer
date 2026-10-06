@@ -1129,6 +1129,38 @@ async function test(): Promise<string> {
     }
   }
 
+  // People: one colorFor, a name wherever a name exists.
+  {
+    const vm = require('node:vm') as typeof import('node:vm');
+    const uiDir = path.join(__dirname, '..', 'launcher', 'src', 'ui');
+    const ksrc = fs.readFileSync(path.join(uiDir, 'kit.js'), 'utf8');
+    const from = ksrc.indexOf('export const peerColors');
+    const to = ksrc.indexOf('/* ── feedback patterns');
+    assert.ok(from > 0 && to > from, 'kit.js still has the colours section');
+    const kctx: Record<string, unknown> = {};
+    vm.createContext(kctx);
+    vm.runInContext(ksrc.slice(from, to).replace(/export /g, '') + ';globalThis.k = { colorFor, displayName, rememberPerson, shortId };', kctx);
+    const k = (kctx as unknown as { k: Record<string, (...a: unknown[]) => string> }).k;
+    k.rememberPerson({ name: 'Alice', clientId: 'cid_alice_0001', color: '#4aa3e0' });
+    assert.strictEqual(k.colorFor('Alice'), '#4aa3e0', 'a person keeps the colour they chose, found by name');
+    assert.strictEqual(k.colorFor({ clientId: 'cid_alice_0001' }), '#4aa3e0', 'and by id');
+    assert.strictEqual(k.colorFor({ name: 'Alice', color: [1, 0, 0] }), '#ff0000', 'presence colour wins, whatever form it arrives in');
+    const bob = k.colorFor('Bob');
+    assert.ok(/^var\(--peer-[0-7]\)$/.test(bob) && bob === k.colorFor({ author: 'Bob' }), 'with no choice, a stable peer-palette pick');
+    assert.strictEqual(k.displayName({ name: 'Alice', clientId: 'cid_alice_0001' }), 'Alice', 'the name is shown');
+    assert.strictEqual(k.displayName({ clientId: 'cid_alice_0001' }), k.shortId('cid_alice_0001'), 'no name: a short id');
+    assert.notStrictEqual(k.displayName({ name: 'cid_alice_0001', clientId: 'cid_alice_0001' }), 'cid_alice_0001', 'a name that is just the id is not a name');
+    // Static: no second colour source, no raw id rendered where a name exists.
+    const csrc = fs.readFileSync(path.join(uiDir, 'console.js'), 'utf8');
+    const lsrc2 = fs.readFileSync(path.join(uiDir, 'launcher.js'), 'utf8');
+    for (const [n, src] of [['console.js', csrc], ['launcher.js', lsrc2]] as [string, string][]) {
+      assert.ok(!/authorColor|charCodeAt\(|--peer-' *\+|hsl\(/.test(src), n + ' derives no colour of its own');
+    }
+    assert.ok(!/peerColors/.test(csrc), 'console.js reads colours only through colorFor');
+    assert.ok(!/el\('b'[^;]*\.clientId\)/.test(csrc) && !/\.by \|\|/.test(csrc.replace(/colorFor\(b\.by \|\| b\.name\)/, '')), 'console.js renders no raw client id or branch author id');
+    assert.ok(/displayName\(row\)/.test(csrc) && /displayName\(a\)/.test(csrc) && /byName\(b\.by\)/.test(csrc), 'feed, authors and branch authors go through displayName');
+  }
+
   for (const s of [lch2.httpServer, lch3.httpServer, eem2.httpServer]) await close(s);
   fs.rmSync(dataDir, { recursive: true, force: true });
 

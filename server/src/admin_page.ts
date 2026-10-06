@@ -148,6 +148,7 @@ td.num{text-align:right;font-family:var(--mono);font-variant-numeric:tabular-num
 tr.cur td:first-child{box-shadow:inset 3px 0 0 var(--amber)}
 .who b{display:block;font-weight:600;line-height:18px}
 .who span{display:block;font-size:12px;line-height:16px}
+.who b .pin{display:inline-block}
 .st{display:inline-flex;align-items:center;gap:8px;font-size:13px}
 .st i{width:8px;height:8px;border-radius:50%;background:var(--ink-dim);flex:none}
 .st.green i{background:var(--green)} .st.blue i{background:var(--blue)}
@@ -288,13 +289,35 @@ function toast(text, kind) {
   var t = $('toast'); t.textContent = text; t.className = 'toast ' + (kind || ''); t.hidden = false;
   clearTimeout(toast.h); toast.h = setTimeout(function () { t.hidden = true; }, 4200);
 }
-// A presence colour arrives as three 0..1 floats; anything else falls back to graphite.
-function pencil(c) {
-  if (Array.isArray(c) && c.length >= 3 && c.every(function (n) { return typeof n === 'number'; })) {
+// ONE colour per person, on every screen of this page. The colour they chose
+// (presence arrives as a hex string or as three 0..1 floats) wins; a person with
+// none gets a stable pick from the eight peer colours, keyed on the name.
+var PEER = ['#e8c547', '#4aa3e0', '#e06a4a', '#7ed957', '#c07ae0', '#4ae0c0', '#e05fa8', '#a0a04a'];
+var CHOSEN = {};
+function chosenHex(c) {
+  if (typeof c === 'string' && /^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(c)) return c.slice(0, 7).toLowerCase();
+  if (Array.isArray(c) && c.length >= 3 && c.every(function (n) { return typeof n === 'number' && isFinite(n); })) {
     var k = Math.max(c[0], c[1], c[2]) <= 1 ? 255 : 1;
-    return 'rgb(' + c.slice(0, 3).map(function (n) { return Math.round(n * k); }).join(',') + ')';
+    return '#' + c.slice(0, 3).map(function (n) { return ('0' + Math.max(0, Math.min(255, Math.round(n * k))).toString(16)).slice(-2); }).join('');
   }
-  return '#8a8672';
+  return '';
+}
+function shortId(id) { id = String(id || ''); return id.length > 10 ? id.slice(-6) : id; }
+// The name people know; a short form of the id only when no name is known.
+function displayName(p) {
+  var id = String((p && p.clientId) || ''); var n = String((p && (p.name || p.author)) || '').trim();
+  if (n && n !== id) return n;
+  return id ? shortId(id) : (n || '?');
+}
+function colorFor(p) {
+  var name = String((p && (p.name || p.author)) || ''); var id = String((p && p.clientId) || '');
+  var own = chosenHex(p && p.color);
+  if (own) { if (name) CHOSEN[name] = own; if (id) CHOSEN[id] = own; return own; }
+  if (name && CHOSEN[name]) return CHOSEN[name];
+  if (id && CHOSEN[id]) return CHOSEN[id];
+  var hsh = 0; var s = name || id || '?';
+  for (var i = 0; i < s.length; i++) hsh = (hsh * 31 + s.charCodeAt(i)) >>> 0;
+  return PEER[hsh % 8];
 }
 function pin(color) { return h('span', { class: 'pin', style: 'background:' + color, 'aria-hidden': 'true' }); }
 
@@ -404,13 +427,18 @@ function needToken(what, text) {
   return sheet(what, '', [empty('Admin token needed', text, 'lock', { label: 'Enter token', fn: focusToken })]);
 }
 function viewGit(d) {
+  var ids = {}; (d.players || []).forEach(function (p) { if (p.name === p.clientId) ids[p.name] = 1; });
+  // A branch records its author by client id; the page shows the name.
+  var pl = {}; (d.players || []).forEach(function (p) { pl[p.clientId] = p; });
+  function whoIs(by) { return pl[by] || { clientId: by }; }
+  function nameOnly(w) { return ids[w] ? shortId(w) : w; }
   var rows = (d.branches || []).map(function (b) {
     var who = (d.byBranch && d.byBranch[b.name]) || [];
     return h('tr', null, [
       td([h('span', { class: 'mono' }, [b.name]), ' ', b.merged ? stamp('merged', 'blue') : null]),
-      td(who.length ? who.join(', ') : h('span', { class: 'dim' }, ['nobody'])),
+      td(who.length ? who.map(function (w) { return h('span', { style: 'white-space:nowrap;margin-right:8px' }, [pin(colorFor({ name: w })), nameOnly(w)]); }) : h('span', { class: 'dim' }, ['nobody'])),
       td(String(b.base), 'num'), td(String(b.head), 'num'), td(String(b.commits), 'num'),
-      td(h('span', { class: 'dim' }, [b.by || '']))
+      td(b.by ? [pin(colorFor(whoIs(b.by))), displayName(whoIs(b.by))] : h('span', { class: 'dim' }, ['']))
     ]);
   });
   var snaps = (d.snapshots || []).slice().reverse().map(function (s) {
@@ -429,17 +457,17 @@ function viewGit(d) {
   ];
 }
 function viewActivity(d, presence) {
-  var byId = {}; (presence || []).forEach(function (p) { byId[p.clientId] = p; });
+  var byId = {}; (presence || []).forEach(function (p) { byId[p.clientId] = p; colorFor(p); });
   var authors = (d.authors || []).map(function (a) {
     var p = byId[a.clientId];
-    return h('tr', null, [td([pin(pencil(p && p.color)), a.name]), td(h('span', { class: 'dim' }, [a.role])), td(String(a.ops), 'num'), td(String(a.entities), 'num'), td(h('span', { class: 'dim' }, [a.lastAt ? ago(a.lastAt) : '']))]);
+    return h('tr', null, [td([pin(colorFor({ name: a.name, clientId: a.clientId, color: p && p.color })), displayName(a)]), td(h('span', { class: 'dim' }, [a.role])), td(String(a.ops), 'num'), td(String(a.entities), 'num'), td(h('span', { class: 'dim' }, [a.lastAt ? ago(a.lastAt) : '']))]);
   });
   var entries = d.entries || [];
   var feed = entries.map(function (e) {
-    var p = byId[e.clientId]; var col = pencil(p && p.color);
+    var p = byId[e.clientId]; var col = colorFor({ name: e.author, clientId: e.clientId, color: e.color || (p && p.color) });
     return h('li', { style: '--ac:' + col }, [
       h('span', { class: 't', title: new Date(e.at).toLocaleString() }, [e.at ? clock(e.at) : '']),
-      h('span', { class: 'x' }, [pin(col), h('b', null, [e.author]), ' ', e.text, e.conflict ? ' ' : null, e.conflict ? stamp('conflict', 'red', 'warning') : null]),
+      h('span', { class: 'x' }, [pin(col), h('b', null, [displayName({ name: e.author, clientId: e.clientId })]), ' ', e.text, e.conflict ? ' ' : null, e.conflict ? stamp('conflict', 'red', 'warning') : null]),
       h('span', null, [h('span', { class: 'rev' }, ['rev ' + e.revision]), e.branch && e.branch !== 'main' ? h('span', { class: 'dim' }, [' ' + e.branch]) : null])
     ]);
   });
@@ -485,8 +513,8 @@ function viewSessions(o, log) {
   });
   var cur = S.sessions.filter(function (s) { return s.sessionId === S.sid; })[0];
   var players = cur ? cur.players.map(function (p) {
-    return h('tr', null, [td(p.name), td(h('span', { class: 'dim' }, [p.role])), td(h('span', { class: 'st ' + (p.connected ? 'green' : '') }, [h('i'), p.connected ? (p.ready ? 'Ready' : 'Online') : 'Offline'])),
-      td(h('div', { class: 'acts' }, [h('button', { class: 'btn sm danger', type: 'button', on: { click: function () { if (confirm('Remove ' + p.name + ' from the session?')) act('/admin/api/kick', { sessionId: cur.sessionId, clientId: p.clientId }, p.name + ' removed'); } } }, ['Kick'])]))]);
+    return h('tr', null, [td([pin(colorFor(p)), displayName(p)]), td(h('span', { class: 'dim' }, [p.role])), td(h('span', { class: 'st ' + (p.connected ? 'green' : '') }, [h('i'), p.connected ? (p.ready ? 'Ready' : 'Online') : 'Offline'])),
+      td(h('div', { class: 'acts' }, [h('button', { class: 'btn sm danger', type: 'button', on: { click: function () { if (confirm('Remove ' + displayName(p) + ' from the session?')) act('/admin/api/kick', { sessionId: cur.sessionId, clientId: p.clientId }, displayName(p) + ' removed'); } } }, ['Kick'])]))]);
   }) : [];
   var shown = (log || []).filter(function (e) { return S.logf === 'all' || logKind(e) === S.logf; });
   var lines = shown.map(function (e) {
@@ -512,15 +540,15 @@ function viewClients(d) {
   var head = pagehead('Clients', 'Every connected game, placed in a session or not. This view is read-only; remove a player from Sessions.');
   if (d.error) return [head, needToken('Clients', 'Every connected game, including the ones not in a session yet, is listed for the admin only.')];
   var known = {};
-  S.sessions.forEach(function (s) { s.players.forEach(function (p) { known[p.clientId] = { name: p.name, role: p.role }; }); });
+  S.sessions.forEach(function (s) { s.players.forEach(function (p) { known[p.clientId] = { name: p.name, role: p.role, clientId: p.clientId }; }); });
   var rows = (d.clients || []).map(function (c) {
     var k = known[c.clientId];
     return h('tr', null, [
-      td(h('div', { class: 'who' }, [h('b', null, [k ? k.name : 'Unplaced game']), h('span', { class: 'mono dim' }, [c.clientId])])),
+      td(h('div', { class: 'who' }, [h('b', { title: c.clientId }, [k ? pin(colorFor(k)) : null, k ? displayName(k) : 'Unplaced game']), k ? null : h('span', { class: 'mono dim' }, [shortId(c.clientId)])])),
       td(h('span', { class: 'dim' }, [k ? k.role : '-'])),
       td(h('span', { class: 'st ' + (c.listening ? 'blue' : 'green') }, [h('i'), c.listening ? 'Not placed' : 'In session'])),
       td(c.sessionId ? h('span', { class: 'mono' }, [c.sessionId]) : h('span', { class: 'dim' }, ['-'])),
-      td(h('div', { class: 'acts' }, [c.sessionId ? h('button', { class: 'btn sm danger', type: 'button', on: { click: function () { if (confirm('Remove ' + (k ? k.name : c.clientId) + ' from the session?')) act('/admin/api/kick', { sessionId: c.sessionId, clientId: c.clientId }, 'Client removed'); } } }, ['Kick']) : null]))
+      td(h('div', { class: 'acts' }, [c.sessionId ? h('button', { class: 'btn sm danger', type: 'button', on: { click: function () { if (confirm('Remove ' + (k ? displayName(k) : shortId(c.clientId)) + ' from the session?')) act('/admin/api/kick', { sessionId: c.sessionId, clientId: c.clientId }, 'Client removed'); } } }, ['Kick']) : null]))
     ]);
   });
   return [head, sheet('Connected games', String(rows.length) + ' online', [rows.length ? table([{ t: 'Client', w: '32%' }, { t: 'Role', w: '14%' }, { t: 'State', w: '18%' }, { t: 'Session', w: '20%' }, { t: '', w: '16%' }], rows) : empty('Nobody is connected', 'Games appear here when they reach this server.', 'user')], true)];

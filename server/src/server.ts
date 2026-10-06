@@ -119,7 +119,9 @@ const {
   revertOps(from: MissionState, to: MissionState, entityId?: string): Op[];
   mergeStates(base: MissionState, ours: MissionState, theirs: MissionState, strategy?: string): import('./types.ts').MergeResult;
   } = require('./gitops.ts');
-const { activityFeed, authorStats }: {
+const { activityFeed, authorStats, historyView }: {
+  historyView(session: SessionState, branch: string, limit: number, entityId: string,
+    nameOf: (clientId: string) => { name: string; role: string; color?: string }): Record<string, unknown>;
   activityFeed(session: SessionState, limit: number, nameOf: (clientId: string) => { name: string; role: string }): unknown[];
   authorStats(session: SessionState, nameOf: (clientId: string) => { name: string; role: string }): unknown[];
 } = require('./activity.ts');
@@ -1427,7 +1429,7 @@ function createServer(opts?: ServerOpts): {
           okRes({ v: 1, lobbies: listLobbies(sessionsMap.sessions.values(), {}), server: EEM_VERSION });
           break;
         }
-        if (view !== 'status' && view !== 'git' && view !== 'activity' && view !== 'clients') { fail('bad-view'); break; }
+        if (view !== 'status' && view !== 'git' && view !== 'activity' && view !== 'history' && view !== 'clients') { fail('bad-view'); break; }
         const sid = String(params.sessionId || peer.sessionId || '');
         const session = sessionsMap.get(sid);
         if (!session) { fail('unknown-session'); break; }
@@ -1445,6 +1447,20 @@ function createServer(opts?: ServerOpts): {
               return { clientId: cid, name: c.name, color: clientColor(session, cid), role: c.role };
             })
           });
+        } else if (view === 'history') {
+          // Per author and per kind over the last N ops of one branch, plus the
+          // last changes of one entity. Read-only and bounded (activity.ts).
+          const names = branchList(session).map((b) => b.name);
+          const wantBranch = params.branch === undefined ? branchOfClient(session, me) : params.branch;
+          if (typeof wantBranch !== 'string' || !names.includes(wantBranch)) { fail('unknown-branch'); break; }
+          const ent = params.entityId === undefined || params.entityId === '' ? '' : params.entityId;
+          if (typeof ent !== 'string' || (ent !== '' && !/^[A-Za-z0-9_.:-]{1,64}$/.test(ent))) { fail('bad-request'); break; }
+          const hl = Math.min(200, Math.max(1, Number.isInteger(params.limit) ? params.limit as number : 50));
+          const nameOf = (cid: string) => {
+            const c = cid ? session.clients.get(cid) : undefined;
+            return { name: (c && c.name) || cid || '?', role: (c && c.role) || 'editor', color: clientColor(session, cid) };
+          };
+          okRes(Object.assign({ sessionId: session.sessionId, revision: session.revision, branches: names }, historyView(session, wantBranch, hl, ent, nameOf)));
         } else if (view === 'git') okRes(admin.gitView(session));
         else if (view === 'activity') okRes(admin.activityView(session, limit));
         else okRes({ sessionId: session.sessionId, clients: Array.from(session.clients.keys()).map((cid) => lobbyPeerRow(session, cid)) });

@@ -476,3 +476,15 @@ tr.here > :first-child { box-shadow: inset .2rem 0 0 var(--amber); }
 /* wide screens: two columns of cards keep line length sane */
 @media (min-width: 1600px) { .page { max-width: 96rem; } .top { max-width: 99rem; } }
 .pickhost .ecp { max-width: none; }
+
+/* ---- history: author chips, filter bar, object lookup ---- */
+.hbar { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; margin-bottom: .8rem; }
+.achips { display: flex; flex-wrap: wrap; gap: .5rem; }
+.achip { display: inline-flex; align-items: center; gap: .5rem; min-height: var(--ctl); padding: 0 .8rem; border: 1px solid var(--ink-3); border-left: 4px solid var(--pc, var(--ink-3)); border-radius: var(--r); background: var(--paper-2); color: var(--ink); cursor: pointer; }
+.achip:hover { background: var(--paper-3); }
+.achip[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+.achip .n { font-weight: 700; font-variant-numeric: tabular-nums; }
+.achip .when { font-size: var(--fs-cap); opacity: .75; }
+.hobj .row .in { flex: 1 1 12rem; min-width: 0; }
+.hobj .feed { margin-top: .5rem; }
+.feed li.empty .sp { flex: 1; }

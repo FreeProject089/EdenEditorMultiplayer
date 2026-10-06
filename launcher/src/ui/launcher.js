@@ -17,7 +17,7 @@
 import { t, setLang, getLang, LANGS } from './i18n.js';
 import { renderMarkdown } from './markdown.js';
 import {
-  $, el, icon, toast, api, post, every, ago, busy, setStatus, confirmClick, button, errText, peerColors
+  $, el, icon, toast, api, post, every, ago, busy, setStatus, confirmClick, button, errText
 } from './kit.js';
 import { initConsole, enterConsole, focusSession, consoleRevision } from './console.js';
 import { initIdentity } from './identity.js';

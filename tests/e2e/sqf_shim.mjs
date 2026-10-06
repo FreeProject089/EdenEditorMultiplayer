@@ -68,7 +68,7 @@ export class SqfShim {
   reset() {
     if (this.peer) { try { this.peer.close(); } catch (_) { /* gone */ } }
     this.peer = null;
-    this.log = []; this.sent = []; this.serverErrors = [];
+    this.log = []; this.sent = []; this.serverErrors = []; this.selection = [];
     this.state = { connected: false, sessionId: '', revision: 0, branch: 'main', name: 'E2E Player', color: '#e8b923', peers: [], lastCode: '' };
     this.clientId = 'cli_panel_' + Math.random().toString(16).slice(2, 8);
   }
@@ -254,14 +254,23 @@ export class SqfShim {
       case 'info': return this.info();
       case 'view': return { ok: true };
       case 'close': this.closed += 1; return { ok: true };
+      // fn_panelCall 'selection': what Eden has selected, as uuids (read-only). The shim has no
+      // Eden: tests set `shim.selection` to the uuids the 'Eden' selection resolves to.
+      case 'selection': {
+        const u = Array.isArray(this.selection) ? this.selection.filter((x) => typeof x === 'string').slice(0, 16) : [];
+        return { ok: true, data: { uuids: u, selected: u.length } };
+      }
       case 'query': {
         const [view, prm, rid] = args;
-        if (!['status', 'sessions', 'git', 'activity', 'clients'].includes(view)) return bad('bad-view');
+        if (!['status', 'sessions', 'git', 'activity', 'history', 'clients'].includes(view)) return bad('bad-view');
         if (typeof rid !== 'number' || rid < 0) return bad('bad-request-id');
         const off = needServer(); if (off) return off;
         const qs = (prm && prm.sessionId) || sid;
         const params = { limit: Math.min(200, Math.max(1, (prm && prm.limit) || 60)) };
         if (qs) params.sessionId = qs;
+        // fn_panelCall: history takes an optional branch and entity, both plain strings
+        if (prm && typeof prm.branch === 'string' && prm.branch) params.branch = prm.branch;
+        if (prm && typeof prm.entityId === 'string' && prm.entityId) params.entityId = prm.entityId;
         this.sendServer({ kind: 'ui.query', reqId: rid, view, params, clientId: this.clientId, caps: ['frag'] });
         return { ok: true, sent: true };
       }

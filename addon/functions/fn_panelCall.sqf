@@ -68,7 +68,7 @@
             private _view = _args param [0, "", [""]];
             private _prm = _args param [1, createHashMap, [createHashMap]];
             private _rid = _args param [2, -1, [0]];
-            if !(_view in ["status", "sessions", "git", "activity", "clients"]) exitWith {
+            if !(_view in ["status", "sessions", "git", "activity", "history", "clients"]) exitWith {
                 _res = createHashMapFromArray [["ok", false], ["error", "bad-view"]];
             };
             if (_rid < 0) exitWith {
@@ -87,10 +87,38 @@
             private _qp = createHashMap;
             if (_qs != "") then { _qp set ["sessionId", _qs]; };
             _qp set ["limit", _lim];
+            // history only: which branch, and which entity. Both are optional strings;
+            // the server validates them and answers unknown-branch / bad-request.
+            private _qb = _prm getOrDefault ["branch", ""];
+            if !(_qb isEqualType "") then { _qb = ""; };
+            if (_qb != "") then { _qp set ["branch", _qb]; };
+            private _qe = _prm getOrDefault ["entityId", ""];
+            if !(_qe isEqualType "") then { _qe = ""; };
+            if (_qe != "") then { _qp set ["entityId", _qe]; };
             private _cid = missionNamespace getVariable ["EEM_clientId", ""];
             private _qm = createHashMapFromArray [["v", 1], ["kind", "ui.query"], ["reqId", _rid], ["view", _view], ["params", _qp], ["clientId", _cid], ["caps", ["frag"]]];
             ["EEM", "send", [([_qm] call EEM_fnc_msgToJson)]] call EEM_fnc_extCall;
             _res = createHashMapFromArray [["ok", true], ["sent", true]];
+        };
+        // ---- read-only: what Eden has selected, as EEM uuids -------------------
+        // The History view asks "who changed the object I am looking at". The
+        // selection never leaves the machine: only the page reads it, and the page
+        // then queries the SERVER with one uuid. Nothing is selected, written or sent.
+        case "selection": {
+            if (!is3DEN) exitWith {
+                _res = createHashMapFromArray [["ok", false], ["error", "needs-eden"], ["message", (["panel.msg.needsEden"] call EEM_fnc_tr)]];
+            };
+            private _uuids = [];
+            private _sel = call EEM_fnc_selectedAll;
+            private _n = count _sel;
+            {
+                if ((count _uuids) < 16) then {
+                    private _u = [get3DENEntityID _x] call EEM_fnc_uuidOfEden;
+                    if (_u != "") then { _uuids pushBack _u; };
+                };
+            } forEach _sel;
+            private _d = createHashMapFromArray [["uuids", _uuids], ["selected", _n]];
+            _res = createHashMapFromArray [["ok", true], ["data", _d]];
         };
         // ---- connection ---------------------------------------------------------
         case "connect": {

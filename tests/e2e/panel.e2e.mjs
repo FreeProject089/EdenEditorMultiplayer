@@ -167,7 +167,8 @@ export const panelFlows = [
   // path with real latency, while other players' presence stamps the panel dirty at
   // 2 Hz. The shim reproduces that (latency + noise + the 0.5 s pump); the first
   // version of the panel never repainted under that traffic.
-  ...lagFlows()
+  ...lagFlows(),
+  ...historyFlows()
 ];
 
 const LOADING = 'Loading\\.\\.\\.|Chargement\\.\\.\\.';
@@ -449,6 +450,97 @@ function lagFlows() {
       await until('the room is left and the page shows it', () => page.eval(`!document.querySelector('[data-act="call:lobby.leave"]')`), END_MS);
       await until('idle', () => idle(page), END_MS);
       need(!shim.state.sessionId, 'still in a session');
+    })
+  ];
+}
+
+/** History ("who changed what"): everything the page shows is checked against the server's own op log. */
+function historyFlows() {
+  const t = (name, fn) => [name, async (ctx) => { await prepare(ctx.shim, 'session', ctx.seeded.sid); return lagged(ctx.shim, () => fn(ctx)); }];
+  const opsOf = (stack, sid) => (stack.server.sessions.get(sid).ops || []).filter((o) => (o.branch || 'main') === 'main');
+  const openHistory = async (page) => {
+    await loadPanel(page, 'activity');
+    await have(page, '[data-act="local:act-mode-history"]');
+    await clickSel(page, '[data-act="local:act-mode-history"]');
+    await have(page, '#hist-list li');
+    await until('nothing is busy or loading', () => idle(page), END_MS);
+  };
+  const rowsText = (page) => page.eval(`Array.from(document.querySelectorAll('#hist-list li')).map((li) => li.textContent.replace(/\\s+/g, ' ').trim())`);
+  return [
+    t('Lag: History lists the real authors and ops, filters by author and kind, and ends', async ({ page, shim, stack, seeded }) => {
+      seeded.bravo.submit(seeded.ents[1], 'entity.transform', { position: [130, 100, 0] });
+      await until('the server has the extra op', () => opsOf(stack, seeded.sid).length >= 4, END_MS);
+      const n0 = shim.mark();
+      await openHistory(page); await mark(page);
+      const ops = opsOf(stack, seeded.sid);
+      const authors = new Set(ops.map((o) => o.clientId));
+      const chips = await page.eval(`Array.from(document.querySelectorAll('[data-act="local:hist-author"]')).map((b) => ({ txt: b.getAttribute('title') || '', pc: b.getAttribute('style') || '' }))`);
+      need(chips.length === authors.size, 'the page shows ' + chips.length + ' author chips, the log has ' + authors.size + ' authors: ' + JSON.stringify(chips));
+      need(chips.every((c) => /--pc:#[0-9a-f]{6}/.test(c.pc)), 'an author chip has no colour: ' + JSON.stringify(chips));
+      const rows = await rowsText(page);
+      need(rows.length === ops.length, 'the timeline has ' + rows.length + ' rows, the log ' + ops.length);
+      need(shim.sent.some((m) => m.kind === 'ui.query' && m.view === 'history'), 'no history ui.query was sent');
+      // filter by the first chip: only that author remains
+      const nm = chips[0].txt.replace(/^.* of /, '');
+      await clickSel(page, '[data-act="local:hist-author"]');
+      const onlyHim = await rowsText(page);
+      need(onlyHim.length > 0 && onlyHim.length < rows.length, 'author filter: ' + onlyHim.length + ' of ' + rows.length + ' rows');
+      need(onlyHim.every((r) => r.includes(nm)), 'author filter kept a row of someone else: ' + JSON.stringify(onlyHim));
+      // kind filter: unpress the author, then show the creations only
+      await clickSel(page, '[data-act="local:hist-author"][aria-pressed="true"]');
+      await clickSel(page, '[data-act="local:hist-kind-create"]');
+      const made = await rowsText(page);
+      need(made.length === ops.filter((o) => o.type === 'entity.create').length, 'the Created filter shows ' + made.length + ' rows');
+      need(made.every((r) => /Created/.test(r)), 'the Created filter kept a row that is not a creation');
+      await until('idle', () => idle(page), END_MS);
+      need(await kept(page), 'the page was reloaded');
+      noReconnect(shim, n0, 'history');
+    }),
+    t('Lag: History object lookup from the Eden selection shows who changed it, and says so when there is nothing', async ({ page, shim, stack, seeded }) => {
+      await openHistory(page);
+      const target = seeded.ents[0];
+      const expect = opsOf(stack, seeded.sid).filter((o) => o.entityId === target);
+      need(expect.length >= 2, 'the seed has no history for the entity');
+      // nothing selected: the call is read-only, answers, and the page says so (no entity query is sent)
+      shim.selection = [];
+      await clickSel(page, '[data-act="call:selection"]');
+      await until('the empty selection is explained', async () => /Nothing is selected/.test(await textOf(page)), END_MS);
+      await until('idle', () => idle(page), END_MS);
+      need(shim.sent.filter((m) => m.kind === 'ui.query' && m.params && m.params.entityId).length === 0, 'an empty selection still queried an entity');
+      // one selected object: its changes arrive, newest first, with the author of each
+      shim.selection = [target];
+      await clickSel(page, '[data-act="call:selection"]');
+      await have(page, '#hist-entity li');
+      await until('idle', () => idle(page), END_MS);
+      const rows = await page.eval(`Array.from(document.querySelectorAll('#hist-entity li')).map((li) => li.textContent.replace(/\\s+/g, ' ').trim())`);
+      need(rows.length === expect.length, 'the object history has ' + rows.length + ' rows, the log ' + expect.length);
+      need(rows[0].includes('r' + expect[expect.length - 1].revision), 'the newest change is not first: ' + rows[0]);
+      need(/Bravo/.test(rows[0]) && /Moved/.test(rows[0]), 'the last change of the object was Bravo moving it: ' + rows[0]);
+      need(shim.log.some((c) => c.name === 'selection'), 'no selection CALL');
+      // an id the server never saw is an empty history, not an error
+      await setField(page, '#f-hent', 'ent_never_seen');
+      await clickSel(page, '[data-act="local:hist-lookup"]');
+      await until('the unknown object is explained', async () => /No recorded change for ent_never_seen/.test(await textOf(page)), END_MS);
+      await until('idle', () => idle(page), END_MS);
+      // a malformed id never leaves the page
+      const sent0 = shim.sent.length;
+      await setField(page, '#f-hent', 'bad id"');
+      await clickSel(page, '[data-act="local:hist-lookup"]');
+      await until('the bad id is refused', async () => /not an object id/.test(await textOf(page)), END_MS);
+      need(shim.sent.length === sent0, 'a malformed object id was sent to the server');
+    }),
+    t('Lag: History refused by an old server falls back to the feed instead of sticking', async ({ page, shim }) => {
+      await loadPanel(page, 'activity');
+      await have(page, '[data-act="local:act-mode-history"]');
+      shim.rewrite = (m) => (m.kind === 'ui.query' && m.view === 'history' ? Object.assign({}, m, { view: 'nonsense' }) : m);
+      try {
+        await watch(page);
+        await clickSel(page, '[data-act="local:act-mode-history"]');
+        await sawYes(page, /too old for History/, 'the fallback notice');
+        await have(page, '.feed li');
+        need(!(await page.eval(`!!document.querySelector('#hist-list')`)), 'the history timeline is still drawn');
+        await until('idle', () => idle(page), END_MS);
+      } finally { shim.rewrite = null; }
     })
   ];
 }

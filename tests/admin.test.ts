@@ -462,6 +462,13 @@ async function test(port: number): Promise<string> {
     fs.rmSync(tdir, { recursive: true, force: true });
   }
 
+  // People on the console: one colorFor, names not ids.
+  assert.ok(/function colorFor\(/.test(html) && (html.match(/function colorFor\(/g) || []).length === 1, 'the console has exactly one colorFor');
+  assert.ok(!/function pencil\(/.test(html) && !/pencil\(/.test(html), 'the old second colour function is gone');
+  assert.ok((html.match(/charCodeAt\(/g) || []).length === 1, 'only colorFor hashes a name');
+  assert.ok(/pin\(colorFor\(/.test(html) && /displayName\(a\)/.test(html) && /displayName\(p\)/.test(html), 'people rows use colorFor and displayName');
+  assert.ok(!/h\('span', \{ class: 'mono dim' \}, \[c\.clientId\]\)/.test(html), 'the clients list does not print the full client id');
+
   A.close();
   return 'admin: /admin/ page served, API 200, git view matches v:1, activity readable, lobby map published, ui.open queued, join over HTTP works, client.join routes, clients list reports placement, console landing self-contained + view hash, member code reads one session only, 404 fallback OK';
 }
