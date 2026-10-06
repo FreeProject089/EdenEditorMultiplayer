@@ -1041,6 +1041,66 @@ async function kReqId(port: number, done: string[]): Promise<void> {
   done.push('reqId echoed on replies and errors, dropped when invalid');
 }
 
+async function kLauncherHostJoinById(done: string[]): Promise<void> {
+  // The launcher Host flow, then the addon's join by sessionId (real run
+  // 2026-10-06: the join by id got no visible answer, the join by code did).
+  // Every variant must be ANSWERED with session.state or an error frame.
+  const fs = require('fs');
+  const path = require('path');
+  const { createServer }: { createServer(o: Record<string, unknown>): { httpServer: import('http').Server; close(): Promise<void> } } = require('../server/src/server.ts');
+  const dir = path.join(__dirname, '.tmp-data-fs-hostjoin');
+  fs.rmSync(dir, { recursive: true, force: true });
+  const srv = createServer({ dataDir: dir });
+  await new Promise<void>((r) => srv.httpServer.listen(0, () => r()));
+  const a = srv.httpServer.address();
+  const port = typeof a === 'object' && a ? a.port : 0;
+  const post = (p: string, body: unknown): Promise<Record<string, unknown>> => new Promise((resolve, reject) => {
+    const rq = http.request({ port, host: '127.0.0.1', path: p, method: 'POST', headers: { 'content-type': 'application/json' } }, (res: import('http').IncomingMessage) => {
+      let b = ''; res.on('data', (c: Buffer) => { b += c.toString('utf8'); }); res.on('end', () => resolve(JSON.parse(b)));
+    });
+    rq.on('error', reject); rq.end(JSON.stringify(body));
+  });
+  const cid = 'ent_e4ab5fd244c4963e';
+  const created = await post('/v1/session', { settings: { title: 'T', visibility: 'private', world: 'Altis', maxPlayers: 8 } });
+  const sid = String(created.sessionId);
+  assert.ok(sid && created.code, 'launcher Host created a session over HTTP');
+  const frame = (extra: Record<string, unknown>): WsMessage => Object.assign({
+    v: 1, kind: 'session.join', clientId: cid, name: 'FreeProject', eemVersion: '0.2.0', armaVersion: '0.0.0',
+    caps: ['frag'], since: 0, world: 'Altis', reqId: 'r_join1'
+  }, extra) as unknown as WsMessage;
+  // 1. a listening client (connected, not joined), then the join by sessionId
+  const ws = new WsClient();
+  await ws.connect(port);
+  ws.send({ v: 1, kind: 'session.list', clientId: cid, caps: ['frag'] } as unknown as WsMessage);
+  await ws.nextKind('session.list');
+  ws.send(frame({ sessionId: sid }));
+  const st = await ws.nextKind('session.state');
+  assert.strictEqual(st.sessionId, sid, 'join by sessionId answered with session.state');
+  assert.strictEqual(st.reqId, 'r_join1', 'the answer echoes reqId');
+  assert.strictEqual((st.you as { role: string }).role, 'host', 'first joiner of the Host-created session is host');
+  // 2. the same client joins again by sessionId (retry): still answered
+  ws.send(frame({ sessionId: sid, reqId: 'r_join2' }));
+  assert.strictEqual((await ws.nextKind('session.state')).reqId, 'r_join2', 'retry by sessionId answered');
+  ws.close();
+  await sleep(100);
+  // 3. unknown id, wrong terrain, bad id, empty ids: each one an error frame
+  const w2 = new WsClient();
+  await w2.connect(port);
+  w2.send(frame({ sessionId: 'sess_nope0001', clientId: 'fs_hj_2', reqId: 'r_a' }));
+  const first = await w2.next();
+  assert.ok(first.kind === 'session.state' || first.kind === 'error', 'unknown id is answered');
+  w2.send(frame({ sessionId: sid, clientId: 'fs_hj_3', world: 'Tanoa', reqId: 'r_b' }));
+  assert.strictEqual((await w2.nextKind('error')).code, 'world-mismatch', 'wrong terrain refused with a frame');
+  w2.send(frame({ sessionId: 'bad id!', clientId: 'fs_hj_4', reqId: 'r_c' }));
+  assert.strictEqual((await w2.nextKind('error')).code, 'bad-session-id', 'malformed id refused with a frame');
+  w2.send(frame({ clientId: 'fs_hj_5', reqId: 'r_d' }));
+  assert.strictEqual((await w2.nextKind('error')).code, 'join-missing-ids', 'no id and no code refused with a frame');
+  w2.close();
+  await srv.close();
+  fs.rmSync(dir, { recursive: true, force: true });
+  done.push('launcher Host then join by sessionId: always answered (state or error)');
+}
+
 async function test(port: number): Promise<string> {
   const done: string[] = [];
   await k1Lobby(port, done);
@@ -1055,6 +1115,7 @@ async function test(port: number): Promise<string> {
   await adminRoutes(done);
   await persistence(done);
   await k7NotPersisted(done);
+  await kLauncherHostJoinById(done);
   return 'functional server: ' + done.join(' | ');
 }
 

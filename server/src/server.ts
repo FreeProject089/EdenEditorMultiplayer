@@ -427,6 +427,11 @@ function createServer(opts?: ServerOpts): {
     eventSeq += 1;
     eventLog.push({ seq: eventSeq, t: Date.now(), kind, msg: String(msg || ''), sessionId: sessionId || '', clientId: clientId || '' });
     if (eventLog.length > 300) eventLog.splice(0, eventLog.length - 300);
+    // Join-path evidence in the process log (docker logs): which session, which
+    // client, why refused. `msg` never carries a password, token or code.
+    if (/^(session-create|join|join-host|join-denied|join-admin-override|join-noreply|client-join)$/.test(kind)) {
+      log.info('session.event', { kind, session: sessionId || '', client: clientId || '', detail: String(msg || '').slice(0, 160) });
+    }
   }
 
   function saveSnapshots(session: SessionState): void {
@@ -761,6 +766,27 @@ function createServer(opts?: ServerOpts): {
     try { handleMessageInner(peer, msg, sessionsMap); }
     finally { peer.send = orig; }
   }
+  /** A join/create is ALWAYS answered: if handling produced no frame for the
+   *  asker (a path that returned early), say so instead of leaving the client to
+   *  time out with no evidence. */
+  function handleAnswered(peer: Peer, msg: any, sessionsMap: SessionStoreLike): void {
+    const k = msg && msg.kind;
+    if (k !== 'session.join' && k !== 'session.create') { handleMessage(peer, msg, sessionsMap); return; }
+    const orig = peer.send;
+    let answered = false;
+    peer.send = function (this: Peer, obj: WsMessage): void {
+      const ok = obj && (obj.kind === 'session.state' || obj.kind === 'session.created' || obj.kind === 'error');
+      if (ok) answered = true;
+      orig.call(this, obj);
+    };
+    try { handleMessage(peer, msg, sessionsMap); }
+    finally { peer.send = orig; }
+    if (!answered) {
+      const r = cleanReqId(msg && msg.reqId);
+      peer.send(r === null ? { v: 1, kind: 'error', code: 'join-no-answer', detail: 'the server produced no answer' } : { v: 1, kind: 'error', code: 'join-no-answer', detail: 'the server produced no answer', reqId: r });
+      logEvent('join-noreply', 'no answer was produced', String((msg && msg.sessionId) || ''), String((msg && msg.clientId) || ''));
+    }
+  }
   function handleMessageInner(peer: Peer, msg: any, sessionsMap: SessionStoreLike): void {
     const bad = validateEnvelope(msg);
     if (bad) { peer.send({ v: 1, kind: 'error', code: bad }); return; }
@@ -792,6 +818,7 @@ function createServer(opts?: ServerOpts): {
       case 'session.create':
       case 'session.join': {
         const clientId = String(msg.clientId || '');
+        log.info('session.request', { kind: msg.kind, by: msg.code ? 'code' : 'id', session: msg.code ? '' : String(msg.sessionId || '').slice(0, 64), client: clientId.slice(0, 64), world: typeof msg.world === 'string' ? msg.world.slice(0, 48) : '' });
         if (!clientId) { peer.send({ v: 1, kind: 'error', code: 'join-missing-ids' }); break; }
         if (clientId.length > 64 || /[\u0000-\u001f\u007f]/.test(clientId)) { peer.send({ v: 1, kind: 'error', code: 'bad-client-id' }); break; }
         if (msg.kind === 'session.create' && !msg.sessionId && !msg.code) {
@@ -2466,13 +2493,14 @@ function createServer(opts?: ServerOpts): {
         catch (_) { dbg(`bad json ${peerLabel}: ${text.slice(0, 120)}`); peer.send({ v: 1, kind: 'error', code: 'bad-json' }); return; }
         if (peer.bucket && !peer.bucket.take()) {
           peer.dropped += 1;
-          if (peer.dropped % 100 === 1) { const r = cleanReqId(msg && msg.reqId); peer.send(r === null ? { v: 1, kind: 'error', code: 'rate-limited' } : { v: 1, kind: 'error', code: 'rate-limited', reqId: r }); }
+          const isJoin = !!msg && (msg.kind === 'session.join' || msg.kind === 'session.create');
+          if (isJoin || peer.dropped % 100 === 1) { const r = cleanReqId(msg && msg.reqId); peer.send(r === null ? { v: 1, kind: 'error', code: 'rate-limited' } : { v: 1, kind: 'error', code: 'rate-limited', reqId: r }); }
           if (peer.dropped > 2000) violate(1008, 'message flood');
           return;
         }
         peer.dropped = 0;
         dbg(`msg ${peerLabel}: kind=${msg && msg.kind}`);
-        try { handleMessage(peer, msg, sessions); }
+        try { handleAnswered(peer, msg, sessions); }
         catch (e) { { const r = cleanReqId(msg && msg.reqId); peer.send(r === null ? { v: 1, kind: 'error', code: 'internal', detail: e instanceof Error ? (e.message || String(e)) : String(e) } : { v: 1, kind: 'error', code: 'internal', detail: e instanceof Error ? (e.message || String(e)) : String(e), reqId: r }); } }
       };
       socket.on('data', (chunk: Buffer) => {
