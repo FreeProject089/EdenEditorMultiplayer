@@ -1571,6 +1571,18 @@
     uiNamespace setVariable ["EEM_notifySession", _s42];
     ["AT42b.notifyDedupe", (_n42a isEqualTo true) && {(_n42b isEqualTo false)} && {(_n42c isEqualTo false)}, format ["first=%1 duplicate=%2 staleListening=%3", _n42a, _n42b, _n42c]] call EEM_fnc_atCheck;
 
+    // AT43 - Welcome display decision, logic only (pure; the main menu is out of reach in Eden).
+    private _w43a = [true, true, true, 0.5, 0, 0] call EEM_fnc_welcomePlan;
+    private _w43b = [true, true, true, 3, 0, 0] call EEM_fnc_welcomePlan;
+    private _w43c = [true, true, true, 4, 1, 2] call EEM_fnc_welcomePlan;
+    private _w43d = [true, true, true, 9, 1, 6] call EEM_fnc_welcomePlan;
+    private _w43e = [true, true, true, 20, 3, 6] call EEM_fnc_welcomePlan;
+    private _w43f = [false, true, true, 9, 0, 0] call EEM_fnc_welcomePlan;
+    private _w43g = [true, false, true, 9, 0, 0] call EEM_fnc_welcomePlan;
+    private _w43h = [true, true, false, 9, 0, 0] call EEM_fnc_welcomePlan;
+    ["AT43a.welcomePlan", (_w43a == "wait") && {(_w43b == "close")} && {(_w43c == "wait")} && {(_w43d == "close")} && {(_w43e == "giveup")}, format ["%1 %2 %3 %4 %5", _w43a, _w43b, _w43c, _w43d, _w43e]] call EEM_fnc_atCheck;
+    ["AT43b.welcomeUntouched", (_w43f == "none") && {(_w43g == "none")} && {(_w43h == "none")}, format ["noIntent=%1 autoOff=%2 notUp=%3", _w43f, _w43g, _w43h]] call EEM_fnc_atCheck;
+
     // AT50 - outbound capture of a connection (Sync add, then remove), no network.
     // captureConns only RETURNS ops; nothing is sent. Both soldiers are registered
     // by snapshotLocal (adoption) so their uuids resolve.

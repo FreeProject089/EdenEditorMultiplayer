@@ -322,6 +322,7 @@ class CfgFunctions {
             class mainStop {};
             class intentEden {};
             class intentEdenNext {};
+            class welcomePlan {};
             class intentEdenPick {};
             class intentWorld {};
             class intentWorldPlan {};
