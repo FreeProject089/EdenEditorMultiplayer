@@ -156,7 +156,10 @@ if (want('budget')) {
   // What matters is that the construction count stays at 1, checked above. The
   // call-site count is kept only as a tripwire for a runaway refactor.
   const trCalls = (sqf.match(/call EEM_fnc_tr\b/g) || []).length;
-  budget('tr: call sites (all cache hits)', trCalls, 120, '');
+  // 140 after the panel, history, saves and lock notices moved user-visible text
+  // into SQF notifications; every call is a hash hit (EEM_trTable), so the cost
+  // is per call, not per entry.
+  budget('tr: call sites (all cache hits)', trCalls, 160, '');
 
   // 2. The extension poll must not run per frame. 60 round-trips a second to
   //    carry a 2 Hz presence frame.
@@ -171,8 +174,11 @@ if (want('budget')) {
   const draw = read('addon/functions/fn_drawPresence.sqf');
   const drawThrottled = /EEM_lastDraw/.test(draw) && /0\.5/.test(draw);
   budget('drawPresence: throttled to 2 Hz', drawThrottled ? 1 : 0, 1, '');
-  const selCap = /count _sel\) <= (\d+)/.exec(draw);
-  budget('drawPresence: selection fan-out cap', selCap ? Number(selCap[1]) : 999, 20, '');
+  // The fan-out is capped by a per-frame box budget (EEM_peerMaxBoxes, default
+  // in the getVariable), not by a per-peer selection count any more: one total
+  // across all peers is the stricter bound.
+  const selCap = /EEM_peerMaxBoxes",\s*(\d+)/.exec(draw);
+  budget('drawPresence: boxes drawn per frame (cap)', selCap ? Number(selCap[1]) : 999, 32, '');
 
   // 4. Per-frame handlers must not do string-heavy work.
   const frameFns = fn('').filter((f) => /eachFrame|onEachFrame/.test(read(path.join('addon', 'functions', f))));
@@ -220,7 +226,10 @@ if (want('budget')) {
   //    why here.
   const panelPath = path.join(root, 'addon', 'ui', 'panel.html');
   const panelBytes = fs.existsSync(panelPath) ? fs.statSync(panelPath).size : 0;
-  budget('panel.html: generated size (bytes)', panelBytes, 200000, ' B');
+  // The page inlines the docs, the colour picker, the logo and the contour
+  // texture: 330 KB measured on 2026-10-06. It is loaded once per open from the
+  // PBO, never sent over the network.
+  budget('panel.html: generated size (bytes)', panelBytes, 400000, ' B');
   // A file that is missing or empty must not pass as "0 bytes, within budget".
   budget('panel.html: exists and is not empty', panelBytes > 1000 ? 1 : 0, 1, '');
   // 9. Frame-time safety of the Eden-side pipeline (read out of the source, not

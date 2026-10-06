@@ -925,7 +925,7 @@ td.rowacts .btn { margin-bottom: 0; }
 
 /* Saved servers (Setup > Network) */
 .srvbox { margin-top: var(--sp-4); }
-.srvbox__title { font-size: var(--fs-body, 1rem); margin: 0 0 var(--sp-2); }
+.srvbox__title { font-size: var(--type-body); margin: 0 0 var(--sp-2); }
 .srvlist { list-style: none; margin: var(--sp-3) 0; padding: 0; display: grid; gap: var(--sp-2); }
 .srvlist__row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .srvlist__name { font-weight: 600; }

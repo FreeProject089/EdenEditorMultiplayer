@@ -165,7 +165,7 @@ function check(src) {
 
   // ---- 4. the page's vocabulary exists in SQF
   const pageNames = new Set();
-  for (const a of src.app.matchAll(/\b(?:act|B\.call|EEMP\.call)\(\s*'([A-Za-z]+)'/g)) pageNames.add(a[1]);
+  for (const a of src.app.matchAll(/\b(?:act|run|B\.call|EEMP\.call)\(\s*'([A-Za-z]+)'/g)) pageNames.add(a[1]);
   if (/\bB\.query\(/.test(src.app)) pageNames.add('query');
   const callSrc = stripComments(src.sqf['fn_panelCall.sqf'] || '');
   const cases = new Set([...callSrc.matchAll(/case\s+"([A-Za-z]+)"\s*:/g)].map((x) => x[1]));
