@@ -99,7 +99,7 @@ function renderMetro() {
   const X1 = W - 170; // room on the right for the label of a branch that ends at the newest revision
   const LANE = 50;
   const TOP = 64;
-  const H = TOP + others.length * LANE + 44;
+  const H = TOP + others.length * LANE + 60;
   const xOf = (rev) => X0 + ((Number(rev) || 0) / maxRev) * (X1 - X0);
   const laneY = (i) => TOP + i * LANE; // 0 is main
   const svg = sv('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'presentation', focusable: 'false' });
@@ -176,9 +176,9 @@ function renderMetro() {
     svg.appendChild(g);
   }
 
-  const a0 = sv('text', { x: X0, y: H - 10, class: 'm-txt m-txt--dim' });
+  const a0 = sv('text', { x: X0, y: H - 8, class: 'm-txt m-txt--dim' });
   a0.textContent = 'r0';
-  const a1 = sv('text', { x: X1, y: H - 10, class: 'm-txt m-txt--dim', 'text-anchor': 'end' });
+  const a1 = sv('text', { x: X1, y: H - 8, class: 'm-txt m-txt--dim', 'text-anchor': 'end' });
   a1.textContent = 'r' + maxRev;
   svg.append(a0, a1);
   host.appendChild(svg);

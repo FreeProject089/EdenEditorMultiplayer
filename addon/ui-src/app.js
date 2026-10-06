@@ -1282,8 +1282,8 @@
     var prefMsg = msgLine();
     var prefRow = function (key, title, help) {
       var b = null;
-      var paint = function () { b.setAttribute('aria-pressed', String(!!prefs[key])); b.textContent = prefs[key] ? t('panel.you.on') : t('panel.you.off'); };
-      b = btn('', '', 'call:prefs.set:' + key, function () {
+      var paint = function () { b.setAttribute('aria-pressed', String(!!prefs[key])); b.setAttribute('aria-checked', String(!!prefs[key])); b.textContent = prefs[key] ? t('panel.you.on') : t('panel.you.off'); };
+      b = btn('', 'swt', 'call:prefs.set:' + key, function () {
         var a = {}; a[key] = !prefs[key];
         run('prefs.set', a, { btn: b, msg: prefMsg, noRefresh: true, onOk: function (r) {
           var d = (r && r.data) || {};
@@ -1292,7 +1292,7 @@
           if (S.info) { S.info.showPeers = prefs.showPeers; S.info.toasts = prefs.toasts; }
           paint();
         } });
-      }, { 'aria-pressed': 'true', id: 'pref-' + key });
+      }, { 'aria-pressed': 'true', role: 'switch', id: 'pref-' + key });
       paint();
       return h('div', { class: 'row', style: 'margin-top:.6rem;align-items:center' }, b, h('span', null, h('strong', { text: title }), h('br'), h('span', { class: 'muted cap', text: help })));
     };

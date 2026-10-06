@@ -42,7 +42,7 @@ function applyI18n(root) {
   // The rail collapses to icons under 1180px: the label becomes the tooltip.
   for (const tab of root.querySelectorAll('.tab')) {
     const label = tab.querySelector('.tab__txt');
-    if (label) tab.title = label.textContent;
+    if (label) { tab.title = label.textContent; tab.setAttribute('aria-label', label.textContent); }
   }
 }
 
@@ -150,6 +150,8 @@ function humanSize(n) {
 function showView(name, opts) {
   if (!VIEWS.includes(name)) return;
   state.view = name;
+  const appEl = document.getElementById('app');
+  if (appEl) appEl.dataset.view = name;
   for (const v of document.querySelectorAll('.view')) v.hidden = v.dataset.view !== name;
   for (const tab of document.querySelectorAll('.tab')) tab.setAttribute('aria-selected', String(tab.dataset.view === name));
   if (!opts || opts.hash !== false) {
@@ -271,9 +273,18 @@ function renderSpark() {
  *  is fine and the FIX when it is not; the tooltip carries both. */
 function setPfCheck(id, c) {
   if (!c) { setCheck(id, 'unknown', ''); return; }
-  setCheck(id, c.level === 'ok' ? 'ok' : (c.level === 'warn' ? 'warn' : 'err'), c.level === 'ok' ? c.detail : (c.fix || c.detail));
+  const bad = c.level !== 'ok';
+  // The server's detail is English: a failing row is shown with the translated
+  // headline (the full server text stays in the tooltip).
+  const heads = id === 'pfExt'
+    ? { warn: t('launcher.pf.fix.ext.warn'), err: t('launcher.pf.fix.ext.fail') }
+    : { warn: t('launcher.pf.fix.be.warn'), err: c.fix || c.detail };
+  const head = c.level === 'warn' ? heads.warn : heads.err;
+  setCheck(id, c.level === 'ok' ? 'ok' : (c.level === 'warn' ? 'warn' : 'err'), bad ? head : (id === 'pfBE' ? t('launcher.pf.fix.be.ok') : c.detail));
   const li = $('#' + id);
   if (li) li.title = c.fix ? c.detail + ' - ' + c.fix : c.detail;
+  const fix = li && $('#' + id + 'Fix');
+  if (fix) fix.hidden = !bad || id === 'pfBE';
 }
 
 async function loadPreflight() {
@@ -299,10 +310,16 @@ function renderPreflight() {
     else if (s.mod.outdated) setCheck('pfMod', 'warn', t('launcher.install.outdated'));
     else setCheck('pfMod', 'ok', s.mod.version ? 'v' + s.mod.version : t('launcher.install.upToDate'));
   }
+  const modFix = $('#pfModFix');
+  if (modFix) modFix.hidden = !(s && s.arma && (!s.mod.installed || s.mod.outdated));
   const c = state.client;
   if (c && c.reachable && c.server) setCheck('pfServer', 'ok', 'v' + c.server.server);
   else if (c && (c.tried || c.launcher !== '—')) setCheck('pfServer', 'err', t('launcher.server.downShort'));
   else setCheck('pfServer', 'unknown', '');
+  const stampEl = $('#serverStamp');
+  if (stampEl && (stampEl.dataset.state === 'ok' || stampEl.dataset.state === 'warn')) {
+    stampEl.dataset.state = document.querySelectorAll('#pfList .check[data-state="err"], #pfList .check[data-state="warn"]').length ? 'warn' : 'ok';
+  }
   if (!state.modsLoaded) setCheck('pfMods', 'unknown', '');
   else if (state.needsPreset > 0) setCheck('pfMods', 'warn', t('launcher.pf.needPreset', state.needsPreset));
   else setCheck('pfMods', 'ok', state.enabledCount > 0 ? t('launcher.pf.modsN', state.enabledCount, state.onCommandLine) : t('launcher.pf.modsNone'));
@@ -1906,6 +1923,8 @@ function init() {
   $('#btnHostCreate').addEventListener('click', hostCreate);
 
   $('#btnInstall').addEventListener('click', (e) => busy(e.currentTarget, doInstall));
+  $('#pfModFix').addEventListener('click', () => $('#btnInstall').click());
+  $('#pfExtFix').addEventListener('click', () => $('#btnInstall').click());
   $('#btnInitData').addEventListener('click', (e) => busy(e.currentTarget, doInitData));
   $('#btnUninstall').addEventListener('click', (e) => confirmClick(e.currentTarget, () => busy(e.currentTarget, doUninstall)));
   $('#btnOpenFolder').addEventListener('click', (e) => busy(e.currentTarget, openGameFolder));

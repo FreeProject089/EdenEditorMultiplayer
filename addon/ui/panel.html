@@ -558,6 +558,64 @@ table.lobbies td.act .acts { flex-wrap: nowrap; }
 .dlg[data-tone="plain"] { box-shadow: inset 0 .25rem 0 var(--amber), 0 0 0 1px var(--ink-3); }
 @media (max-width: 1000px) { .g12.sess .sl, .g12 > .c6 { grid-column: 1 / -1; } }
 
+/* ---- polish pass: hierarchy, alignment, affordance ----------------------- */
+/* title block: 4/8 rhythm, content aligned to the title edge, left-anchored on wide screens */
+.top { padding: 1rem 1.5rem .5rem; margin: 0; max-width: 90rem; }
+.content { padding: .5rem 1.5rem 2rem; scrollbar-width: thin; scrollbar-color: var(--line-hi) transparent; }
+.page { margin: 0; max-width: 88rem; }
+/* the status pill is information, not a control: flat caption text, no dot, no fill */
+.chip { height: auto; padding: 0; border-radius: 0; background: none; color: var(--fg-dim); font-weight: 500; }
+.chip::before { display: none; }
+/* nav: numbers legible, active row tinted full width */
+.nav button i { opacity: 1; color: var(--fg-dim); }
+.nav button[aria-current="page"] { background: var(--table-3); }
+.nav button[aria-current="page"] i { color: var(--amber); }
+/* buttons: three tiers (primary fill, secondary outline, destructive red); disabled is dimmed, not dashed */
+.btn { border-color: var(--ink-3); }
+.btn.primary { color: var(--ink); }
+.btn.primary:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; box-shadow: 0 0 0 4px var(--amber); }
+.btn.danger { border-color: var(--red); }
+.btn:disabled { background: var(--paper-3); border: 1px solid var(--paper-edge); color: var(--ink-2); opacity: .7; }
+.btn.ghost:disabled { background: transparent; border-color: var(--line); color: var(--fg-dim); }
+td.act .acts { flex-wrap: nowrap; }
+td.act { min-width: 9rem; }
+/* current-row marker: a bar, not a tint plus a tick */
+tr.here > :first-child { box-shadow: inset .2rem 0 0 var(--amber); }
+/* the nested "you are on" box becomes a sub-header line */
+.curbranch { background: none; border: 0; border-bottom: 1px solid var(--paper-edge); border-radius: 0; padding: 0 0 .6rem; margin: 0 0 .5rem; }
+/* helper text on paper keeps 4.5:1 */
+.sheet .muted, .sheet .dim, label.f, th, .kv dt { color: var(--ink-2); }
+/* switch: the two preference toggles read as switches, state text beside the knob */
+.btn.swt { position: relative; padding: 0 1rem 0 3.4rem; min-width: 6rem; justify-content: flex-start; background: transparent; border-color: transparent; }
+.btn.swt::before { content: ""; position: absolute; left: .5rem; top: 50%; width: 2.2rem; height: 1.2rem; margin-top: -.6rem; border-radius: .6rem; background: var(--ink-3); }
+.btn.swt::after { content: ""; position: absolute; left: .65rem; top: 50%; width: .9rem; height: .9rem; margin-top: -.45rem; border-radius: 50%; background: var(--paper-2); }
+.btn.swt[aria-pressed="true"]::before { background: var(--green); }
+.btn.swt[aria-pressed="true"]::after { left: 1.75rem; }
+.btn.swt:hover:not(:disabled) { background: var(--paper-3); }
+/* toasts: opaque ink notices above everything, colour bar on the left */
+.toasts { gap: .5rem; z-index: 60; }
+.toast { background: var(--ink); color: var(--paper); box-shadow: inset .25rem 0 0 var(--blue), 0 0 0 1px var(--line-hi); padding: .6rem .9rem .6rem 1.1rem; }
+.toast.err { box-shadow: inset .25rem 0 0 var(--red), 0 0 0 1px var(--line-hi); }
+.toast.ok { box-shadow: inset .25rem 0 0 var(--green), 0 0 0 1px var(--line-hi); }
+.toast.by { box-shadow: inset .25rem 0 0 var(--pc, var(--blue)), 0 0 0 1px var(--line-hi); }
+/* empty/error cards: vertical position follows the height */
+.es { margin: max(1.5rem, min(8vh, 4.5rem)) auto 0; }
+/* feed: aligned columns */
+.feed .rev { min-width: 3.5rem; }
+/* docs: no "text" language label, readable measure */
+.md pre[data-lang="text"]::before { display: none; }
+.md { max-width: 70ch; font-size: 1rem; }
+.md pre { max-width: none; }
+/* result chips: one gap, one size */
+.pill { height: 1.5rem; }
+.rows { gap: 0; }
+/* tools rows wrap instead of overflowing */
+.row { row-gap: .5rem; }
+.btn { text-wrap: balance; }
+/* wide screens: two columns of cards keep line length sane */
+@media (min-width: 1600px) { .page { max-width: 96rem; } .top { max-width: 99rem; } }
+.pickhost .ecp { max-width: none; }
+
 </style>
 </head>
 <body>
@@ -2693,8 +2751,8 @@ window.EEMP = createBridge({
     var prefMsg = msgLine();
     var prefRow = function (key, title, help) {
       var b = null;
-      var paint = function () { b.setAttribute('aria-pressed', String(!!prefs[key])); b.textContent = prefs[key] ? t('panel.you.on') : t('panel.you.off'); };
-      b = btn('', '', 'call:prefs.set:' + key, function () {
+      var paint = function () { b.setAttribute('aria-pressed', String(!!prefs[key])); b.setAttribute('aria-checked', String(!!prefs[key])); b.textContent = prefs[key] ? t('panel.you.on') : t('panel.you.off'); };
+      b = btn('', 'swt', 'call:prefs.set:' + key, function () {
         var a = {}; a[key] = !prefs[key];
         run('prefs.set', a, { btn: b, msg: prefMsg, noRefresh: true, onOk: function (r) {
           var d = (r && r.data) || {};
@@ -2703,7 +2761,7 @@ window.EEMP = createBridge({
           if (S.info) { S.info.showPeers = prefs.showPeers; S.info.toasts = prefs.toasts; }
           paint();
         } });
-      }, { 'aria-pressed': 'true', id: 'pref-' + key });
+      }, { 'aria-pressed': 'true', role: 'switch', id: 'pref-' + key });
       paint();
       return h('div', { class: 'row', style: 'margin-top:.6rem;align-items:center' }, b, h('span', null, h('strong', { text: title }), h('br'), h('span', { class: 'muted cap', text: help })));
     };

@@ -406,14 +406,14 @@ async function test(port: number): Promise<string> {
   assert.ok(!/@import|<link\b|url\(\s*["']?https?:/i.test(html), 'the console has no external stylesheet, font or import');
   assert.ok(/#ffb000/i.test(html) && /#12140f/i.test(html) && /#ece5d2/i.test(html), 'the console carries the ACETATE palette');
   const navViews = Array.from(html.matchAll(/<a href="#([a-z]+)" data-v="([a-z]+)">/g)).map((m) => [m[1], m[2]]);
-  assert.deepStrictEqual(navViews.map((n) => n[0]), ['git', 'activity', 'sessions', 'clients'], 'four views in the nav');
+  assert.deepStrictEqual(navViews.map((n) => n[0]), ['sessions', 'clients', 'git', 'activity'], 'four views in the nav');
   assert.ok(navViews.every((n) => n[0] === n[1]), 'each nav link targets the view it names');
   const fence = /\/\*VIEW-BEGIN\*\/([\s\S]*?)\/\*VIEW-END\*\//.exec(html);
   assert.ok(fence, 'viewFromHash is fenced so it can be tested alone');
   const viewFromHash = vm.runInNewContext((fence as RegExpExecArray)[1] + '; viewFromHash') as (h: string) => string;
   const want: [string, string][] = [
     ['#git', 'git'], ['#activity', 'activity'], ['#sessions', 'sessions'], ['#clients', 'clients'],
-    ['#status', 'sessions'], ['', 'git'], ['#', 'git'], ['#nope', 'git'], ['#GIT', 'git'], ['#<script>', 'git'], ['#a/b', 'git'], ['#git/x', 'git']
+    ['#status', 'sessions'], ['', 'sessions'], ['#', 'sessions'], ['#nope', 'sessions'], ['#GIT', 'sessions'], ['#<script>', 'sessions'], ['#a/b', 'sessions'], ['#git/x', 'git']
   ];
   for (const [hh, vv] of want) assert.strictEqual(viewFromHash(hh), vv, 'hash ' + JSON.stringify(hh) + ' -> ' + vv + ', got ' + viewFromHash(hh));
   // Every token the addon can send lands on a real page.
