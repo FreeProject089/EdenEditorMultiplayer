@@ -216,8 +216,8 @@ function armaArgs(r, profDir) {
 }
 function intentFor(r, port, sid, title) {
   const host = r.role === 'a';
-  return { v: 1, action: host ? 'host' : 'join', url: `ws://127.0.0.1:${port}`, sessionId: sid, title, visibility: 'public',
-    world: 'VR', name: r.profile, color: r.color, openEden: true, scenario: r.scenario, createdAt: Date.now(), ttlSec: 600, nonce: NONCE };
+  return { v: 1, role: host ? 'host' : 'join', serverUrl: `ws://127.0.0.1:${port}`, action: host ? 'host' : 'join', url: `ws://127.0.0.1:${port}`, sessionId: sid, title, visibility: 'public',
+    world: 'VR', name: r.profile, color: r.color, openEden: true, autoEden: true, scenario: r.scenario, createdAt: Date.now(), ttlSec: 600, nonce: NONCE };
 }
 function writeIntent(r, obj) {
   fs.mkdirSync(intentDir, { recursive: true });
