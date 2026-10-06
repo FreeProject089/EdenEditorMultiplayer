@@ -1500,6 +1500,27 @@
     private _s41f = ["wait", false, false, false, 2, 1] call EEM_fnc_intentEdenNext;
     ["AT41b.intentEdenNext", (_s41a == "done") && {(_s41b == "pressEditor")} && {(_s41c == "pickWorld")} && {(_s41d == "retry")} && {(_s41e == "giveup")} && {(_s41f == "wait")}, format ["%1 %2 %3 %4 %5 %6", _s41a, _s41b, _s41c, _s41d, _s41e, _s41f]] call EEM_fnc_atCheck;
 
+    // AT42 - terrain decision and notification dedupe, logic only (pure, no UI, no Eden exit).
+    private _p42a = ["VR", "vr", 5, 0, true] call EEM_fnc_intentWorldPlan;
+    private _p42b = ["", "Altis", 5, 0, true] call EEM_fnc_intentWorldPlan;
+    private _p42c = ["Tanoa", "Altis", 0, 0, true] call EEM_fnc_intentWorldPlan;
+    private _p42d = ["Tanoa", "Altis", 3, 0, true] call EEM_fnc_intentWorldPlan;
+    private _p42e = ["Tanoa", "Altis", 0, 2, true] call EEM_fnc_intentWorldPlan;
+    private _p42f = ["NoSuchWorld_zz", "Altis", 0, 0, false] call EEM_fnc_intentWorldPlan;
+    ["AT42a.worldPlan", (_p42a == "proceed") && {(_p42b == "proceed")} && {(_p42c == "switch")} && {(_p42d == "ask")} && {(_p42e == "giveup")} && {(_p42f == "missing")}, format ["match=%1 noWorld=%2 empty=%3 entities=%4 capped=%5 missing=%6", _p42a, _p42b, _p42c, _p42d, _p42e, _p42f]] call EEM_fnc_atCheck;
+    private _k42 = uiNamespace getVariable ["EEM_notifyKey", ""];
+    private _t42 = uiNamespace getVariable ["EEM_notifyAt", -100];
+    private _s42 = uiNamespace getVariable ["EEM_notifySession", false];
+    uiNamespace setVariable ["EEM_notifyKey", ""];
+    uiNamespace setVariable ["EEM_notifySession", false];
+    private _n42a = ["session", "[EEM-AT] at42 dedupe probe", "sess_at42"] call EEM_fnc_stateNotify;
+    private _n42b = ["session", "[EEM-AT] at42 dedupe probe", "sess_at42"] call EEM_fnc_stateNotify;
+    private _n42c = ["listening", "[EEM-AT] at42 listening probe", "x"] call EEM_fnc_stateNotify;
+    uiNamespace setVariable ["EEM_notifyKey", _k42];
+    uiNamespace setVariable ["EEM_notifyAt", _t42];
+    uiNamespace setVariable ["EEM_notifySession", _s42];
+    ["AT42b.notifyDedupe", (_n42a isEqualTo true) && {(_n42b isEqualTo false)} && {(_n42c isEqualTo false)}, format ["first=%1 duplicate=%2 staleListening=%3", _n42a, _n42b, _n42c]] call EEM_fnc_atCheck;
+
     // Summary
     //
     // Wait for the dialog test first. AT12/AT13 run in a spawn because the Eden

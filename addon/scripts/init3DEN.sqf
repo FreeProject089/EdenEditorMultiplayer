@@ -162,7 +162,18 @@ addMissionEventHandler ["Draw3D", {
     call EEM_fnc_drawGhosts;
 }];
 
-systemChat format ["[EEM] %1 as %2 - session %3", _name, _clientId, if (_sessionId == "") then { "en ecoute (placement depuis le navigateur)" } else { _sessionId }];
+// One line per state, translated, and the stale "listening" line is not shown when the
+// intent is about to open a session (fn_stateNotify drops it once a session is announced).
+uiNamespace setVariable ["EEM_notifySession", false];
+[_name, _sessionId] spawn {
+    params ["_n", "_s"];
+    sleep 4;
+    if (_s != "") exitWith { diag_log "[EEM] init3DEN: mission carries a session id, no listening line"; };
+    if (uiNamespace getVariable ["EEM_intentPending", false]) exitWith { diag_log "[EEM] init3DEN: intent pending, no listening line"; };
+    if (missionNamespace getVariable ["EEM_joined", false]) exitWith { diag_log "[EEM] init3DEN: already in session, no listening line"; };
+    private _lt = ["msg.listening", _n] call EEM_fnc_tr;
+    ["listening", _lt, _n] call EEM_fnc_stateNotify;
+};
 
 // Engine autotest hook. Production: only when mission attr EEM_autotest == 1
 // (shipped inert otherwise). Test builds force it via --force-autotest.

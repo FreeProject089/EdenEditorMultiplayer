@@ -262,6 +262,9 @@ class CfgFunctions {
             class intentEdenNext {};
             class intentEdenPick {};
             class intentWorld {};
+            class intentWorldPlan {};
+            class edenLeave {};
+            class stateNotify {};
         };
         // GENERATED from theme/tokens.json by tools/gen_theme.cjs
         class Theme {

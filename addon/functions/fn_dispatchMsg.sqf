@@ -160,7 +160,9 @@
             private _ok = !((_m getOrDefault ["ok", true]) isEqualTo false);
             private _d = findDisplay 313831;
             if (isNull _d) exitWith {
-                systemChat (["msg.sessionCreated", _m getOrDefault ["sessionId", "?"]] call EEM_fnc_tr);
+                private _sc = _m getOrDefault ["sessionId", "?"];
+                private _st = ["msg.inSession", _sc] call EEM_fnc_tr;
+                [ "session", _st, _sc ] call EEM_fnc_stateNotify;
             };
             private _res = controlNull;
             if (!isNull _res) then {

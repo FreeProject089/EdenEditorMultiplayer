@@ -45,6 +45,11 @@
                 };
             };
             if (!isNull _m) then {
+                if (uiNamespace getVariable ["EEM_worldSwitch", false]) then {
+                    uiNamespace setVariable ["EEM_worldSwitch", false];
+                    diag_log "[EEM] mainButton: back on the main menu after a world switch, reopening Eden on the intent's world";
+                    [] spawn EEM_fnc_intentEden;
+                };
                 private _now = count (allControls _m);
                 private _need = false;
                 if (!(_m isEqualTo _last)) then { _need = true; };
