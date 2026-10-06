@@ -110,8 +110,6 @@ shows them as a green/red list under the Installation panel):
 
 ### Straight into Eden: the launch intent
 
-Where the order lives: one file per Arma profile, `%LOCALAPPDATA%\EEM\intents\<profile>.json`, where `<profile>` is the `-name` the launcher passes to Arma (`default.json` for a normal launch without `-name`). The addon hands `profileName` to the extension (`intent` call), which reads its own file, then `default.json`, then the legacy `@EEM\eem_launch.json`, and deletes whatever it opened. Two instances on one PC therefore never race for one file.
-
 Host, Join and Play start `arma3_x64.exe` directly (never BattlEye, never the BI
 launcher) with `-noSplash -skipIntro -editor -world=<terrain of the session>
 -mod=@EEM;...`. The terrain comes from the request (`world`), else from the
@@ -153,24 +151,6 @@ Friends join a host by choosing *Remote server* and typing the address you give
 them. Routes: `GET /api/net`, `POST /api/net/lan {action:start|stop}`,
 `POST /api/net/probe {url}`, `POST /api/settings {netMode, remoteUrl, lanPort,
 autoEden}`. Every UI request has a time limit and ends in a visible error.
-
-### Saved servers (Settings > Network)
-
-A list of dedicated servers kept in `launcher-settings.json` (`servers`: id, name, url; `activeServer`).
-The URL may be `ws://`, `wss://`, `http://` or `https://` (no credentials, at most 50 entries); the
-launcher talks http(s), so `ws` becomes `http` and `wss` becomes `https` internally.
-
-| Route | Body | Effect |
-|---|---|---|
-| `GET /api/servers` | | `{ servers, active }` |
-| `POST /api/servers` | `{ action: "add", name, url }` | saves it (400 bad url/name, 409 duplicate) |
-| | `{ action: "remove", id }` | removes it; clears `active` if it was the active one |
-| | `{ action: "select", id }` | makes it THE server for Play / Host / Join (remote mode); `id: ""` returns to local |
-| `POST /api/servers/probe` | `{}` or `{ id }` | calls `/v1/info` (fallback `/health`) of the stored servers: `ok`, `ms`, `serverVersion`, `sessions`, `uptimeSec`, `auth` |
-
-Probing only ever targets a stored favourite by id: a URL in the request body is ignored, so the
-route cannot be used to scan other hosts. Typing a URL by hand in the "Remote server" field detaches
-the active favourite. Setup guide for the server side: `docs/DEDICATED.md`.
 
 ### Two games on one PC (testing)
 
@@ -376,21 +356,16 @@ the PLAY stamp, a 150 ms crossfade between views. Nothing tilts or lifts on hove
 `prefers-reduced-motion` zeroes every duration (generated block in `theme.css`).
 Layout is one column with a collapsed icon rail below 1180 px (the active bar stays
 on the left, every tab has a tooltip, and the join card and the host form move above
-the lobby list) and has no horizontal scroll at 1024 px.
+the lobby list) and has no horizontal scroll at 900 px.
 
 **One palette in the stylesheet.** `theme.css` no longer emits the olive palette of
 the Eden dialog (`--accent`, `--bg-*`, `--fg-*`, `--ok`...). It is generated into
 `fn_themeColor.sqf` for the dialog and nothing in the launcher read it; a second
 palette one wrong `var()` away from being wired in was worse than none.
 
-**Screenshots** of every screen at 1024x768, 1440x900 and 1920x1080, plus the states
+**Screenshots** of every screen at 1440x900, 1920x1080 and 900x800, plus the states
 (host and join mode, host form open, empty lobby list, session console, hover and
 focus) are in `docs/img/launcher-*.png`.
-
-The Play pre-flight shows a translated headline on each failing row (the server's
-English text stays in the tooltip), an inline Install button on the @EEM and
-extension rows, and the stamp turns amber when the server is up but a check fails.
-`launcher-play-serverdown-1024x768.png` is the server-unreachable state.
 
 ## Language
 
@@ -475,7 +450,7 @@ every `launcher.*` key present in both languages, and a **dead-control check**: 
 every `button()` made in script is given a handler. The console relay is tested
 against a stub server (payload mapping, admin header, conflict report, missing
 route, refused input never forwarded, CSRF, no-token). Screenshots of every screen
-at 1024x768, 1440x900 and 1920x1080 are in `docs/img/launcher-<screen>-<size>.png`.
+at 1440x900, 1920x1080 and 900x800 are in `docs/img/launcher-<screen>-<size>.png`.
 
 `tests/install.test.ts`: detect (explicit path + probed candidates), install
 (PBO + mod.cpp really on disk, byte-identical), outdated detection via mtime,

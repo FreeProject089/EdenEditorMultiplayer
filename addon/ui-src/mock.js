@@ -23,7 +23,7 @@ function eemMock(name, args) {
     { clientId: 'cli_c', name: 'Charlie', color: '#e06a4a', role: 'viewer', selection: [], editing: '', camera: [[900, 300, 90], [0, -1, -0.5]] }];
   var fail = hash.indexOf('!fail') >= 0;
   var K5 = ['lobby.create', 'lobby.join', 'lobby.leave', 'branch.create', 'branch.switch', 'branch.merge', 'branch.delete',
-    'snapshot.save', 'snapshot.list', 'snapshot.diff', 'snapshot.restore', 'save.sqm', 'save.backup', 'save.list', 'save.restore', 'identity.set', 'camera.goto', 'console.open', 'prefs.set'];
+    'snapshot.save', 'snapshot.list', 'snapshot.diff', 'snapshot.restore', 'identity.set', 'camera.goto', 'console.open', 'prefs.set'];
   if (fail && K5.indexOf(name) >= 0) return { ok: false, error: 'not-implemented', message: 'Preview: this action is refused on purpose (#fail).' };
   switch (name) {
     case 'info':
@@ -47,29 +47,8 @@ function eemMock(name, args) {
             { revision: 127, author: 'Preview', text: 'created B_Soldier_F', at: now - 90000, branch: 'main', type: 'entity.create', entityId: 'ent_91cd' },
             { revision: 126, author: 'Charlie', text: 'edited attribute skill on ent_7710', at: now - 400000, branch: 'feature-roads', conflict: 1, type: 'entity.attribute', entityId: 'ent_7710' }],
           authors: [{ name: 'Preview', ops: 71 }, { name: 'Bravo', ops: 40 }, { name: 'Charlie', ops: 17 }] };
-        case 'history': {
-          var hp = args[1] || {};
-          var hrow = function (rev, author, color, type, kind, ent, text, ago) { return { revision: rev, author: author, color: color, clientId: 'cli_' + author.toLowerCase(), type: type, kind: kind, entityId: ent, text: text, at: now - ago, branch: 'main' }; };
-          var hrows = empty ? [] : [hrow(128, 'Bravo', '#4aa3e0', 'entity.transform', 'move', 'ent_44ab', 'moved ent_44ab to 1204.5 880 0', 20000),
-            hrow(127, 'Preview', '#ffb000', 'entity.create', 'create', 'ent_91cd', 'created B_Soldier_F ent_91cd at 1210 884 0', 90000),
-            hrow(126, 'Charlie', '#e06a4a', 'entity.attribute', 'edit', 'ent_7710', 'set skill on ent_7710 to 0.8', 400000),
-            hrow(125, 'Bravo', '#4aa3e0', 'entity.transform', 'move', 'ent_44ab', 'moved ent_44ab to 1190 870 0', 520000),
-            hrow(124, 'Charlie', '#e06a4a', 'entity.delete', 'delete', 'ent_0012', 'deleted ent_0012', 900000),
-            hrow(123, 'Bravo', '#4aa3e0', 'entity.create', 'create', 'ent_44ab', 'created Land_HBarrier_5_F ent_44ab at 1180 860 0', 1500000)];
-          var hent = null;
-          if (hp.entityId) { var mine = hrows.filter(function (r) { return r.entityId === hp.entityId; }); hent = { entityId: hp.entityId, total: mine.length, changes: mine }; }
-          return { sessionId: 'sess_preview', revision: 128, branches: ['main', 'feature-roads', 'night-pass'], branch: hp.branch || 'main', total: empty ? 0 : 128, window: hrows.length, entries: hrows, entity: hent,
-            authors: empty ? [] : [{ clientId: 'cli_bravo', name: 'Bravo', color: '#4aa3e0', role: 'editor', count: 3, lastAt: now - 20000, kinds: { move: 2, create: 1 } }, { clientId: 'cli_charlie', name: 'Charlie', color: '#e06a4a', role: 'editor', count: 2, lastAt: now - 400000, kinds: { edit: 1, delete: 1 } }, { clientId: 'cli_preview', name: 'Preview', color: '#ffb000', role: 'host', count: 1, lastAt: now - 90000, kinds: { create: 1 } }] };
-        }
         default: return {};
       }
-    case 'selection': return { ok: true, data: { uuids: empty ? [] : ['ent_44ab'], selected: empty ? 0 : 1 } };
-    case 'save.sqm': return { ok: true, data: { name: 'EEM_sess_preview_main', folder: 'Documents\Arma 3 - Other Profiles\Preview\missions' } };
-    case 'save.backup': return { ok: true, data: { count: 2 } };
-    case 'save.restore': return { ok: true, data: { created: 12, skipped: 1, host: true } };
-    case 'save.list': return { ok: true, data: { name: 'EEM_sess_preview_main', folder: 'Documents\Arma 3 - Other Profiles\Preview\missions', backups: empty ? [] : [
-      { id: 'b2_128', session: 'sess_preview', branch: 'main', revision: 128, at: '2026-10-06 21:40', world: 'Altis', count: 42, total: 42 },
-      { id: 'b1_100', session: 'sess_preview', branch: 'main', revision: 100, at: '2026-10-06 21:38', world: 'Altis', count: 1500, total: 1800 }] } };
     case 'lobby.create': return { ok: true, data: { sessionId: 'sess_new', code: 'K7Q2-MX' } };
     case 'lobby.join': case 'lobby.leave': case 'branch.create': case 'branch.switch': case 'branch.delete':
     case 'snapshot.save': case 'snapshot.list': case 'snapshot.restore': case 'identity.set': case 'console.open':

@@ -114,17 +114,6 @@ def ship_dll(out_pbo, base):
     return True
 
 
-def ship_mod_files(out_pbo, base):
-    """mod.cpp and its PAA images (tools/mod/*.paa) go next to addons/."""
-    mod_dir = os.path.dirname(os.path.dirname(os.path.abspath(out_pbo)))
-    shutil.copy2(os.path.join(base, 'tools', 'mod.cpp'), os.path.join(mod_dir, 'mod.cpp'))
-    src = os.path.join(base, 'tools', 'mod')
-    for fn in sorted(os.listdir(src)) if os.path.isdir(src) else []:
-        if fn.endswith('.paa'):
-            shutil.copy2(os.path.join(src, fn), os.path.join(mod_dir, fn))
-    print('shipped mod.cpp + images -> %s' % mod_dir)
-
-
 def warn_stale_root_dll(game_dir):
     """A DLL in the Arma root may shadow the mod's copy. Report it, never delete it."""
     stale = os.path.join(game_dir, DLL_NAME)
@@ -188,6 +177,5 @@ if __name__ == '__main__':
         out = args[1] if len(args) > 1 else os.path.join(base, 'build', '@EEM', 'addons', 'eem.pbo')
     build(addon, out, force_at)
     ship_dll(out, base)
-    ship_mod_files(out, base)
     if want_install:
         install(out, '@EEM-TEST' if force_at else '@EEM')

@@ -261,23 +261,6 @@ function createAdmin(deps: AdminDeps): {
       }
       return true;
     }
-    // Download the authoritative state: GET /admin/api/export?sessionId=&format=json|sqm&branch=
-    // Same credentials as the other read views (admin token, or the join code of a
-    // session without a password). Bounded (server/src/export.ts); never carries a secret.
-    if (req.method === 'GET' && path === '/admin/api/export') {
-      const s = sessions.get(url.searchParams.get('sessionId') || '');
-      if (!canRead(req, url, s)) { res.writeHead(403, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'admin-denied' })); return true; }
-      if (!s) { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'unknown-session' })); return true; }
-      const { exportSession }: { exportSession(s: SessionState, f: string, b?: string): { ok: true; contentType: string; filename: string; body: string } | { ok: false; error: string; message: string } } = require('./export.ts');
-      const out = exportSession(s, url.searchParams.get('format') || 'json', url.searchParams.get('branch') || undefined);
-      if (!out.ok) { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ ok: false, error: out.error, message: out.message })); return true; }
-      res.writeHead(200, {
-        'Content-Type': out.contentType, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
-        'Content-Disposition': 'attachment; filename="' + out.filename + '"'
-      });
-      res.end(out.body);
-      return true;
-    }
     // Every connected peer, and whether it is placed.
     //
     // A client in listen mode is in NO session, so it appears in no session's

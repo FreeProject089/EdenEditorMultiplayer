@@ -51,8 +51,7 @@
     prevSid: undefined,   // session id at the previous refresh (join / leave detection)
     feedRev: -1,          // highest activity revision already turned into a toast
     feedBuf: {},          // toast coalescing, per author and verb
-    feedTimer: 0,
-    hsel: []              // History: the uuids the Eden selection resolved to
+    feedTimer: 0
   };
 
   /* ---- helpers ------------------------------------------------------ */
@@ -158,9 +157,7 @@
     'no-gesture': 'panel.err.noGesture',
     'no-session': 'panel.git.needSession',
     'unknown-session': 'panel.git.needSession',
-    'forbidden': 'panel.err.forbidden',
-    'bad-view': 'panel.hist.oldServer',
-    'unknown-branch': 'panel.hist.noBranch'
+    'forbidden': 'panel.err.forbidden'
   };
   /** The text for a failed call: the message SQF or the server wrote, else a phrase for the code. */
   function failText(r) {
@@ -198,16 +195,6 @@
     return h('span', { 'aria-hidden': 'true', class: 'ico', html: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">' + ICONS[name] + '</svg>' });
   }
   /** One shared displacement filter gives every stroke the same slightly uneven edge. */
-  /* The logo: one path, filled with currentColor so the CSS picks amber / paper / ink. */
-  function markIcon(cls) {
-    var m = DATA.mark;
-    return h('span', { 'aria-hidden': 'true', class: cls, html: '<svg viewBox="' + m.viewBox + '" fill="currentColor" focusable="false"><path d="' + m.d + '"/></svg>' });
-  }
-  /* The table texture: contour lines, tiled with an SVG pattern (the page may not use a CSS image reference). */
-  function topoLayer() {
-    var o = DATA.topo;
-    return h('div', { class: 'topo', 'aria-hidden': 'true', html: '<svg width="100%" height="100%" focusable="false"><defs><pattern id="eem-topo" width="' + o.size + '" height="' + o.size + '" patternUnits="userSpaceOnUse">' + o.body + '</pattern></defs><rect width="100%" height="100%" fill="url(#eem-topo)"/></svg>' });
-  }
   var WOBBLE = '<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><filter id="eem-wob" x="-10%" y="-60%" width="120%" height="220%"><feTurbulence type="fractalNoise" baseFrequency="0.06" numOctaves="2" seed="4" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2" xChannelSelector="R" yChannelSelector="G"/></filter></svg>';
   /** The author lane: a pencil stroke in the person's colour, in place of a dot. */
   function pen(color, big) {
@@ -259,7 +246,7 @@
     return B.call(name, args || []).then(function (r) {
       if (r && r.ok === false) { toast(failText(r), 'err'); return r; }
       if (okMsg) toast(okMsg, 'ok');
-      settle();
+      schedule(250);
       return r;
     }, function (e) { toast(errText(e), 'err'); return { ok: false }; });
   }
@@ -267,20 +254,8 @@
       The button is disabled and marked busy until the answer, the message line shows
       progress, success or the error exactly as SQF or the server worded it. With no
       message line the outcome goes to a toast. */
-  var reqSeq = 0;
-  /** A correlation id for one request: the server echoes it on its reply or error (protocol: optional reqId). */
-  function newReqId() { reqSeq += 1; return 'p' + reqSeq.toString(36) + Math.random().toString(36).slice(2, 8); }
   function run(name, args, o) {
     o = o || {};
-    var rid = o.reqId || (o.pending && expects[o.pending] && expects[o.pending].reqId) || newReqId();
-    var argv = Array.isArray(args) ? args.slice() : [args || {}];
-    /* only the actions that make SQF send a frame to the server carry an id */
-    if (/^(lobby|branch|snapshot)\./.test(name) && argv[0] && typeof argv[0] === 'object' && !Array.isArray(argv[0])) {
-      var cp = {};
-      Object.keys(argv[0]).forEach(function (k) { cp[k] = argv[0][k]; });
-      cp.reqId = rid;
-      argv[0] = cp;
-    }
     var b = o.btn, m = o.msg;
     var say = function (kind, text) {
       if (!m) return;
@@ -288,35 +263,24 @@
       m.textContent = text || '';
     };
     if (b) { b.disabled = true; b.setAttribute('aria-busy', 'true'); }
-    if (!o.pending) say(o.busy ? 'busy' : '', o.busy || '');
+    say(o.busy ? 'busy' : '', o.busy || '');
     var finish = function () { if (b) { b.disabled = false; b.removeAttribute('aria-busy'); } };
-    return B.call(name, argv).then(function (r) {
-      var refused = !!(r && r.ok === false);
-      /* o.pending: SQF only SENT the request; the button stays busy until the server's event (see expect()). */
-      if (refused || !o.pending) finish();
-      if (refused) {
-        if (o.pending) unexpect(o.pending);
+    return B.call(name, Array.isArray(args) ? args : [args || {}]).then(function (r) {
+      finish();
+      if (r && r.ok === false) {
         var bad = failText(r);
         if (m) say('err', bad); else toast(bad, 'err');
         if (o.onFail) o.onFail(r);
         return r;
       }
-      if (o.pending) {
-        if (o.onOk) o.onOk(r, rid);
-        /* nothing was sent (e.g. already on that branch): there is no event to wait for */
-        if (!(r && r.data && r.data.requested === true)) settleExpect(o.pending, true);
-        else if (!o.noRefresh) settle();
-        return r || { ok: true };
-      }
       var good = typeof o.ok === 'function' ? o.ok(r) : o.ok;
       say(good ? 'ok' : '', good || '');
       if (good) toast(good, 'ok');
-      if (o.onOk) o.onOk(r, rid);
-      if (!o.noRefresh) settle();
+      if (o.onOk) o.onOk(r);
+      if (!o.noRefresh) schedule(250);
       return r || { ok: true };
     }, function (e) {
       finish();
-      if (o.pending) unexpect(o.pending);
       var why = errText(e);
       if (m) say('err', why); else toast(why, 'err');
       if (o.onFail) o.onFail({ ok: false, error: 'rejected', message: why });
@@ -324,62 +288,13 @@
     });
   }
 
-  /** An action the server confirms with an event (branch create / switch / delete, snapshot
-      save / restore). SQF answered "requested"; success is shown ONLY when the matching
-      git.ack arrives (matched on name / label / revision), the server's refusal (server.error)
-      is shown as it is, and 12 s of silence says so. Registered BEFORE the call so an event
-      that beats the answer is not lost. spec: {key, match(m), busy, okText, msg, btn, onOk}. */
-  var EXPECT_MS = 12000;
-  var expects = {};
-  function expect(spec) {
-    unexpect(spec.key);
-    if (!spec.reqId) spec.reqId = newReqId();
-    if (spec.msg) { spec.msg.className = 'msg busy'; spec.msg.textContent = spec.busy || ''; }
-    else if (spec.busy) toast(spec.busy, '');
-    if (spec.btn) { spec.btn.disabled = true; spec.btn.setAttribute('aria-busy', 'true'); }
-    spec.timer = setTimeout(function () { endExpect(spec, false, t('panel.git.noAnswer'), false); }, EXPECT_MS);
-    expects[spec.key] = spec;
-  }
-  function releaseBtn(spec) { if (spec.btn) { spec.btn.disabled = false; spec.btn.removeAttribute('aria-busy'); } }
-  /** Forget a pending action without a verdict (the call itself failed and said why). */
-  function unexpect(key) {
-    var sp = expects[key];
-    if (!sp) return;
-    clearTimeout(sp.timer); delete expects[key]; releaseBtn(sp);
-  }
-  function endExpect(spec, ok, text, quiet) {
-    if (expects[spec.key] !== spec) return;
-    clearTimeout(spec.timer); delete expects[spec.key]; releaseBtn(spec);
-    if (spec.msg) { spec.msg.className = 'msg ' + (ok ? 'ok' : 'err'); spec.msg.textContent = text || ''; }
-    if (!quiet) toast(text, ok ? 'ok' : 'err');
-    if (ok && spec.onOk) spec.onOk();
-    settle();
-  }
-  function settleExpect(key, ok) { var sp = expects[key]; if (sp) endExpect(sp, ok, ok ? sp.okText : '', false); }
-  /** The server refused something: every pending action ends with its words (the toast is the caller's). */
-  function failExpects(why, rid) {
-    Object.keys(expects).forEach(function (k) {
-      /* an error that names its request ends only that one; without a reqId (an old server) it cannot be told apart, so all end */
-      if (rid && expects[k].reqId !== rid) return;
-      endExpect(expects[k], false, why, true);
-    });
-  }
-  function onAck(m) {
-    if (!m) return;
-    Object.keys(expects).forEach(function (k) {
-      var sp = expects[k];
-      if (sp && m.reqId && sp.reqId && m.reqId !== sp.reqId) return;
-      if (sp && sp.match(m)) endExpect(sp, true, sp.okText, false);
-    });
-  }
-
   /** After a host/join request was SENT, wait for the server's word. Success is
       session.created / session.joined (pushed by SQF), failure is server.error or
       silence: the message line goes to an error with the same button as Retry. */
   var WAIT_MS = 8000;
-  function awaitServer(msg, btnEl, busyText, rid) {
+  function awaitServer(msg, btnEl, busyText) {
     if (S.wait && S.wait.timer) clearTimeout(S.wait.timer);
-    var w = { msg: msg, btn: btnEl, timer: 0, reqId: rid || '' };
+    var w = { msg: msg, btn: btnEl, timer: 0 };
     S.wait = w;
     if (msg) { msg.className = 'msg busy'; msg.textContent = busyText; }
     if (btnEl) { btnEl.disabled = true; btnEl.setAttribute('aria-busy', 'true'); }
@@ -406,13 +321,6 @@
     clearTimeout(refreshTimer);
     refreshTimer = setTimeout(function () { show(false); }, ms || 300);
   }
-  /** After a mutation: refresh now, and once more when the server's own event has had time to land. */
-  var settleTimer = 0;
-  function settle() {
-    schedule(250);
-    clearTimeout(settleTimer);
-    settleTimer = setTimeout(function () { schedule(10); }, 1800);
-  }
   function loadInfo() {
     return B.call('info').then(function (i) {
       S.info = i;
@@ -428,7 +336,6 @@
       if (now) { toast(t('panel.sessions.joined', now), 'ok'); S.feedRev = -1; }
       else if (S.prevSid) toast(t('panel.left'), 'ok');
       S.merge = null; S.diff = null;
-      S.f.hEntity = ''; S.f.hent = ''; S.f.hAuthor = ''; S.f.hBranch = ''; S.hsel = [];
     }
     S.prevSid = now;
   }
@@ -519,11 +426,10 @@
     });
     /* ONE header, owned by the page. Its actions come LAST in the DOM (and are
        placed top right by CSS) so that Tab starts on the navigation. */
-    var shell = [
+    document.body.appendChild(
       h('div', { class: 'app' },
-        topoLayer(),
         h('header', { class: 'bar' },
-          h('div', { class: 'brand' }, markIcon('mark'), h('b', { id: 'brandName' }), h('span', { id: 'brandVer' })),
+          h('div', { class: 'brand' }, h('b', { id: 'brandName' }), h('span', { id: 'brandVer' })),
           h('div', { class: 'conn', id: 'conn' })),
         h('div', { class: 'body' },
           h('nav', { class: 'rail', 'aria-label': 'EEM' }, nav,
@@ -535,9 +441,7 @@
           h('button', { class: 'icon-btn', id: 'refresh', type: 'button', 'data-act': 'call:info', onclick: function () { show(true); } }, icon('refresh')),
           h('button', { class: 'icon-btn close', id: 'closeBtn', type: 'button', 'data-act': 'call:close', onclick: closePanel }, icon('close')))),
       h('span', { 'aria-hidden': 'true', html: WOBBLE }),
-      h('div', { class: 'toasts', id: 'toasts', 'aria-live': 'polite' })];
-    /* appendChild takes ONE node: the old three-argument call dropped the filter span and the toast box, so no toast ever showed */
-    shell.forEach(function (n) { document.body.appendChild(n); });
+      h('div', { class: 'toasts', id: 'toasts', 'aria-live': 'polite' }));
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape') closePanel();
     });
@@ -819,7 +723,7 @@
     var joinBtn = btn(t('panel.sessions.join'), 'primary', 'call:lobby.join', function () {
       var code = jcode.value.trim();
       if (!code) { jmsg.className = 'msg err'; jmsg.textContent = t('panel.sessions.needCode'); return; }
-      run('lobby.join', { code: code, password: jpass.value }, { btn: joinBtn, msg: jmsg, busy: t('panel.sessions.joining'), ok: t('panel.sessions.requested'), noRefresh: true, onOk: function (r, rid) { awaitServer(jmsg, joinBtn, t('panel.sessions.requested'), rid); } });
+      run('lobby.join', { code: code, password: jpass.value }, { btn: joinBtn, msg: jmsg, busy: t('panel.sessions.joining'), ok: t('panel.sessions.requested'), noRefresh: true, onOk: function () { awaitServer(jmsg, joinBtn, t('panel.sessions.requested')); } });
     });
     var joinCard = sheet(t('panel.sessions.joinTitle'), { cls: 'c5' },
       label(t('panel.sessions.code'), 'f-jcode'), jcode,
@@ -839,7 +743,7 @@
     var hostBtn = btn(t('panel.sessions.host'), 'primary', 'call:lobby.create', function () {
       var mp = parseInt(maxp.value, 10); if (!(mp >= 1)) mp = 8; if (mp > 64) mp = 64;
       run('lobby.create', { title: title.value.trim(), visibility: S.visibility, password: hpass.value, maxPlayers: mp },
-        { btn: hostBtn, msg: hmsg, busy: t('panel.sessions.hosting'), ok: t('panel.sessions.hostSent'), noRefresh: true, onOk: function (r, rid) { awaitServer(hmsg, hostBtn, t('panel.sessions.hostSent'), rid); } });
+        { btn: hostBtn, msg: hmsg, busy: t('panel.sessions.hosting'), ok: t('panel.sessions.hostSent'), noRefresh: true, onOk: function () { awaitServer(hmsg, hostBtn, t('panel.sessions.hostSent')); } });
     });
     var auto = h('p', { class: 'auto' }, icon('tick'), h('span', { text: t('panel.sessions.auto', i.world || '?') }));
     var hostCard = sheet(t('panel.sessions.hostTitle'), { cls: 'c7' },
@@ -882,7 +786,7 @@
           var ppass = l.hasPassword ? h('input', { class: 'in mini', type: 'password', 'aria-label': t('panel.sessions.password'), placeholder: t('panel.sessions.password') }) : null;
           var rmsg = h('span', { class: 'rowmsg', role: 'status' });
           var jb = btn(t('panel.sessions.join'), 'sm primary', 'call:lobby.join', function () {
-            run('lobby.join', { sessionId: l.sessionId, password: ppass ? ppass.value : '' }, { btn: jb, msg: rmsg, busy: t('panel.sessions.joining'), ok: t('panel.sessions.requested'), noRefresh: true, onOk: function (r, rid) { awaitServer(rmsg, jb, t('panel.sessions.requested'), rid); } });
+            run('lobby.join', { sessionId: l.sessionId, password: ppass ? ppass.value : '' }, { btn: jb, msg: rmsg, busy: t('panel.sessions.joining'), ok: t('panel.sessions.requested'), noRefresh: true, onOk: function () { awaitServer(rmsg, jb, t('panel.sessions.requested')); } });
           });
           cell = h('div', { class: 'acts' }, ppass, jb);
           cell.appendChild(rmsg);
@@ -900,7 +804,7 @@
     };
     var listCard = sheet(t('panel.sessions.listTitle'), { cls: 'c12', aux: h('span', { class: 'cap muted', text: t('panel.sessions.yourTerrain', i.world || '?') }) },
       search, h('div', { style: 'margin-top:.6rem' }, listBox));
-    root.appendChild(h('div', { class: 'g12' }, here, listCard, joinCard, hostCard, savesSheet(!ins)));
+    root.appendChild(h('div', { class: 'g12' }, here, listCard, joinCard, hostCard));
     var patch = function (data) {
       lobbies = (data && (data.lobbies || data.sessions)) || [];
       drawList();
@@ -964,18 +868,12 @@
         acts = h('div', { class: 'acts' },
           btn(t('panel.git.switch'), 'sm', 'confirm:branch.switch', function () {
             confirmDlg(t('panel.git.switchTitle'), t('panel.git.switchBody', b.name), t('panel.git.switch')).then(function (ok) {
-              if (!ok) return;
-              expect({ key: 'switch', busy: t('panel.git.switching', b.name), okText: t('panel.git.switchedOk', b.name),
-                match: function (m) { return m.kind === 'branch.state' && m.switched === true && m.branch === b.name; } });
-              run('branch.switch', { name: b.name }, { pending: 'switch', noRefresh: true });
+              if (ok) run('branch.switch', { name: b.name }, { ok: t('panel.git.switching', b.name) });
             });
           }),
           isMain ? null : btn(t('panel.git.delete'), 'sm danger', 'confirm:branch.delete', function () {
             confirmDlg(t('panel.git.deleteTitle'), t('panel.git.deleteBody', b.name), t('panel.git.delete')).then(function (ok) {
-              if (!ok) return;
-              expect({ key: 'delete', busy: t('panel.git.deleting', b.name), okText: t('panel.git.deleted', b.name),
-                match: function (m) { return m.kind === 'branch.deleted' && m.branch === b.name; } });
-              run('branch.delete', { name: b.name }, { pending: 'delete', noRefresh: true });
+              if (ok) run('branch.delete', { name: b.name }, { ok: t('panel.git.deleted', b.name) });
             });
           }));
       }
@@ -1000,10 +898,7 @@
     var cbtn = btn(t('panel.git.create'), 'primary', 'call:branch.create', function () {
       var n = nb.value.trim();
       if (!/^[A-Za-z0-9._-]{1,48}$/.test(n)) { cmsg.className = 'msg err'; cmsg.textContent = t('panel.git.badName'); return; }
-      expect({ key: 'create', btn: cbtn, msg: cmsg, busy: t('panel.git.creating'), okText: t('panel.git.created', n),
-        match: function (m) { return m.kind === 'branch.state' && m.created === true && m.branch === n; },
-        onOk: function () { S.f.bname = ''; nb.value = ''; } });
-      run('branch.create', { name: n, from: from.value }, { btn: cbtn, msg: cmsg, pending: 'create', noRefresh: true });
+      run('branch.create', { name: n, from: from.value }, { btn: cbtn, msg: cmsg, busy: t('panel.git.creating'), ok: t('panel.git.created', n), onOk: function () { S.f.bname = ''; nb.value = ''; } });
     });
     var csheet = sheet(t('panel.git.newTitle'), { cls: 'c5' },
       label(t('panel.git.newName'), 'f-bname'), nb,
@@ -1025,21 +920,11 @@
       mmsg.className = 'msg'; mmsg.textContent = '';
       confirmDlg(t('panel.git.mergeTitle'), t('panel.git.mergeBody', a, b, t(STRAT[['fail', 'ours', 'theirs'].indexOf(s)][1])), t('panel.git.merge'), 'plain').then(function (ok) {
         if (!ok) return;
-        var mrid = newReqId();
-        S.merge = { state: 'run', from: a, into: b, reqId: mrid };
+        S.merge = { state: 'run', from: a, into: b };
         repaint();
         run('branch.merge', { from: a, into: b, strategy: s }, {
-          reqId: mrid,
           noRefresh: false,
-          /* SQF only SENT the request: the outcome is branch.merged / branch.mergeFailed, pushed as merge.result. */
-          onOk: function (r) {
-            var d = (r && r.data) || {};
-            if (d.requested) {
-              pendStart('merge', function () { if (S.merge && S.merge.state === 'run') { S.merge = { state: 'err', data: {}, msg: t('panel.sessions.noReply'), from: a, into: b }; repaint(); } });
-              return;
-            }
-            S.merge = { state: 'ok', data: d, from: a, into: b }; repaint();
-          },
+          onOk: function (r) { S.merge = { state: 'ok', data: (r && r.data) || {}, from: a, into: b }; repaint(); },
           onFail: function (r) { S.merge = { state: 'err', data: (r && r.data) || {}, msg: failText(r), from: a, into: b }; repaint(); }
         });
       });
@@ -1055,74 +940,12 @@
     setSub(sessionSub((d && d.revision) || 0, plain(d && d.players).length));
   }
 
-  /* saves: copies on THIS PC (Eden save, local backups) and the server's export */
-  function httpBase() {
-    var u = String((S.info && S.info.url) || '');
-    return u.replace(/^ws(s?):\/\//, 'http$1:\/\/').replace(/\/+$/, '');
-  }
-  function exportUrl(fmt) {
-    var b = httpBase();
-    if (!b || !sid()) return '';
-    return b + '/admin/api/export?sessionId=' + encodeURIComponent(sid()) + '&format=' + fmt + (S.lastCode ? '&code=' + encodeURIComponent(S.lastCode) : '');
-  }
-  function savesSheet(canRestore) {
-    var msg = msgLine();
-    var box = h('div');
-    var sqmBtn = btn(t('panel.save.sqm'), 'primary', 'call:save.sqm', function () {
-      run('save.sqm', {}, { btn: sqmBtn, msg: msg, busy: t('panel.save.opening'), noRefresh: true,
-        ok: function (r) { return t('panel.save.sqmOk', (r && r.data && r.data.name) || ''); } });
-    });
-    var bakBtn = btn(t('panel.save.backupNow'), '', 'call:save.backup', function () {
-      run('save.backup', {}, { btn: bakBtn, msg: msg, busy: t('panel.save.backingUp'), noRefresh: true,
-        ok: t('panel.save.backupOk'), onOk: function () { fillBackups(); } });
-    });
-    var jUrl = exportUrl('json'), qUrl = exportUrl('sqm');
-    var row = h('div', { class: 'row' }, sqmBtn, bakBtn,
-      jUrl ? btn(t('panel.save.copyJson'), 'sm', 'call:copy', function (ev) { act('copy', [jUrl, trusted(ev)], t('panel.copied')); }) : null,
-      qUrl ? btn(t('panel.save.copySqm'), 'sm', 'call:copy', function (ev) { act('copy', [qUrl, trusted(ev)], t('panel.copied')); }) : null);
-    /* inside a session a restore would edit it for everybody: the button is there but off, and says why */
-    function restoreBtn(onclick) {
-      var rb = btn(t('panel.save.restore'), 'sm', 'confirm:save.restore', onclick);
-      if (!canRestore) { rb.disabled = true; rb.title = t('panel.save.inSession'); }
-      return rb;
-    }
-    function fillBackups() {
-      B.call('save.list', [{}]).then(function (r) {
-        var d = (r && r.data) || {};
-        var rows = plain(d.backups);
-        box.textContent = '';
-        if (!rows.length) { box.appendChild(h('p', { class: 'empty', text: t('panel.save.none') })); return; }
-        var tb = h('tbody');
-        rows.forEach(function (b) {
-          tb.appendChild(h('tr', null,
-            h('td', { class: 'num', text: String(b.at || '-') }),
-            h('td', { text: String(b.session || '-') + ' / ' + String(b.branch || 'main') }),
-            h('td', { class: 'num', text: 'r' + (b.revision || 0) }),
-            h('td', { class: 'num', text: (b.count || 0) + (b.total > b.count ? '/' + b.total : '') }),
-            h('td', { class: 'act' }, h('div', { class: 'acts' },
-              restoreBtn(function () {
-                confirmDlg(t('panel.save.restoreTitle'), t('panel.save.restoreBody', b.at), t('panel.save.restore')).then(function (ok) {
-                  if (!ok) return;
-                  run('save.restore', { id: b.id }, { msg: msg, busy: t('panel.save.restoring'), noRefresh: true,
-                    ok: function (r2) { var q = (r2 && r2.data) || {}; return t('panel.save.restoredOk', q.created || 0, q.skipped || 0); } });
-                });
-              })))));
-        });
-        box.appendChild(h('table', null, cols(['9rem', null, '5rem', '6rem', '8rem']),
-          h('thead', null, h('tr', null, h('th', { class: 'num', text: t('panel.save.colAt') }), h('th', { text: t('panel.save.colSession') }), h('th', { class: 'num', text: t('panel.git.colRev') }), h('th', { class: 'num', text: t('panel.save.colObjects') }), h('th', { class: 'act' }))), tb));
-        if (d.folder) box.appendChild(h('p', { class: 'muted cap', text: t('panel.save.folder', d.folder) }));
-      }, function (e) { box.textContent = ''; box.appendChild(h('p', { class: 'msg err', text: errText(e) })); });
-    }
-    fillBackups();
-    return sheet(t('panel.save.title'), { cls: 'c12' }, h('p', { class: 'muted', text: t('panel.save.hint') }), row, msg, box);
-  }
-
   /* snapshots */
   function diffItems(data) {
     var arr = Array.isArray(data) ? data : plain(data && (data.changes || data.entries || data.ops || data.items));
     var items = arr.map(function (x) {
       if (typeof x === 'string') return { verb: 'edited', id: '', text: x };
-      return { verb: verbOf(x.type || x.op || x.kind || x.verb || x.change), id: x.entityId || x.id || '', cls: x.class || '', text: x.text || (Array.isArray(x.fields) ? x.fields.join(', ') : ''), author: x.author || '' };
+      return { verb: verbOf(x.type || x.op || x.kind || x.verb), id: x.entityId || x.id || '', cls: x.class || '', text: x.text || '', author: x.author || '' };
     });
     var counts = { moved: 0, created: 0, deleted: 0, edited: 0 };
     items.forEach(function (x) { counts[x.verb] += 1; });
@@ -1162,27 +985,14 @@
           btn(t('panel.snap.diff'), 'sm', 'call:snapshot.diff', function () { doDiff(s.revision); }),
           btn(t('panel.git.restore'), 'sm danger', 'confirm:snapshot.restore', function () {
             confirmDlg(t('panel.git.restoreTitle'), t('panel.git.restoreBody', s.revision), t('panel.git.restore')).then(function (ok) {
-              if (!ok) return;
-              expect({ key: 'restore', busy: t('panel.git.restoring'), okText: t('panel.git.restoredOk', s.revision),
-                match: function (m) { return m.kind === 'snapshot.restored' && Number(m.revision) === Number(s.revision); } });
-              run('snapshot.restore', { rev: s.revision }, { pending: 'restore', noRefresh: true });
+              if (ok) run('snapshot.restore', { rev: s.revision }, { ok: t('panel.git.restoring') });
             });
           })))), fresh(s.revision)));
     });
     var lab = field('slabel', { maxlength: 64, placeholder: t('panel.snap.labelPh') });
     var smsg = msgLine();
     var sbtn = btn(t('panel.git.saveSnap'), 'primary', 'call:snapshot.save', function () {
-      var want = lab.value.trim();
-      /* an empty label is named by SQF: its answer says which, and the match follows it */
-      var sp = { key: 'save', btn: sbtn, msg: smsg, busy: t('panel.snap.saving'), okText: t('panel.snap.savedOk', want), label: want || null,
-        match: function (m) { return m.kind === 'snapshot.saved' && sp.label !== null && String(m.label) === sp.label; },
-        onOk: function () { S.f.slabel = ''; lab.value = ''; } };
-      expect(sp);
-      run('snapshot.save', { label: want }, { btn: sbtn, msg: smsg, pending: 'save', noRefresh: true,
-        onOk: function (r) {
-          var l = r && r.data && r.data.label;
-          if (l != null && expects.save === sp) { sp.label = String(l); sp.okText = t('panel.snap.savedOk', String(l)); }
-        } });
+      run('snapshot.save', { label: lab.value.trim() }, { btn: sbtn, msg: smsg, busy: t('panel.snap.saving'), ok: t('panel.git.saved'), onOk: function () { S.f.slabel = ''; lab.value = ''; } });
     });
     var lmsg = msgLine();
     var lbtn = btn(t('panel.snap.refresh'), '', 'call:snapshot.list', function () {
@@ -1197,34 +1007,17 @@
         : h('p', { class: 'empty', text: t('panel.git.noSnaps') }),
       h('div', { class: 'row', style: 'margin-top:1rem' }, lbtn,
         btn(t('panel.verify'), '', 'call:verify', function () { act('verify', [], t('panel.verifySent')); })), lmsg);
-    var kids = [save, list, savesSheet(false)];
+    var kids = [save, list];
     if (S.diff) kids.push(sheet(t('panel.snap.diffHead'), { cls: 'c12' }, diffBox(S.diff)));
     root.appendChild(h('div', { class: 'g12' }, kids));
     setSub(sessionSub((d && d.revision) || 0, plain(d && d.players).length));
   }
-  /** Own timeouts for the answers that arrive as server events, so no state can stay "running". */
-  var pendT = {};
-  function pendStart(kind, onTimeout) {
-    clearTimeout(pendT[kind]);
-    pendT[kind] = setTimeout(function () { pendT[kind] = 0; onTimeout(); }, 12000);
-  }
-  function pendEnd(kind) { clearTimeout(pendT[kind]); pendT[kind] = 0; }
   function doDiff(rev) {
-    var drid = newReqId();
-    S.diff = { state: 'run', rev: rev, reqId: drid };
+    S.diff = { state: 'run', rev: rev };
     repaint();
     run('snapshot.diff', { rev: rev }, {
-      reqId: drid,
       noRefresh: true,
-      /* pending: SQF asked the server (diff.get); the summary comes back as diff.state. */
-      onOk: function (r) {
-        var d = r && r.data;
-        if (d && d.pending) {
-          pendStart('diff', function () { if (S.diff && S.diff.state === 'run' && S.diff.rev === rev) { S.diff = { state: 'err', rev: rev, msg: t('panel.sessions.noReply') }; repaint(); } });
-          return;
-        }
-        S.diff = { state: 'ok', rev: rev, data: d }; repaint();
-      },
+      onOk: function (r) { S.diff = { state: 'ok', rev: rev, data: r && r.data }; repaint(); },
       onFail: function (r) { S.diff = { state: 'err', rev: rev, msg: failText(r) }; repaint(); }
     });
   }
@@ -1232,15 +1025,12 @@
   /* activity */
   function loadActivity() {
     if (!inSession()) return null;
-    if (S.f.actMode === 'history') return loadHistory();
     return Promise.all([
       B.query('activity', { sessionId: sid(), limit: 60 }),
       B.query('status', { sessionId: sid() }).then(function (s) { S.status = s; learnColors(s && s.clients); return s; }, function () { return null; })
     ]).then(function (r) { learnColors(r[0] && r[0].presence); ingestActivity(r[0]); return r[0]; });
   }
   function drawActivity(root, d, fresh) {
-    root.appendChild(h('div', { class: 'row hbar' }, modeSeg(d && d.mode === 'history' ? 'history' : 'feed')));
-    if (d && d.mode === 'history') return drawHistory(root, d, fresh);
     var entries = plain(d && d.entries);
     var many = {};
     entries.forEach(function (e) { many[e.branch || 'main'] = 1; });
@@ -1269,131 +1059,6 @@
       sheet(t('panel.activity.authors'), { cls: 'c4' }, authors.length ? wl : h('p', { class: 'muted', text: t('panel.activity.none') }),
         h('p', { class: 'muted cap', style: 'margin-top:.8rem', text: t('panel.activity.toastNote') }))));
     setSub(t('panel.activity.sub', tn('panel.plural.ops', (d && d.total) || 0)));
-  }
-
-  /* history: who changed what, per author, per kind and per object (the Activity view's second mode) */
-  var HKINDS = ['all', 'create', 'move', 'edit', 'delete', 'other'];
-  var HKIND_KEY = { all: 'panel.hist.kind.all', create: 'panel.hist.kind.create', move: 'panel.hist.kind.move', edit: 'panel.hist.kind.edit', delete: 'panel.hist.kind.delete', other: 'panel.hist.kind.other' };
-  var ENT_RE = /^[A-Za-z0-9_.:-]{1,64}$/;
-  function kindGroup(k) { return k === 'create' || k === 'move' || k === 'edit' || k === 'delete' ? k : 'other'; }
-  function modeSeg(cur) {
-    return seg([{ v: 'feed', label: t('panel.activity.modeFeed') }, { v: 'history', label: t('panel.activity.modeHistory') }], cur, function (v) {
-      S.f.actMode = v;
-      show(true);
-    }, 'act-mode');
-  }
-  function histParams(withEntity) {
-    var p = { sessionId: sid(), limit: 100 };
-    if (S.f.hBranch) p.branch = S.f.hBranch;
-    if (withEntity && S.f.hEntity) p.entityId = S.f.hEntity;
-    return p;
-  }
-  /** One query, one answer. A failure of the object lookup alone must not blank the timeline,
-      and a server without the view (or a branch deleted meanwhile) falls back instead of sticking. */
-  function loadHistory() {
-    var done = function (d, entityErr) {
-      learnColors(plain(d && d.authors).map(function (a) { return { name: a.name, color: a.color }; }));
-      if (!S.f.hBranch) ingestActivity(d);
-      return { mode: 'history', hist: d, entityErr: entityErr || '' };
-    };
-    return B.query('history', histParams(true)).then(function (d) { return done(d, ''); }, function (e) {
-      var m = String((e && e.message) || '');
-      if (m === 'unknown-branch' && S.f.hBranch) { S.f.hBranch = ''; toast(t('panel.hist.noBranch'), 'err'); return loadHistory(); }
-      if (m === 'bad-request' && S.f.hEntity) return B.query('history', histParams(false)).then(function (d) { return done(d, errText(e)); });
-      if (m === 'bad-view') { S.f.actMode = 'feed'; toast(t('panel.hist.oldServer'), 'err'); return loadActivity(); }
-      throw e;
-    });
-  }
-  function histRow(e, fresh, branchToo) {
-    var c = hexOf(e.color || colorOf(e.author));
-    var parts = String(e.text || '').split(/(ent_[0-9a-zA-Z]+)/).map(function (x) { return /^ent_/.test(x) ? h('span', { class: 'mono', text: x }) : x; });
-    return flash(h('li', { style: c ? '--pc:' + c : null, title: (e.type || '') + ' ' + (e.entityId || '') },
-      h('span', { class: 'rev', text: 'r' + e.revision }),
-      h('span', { class: 'what' }, pen(c), who(e.author || '?', c), h('span', null, parts),
-        tag(t(HKIND_KEY[kindGroup(e.kind)]), 'info'),
-        branchToo ? tag(e.branch || 'main', 'info') : null,
-        e.conflict ? tag(t('panel.activity.conflict'), 'err', 'warn') : null),
-      h('span', { class: 'when', text: ago(e.at) })), fresh && fresh(e.revision));
-  }
-  function drawHistory(root, d, fresh) {
-    var hd = (d && d.hist) || {};
-    var entries = plain(hd.entries);
-    var authors = plain(hd.authors);
-    var fa = S.f.hAuthor || '';
-    var fk = S.f.hKind || 'all';
-    var shown = entries.filter(function (e) { return (!fa || e.clientId === fa) && (fk === 'all' || kindGroup(e.kind) === fk); });
-    var ul = h('ul', { class: 'feed', id: 'hist-list' });
-    if (!entries.length) ul.appendChild(h('li', { class: 'empty', text: t('panel.hist.empty') }));
-    else if (!shown.length) ul.appendChild(h('li', { class: 'empty' }, h('span', { class: 'sp', text: t('panel.hist.noMatch') }),
-      btn(t('panel.hist.clear'), 'sm', 'local:hist-clear', function () { S.f.hAuthor = ''; S.f.hKind = 'all'; repaint(); })));
-    shown.forEach(function (e) { ul.appendChild(histRow(e, fresh, false)); });
-
-    var names = plain(hd.branches);
-    var bsel = null;
-    if (names.length > 1) {
-      bsel = h('select', { class: 'in', id: 'f-hbranch', 'aria-label': t('panel.hist.branch') });
-      names.forEach(function (n) { bsel.appendChild(h('option', { value: n, text: n })); });
-      bsel.value = hd.branch || 'main';
-      bsel.addEventListener('change', function () { S.f.hBranch = bsel.value; show(true); });
-    }
-    var kinds = seg(HKINDS.map(function (k) { return { v: k, label: t(HKIND_KEY[k]) }; }), fk, function (v) { S.f.hKind = v; repaint(); }, 'hist-kind');
-
-    var chips = h('div', { class: 'achips' });
-    authors.forEach(function (a) {
-      var c = hexOf(a.color || colorOf(a.name));
-      chips.appendChild(h('button', { type: 'button', class: 'achip', 'data-act': 'local:hist-author', 'aria-pressed': String(fa === a.clientId), style: c ? '--pc:' + c : null, title: t('panel.hist.authorTip', a.name),
-        onclick: function () { S.f.hAuthor = fa === a.clientId ? '' : a.clientId; repaint(); } },
-        pen(c), h('span', { text: a.name }), h('span', { class: 'n', text: String(a.count) }), h('span', { class: 'when', text: ago(a.lastAt) })));
-    });
-
-    root.appendChild(h('div', { class: 'g12' },
-      sheet(t('panel.hist.timeline'), { cls: 'c8', aux: bsel }, h('div', { class: 'hbar' }, kinds), ul,
-        hd.total > hd.window ? h('p', { class: 'muted cap', style: 'margin-top:.6rem', text: t('panel.hist.capped', hd.window, hd.total) }) : null),
-      h('div', { class: 'stack c4' },
-        sheet(t('panel.hist.byAuthor'), null, authors.length ? chips : h('p', { class: 'muted', text: t('panel.activity.none') })),
-        objectSheet(d, hd))));
-    setSub(t('panel.hist.sub', tn('panel.plural.ops', hd.total || 0), hd.branch || 'main'));
-  }
-  /** Look the entity up: the input is validated here, the server validates again. */
-  function lookupEntity(id, msg, input) {
-    id = String(id || '').trim();
-    var say = function (text) { msg.className = 'msg err'; msg.textContent = text; };
-    if (!id) return say(t('panel.hist.needId'));
-    if (!ENT_RE.test(id)) return say(t('panel.hist.badId'));
-    if (input && input.blur) input.blur();
-    msg.className = 'msg busy'; msg.textContent = t('panel.loading');
-    S.f.hEntity = id; S.f.hent = id;
-    show(false);
-  }
-  function objectSheet(d, hd) {
-    var ent = S.f.hEntity || '';
-    var msg = msgLine();
-    var input = field('hent', { placeholder: t('panel.hist.entityPh'), 'aria-label': t('panel.hist.object'), maxlength: '64', spellcheck: 'false' }, ent);
-    input.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') lookupEntity(input.value, msg, input); });
-    var useSel = btn(t('panel.hist.useSel'), 'sm', 'call:selection', function (ev) {
-      run('selection', [], { btn: ev.currentTarget, msg: msg, busy: t('panel.loading'), noRefresh: true, onOk: function (r) {
-        var u = plain(r && r.data && r.data.uuids).filter(function (x) { return typeof x === 'string' && ENT_RE.test(x); });
-        S.hsel = u;
-        if (!u.length) { msg.className = 'msg'; msg.textContent = t('panel.hist.nothingSel'); return; }
-        lookupEntity(u[0], msg, null);
-      } });
-    });
-    var go = btn(t('panel.hist.lookup'), 'sm', 'local:hist-lookup', function () { lookupEntity(input.value, msg, input); });
-    var forget = ent ? btn(t('panel.hist.clearEnt'), 'sm', 'local:hist-forget', function () { S.f.hEntity = ''; S.f.hent = ''; S.hsel = []; show(false); }) : null;
-    var body;
-    var eh = hd && hd.entity;
-    if (!ent) body = h('p', { class: 'muted', text: t('panel.hist.objectHelp') });
-    else if (d && d.entityErr) body = h('p', { class: 'msg err', text: t('panel.hist.entityFail', d.entityErr) });
-    else if (!eh || !eh.total) body = h('p', { class: 'muted', text: t('panel.hist.noEntity', ent) });
-    else {
-      var ul = h('ul', { class: 'feed', id: 'hist-entity' });
-      plain(eh.changes).forEach(function (e) { ul.appendChild(histRow(e, null, false)); });
-      body = h('div', null, h('p', { class: 'muted cap' }, h('span', { class: 'mono', text: eh.entityId }), ' ', tn('panel.plural.ops', eh.total)), ul);
-    }
-    var many = S.hsel.length > 1 ? h('div', { class: 'stack' },
-      h('p', { class: 'muted cap', text: t('panel.hist.selMany', S.hsel.length) }),
-      h('div', { class: 'chips' }, S.hsel.slice(0, 8).map(function (u) { return btn(u, 'sm', 'local:hist-pick', function () { lookupEntity(u, msg, null); }); }))) : null;
-    return sheet(t('panel.hist.object'), { cls: 'hobj' }, h('div', { class: 'row' }, input, go, useSel, forget), msg, many, body);
   }
 
   /* people */
@@ -1487,8 +1152,8 @@
     var prefMsg = msgLine();
     var prefRow = function (key, title, help) {
       var b = null;
-      var paint = function () { b.setAttribute('aria-pressed', String(!!prefs[key])); b.setAttribute('aria-checked', String(!!prefs[key])); b.textContent = prefs[key] ? t('panel.you.on') : t('panel.you.off'); };
-      b = btn('', 'swt', 'call:prefs.set:' + key, function () {
+      var paint = function () { b.setAttribute('aria-pressed', String(!!prefs[key])); b.textContent = prefs[key] ? t('panel.you.on') : t('panel.you.off'); };
+      b = btn('', '', 'call:prefs.set:' + key, function () {
         var a = {}; a[key] = !prefs[key];
         run('prefs.set', a, { btn: b, msg: prefMsg, noRefresh: true, onOk: function (r) {
           var d = (r && r.data) || {};
@@ -1497,7 +1162,7 @@
           if (S.info) { S.info.showPeers = prefs.showPeers; S.info.toasts = prefs.toasts; }
           paint();
         } });
-      }, { 'aria-pressed': 'true', role: 'switch', id: 'pref-' + key });
+      }, { 'aria-pressed': 'true', id: 'pref-' + key });
       paint();
       return h('div', { class: 'row', style: 'margin-top:.6rem;align-items:center' }, b, h('span', null, h('strong', { text: title }), h('br'), h('span', { class: 'muted cap', text: help })));
     };
@@ -1636,7 +1301,6 @@
     var on = !!(S.info && S.info.connected);
     root.appendChild(h('div', { class: 'g12' },
       sheet(null, { cls: 'c7 hero' },
-        markIcon('mark mark-xl'),
         h('h2', { text: v.label.addon + ' ' + v.addon }), h('p', { class: 'muted', text: t('panel.about.tagline') }), h('span', { class: 'stamp', text: t('panel.about.stamp') }),
         h('h3', { text: t('panel.about.how') }), h('p', { text: t('panel.about.howBody') }), h('p', { class: 'muted', text: t('panel.about.credit') })),
       h('div', { class: 'stack c5' },
@@ -1715,39 +1379,15 @@
   function revOf(v, data) {
     if (!data) return undefined;
     if (v === 'git' || v === 'snapshots') return Math.max(maxRev(data.branches, 'head'), maxRev(data.snapshots, 'revision'), Number(data.revision) || 0);
-    if (v === 'activity') return maxRev(data.mode === 'history' ? plain(data.hist && data.hist.entries) : data.entries, 'revision');
+    if (v === 'activity') return maxRev(data.entries, 'revision');
     return undefined;
   }
   /** Fetch, then draw only what changed. force = navigation or an explicit redraw. */
-  /* One fetch in flight per view. A refresh that arrives while it runs does NOT
-     replace it (that used to bump `seq`, so under steady presence traffic every
-     answer arrived "stale" and was dropped: the view stayed on Loading... for
-     good). It only sets `again`, and one more fetch runs when this one ends.
-     The flight is also abandoned after FLIGHT_MS, so a lost reply cannot hold
-     the view hostage: the queries have their own 8-10 s timeouts anyway. */
-  var FLIGHT_MS = 14000;
-  var flight = null;
   function show(force, skipInfo) {
-    if (!force && flight && flight.name === S.view && Date.now() - flight.at < FLIGHT_MS) {
-      flight.again = true;
-      return flight.p;
-    }
-    var f = { name: S.view, at: Date.now(), again: false, p: null };
-    flight = f;
-    var p = showNow(force, skipInfo);
-    f.p = p;
-    var end = function () {
-      if (flight === f) flight = null;
-      if (f.again) schedule(60);
-    };
-    p.then(end, end);
-    return p;
-  }
-  function showNow(force, skipInfo) {
     var my = ++seq;
     var view = V[S.view];
     var name = S.view;
-    return (skipInfo ? Promise.resolve() : loadInfo()).then(function () {
+    (skipInfo ? Promise.resolve() : loadInfo()).then(function () {
       if (my !== seq) return null;
       relabel();
       var i = S.info || {};
@@ -1832,8 +1472,6 @@
     if (info && info.lang && DATA.i18n[info.lang]) S.lang = info.lang;
     else if (/^fr/i.test(navigator.language || '') && !info) S.lang = 'fr';
     if (/!fr/.test(hash) && B.mode !== 'a3') S.lang = 'fr';
-    if (/!history/.test(hash) && B.mode !== 'a3') S.f.actMode = 'history';
-    if (/!obj/.test(hash) && B.mode !== 'a3') { S.f.hEntity = 'ent_44ab'; S.f.hent = 'ent_44ab'; }
     show(true, !!info);
     if (B.mode !== 'a3') previewHooks(hash);
   }
@@ -1855,38 +1493,7 @@
     if (S.view === 'sessions') schedule(300);
   });
   B.on('session.created', function (m) { if (m && m.code) { S.lastCode = String(m.code); toast(t('panel.sessions.created') + ' ' + S.lastCode, 'ok'); if (S.view === 'sessions') show(true); } });
-  B.on('server.error', function (m) {
-    if (!m) return;
-    var why = t('panel.err.server', m.code || '?') + (m.detail ? ' ' + m.detail : '');
-    var erid = typeof m.reqId === 'string' ? m.reqId : '';
-    /* with a reqId only the request it names ends; without one (old server) everything pending ends */
-    if (!erid || (S.wait && S.wait.reqId === erid)) endWait(false, why);
-    failExpects(why, erid);
-    /* a refused merge / diff must end too, not wait for a result that will never come */
-    if (S.merge && S.merge.state === 'run' && (!erid || S.merge.reqId === erid)) { pendEnd('merge'); S.merge = { state: 'err', data: {}, msg: why, from: S.merge.from, into: S.merge.into }; repaint(); }
-    if (S.diff && S.diff.state === 'run' && (!erid || S.diff.reqId === erid)) { pendEnd('diff'); S.diff = { state: 'err', rev: S.diff.rev, msg: why }; repaint(); }
-    toast(why, 'err');
-    schedule(400);
-  });
-  B.on('git.ack', onAck);
-  B.on('diff.state', function (m) {
-    if (!S.diff || S.diff.state !== 'run') return;
-    if (m && m.reqId && S.diff.reqId && m.reqId !== S.diff.reqId) return;
-    if (m && m.from != null && Number(m.from) !== Number(S.diff.rev)) return;
-    pendEnd('diff');
-    S.diff = { state: 'ok', rev: S.diff.rev, data: m };
-    repaint();
-  });
-  B.on('merge.result', function (m) {
-    if (!m) return;
-    if (S.merge && S.merge.state === 'run' && !(m.reqId && S.merge.reqId && m.reqId !== S.merge.reqId)) {
-      pendEnd('merge');
-      var n = plain(m.conflicts).length;
-      S.merge = { state: m.ok ? 'ok' : 'err', data: m, msg: m.ok ? '' : t('panel.err.server', 'merge-conflict') + ' (' + n + ')', from: S.merge.from || m.from, into: S.merge.into || m.into };
-      repaint();
-    }
-    schedule(300);
-  });
+  B.on('server.error', function (m) { if (m) endWait(false, t('panel.err.server', m.code || '?') + (m.detail ? ' ' + m.detail : '')); if (m) toast(t('panel.err.server', m.code || '?') + (m.detail ? ' ' + m.detail : ''), 'err'); });
   setInterval(function () { if (!document.hidden && !V[S.view].static) show(false); }, 6000);
   B.ready.then(function (info) { start(info); }, function () { start(null); });
   B.hello();

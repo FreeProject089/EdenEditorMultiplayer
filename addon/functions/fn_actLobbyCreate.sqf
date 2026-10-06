@@ -40,7 +40,6 @@
     // The lobby list of older servers reads `map`; kept in step with `world`.
     _m set ["settings", createHashMapFromArray [["map", _world], ["world", _world]]];
     uiNamespace setVariable ["EEM_panelJoinedSid", ""];
-    _m set ["reqId", (call EEM_fnc_actReqId)];
     [_m, ""] call EEM_fnc_identityAttach;
     ["EEM", "send", [([_m] call EEM_fnc_msgToJson)]] call EEM_fnc_extCall;
     diag_log text format ["[EEM] actLobbyCreate: %1 max %2 world=%3 mods=%4 password=%5", _vis, _max, _world, count _mods, _pass != ""];

@@ -12,7 +12,7 @@
  * asks for changes; it keeps no mission state of its own. */
 import { t } from './i18n.js';
 import {
-  $, el, sv, toast, api, post, every, ago, safeColor, colorFor, displayName, rememberPerson,
+  $, el, sv, toast, api, post, every, ago, peerColors, safeColor, toHexColor, authorColor,
   busy, setStatus, confirmClick, button, errText
 } from './kit.js';
 
@@ -61,7 +61,7 @@ function gitEmpty(tbody, cols, text) {
 
 function dot(color, inline) {
   const d = el('span', 'act__dot' + (inline ? ' act__dot--inline' : ''));
-  const c = safeColor(color) || (/^var\(--peer-[0-7]\)$/.test(String(color)) ? String(color) : '');
+  const c = safeColor(color);
   if (c) d.style.setProperty('--au', c);
   return d;
 }
@@ -99,7 +99,7 @@ function renderMetro() {
   const X1 = W - 170; // room on the right for the label of a branch that ends at the newest revision
   const LANE = 50;
   const TOP = 64;
-  const H = TOP + others.length * LANE + 60;
+  const H = TOP + others.length * LANE + 44;
   const xOf = (rev) => X0 + ((Number(rev) || 0) / maxRev) * (X1 - X0);
   const laneY = (i) => TOP + i * LANE; // 0 is main
   const svg = sv('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'presentation', focusable: 'false' });
@@ -117,7 +117,7 @@ function renderMetro() {
       svg.appendChild(b);
     }
   };
-  lane('main', byName(mainB && mainB.by), mainY);
+  lane('main', mainB && mainB.by ? mainB.by : '', mainY);
 
   const laneOf = new Map([['main', 0]]);
   others.forEach((b, i) => {
@@ -126,7 +126,7 @@ function renderMetro() {
     const xb = xOf(b.base);
     const xh = Math.max(xOf(b.head), xb + 46);
     const g = sv('g', {});
-    g.style.setProperty('--au', colorFor(byPerson(b.by) || b.name));
+    g.style.setProperty('--au', authorColor(b.by || b.name));
     g.appendChild(sv('path', { d: 'M' + xb + ' ' + mainY + ' C' + (xb + 22) + ' ' + mainY + ' ' + (xb + 4) + ' ' + y + ' ' + (xb + 30) + ' ' + y + ' H' + xh, class: 'm-fork' }));
     g.appendChild(sv('circle', { cx: xb, cy: mainY, r: 5.5, class: 'm-dot' }));
     g.appendChild(sv('circle', { cx: xh, cy: y, r: 6, class: 'm-dot m-dot--head' }));
@@ -138,7 +138,7 @@ function renderMetro() {
     lbl.textContent = text;
     g.appendChild(lbl);
     svg.appendChild(g);
-    lane(b.name, byName(b.by), y);
+    lane(b.name, b.by || '', y);
   });
 
   const seen = new Set();
@@ -149,7 +149,7 @@ function renderMetro() {
     if (seen.has(key)) continue;
     seen.add(key);
     const g = sv('g', {});
-    g.style.setProperty('--au', colorFor({ name: e.author, clientId: e.clientId, color: e.color }));
+    g.style.setProperty('--au', authorColor(e.author));
     const d = sv('circle', { cx: xOf(e.revision), cy: laneY(li), r: 4.2, class: 'm-dot' });
     const ttl = sv('title', {});
     ttl.textContent = 'r' + e.revision + ' · ' + (e.author || '?') + ' · ' + (e.text || e.type || '');
@@ -176,9 +176,9 @@ function renderMetro() {
     svg.appendChild(g);
   }
 
-  const a0 = sv('text', { x: X0, y: H - 8, class: 'm-txt m-txt--dim' });
+  const a0 = sv('text', { x: X0, y: H - 10, class: 'm-txt m-txt--dim' });
   a0.textContent = 'r0';
-  const a1 = sv('text', { x: X1, y: H - 8, class: 'm-txt m-txt--dim', 'text-anchor': 'end' });
+  const a1 = sv('text', { x: X1, y: H - 10, class: 'm-txt m-txt--dim', 'text-anchor': 'end' });
   a1.textContent = 'r' + maxRev;
   svg.append(a0, a1);
   host.appendChild(svg);
@@ -284,12 +284,6 @@ function fillSelect(sel, names, keep) {
   if (names.includes(want)) sel.value = want;
 }
 
-/** A branch records its author by client id: the person it stands for. */
-function byPerson(by) {
-  const id = String(by || '');
-  return ((con.git && con.git.players) || []).find((p) => p && p.clientId === id) || (id ? { clientId: id } : null);
-}
-function byName(by) { const p = byPerson(by); return p ? displayName(p) : ''; }
 function playersOf() {
   return ((con.git && con.git.players) || []).filter((p) => p && p.clientId);
 }
@@ -305,7 +299,7 @@ function fillBranchForms() {
   const keep = con.who || who.value;
   who.replaceChildren();
   for (const p of playersOf()) {
-    const o = el('option', null, displayName(p) + (p.branch ? ' (' + p.branch + ')' : ''));
+    const o = el('option', null, p.name + (p.branch ? ' (' + p.branch + ')' : ''));
     o.value = p.clientId;
     who.appendChild(o);
   }
@@ -328,7 +322,7 @@ function renderBranches(rows, byBranch) {
     tr.appendChild(el('td', 'num', String(b.base)));
     tr.appendChild(el('td', 'num', String(b.head)));
     tr.appendChild(el('td', 'num', String(b.commits)));
-    tr.appendChild(el('td', null, byName(b.by) || '-'));
+    tr.appendChild(el('td', null, b.by || '-'));
 
     const acts = el('td', 'rowacts');
     const sw = button(t('launcher.br.switch'), 'btn--ghost btn--sm con-mut', () => switchBranch(sw, b.name));
@@ -535,7 +529,7 @@ async function loadGit() {
  *  description function, one place where an op type can be worded wrongly. */
 function actText(row) {
   const li = el('div', 'act__text');
-  li.appendChild(el('b', null, displayName(row)));
+  li.appendChild(el('b', null, row.author));
   li.appendChild(document.createTextNode(' ' + row.text + ' '));
   li.appendChild(el('span', 'act__when', ago(row.at)));
   return li;
@@ -584,18 +578,18 @@ function renderPeople(ps, players) {
   };
   for (const p of ps) {
     shown.add(p.clientId);
-    rememberPerson(p);
-    const c = colorFor(p);
+    const c = toHexColor(p.color);
+    if (p.name && c) peerColors.set(String(p.name), c);
     const bits = [];
     if (p.editing) bits.push(t('launcher.con.editing', p.editing));
     if (Array.isArray(p.selection) && p.selection.length) bits.push(t('launcher.con.selected', p.selection.length));
     const pl = connected.get(p.clientId);
-    line(displayName(p), c, p.role, bits.join(' · '), p.clientId, pl && pl.branch ? pl.branch : '');
+    line(p.name, c, p.role, bits.join(' · '), p.clientId, pl && pl.branch ? pl.branch : '');
   }
   // Present in the session but with no presence yet (just joined, not moved).
   for (const p of players || []) {
     if (shown.has(p.clientId) || p.connected === false) continue;
-    line(displayName(p), colorFor(p), p.role, '', p.clientId);
+    line(p.name, peerColors.get(String(p.name)) || '', p.role, '', p.clientId);
   }
 }
 
@@ -604,7 +598,7 @@ function renderAct(d) {
   const feed = $('#actFeed');
   const entries = d.entries || [];
   const ps = d.presence || [];
-  for (const p of ps) rememberPerson(p);
+  for (const p of ps) { const c = toHexColor(p.color); if (p.name && c) peerColors.set(String(p.name), c); }
   toastNew(entries);
 
   feed.replaceChildren();
@@ -613,7 +607,7 @@ function renderAct(d) {
   } else {
     entries.forEach((row) => {
       const li = el('li', 'act__row');
-      li.style.setProperty('--au', colorFor({ name: row.author, clientId: row.clientId, color: row.color }));
+      li.style.setProperty('--au', authorColor(row.author));
       if (row.branch && row.branch !== 'main') li.classList.add('act__row--branch');
       if (row.conflict) li.classList.add('act__row--conflict');
       li.appendChild(el('span', 'act__rev', 'r' + row.revision));
@@ -632,8 +626,8 @@ function renderAct(d) {
     const tr = el('tr');
     const nm = el('td', null);
     const d2 = el('span', 'act__dot act__dot--inline');
-    d2.style.setProperty('--au', colorFor(a));
-    nm.append(d2, document.createTextNode(displayName(a)));
+    d2.style.setProperty('--au', authorColor(a.name));
+    nm.append(d2, document.createTextNode(a.name));
     tr.appendChild(nm);
     tr.appendChild(el('td', 'num', String(a.ops)));
     tr.appendChild(el('td', 'num', String(a.entities)));
@@ -704,14 +698,11 @@ function renderClients(list, message, blocked) {
   if (!listening.list.length) { box.appendChild(el('div', 'act__peer', t('launcher.act.noClients'))); return; }
   for (const c of listening.list) {
     const row = el('div', 'act__peer');
-    const who = playersOf().find((q) => q.clientId === c.clientId) || { clientId: c.clientId };
-    row.appendChild(dot(colorFor(who)));
-    const nm = el('b', who.name ? null : 'mono', displayName(who));
-    nm.title = c.clientId;
-    row.appendChild(nm);
+    row.appendChild(dot(''));
+    row.appendChild(el('b', 'mono', c.clientId));
     row.appendChild(el('span', null, c.listening ? t('launcher.act.listening') : (c.sessionId || t('launcher.act.placed'))));
     if (c.listening) {
-      const b = button(t('launcher.act.place'), 'btn--ghost btn--sm', () => clientToJoin(b, c.clientId, (code.value || '').trim(), displayName(who)));
+      const b = button(t('launcher.act.place'), 'btn--ghost btn--sm', () => clientToJoin(b, c.clientId, (code.value || '').trim(), c.clientId));
       row.appendChild(b);
     }
     box.appendChild(row);

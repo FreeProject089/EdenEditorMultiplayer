@@ -12,8 +12,8 @@
     // queued, so it is correct whether collect3DENHistory runs its block
     // synchronously or deferred.
     params ["_uuid", ["_kind", ""]];
-    private _ent = [_uuid] call EEM_fnc_edenAny;
-    if (!([_ent] call EEM_fnc_entAlive)) exitWith {
+    private _ent = [_uuid] call EEM_fnc_edenOfUuid;
+    if (isNull _ent) exitWith {
         diag_log text format ["[EEM] baselineSet SKIP uuid=%1 (entity unresolved)", _uuid];
     };
     private _edenId = get3DENEntityID _ent;
@@ -27,16 +27,9 @@
     };
     if (_kind isEqualType "") then {
         if (_kind != "") then {
-            private _k = (missionNamespace getVariable ["EEM_kindsList", ["Object", "Group", "Trigger", "Logic", "Waypoint", "Marker", "Layer"]]) find _kind;
+            private _k = (missionNamespace getVariable ["EEM_kindsList", []]) find _kind;
             if (_k >= 0) then { _ci = _k; };
         };
     };
-    // A group, waypoint or marker is identified by its shape, not by the kind the
-    // caller named (applyDispatch passes the payload kind, which may be absent).
-    private _ra = [_ent] call EEM_fnc_resolveAny;
-    if ((_ra select 0) != "Object") then {
-        private _sk = (missionNamespace getVariable ["EEM_kindsList", ["Object", "Group", "Trigger", "Logic", "Waypoint", "Marker", "Layer"]]) find (_ra select 0);
-        if (_sk >= 0) then { _ci = _sk; };
-    };
-    private _h = [_ent, _ci] call EEM_fnc_hashAny;
+    private _h = [_ent] call EEM_fnc_hashEntity;
     _base set [_key, [_uuid, _h select 0, _h select 1, _ent, _ci]];

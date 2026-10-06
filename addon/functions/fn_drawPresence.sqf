@@ -16,8 +16,7 @@
     // marker flicker at 2 Hz, because a Draw3D primitive lives for one frame only.
     if (!(missionNamespace getVariable ["EEM_showPeers", true])) exitWith { false };
     private _peers = missionNamespace getVariable ["EEM_peerDraw", createHashMap];
-    private _lockDraw = missionNamespace getVariable ["EEM_lockDraw", []];
-    if (((count _peers) == 0) && {(count _lockDraw) == 0}) exitWith { false };
+    if ((count _peers) == 0) exitWith { false };
     private _now = diag_tickTime;
     private _eye = ASLToAGL (getPosASL get3DENCamera);
     private _boxLeft = missionNamespace getVariable ["EEM_peerMaxBoxes", 30];
@@ -71,20 +70,4 @@
             };
         };
     } forEach _peers;
-    // Lock badges: an entity another user holds a lock on, in the OWNER's colour
-    // (EEM_lockDraw is built once per lock.state by fn_onLockState). A hash lookup and
-    // one position read per lock, capped at 16 per frame.
-    private _lockLeft = 16;
-    {
-        if (_lockLeft > 0) then {
-            private _le = [(_x select 0)] call EEM_fnc_edenOfUuid;
-            if ((!isNull _le) && {_le isEqualType objNull}) then {
-                private _lp = ASLToAGL (getPosWorld _le);
-                if ((_eye distance _lp) < _maxDist) then {
-                    _lockLeft = _lockLeft - 1;
-                    drawIcon3D [_tex, (_x select 1), [(_lp select 0), (_lp select 1), ((_lp select 2) + 2.2)], 0.9, 0.9, 0, (_x select 2), 2, 0.035, "RobotoCondensed", "center"];
-                };
-            };
-        };
-    } forEach _lockDraw;
     true
