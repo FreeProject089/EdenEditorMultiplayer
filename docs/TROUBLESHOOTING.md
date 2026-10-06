@@ -266,3 +266,77 @@ Lire la notification Eden, puis `[EEM] openConsole: ... result=<x>` dans le RPT.
 | `extension too old` | DLL anterieure a 1.3.0, `openConsole` inconnu | reconstruire et recopier `EEM_x64.dll` (docs/BUILD.md) |
 | page ouverte mais `denied` / rien dans Sessions | le serveur a un jeton administrateur | saisir le code de session, ou le jeton, dans la console |
 
+
+---
+
+## `Config : some input after EndOfFile`, l'addon n'est pas charge
+
+Le RPT refuse tout l'addon au demarrage et aucun `[EEM]` n'apparait. Cause : un
+`};` en trop dans `addon/config.cpp` ferme le fichier trop tot. Lancer
+`node tools/config_lint.cjs` (il lit le fichier entier) et corriger la ligne
+signalee. Voir AGENTS.md §4.19.
+
+---
+
+## Le panneau reste sur `Loading`, ou ne charge rien (`regex_error`)
+
+1. Le RPT contient `regex_error` : une entree de `allowedHTMLLoadURIs` a un
+   antislash simple. Les entrees sont des regex : doubler l'antislash ou utiliser
+   `/` (AGENTS.md §4.18).
+2. Le panneau s'ouvre mais une vue reste sur `Loading` apres quelques secondes
+   avec des pairs connectes : reponse jetee comme « perimee » sous les
+   rafraichissements de presence. Corrige le 2026-10-06 (une seule requete en vol
+   par vue) ; si ca revient, le panneau est plus ancien que cba8a4d. Reconstruire.
+3. Aucun toast ne s'affiche jamais : meme date, `appendChild` recevait trois
+   noeuds, la boite de toasts n'etait pas dans la page.
+4. Une action affiche un succes puis une erreur : l'ancien code prenait
+   `requested` pour un succes ; le panneau attend maintenant l'evenement du
+   serveur (12 s de silence = echec).
+
+---
+
+## Host / Join attend indefiniment (plusieurs minutes)
+
+Cause historique (corrigee le 2026-10-01) : `connect()` repondait `ok` avant que
+la socket existe ; la trame restait dans l'outbox et partait a la connexion
+suivante. Si ca se reproduit : le serveur est-il joignable depuis cette machine ?
+L'extension doit maintenant repondre une erreur visible. Verifier la version de
+`EEM_x64.dll` dans `@EEM` (un `EEM_x64.dll` oublie a la racine d'Arma est ignore).
+En mode LAN, lancer le serveur avec le mode LAN activé.
+
+---
+
+## Le lancement automatique n'ouvre pas Eden / mauvais terrain
+
+1. Aucune ligne `[EEM]` dans le RPT et le jeu reste au menu : le hook du menu doit
+   etre un `preStart` ; `preInit` ne tourne qu'au demarrage d'un monde (§4.22).
+2. `intent: none` ou `role=join server=(none)` : l'intention est lue dans
+   `%LOCALAPPDATA%\EEM\intents\<profil>.json` (`default.json` par defaut), champs
+   `role` et `serverUrl`. Les noms `action` et `url` sont de l'ancienne ebauche
+   (§4.25).
+3. Eden s'ouvre sur le dernier terrain du profil, pas sur celui de l'intention :
+   avec une scene vide, EEM quitte Eden et rouvre sur le bon terrain ; avec des
+   entites, il demande au lieu de tout jeter. Un joueur sur le mauvais terrain est
+   refuse par le serveur.
+4. Le jeu ne bouge plus pendant le chargement, sans erreur : la fenetre n'a pas le
+   focus (meme avec `-noPause`). La mettre au premier plan.
+5. `-editor` est ignore et un ecran Welcome s'affiche : profil neuf. Le passer une
+   fois a la main ; garder des profils persistants.
+
+---
+
+## Deux Arma sur le meme PC : le second meurt ou n'a pas d'interface
+
+Mesure le 2026-10-06 : meme exe en seconde instance = arret apres
+`Initializing stats manager` ; `-client` = pas d'interface ; une exe renommee a
+marche une fois, pas de facon fiable. Ce n'est pas un bug d'EEM : un vrai test
+multijoueur demande **deux PC** (AGENTS.md §4.24).
+
+---
+
+## `AT15c` echoue ou le redo ne cree rien
+
+Cause historique : un objet cree depuis une entite vivante portait `kind="Group"`
+(`all3DENEntities` met les objets a l'index 0, pas 6) et `create3DENEntity` ne
+cree rien sans erreur. Si ca revient, chercher dans le RPT `applyCreate creating
+... kind=` : il doit dire `Object`. Voir AGENTS.md §4.20.

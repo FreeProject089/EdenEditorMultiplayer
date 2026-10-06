@@ -426,104 +426,194 @@ le create differe n'atterrisse. Il ne supprimait donc rien, et la build
 @EEM-TEST laissait un soldat dans la scenar de l'operateur a chaque run. Un
 test qui corrompt ce qu'il mesure est plus mauvais qu'un test rouge.
 
+### 4.18 `allowedHTMLLoadURIs` : chaque entree est une regex
+
+Mesure le 2026-09-30 en ouvrant le panneau `CT_WEBBROWSER`. Les entrees de
+`allowedHTMLLoadURIs` sont **compilees comme des expressions regulieres**. Un
+antislash simple (`file:\EEM\...`) leve `regex_error` et rien ne se charge.
+
+-> doubler l'antislash, ou utiliser `/`. Le RPT dit `regex_error`, pas le nom de
+l'entree fautive : tester chaque entree seule.
+
+### 4.19 Un `};` en trop dans `config.cpp` fait refuser TOUT l'addon
+
+```
+Config : some input after EndOfFile
+```
+
+Un `};` orphelin (reste d'un decoupage de bloc, cf. §4.13) ferme le fichier trop
+tot. Le moteur ne charge pas l'addon, et ce n'est visible qu'au demarrage du jeu.
+`tools/config_lint.cjs` verifie desormais **le fichier entier**, plus seulement
+le bloc `RscDisplayEEM`. Un linter qui ne regarde qu'un bloc ne peut pas juger
+le fichier.
+
+### 4.20 `all3DENEntities` : l'objet est a l'index 0, pas 6
+
+Mesure dans le RPT du 2026-09-29
+(`shape all3DENEntities=[[1,["OBJECT"]],[1,["GROUP"]],...]`).
+`EEM_kindsList` supposait 6 : tout soldat portait alors `kind="Group"` et
+`create3DENEntity ["Group","B_Soldier_F",...]` ne cree rien, sans une ligne de
+log. C'etait la cause de AT15c (§4.17 accusait la file a tort). Corrige le
+2026-09-30, AT15c **PASS**.
+
+-> Une constante d'index lue dans un moteur se mesure (`diag_log` de la forme)
+avant d'etre codee. Et quand une cause est reputee « non isolable », c'est
+souvent que la vraie cause n'est pas encore trouvee.
+
+### 4.21 `connect()` repondait `ok` avant que la socket existe
+
+Mesure le 2026-10-01 : le panneau « Host » attendait onze minutes. La commande
+`connect` repondait `ok` des que son thread demarrait ; le serveur etait
+injoignable, la trame restait dans l'outbox et etait rejouee a la connexion
+suivante. L'extension rapporte maintenant l'etat reel de la socket, abandonne
+les trames `create`/`join` perimees, et toute action echoue visiblement si la
+socket est tombee.
+
+-> Un `ok` qui signifie « demande acceptee » n'est pas un `ok` qui signifie
+« fait ». Ne jamais afficher un succes sur un accuse de reception (cf. §4.23).
+
+### 4.22 `preInit` ne tourne qu'au demarrage d'un monde
+
+Un watcher du menu principal lance depuis `preInit` ne tourne jamais tant que
+le jeu reste sur le menu : le RPT n'a alors **aucune** ligne `[EEM]` (mesure
+quand `-editor` etait ignore). Le hook du menu principal est une fonction
+`preStart` (mesure le 2026-10-06 : `preStart` journalise avant le menu,
+AT41a et AT41b PASS).
+
+### 4.23 Panneau web : reponses « perimees » jetees sous rafale de rafraichissements
+
+`show()` incrementait un numero de sequence a chaque appel et jetait toute reponse
+qui n'etait plus la derniere. La presence des pairs rafraichit la page plusieurs
+fois par seconde : des que l'aller-retour depassait cet intervalle, **toute**
+reponse etait perimee et la vue restait sur « Loading ». Regle : **une seule
+requete en vol par vue**, un rafraichissement arrive entre-temps est rejoue
+apres. Reproduit avec un shim qui repond avec les vraies formes SQF et la vraie
+latence : 7 flux sur 7 echouaient, 13 sur 13 passent.
+
+Deux corollaires du meme jour (2026-10-06) :
+
+- Une action n'est « faite » que quand le **serveur** le dit (evenement propre,
+  apparie sur nom de branche, libelle ou revision ; fin sur erreur ou apres
+  12 s de silence). Un `requested` de SQF n'est qu'un accuse.
+- `appendChild` ne prend qu'un noeud. `buildShell` en passait trois : la boite
+  de toasts n'a **jamais** ete dans la page, aucun toast n'a jamais ete visible.
+  Un JS qui ne leve pas n'est pas un JS qui fait ce qu'il dit.
+
+### 4.24 Deux instances d'Arma sur un PC : ne pas s'acharner
+
+Mesures du 2026-10-06 (`tools/test_duo`) :
+
+- la meme exe en seconde instance meurt juste apres `Initializing stats manager` ;
+- `-client` tourne sans interface ;
+- une copie renommee de l'exe a demarre une fois a la main, pas de facon fiable
+  dans le test complet ;
+- une fenetre Arma sans focus **cale pendant le chargement**, meme avec
+  `-noPause` (aucune erreur dans le RPT) ;
+- un profil neuf affiche un ecran Welcome qui bloque `-editor` : garder deux
+  profils persistants ;
+- le script de PID decoupait sur la lettre `s` au lieu des espaces et annoncait
+  « les deux Arma sont fermes » alors qu'ils tournaient.
+
+-> De vrais tests multijoueur demandent **deux PC**. Ce qu'un seul PC prouve :
+serveur + un Arma reel + un pair scripte (`test_live.bat`).
+
+### 4.25 Intention de lancement : un fichier par profil
+
+`%LOCALAPPDATA%\EEM\intents\<profil>.json` (`default.json` pour un lancement
+normal), champs **`role`** et **`serverUrl`**. Les noms `action` et `url`
+(ebauche) sont gardes un temps a cote. Mesure : avec les anciens noms, A lisait
+l'intention mais journalisait `role=join server=(none)`. Un nom de champ ecrit
+par un outil et lu par un autre est un contrat : le tester des deux cotes.
+
 ## 6. Mesurer avant de conclure
 
-`fn_autotest.sqf` couvre AT1 → AT19. Chaque test écrit son résultat dans le
+`fn_autotest.sqf` couvre AT1 → AT41. Chaque test écrit son résultat dans le
 log et incrémente `pass`/`fail`/`skip`. Le compte final est ce qu'on regarde en
 premier.
 
-État au 2026-09-28, **run réel le plus récent** :
+État au 2026-10-06, **dernier run réel** (Eden, `-editor`, `test_game.bat`) :
 
 ```
-DONE pass=31 fail=0 skip=3 failed=[]
-  AT15c redone        SKIP   (voir §4.17, file partagee : non isolable ici)
+DONE pass=67 fail=0 skip=3 failed=[]
   AT16b missionRestore SKIP  (voir §4.9, le moteur ne persiste pas)
-  AT17  pair           SKIP   (aucun pair attache)
+  AT17  pair           SKIP  (aucun pair attache)
+  + un troisieme SKIP : lire la ligne dans le log du run
 ```
 
-`fail=0` est un résultat réel, pas un affaiblissement : le seul test rouge
-est devenu un SKIP **avec la mesure qui l'explique** dans le log, et le bug
-qu'il masquait (un soldat laissé dans la scenar a chaque run) est corrige.
+`fail=0` est un résultat réel. Trajectoire, pour ne pas la lire comme une
+régression : 27/1/2 (09-27) → 31/0/3 (09-28) → 32/0/3 (09-29) → 51/0/2 (10-01,
+AT15c PASS) → 65/0/3 (avec le hook preStart, AT41a/AT41b PASS) → 67/0/3.
 
-Historique — état au 2026-09-27, `pass=27 fail=1 skip=2` :
+**Résolu depuis le 2026-09-28 :**
 
-| Test | Avant | Cause |
-|---|---|---|
-| AT6c `gapOrder` | FAIL → **PASS** | wrapper `setAttrSafe` corrigé |
-| AT18b `wrapperSetPosition` | FAIL → **PASS** | idem — c'est le bug critique |
-| AT18c `varArrayMatchesLiteral` | nouveau → **PASS** | tableau de variables == littéral |
-| AT16b `missionRestore` | FAIL → **SKIP** | le moteur ne persiste pas, voir §4.7 |
+- `AT15c redone` : cause racine = les objets étaient mappés sur le kind `Group`
+  (`all3DENEntities` index 0 = objets, cf. §4.20). **PASS.** L'hypothèse de la
+  file partagée (§4.17) était fausse quant à la cause ; la règle d'isolement
+  d'un test reste valable.
+- `AT15b redone` : plus de FAIL dans les runs.
+- Rendu du dialogue : il n'y a plus de dialogue à 95 contrôles ; l'interface est
+  un panneau HTML dans un `CT_WEBBROWSER`, qui **fonctionne dans Eden** (mesuré le
+  2026-09-29, panneau HELLO ~0,3 s, AT21). « Eden n'a pas de webview » était faux.
+- `-editor` ouvre Eden sans clic ni focus (2026-09-29) : les écrans île /
+  composition de l'ancien §6c ne bloquent plus les runs automatiques.
 
-AT15b `redone` reste un vrai défaut : le redo est soumis mais l'état ne revient
-pas. Non diagnostiqué.
+**Ce qui n'est toujours PAS vérifié** (ne pas écrire « ça marche » pour eux) :
 
-**Ce qui n'est PAS verifie au 2026-09-27 (ne pas lire `27/1/2` comme couvrant
-tout) :** le run de reference ci-dessus date d'avant l'ajout du 4e onglet `YOU`
-(pastilles de couleur, pseudo) et avant la refonte d'ABOUT en 14 `RscText`. Le
-dernier lancement a confirme ce qui pouvait l'etre sans ouvrir Eden :
+- le fantôme live (drag + sélection, `live.update`, 10 Hz) entre **deux vrais
+  clients** : testé côté serveur et avec un pair scripté, jamais vu entre deux Arma ;
+- les étapes du menu principal qui ouvrent Eden seules (Editor → terrain →
+  Continue) : le hook `preStart` est mesuré, les étapes elles-mêmes **ne le sont
+  pas dans le moteur** ;
+- l'ouverture sur le terrain de l'intention (86f0e5e) : un run a calé pendant le
+  chargement, fenêtre sans focus, sans erreur RPT ;
+- la corrélation par identifiant de requête (en cours) ;
+- tout test à deux joueurs réels (cf. §4.24).
 
-```
-21:44:16 @EEM-TEST\addons\eem.pbo charge
-21:44:23 [EEM] preInit: defaults ready
-0 erreur, 0 "XML parsing error"
-```
+## 6b. Ce qui reste, dans l'ordre
 
-L'autotest n'a pas demarre parce que **le monde n'a pas ete ouvert** — Eden ne
-s'ouvre pas tout seul sur ce poste, et un clic automate atterrit sur le
-selecteur de monde (§4.11). Donc pour l'onglet `YOU` et ABOUT : config et SQF
-valides au chargement, **rendu non confirme**. Ne pas ecrire « ca marche » tant
-qu'un `DONE` et une capture ne sont pas la.
+État au 2026-10-06. Coûts et détail dans `docs/TODO.md`.
 
-## 6b. Ce qui reste ouvert, et dans quel ordre
+1. Vérifier le fantôme live et le multijoueur réel sur **deux PC**
+   (drag, sélection, join par intention).
+2. Vérifier dans le moteur les étapes menu principal → Eden (3 essais, 90 s,
+   un log par étape) et l'ouverture sur le terrain de l'intention.
+3. Terminer la corrélation par id de requête (une action = une réponse, sans
+   appariement par nom).
+4. Brancher `t()` dans le launcher ; le choix du dossier Arma demande encore un
+   redémarrage (Play, lui, lance bien `arma3_x64.exe`).
+5. « Qui a bougé quoi » : historique par auteur, sélection colorée par auteur.
+6. Langues au-delà de EN/FR ; logs client structurés ; bornes du dessin de présence.
+7. Bloqué de l'extérieur : Workshop (aucune paire `.bikey`, **ne pas en créer**),
+   push/PR (aucun remote), `AT16b`/`AT17` (moteur, §4.9).
 
-Etat au 2026-09-27, apres la refonte i18n / picker / typo.
+### Ce qui a été fait récemment (pour ne pas le refaire)
 
-| Item | Etat | Note |
-|---|---|---|
-| `AT15b redone` | **FAIL** | seul vrai defaut moteur connu ; le redo est soumis mais l'etat ne revient pas |
-| rendu du dialogue a l'ecran | **non verifie** | le dernier run n'a pas atteint l'editeur 3D (bloque sur l'ecran de composition du monde) ; cf. §6c |
-| diffs / activite par utilisateur en Eden | absent | la presence dessine position + edition ; pas de « qui a bouge quoi », ni d'historique par auteur |
-| selection d'entites coloured par auteur | absent | la selection d'un pair est un halo vert uniforme |
-| couleur libre hors palette | refuse, voulu | `sanitizeColor` n'accepte que les 40 cellules ; un hex libre demanderait de rouvrir ce choix |
-| i18n : au-dela de EN/FR | absent | la table est extensible (`LANGS`), aucune autre langue |
-| `launcher` : actions partielles | ouvert | « Play » ne lance pas Arma, le choix du dossier Arma demande un redemarrage |
-| `launcher` : `t()` non branche | ouvert | `i18n.js` existe et est teste, mais aucun libelle du launcher ne l'appelle encore |
-| `AT17` (test pair) | SKIP | le canal mission-attribute ne persiste pas en session non sauvegardee ; voir §4.9 |
-| Workshop | bloque | aucune paire `.bikey` ; ne pas en creer sans demande explicite |
-| push / PR | impossible | aucun remote configure |
+- **Panneau HTML dans Eden** (`CT_WEBBROWSER`), noyau de sync corrigé dessous
+  (ca35b4d). `config_lint` vérifie le fichier entier (§4.19).
+- **Serveur durci** : identité liée à la connexion, ops validées par type, bornes
+  partout (1752643) ; launcher verrouillé sur son origine, jeton CSRF (a9d9ab7) ;
+  caméras de présence hors monde refusées (9c20957).
+- **Vocabulaire `session.*`** unique, plus de `lobby.*` (a3bc41a).
+- **Lancement** : Play démarre `arma3_x64.exe` sans BattlEye, DLL livrée dans
+  `@EEM` (ea19f90) ; intention par profil (§4.25) ; hook `preStart` (§4.22).
+- **Live** : `live.update` relayé aux autres membres seulement, jamais stocké,
+  débit limité (97b00b9).
+- **Panneau** : une requête en vol par vue, actions confirmées par le serveur,
+  toasts visibles (§4.23). Balayage e2e : 139 contrôles launcher, 369 panneau,
+  aucun mort.
+- **i18n** (100 clés × 2 langues, `tools/gen_i18n.cjs`), **picker** 40 cellules,
+  **typo**, **thème** : inchangés, imposés par `theme.test.mjs`.
 
-### Ce qui a ete fait recemment (pour ne pas le refaire)
 
-- **i18n** : `i18n/strings.json` est la source, `tools/gen_i18n.cjs` emet
-  `fn_tr.sqf` + `launcher/src/i18n.js`. 100 cles x 2 langues. La langue suit
-  `language` d'Arma — qui renvoie `"French"`, **pas** un code ISO (§4.16).
-- **Picker** : grille 40 cellules (8 teintes x 5 tons) derivee de
-  `theme/tokens.json` `picker`, idc `400 + teinte*5 + ton`, lecture hex.
-  `theme.test.mjs` verifie config / CSS / palette serveur contre la formule.
-- **Typo** : les 56 boutons partagent police, taille et couleur de texte.
-  Impose par `theme.test.mjs`.
-- **Theme** : `launcher.css` n'a plus de `:root` ni de litteral ; 53 `var()`
-  toutes resolues. `theme.css` est enfin la source effective.
+## 6c. Pourquoi un run Arma peut finir avant l'éditeur
 
-## 6c. Pourquoi les runs Arma finissent parfois avant l'editeur
-
-Trois ecrans separement : menu principal -> **choix d'ile** -> **composition du
-monde** -> editeur 3D. `init3DEN` (et donc l'autotest) ne se déclenche qu'au
-dernier. L'ecran de composition ne rend pas la main de facon automatisable :
-le bouton de validation n'a pas de position stable et une autre application peut
-prendre le premier plan entre deux captures (Discord l'a fait pendant la session
-i18n).
-
-Consequence a assumer : `DONE pass=...` n'apparait que sur un run complet. En son
-absence, ce qui reste prouve c'est « l'addon charge sans erreur », ce que le RPT
-donne en 6 secondes apres `preInit: defaults ready`. Ne pas ecrire « ca marche »
-au-dela.
-
-Pour piloter le dialogue en automatique : deux clics sur la tuile **ÉDITEUR**
-(elle met un peu de temps a repondre), puis **CONTINUER** en bas a droite de
-l'ecran d'ile, puis valider la composition si elle apparait. L'autotest ouvre et
-ferme le dialogue lui-meme (AT12/AT13), donc un `DONE` suffit.
-
+Historique : le menu principal, le choix d'île et la composition du monde ne se
+pilotent pas par clics (fenêtre sans focus, autre application au premier plan).
+Depuis le 2026-09-29, **`-editor` saute ces écrans** et c'est la voie normale.
+Restent deux causes de run sans `DONE` : une fenêtre Arma sans focus **cale
+pendant le chargement** même avec `-noPause` (mesuré le 2026-10-06, aucune erreur
+RPT), et un profil neuf dont l'écran Welcome bloque `-editor` (§4.24). Sans
+`DONE`, ne prouver que « l'addon charge sans erreur ».
 
 ## 4.7 Le piège le plus cher : un abort SILENCIEUX
 
