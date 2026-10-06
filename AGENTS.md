@@ -537,7 +537,7 @@ premier.
 DONE pass=67 fail=0 skip=3 failed=[]
   AT16b missionRestore SKIP  (voir §4.9, le moteur ne persiste pas)
   AT17  pair           SKIP  (aucun pair attache)
-  + un troisieme SKIP : lire la ligne dans le log du run
+  AT39c localEntityUntouched SKIP  (aucun objet Eden dans la scene pour le verifier)
 ```
 
 `fail=0` est un résultat réel. Trajectoire, pour ne pas la lire comme une
