@@ -15,6 +15,7 @@
     };
     // The launcher's launch intent is read here, once per process, as early as
     // the first script slice (the extension deletes the file on read).
+    diag_log "[EEM] main: hook ready";
     private _intent = [] call EEM_fnc_intentRead;
     if (uiNamespace getVariable ["EEM_intentPending", false]) then {
         // The game is on the main menu with a session to open: try to press Editor.
@@ -31,6 +32,8 @@
     private _cnt = -1;
     private _lastMade = -100;
     private _nullLogged = false;
+    private _btn2 = controlNull;
+    private _hintShown = "";
     while { true } do {
         uiNamespace setVariable ["EEM_mainBeat", diag_tickTime];
         if (isNull (findDisplay 313)) then {
@@ -46,8 +49,12 @@
                 private _need = false;
                 if (!(_m isEqualTo _last)) then { _need = true; };
                 if ((_now != _cnt) && {(diag_tickTime - _lastMade) > 2}) then { _need = true; };
+                private _hint = uiNamespace getVariable ["EEM_edenHint", ""];
+                if (!(_hint isEqualTo _hintShown)) then { _need = true; };
                 if (_need) then {
                     if (!isNull _btn) then { ctrlDelete _btn; };
+                    if (!isNull _btn2) then { ctrlDelete _btn2; };
+                    _hintShown = _hint;
                     _last = _m;
                     _nullLogged = false;
                     _btn = _m ctrlCreate ["RscButtonMenu", -1];
@@ -60,6 +67,16 @@
                     _btn ctrlEnable true;
                     _btn ctrlShow true;
                     _btn ctrlCommit 0;
+                    if (_hint != "") then {
+                        _btn2 = _m ctrlCreate ["RscButtonMenu", -1];
+                        _btn2 ctrlSetPosition [safeZoneX + safeZoneW - 0.83, safeZoneY + 0.085, 0.81, 0.055];
+                        _btn2 ctrlSetText _hint;
+                        _btn2 ctrlSetBackgroundColor [0.063, 0.075, 0.082, 0.92];
+                        _btn2 ctrlSetTextColor [0.95, 0.75, 0.2, 1];
+                        _btn2 ctrlSetTooltip "Try to open the editor again (click Editor yourself if it fails)";
+                        _btn2 ctrlAddEventHandler ["ButtonClick", { [] spawn EEM_fnc_intentEden; }];
+                        _btn2 ctrlCommit 0;
+                    };
                     _cnt = count (allControls _m);
                     _lastMade = diag_tickTime;
                     diag_log text format ["[EEM] mainButton: EEM button on top of the main menu (%1 controls)", _cnt];

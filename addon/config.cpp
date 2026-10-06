@@ -24,6 +24,7 @@ class CfgFunctions {
         class Core {
             file = "\eem\functions";
             class preInit { preInit = 1; };
+            class preStart { preStart = 1; };
         };
         class Identity {
             file = "\eem\functions";
@@ -258,6 +259,9 @@ class CfgFunctions {
             class mainStart {};
             class mainStop {};
             class intentEden {};
+            class intentEdenNext {};
+            class intentEdenPick {};
+            class intentWorld {};
         };
         // GENERATED from theme/tokens.json by tools/gen_theme.cjs
         class Theme {

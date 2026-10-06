@@ -1486,6 +1486,20 @@
     missionNamespace setVariable ["EEM_listening", _svLi40];
     ["AT40e.createdWithoutOk", _sidGot40 == "sess_at40", format ["sessionId=%1", _sidGot40]] call EEM_fnc_atCheck;
 
+    // AT41 - Eden-from-main-menu fallback, logic only (no UI touched, stays in Eden).
+    // 41a: the world check. 41b: the step machine (done / pick / press / retry / giveup).
+    private _wA41 = ["VR"] call EEM_fnc_intentWorld;
+    private _wB41 = ["NoSuchWorld_zz"] call EEM_fnc_intentWorld;
+    private _wC41 = [""] call EEM_fnc_intentWorld;
+    ["AT41a.intentWorld", ((_wA41 select 0) isEqualTo true) && {((_wB41 select 0) isEqualTo false)} && {((_wC41 select 0) isEqualTo false)}, format ["VR=%1 missing=%2 empty=%3", _wA41 select 1, _wB41 select 1, _wC41 select 1]] call EEM_fnc_atCheck;
+    private _s41a = ["wait", true, false, false, 0, 1] call EEM_fnc_intentEdenNext;
+    private _s41b = ["wait", false, true, false, 0, 1] call EEM_fnc_intentEdenNext;
+    private _s41c = ["pressEditor", false, false, true, 5, 1] call EEM_fnc_intentEdenNext;
+    private _s41d = ["pressEditor", false, false, false, 21, 1] call EEM_fnc_intentEdenNext;
+    private _s41e = ["wait", false, false, false, 21, 3] call EEM_fnc_intentEdenNext;
+    private _s41f = ["wait", false, false, false, 2, 1] call EEM_fnc_intentEdenNext;
+    ["AT41b.intentEdenNext", (_s41a == "done") && {(_s41b == "pressEditor")} && {(_s41c == "pickWorld")} && {(_s41d == "retry")} && {(_s41e == "giveup")} && {(_s41f == "wait")}, format ["%1 %2 %3 %4 %5 %6", _s41a, _s41b, _s41c, _s41d, _s41e, _s41f]] call EEM_fnc_atCheck;
+
     // Summary
     //
     // Wait for the dialog test first. AT12/AT13 run in a spawn because the Eden
