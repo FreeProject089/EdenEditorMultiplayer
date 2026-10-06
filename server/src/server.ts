@@ -229,6 +229,14 @@ function fragmentText(text: string): string[] {
  *  at most once more for peers that advertised the `frag` capability. */
 interface EncodeCache { text: string; plain: Buffer | null; frag: Buffer[] | null }
 
+/** Optional client correlation id: string, <=32 chars, [A-Za-z0-9_-]. */
+const REQID_RE = /^[A-Za-z0-9_-]{1,32}$/;
+/** Frames that are not direct replies (fan-out that may loop back to the sender). */
+const REQID_SKIP = /^(op\.broadcast|presence\.|live\.|lobby\.|activity\.|kicked$|ui\.result$|lock\.(granted|released))/;
+function cleanReqId(v: unknown): string | null {
+  return typeof v === 'string' && REQID_RE.test(v) ? v : null;
+}
+
 class Peer {
   socket: SocketLike;
   isWs: boolean;
@@ -686,6 +694,20 @@ function createServer(opts?: ServerOpts): {
    * (validateEnvelope + per-kind guards); intentionally typed as
    * `any` for the JSON.parse site. */
   function handleMessage(peer: Peer, msg: any, sessionsMap: SessionStoreLike): void {
+    // Optional correlation id: every direct reply / error produced while
+    // handling this message echoes it as `reqId`. Invalid values are dropped.
+    const rid = cleanReqId(msg && msg.reqId);
+    if (rid === null) { handleMessageInner(peer, msg, sessionsMap); return; }
+    const orig = peer.send;
+    peer.send = function (this: Peer, obj: WsMessage): void {
+      const k = obj && typeof obj.kind === 'string' ? obj.kind : '';
+      if (obj && obj.reqId === undefined && !REQID_SKIP.test(k)) orig.call(this, Object.assign({}, obj, { reqId: rid }));
+      else orig.call(this, obj);
+    };
+    try { handleMessageInner(peer, msg, sessionsMap); }
+    finally { peer.send = orig; }
+  }
+  function handleMessageInner(peer: Peer, msg: any, sessionsMap: SessionStoreLike): void {
     const bad = validateEnvelope(msg);
     if (bad) { peer.send({ v: 1, kind: 'error', code: bad }); return; }
     // Capability negotiation (contract C2): `caps` may ride any message.
@@ -2282,14 +2304,14 @@ function createServer(opts?: ServerOpts): {
         catch (_) { dbg(`bad json ${peerLabel}: ${text.slice(0, 120)}`); peer.send({ v: 1, kind: 'error', code: 'bad-json' }); return; }
         if (peer.bucket && !peer.bucket.take()) {
           peer.dropped += 1;
-          if (peer.dropped % 100 === 1) peer.send({ v: 1, kind: 'error', code: 'rate-limited' });
+          if (peer.dropped % 100 === 1) { const r = cleanReqId(msg && msg.reqId); peer.send(r === null ? { v: 1, kind: 'error', code: 'rate-limited' } : { v: 1, kind: 'error', code: 'rate-limited', reqId: r }); }
           if (peer.dropped > 2000) violate(1008, 'message flood');
           return;
         }
         peer.dropped = 0;
         dbg(`msg ${peerLabel}: kind=${msg && msg.kind}`);
         try { handleMessage(peer, msg, sessions); }
-        catch (e) { peer.send({ v: 1, kind: 'error', code: 'internal', detail: e instanceof Error ? (e.message || String(e)) : String(e) }); }
+        catch (e) { { const r = cleanReqId(msg && msg.reqId); peer.send(r === null ? { v: 1, kind: 'error', code: 'internal', detail: e instanceof Error ? (e.message || String(e)) : String(e) } : { v: 1, kind: 'error', code: 'internal', detail: e instanceof Error ? (e.message || String(e)) : String(e), reqId: r }); } }
       };
       socket.on('data', (chunk: Buffer) => {
         if (!peer.alive) return;

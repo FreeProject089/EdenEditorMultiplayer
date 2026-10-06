@@ -51,7 +51,10 @@
         diag_log text format ["[EEM] panelAct: %1 is not defined, %2 answered not-implemented", _fn, _name];
         createHashMapFromArray [["ok", false], ["error", "not-implemented"], ["message", (["panel.msg.actMissing", _fn] call EEM_fnc_tr)]]
     };
+    // The page's per-call id travels in the argument map; fn_actReqId consumes it.
+    missionNamespace setVariable ["EEM_actReqId", _a getOrDefault ["reqId", ""]];
     _r = [_a] call _code;
+    missionNamespace setVariable ["EEM_actReqId", ""];
     if !(_r isEqualType createHashMap) exitWith {
         diag_log text format ["[EEM] panelAct: %1 returned something that is not a HashMap", _fn];
         createHashMapFromArray [["ok", false], ["error", "bad-result"], ["message", (["panel.msg.actBadResult", _fn] call EEM_fnc_tr)]]

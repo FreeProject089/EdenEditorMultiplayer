@@ -923,12 +923,45 @@ async function k7NotPersisted(done: string[]): Promise<void> {
   done.push('K7 frames are never stored nor revisioned');
 }
 
+async function kReqId(port: number, done: string[]): Promise<void> {
+  const sid = 'sess_fs_rid_' + RUN;
+  const { host: H } = await createSession(port, sid, 'fs_rid_host', {});
+  void H;
+  const { ws } = await observer(port, sid, 'fs_rid_obs');
+  const take = async (kind: string): Promise<WsMessage> => ws.nextKind(kind);
+  // success: a direct reply echoes the id
+  ws.send({ v: 1, kind: 'branch.list', sessionId: sid, reqId: 'r-ok_1' } as unknown as WsMessage);
+  const bl = await take('branch.list');
+  assert.strictEqual(bl.reqId, 'r-ok_1', 'direct reply echoes reqId');
+  ws.send({ v: 1, kind: 'ping', reqId: 'p1' } as unknown as WsMessage);
+  assert.strictEqual((await take('pong')).reqId, 'p1', 'pong echoes reqId');
+  // error: echoed on the error frame
+  ws.send({ v: 1, kind: 'branch.delete', sessionId: sid, name: 'nope', reqId: 'r-err' } as unknown as WsMessage);
+  const er = await take('error');
+  assert.strictEqual(er.reqId, 'r-err', 'error echoes reqId');
+  // absent when not sent
+  ws.send({ v: 1, kind: 'branch.list', sessionId: sid } as unknown as WsMessage);
+  const nb = await take('branch.list');
+  assert.ok(!('reqId' in nb), 'no reqId when none was sent');
+  // invalid values are dropped (too long, bad chars, wrong type)
+  for (const bad of ['x'.repeat(33), 'a b', 'a"b', 7, {}, '']) {
+    ws.send({ v: 1, kind: 'branch.list', sessionId: sid, reqId: bad } as unknown as WsMessage);
+    const r = await take('branch.list');
+    assert.ok(!('reqId' in r), 'invalid reqId dropped: ' + JSON.stringify(bad));
+  }
+  ws.send({ v: 1, kind: 'branch.delete', sessionId: sid, name: 'nope', reqId: 'a b' } as unknown as WsMessage);
+  assert.ok(!('reqId' in (await take('error'))), 'invalid reqId dropped on error');
+  ws.close();
+  done.push('reqId echoed on replies and errors, dropped when invalid');
+}
+
 async function test(port: number): Promise<string> {
   const done: string[] = [];
   await k1Lobby(port, done);
   await k2Content(port, done);
   await k3Presence(port, done);
   await k7Live(port, done);
+  await kReqId(port, done);
   await k4Activity(port, done);
   await k5Branches(port, done);
   await k5Snapshots(port, done);

@@ -415,6 +415,26 @@ function lagFlows() {
       await sawNot(page, new RegExp('Branch ' + parent + ' deleted'), 'Branch deleted');
       need(await page.eval(`!!(${rowOf(parent)})`), 'the refused branch vanished from the table');
     }),
+    t('Lag: two actions in flight, only one refused -> the other still ends with success', async ({ page, shim }) => {
+      await loadPanel(page, 'git');
+      const other = 'lag-rq-' + rid();
+      await createVia(page, other);
+      const name = 'lag-rn-' + rid();
+      // the switch is refused by the server (rewritten to an unknown branch); the create is not
+      shim.rewrite = (m) => (m.kind === 'branch.switch' ? Object.assign({}, m, { name: 'no-such-' + rid() }) : m);
+      try {
+        await have(page, '#f-bname');
+        await watch(page);
+        await setField(page, '#f-bname', name);
+        await clickSel(page, '[data-act="call:branch.create"]');
+        await rowAct(page, other, 'confirm:branch.switch');
+        await sawYes(page, /unknown-branch/, 'the refusal of the switch');
+        await sawYes(page, new RegExp('Branch ' + name + ' created'), 'the create ends with success although another action was refused');
+        await until('idle', () => idle(page), END_MS);
+        await sawNot(page, /Now on branch/, 'Now on branch');
+        need(shim.sent.some((m) => m.kind === 'branch.create' && typeof m.reqId === 'string'), 'the create carried no reqId');
+      } finally { shim.rewrite = null; }
+    }),
     t('Lag: identity, server address and leaving all end', async ({ page, shim }) => {
       await loadPanel(page, 'you');
       await have(page, '[data-act="call:identity.set"]');

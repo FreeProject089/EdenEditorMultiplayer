@@ -22,6 +22,9 @@ import { Peer, sleep } from './harness.mjs';
 const b64 = (v) => Buffer.from(JSON.stringify(v), 'utf8').toString('base64');
 const HEX = /^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/;
 
+/** fn_panelTap: the reqId the server echoed, or '' when none. */
+function rqOf(m) { return typeof m.reqId === 'string' ? m.reqId : ''; }
+
 export class SqfShim {
   constructor({ serverPort, serverUrl, sessions }) {
     this.serverPort = serverPort;
@@ -133,7 +136,7 @@ export class SqfShim {
     switch (m.kind) {
       case 'session.created':
         st.sessionId = m.sessionId; st.lastCode = m.code || '';
-        this.push('session.created', { sessionId: m.sessionId, code: m.code || '' });
+        this.push('session.created', { sessionId: m.sessionId, code: m.code || '', reqId: rqOf(m) });
         this.dirty();
         break;
       case 'session.state':
@@ -153,16 +156,16 @@ export class SqfShim {
       // fn_dispatchMsg: diff.state is summarised and pushed to the page on its own channel.
       case 'diff.state': {
         const ents = Array.isArray(m.diff && m.diff.entities) ? m.diff.entities : [];
-        this.push('diff.state', { from: m.from, to: m.to, counts: (m.diff && m.diff.counts) || {}, total: ents.length, entries: ents.slice(0, 200).map((e) => ({ entityId: e.entityId || e.id || '?', change: e.change || 'modified', fields: e.fields || [] })) });
+        this.push('diff.state', { reqId: rqOf(m), from: m.from, to: m.to, counts: (m.diff && m.diff.counts) || {}, total: ents.length, entries: ents.slice(0, 200).map((e) => ({ entityId: e.entityId || e.id || '?', change: e.change || 'modified', fields: e.fields || [] })) });
         break;
       }
       // fn_panelTap: the merge outcome is forwarded as merge.result.
       case 'branch.merged': case 'branch.mergeFailed': {
-        this.push('merge.result', { ok: m.kind === 'branch.merged', from: m.from || m.branch || '', into: m.into || 'main', strategy: m.strategy || 'fail', merged: m.applied || 0, conflicts: (m.conflicts || []).slice(0, 50) });
+        this.push('merge.result', { reqId: rqOf(m), ok: m.kind === 'branch.merged', from: m.from || m.branch || '', into: m.into || 'main', strategy: m.strategy || 'fail', merged: m.applied || 0, conflicts: (m.conflicts || []).slice(0, 50) });
         this.dirty();
         break;
       }
-      case 'error': case 'join.refused': this.serverErrors.push((m.code || '?') + (m.detail ? ' ' + m.detail : '')); this.push('server.error', { code: m.code || '?', detail: m.detail || '' }); break;
+      case 'error': case 'join.refused': this.serverErrors.push((m.code || '?') + (m.detail ? ' ' + m.detail : '')); this.push('server.error', { code: m.code || '?', detail: m.detail || '', reqId: rqOf(m) }); break;
       case 'branch.switched': if (m.branch) st.branch = m.branch; this.dirty(); break;
       case 'branch.state': if (m.switched && m.branch) st.branch = m.branch; this.ack(m); this.dirty(); break;
       case 'branch.deleted': case 'snapshot.saved': case 'snapshot.restored': this.ack(m); this.dirty(); break;
@@ -176,7 +179,7 @@ export class SqfShim {
   /** fn_panelTap: the confirmations of create / switch / delete / save / restore, as git.ack. */
   ack(m) {
     if (this.mute && this.mute(m.kind)) return;
-    this.push('git.ack', { kind: m.kind, branch: m.branch || '', label: m.label || '', revision: m.revision == null ? -1 : m.revision, created: m.created === true, switched: m.switched === true });
+    this.push('git.ack', { kind: m.kind, branch: m.branch || '', label: m.label || '', revision: m.revision == null ? -1 : m.revision, created: m.created === true, switched: m.switched === true, reqId: rqOf(m) });
   }
 
   async push(channel, value) {
@@ -238,6 +241,8 @@ export class SqfShim {
     const k5 = name.includes('.');
     const good = (data) => (k5 ? { ok: true, data: data === undefined ? {} : data } : (data && typeof data === 'object' && !Array.isArray(data) && data.__legacy ? data.__legacy : { ok: true }));
     const bad = (error, message) => ({ ok: false, error, message: message || error });
+    // fn_actReqId: the page's per-call id, or one generated here; the server echoes it.
+    const rq = (a && typeof a.reqId === 'string' && a.reqId.length > 0 && a.reqId.length <= 32) ? a.reqId : 's' + Math.floor(Math.random() * 1e9);
     const st = this.state;
     const sid = st.sessionId;
     const needServer = () => (st.connected ? null : bad('offline', 'not connected to an EEM server'));
@@ -271,6 +276,7 @@ export class SqfShim {
         const title = String(o.title || '').slice(0, 48);
         const m = { kind: 'session.create', clientId: this.clientId, name: st.name, color: st.color, eemVersion: '0.2.0', armaVersion: '2.22', caps: [], since: 0, maxPlayers, world: 'Altis', requiredMods: [], settings: { visibility, title, map: 'Altis' } };
         if (o.password) m.password = String(o.password);
+        m.reqId = rq;
         this.sendServer(m);
         return good({ requested: true, world: 'Altis', mods: [] });
       }
@@ -282,6 +288,7 @@ export class SqfShim {
         if (o.sessionId) m.sessionId = o.sessionId;
         if (o.code) m.code = o.code;
         if (o.password) m.password = o.password;
+        m.reqId = rq;
         this.sendServer(m);
         return good({ requested: true });
       }
@@ -300,7 +307,7 @@ export class SqfShim {
         const ex = {};
         if (a && typeof a.from === 'number' && a.from >= 0) ex.from = Math.floor(a.from);
         else if (a && typeof a.from === 'string' && a.from !== '' && a.from !== 'main') return bad('unsupported-from', 'the server forks from main only');
-        this.sendServer(Object.assign({ kind: 'branch.create', sessionId: sid, name: n }, ex));
+        this.sendServer(Object.assign({ kind: 'branch.create', reqId: rq, sessionId: sid, name: n }, ex));
         this.dirty();
         return good({ name: n, requested: true });
       }
@@ -309,7 +316,7 @@ export class SqfShim {
         const n = a ? a.name : args[0];
         if (!n) return bad('bad-name');
         if (n === st.branch) return good({ name: n, unchanged: true });
-        this.sendServer({ kind: 'branch.switch', sessionId: sid, name: n });
+        this.sendServer({ kind: 'branch.switch', reqId: rq, sessionId: sid, name: n });
         this.dirty();
         return good({ name: n, requested: true });
       }
@@ -320,7 +327,7 @@ export class SqfShim {
         if (!from) return bad('bad-name');
         const into = (a && a.into) || 'main';
         const strat = ['fail', 'ours', 'theirs'].includes(strategy) ? strategy : 'fail';
-        this.sendServer({ kind: 'branch.merge', sessionId: sid, from, into, name: from, strategy: strat });
+        this.sendServer({ kind: 'branch.merge', reqId: rq, sessionId: sid, from, into, name: from, strategy: strat });
         this.dirty();
         // The real act answers at once; the outcome is branch.merged / branch.mergeFailed.
         return good({ from, into, strategy: strat, requested: true });
@@ -328,20 +335,20 @@ export class SqfShim {
       case 'branch.delete': {
         const err = needSession(); if (err) return err;
         if (!(a && a.name)) return bad('bad-name');
-        this.sendServer({ kind: 'branch.delete', sessionId: sid, name: a.name });
+        this.sendServer({ kind: 'branch.delete', reqId: rq, sessionId: sid, name: a.name });
         this.dirty();
         return good({ name: a.name, requested: true });
       }
       case 'snapshotSave': case 'snapshot.save': {
         const err = needSession(); if (err) return err;
         const label = String((a && a.label) || 'E2E Player ' + Math.round(Date.now() / 1000)).slice(0, 80);
-        this.sendServer({ kind: 'snapshot.create', sessionId: sid, label });
+        this.sendServer({ kind: 'snapshot.create', reqId: rq, sessionId: sid, label });
         this.dirty();
         return good({ label, requested: true });
       }
       case 'snapshot.list': {
         const err = needSession(); if (err) return err;
-        this.sendServer({ kind: 'snapshot.list', sessionId: sid });
+        this.sendServer({ kind: 'snapshot.list', reqId: rq, sessionId: sid });
         return good({ snapshots: [], requested: true });
       }
       case 'snapshot.diff': {
@@ -350,14 +357,14 @@ export class SqfShim {
         // the summary arrives later as diff.state (pushed on the diff.state channel).
         const drev = Math.floor(Number(a && a.rev));
         if (!(drev >= 0)) return bad('bad-revision');
-        this.sendServer({ kind: 'diff.get', sessionId: sid, from: drev });
+        this.sendServer({ kind: 'diff.get', reqId: rq, sessionId: sid, from: drev });
         return good({ rev: drev, pending: true });
       }
       case 'snapshotRestore': case 'snapshot.restore': {
         const err = needSession(); if (err) return err;
         const rev = a ? a.rev : args[0];
         if (!Number.isInteger(rev)) return bad('bad-revision');
-        this.sendServer({ kind: 'snapshot.restore', sessionId: sid, revision: rev });
+        this.sendServer({ kind: 'snapshot.restore', reqId: rq, sessionId: sid, revision: rev });
         this.dirty();
         return good({ rev, requested: true });
       }

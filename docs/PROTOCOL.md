@@ -73,6 +73,20 @@ All messages: `{ "v": 1, "kind": "<kind>", ... }`. Unknown fields are ignored
   `entityId` at most 64 chars. A lock expires 30 s after its holder was last
   heard from (`lock.request` refresh or any `presence.update`).
 
+### `reqId` (optional correlation id, additive)
+Any client message may carry `reqId`: a string of at most 32 characters from
+`[A-Za-z0-9_-]`. Every **direct reply** and every **`error` frame** the server
+produces while handling that message repeats it as `reqId` (`pong`, `op.ack`,
+`session.created`, `session.state`, `branch.list`, `branch.state`,
+`diff.state`, `snapshot.*`, `error`, ...). Fan-out frames (`op.broadcast`,
+`presence.*`, `live.*`, `lobby.*`, `activity.*`, `kicked`) never carry it, and a
+copy of a broadcast sent to other clients has none. A missing or invalid value
+(wrong type, too long, other characters) is dropped silently: the frames then
+have no `reqId`, exactly as before. The server attaches no meaning to the value.
+`ui.query` keeps its own integer `reqId` (below). The in-game panel uses the id
+to end only the action a refusal belongs to; without one (an older server) it
+ends every pending action.
+
 ### `ui.query` (contract C1) → `ui.result`
 Read-only views for the in-game panel.
 ```json

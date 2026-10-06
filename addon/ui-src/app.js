@@ -254,8 +254,20 @@
       The button is disabled and marked busy until the answer, the message line shows
       progress, success or the error exactly as SQF or the server worded it. With no
       message line the outcome goes to a toast. */
+  var reqSeq = 0;
+  /** A correlation id for one request: the server echoes it on its reply or error (protocol: optional reqId). */
+  function newReqId() { reqSeq += 1; return 'p' + reqSeq.toString(36) + Math.random().toString(36).slice(2, 8); }
   function run(name, args, o) {
     o = o || {};
+    var rid = o.reqId || (o.pending && expects[o.pending] && expects[o.pending].reqId) || newReqId();
+    var argv = Array.isArray(args) ? args.slice() : [args || {}];
+    /* only the actions that make SQF send a frame to the server carry an id */
+    if (/^(lobby|branch|snapshot)\./.test(name) && argv[0] && typeof argv[0] === 'object' && !Array.isArray(argv[0])) {
+      var cp = {};
+      Object.keys(argv[0]).forEach(function (k) { cp[k] = argv[0][k]; });
+      cp.reqId = rid;
+      argv[0] = cp;
+    }
     var b = o.btn, m = o.msg;
     var say = function (kind, text) {
       if (!m) return;
@@ -265,7 +277,7 @@
     if (b) { b.disabled = true; b.setAttribute('aria-busy', 'true'); }
     if (!o.pending) say(o.busy ? 'busy' : '', o.busy || '');
     var finish = function () { if (b) { b.disabled = false; b.removeAttribute('aria-busy'); } };
-    return B.call(name, Array.isArray(args) ? args : [args || {}]).then(function (r) {
+    return B.call(name, argv).then(function (r) {
       var refused = !!(r && r.ok === false);
       /* o.pending: SQF only SENT the request; the button stays busy until the server's event (see expect()). */
       if (refused || !o.pending) finish();
@@ -277,7 +289,7 @@
         return r;
       }
       if (o.pending) {
-        if (o.onOk) o.onOk(r);
+        if (o.onOk) o.onOk(r, rid);
         /* nothing was sent (e.g. already on that branch): there is no event to wait for */
         if (!(r && r.data && r.data.requested === true)) settleExpect(o.pending, true);
         else if (!o.noRefresh) settle();
@@ -286,7 +298,7 @@
       var good = typeof o.ok === 'function' ? o.ok(r) : o.ok;
       say(good ? 'ok' : '', good || '');
       if (good) toast(good, 'ok');
-      if (o.onOk) o.onOk(r);
+      if (o.onOk) o.onOk(r, rid);
       if (!o.noRefresh) settle();
       return r || { ok: true };
     }, function (e) {
@@ -308,6 +320,7 @@
   var expects = {};
   function expect(spec) {
     unexpect(spec.key);
+    if (!spec.reqId) spec.reqId = newReqId();
     if (spec.msg) { spec.msg.className = 'msg busy'; spec.msg.textContent = spec.busy || ''; }
     else if (spec.busy) toast(spec.busy, '');
     if (spec.btn) { spec.btn.disabled = true; spec.btn.setAttribute('aria-busy', 'true'); }
@@ -331,13 +344,18 @@
   }
   function settleExpect(key, ok) { var sp = expects[key]; if (sp) endExpect(sp, ok, ok ? sp.okText : '', false); }
   /** The server refused something: every pending action ends with its words (the toast is the caller's). */
-  function failExpects(why) {
-    Object.keys(expects).forEach(function (k) { endExpect(expects[k], false, why, true); });
+  function failExpects(why, rid) {
+    Object.keys(expects).forEach(function (k) {
+      /* an error that names its request ends only that one; without a reqId (an old server) it cannot be told apart, so all end */
+      if (rid && expects[k].reqId !== rid) return;
+      endExpect(expects[k], false, why, true);
+    });
   }
   function onAck(m) {
     if (!m) return;
     Object.keys(expects).forEach(function (k) {
       var sp = expects[k];
+      if (sp && m.reqId && sp.reqId && m.reqId !== sp.reqId) return;
       if (sp && sp.match(m)) endExpect(sp, true, sp.okText, false);
     });
   }
@@ -346,9 +364,9 @@
       session.created / session.joined (pushed by SQF), failure is server.error or
       silence: the message line goes to an error with the same button as Retry. */
   var WAIT_MS = 8000;
-  function awaitServer(msg, btnEl, busyText) {
+  function awaitServer(msg, btnEl, busyText, rid) {
     if (S.wait && S.wait.timer) clearTimeout(S.wait.timer);
-    var w = { msg: msg, btn: btnEl, timer: 0 };
+    var w = { msg: msg, btn: btnEl, timer: 0, reqId: rid || '' };
     S.wait = w;
     if (msg) { msg.className = 'msg busy'; msg.textContent = busyText; }
     if (btnEl) { btnEl.disabled = true; btnEl.setAttribute('aria-busy', 'true'); }
@@ -786,7 +804,7 @@
     var joinBtn = btn(t('panel.sessions.join'), 'primary', 'call:lobby.join', function () {
       var code = jcode.value.trim();
       if (!code) { jmsg.className = 'msg err'; jmsg.textContent = t('panel.sessions.needCode'); return; }
-      run('lobby.join', { code: code, password: jpass.value }, { btn: joinBtn, msg: jmsg, busy: t('panel.sessions.joining'), ok: t('panel.sessions.requested'), noRefresh: true, onOk: function () { awaitServer(jmsg, joinBtn, t('panel.sessions.requested')); } });
+      run('lobby.join', { code: code, password: jpass.value }, { btn: joinBtn, msg: jmsg, busy: t('panel.sessions.joining'), ok: t('panel.sessions.requested'), noRefresh: true, onOk: function (r, rid) { awaitServer(jmsg, joinBtn, t('panel.sessions.requested'), rid); } });
     });
     var joinCard = sheet(t('panel.sessions.joinTitle'), { cls: 'c5' },
       label(t('panel.sessions.code'), 'f-jcode'), jcode,
@@ -806,7 +824,7 @@
     var hostBtn = btn(t('panel.sessions.host'), 'primary', 'call:lobby.create', function () {
       var mp = parseInt(maxp.value, 10); if (!(mp >= 1)) mp = 8; if (mp > 64) mp = 64;
       run('lobby.create', { title: title.value.trim(), visibility: S.visibility, password: hpass.value, maxPlayers: mp },
-        { btn: hostBtn, msg: hmsg, busy: t('panel.sessions.hosting'), ok: t('panel.sessions.hostSent'), noRefresh: true, onOk: function () { awaitServer(hmsg, hostBtn, t('panel.sessions.hostSent')); } });
+        { btn: hostBtn, msg: hmsg, busy: t('panel.sessions.hosting'), ok: t('panel.sessions.hostSent'), noRefresh: true, onOk: function (r, rid) { awaitServer(hmsg, hostBtn, t('panel.sessions.hostSent'), rid); } });
     });
     var auto = h('p', { class: 'auto' }, icon('tick'), h('span', { text: t('panel.sessions.auto', i.world || '?') }));
     var hostCard = sheet(t('panel.sessions.hostTitle'), { cls: 'c7' },
@@ -849,7 +867,7 @@
           var ppass = l.hasPassword ? h('input', { class: 'in mini', type: 'password', 'aria-label': t('panel.sessions.password'), placeholder: t('panel.sessions.password') }) : null;
           var rmsg = h('span', { class: 'rowmsg', role: 'status' });
           var jb = btn(t('panel.sessions.join'), 'sm primary', 'call:lobby.join', function () {
-            run('lobby.join', { sessionId: l.sessionId, password: ppass ? ppass.value : '' }, { btn: jb, msg: rmsg, busy: t('panel.sessions.joining'), ok: t('panel.sessions.requested'), noRefresh: true, onOk: function () { awaitServer(rmsg, jb, t('panel.sessions.requested')); } });
+            run('lobby.join', { sessionId: l.sessionId, password: ppass ? ppass.value : '' }, { btn: jb, msg: rmsg, busy: t('panel.sessions.joining'), ok: t('panel.sessions.requested'), noRefresh: true, onOk: function (r, rid) { awaitServer(rmsg, jb, t('panel.sessions.requested'), rid); } });
           });
           cell = h('div', { class: 'acts' }, ppass, jb);
           cell.appendChild(rmsg);
@@ -992,9 +1010,11 @@
       mmsg.className = 'msg'; mmsg.textContent = '';
       confirmDlg(t('panel.git.mergeTitle'), t('panel.git.mergeBody', a, b, t(STRAT[['fail', 'ours', 'theirs'].indexOf(s)][1])), t('panel.git.merge'), 'plain').then(function (ok) {
         if (!ok) return;
-        S.merge = { state: 'run', from: a, into: b };
+        var mrid = newReqId();
+        S.merge = { state: 'run', from: a, into: b, reqId: mrid };
         repaint();
         run('branch.merge', { from: a, into: b, strategy: s }, {
+          reqId: mrid,
           noRefresh: false,
           /* SQF only SENT the request: the outcome is branch.merged / branch.mergeFailed, pushed as merge.result. */
           onOk: function (r) {
@@ -1113,9 +1133,11 @@
   }
   function pendEnd(kind) { clearTimeout(pendT[kind]); pendT[kind] = 0; }
   function doDiff(rev) {
-    S.diff = { state: 'run', rev: rev };
+    var drid = newReqId();
+    S.diff = { state: 'run', rev: rev, reqId: drid };
     repaint();
     run('snapshot.diff', { rev: rev }, {
+      reqId: drid,
       noRefresh: true,
       /* pending: SQF asked the server (diff.get); the summary comes back as diff.state. */
       onOk: function (r) {
@@ -1628,17 +1650,20 @@
   B.on('server.error', function (m) {
     if (!m) return;
     var why = t('panel.err.server', m.code || '?') + (m.detail ? ' ' + m.detail : '');
-    endWait(false, why);
-    failExpects(why);
+    var erid = typeof m.reqId === 'string' ? m.reqId : '';
+    /* with a reqId only the request it names ends; without one (old server) everything pending ends */
+    if (!erid || (S.wait && S.wait.reqId === erid)) endWait(false, why);
+    failExpects(why, erid);
     /* a refused merge / diff must end too, not wait for a result that will never come */
-    if (S.merge && S.merge.state === 'run') { pendEnd('merge'); S.merge = { state: 'err', data: {}, msg: why, from: S.merge.from, into: S.merge.into }; repaint(); }
-    if (S.diff && S.diff.state === 'run') { pendEnd('diff'); S.diff = { state: 'err', rev: S.diff.rev, msg: why }; repaint(); }
+    if (S.merge && S.merge.state === 'run' && (!erid || S.merge.reqId === erid)) { pendEnd('merge'); S.merge = { state: 'err', data: {}, msg: why, from: S.merge.from, into: S.merge.into }; repaint(); }
+    if (S.diff && S.diff.state === 'run' && (!erid || S.diff.reqId === erid)) { pendEnd('diff'); S.diff = { state: 'err', rev: S.diff.rev, msg: why }; repaint(); }
     toast(why, 'err');
     schedule(400);
   });
   B.on('git.ack', onAck);
   B.on('diff.state', function (m) {
     if (!S.diff || S.diff.state !== 'run') return;
+    if (m && m.reqId && S.diff.reqId && m.reqId !== S.diff.reqId) return;
     if (m && m.from != null && Number(m.from) !== Number(S.diff.rev)) return;
     pendEnd('diff');
     S.diff = { state: 'ok', rev: S.diff.rev, data: m };
@@ -1646,7 +1671,7 @@
   });
   B.on('merge.result', function (m) {
     if (!m) return;
-    if (S.merge && S.merge.state === 'run') {
+    if (S.merge && S.merge.state === 'run' && !(m.reqId && S.merge.reqId && m.reqId !== S.merge.reqId)) {
       pendEnd('merge');
       var n = plain(m.conflicts).length;
       S.merge = { state: m.ok ? 'ok' : 'err', data: m, msg: m.ok ? '' : t('panel.err.server', 'merge-conflict') + ' (' + n + ')', from: S.merge.from || m.from, into: S.merge.into || m.into };

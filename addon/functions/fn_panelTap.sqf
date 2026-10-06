@@ -20,6 +20,9 @@
     params [["_m", createHashMap, [createHashMap]]];
     private _kind = _m getOrDefault ["kind", ""];
     if (_kind == "") exitWith { false };
+    // The request id the server echoed (empty on frames that are not direct replies).
+    private _rq = _m getOrDefault ["reqId", ""];
+    if !(_rq isEqualType "") then { _rq = ""; };
 
     if ((_kind == "session.state") || {_kind == "snapshot.state"} || {_kind == "session.created"}) then {
         private _sid = _m getOrDefault ["sessionId", ""];
@@ -41,13 +44,13 @@
         true
     };
     if (_kind == "session.created") exitWith {
-        private _c = createHashMapFromArray [["sessionId", _m getOrDefault ["sessionId", ""]], ["code", _m getOrDefault ["code", ""]]];
+        private _c = createHashMapFromArray [["sessionId", _m getOrDefault ["sessionId", ""]], ["code", _m getOrDefault ["code", ""]], ["reqId", _rq]];
         ["session.created", _c] call EEM_fnc_panelPush;
         uiNamespace setVariable ["EEM_panelDirtyAt", diag_tickTime];
         true
     };
     if ((_kind == "error") || {_kind == "join.refused"}) exitWith {
-        private _e = createHashMapFromArray [["code", _m getOrDefault ["code", "?"]], ["detail", _m getOrDefault ["detail", ""]]];
+        private _e = createHashMapFromArray [["code", _m getOrDefault ["code", "?"]], ["detail", _m getOrDefault ["detail", ""]], ["reqId", _rq]];
         ["server.error", _e] call EEM_fnc_panelPush;
         true
     };
@@ -61,7 +64,7 @@
         private _mcf = _m getOrDefault ["conflicts", []];
         if !(_mcf isEqualType []) then { _mcf = []; };
         if ((count _mcf) > 50) then { _mcf = _mcf select [0, 50]; };
-        private _mr = createHashMapFromArray [["ok", _mok], ["from", _m getOrDefault ["from", (_m getOrDefault ["branch", ""])]], ["into", _m getOrDefault ["into", "main"]], ["strategy", _m getOrDefault ["strategy", "fail"]], ["merged", _m getOrDefault ["applied", 0]], ["conflicts", _mcf]];
+        private _mr = createHashMapFromArray [["ok", _mok], ["from", _m getOrDefault ["from", (_m getOrDefault ["branch", ""])]], ["into", _m getOrDefault ["into", "main"]], ["strategy", _m getOrDefault ["strategy", "fail"]], ["merged", _m getOrDefault ["applied", 0]], ["conflicts", _mcf], ["reqId", _rq]];
         ["merge.result", _mr] call EEM_fnc_panelPush;
     };
 
@@ -70,7 +73,7 @@
     // word, and the page matches them on name / label / revision (git.ack channel)
     // before it shows any success. A refusal arrives as `error` (server.error above).
     if ((_kind == "branch.state") || {_kind == "branch.deleted"} || {_kind == "snapshot.saved"} || {_kind == "snapshot.restored"}) then {
-        private _ga = createHashMapFromArray [["kind", _kind], ["branch", _m getOrDefault ["branch", ""]], ["label", _m getOrDefault ["label", ""]], ["revision", _m getOrDefault ["revision", -1]], ["created", _m getOrDefault ["created", false]], ["switched", _m getOrDefault ["switched", false]]];
+        private _ga = createHashMapFromArray [["kind", _kind], ["branch", _m getOrDefault ["branch", ""]], ["label", _m getOrDefault ["label", ""]], ["revision", _m getOrDefault ["revision", -1]], ["created", _m getOrDefault ["created", false]], ["switched", _m getOrDefault ["switched", false]], ["reqId", _rq]];
         ["git.ack", _ga] call EEM_fnc_panelPush;
     };
 
@@ -86,7 +89,7 @@
                 private _cl = _m getOrDefault ["clients", []];
                 private _n = 1;
                 if (_cl isEqualType []) then { _n = count _cl; };
-                private _jn = createHashMapFromArray [["sessionId", _sid2], ["branch", _m getOrDefault ["branch", "main"]], ["peers", _n]];
+                private _jn = createHashMapFromArray [["sessionId", _sid2], ["branch", _m getOrDefault ["branch", "main"]], ["peers", _n], ["reqId", _rq]];
                 ["session.joined", _jn] call EEM_fnc_panelPush;
             };
         };

@@ -141,6 +141,7 @@ class CfgFunctions {
             class actGuard {};
             class actSid {};
             class actSend {};
+            class actReqId {};
             class actValidName {};
             class actLobbyCreate {};
             class actLobbyJoin {};

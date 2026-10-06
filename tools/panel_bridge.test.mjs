@@ -714,9 +714,29 @@ t('Create / switch / delete / save / restore show success only on the server con
   assert(/B\.on\('git\.ack'/.test(app) && /\["git\.ack", _ga\]/.test(tap), 'git.ack is not forwarded by panelTap or not heard by the page');
   for (const k of ['branch.state', 'branch.deleted', 'snapshot.saved', 'snapshot.restored']) assert(tap.includes('"' + k + '"') && app.includes("'" + k + "'"), 'no confirmation handling for ' + k);
   for (const key of ['create', 'switch', 'delete', 'save', 'restore']) assert(app.includes("pending: '" + key + "'") && (app.includes("expect({ key: '" + key + "'") || app.includes("var sp = { key: '" + key + "'")), 'the ' + key + ' action does not wait for its confirmation');
-  assert(/EXPECT_MS = 12000/.test(app) && /panel\.git\.noAnswer/.test(app) && /failExpects\(why\)/.test(app), 'no 12 s timeout or server.error handling for the git actions');
+  assert(/EXPECT_MS = 12000/.test(app) && /panel\.git\.noAnswer/.test(app) && /failExpects\(why, erid\)/.test(app), 'no 12 s timeout or server.error handling for the git actions');
   assert(!/run\('(branch\.(create|switch|delete)|snapshot\.(save|restore))'.*ok: t\(/.test(app), 'a git action still reports success as soon as SQF replies');
   assert(/document\.body\.appendChild\(n\)/.test(app) && /id: 'toasts'/.test(app), 'the toast box must be appended to the body (appendChild takes one node)');
+});
+
+t('reqId: the id travels page -> act -> server and back, and a refusal that names its request ends only that request', () => {
+  const app = read('addon/ui-src/app.js');
+  const tap = read('addon/functions/fn_panelTap.sqf');
+  const send = read('addon/functions/fn_actSend.sqf');
+  const join = read('addon/functions/fn_actLobbyJoin.sqf');
+  const create = read('addon/functions/fn_actLobbyCreate.sqf');
+  const pact = read('addon/functions/fn_panelAct.sqf');
+  const rq = read('addon/functions/fn_actReqId.sqf');
+  const dm = read('addon/functions/fn_dispatchMsg.sqf');
+  assert(read('addon/config.cpp').includes('class actReqId'), 'actReqId is not registered in CfgFunctions');
+  for (const [n, f] of [['actSend', send], ['actLobbyJoin', join], ['actLobbyCreate', create]]) assert(/_m set \["reqId", \(call EEM_fnc_actReqId\)\]/.test(f), n + ' sends no reqId');
+  assert(/EEM_actReqId/.test(pact) && /EEM_actReqId/.test(rq) && /random/.test(rq), 'panelAct does not pass the page id on, or actReqId cannot generate one');
+  eq((tap.match(/\["reqId", _rq\]/g) || []).length >= 5, true, 'panelTap does not forward reqId on error / git.ack / merge.result / session.*');
+  assert(/_dsum set \["reqId"/.test(dm), 'diff.state does not carry the reqId');
+  assert(/cp\.reqId = rid/.test(app), 'run() does not put a reqId in the call');
+  assert(/function failExpects\(why, rid\)/.test(app) && /expects\[k\]\.reqId !== rid/.test(app), 'failExpects does not match on the reqId');
+  assert(/!erid \|\| \(S\.wait && S\.wait\.reqId === erid\)/.test(app), 'the Host / Join wait ends on any error');
+  assert(/!erid \|\| S\.merge\.reqId === erid/.test(app) && /!erid \|\| S\.diff\.reqId === erid/.test(app), 'merge / diff end on an error that names another request');
 });
 
 t('Host / Join end in a visible state: awaitServer on all three buttons, session.joined pushed by SQF, server.error ends the wait', () => {

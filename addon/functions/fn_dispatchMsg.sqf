@@ -233,6 +233,7 @@
             missionNamespace setVariable ["EEM_lastDiff", _df];
             // Compact form for the panel (fn_actSnapshotDiff reads it back).
             private _dsum = [_df, (_m getOrDefault ["from", 0]), (_m getOrDefault ["to", 0])] call EEM_fnc_diffSummary;
+            if ((_m getOrDefault ["reqId", ""]) isEqualType "") then { if ((_m getOrDefault ["reqId", ""]) != "") then { _dsum set ["reqId", (_m getOrDefault ["reqId", ""])]; }; };
             missionNamespace setVariable ["EEM_lastDiffSummary", _dsum];
             if (!isNil "EEM_fnc_panelPush") then { ["diff.state", _dsum] call EEM_fnc_panelPush; };
             private _c = _df getOrDefault ["counts", createHashMap];
