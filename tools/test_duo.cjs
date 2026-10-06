@@ -387,7 +387,9 @@ Sans lecteur d'intent dans l'addon : Outils > EEM, adresse ci-dessus, A heberge 
     const t0 = Date.now(); let lobby = null;
     while (Date.now() - t0 < Math.min(TIMEOUT_S, 180) * 1000 && !lobby) {
       const j = await pollServer();
-      lobby = j && j.lobbies && j.lobbies.find((l) => l.sessionId === sid || (l.title && l.title === title));
+      lobby = j && j.lobbies && (j.lobbies.find((l) => l.sessionId === sid || (l.title && l.title === title))
+        // the scratch server serves this test only: its single lobby is A's, whatever title the addon gave it
+        || (j.lobbies.length === 1 ? j.lobbies[0] : null));
       if (!lobby) await sleep(1500);
     }
     if (!lobby) { console.error(`A never created a lobby "${title}" within the time limit: A did not host (see ${rptDirs.a}, and the server log)`); }
@@ -396,7 +398,20 @@ Sans lecteur d'intent dans l'addon : Outils > EEM, adresse ci-dessus, A heberge 
       const fb = writeIntent(ROLES[1], intentFor(ROLES[1], port, lobby.sessionId, title));
       console.log(`intent B   : ${fb}`);
       if (!manual) {
-        const c = spawn(arma.exe, armaArgs(ROLES[1], rptDirs.b), { cwd: arma.dir, stdio: 'ignore' });
+        // Arma kills a second instance started from the SAME executable name: it
+        // dies right after "Initializing stats manager", 54 RPT lines, no error.
+        // Measured 2026-10-06. -client survives but runs without an interface.
+        // A copy of the exe under another name runs with its full UI.
+        const exeB = path.join(arma.dir, 'arma3_x64_eem2.exe');
+        try {
+          const src = fs.statSync(arma.exe);
+          let dst = null; try { dst = fs.statSync(exeB); } catch (_) { /* missing */ }
+          if (!dst || dst.size !== src.size || dst.mtimeMs < src.mtimeMs) {
+            fs.copyFileSync(arma.exe, exeB);
+            console.log(`second instance: copied the game exe to ${exeB} (Arma refuses two instances of the same exe name)`);
+          }
+        } catch (e) { console.error(`second instance: cannot copy the exe (${e.message}); B will likely exit at startup`); }
+        const c = spawn(fs.existsSync(exeB) ? exeB : arma.exe, armaArgs(ROLES[1], rptDirs.b), { cwd: arma.dir, stdio: 'ignore' });
         children.push(c); armaPids.push(c.pid);
         console.log(`launched EEMDUO_B: pid ${c.pid}`);
       }
