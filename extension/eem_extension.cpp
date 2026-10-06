@@ -17,8 +17,10 @@
 //                                              worker and answers "ok" whether or not a server exists)
 //   instance()                              -> "ent_<16 hex>", unique per game PROCESS (two Arma
 //                                              instances on one PC must never share a clientId)
-//   intent()                                -> the launcher's eem_launch.json (<=4096 bytes, a JSON
-//                                              object, younger than 15 min) and DELETES it; "" if none
+//   intent([profileName])                   -> the launch order for this Arma profile
+//                                              (%LOCALAPPDATA%\EEM\intents\<profile>.json, default.json,
+//                                              then legacy eem_launch.json; <=4096 bytes, a JSON object,
+//                                              younger than 15 min) and DELETES it; "" if none
 // Wire: RFC6455 WebSocket text frames (server speaks docs/PROTOCOL.md JSON).
 // Traffic log: %TEMP%\EEM_traffic.log (SEND/RECV/INFO lines) for verification.
 //
@@ -602,13 +604,40 @@ static std::string openConsole(const std::string &viewIn) {
 }
 
 // ---------------- intent -----------------------------------------------------
-// The launcher writes eem_launch.json {serverUrl, sessionId|code, name, world, ...}
-// before starting the game. Looked up next to this DLL (the @EEM folder), then in
-// %LOCALAPPDATA%\Arma 3. Read, validated (size, object, freshness) and DELETED in
-// one call, so it can be acted on exactly once and a crashed run cannot replay a
-// stale join days later. SQF parses and validates the fields again.
-static std::string readIntent() {
-    std::vector<std::string> dirs;
+// The launch order is a small JSON object {serverUrl, sessionId|code, name, world, ...}
+// written before the game starts. Lookup order (first file that exists wins):
+//   1. EEM_INTENT_DIR\eem_launch.json            (test override)
+//   2. %LOCALAPPDATA%\EEM\intents\<profile>.json (one file per Arma profile -name, so two
+//      instances on one PC never race for one file; profile = the optional call argument)
+//   3. %LOCALAPPDATA%\EEM\intents\default.json   (launch without -name)
+//   4. legacy eem_launch.json next to this DLL, then in %LOCALAPPDATA%\Arma 3
+// Every file opened is size-capped, freshness-checked, validated and DELETED in the
+// same call, so it is acted on exactly once and a crashed run cannot replay a stale
+// join days later. SQF parses and validates the fields again.
+static bool validProfileName(const std::string &p) {
+    if (p.empty() || p.size() > 64) return false;
+    for (char c : p) {
+        bool ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == ' ' || c == '_' || c == '.' || c == '-';
+        if (!ok) return false;
+    }
+    return true;
+}
+static std::string readIntent(const std::string &profileArg) {
+    std::vector<std::string> paths;
+    char ov[MAX_PATH] = {0};
+    if (GetEnvironmentVariableA("EEM_INTENT_DIR", ov, MAX_PATH) > 0) paths.push_back(std::string(ov) + "\\eem_launch.json");  // test hook
+    char la[MAX_PATH] = {0};
+    bool haveLa = GetEnvironmentVariableA("LOCALAPPDATA", la, MAX_PATH) > 0;
+    std::string profile = trimQ(profileArg);
+    if (!profile.empty() && !validProfileName(profile)) {
+        logLine("INFO", "intent: profile name refused (not ^[A-Za-z0-9 _.-]{1,64}$), ignored");
+        profile.clear();
+    }
+    if (haveLa) {
+        std::string idir = std::string(la) + "\\EEM\\intents\\";
+        if (!profile.empty()) paths.push_back(idir + profile + ".json");
+        paths.push_back(idir + "default.json");
+    }
     HMODULE hm = nullptr;
     if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                            (LPCSTR)&readIntent, &hm)) {
@@ -617,15 +646,11 @@ static std::string readIntent() {
         if (n > 0 && n < MAX_PATH) {
             std::string d(mp, n);
             size_t sl = d.find_last_of("\\/");
-            if (sl != std::string::npos) dirs.push_back(d.substr(0, sl));
+            if (sl != std::string::npos) paths.push_back(d.substr(0, sl) + "\\eem_launch.json");
         }
     }
-    char la[MAX_PATH] = {0};
-    if (GetEnvironmentVariableA("LOCALAPPDATA", la, MAX_PATH) > 0) dirs.push_back(std::string(la) + "\\Arma 3");
-    char ov[MAX_PATH] = {0};
-    if (GetEnvironmentVariableA("EEM_INTENT_DIR", ov, MAX_PATH) > 0) dirs.insert(dirs.begin(), std::string(ov));  // test hook
-    for (const std::string &d : dirs) {
-        std::string path = d + "\\eem_launch.json";
+    if (haveLa) paths.push_back(std::string(la) + "\\Arma 3\\eem_launch.json");
+    for (const std::string &path : paths) {
         WIN32_FILE_ATTRIBUTE_DATA fa;
         if (!GetFileAttributesExA(path.c_str(), GetFileExInfoStandard, &fa)) continue;
         if (fa.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
@@ -650,7 +675,7 @@ static std::string readIntent() {
         if (content.size() >= 3 && (unsigned char)content[0] == 0xEF && (unsigned char)content[1] == 0xBB && (unsigned char)content[2] == 0xBF) content = content.substr(3);
         if (content.empty() || content.front() != '{' || content.back() != '}') { logLine("INFO", "intent file refused (not an object), deleted"); continue; }
         for (char &ch : content) if (ch == '\r' || ch == '\n') ch = ' ';
-        logLine("INFO", "intent consumed from " + d + " bytes=" + std::to_string(content.size()));
+        logLine("INFO", "intent consumed from " + path + " bytes=" + std::to_string(content.size()));
         return content;
     }
     return "";
@@ -835,7 +860,7 @@ __declspec(dllexport) int __stdcall RVExtensionArgs(char *output, int outputSize
         return 0;
     }
     if (fn == "intent") {
-        copyOut(output, outputSize, readIntent());
+        copyOut(output, outputSize, readIntent(arg(0)));
         return 0;
     }
     if (fn == "disconnect") {

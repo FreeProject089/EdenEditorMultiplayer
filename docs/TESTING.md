@@ -456,6 +456,8 @@ and the server log and exits 0 / 1 (4 = environment). It checks: both joined the
 different clientIds, the server saw 2 players at once, the create / move / move-back / delete cross both
 ways with the same uuid, presence seen both ways, no "could not be loaded", no script error, no XML error.
 
+The two instances use persistent profile dirs `%LOCALAPPDATA%\EEM\duo-profiles\a|b` (not scratch dirs), so Arma's first-run Welcome screen appears at most once: on the very first real run click CONTINUE once in each window. Each intent is `%LOCALAPPDATA%\EEM\intents\EEMDUO_A|B.json`, found by the extension through `profileName`; only RPTs newer than the run start are read.
+
 Contract with the addon (the exact text lives at the top of `tools/test_duo.cjs`):
 
 * Launch intent: one file per profile, `%LOCALAPPDATA%\EEM\intents\<profileName>.json`

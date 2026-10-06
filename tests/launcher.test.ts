@@ -627,7 +627,11 @@ async function test(): Promise<string> {
     const port = await listen(l.httpServer);
     fs.mkdirSync(path.join(a.dir, '@EEM', 'addons'), { recursive: true });
     fs.writeFileSync(path.join(a.dir, '@EEM', 'addons', 'eem.pbo'), 'PBO');
-    const intentFile = path.join(a.dir, '@EEM', 'eem_launch.json');
+    // The intent lives in %LOCALAPPDATA%/EEM/intents/<profile>.json (default.json without -name).
+    const laSaved = process.env.LOCALAPPDATA;
+    process.env.LOCALAPPDATA = path.join(a.root, 'localappdata');
+    const intentsDir = path.join(a.root, 'localappdata', 'EEM', 'intents');
+    const intentFile = path.join(intentsDir, 'default.json');
     await req(port, 'POST', '/api/identity', { name: 'Alice', color: '#aabbcc' });
 
     // Join: Eden on the session's terrain, and the order written for the game.
@@ -646,17 +650,19 @@ async function test(): Promise<string> {
     assert.ok(!fs.existsSync(intentFile + '.tmp'), 'written atomically: no temp file left');
     if (process.platform !== 'win32') assert.strictEqual(fs.statSync(intentFile).mode & 0o077, 0, 'the intent file is private to the user');
 
-    // A second instance is refused while the first order is unread, then allowed
-    // with a distinct profile.
-    const pend = await req(port, 'POST', '/api/play', { sessionId: 's1', secondInstance: true });
-    assert.strictEqual(pend.status, 409, 'second instance with an unread intent is refused');
-    assert.strictEqual(JSON.parse(pend.body).error, 'intent-pending', 'and says why');
-    fs.unlinkSync(intentFile); // the addon read it
+    // A second instance writes its OWN file (no race with default.json), and is refused
+    // only while ITS order is unread.
+    const secFile = path.join(intentsDir, 'EEM_B.json');
     const sec = await req(port, 'POST', '/api/play', { sessionId: 's1', secondInstance: true, profile: 'EEM_B' });
-    assert.strictEqual(sec.status, 200, 'second instance launches, got ' + sec.body);
+    assert.strictEqual(sec.status, 200, 'second instance launches next to an unread default order, got ' + sec.body);
     assert.ok((JSON.parse(sec.body) as { argv: string[] }).argv.indexOf('-name=EEM_B') >= 0, 'with its own -name= profile');
-    assert.strictEqual((JSON.parse(fs.readFileSync(intentFile, 'utf8')) as { instance: string }).instance, 'second', 'the intent says which instance');
-    fs.unlinkSync(intentFile);
+    assert.ok(fs.existsSync(intentFile) && fs.existsSync(secFile), 'one file per profile: default.json and EEM_B.json');
+    assert.strictEqual((JSON.parse(fs.readFileSync(secFile, 'utf8')) as { instance: string }).instance, 'second', 'the intent says which instance');
+    const pend = await req(port, 'POST', '/api/play', { sessionId: 's1', secondInstance: true, profile: 'EEM_B' });
+    assert.strictEqual(pend.status, 409, 'second instance with an unread intent of the same profile is refused');
+    assert.strictEqual(JSON.parse(pend.body).error, 'intent-pending', 'and says why');
+    fs.unlinkSync(secFile);
+    fs.unlinkSync(intentFile); // the addon read them
 
     // Arma already running: refused unless confirmed.
     running = true;
@@ -729,6 +735,7 @@ async function test(): Promise<string> {
     assert.strictEqual(killed.length, 3, 'closing the launcher stops the managed server');
     assert.ok((ls.net as unknown as { warnings: string[] }).warnings.some((w) => /^lan-open/.test(w)), 'LAN mode warns that the server is open');
     await close(fake);
+    if (laSaved === undefined) delete process.env.LOCALAPPDATA; else process.env.LOCALAPPDATA = laSaved;
     fs.rmSync(a.root, { recursive: true, force: true });
   }
 

@@ -78,14 +78,16 @@ const NONCE = require('node:crypto').randomBytes(8).toString('hex');
 const children = [];
 const armaPids = [];
 let scratch = '';
+let runStart = 0;       // only RPTs written after this belong to this run
+let armaMatch = '';     // command-line fragment that identifies OUR arma processes
 let intentDir = '';
 const intentFiles = [];
 
 function rm(p) { try { fs.rmSync(p, { recursive: true, force: true }); } catch (_) { /* gone */ } }
 // Arma may re-spawn / hand off: PIDs go stale, so also match by command line (our scratch profile dir).
 function armaByCmdline() {
-  if (!scratch) return [];
-  const q = "Get-CimInstance Win32_Process -Filter \"Name like 'arma3%'\" | Where-Object { $_.CommandLine -like '*" + scratch.replace(/'/g, "''") + "*' } | ForEach-Object { $_.ProcessId }";
+  if (!armaMatch) return [];
+  const q = "Get-CimInstance Win32_Process -Filter \"Name like 'arma3%'\" | Where-Object { $_.CommandLine -like '*" + armaMatch.replace(/'/g, "''") + "*' } | ForEach-Object { $_.ProcessId }";
   const r = spawnSync('powershell', ['-NoProfile', '-Command', q], { encoding: 'utf8' });
   return String(r.stdout || '').split(/s+/).filter(Boolean).map(Number).filter((n) => n > 0);
 }
@@ -204,8 +206,10 @@ function armaExe() {
 // -profiles gives every instance its OWN profile dir AND its own RPT: that is also what
 // stops two instances from sharing profileNamespace (clientId / resume token collisions).
 // -posX/-posY/-resX/-resY: tiling is UNVERIFIED (not exercised from here), Arma ignores unknown flags.
-function armaArgs(r, base) {
-  const a = ['-mod=@EEM', `-name=${r.profile}`, `-profiles=${path.join(base, 'prof_' + r.role)}`,
+// The profile dirs are PERSISTENT (%LOCALAPPDATA%\EEM\duo-profiles\a|b), not scratch: a fresh
+// -profiles dir makes Arma show its first-run Welcome/CONTINUE screen, which blocks Eden.
+function armaArgs(r, profDir) {
+  const a = ['-mod=@EEM', `-name=${r.profile}`, `-profiles=${profDir}`,
     '-noSplash', '-skipIntro', '-world=VR', '-editor', '-noPause', '-noPauseAudio', '-window', '-showScriptErrors'];
   if (!has('--no-pos')) a.push(`-posX=${r.x}`, '-posY=40', '-resX=940', '-resY=700');
   return a;
@@ -224,7 +228,7 @@ function writeIntent(r, obj) {
 }
 function newestRpt(dir) {
   try {
-    const l = fs.readdirSync(dir).filter((f) => /\.rpt$/i.test(f)).map((f) => ({ f, t: fs.statSync(path.join(dir, f)).mtimeMs })).sort((x, y) => y.t - x.t);
+    const l = fs.readdirSync(dir).filter((f) => /\.rpt$/i.test(f)).map((f) => ({ f, t: fs.statSync(path.join(dir, f)).mtimeMs })).filter((x) => x.t >= runStart).sort((x, y) => y.t - x.t);
     return l.length ? path.join(dir, l[0].f) : '';
   } catch (_) { return ''; }
 }
@@ -304,6 +308,7 @@ async function main() {
   const manual = MANUAL;
   intentDir = val('--intent-dir', DRY ? '' : path.join(process.env.LOCALAPPDATA || os.homedir(), 'EEM', 'intents'));
 
+  runStart = Date.now() - 1000;
   scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'eem-duo-'));
   if (!intentDir) intentDir = path.join(scratch, 'intents');
   const title = 'EEM duo ' + Math.random().toString(16).slice(2, 8);
@@ -342,7 +347,9 @@ async function main() {
     return j;
   };
 
-  const rptDirs = { a: path.join(scratch, 'prof_a'), b: path.join(scratch, 'prof_b') };
+  const duoBase = path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'EEM', 'duo-profiles');
+  const rptDirs = DRY ? { a: path.join(scratch, 'prof_a'), b: path.join(scratch, 'prof_b') } : { a: path.join(duoBase, 'a'), b: path.join(duoBase, 'b') };
+  armaMatch = DRY ? scratch : duoBase;
   // stale intents from an earlier crashed run must not leak into this one
   for (const r of ROLES) rm(path.join(intentDir, r.profile + '.json'));
 
@@ -366,10 +373,12 @@ Sans lecteur d'intent dans l'addon : Outils > EEM, adresse ci-dessus, A heberge 
 =============================================`);
     } else {
       fs.mkdirSync(rptDirs.a, { recursive: true }); fs.mkdirSync(rptDirs.b, { recursive: true });
+      const firstRun = [rptDirs.a, rptDirs.b].some((d) => { try { return fs.readdirSync(d).length === 0; } catch (_) { return true; } });
+      if (firstRun) console.log('NOTE: first run with these profile dirs (' + duoBase + '): Arma shows its Welcome screen once in each window. Click CONTINUE once in each; later runs will not show it.');
       const spawnArma = (r) => {
-        const c = spawn(arma.exe, armaArgs(r, scratch), { cwd: arma.dir, stdio: 'ignore', windowsHide: false });
+        const c = spawn(arma.exe, armaArgs(r, rptDirs[r.role]), { cwd: arma.dir, stdio: 'ignore', windowsHide: false });
         children.push(c); armaPids.push(c.pid);
-        console.log(`launched ${r.profile}: pid ${c.pid}  ${path.basename(arma.exe)} ${armaArgs(r, scratch).join(' ')}`);
+        console.log(`launched ${r.profile}: pid ${c.pid}  ${path.basename(arma.exe)} ${armaArgs(r, rptDirs[r.role]).join(' ')}`);
         return c;
       };
       spawnArma(ROLES[0]);
@@ -387,7 +396,7 @@ Sans lecteur d'intent dans l'addon : Outils > EEM, adresse ci-dessus, A heberge 
       const fb = writeIntent(ROLES[1], intentFor(ROLES[1], port, lobby.sessionId, title));
       console.log(`intent B   : ${fb}`);
       if (!manual) {
-        const c = spawn(arma.exe, armaArgs(ROLES[1], scratch), { cwd: arma.dir, stdio: 'ignore' });
+        const c = spawn(arma.exe, armaArgs(ROLES[1], rptDirs.b), { cwd: arma.dir, stdio: 'ignore' });
         children.push(c); armaPids.push(c.pid);
         console.log(`launched EEMDUO_B: pid ${c.pid}`);
       }

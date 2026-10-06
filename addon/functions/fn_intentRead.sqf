@@ -2,7 +2,9 @@
     //
     //   [] call EEM_fnc_intentRead  ->  HashMap (empty when there is none)
     //
-    // The launcher writes eem_launch.json next to the DLL before it starts Arma:
+    // The launcher writes %LOCALAPPDATA%\EEM\intents\<profile>.json (profile = the -name it
+    // gives Arma; default.json without -name) before it starts Arma. The extension gets
+    // profileName so two instances on one PC each read their own file:
     //   {"v":1,"role":"host"|"join","serverUrl":"ws://host:port","sessionId":"sess_x"|"code":"ABC123",
     //    "password":"","name":"Alice","color":"#33ccff","world":"Stratis","autoEden":true,
     //    "title":"","visibility":"public","maxPlayers":8}
@@ -15,7 +17,7 @@
     };
     uiNamespace setVariable ["EEM_intentRead", true];
     uiNamespace setVariable ["EEM_intent", createHashMap];
-    private _r = "EEM" callExtension ["intent", []];
+    private _r = "EEM" callExtension ["intent", [profileName]];
     private _raw = "";
     if (_r isEqualType []) then {
         if ((count _r) > 0) then { _raw = _r select 0; };

@@ -751,10 +751,16 @@ function createLauncher(opts?: LauncherOpts): {
   }
 
   // ---- launch intent: how the game learns it must join a session -----------------
-  const INTENT_FILE = 'eem_launch.json';
-  function intentPath(armaDir: string): string { return path.join(armaDir, eemFolder(), INTENT_FILE); }
-  function writeIntent(armaDir: string, intent: Record<string, unknown>): { ok: boolean; path: string; error?: string } {
-    const file = intentPath(armaDir);
+  // One file per Arma profile (-name): %LOCALAPPDATA%/EEM/intents/<profile>.json, or
+  // default.json for a launch without -name. The extension is given profileName and
+  // reads its own file, so two instances on one PC never race for a shared one.
+  function intentPath(profile: string): string {
+    const la = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
+    const name = /^[A-Za-z0-9_]{1,24}$/.test(profile) ? profile : 'default';
+    return path.join(la, 'EEM', 'intents', name + '.json');
+  }
+  function writeIntent(profile: string, intent: Record<string, unknown>): { ok: boolean; path: string; error?: string } {
+    const file = intentPath(profile);
     try {
       fs.mkdirSync(path.dirname(file), { recursive: true });
       const tmp = file + '.tmp';
@@ -764,27 +770,27 @@ function createLauncher(opts?: LauncherOpts): {
       return { ok: true, path: file };
     } catch (e) { return { ok: false, path: file, error: e instanceof Error ? e.message : String(e) }; }
   }
-  function removeIntent(armaDir: string): void { try { fs.unlinkSync(intentPath(armaDir)); } catch (_) { /* none */ } }
+  function removeIntent(profile: string): void { try { fs.unlinkSync(intentPath(profile)); } catch (_) { /* none */ } }
   // An order the game never read must not outlive the launch that wrote it: it
   // holds the session password and a later start would obey it. The addon also
   // honours `expiresAt`; this side deletes the file after the TTL and on exit.
   const INTENT_TTL_MS = 120000;
   const pendingIntents = new Map<string, { createdAt: number; timer: ReturnType<typeof setTimeout> | null }>();
-  function dropIntentIfUnread(armaDir: string, createdAt: number): void {
-    const ent = pendingIntents.get(armaDir);
+  function dropIntentIfUnread(profile: string, createdAt: number): void {
+    const ent = pendingIntents.get(profile);
     if (ent && ent.timer) clearTimeout(ent.timer);
-    pendingIntents.delete(armaDir);
+    pendingIntents.delete(profile);
     try {
-      const cur = JSON.parse(fs.readFileSync(intentPath(armaDir), 'utf8')) as { createdAt?: unknown };
-      if (cur && cur.createdAt === createdAt) removeIntent(armaDir); // never delete a newer launch's order
+      const cur = JSON.parse(fs.readFileSync(intentPath(profile), 'utf8')) as { createdAt?: unknown };
+      if (cur && cur.createdAt === createdAt) removeIntent(profile); // never delete a newer launch's order
     } catch (_) { /* already read and removed, or unreadable */ }
   }
-  function trackIntent(armaDir: string, createdAt: number): void {
-    const old = pendingIntents.get(armaDir);
+  function trackIntent(profile: string, createdAt: number): void {
+    const old = pendingIntents.get(profile);
     if (old && old.timer) clearTimeout(old.timer);
-    const timer = setTimeout(() => dropIntentIfUnread(armaDir, createdAt), INTENT_TTL_MS);
+    const timer = setTimeout(() => dropIntentIfUnread(profile, createdAt), INTENT_TTL_MS);
     if (timer && typeof (timer as { unref?: () => void }).unref === 'function') (timer as { unref: () => void }).unref();
-    pendingIntents.set(armaDir, { createdAt, timer });
+    pendingIntents.set(profile, { createdAt, timer });
   }
   cleanups.add(() => { for (const [dir, ent] of Array.from(pendingIntents)) dropIntentIfUnread(dir, ent.createdAt); return true; });
 
@@ -1019,9 +1025,10 @@ function createLauncher(opts?: LauncherOpts): {
       steps.push({ name: 'running', ok: false, detail: 'Arma 3 is already running' });
       return fail(409, 'arma-running');
     }
-    if (second && fs.existsSync(intentPath(arma.dir))) {
-      // One intent file, read once: a second launch would overwrite the first
-      // instance's order before it was read.
+    const intentProfile = second ? (typeof body.profile === 'string' && /^[A-Za-z0-9_]{1,24}$/.test(body.profile) ? body.profile : 'EEM2') : '';
+    if (second && fs.existsSync(intentPath(intentProfile))) {
+      // This profile's intent file is read once: launching again would overwrite
+      // an order the game has not read yet.
       steps.push({ name: 'running', ok: false, detail: 'the first instance has not read its launch order yet' });
       return fail(409, 'intent-pending');
     }
@@ -1077,8 +1084,7 @@ function createLauncher(opts?: LauncherOpts): {
     if (missing.length) steps.push({ name: 'mods', ok: true, detail: 'WARNING required mods not found on this machine: ' + missing.slice(0, 8).join(', ') });
     const built = buildArgv(wantFlags, arma.dir, modArg);
     if (second) {
-      const prof = typeof body.profile === 'string' && /^[A-Za-z0-9_]{1,24}$/.test(body.profile) ? body.profile : 'EEM2';
-      built.argv.push('-name=' + prof);
+      built.argv.push('-name=' + intentProfile);
     }
     steps.push({ name: 'mods', ok: true, detail: d.onCommandLine + ' enabled mod(s) + ' + eem + ' -> ' + modArg });
     if (built.dropped.length) steps.push({ name: 'flags', ok: true, detail: 'ignored: ' + built.dropped.join(' ') });
@@ -1094,18 +1100,18 @@ function createLauncher(opts?: LauncherOpts): {
         instance: second ? 'second' : 'main', createdAt: now, expiresAt: now + INTENT_TTL_MS
       };
       if (typeof body.password === 'string' && body.password) intent.password = body.password;
-      const w = writeIntent(arma.dir, intent);
+      const w = writeIntent(intentProfile, intent);
       steps.push({ name: 'intent', ok: w.ok, detail: w.ok ? 'launch order written for the game' : String(w.error) });
       if (!w.ok) return fail(500, 'intent-failed');
       intentWritten = true;
-      trackIntent(arma.dir, now);
+      trackIntent(intentProfile, now);
     }
 
     // 4. Start it.
     const started = startArma(arma, built.argv, body.direct === true);
     if (!started) {
       steps.push({ name: 'launch', ok: false, detail: 'the process could not be started' });
-      if (intentWritten) { removeIntent(arma.dir); pendingIntents.delete(arma.dir); }
+      if (intentWritten) { removeIntent(intentProfile); pendingIntents.delete(intentProfile); }
       return fail(500, 'spawn-failed');
     }
     steps.push({ name: 'launch', ok: true, detail: 'directly (' + path.basename(arma.exe) + '), BattlEye off' });

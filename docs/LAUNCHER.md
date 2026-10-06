@@ -110,6 +110,8 @@ shows them as a green/red list under the Installation panel):
 
 ### Straight into Eden: the launch intent
 
+Where the order lives: one file per Arma profile, `%LOCALAPPDATA%\EEM\intents\<profile>.json`, where `<profile>` is the `-name` the launcher passes to Arma (`default.json` for a normal launch without `-name`). The addon hands `profileName` to the extension (`intent` call), which reads its own file, then `default.json`, then the legacy `@EEM\eem_launch.json`, and deletes whatever it opened. Two instances on one PC therefore never race for one file.
+
 Host, Join and Play start `arma3_x64.exe` directly (never BattlEye, never the BI
 launcher) with `-noSplash -skipIntro -editor -world=<terrain of the session>
 -mod=@EEM;...`. The terrain comes from the request (`world`), else from the
