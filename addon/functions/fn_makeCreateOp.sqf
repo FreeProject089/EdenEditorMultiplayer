@@ -33,6 +33,13 @@
         private _v = _dump select (_x select 1);
         if (!(_v isEqualTo [])) then { _attrs set [_x select 0, _v]; };
     } forEach [["name", 3], ["description", 4], ["init", 5]];
+    // Extension attributes (group callsign, trigger area, marker text, ...) ride as
+    // "x." + name. The server folds them but keeps them out of the digest.
+    if ((count _dump) >= 7) then {
+        {
+            _attrs set [("x." + (_x select 0)), (_x select 1)];
+        } forEach (_dump select 6);
+    };
     _payload set ["attrs", _attrs];
     _op set ["payload", _payload];
     // Preimage for per-user undo: a create has none (did not exist before).

@@ -30,10 +30,10 @@
         private _k = _x;
         if (!(_k in _now)) then {
             private _rec = _y;
-            private _fe = [(_rec select 1)] call EEM_fnc_edenOfUuid;
-            private _te = [(_rec select 2)] call EEM_fnc_edenOfUuid;
+            private _fe = [(_rec select 1)] call EEM_fnc_edenAny;
+            private _te = [(_rec select 2)] call EEM_fnc_edenAny;
             if ((count _out) < _max) then {
-                if (!isNull _fe && {!isNull _te}) then {
+                if (([_fe] call EEM_fnc_entAlive) && {([_te] call EEM_fnc_entAlive)}) then {
                     _out pushBack (["connection.remove", _rec] call EEM_fnc_makeConnOp);
                 };
                 _gone pushBack _k;

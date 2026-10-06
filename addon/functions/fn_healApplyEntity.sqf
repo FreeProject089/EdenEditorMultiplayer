@@ -18,7 +18,7 @@
         diag_log "[EEM] heal: entity without an id skipped";
         false
     };
-    private _ent = [_uuid] call EEM_fnc_edenOfUuid;
+    private _ent = [_uuid] call EEM_fnc_edenAny;
     private _pos = _e getOrDefault ["position", []];
     private _rot = _e getOrDefault ["rotation", []];
     private _attrs = _e getOrDefault ["attrs", createHashMap];
@@ -27,7 +27,7 @@
     private _pl = createHashMap;
     private _dc = [];
     private _dump = [];
-    if (isNull _ent) exitWith {
+    if (!([_ent] call EEM_fnc_entAlive)) exitWith {
         _pl = createHashMap;
         _pl set ["kind", _e getOrDefault ["kind", "Object"]];
         _pl set ["class", _e getOrDefault ["class", ""]];

@@ -178,7 +178,11 @@ function buildSnapshot(session: SessionState, label?: string, by?: { id: string;
 //   rotations use MILLI-INTEGERS (Math.round(x*1000)) so SQF (double-only,
 //   no bitwise ops) computes the identical digest — DJB2 needs no XOR.
 // - connections: `type|from|to` sorted (NO revision: SQF doesn't track them).
-// - the `init` attribute is EXCLUDED (see canonicalState; SQF must skip it too),
+// - the `init` attribute and every extension attribute `x.*` are EXCLUDED (see
+//   entityLine; SQF only digests name/description),
+// - Group / Waypoint / Marker entities are plain lines: `id|kind|class|pos|rot|`
+//   (a group has zero position and rotation and its side as class), and a group
+//   or waypoint link is an ordinary `Group|from|to` connection line,
 // - mission attributes EXCLUDED (SQF doesn't baseline them in M1).
 function entityLine(id: string, e: MissionEntity, onlyAttrs?: string[]): string {
   const q = (v: unknown): string => (Array.isArray(v) ? v.map((n) => Math.round(Number(n) * 1000)).join(',') : '');
@@ -186,7 +190,12 @@ function entityLine(id: string, e: MissionEntity, onlyAttrs?: string[]): string 
   // `init` is EXCLUDED from the digest: the addon refuses remote init text
   // unless EEM_allowInit is on, so a peer that refused it can never agree with
   // one that did. Digest = what every peer is guaranteed to hold.
-  const ak = Object.keys(attrs).filter((k) => k !== 'init' && (!onlyAttrs || onlyAttrs.includes(k))).sort().map((k) => `${k}=${JSON.stringify(attrs[k])}`).join(';');
+  // Extension attributes ("x." + Eden attribute name: group callsign, trigger
+  // area, marker text, statements...) are folded and relayed but are NOT part of the
+  // digest, for the same reason as init: a peer may legitimately hold a different
+  // value (code refused by policy, an attribute this build cannot write), so the
+  // digest only covers what every peer is guaranteed to hold.
+  const ak = Object.keys(attrs).filter((k) => k !== 'init' && !k.startsWith('x.') && (!onlyAttrs || onlyAttrs.includes(k))).sort().map((k) => `${k}=${JSON.stringify(attrs[k])}`).join(';');
   return [id, e.kind || '', e.class || '', q(e.position), q(e.rotation), ak].join('|');
 }
 

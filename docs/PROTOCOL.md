@@ -388,3 +388,21 @@ Merging into `main` is host/admin only. Errors carry a stable `code`
 
 `session.created` now also carries `ok: true` (additive). The addon reads `ok`
 and previously logged `ok=false` for a valid reply.
+
+
+### Addendum: groups, waypoints, markers, extension attributes (additive, `v:1`)
+
+No new op type. `entity.create` now also carries `kind` `Group` (class = the side as
+text, zero position and rotation), `Waypoint` (class = the waypoint type, e.g. `Move`),
+`Marker` (class = the marker type; rotation `[0,0,direction]`) and `Trigger`. Membership is
+an ordinary `connection.add` of type `Group` (unit or waypoint -> group uuid).
+
+Eden attributes beyond position/rotation/class/name/description/init travel as entity
+attributes keyed `x.` + the Eden attribute name (`x.groupID`, `x.text`, `x.size2`,
+`x.completionRadius`, ...). The key must match `^x\.[A-Za-z0-9_]{1,48}$`; the value is a
+boolean, a finite number below 1e9, a string (<= 20000, a list element <= 200) or a flat
+list of at most 8 of those. Anything else is refused with `op-bad-attrs`. They are folded,
+snapshotted and relayed, but are NOT part of the convergence digest (like `init`): the
+digest covers kind, class, position, rotation and links. Statement attributes
+(`x.condition`, `x.onActivation`, ...) are applied by a client only while `EEM_allowInit`
+is on.

@@ -25,6 +25,9 @@
                         if ((_x isEqualType objNull) || {(_x isEqualType grpNull)}) then {
                             if (!isNull _x) then { _del pushBack _x; };
                         };
+                        // Waypoints (arrays) and markers (strings) are entities too.
+                        if ((_x isEqualType []) && {((count _x) == 2)}) then { _del pushBack _x; };
+                        if ((_x isEqualType "") && {(_x != "")}) then { _del pushBack _x; };
                     } forEach (_all select _ci);
                 };
             };

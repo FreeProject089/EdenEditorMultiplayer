@@ -269,6 +269,19 @@ function optString(p: Record<string, unknown>, k: string, max: number): boolean 
   return p[k] === undefined || boundedString(p[k], max);
 }
 
+// Extension attributes: the Eden attributes of groups, waypoints, markers and
+// triggers travel as entity attributes keyed "x." + name. The key is a short
+// identifier and the value a bounded scalar or a flat list of at most 8 scalars:
+// no nested object ever reaches the folded state or another client.
+const EXT_KEY_RE = /^x\.[A-Za-z0-9_]{1,48}$/;
+function extScalar(x: unknown): boolean {
+  return typeof x === 'boolean' || (typeof x === 'number' && Number.isFinite(x) && Math.abs(x) < 1e9) || (typeof x === 'string' && x.length <= 20000);
+}
+function extValueOk(v: unknown): boolean {
+  if (Array.isArray(v)) return v.length <= 8 && v.every((x) => extScalar(x) && (typeof x !== 'string' || x.length <= 200));
+  return extScalar(v);
+}
+
 /** Per-type payload validation. `inner` is true for the op wrapped by an
  *  undo.inverse: that inner op may not itself be an undo.inverse, which is
  *  what bounds the recursion. Returns an error code or null. */
@@ -292,7 +305,10 @@ function validatePayload(type: string, payload: unknown, inner?: boolean): strin
         if (!isObject(p.attrs)) return 'op-bad-attrs';
         const keys = Object.keys(p.attrs);
         if (keys.length > MAX_ATTRS) return 'op-bad-attrs';
-        for (const k of keys) if (k.length === 0 || k.length > MAX_KEY_LEN || FORBIDDEN_KEYS.has(k)) return 'op-bad-attrs';
+        for (const k of keys) {
+          if (k.length === 0 || k.length > MAX_KEY_LEN || FORBIDDEN_KEYS.has(k)) return 'op-bad-attrs';
+          if (k.startsWith('x.') && (!EXT_KEY_RE.test(k) || !extValueOk((p.attrs as Record<string, unknown>)[k]))) return 'op-bad-attrs';
+        }
       }
       return null;
     }
@@ -305,6 +321,10 @@ function validatePayload(type: string, payload: unknown, inner?: boolean): strin
     case 'entity.attribute': {
       if (!boundedString(p.key, MAX_KEY_LEN) || p.key.length === 0 || FORBIDDEN_KEYS.has(p.key)) return 'op-bad-attrs';
       if (p.remove !== undefined && typeof p.remove !== 'boolean') return 'op-bad-payload';
+      if (p.key.startsWith('x.')) {
+        if (!EXT_KEY_RE.test(p.key)) return 'op-bad-attrs';
+        if (p.remove !== true && !extValueOk(p.value)) return 'op-bad-attrs';
+      }
       return null;
     }
     case 'entity.type': {

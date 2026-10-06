@@ -45,18 +45,8 @@
     // Connections are enumerated HERE, once per digest (every 25 revs), instead
     // of on every snapshotLocal call (every capture tick and once per applied op)
     // where the result was thrown away 24 times out of 25.
-    private _connsRaw = [];
     private _seenConn = createHashMap;
-    private _allEnts = all3DENEntities;
-    {
-        {
-            private _cent = [_x] call EEM_fnc_resolveEnt;
-            if ((_cent isEqualType objNull) && {!isNull _cent}) then {
-                private _cc = get3DENConnections _cent;
-                if (!isNil "_cc") then { _connsRaw pushBack [get3DENEntityID _cent, _cc]; };
-            };
-        } forEach _x;
-    } forEach _allEnts;
+    private _connsRaw = call EEM_fnc_connRaw;
     {
         private _fromId = _x select 0;
         private _fromUuid = [_fromId] call EEM_fnc_uuidOfEden;
