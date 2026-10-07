@@ -402,10 +402,42 @@ class Cfg3DEN {
 // Sync menu: Tools section (per Eden Editor: Configuring Menu Bar guide).
 // += extends the inherited arrays; class names are EEM_-tagged.
 class ctrlMenuStrip;
+class ctrlControlsGroupNoScrollbars;
+class ctrlButtonToolbar;
 class display3DEN {
     class Controls {
+        // Toolbar button with the EEM logo, in the free strip right of the Mission
+        // group (that group ends at 33.5 units; Help sits at the far right).
+        class Toolbar : ctrlControlsGroupNoScrollbars {
+            class Controls {
+                class EEM_ToolbarOpen : ctrlButtonToolbar {
+                    idc = 313840;
+                    action = "['status'] call EEM_fnc_menuOpen;";
+                    text = "\eem\data\logo_ca.paa";
+                    tooltip = "Open the EEM panel (Ctrl+Shift+E)";
+                    x = "34.5 * (5 * (pixelW * pixelGrid * 0.50))";
+                    y = "1 * (pixelH * pixelGrid * 0.50)";
+                    w = "5 * (pixelW * pixelGrid * 0.50)";
+                    h = "5 * (pixelH * pixelGrid * 0.50)";
+                };
+            };
+        };
         class MenuStrip : ctrlMenuStrip {
             class Items {
+                // Own top-level menu next to File, Edit, ... Help.
+                items[] += { "EEM_Top" };
+                class EEM_Top {
+                    text = "EEM";
+                    tooltip = "Eden Multiplayer";
+                    items[] = { "EEM_OpenPanel", "EEM_Folder" };
+                };
+                class EEM_OpenPanel {
+                    text = "Open EEM";
+                    tooltip = "Open the EEM panel";
+                    shortcuts[] = { "512 + 1024 + 0x12" };
+                    opensNewWindow = 1;
+                    action = "['status'] call EEM_fnc_menuOpen;";
+                };
                 class Tools {
                     items[] += { "EEM_Folder" };
                 };
@@ -587,7 +619,7 @@ class RscButton;
 //
 // COLOURS are the launcher tokens, literal because a config cannot call SQF;
 // tools/theme.test.mjs fails if they drift from theme/tokens.json. The backdrop
-// is tokens.acetate.table (#12140f) at 0.92 alpha.
+// is tokens.acetate.table (#12140f), fully opaque so no Eden toolbar or panel shows through.
 class RscDisplayEEM {
     idd = 313831;
     movingEnable = 0;
@@ -602,7 +634,7 @@ class RscDisplayEEM {
     class Controls {
         class EEM_Dim : RscText {
             idc = 9;
-            colorBackground[] = {0.071, 0.078, 0.059, 0.92};
+            colorBackground[] = {0.071, 0.078, 0.059, 1};
             x = safeZoneXAbs - 0.2; y = safeZoneY - 0.5; w = safeZoneWAbs + 0.4; h = safeZoneH + 1;
         };
         class EEM_Background : RscText {
