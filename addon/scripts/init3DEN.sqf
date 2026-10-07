@@ -131,6 +131,8 @@ missionNamespace setVariable ["EEM_ehMissionLoad", add3DENEventHandler ["OnMissi
 [_url, _sessionId, _clientId, _name] call EEM_fnc_netConnect;
 // The launcher asked for a session (host or join): do it as soon as the socket is up.
 [] spawn EEM_fnc_intentApply;
+// A launch order written while Eden is already open (Retry in the launcher) is picked up here.
+[] spawn EEM_fnc_intentPoll;
 // Periodic local backup of the session (every 2 min, last 5 kept).
 [] call EEM_fnc_backupStart;
 

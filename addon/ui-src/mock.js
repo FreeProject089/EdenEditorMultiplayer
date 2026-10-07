@@ -11,30 +11,32 @@
 var mockPrefs = { showPeers: true, toasts: true };
 function eemMock(name, args) {
   var now = Date.now();
+  var ver = (typeof window !== 'undefined' && window.EEM_DATA && window.EEM_DATA.versions && window.EEM_DATA.versions.addon) || '0.3.0';
   var hash = (typeof location !== 'undefined' && location.hash) || '';
   var empty = hash.indexOf('!empty') >= 0;
-  var me = { clientId: 'cli_me', name: 'Preview', color: '#ffb000', role: 'host' };
+  var myRole = hash.indexOf('!viewer') >= 0 ? 'viewer' : 'host';
+  var me = { clientId: 'cli_me', name: 'Preview', color: '#ffb000', role: myRole };
   var peers = [me,
     { clientId: 'cli_b', name: 'Bravo', color: '#4aa3e0', role: 'editor' },
     { clientId: 'cli_c', name: 'Charlie', color: '#e06a4a', role: 'viewer' }];
   var presence = [
-    { clientId: 'cli_me', name: 'Preview', color: '#ffb000', role: 'host', selection: ['ent_91cd'], editing: '', camera: [[1200, 900, 40], [0, 1, -0.2]] },
+    { clientId: 'cli_me', name: 'Preview', color: '#ffb000', role: myRole, selection: ['ent_91cd'], editing: '', camera: [[1200, 900, 40], [0, 1, -0.2]] },
     { clientId: 'cli_b', name: 'Bravo', color: '#4aa3e0', role: 'editor', selection: ['ent_44ab', 'ent_44ac', 'ent_44ad'], editing: 'ent_44ab', camera: [[3400, 5200, 60], [1, 0, -0.3]] },
     { clientId: 'cli_c', name: 'Charlie', color: '#e06a4a', role: 'viewer', selection: [], editing: '', camera: [[900, 300, 90], [0, -1, -0.5]] }];
   var fail = hash.indexOf('!fail') >= 0;
   var K5 = ['lobby.create', 'lobby.join', 'lobby.leave', 'branch.create', 'branch.switch', 'branch.merge', 'branch.delete',
-    'snapshot.save', 'snapshot.list', 'snapshot.diff', 'snapshot.restore', 'save.sqm', 'save.backup', 'save.list', 'save.restore', 'identity.set', 'camera.goto', 'console.open', 'prefs.set'];
+    'snapshot.save', 'snapshot.list', 'snapshot.diff', 'snapshot.restore', 'save.sqm', 'save.backup', 'save.list', 'save.restore', 'identity.set', 'camera.goto', 'console.open', 'prefs.set', 'entity.focus'];
   if (fail && K5.indexOf(name) >= 0) return { ok: false, error: 'not-implemented', message: 'Preview: this action is refused on purpose (#fail).' };
   switch (name) {
     case 'info':
-      if (hash.indexOf('!offline') >= 0) return { addon: '0.0.0', arma: '2.22 (preview)', profile: 'Preview', displayName: 'Preview', connected: false, listening: false, clientId: '', sessionId: '', url: '127.0.0.1:8090', revision: 0, branch: 'main', lang: 'en', color: '#ffb000ff', world: 'Altis', peers: [] };
-      if (hash.indexOf('!nosession') >= 0) return { addon: '0.0.0', arma: '2.22 (preview)', profile: 'Preview', displayName: 'Preview', connected: true, listening: true, clientId: 'cli_me', sessionId: '', url: '127.0.0.1:8090', revision: 0, branch: 'main', lang: 'en', color: '#ffb000ff', world: 'Altis', peers: [] };
-      return { addon: '0.0.0', arma: '2.22 (preview)', profile: 'Preview', displayName: 'Preview', connected: true, listening: false, clientId: 'cli_me',
-        sessionId: 'sess_preview', url: '127.0.0.1:8090', revision: 128, branch: 'main', lang: hash.indexOf('!fr') >= 0 ? 'fr' : 'en', color: '#ffb000ff', world: 'Altis', peers: empty ? [] : presence };
+      if (hash.indexOf('!offline') >= 0) return { addon: ver, arma: '2.22 (preview)', profile: 'Preview', displayName: 'Preview', connected: false, listening: false, clientId: '', sessionId: '', url: '127.0.0.1:8090', revision: 0, branch: 'main', lang: 'en', color: '#ffb000ff', world: 'Altis', peers: [] };
+      if (hash.indexOf('!nosession') >= 0) return { addon: ver, arma: '2.22 (preview)', profile: 'Preview', displayName: 'Preview', connected: true, listening: true, clientId: 'cli_me', sessionId: '', url: '127.0.0.1:8090', revision: 0, branch: 'main', lang: 'en', color: '#ffb000ff', world: 'Altis', peers: [] };
+      return { addon: ver, arma: '2.22 (preview)', profile: 'Preview', displayName: 'Preview', connected: true, listening: false, clientId: 'cli_me',
+        sessionId: 'sess_preview', url: '127.0.0.1:8090', revision: 128, branch: 'main', lang: hash.indexOf('!fr') >= 0 ? 'fr' : 'en', color: '#ffb000ff', world: 'Altis', joinCode: 'K7Q2-MX', peers: empty ? [] : presence };
     case 'query':
       switch (args[0]) {
-        case 'status': return { serverVersion: '0.0.0', protocol: 1, sessionId: 'sess_preview', revision: 128, clients: empty ? [me] : peers };
-        case 'sessions': return { v: 1, server: '0.0.0', lobbies: empty ? [] : [
+        case 'status': return { serverVersion: ver, protocol: 1, sessionId: 'sess_preview', revision: 128, clients: empty ? [me] : peers };
+        case 'sessions': return { v: 1, server: ver, lobbies: empty ? [] : [
           { sessionId: 'sess_a', title: 'Operation Night Owl', topic: '', hostName: 'Alpha', players: 3, maxPlayers: 8, hasPassword: false, revision: 412, world: 'Altis', visibility: 'public', requiredMods: [{ mod: '@RHSUSAF', classes: 12 }, { mod: '@CUP_Terrains', classes: 3 }, { mod: '@ACE', classes: 40 }] },
           { sessionId: 'sess_b', title: 'Range rebuild', topic: '', hostName: 'Delta', players: 1, maxPlayers: 4, hasPassword: true, revision: 12, world: 'Altis', visibility: 'public', requiredMods: [] },
           { sessionId: 'sess_c', title: 'Coastal assault', topic: '', hostName: 'Echo', players: 2, maxPlayers: 6, hasPassword: false, revision: 77, world: 'Stratis', visibility: 'public', requiredMods: [{ mod: '@RHSUSAF', classes: 5 }] }] };
@@ -56,6 +58,7 @@ function eemMock(name, args) {
             hrow(125, 'Bravo', '#4aa3e0', 'entity.transform', 'move', 'ent_44ab', 'moved ent_44ab to 1190 870 0', 520000),
             hrow(124, 'Charlie', '#e06a4a', 'entity.delete', 'delete', 'ent_0012', 'deleted ent_0012', 900000),
             hrow(123, 'Bravo', '#4aa3e0', 'entity.create', 'create', 'ent_44ab', 'created Land_HBarrier_5_F ent_44ab at 1180 860 0', 1500000)];
+          if (!empty) hrows[2].conflict = 1;
           var hent = null;
           if (hp.entityId) { var mine = hrows.filter(function (r) { return r.entityId === hp.entityId; }); hent = { entityId: hp.entityId, total: mine.length, changes: mine }; }
           return { sessionId: 'sess_preview', revision: 128, branches: ['main', 'feature-roads', 'night-pass'], branch: hp.branch || 'main', total: empty ? 0 : 128, window: hrows.length, entries: hrows, entity: hent,
@@ -64,10 +67,10 @@ function eemMock(name, args) {
         default: return {};
       }
     case 'selection': return { ok: true, data: { uuids: empty ? [] : ['ent_44ab'], selected: empty ? 0 : 1 } };
-    case 'save.sqm': return { ok: true, data: { name: 'EEM_sess_preview_main', folder: 'Documents\Arma 3 - Other Profiles\Preview\missions' } };
+    case 'save.sqm': return { ok: true, data: { name: 'EEM_sess_preview_main', folder: 'Documents\\Arma 3 - Other Profiles\\Preview\\missions' } };
     case 'save.backup': return { ok: true, data: { count: 2 } };
     case 'save.restore': return { ok: true, data: { created: 12, skipped: 1, host: true } };
-    case 'save.list': return { ok: true, data: { name: 'EEM_sess_preview_main', folder: 'Documents\Arma 3 - Other Profiles\Preview\missions', backups: empty ? [] : [
+    case 'save.list': return { ok: true, data: { name: 'EEM_sess_preview_main', folder: 'Documents\\Arma 3 - Other Profiles\\Preview\\missions', backups: empty ? [] : [
       { id: 'b2_128', session: 'sess_preview', branch: 'main', revision: 128, at: '2026-10-06 21:40', world: 'Altis', count: 42, total: 42 },
       { id: 'b1_100', session: 'sess_preview', branch: 'main', revision: 100, at: '2026-10-06 21:38', world: 'Altis', count: 1500, total: 1800 }] } };
     case 'lobby.create': return { ok: true, data: { sessionId: 'sess_new', code: 'K7Q2-MX' } };
@@ -76,6 +79,7 @@ function eemMock(name, args) {
       return { ok: true, data: {} };
     case 'server.set': { var su = String(((args && args[0]) || {}).url || ''); return { ok: true, data: { url: su || 'ws://127.0.0.1:8090', custom: su !== '' } }; }
     case 'prefs.set': { var pa = (args && args[0]) || {}; mockPrefs = { showPeers: typeof pa.showPeers === 'boolean' ? pa.showPeers : mockPrefs.showPeers, toasts: typeof pa.toasts === 'boolean' ? pa.toasts : mockPrefs.toasts }; return { ok: true, data: { showPeers: mockPrefs.showPeers, toasts: mockPrefs.toasts } }; }
+    case 'entity.focus': return { ok: true, data: { entityId: args && args[0] && args[0].entityId } };
     case 'camera.goto': return { ok: true, data: { clientId: args && args[0] && args[0].clientId } };
     case 'branch.merge': {
       var a = (args && args[0]) || {};

@@ -21,6 +21,7 @@
     private _w0 = diag_tickTime;
     waitUntil { (!isNull (findDisplay 313)) || {(diag_tickTime - _w0) > 40} };
     sleep 1;
+    diag_log "[EEM] launch: eden-open";
     private _wantW = _i getOrDefault ["world", ""];
     private _cnt = 0;
     isNil { { _cnt = _cnt + (count _x); } forEach all3DENEntities; };
@@ -42,20 +43,25 @@
             uiNamespace setVariable ["EEM_intentPending", false];
             private _mg = ["intent.worldGiveup", _wantW] call EEM_fnc_tr;
             [_mg, 2] call EEM_fnc_menuSay;
+            diag_log text format ["[EEM] launch: failed world-switch-failed | could not close Eden to open %1", _wantW];
         };
     };
     if (_plan == "ask") then {
         _go = false;
-        uiNamespace setVariable ["EEM_intentPending", false];
         private _ma = ["intent.worldAsk", _wantW, worldName] call EEM_fnc_tr;
         [_ma, 1] call EEM_fnc_menuSay;
-        diag_log "[EEM] intentApply: the scenario holds entities, NOT discarded; the person decides (intent consumed)";
+        systemChat _ma;
+        diag_log text format ["[EEM] launch: failed world-ask | Eden is on %1, the session needs %2, the scenario holds work", worldName, _wantW];
+        diag_log "[EEM] intentApply: the scenario holds entities, NOT discarded; the intent stays PENDING in memory, the launcher offers Retry";
     };
     if ((_plan == "giveup") || {_plan == "missing"}) then {
         private _key = "intent.worldGiveup";
-        if (_plan == "missing") then { _key = "intent.worldMissing"; };
+        private _fcode = "world-giveup";
+        if (_plan == "missing") then { _key = "intent.worldMissing"; _fcode = "world-missing"; };
         private _mk = [_key, _wantW] call EEM_fnc_tr;
         [_mk, 2] call EEM_fnc_menuSay;
+        systemChat _mk;
+        diag_log text format ["[EEM] launch: failed %1 | terrain %2, Eden is on %3, role %4", _fcode, _wantW, worldName, _role];
         if (_role != "host") then {
             _go = false;
             uiNamespace setVariable ["EEM_intentPending", false];
@@ -65,6 +71,11 @@
         };
     };
     if (!_go) exitWith { diag_log "[EEM] intentApply: stopped before the session request (see the plan line above)"; };
+    if (_role == "solo") exitWith {
+        uiNamespace setVariable ["EEM_worldSwitchTries", 0];
+        uiNamespace setVariable ["EEM_intentPending", false];
+        diag_log "[EEM] intentApply: role=solo, Eden only: no session requested";
+    };
     uiNamespace setVariable ["EEM_worldSwitchTries", 0];
     uiNamespace setVariable ["EEM_intentPending", false];
     diag_log text format ["[EEM] intentApply: start role=%1 server=%2", _role, _url];
@@ -74,6 +85,7 @@
         private _why = missionNamespace getVariable ["EEM_wsErr", ""];
         private _m = ["act.unreachable", _url] call EEM_fnc_tr;
         diag_log text format ["[EEM] intentApply: FAILED, socket never came up (%1) %2", _why, _url];
+        diag_log text format ["[EEM] launch: failed server-unreachable | %1 %2", _url, _why];
         systemChat _m;
         [_m, 2] call EEM_fnc_menuSay;
     };
@@ -92,6 +104,7 @@
     if (!((_res getOrDefault ["ok", false]) isEqualTo true)) exitWith {
         private _em = _res getOrDefault ["message", "request refused"];
         diag_log text format ["[EEM] intentApply: request refused: %1", _em];
+        diag_log text format ["[EEM] launch: failed refused | %1", _em];
         systemChat _em;
         [_em, 2] call EEM_fnc_menuSay;
     };
@@ -100,11 +113,13 @@
     if (missionNamespace getVariable ["EEM_joined", false]) then {
         private _sid2 = missionNamespace getVariable ["EEM_sessionId", ""];
         diag_log text format ["[EEM] intentApply: IN SESSION %1 (role=%2)", _sid2, _role];
+        diag_log text format ["[EEM] launch: in-session %1", _sid2];
         private _st2 = ["msg.inSession", _sid2] call EEM_fnc_tr;
         [ "session", _st2, _sid2 ] call EEM_fnc_stateNotify;
     } else {
         private _m2 = ["panel.sessions.noReply"] call EEM_fnc_tr;
         diag_log "[EEM] intentApply: no answer from the server within 15 s";
+        diag_log "[EEM] launch: failed no-answer | the server did not answer within 15 s";
         systemChat _m2;
         [_m2, 2] call EEM_fnc_menuSay;
     };

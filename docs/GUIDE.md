@@ -101,11 +101,14 @@ avec **Play** (sans BattlEye), voir docs/TROUBLESHOOTING.md.
 
 ## Heberger ou rejoindre depuis le launcher
 
-Reglages > **Reseau et lancement** : *Local seulement*, *Heberger (LAN / Internet)*
-(le launcher demarre le serveur et affiche l'adresse a donner, plus la regle de
-pare-feu), ou *Serveur distant* (une URL, avec un bouton Tester). Quand tu
+Sur la page **Jouer**, le premier cadre est le **serveur** : *Ce PC* (essai local),
+*Heberge sur mon PC* (le launcher demarre le serveur ; Reglages > Reseau affiche
+l'adresse a donner et la regle de pare-feu), ou un serveur ajoute avec son adresse
+(*Changer de serveur* > *Ajouter un serveur*, le launcher le teste avant). Puis choisis
+**Rejoindre**, **Heberger** ou **Eden solo** : un seul gros bouton fait le reste. Quand tu
 heberges ou rejoins, Arma s'ouvre directement dans Eden, sur le terrain de la
-session, et entre dans la session tout seul (decoche l'option pour garder le menu).
+session, et entre dans la session tout seul (decoche l'option dans Reglages > Reseau
+pour garder le menu).
 
 ## Deux personnes
 

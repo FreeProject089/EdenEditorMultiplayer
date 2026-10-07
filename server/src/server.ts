@@ -787,6 +787,47 @@ function createServer(opts?: ServerOpts): {
       logEvent('join-noreply', 'no answer was produced', String((msg && msg.sessionId) || ''), String((msg && msg.clientId) || ''));
     }
   }
+  // One-shot password tickets (additive). The launcher must not leave a session
+  // password in clear text in the launch order file: it trades the password for
+  // a ticket here and writes only the ticket. The ticket is accepted in place of
+  // the password by session.create / session.join (WebSocket and HTTP), once,
+  // within 15 minutes. An unknown or expired ticket is just a wrong password.
+  const TICKET_TTL_MS = 15 * 60 * 1000;
+  const tickets = new Map<string, { pw: string; exp: number }>();
+  function issueTicket(pw: string): string {
+    const now = Date.now();
+    for (const [k, v] of tickets) if (v.exp < now) tickets.delete(k);
+    if (tickets.size >= 256) tickets.delete(tickets.keys().next().value as string);
+    const t = 'tkt_' + crypto.randomBytes(12).toString('hex');
+    tickets.set(t, { pw, exp: now + TICKET_TTL_MS });
+    return t;
+  }
+  function takeTicket(v: unknown): string | undefined {
+    if (typeof v !== 'string' || !/^tkt_[0-9a-f]{24}$/.test(v)) return undefined;
+    const e = tickets.get(v);
+    tickets.delete(v);
+    return e && e.exp >= Date.now() ? e.pw : undefined;
+  }
+  /** Swap a ticket for its password in a session.create / session.join frame. */
+  function resolveTickets(msg: any): void {
+    if (!msg || typeof msg !== 'object') return;
+    const a = takeTicket(msg.password);
+    if (a !== undefined) msg.password = a;
+    if (isObject(msg.settings)) {
+      const b = takeTicket((msg.settings as any).password);
+      if (b !== undefined) (msg.settings as any).password = b;
+    }
+  }
+  /** What a launcher needs to open the right terrain and to show who is there. */
+  function sessionFacts(s: SessionState): { world: string; requiredMods: unknown[]; hostPresent: boolean } {
+    let hostPresent = false;
+    for (const c of s.clients.values()) if (c.connected && (c.role === 'host' || c.role === 'admin')) { hostPresent = true; break; }
+    return {
+      world: s.settings.world || s.settings.map || '',
+      requiredMods: (s.settings.requiredMods || []).map((m) => Object.assign({}, m)),
+      hostPresent
+    };
+  }
   function handleMessageInner(peer: Peer, msg: any, sessionsMap: SessionStoreLike): void {
     const bad = validateEnvelope(msg);
     if (bad) { peer.send({ v: 1, kind: 'error', code: bad }); return; }
@@ -817,6 +858,7 @@ function createServer(opts?: ServerOpts): {
 
       case 'session.create':
       case 'session.join': {
+        resolveTickets(msg);
         const clientId = String(msg.clientId || '');
         log.info('session.request', { kind: msg.kind, by: msg.code ? 'code' : 'id', session: msg.code ? '' : String(msg.sessionId || '').slice(0, 64), client: clientId.slice(0, 64), world: typeof msg.world === 'string' ? msg.world.slice(0, 48) : '' });
         if (!clientId) { peer.send({ v: 1, kind: 'error', code: 'join-missing-ids' }); break; }
@@ -2293,6 +2335,7 @@ function createServer(opts?: ServerOpts): {
         const ref = normalizeCode(msg.code || '') || String(msg.sessionId || '');
         const pwKey = ref + '|' + addr;
         if (!pwLimiter.allowed(pwKey) || !codeLimiter.allowed(addr)) { json(res, 429, { error: 'rate-limited' }); return; }
+        resolveTickets(msg);
         ensureLoaded(msg);
         const chk = checkJoin(sessions, {
           v: 1, kind: 'session.join', sessionId: msg.sessionId, code: msg.code, password: msg.password
@@ -2315,8 +2358,54 @@ function createServer(opts?: ServerOpts): {
         const mayShowCode = !!msg.code || s.settings.visibility === 'public';
         json(res, 200, {
           ok: true, sessionId: s.sessionId, code: mayShowCode ? (s.code || '') : '',
-          players: connectedCount(s), maxPlayers: s.settings.maxPlayers
+          players: connectedCount(s), maxPlayers: s.settings.maxPlayers,
+          ...sessionFacts(s)
         });
+      });
+      return;
+    }
+
+    // Trade a session password for a one-shot ticket (see issueTicket).
+    if (url.pathname === '/v1/ticket' && req.method === 'POST') {
+      withBody(req, res, (jb) => {
+        const msg = parseObj(jb);
+        if (!codeLimiter.allowed(remoteOf(req))) { json(res, 429, { error: 'rate-limited' }); return; }
+        if (typeof msg.password !== 'string' || msg.password === '' || msg.password.length > 128) { json(res, 400, { error: 'bad-password' }); return; }
+        json(res, 200, { ok: true, ticket: issueTicket(msg.password), ttlMs: TICKET_TTL_MS });
+      });
+      return;
+    }
+
+    // Who is in a session, for the launcher's progress line. Names and colours
+    // only. A private or password-protected session answers only to its code.
+    if (url.pathname === '/v1/session/members' && req.method === 'GET') {
+      const addr = remoteOf(req);
+      if (!codeLimiter.allowed(addr)) { json(res, 429, { error: 'rate-limited' }); return; }
+      const qCode = normalizeCode(url.searchParams.get('code') || '');
+      const qId = url.searchParams.get('sessionId') || '';
+      let s: SessionState | null = null;
+      if (qCode) s = sessions.getByCode(qCode);
+      else if (SESSION_ID_RE.test(qId)) s = sessions.get(qId) || null;
+      if (!s) { json(res, 200, { error: 'unknown-session' }); return; }
+      if (!qCode && (s.settings.visibility === 'private' || s.settings.password)) { json(res, 200, { error: 'forbidden' }); return; }
+      const players: { name: string; color: string; role: string }[] = [];
+      for (const [cid, c] of s.clients) if (c.connected) players.push({ name: c.name, color: clientColor(s, cid), role: c.role });
+      json(res, 200, { ok: true, sessionId: s.sessionId, players, ...sessionFacts(s) });
+      return;
+    }
+
+    // Delete a session nobody is in, on the word of its creator (the token the
+    // HTTP create returned). Never closes a session that has a live member.
+    if (url.pathname === '/v1/session/close-empty' && req.method === 'POST') {
+      withBody(req, res, (jb) => {
+        const msg = parseObj(jb);
+        const s = sessions.get(String(msg.sessionId || ''));
+        if (!s) { json(res, 200, { error: 'unknown-session' }); return; }
+        if (!tokenMatches(msg.creatorToken, s.creatorHash)) { json(res, 403, { error: 'forbidden' }); return; }
+        if (connectedCount(s) > 0) { json(res, 200, { error: 'not-empty' }); return; }
+        logEvent('session-close', 'empty session closed by its creator', s.sessionId, '');
+        dropSession(s);
+        json(res, 200, { ok: true });
       });
       return;
     }
@@ -2343,6 +2432,7 @@ function createServer(opts?: ServerOpts): {
         // does not know: that way `visibility`, `title` and `topic` work at the
         // top level exactly like they do inside `settings`, and a new field
         // needs no change here. `settings` still wins on conflict.
+        resolveTickets(msg);
         const s = sanitizeSettings(Object.assign({}, msg, msg.settings || {}));
         applySettings(session, s);
         if (!session.code) sessions.assignCode(session);
@@ -2351,7 +2441,7 @@ function createServer(opts?: ServerOpts): {
         session.creatorHash = hashToken(creatorToken);
         persistMeta(session);
         logEvent('session-create', `code ${session.code} via HTTP`, sessionId, '');
-        json(res, 200, { sessionId, code: session.code, creatorToken });
+        json(res, 200, { sessionId, code: session.code, creatorToken, ...sessionFacts(session) });
       });
       return;
     }

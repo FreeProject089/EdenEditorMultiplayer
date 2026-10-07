@@ -529,6 +529,8 @@ class El {
     return { add(c) { if (!list().includes(c)) el.className = list().concat(c).join(' '); }, remove(c) { el.className = list().filter((x) => x !== c).join(' '); }, contains: (c) => list().includes(c), toggle(c, on) { if (on === undefined) on = !list().includes(c); if (on) this.add(c); else this.remove(c); return on; } };
   }
   focus() {}
+  blur() {}
+  click() { this.dispatch('click'); }
   scrollIntoView() {}
   matches(sel) {
     const m = /^([a-z0-9]*)((?:[.#][\w-]+|\[[^\]]+\])*)$/i.exec(sel);
@@ -642,7 +644,12 @@ t('empty-state buttons switch view: no session -> Sessions; server down -> Docs'
   pg = loadPage({ hash: '#sessions!offline' });
   await settle();
   assert(pg.$('[data-id="retry"]'), 'Sessions with the server down has no retry');
-  assert(pg.$('.empty-state').textContent.includes('node server/src/index.ts'), 'no hint on how to start the server');
+  assert(/launcher/i.test(pg.$('.empty-state').textContent), 'the offline state does not tell a player to open the launcher');
+  assert(!pg.$('.empty-state').textContent.includes('node server/src/index.ts'), 'the repository command is shown to every player');
+  assert(/Last check/.test(pg.$('.empty-state').textContent), 'no last-check line');
+  pg.$('[data-act="local:dev"]').dispatch('click');
+  await settle();
+  assert(pg.$('.empty-state').textContent.includes('node server/src/index.ts'), 'the developer command is not reachable under Developers');
   pg.$('.empty-state [data-act="go:docs"]').dispatch('click');
   await settle();
   eq(pg.app().state.view, 'docs');
@@ -810,7 +817,7 @@ t('CSS: no root font clamp left, nav >= 1rem, no text below .85rem, no lime or o
    another's failure. */
 const snapshot = (n) => JSON.stringify([n.tag, n.className, n.disabled, Object.entries(n.attrs).filter(([k]) => k !== 'style'), n.children.length ? n.children.map(snapshot) : n._text]);
 t('EVERY button in EVERY view does something (a CALL, a view change, a dialog or a visible change)', async () => {
-  const states = ['#status', '#sessions', '#sessions!empty', '#git', '#git!merge', '#snapshots', '#snapshots!diff', '#activity', '#activity!history', '#activity!history!empty', '#activity!history!obj', '#people', '#content', '#you', '#docs', '#about', '#status!offline', '#git!nosession', '#people!empty', '#content!none'];
+  const states = ['#status', '#status!diag', '#status!empty', '#status!nosession', '#sessions', '#sessions!empty', '#sessions!nosession', '#git', '#git!merge', '#git!branches', '#git!saves', '#git!diff', '#git!obj', '#git!empty', '#git!viewer', '#content', '#content!none', '#you', '#docs', '#about', '#status!offline', '#git!nosession'];
   let clicked = 0;
   const dead = [];
   for (const hash of states) {
@@ -869,34 +876,45 @@ t('History: the page asks the server for the view, the selection call is read-on
   assert(/m === 'bad-view'/.test(app) && /m === 'unknown-branch'/.test(app), 'history has no fallback for an old server or a deleted branch');
 });
 
-t('History view: per-author chips, a kind filter, an object lookup, and the empty / filtered / object states draw', async () => {
+t('Versions timeline: changes and snapshot markers in one list, per-author chips, a kind filter, an object lookup, and the empty / filtered / object states draw', async () => {
   const text = (n) => (n.textContent || '').replace(/\s+/g, ' ');
-  const pg = loadPage({ hash: '#activity!history' });
+  const pg = loadPage({ hash: '#git' });
   await settle();
   assert(pg.$('#hist-list'), 'no timeline');
   const rows = () => pg.$('#hist-list').querySelectorAll('li');
-  eq(rows().length, 6, 'timeline rows');
+  eq(rows().length, 8, 'timeline rows: 6 changes and 2 snapshot markers');
+  eq(pg.$$('#hist-list li').filter((li) => li.className.includes('snapm')).length, 2, 'snapshots are pinned markers in the same list');
+  const marker = pg.$$('#hist-list li').find((li) => li.className.includes('snapm'));
+  assert(/main/.test(text(marker)), 'a snapshot row shows its branch: ' + text(marker));
   const chips = pg.$$('button').filter((b) => b.attrs['data-act'] === 'local:hist-author');
   eq(chips.length, 3, 'one chip per author');
   assert(/Bravo/.test(text(chips[0])) && /3/.test(text(chips[0])), 'the chip names the author and the count');
   assert(/--pc:#4aa3e0/.test(chips[0].attrs.style), 'the chip carries the author colour');
+  assert(chips[0].querySelector('.av'), 'the chip carries an initial next to the colour');
   chips[0].dispatch('click');
   await settle();
-  eq(rows().length, 3, 'filtering by author');
+  eq(rows().length, 4, 'filtering by author keeps his 3 changes and his snapshot');
   const kind = pg.$$('button').find((b) => b.attrs['data-act'] === 'local:hist-kind-delete');
   kind.dispatch('click');
   await settle();
   assert(/No change matches/.test(text(pg.$('#hist-list'))), 'author x kind with no match must say so: ' + text(pg.$('#hist-list')));
   pg.$$('button').find((b) => b.attrs['data-act'] === 'local:hist-clear').dispatch('click');
   await settle();
-  eq(rows().length, 6, 'clear filters restores the timeline');
-  // object lookup from the Eden selection
+  eq(rows().length, 8, 'clear filters restores the timeline');
+  pg.$$('button').find((b) => b.attrs['data-act'] === 'local:hist-kind-snap').dispatch('click');
+  await settle();
+  eq(rows().length, 2, 'the Snapshots filter shows the markers only');
+  pg.$$('button').find((b) => b.attrs['data-act'] === 'local:hist-kind-all').dispatch('click');
+  await settle();
+  // object lookup lives behind its toggle
+  assert(!pg.$('[data-act="call:selection"]'), 'the object lookup is open by default');
+  pg.$$('button').find((b) => b.attrs['data-act'] === 'local:hist-obj').dispatch('click');
+  await settle();
   pg.$$('button').find((b) => b.attrs['data-act'] === 'call:selection').dispatch('click');
   await settle();
   const ent = pg.$('#hist-entity');
   assert(ent, 'the selection did not produce an object history');
   eq(ent.querySelectorAll('li').length, 3, 'the three recorded changes of ent_44ab');
-  // empty and bad input never reach the server
   pg.$$('button').find((b) => b.attrs['data-act'] === 'local:hist-forget').dispatch('click');
   await settle();
   const before = pg.calls.length;
@@ -904,9 +922,9 @@ t('History view: per-author chips, a kind filter, an object lookup, and the empt
   await settle();
   assert(/Enter an object id/.test(text(pg.body)), 'an empty lookup must say what is missing');
   eq(pg.calls.length, before, 'an empty lookup made a call');
-  const empty = loadPage({ hash: '#activity!history!empty' });
+  const empty = loadPage({ hash: '#git!empty' });
   await settle();
-  assert(/No change on this branch yet/.test(text(empty.body)), 'the empty history has no empty state');
+  assert(/No changes in this session yet/.test(text(empty.body)), 'the empty timeline has no empty state');
 });
 
 t('panelGoto bounds peer camera; panelAct has no private-assigned call; colour map has no prototype', () => {
@@ -920,10 +938,10 @@ t('panelGoto bounds peer camera; panelAct has no private-assigned call; colour m
 
 t('Saves: the Save section is in the snapshots and sessions views, each button sends its CALL, restore is refused inside a session', async () => {
   const en = (k) => JSON.parse(read('i18n/strings.json')).en[k];
-  const pg = loadPage({ hash: '#snapshots', spy: true });
+  const pg = loadPage({ hash: '#git!saves', spy: true });
   await settle();
   const sqm = pg.$$('button').filter((b) => b.attrs['data-act'] === 'call:save.sqm')[0];
-  assert(sqm, 'no Save as .sqm button in the snapshots view');
+  assert(sqm, 'no Save as .sqm button in the Versions safety copies drawer');
   sqm.dispatch('click'); await settle();
   assert(pg.calls.some((c) => c[0] === 'save.sqm'), 'Save as .sqm sent no save.sqm CALL');
   const bak = pg.$$('button').filter((b) => b.attrs['data-act'] === 'call:save.backup')[0];
@@ -965,6 +983,353 @@ t('Saves: SQF never overwrites the user scenario, keeps 5 backups, is registered
   }
   assert(/in-session/.test(read('addon/functions/fn_saveRestore.sqf')), 'restore must refuse inside a session');
 });
+
+// ---------------------------------------------------------------- WP3: Now / Versions / header / rail
+const textOf2 = (n) => (n.textContent || '').replace(/\s+/g, ' ');
+const lum = (hex) => {
+  const lin = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+  return 0.2126 * lin(parseInt(hex.slice(1, 3), 16)) + 0.7152 * lin(parseInt(hex.slice(3, 5), 16)) + 0.0722 * lin(parseInt(hex.slice(5, 7), 16));
+};
+const contrast = (a, b) => { const x = lum(a); const y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+
+t('rail: Now, Sessions, Versions, Content (only while objects are missing), then You, Help, About; the old views are aliases', async () => {
+  let pg = loadPage({ hash: '#status' });
+  await settle();
+  const tabs = pg.$$('[role="tab"]').map((b) => b.attrs['data-view']);
+  eq(tabs, ['status', 'sessions', 'git', 'content', 'you', 'docs', 'about'], 'the rail');
+  for (const old of ['activity', 'snapshots', 'people']) assert(!pg.$('[data-view="' + old + '"]'), 'the retired view ' + old + ' is still in the rail');
+  eq(pg.$('#li-content').attrs.hidden, undefined, 'Content must show while 15 objects are missing');
+  eq(pg.$('#missBadge').textContent, '15', 'the badge carries the count');
+  assert(pg.$$('.banner').some((b) => /15 objects are missing/.test(textOf2(b))), 'Now has no missing-content banner');
+  assert(pg.$$('[data-act="go:content"]').length >= 2, 'the banner offers no way to the list');
+  pg = loadPage({ hash: '#status!none' });
+  await settle();
+  assert(pg.$('#li-content').attrs.hidden !== undefined, 'Content must be hidden when nothing is missing');
+  eq(pg.$('#missBadge').textContent, '', 'no badge at 0');
+  for (const [hash, want] of [['#activity', 'git'], ['#snapshots', 'git'], ['#people', 'status'], ['#git', 'git']]) {
+    const p2 = loadPage({ hash, spy: true });
+    await settle();
+    eq(p2.app().state.view, want, hash + ' must land on ' + want);
+  }
+  pg = loadPage({ hash: '#status', spy: true });
+  await settle();
+  pg.app().go('snapshots');
+  await settle();
+  eq(pg.app().state.view, 'git');
+  const views = pg.calls.filter((c) => c[0] === 'view').pop();
+  eq(views[1], [2], 'SQF is told the canonical view number (git = 2), the numbering did not change');
+  assert(read('addon/ui-src/app.js').includes("var VIEWS = ['status', 'sessions', 'git', 'activity', 'you', 'docs', 'about', 'snapshots', 'people', 'content'];"), 'the VIEWS numbering SQF knows must not change');
+});
+
+t('rail: WAI-ARIA tabs, roving tabindex, the arrows move focus', async () => {
+  const pg = loadPage({ hash: '#status' });
+  await settle();
+  const tabs = () => pg.$$('[role="tab"]');
+  eq(pg.$('[role="tablist"]').attrs['aria-orientation'], 'vertical');
+  eq(tabs().filter((b) => b.attrs.tabindex === '0').length, 1, 'exactly one tab stop');
+  eq(tabs()[0].attrs['aria-selected'], 'true');
+  tabs()[0].dispatch('keydown', { key: 'ArrowDown' });
+  eq(pg.$('#tab-sessions').attrs.tabindex, '0', 'ArrowDown did not move the tab stop');
+  eq(pg.$('#tab-status').attrs.tabindex, '-1');
+  pg.$('#tab-sessions').dispatch('keydown', { key: 'ArrowRight' });
+  eq(pg.$('#tab-git').attrs.tabindex, '0');
+  pg.$('#tab-git').dispatch('keydown', { key: 'End' });
+  eq(pg.$('#tab-about').attrs.tabindex, '0', 'End goes to the last tab');
+  pg.$('#tab-about').dispatch('keydown', { key: 'ArrowDown' });
+  eq(pg.$('#tab-status').attrs.tabindex, '0', 'the arrows wrap');
+  pg.$('#tab-status').dispatch('keydown', { key: 'Home' });
+  eq(pg.$('#tab-status').attrs.tabindex, '0');
+});
+
+t('Esc inside a field only leaves the field; "/" focuses the search; Enter submits', async () => {
+  const pg = loadPage({ hash: '#sessions!nosession', a3: false, spy: true });
+  await settle();
+  let blurred = false;
+  pg.doc.activeElement = { tagName: 'INPUT', blur() { blurred = true; } };
+  let closes = 0;
+  const c0 = pg.calls.filter((c) => c[0] === 'close').length;
+  pg.key('Escape');
+  eq(blurred, true, 'Esc did not leave the field');
+  eq(pg.calls.filter((c) => c[0] === 'close').length, c0, 'Esc in a field closed the panel');
+  pg.doc.activeElement = null;
+  void closes;
+  const search = pg.$('[data-search]');
+  assert(search, 'the sessions search has no data-search hook for "/"');
+  let focused = false;
+  search.focus = () => { focused = true; };
+  pg.key('/');
+  eq(focused, true, '"/" did not focus the search');
+  const code = pg.$('#f-jcode');
+  code.value = 'ABC123';
+  code.dispatch('input');
+  code.dispatch('keydown', { key: 'Enter' });
+  await settle();
+  const j = pg.calls.filter((c) => c[0] === 'lobby.join').pop();
+  assert(j && j[1][0].code === 'ABC123', 'Enter in the code field did not press Join');
+});
+
+t('persistent header: an avatar stack with initials on every view, a click means Go to, offline it is empty', async () => {
+  for (const hash of ['#status', '#sessions', '#git', '#content', '#you', '#docs', '#about']) {
+    const pg = loadPage({ hash, spy: true });
+    await settle();
+    const av = pg.$$('#who .av-b');
+    eq(av.length, 3, hash + ': the header shows the three people');
+    assert(pg.$$('#who .av').every((a) => /^[A-Z]$/.test(a.textContent)), hash + ': each avatar carries an initial, not only a colour');
+    assert(/main/.test(pg.$('#bchip').textContent) && /r128/.test(pg.$('#bchip').textContent), hash + ': no branch and revision in the header');
+    assert(pg.$('#conn').textContent.length > 0, hash + ': no status pill');
+  }
+  const pg = loadPage({ hash: '#docs', spy: true });
+  await settle();
+  const goto = pg.$$('#who button').filter((b) => b.attrs['data-act'] === 'call:camera.goto');
+  eq(goto.length, 2, 'the two other people are buttons, you are not');
+  goto[0].dispatch('click');
+  await settle();
+  const call = pg.calls.filter((c) => c[0] === 'camera.goto').pop();
+  assert(call && call[1][0].clientId === 'cli_b', 'the avatar click did not ask for Go to Bravo: ' + JSON.stringify(call));
+  const off = loadPage({ hash: '#status!offline' });
+  await settle();
+  eq(off.$$('#who .av-b').length, 0, 'no avatars while offline');
+});
+
+t('Now: people with an activity line and Go to, the last changes, no repo command, and "Invite" when alone', async () => {
+  const pg = loadPage({ hash: '#status', spy: true });
+  await settle();
+  const txt = textOf2(pg.$('#content'));
+  eq(pg.$$('#content .person').length, 3);
+  assert(/selecting 1 object/.test(txt) && /editing/.test(txt), 'the activity line of each person: ' + txt.slice(0, 300));
+  eq(pg.$$('#now-feed li').length, 5, 'the last five changes');
+  assert(!/No operation yet|No change on this branch/.test(txt), 'a session with 128 operations shows an empty state');
+  assert(!/Client id|Terrain|Profile/.test(txt), 'the diagnostics are not folded');
+  assert(pg.$$('[data-act="call:copy"]').some((b) => /join code/i.test(b.textContent)), 'the join code is not one click away');
+  pg.$$('#content .person [data-act="call:camera.goto"]')[0].dispatch('click');
+  await settle();
+  assert(pg.calls.some((c) => c[0] === 'camera.goto'), 'the Go to of a row sent no call');
+  pg.$('[data-act="local:diag"]').dispatch('click');
+  await settle();
+  const t2 = textOf2(pg.$('#content'));
+  for (const w of ['Client id', 'Arma', 'Terrain', 'Addon', 'Profile', 'Server']) assert(t2.includes(w), 'Diagnostics lacks ' + w);
+  assert(pg.$$('button').some((b) => b.attrs['data-act'] === 'call:copyInfo'), 'no Copy diagnostics');
+  const alone = loadPage({ hash: '#status!empty' });
+  await settle();
+  const invite = alone.$$('button').find((b) => b.attrs['data-act'] === 'call:copy' && /join code/i.test(b.textContent));
+  assert(invite && invite.className.includes('primary'), 'alone, "Copy join code" must be the primary action');
+  assert(/only one here/.test(textOf2(alone.$('#content'))), 'alone: no explanation');
+});
+
+t('Versions: one view for the timeline, snapshots, branches and merge; Save snapshot is the single amber action', async () => {
+  const pg = loadPage({ hash: '#git' });
+  await settle();
+  eq(pg.$$('#content .btn.primary').length, 1, 'one primary button');
+  assert(/Save snapshot/.test(pg.$('#content .btn.primary').textContent));
+  assert(pg.$('.abar'), 'no action bar');
+  for (const id of ['local:v-branches', 'local:v-merge', 'local:v-saves']) assert(pg.$('[data-act="' + id + '"]'), id + ' is missing');
+  assert(pg.$$('button').some((b) => b.attrs['data-act'] === 'call:snapshot.diff'), 'a snapshot has no Diff');
+  assert(pg.$('#f-hbranch'), 'no branch dropdown');
+  const css = read('addon/ui-src/panel.css');
+  assert(/\.abar \{[^}]*position: sticky/.test(css), 'the action bar is not sticky');
+  assert(!/mask-image/.test(css), 'the fade mask is back');
+  assert(pg.$('#cue'), 'no scroll cue');
+});
+
+t('Restore, Delete branch and Leave never fire before a confirmation that names the target and who it affects', async () => {
+  let pg = loadPage({ hash: '#git', spy: true });
+  await settle();
+  const marker = pg.$$('#hist-list li').find((li) => li.className.includes('snapm'));
+  assert(!marker.querySelector('[data-act="confirm:snapshot.restore"]'), 'Restore must live in the overflow menu, not beside Diff');
+  marker.querySelector('[data-act="local:menu"]').dispatch('click');
+  await settle();
+  const m2 = pg.$$('#hist-list li').find((li) => li.className.includes('snapm'));
+  const item = m2.querySelector('[data-act="confirm:snapshot.restore"]');
+  assert(item, 'the menu has no Restore');
+  item.dispatch('click');
+  await settle();
+  assert(pg.$('.dlg'), 'no confirmation');
+  const body = textOf2(pg.$('.dlg'));
+  assert(/r120/.test(body) && /3 players/.test(body) && /main/.test(body), 'the confirmation must name the snapshot, the people and the branch: ' + body);
+  eq(pg.calls.filter((c) => c[0] === 'snapshot.restore').length, 0, 'Restore fired before the confirmation');
+  pg.$('[data-act="local:dlg-cancel"]').dispatch('click');
+  await settle();
+  eq(pg.calls.filter((c) => c[0] === 'snapshot.restore').length, 0, 'Cancel still restored');
+  // Delete branch: in the branches drawer, in an overflow menu, with a confirmation
+  pg = loadPage({ hash: '#git!branches', spy: true });
+  await settle();
+  const row = pg.$$('table tr').find((r) => r.textContent.includes('feature-roads'));
+  assert(row && !row.querySelector('[data-act="confirm:branch.delete"]'), 'Delete is not behind a menu');
+  row.querySelector('[data-act="local:menu"]').dispatch('click');
+  await settle();
+  const row2 = pg.$$('table tr').find((r) => r.textContent.includes('feature-roads'));
+  row2.querySelector('[data-act="confirm:branch.delete"]').dispatch('click');
+  await settle();
+  assert(/feature-roads/.test(textOf2(pg.$('.dlg'))), 'the confirmation does not name the branch');
+  eq(pg.calls.filter((c) => c[0] === 'branch.delete').length, 0, 'Delete fired before the confirmation');
+  pg.$('[data-act="local:dlg-ok"]').dispatch('click');
+  await settle();
+  eq(pg.calls.filter((c) => c[0] === 'branch.delete').length, 1, 'confirming did not delete');
+  // Leave: Sessions and Now both confirm
+  pg = loadPage({ hash: '#sessions', spy: true });
+  await settle();
+  pg.$('[data-act="confirm:lobby.leave"]').dispatch('click');
+  await settle();
+  assert(/sess_preview/.test(textOf2(pg.$('.dlg'))), 'the Leave confirmation does not name the session');
+  eq(pg.calls.filter((c) => c[0] === 'lobby.leave').length, 0, 'Leave fired before the confirmation');
+  pg.$('[data-act="local:dlg-ok"]').dispatch('click');
+  await settle();
+  eq(pg.calls.filter((c) => c[0] === 'lobby.leave').length, 1);
+  // Disconnect too
+  pg = loadPage({ hash: '#status!diag', spy: true });
+  await settle();
+  pg.$('[data-act="confirm:disconnect"]').dispatch('click');
+  await settle();
+  eq(pg.calls.filter((c) => c[0] === 'disconnect').length, 0, 'Disconnect fired before the confirmation');
+  assert(pg.$('.dlg'), 'no Disconnect confirmation');
+});
+
+t('rows are actionable: a change focuses its object in Eden, a conflict opens the diff', async () => {
+  const pg = loadPage({ hash: '#git', spy: true });
+  await settle();
+  const li = pg.$$('#hist-list li').find((x) => x.attrs['data-act'] === 'call:entity.focus');
+  assert(li, 'no actionable row');
+  li.dispatch('click');
+  await settle();
+  const call = pg.calls.filter((c) => c[0] === 'entity.focus').pop();
+  assert(call && call[1][0].entityId === 'ent_44ab', 'the row click did not call entity.focus with its object: ' + JSON.stringify(call));
+  const conflict = pg.$$('#hist-list li').find((x) => x.attrs['data-act'] === 'call:snapshot.diff');
+  assert(conflict, 'the conflict row is not actionable');
+  conflict.dispatch('click');
+  await settle();
+  const d = pg.calls.filter((c) => c[0] === 'snapshot.diff').pop();
+  assert(d && d[1][0].rev === 125, 'the conflict row did not open the diff of its revision: ' + JSON.stringify(d));
+  assert(pg.$('#diffbox'), 'the diff is not shown in the page');
+  // Eden side: the call exists, is read-only apart from selecting and moving the camera, and is bounded
+  const pc = read('addon/functions/fn_panelCall.sqf');
+  const fc = /case "entity\.focus": \{[\s\S]*?\n        \};/.exec(pc);
+  assert(fc, 'panelCall has no entity.focus');
+  assert(/is3DEN/.test(fc[0]) && /EEM_fnc_edenOfUuid/.test(fc[0]) && /set3DENSelected/.test(fc[0]), 'entity.focus must resolve the uuid and select it in Eden');
+  assert(!/EEM_fnc_extCall|set3DENAttribute|delete3DEN/.test(fc[0]), 'entity.focus must not write or send anything');
+});
+
+t('mock with 128 operations never shows an empty state; the string scan: no "lobby", no "No operation yet"', async () => {
+  const pg = loadPage({ hash: '#status' });
+  await settle();
+  const data = JSON.parse(/window\.EEM_DATA = (\{[\s\S]*?\});\n<\/script>/.exec(read(PANEL))[1]);
+  for (const l of ['en', 'fr']) {
+    for (const [k, v] of Object.entries(data.i18n[l])) {
+      assert(!/lobby/i.test(v), l + ' ' + k + ' still says lobby: ' + v);
+      assert(!/No operation yet|Aucune opération\./.test(v), l + ' ' + k + ' still has the old empty copy');
+    }
+  }
+  for (const hash of ['#status', '#git']) {
+    const p2 = loadPage({ hash });
+    await settle();
+    assert(!/No operation yet|No change on this branch yet/.test(textOf2(p2.body)), hash + ' shows an empty state next to 128 operations');
+  }
+  void pg;
+});
+
+t('contrast: every preset and every peer colour has a readable initial (>= 4.5:1)', async () => {
+  const pg = loadPage({ hash: '#status' });
+  await settle();
+  const data = JSON.parse(/window\.EEM_DATA = (\{[\s\S]*?\});\n<\/script>/.exec(read(PANEL))[1]);
+  for (const c of [...data.presets, '#ffb000', '#4aa3e0', '#e06a4a', '#000000', '#ffffff', '#808080', '#7f7f00']) {
+    const ink = pg.app().inkOn(c);
+    assert(contrast(c, ink) >= 4.5, c + ' with ' + ink + ' is ' + contrast(c, ink).toFixed(2));
+  }
+});
+
+t('viewers: a read-only badge with its reason, and every mutation is disabled with a reason', async () => {
+  const pg = loadPage({ hash: '#git!viewer' });
+  await settle();
+  const ro = pg.$('#who .tag');
+  assert(ro && /Read-only/.test(ro.textContent) && /Viewers can look/.test(ro.attrs.title), 'no read-only badge with a tooltip');
+  const save = pg.$$('button').find((b) => b.attrs['data-act'] === 'call:snapshot.save');
+  assert(save.disabled && /Viewers cannot/.test(save.attrs.title), 'Save snapshot must be disabled with its reason');
+  const you = loadPage({ hash: '#you!viewer' });
+  await settle();
+  assert(/Your role/.test(textOf2(you.$('#content'))), 'You does not show the role');
+});
+
+t('a refused action leaves an inline error under it that survives the toast and a redraw', async () => {
+  const pg = loadPage({ hash: '#git!fail', spy: true });
+  await settle();
+  pg.$$('button').find((b) => b.attrs['data-act'] === 'call:snapshot.save').dispatch('click');
+  await settle();
+  const inline = () => pg.$$('#content .msg').filter((m) => /refused on purpose/.test(m.textContent) && /err/.test(m.className));
+  eq(inline().length, 1, 'no inline error under the failed action');
+  pg.$('#toasts').replaceChildren();
+  pg.app().show(true);
+  await settle();
+  eq(inline().length, 1, 'the inline error did not survive a redraw (the toast is gone)');
+  const css = read('addon/ui-src/panel.css');
+  assert(/#refresh\[aria-busy="true"\] svg \{ animation/.test(css), 'no spinner on the refresh button while a fetch is in flight');
+});
+
+t('You: a text size control; Help shows user guides only; the version shown is the one of version.json', async () => {
+  const pg = loadPage({ hash: '#you' });
+  await settle();
+  pg.$$('button').find((b) => b.attrs['data-act'] === 'local:size-1.15').dispatch('click');
+  eq(pg.doc.documentElement.style.fontSize, '18.5px', 'the size control did not scale the root');
+  const docs = loadPage({ hash: '#docs' });
+  await settle();
+  const names = docs.$$('button').filter((b) => b.attrs['data-act'] === 'local:doc').map((b) => b.textContent);
+  assert(names.length >= 3 && names.length <= 4, 'user docs only, got ' + names.join('|'));
+  assert(!names.some((n) => /Protocol|Architecture|Compatib/i.test(n)), 'a contributor document is in Help: ' + names.join('|'));
+  const dd = JSON.parse(/window\.EEM_DATA = (\{[\s\S]*?\});\n<\/script>/.exec(read(PANEL))[1]);
+  const diag = loadPage({ hash: '#status!diag' });
+  await settle();
+  assert(diag.app().state.info.addon === dd.versions.addon, 'the preview shows addon ' + diag.app().state.info.addon + ', version.json says ' + dd.versions.addon);
+  assert(!/0\.0\.0/.test(textOf2(diag.$('#content'))), 'a 0.0.0 version is shown');
+  const about = loadPage({ hash: '#about' });
+  await settle();
+  const tl = (textOf2(about.$('#content')).match(/Collaborative editing for/g) || []).length;
+  eq(tl, 1, 'the About tagline is said twice');
+});
+
+t('Versions: Live toggle, Load older, menu entries (menu.act, nav) land on the right place', async () => {
+  const pg = loadPage({ hash: '#git', spy: true });
+  await settle();
+  const live = pg.$$('button').find((b) => b.attrs['data-act'] === 'local:live');
+  eq(live.attrs['aria-pressed'], 'true');
+  live.dispatch('click');
+  await settle();
+  eq(pg.app().state.live, false);
+  eq(pg.$$('button').find((b) => b.attrs['data-act'] === 'local:live').attrs['aria-pressed'], 'false', 'the Live toggle did not follow');
+  pg.$$('button').find((b) => b.attrs['data-act'] === 'local:live').dispatch('click');
+  await settle();
+  const older = pg.$$('button').find((b) => b.attrs['data-act'] === 'local:hist-older');
+  assert(older, 'no Load older although 128 changes exist and 6 are shown');
+  const n0 = pg.calls.length;
+  older.dispatch('click');
+  await settle();
+  const q = pg.calls.slice(n0).filter((c) => c[0] === 'query' && c[1][0] === 'history').pop();
+  assert(q && q[1][1].limit === 120, 'Load older did not ask for more: ' + JSON.stringify(q));
+  const a3 = loadPage({ hash: '#status', a3: false, spy: true });
+  await settle();
+  a3.ctx.EEMP._push('menu.act', b64json({ view: 'git', action: 'merge' }));
+  await settle();
+  eq(a3.app().state.view, 'git');
+  assert(a3.$('#f-mfrom'), 'menu.act merge did not open the merge drawer');
+  a3.ctx.EEMP._push('menu.act', b64json({ view: 'git', action: 'create' }));
+  await settle();
+  assert(a3.$('#f-bname'), 'menu.act create did not open the new-branch form');
+  a3.ctx.EEMP._push('nav', b64json(7));
+  await settle();
+  eq(a3.app().state.view, 'git', 'nav 7 (the old snapshots view) must land on Versions');
+  a3.ctx.EEMP._push('nav', b64json(8));
+  await settle();
+  eq(a3.app().state.view, 'status', 'nav 8 (the old people view) must land on Now');
+  const open = read('addon/functions/fn_menuOpen.sqf');
+  assert(/"snapshots"/.test(open) && /"activity"/.test(open) && /"people"/.test(open), 'fn_menuOpen does not map the retired views');
+});
+
+t('SQF: the clipboard accepts the join code and the session id, and the info carries the code only to its host', () => {
+  const pc = read('addon/functions/fn_panelCall.sqf');
+  assert(/EEM_joinCode/.test(pc) && /EEM_sessionId/.test(pc), 'copy does not whitelist the join code and the session id');
+  assert(/EEM missing content/.test(pc), 'copy does not accept the missing-content list');
+  const info = read('addon/functions/fn_panelInfo.sqf');
+  assert(/joinCode/.test(info) && /EEM_joinCodeSid/.test(info), 'the info does not carry the join code bound to its session');
+  assert(/EEM_joinCode/.test(read('addon/functions/fn_panelTap.sqf')), 'panelTap does not remember the code of the session it created');
+});
+
 
 for (const [name, fn] of pending) {
   try {

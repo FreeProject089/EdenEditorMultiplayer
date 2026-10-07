@@ -2,7 +2,7 @@
  *
  * Rule for this file: never invent state. Every value shown is fetched from the
  * launcher API, and every failure is shown as a failure. A launcher that lies
- * about what is installed or how many players are in a lobby is worse than no
+ * about what is installed or how many players are in a session is worse than no
  * launcher, because the user trusts it.
  *
  * Every visible string goes through t() (EN/FR, launcher.* keys in
@@ -10,14 +10,16 @@
  * statement of the file: init() used to run before `const git` / `const act`
  * were evaluated and only avoided a ReferenceError by luck of an await.
  *
- * Structure: eight views (Play, Sessions, Console, Mods, Setup, Logs, Docs,
- * About) switched by showView(); the API layer, CSRF header and t() wiring are
- * unchanged from the previous layout. Only markup and rendering moved.
+ * One flow: pick the server (one selector, on Play) -> Join, Host or Solo ->
+ * one big button. Four primary views (Play, Sessions, Mods, Settings) and a Help
+ * group (Logs, Docs, About, Console), all switched by showView(). The launch
+ * progress card renders GET /api/launch/state when the launcher has it and
+ * degrades to "launch sent" when it does not.
  */
 import { t, setLang, getLang, LANGS } from './i18n.js';
 import { renderMarkdown } from './markdown.js';
 import {
-  $, el, icon, toast, api, post, every, ago, busy, setStatus, confirmClick, button, errText
+  $, el, icon, toast, api, post, postQuiet, every, ago, busy, setStatus, confirmClick, button, errText, humanError
 } from './kit.js';
 import { initConsole, enterConsole, focusSession, consoleRevision } from './console.js';
 import { initIdentity } from './identity.js';
@@ -42,7 +44,7 @@ function applyI18n(root) {
   // The rail collapses to icons under 1180px: the label becomes the tooltip.
   for (const tab of root.querySelectorAll('.tab')) {
     const label = tab.querySelector('.tab__txt');
-    if (label) { tab.title = label.textContent; tab.setAttribute('aria-label', label.textContent); }
+    if (label) tab.setAttribute('aria-label', label.textContent);
   }
 }
 
@@ -52,6 +54,7 @@ const state = {
   view: 'play',
   mode: 'solo',
   lobbies: [],
+  lobbyDown: false,
   mods: [],
   modsLoaded: false,
   modArg: '',
@@ -62,10 +65,12 @@ const state = {
   diag: null,
   logSel: '',
   client: { launcher: '—', server: null, reachable: false },
+  serverKnown: false,
   install: null,
   config: null,
   configReady: null,
   selected: null,
+  recentPick: null,
   needPassword: false,
   activating: false,
   codes: {},
@@ -83,17 +88,36 @@ const state = {
   onCommandLine: 0,
   needsPreset: 0,
   latency: [],
+  net: null,
+  servers: [],
+  probes: {},
+  probing: false,
+  localUrl: '',
+  srvOpen: false,
+  srvArmed: '',
+  addArmed: '',
+  setTab: 'profile',
+  adminToken: false,
+  launch: null,
+  launchAt: 0,
+  launchLast: -1,
+  launchApi: true,
+  launchWatch: false,
+  lastPlay: null,
   sig: {}
 };
 
 const VIEWS = ['play', 'sessions', 'console', 'mods', 'setup', 'logs', 'docs', 'about'];
+const SET_TABS = ['profile', 'game', 'network', 'advanced'];
 
 /* URL hash (from the Eden button) -> view. The old names still work. */
 const HASH_VIEW = {
   play: 'play', sessions: 'sessions', join: 'sessions', console: 'console', git: 'console', activity: 'console',
-  mods: 'mods', setup: 'setup', install: 'setup', admin: 'setup', logs: 'logs', docs: 'docs',
-  about: 'about', credits: 'about'
+  mods: 'mods', setup: 'setup', settings: 'setup', install: 'setup', admin: 'setup', network: 'setup', profile: 'setup',
+  logs: 'logs', docs: 'docs', about: 'about', credits: 'about'
 };
+/* Hash names that also pick a Settings tab. */
+const HASH_TAB = { install: 'game', admin: 'advanced', network: 'network', profile: 'profile' };
 
 /* Official terrains and the DLC that carries them. A lookup, not a whitelist:
  * the raw name always displays, this only ADDS a human label when it knows one. */
@@ -109,16 +133,20 @@ const DLC = {
   csm: 'Arma 3: Global Mobilization'
 };
 
-/* What each document is FOR, in one line. [name, has-blurb-key]. */
+/* The in-launcher Docs show the user guides only. Protocol, architecture and
+ * the engine audit stay in the repository: a tester has no use for them. */
 const DOC_INDEX = [
-  ['start', ['GUIDE', 'LOBBY', 'LAUNCHER']],
-  ['sync', ['SYNC', 'PROTOCOL', 'PAIR_TEST']],
-  ['dev', ['REFERENCE', 'CONTRIBUTING_GUIDE']]
+  ['start', ['GUIDE', 'TESTERS', 'TROUBLESHOOTING', 'LAUNCHER']]
 ];
 
 const MAX_SEATS = 32;
 const SPARK_N = 30;
+const SPARK_MIN = 5;
 const RECENT_KEY = 'eem.recent';
+const FIRST_KEY = 'eem.first';
+const SETTAB_KEY = 'eem.settab';
+const LAUNCH_ORDER = ['spawned', 'intent-read', 'eden-open', 'joined'];
+const DEFAULT_LOCAL = 'http://127.0.0.1:8090';
 
 /** Re-render a list only when what it shows changed: a poll every few seconds
  *  must not replay the ink-in animation or steal keyboard focus. */
@@ -159,6 +187,7 @@ function showView(name, opts) {
     // and must not fire hashchange back into this function.
     try { history.replaceState(null, '', '#' + name); } catch (_) { /* file:// or sandbox */ }
   }
+  hideRailTip();
   onEnter(name);
   window.scrollTo(0, 0);
 }
@@ -166,11 +195,12 @@ function showView(name, opts) {
 function onEnter(name) {
   if (name === 'docs') loadDocs();
   else if (name === 'about') renderAbout();
-  else if (name === 'console') enterConsole();
+  else if (name === 'console') { syncConsoleAdmin(); enterConsole(); }
   else if (name === 'sessions') { loadLobbies(); loadTerrains(); }
   else if (name === 'mods') reloadMods();
   else if (name === 'logs') loadLogs();
-  else if (name === 'setup') { loadNet(); loadServers(true); }
+  else if (name === 'setup') setSettingsTab(state.setTab);
+  else if (name === 'play') { loadLaunch(); renderServerCard(); }
 }
 
 /** #console/<sessionId> opens the console on that session; #<view> opens a view. */
@@ -181,13 +211,14 @@ function parseHash() {
   const name = (at < 0 ? raw : raw.slice(0, at)).toLowerCase();
   const view = HASH_VIEW[name];
   if (!view) return null;
-  return { view, arg: at < 0 ? '' : raw.slice(at + 1).slice(0, 64) };
+  return { view, name, arg: at < 0 ? '' : raw.slice(at + 1).slice(0, 64) };
 }
 
 function applyHash() {
   const h = parseHash();
   if (!h) return;
   if (h.view === 'console' && h.arg) focusSession(h.arg, '');
+  if (h.view === 'setup') state.setTab = SET_TABS.includes(h.arg) ? h.arg : (HASH_TAB[h.name] || state.setTab);
   showView(h.view, { hash: false });
 }
 
@@ -207,6 +238,41 @@ function tabKeys(e) {
   showView(tabs[i].dataset.view);
 }
 
+/** A visible label for the collapsed rail (the native title is slow and small). */
+function showRailTip(tab) {
+  const tip = $('#railTip');
+  const label = tab.querySelector('.tab__txt');
+  if (!tip || !label || !window.matchMedia('(max-width: 1180px)').matches) return;
+  tip.textContent = label.textContent;
+  tip.hidden = false;
+  const r = tab.getBoundingClientRect();
+  tip.style.left = Math.round(r.right + 8) + 'px';
+  tip.style.top = Math.round(r.top + r.height / 2 - tip.offsetHeight / 2) + 'px';
+}
+function hideRailTip() {
+  const tip = $('#railTip');
+  if (tip) tip.hidden = true;
+}
+
+/** The console's "connected Eden clients" panel needs the admin token: without it
+ *  the panel is a locked door, so it is not shown. */
+function syncConsoleAdmin() {
+  const v = $('#view-console');
+  if (v) v.dataset.admin = String(state.adminToken);
+}
+
+/** Settings has four panes; only one is on screen. */
+function setSettingsTab(name) {
+  const tab = SET_TABS.includes(name) ? name : 'profile';
+  state.setTab = tab;
+  for (const b of document.querySelectorAll('[data-settab]')) b.setAttribute('aria-selected', String(b.dataset.settab === tab));
+  for (const p of document.querySelectorAll('.setpane')) p.hidden = p.dataset.pane !== tab;
+  try { localStorage.setItem(SETTAB_KEY, tab); } catch (_) { /* not persisted */ }
+  if (tab === 'network') loadNet();
+  else if (tab === 'advanced') loadAdmin();
+  else if (tab === 'game') loadInstall();
+}
+
 /** Check marks inside the pre-flight rows. */
 function decorateSheets() {
   for (const mark of document.querySelectorAll('.check__mark')) {
@@ -215,20 +281,48 @@ function decorateSheets() {
   }
 }
 
-/* ── status: ticker, stamp, pre-flight ─────────────────────────────── */
-function setCheck(id, st, val) {
-  const li = $('#' + id);
-  if (!li) return;
-  li.dataset.state = st;
-  const v = $('#' + id + 'Val');
-  if (v) { v.textContent = val || '—'; v.title = val || ''; }
+/* ── the active server: who we talk to, in one sentence ────────────── */
+const shortUrl = (u) => String(u || '').replace(/^[a-z][a-z0-9+.-]*:\/\//i, '').replace(/\/+$/, '');
+
+/** 'local' (this PC) | 'lan' (hosted on this PC) | 'remote' (a saved or typed server). */
+function activeKey() {
+  const n = state.net;
+  if (!n) return '__local';
+  if (n.mode === 'lan') return '__lan';
+  if (n.mode === 'remote') return n.activeServer || '__custom';
+  return '__local';
 }
 
+function activeServer() {
+  const n = state.net;
+  if (!n) return { scope: 'local', name: t('launcher.srv.thisPc'), url: '' };
+  if (n.mode === 'lan') return { scope: 'lan', name: t('launcher.srv.hosted'), url: shortUrl(n.serverUrl) };
+  if (n.mode === 'remote') {
+    const fav = state.servers.find((s) => s.id === n.activeServer);
+    return { scope: 'remote', name: fav ? fav.name : t('launcher.srv.custom'), url: shortUrl(fav ? fav.url : (n.remoteUrl || n.serverUrl)) };
+  }
+  return { scope: 'local', name: t('launcher.srv.thisPc'), url: shortUrl(n.serverUrl) };
+}
+
+const SCOPE_KEY = { local: 'launcher.scope.local', lan: 'launcher.scope.lan', remote: 'launcher.scope.remote' };
+
+/** True once the server has answered or failed to: not before. */
+const serverDown = () => state.serverKnown && !state.client.reachable;
+
+/* ── status: ticker, ready stamp, checks, the big button ───────────── */
 function renderTicker() {
   const rev = consoleRevision();
-  $('#tkRev').textContent = rev === null || rev === undefined ? '—' : 'r' + rev;
+  const joined = rev !== null && rev !== undefined;
+  $('#tkRevWrap').hidden = !joined;
+  $('#tkRev').textContent = joined ? 'r' + rev : '—';
   $('#tkArg').textContent = state.modArg ? '-mod=' + state.modArg : '—';
-  renderPlaySub();
+  const a = activeServer();
+  const scope = $('#tkScope');
+  scope.dataset.scope = a.scope;
+  scope.textContent = t(SCOPE_KEY[a.scope]);
+  $('#tkServer').dataset.scope = a.scope;
+  $('#tkSrvName').textContent = a.url && a.url !== a.name ? a.name + ' · ' + a.url : a.name;
+  renderPrimary();
   const tk = $('#tkMod');
   const s = state.install;
   if (!s) { tk.textContent = '—'; tk.dataset.state = 'unknown'; return; }
@@ -238,46 +332,30 @@ function renderTicker() {
   else { tk.textContent = s.mod.version ? 'v' + s.mod.version : t('launcher.install.upToDate'); tk.dataset.state = 'ok'; }
 }
 
-/** The line under the big word: the -mod= line for solo, where the button goes
- *  for host and join, so the stamp is never a silent redirect. */
-function renderPlaySub() {
-  const sub = $('#playSub');
-  if (!sub) return;
-  if (state.mode === 'host') sub.textContent = t('launcher.play.subHost');
-  else if (state.mode === 'join') sub.textContent = t('launcher.play.subJoin');
-  else sub.textContent = state.modArg ? '-mod=' + state.modArg : '-mod=';
-}
-
-/** The last 30 latency samples as a polyline in a 60x14 box. */
+/** The last 30 latency samples as a polyline in a 60x14 box. Fewer than five
+ *  samples is not a line, it is a dot: nothing is drawn. */
 function renderSpark() {
   const svg = $('#tkSpark');
   const line = $('#tkSparkLine');
   if (!svg || !line) return;
   const h = state.latency;
-  svg.dataset.empty = String(h.length < 2);
-  if (h.length < 2) { line.setAttribute('points', ''); return; }
+  svg.dataset.empty = String(h.length < SPARK_MIN);
+  if (h.length < SPARK_MIN) { line.setAttribute('points', ''); return; }
   const max = Math.max.apply(null, h.concat([1]));
   const min = Math.min.apply(null, h);
   const span = Math.max(max - min, 1);
   line.setAttribute('points', h.map((v, i) => (i * (60 / (SPARK_N - 1))).toFixed(1) + ',' + (13 - ((v - min) / span) * 12).toFixed(1)).join(' '));
 }
 
-/** One pre-flight row from the server's check: the value is the detail when it
- *  is fine and the FIX when it is not; the tooltip carries both. */
-function setPfCheck(id, c) {
-  if (!c) { setCheck(id, 'unknown', ''); return; }
-  const bad = c.level !== 'ok';
-  // The server's detail is English: a failing row is shown with the translated
-  // headline (the full server text stays in the tooltip).
-  const heads = id === 'pfExt'
-    ? { warn: t('launcher.pf.fix.ext.warn'), err: t('launcher.pf.fix.ext.fail') }
-    : { warn: t('launcher.pf.fix.be.warn'), err: c.fix || c.detail };
-  const head = c.level === 'warn' ? heads.warn : heads.err;
-  setCheck(id, c.level === 'ok' ? 'ok' : (c.level === 'warn' ? 'warn' : 'err'), bad ? head : (id === 'pfBE' ? t('launcher.pf.fix.be.ok') : c.detail));
+/** One row of the checks card. A row is on screen only when it is a problem:
+ *  an all-green list is one line, not five ticks. */
+function setCheck(id, st, val) {
   const li = $('#' + id);
-  if (li) li.title = c.fix ? c.detail + ' - ' + c.fix : c.detail;
-  const fix = li && $('#' + id + 'Fix');
-  if (fix) fix.hidden = !bad || id === 'pfBE';
+  if (!li) return;
+  li.dataset.state = st;
+  li.hidden = st !== 'err' && st !== 'warn';
+  const v = $('#' + id + 'Val');
+  if (v) { v.textContent = val || ''; v.title = val || ''; v.hidden = !val; }
 }
 
 async function loadPreflight() {
@@ -289,39 +367,93 @@ async function loadPreflight() {
   renderPreflight();
 }
 
-function renderPreflight() {
-  setPfCheck('pfExt', state.pf && state.pf.extension);
-  setPfCheck('pfBE', state.pf && state.pf.battleye);
+/** What is wrong with EEM itself on this machine: the mod and its extension are
+ *  one question to the person ("is EEM installed?"), so they are one row. */
+function eemRow() {
   const s = state.install;
-  if (!s) {
-    setCheck('pfArma', 'unknown', '');
-    setCheck('pfMod', 'unknown', '');
-  } else {
-    setCheck('pfArma', s.arma ? 'ok' : 'err', s.arma ? s.arma : t('launcher.install.notFound'));
-    if (!s.arma) setCheck('pfMod', 'unknown', '');
-    else if (!s.mod.installed) setCheck('pfMod', 'err', t('launcher.install.notInstalled'));
-    else if (s.mod.outdated) setCheck('pfMod', 'warn', t('launcher.install.outdated'));
-    else setCheck('pfMod', 'ok', s.mod.version ? 'v' + s.mod.version : t('launcher.install.upToDate'));
-  }
-  const modFix = $('#pfModFix');
-  if (modFix) modFix.hidden = !(s && s.arma && (!s.mod.installed || s.mod.outdated));
-  const c = state.client;
-  if (c && c.reachable && c.server) setCheck('pfServer', 'ok', 'v' + c.server.server);
-  else if (c && (c.tried || c.launcher !== '—')) setCheck('pfServer', 'err', t('launcher.server.downShort'));
-  else setCheck('pfServer', 'unknown', '');
-  const stampEl = $('#serverStamp');
-  if (stampEl && (stampEl.dataset.state === 'ok' || stampEl.dataset.state === 'warn')) {
-    stampEl.dataset.state = document.querySelectorAll('#pfList .check[data-state="err"], #pfList .check[data-state="warn"]').length ? 'warn' : 'ok';
-  }
+  const ext = state.pf && state.pf.extension;
+  if (!s || !s.arma) return { st: 'unknown', label: t('launcher.pf.mod'), val: '' };
+  if (!s.mod.installed) return { st: 'err', label: t('launcher.pf.modBad'), val: '' };
+  if (s.mod.outdated) return { st: 'warn', label: t('launcher.pf.modOld'), val: s.mod.version ? 'v' + s.mod.version : '' };
+  if (ext && ext.level === 'err') return { st: 'err', label: t('launcher.pf.fix.ext.fail'), val: '' };
+  if (ext && ext.level === 'warn') return { st: 'warn', label: t('launcher.pf.fix.ext.warn'), val: '' };
+  return { st: 'ok', label: t('launcher.pf.mod'), val: s.mod.version ? 'v' + s.mod.version : '' };
+}
+
+function renderPreflight() {
+  const s = state.install;
+  const armaBad = !!(s && !s.arma);
+  setCheck('pfArma', armaBad ? 'err' : (s ? 'ok' : 'unknown'), armaBad ? t('launcher.install.notFound') : '');
+  const m = eemRow();
+  setCheck('pfMod', m.st, m.val);
+  $('#pfModLabel').textContent = m.label;
+  $('#pfModFix').hidden = !(m.st === 'err' || m.st === 'warn');
+  // The server only matters for Host and Join: Eden solo needs none.
+  const needServer = state.mode !== 'solo';
+  setCheck('pfServer', needServer && serverDown() ? 'err' : (state.serverKnown ? 'ok' : 'unknown'), needServer && serverDown() ? shortUrl(activeServer().url) : '');
   if (!state.modsLoaded) setCheck('pfMods', 'unknown', '');
   else if (state.needsPreset > 0) setCheck('pfMods', 'warn', t('launcher.pf.needPreset', state.needsPreset));
-  else setCheck('pfMods', 'ok', state.enabledCount > 0 ? t('launcher.pf.modsN', state.enabledCount, state.onCommandLine) : t('launcher.pf.modsNone'));
+  else setCheck('pfMods', 'ok', '');
+
+  const rows = [...document.querySelectorAll('#pfList .check')];
+  const bad = rows.filter((r) => r.dataset.state === 'err' || r.dataset.state === 'warn');
+  const unknown = !s || rows.some((r) => r.dataset.state === 'unknown');
+  const stamp = $('#readyStamp');
+  if (bad.length) { stamp.dataset.state = 'warn'; stamp.textContent = t('launcher.stamp.fix'); }
+  else if (unknown) { stamp.dataset.state = 'unknown'; stamp.textContent = t('launcher.pf.checking'); }
+  else { stamp.dataset.state = 'ok'; stamp.textContent = t('launcher.stamp.ready'); }
+  $('#pfReady').hidden = !(bad.length === 0 && !unknown);
+  renderPrimary();
+}
+
+/** What stands between the person and the game, in the order they must be
+ *  fixed. '' means nothing does. */
+function playBlock() {
+  const s = state.install;
+  if (s && !s.arma) return 'folder';
+  const m = eemRow();
+  if (m.st === 'err' || (m.st === 'warn' && s && s.mod && (!s.mod.installed || s.mod.outdated))) return 'install';
+  if (state.mode !== 'solo' && serverDown()) return 'server';
+  return '';
+}
+
+/** The one big button says what it will do NOW: install first, pick a server,
+ *  or the mode's own verb. The line under it says what it is about to run. */
+function renderPrimary() {
+  const word = $('#playWord');
+  if (!word) return;
+  const block = playBlock();
+  const mode = state.mode;
+  const verb = { solo: 'launcher.play.go', host: 'launcher.play.goHost', join: 'launcher.play.goJoin' }[mode];
+  const inst = { solo: 'launcher.play.goInstall', host: 'launcher.play.goInstallHost', join: 'launcher.play.goInstallJoin' }[mode];
+  const key = block === 'folder' ? 'launcher.play.goFolder' : (block === 'install' ? inst : (block === 'server' ? 'launcher.play.goServer' : verb));
+  word.textContent = t(key);
+  $('#btnPlay').dataset.mode = block ? 'fix' : mode;
+  $('#btnPlay').dataset.block = block;
+  let sub = '';
+  if (block === 'folder') sub = t('launcher.play.subFolder');
+  else if (block === 'install') sub = t('launcher.play.subInstall');
+  else if (block === 'server') sub = t('launcher.play.subServer', activeServer().name);
+  else if (mode === 'host') sub = t('launcher.play.subHost');
+  else if (mode === 'join') sub = t('launcher.play.subJoin');
+  else sub = state.modArg ? '-mod=' + state.modArg : '-mod=';
+  $('#playSub').textContent = sub;
+  const hint = { solo: 'launcher.play.hintSolo', host: 'launcher.play.hintHost', join: 'launcher.play.hintJoin' }[mode];
+  $('#playHint').textContent = t(hint);
+  $('#btnPlayAnyway').hidden = block !== 'install';
 }
 
 /* ── versions ──────────────────────────────────────────────────────── */
+function setServerState(up) {
+  for (const id of ['serverState', 'srvCurState']) {
+    const chip = $('#' + id);
+    if (!chip) continue;
+    chip.dataset.state = up ? 'up' : 'down';
+    chip.textContent = t(up ? 'launcher.stamp.online' : 'launcher.stamp.offline');
+  }
+}
+
 async function loadVersions() {
-  const chip = $('#serverState');
-  const stamp = $('#serverStamp');
   const t0 = performance.now();
   try {
     const v = await api('/api/version');
@@ -330,31 +462,24 @@ async function loadVersions() {
     $('#footClient').textContent = t('launcher.foot.launcherV', v.launcher);
     $('#heroVersion').textContent = 'v' + v.launcher;
     if (v.reachable && v.server) {
-      chip.dataset.state = 'up';
-      chip.textContent = t('launcher.server.up', v.server.server);
-      stamp.dataset.state = 'ok';
-      stamp.textContent = t('launcher.stamp.online');
+      setServerState(true);
       $('#tkLatency').textContent = ms + ' ms';
       state.latency.push(ms);
       if (state.latency.length > SPARK_N) state.latency.shift();
       renderSpark();
       $('#footServer').textContent = t('launcher.foot.serverV', v.server.server, v.server.eem, v.server.protocol);
     } else {
-      chip.dataset.state = 'down';
-      chip.textContent = t('launcher.server.down');
-      stamp.dataset.state = 'err';
-      stamp.textContent = t('launcher.stamp.offline');
+      setServerState(false);
       $('#tkLatency').textContent = '—';
       $('#footServer').textContent = t('launcher.server.downShort');
     }
   } catch (e) {
-    state.client = Object.assign({}, state.client, { reachable: false, server: null, tried: true });
-    chip.dataset.state = 'down';
-    chip.textContent = t('launcher.server.down');
-    stamp.dataset.state = 'err';
-    stamp.textContent = t('launcher.stamp.offline');
+    state.client = Object.assign({}, state.client, { reachable: false, server: null });
+    setServerState(false);
     $('#tkLatency').textContent = '—';
   }
+  state.serverKnown = true;
+  renderServerCard();
   renderPreflight();
   if (state.view === 'about') renderAbout();
 }
@@ -551,6 +676,8 @@ function renderLobbies() {
     ? state.lobbies.filter((l) => ((l.title || '') + ' ' + (l.topic || '') + ' ' + (l.hostName || '') + ' ' + worldOf(l)).toLowerCase().includes(needle))
     : state.lobbies;
   $('#lobbyEmpty').hidden = rows.length > 0;
+  $('#lobbyEmptyText').textContent = t(state.lobbyDown ? 'launcher.sessions.down' : 'launcher.sessions.empty');
+  $('#btnLobbyServer').hidden = !state.lobbyDown;
   const chosen = state.selected ? state.selected.sessionId : '';
   if (changed('lobbies', [needle, chosen, state.modsLoaded, state.terrainsLoaded, state.mods.map((m) => m.enabled), rows])) {
     list.replaceChildren();
@@ -573,9 +700,16 @@ async function loadLobbies() {
       const again = state.lobbies.find((x) => x.sessionId === state.selected.sessionId);
       if (again) state.selected = again;
     }
+    state.lobbyDown = false;
     renderLobbies();
   } catch (e) {
-    if (state.view === 'sessions') toast(t('launcher.lobby.unavailable', e.message), 'err');
+    // The default local server is often simply not running: say so in the list,
+    // not in a red toast on every load.
+    state.lobbyDown = true;
+    if (state.view === 'sessions' && activeKey() !== '__local') {
+      const h = humanError(e);
+      toast(t('launcher.lobby.unavailable', h.text), 'err', h.raw);
+    }
     state.lobbies = [];
     renderLobbies();
   }
@@ -612,6 +746,23 @@ function rememberRecent(l) {
   renderRecent();
 }
 
+/** One remembered session as one button: a click joins it again. */
+function recentRow(l) {
+  const li = el('li', 'recent' + (l._gone ? ' recent--gone' : ''));
+  const b = el('button', 'recent__btn');
+  b.type = 'button';
+  b.appendChild(el('span', 'recent__t', l.title || t('launcher.lobby.untitled')));
+  const world = worldOf(l);
+  const bits = [];
+  if (world) bits.push(world);
+  bits.push(l._gone ? t('launcher.play.notListed') : t('launcher.play.joinedAgo', ago(l._at)));
+  b.appendChild(el('span', 'recent__m', bits.join(' · ')));
+  b.appendChild(icon('i-go'));
+  b.addEventListener('click', () => joinRecent(l));
+  li.appendChild(b);
+  return li;
+}
+
 function renderRecent() {
   const list = $('#recentList');
   const recent = readRecent().slice(0, 3);
@@ -623,71 +774,103 @@ function renderRecent() {
   });
   if (!changed('recent', rows)) return;
   list.replaceChildren();
-  rows.forEach((l) => {
-    const li = lobbyRow(l, true);
-    // A remembered session that is not listed has no live seat data, so
-    // lobbyRow drew no seat bar: no 0/0 is shown as if it were a fact.
-    if (l._gone) li.classList.add('lobby--gone');
-    const foot = li._foot;
-    if (foot) foot.insertBefore(el('span', 'lobby__ago', l._gone ? t('launcher.play.notListed') : t('launcher.play.joinedAgo', ago(l._at))), foot.firstChild);
-    list.appendChild(li);
-  });
+  rows.forEach((l) => list.appendChild(recentRow(l)));
 }
 
-/** Show the outcome of a play/join call and, above all, its steps. */
+/** One click on a remembered session: pick it, and go (a locked one asks for
+ *  its password first, in place). */
+function joinRecent(l) {
+  setMode('join');
+  state.recentPick = l;
+  $('#joinCode').value = '';
+  const pw = $('#playPassword').value || '';
+  if (l.hasPassword && !pw) {
+    revealPlayPassword();
+    setStatus($('#playStatus'), 'err', t('launcher.join.needPassword', l.title || l.sessionId));
+    return;
+  }
+  onPlay();
+}
+
+/** The launch card is the single place that says what happened after "go". */
 function playOutcome(r) {
   if (r.steps) showSteps(r.steps);
   if (r.code) $('#joinCode').value = r.code;
   if (r.placed) toast(t('launcher.play.placed', r.sessionId || ''), 'ok');
-  else if (r.launched) toast(t('launcher.play.started'), 'ok');
-  else toast(t('launcher.play.ok'), 'ok');
+  else toast(t('launcher.play.started'), 'ok');
 }
 
 const JOIN_ERRORS = ['wrong-password', 'bad-code', 'session-full', 'unknown-session', 'missing-mods', 'world-mismatch',
-  'incompatible-eem', 'rate-limited', 'arma-running', 'intent-pending', 'lan-exited', 'lan-not-ready', 'timeout', 'arma-not-found', 'admin-denied', 'eem-server-unreachable', 'mod-not-installed', 'spawn-failed'];
+  'incompatible-eem', 'rate-limited', 'arma-running', 'intent-pending', 'lan-exited', 'lan-not-ready', 'timeout', 'arma-not-found', 'admin-denied', 'eem-server-unreachable', 'mod-not-installed', 'spawn-failed',
+  'world-required', 'world-unknown', 'bad-game-url', 'certificate-rejected', 'install-failed', 'server-unavailable', 'no-launch'];
 
 /** A refused join, in words: the reason for the code, then what the server (or
- *  the failing step) said about it. */
-function joinFailText(e) {
+ *  the failing step) said about it. The raw code stays behind "Details". */
+function joinFail(e) {
   const code = e.body && e.body.error ? String(e.body.error) : '';
   let detail = e.message;
   if (e.body && Array.isArray(e.body.steps)) {
     const bad = e.body.steps.filter((s) => !s.ok).map((s) => s.detail).filter(Boolean);
     if (bad.length) detail = bad.join(' | ');
   }
-  if (JOIN_ERRORS.indexOf(code) >= 0) return t('launcher.joinerr.' + code) + (detail && detail !== code ? ' (' + detail + ')' : '');
-  return t('launcher.join.failed', detail);
+  if (JOIN_ERRORS.indexOf(code) >= 0) return { text: t('launcher.joinerr.' + code), raw: detail && detail !== code ? detail : '' };
+  if (e.body && typeof e.body.message === 'string' && e.body.message) return { text: e.body.message, raw: code };
+  const h = humanError({ message: detail, body: e.body });
+  return { text: t('launcher.join.failed', h.text), raw: h.mapped ? h.raw : '' };
+}
+function joinFailText(e) {
+  return joinFail(e).text;
+}
+
+/** The two places a join can be started from, each with its own button, status
+ *  line and password field. */
+function playUi() {
+  return { btn: $('#btnPlay'), st: $('#playStatus'), reveal: revealPlayPassword };
+}
+function sessionsUi() {
+  return { btn: $('#btnJoinCode'), st: $('#joinStatus'), reveal: revealPassword };
 }
 
 /** Join through the launcher's Play pipeline: the server is asked first (so a
  *  wrong code or password is reported now), then Arma is started or a running
- *  Eden is placed in the session. */
-async function doJoin(payload, meta) {
-  const st = $('#joinStatus');
-  return busy($('#btnJoinCode'), async () => {
-    setStatus(st, 'busy', t('launcher.working'));
+ *  Eden is placed in the session. Arma is never started a second time behind
+ *  the person's back. */
+async function doJoin(payload, meta, ui) {
+  const u = ui || sessionsUi();
+  return busy(u.btn, async () => {
+    setStatus(u.st, 'busy', t('launcher.working'));
     try {
-      let r;
-      try {
-        r = await post('/api/play', payload, 90000);
-      } catch (e) {
-        // Arma already runs: the person decides, nothing is launched behind their back.
-        if (e.body && e.body.error === 'arma-running' && window.confirm(t('launcher.net.runningAsk'))) r = await post('/api/play', Object.assign({}, payload, { confirmRunning: true }), 90000);
-        else throw e;
-      }
+      const r = await sendPlay(payload);
       playOutcome(r);
-      setStatus(st, 'ok', r.placed ? t('launcher.play.placed', r.sessionId || '') : t('launcher.play.started'));
+      // What the launcher noticed on the way (mods the session needs that this PC
+      // lacks) is said next to the result, not buried in the step list.
+      const warn = (r.steps || []).filter((x) => x.ok && /^WARNING/i.test(String(x.detail || ''))).map((x) => String(x.detail).replace(/^WARNING\s*/i, ''));
+      const done = r.placed ? t('launcher.play.placed', r.sessionId || '') : t('launcher.play.started');
+      setStatus(u.st, warn.length ? 'warn' : 'ok', warn.length ? done + ' ' + t('launcher.join.warn', warn.join(' | ')) : done);
       if (meta) rememberRecent(meta);
       focusSession(r.sessionId || payload.sessionId || (meta && meta.sessionId) || '', r.code || payload.code || '');
       return true;
     } catch (e) {
       if (e.body && e.body.steps) showSteps(e.body.steps);
-      setStatus(st, 'err', joinFailText(e));
-      toast(joinFailText(e), 'err');
-      if (e.body && e.body.error === 'wrong-password') revealPassword();
+      const f = joinFail(e);
+      setStatus(u.st, 'err', f.text);
+      toast(f.text, 'err', f.raw);
+      if (e.body && e.body.error === 'wrong-password') u.reveal();
+      // Arma is already running: nothing is started behind the back of the person,
+      // and the card offers the one thing that helps, joining from the open Eden.
+      if (e.body && e.body.error === 'arma-running') localLaunchFail(f.text, e.body.offer === 'join-from-open-eden');
       return false;
     }
   });
+}
+
+/** Every launch goes through here: the payload is kept (in memory only) so
+ *  "Retry" can send exactly the same thing, and the launch card starts. */
+async function sendPlay(payload) {
+  state.lastPlay = { payload: Object.assign({}, payload) };
+  const r = await post('/api/play', payload, 90000);
+  noteLaunch(r);
+  return r;
 }
 
 function revealPassword() {
@@ -695,12 +878,16 @@ function revealPassword() {
   $('#joinPassword').focus();
 }
 
+function revealPlayPassword() {
+  $('#playPwField').hidden = false;
+  $('#playPassword').focus();
+}
+
 /** Pick a lobby: the join panel shows what it needs and what this machine has. */
 function selectLobby(l) {
   state.selected = l;
   state.needPassword = false;
   setStatus($('#joinStatus'), '', '');
-  $('#joinCode').value = '';
   if (state.view !== 'sessions') showView('sessions');
   renderLobbies();
   const sheet = $('#joinSheet');
@@ -801,12 +988,10 @@ function renderJoinPanel() {
 }
 
 async function joinNow() {
-  const code = ($('#joinCode').value || '').trim().toUpperCase();
   const password = ($('#joinPassword').value || '');
   const st = $('#joinStatus');
-  if (code) { await doJoin({ code, password }); return; }
   const l = state.selected;
-  if (!l) { setStatus(st, 'err', t('launcher.join.needCode')); $('#joinCode').focus(); return; }
+  if (!l) { setStatus(st, 'err', t('launcher.join.needPick')); return; }
   if (l.hasPassword && !password) {
     revealPassword();
     setStatus(st, 'err', t('launcher.join.needPassword', l.title || l.sessionId));
@@ -815,7 +1000,24 @@ async function joinNow() {
   await doJoin({ sessionId: l.sessionId, password }, l);
 }
 
-/* ── create a lobby ───────────────────────────────────────────────── */
+/** Join from Play: by code, or the remembered session just picked. */
+async function joinFromPlay() {
+  const code = ($('#joinCode').value || '').trim().toUpperCase();
+  const password = ($('#playPassword').value || '');
+  const st = $('#playStatus');
+  const ui = playUi();
+  if (code) { state.recentPick = null; return doJoin({ code, password }, null, ui); }
+  const l = state.recentPick;
+  if (!l) { setStatus(st, 'err', t('launcher.join.needCode')); $('#joinCode').focus(); return false; }
+  if (l.hasPassword && !password) {
+    revealPlayPassword();
+    setStatus(st, 'err', t('launcher.join.needPassword', l.title || l.sessionId));
+    return false;
+  }
+  return doJoin({ sessionId: l.sessionId, password }, l, ui);
+}
+
+/* ── host: create a session ───────────────────────────────────────── */
 function setVisibility(v) {
   state.hostVis = v;
   for (const b of document.querySelectorAll('.seg__b[data-visibility]')) b.setAttribute('aria-pressed', String(b.dataset.visibility === v));
@@ -828,9 +1030,6 @@ function fillTerrains() {
   const sel = $('#hostWorld');
   const keep = sel.value;
   sel.replaceChildren();
-  const any = el('option', null, t('launcher.host.worldAny'));
-  any.value = '';
-  sel.appendChild(any);
   const official = state.terrains.filter((x) => x.source === 'official');
   const fromMods = state.terrains.filter((x) => x.source !== 'official');
   const group = (label, rows, tag) => {
@@ -849,9 +1048,20 @@ function fillTerrains() {
   const other = el('option', null, t('launcher.host.worldOther'));
   other.value = '__other';
   sel.appendChild(other);
-  if (keep && [...sel.options].some((o) => o.value === keep)) sel.value = keep;
+  // A session always has a terrain: the first launch of a joiner depends on it.
+  const opts = [...sel.options];
+  if (keep && opts.some((o) => o.value === keep)) sel.value = keep;
+  else {
+    const pick = opts.find((o) => o.value.toLowerCase() === 'altis') || opts.find((o) => o.value && o.value !== '__other') || opts[0];
+    if (pick) sel.value = pick.value;
+  }
   syncWorldField();
-  $('#hostWorldNote').textContent = state.terrainsLoaded ? t('launcher.host.worldScan', fromMods.length) : t('launcher.host.worldNoScan');
+  let note = '';
+  if (!state.terrainsLoaded) note = t('launcher.host.worldNoScan');
+  else if (fromMods.length === 1) note = t('launcher.host.worldScan1');
+  else if (fromMods.length > 1) note = t('launcher.host.worldScanN', fromMods.length);
+  $('#hostWorldNote').textContent = note;
+  $('#hostWorldNote').hidden = !note;
 }
 
 function syncWorldField() {
@@ -890,29 +1100,43 @@ function syncReqMods() {
   $('#hostReqModsText').textContent = t('launcher.host.reqMods', n);
   $('#hostReqMods').disabled = n === 0;
   if (n === 0) $('#hostReqMods').checked = false;
+  // "Require my 0 mods" is not a choice: the line is only there when there are mods.
+  $('#hostReqMods').closest('label').hidden = n === 0;
 }
 
+/** Create the session on the chosen server. When "then start Arma" is ticked the
+ *  join goes out right after, through the same pipeline as every join. */
 async function hostCreate() {
   const st = $('#hostStatus');
+  const pst = $('#playStatus');
   const title = ($('#hostTitle').value || '').trim().slice(0, 60);
   const password = $('#hostPassword').value || '';
   const max = Math.max(2, Math.min(64, parseInt($('#hostMax').value, 10) || 8));
   const world = chosenWorld();
-  if ($('#hostWorld').value === '__other' && !world) { setStatus(st, 'err', t('launcher.host.needWorld')); $('#hostWorldOther').focus(); return; }
-  const body = { visibility: state.hostVis, maxPlayers: max, requiredMods: requiredFromForm() };
+  if (!world) {
+    // No terrain, no session: the people who join would have nowhere to go.
+    setStatus(st, 'err', t('launcher.host.needWorld'));
+    if ($('#hostWorld').value === '__other') $('#hostWorldOther').focus(); else $('#hostWorld').focus();
+    return false;
+  }
+  const body = { visibility: state.hostVis, maxPlayers: max, requiredMods: requiredFromForm(), world };
   if (title) body.title = title;
   if (password) body.password = password;
-  if (world) body.world = world;
-  await busy($('#btnHostCreate'), async () => {
+  const made = await busy($('#btnPlay'), async () => {
     setStatus(st, 'busy', t('launcher.working'));
     let r;
     try {
       r = await post('/api/session', body);
-    } catch (e) { setStatus(st, 'err', t('launcher.host.failed', errText(e))); toast(t('launcher.host.failed', errText(e)), 'err'); return; }
+    } catch (e) {
+      const h = humanError(e);
+      setStatus(st, 'err', t('launcher.host.failed', h.text));
+      toast(t('launcher.host.failed', h.text), 'err', h.raw);
+      return null;
+    }
     if (r && r.error) {
       const msg = r.error === 'session-exists' ? t('launcher.host.exists') : t('launcher.host.failed', r.detail || r.error);
       setStatus(st, 'err', msg);
-      return;
+      return null;
     }
     setStatus(st, 'ok', t('launcher.host.created', r.code || r.sessionId));
     state.created = { sessionId: r.sessionId, code: r.code || '', password, title };
@@ -921,46 +1145,268 @@ async function hostCreate() {
     toast(t('launcher.host.created', r.code || r.sessionId), 'ok');
     focusSession(r.sessionId, r.code || '');
     await loadLobbies();
-    if ($('#hostLaunch').checked) await doJoin({ sessionId: r.sessionId, code: r.code, password, world }, { sessionId: r.sessionId, title, map: world });
+    return r;
   });
+  if (!made) return false;
+  if ($('#hostLaunch').checked) {
+    return doJoin({ sessionId: made.sessionId, code: made.code, password, world }, { sessionId: made.sessionId, title, map: world }, playUi());
+  }
+  setStatus(pst, '', '');
+  return true;
 }
 
 /** Launch the game with the enabled mods, no session. */
 async function doPlay() {
-  const b = $('#btnPlay');
-  b.disabled = true;
-  toast(t('launcher.play.starting'));
-  try {
-    playOutcome(await post('/api/play', {}));
-  } catch (e) {
-    if (e.body && e.body.steps) showSteps(e.body.steps);
-    toast(t('launcher.play.failed', e.message), 'err');
-  } finally { b.disabled = false; }
+  const st = $('#playStatus');
+  return busy($('#btnPlay'), async () => {
+    setStatus(st, 'busy', t('launcher.play.starting'));
+    try {
+      const r = await sendPlay({});
+      playOutcome(r);
+      setStatus(st, 'ok', t('launcher.play.started'));
+      return true;
+    } catch (e) {
+      if (e.body && e.body.steps) showSteps(e.body.steps);
+      const f = joinFail(e);
+      setStatus(st, 'err', f.text);
+      toast(f.text, 'err', f.raw);
+      if (e.body && e.body.error === 'arma-running') localLaunchFail(f.text, false);
+      return false;
+    }
+  });
 }
 
-/** The PLAY button does what the selected mode says. Solo starts Arma; host and
- *  join go to the Sessions sheet, where the form for that mode is. */
+/** Which of the three things the big button does: join, host, or solo. The card
+ *  the person touches becomes the active one, so there is no separate switch. */
 function setMode(mode) {
   state.mode = mode;
-  for (const b of document.querySelectorAll('.mode')) b.setAttribute('aria-checked', String(b.dataset.mode === mode));
-  const word = { solo: 'launcher.play.go', host: 'launcher.play.goHost', join: 'launcher.play.goJoin' }[mode];
-  const hint = { solo: 'launcher.play.hintSolo', host: 'launcher.play.hintHost', join: 'launcher.play.hintJoin' }[mode];
-  $('#playWord').textContent = t(word);
-  $('#playHint').textContent = t(hint);
-  $('#btnPlay').dataset.mode = mode;
-  renderPlaySub();
+  for (const b of document.querySelectorAll('.pcard__pick')) b.setAttribute('aria-checked', String(b.dataset.mode === mode));
+  $('#cardJoin').dataset.on = String(mode === 'join');
+  $('#cardHost').dataset.on = String(mode === 'host');
+  $('#cardGo').dataset.on = String(mode === 'solo');
+  renderPreflight();
 }
 
-function onPlay() {
-  if (state.mode === 'host') {
-    showView('sessions');
-    $('#hostTitle').focus();
-  } else if (state.mode === 'join') {
-    showView('sessions');
-    $('#joinCode').focus();
-  } else {
-    doPlay();
+/** Install first when EEM is missing, then do what the mode says. */
+async function installThen() {
+  const ok = await busy($('#btnPlay'), () => doInstall($('#playStatus')));
+  return ok === true;
+}
+
+async function runMode() {
+  if (state.mode === 'host') return hostCreate();
+  if (state.mode === 'join') return joinFromPlay();
+  return doPlay();
+}
+
+/** The one big button. It repairs what is failing before it launches anything. */
+async function onPlay() {
+  const block = playBlock();
+  if (block === 'folder') { goSettings('game'); toggleGameFolder(true); return; }
+  if (block === 'server') { openPicker(true); return; }
+  if (block === 'install' && !(await installThen())) return;
+  await runMode();
+}
+
+/** Skip the repair and start the game anyway (EEM is installed by hand, say). */
+async function playAnyway() {
+  await runMode();
+}
+
+function goSettings(tab) {
+  state.setTab = tab;
+  showView('setup');
+}
+
+/* ── launch progress: what happened after the button ─────────────────
+ * GET /api/launch/state answers { state, reason?, detail?, since, elapsedMs,
+ * role, sessionId, keepOpen, canRetry, canCloseSession, ... } with state one of
+ * idle | spawned | intent-read | eden-open | joined | failed. The card draws it;
+ * an older launcher without the route gets "launch sent" and nothing more. */
+function parseLaunch(r) {
+  if (!r || typeof r !== 'object') return null;
+  let st = String(r.state || r.status || '').toLowerCase().replace(/[_\s]+/g, '-');
+  let reason = String(r.reason || '');
+  const m = /^failed\((.*)\)$/.exec(st);
+  if (m) { st = 'failed'; reason = reason || m[1]; }
+  if (LAUNCH_ORDER.indexOf(st) < 0 && st !== 'failed') return null; // idle: nothing to show
+  const role = ['join', 'host', 'solo', 'none'].indexOf(r.role) >= 0 ? r.role : '';
+  // How far it got, from the timestamps the launcher keeps for each step.
+  const stamps = r.steps && typeof r.steps === 'object' ? [r.steps.spawned, r.steps.intentRead, r.steps.edenOpen, r.steps.joined] : [];
+  let reached = 0;
+  stamps.forEach((v, i) => { if (Number(v) > 0) reached = i; });
+  return {
+    reached,
+    state: st, reason, detail: String(r.detail || ''), role,
+    since: Number(r.since) || 0,
+    elapsed: Number(r.elapsedMs) || 0,
+    timeout: Number(r.timeoutMs) || 180000,
+    sessionId: String(r.sessionId || ''),
+    keepOpen: r.keepOpen !== false,
+    canRetry: r.canRetry === true,
+    canClose: r.canCloseSession === true,
+    local: false
+  };
+}
+
+/** Record what was just sent to Arma. The play answer carries the launch state;
+ *  without it the card opens on "launch sent" and the poll takes over. A running
+ *  Eden that was placed in a session needs no card. */
+function noteLaunch(r) {
+  if (!r || r.placed || r.launched === false && !r.viaOpenEden) return;
+  const l = parseLaunch(r.launch) || {
+    state: 'spawned', reason: '', detail: '', role: r.role || '', since: Date.now(), elapsed: 0, timeout: 180000,
+    sessionId: String(r.sessionId || ''), keepOpen: true, canRetry: false, canClose: false, local: true
+  };
+  state.launch = l;
+  state.launchAt = Date.now() - (l.elapsed || 0);
+  state.launchLast = Math.max(0, LAUNCH_ORDER.indexOf(l.state));
+  state.launchWatch = true;
+  state.launchApi = true;
+  renderLaunch();
+}
+
+async function loadLaunch() {
+  let r = null;
+  try {
+    r = await api('/api/launch/state');
+    state.launchApi = true;
+  } catch (e) {
+    // An older launcher has no such route: keep the local "launch sent" and say so.
+    if (e && e.status === 404) { state.launchApi = false; state.launchWatch = false; }
+    renderLaunch();
+    return;
   }
+  const l = parseLaunch(r);
+  const cur = state.launch;
+  if (!l) {
+    // The launcher forgot it (dismissed elsewhere, or restarted): so do we.
+    if (cur && !cur.local) { state.launch = null; state.launchWatch = false; }
+    renderLaunch();
+    return;
+  }
+  // On page load an old, finished launch is history, not news.
+  if (!cur && (l.elapsed > 10 * 60 * 1000 || (l.state === 'joined' && l.elapsed > 2 * 60 * 1000))) return;
+  if (cur && cur.localFail) { renderLaunch(); return; }
+  state.launch = l;
+  state.launchAt = Date.now() - l.elapsed;
+  const idx = LAUNCH_ORDER.indexOf(l.state);
+  if (idx >= 0) state.launchLast = Math.max(state.launchLast, idx);
+  if (!cur) state.launchWatch = true;
+  if (l.state === 'joined') state.launchWatch = false;
+  renderLaunch();
+}
+
+/** A launch that never started (Arma is already running, say): the card says why,
+ *  with the one action that helps. */
+function localLaunchFail(text, offerOpenEden) {
+  state.launch = {
+    state: 'failed', reason: '', detail: '', role: '', since: Date.now(), elapsed: 0, timeout: 0, sessionId: '',
+    keepOpen: false, canRetry: false, canClose: false, local: true, localFail: true, localText: text, offerOpenEden: !!offerOpenEden
+  };
+  state.launchWatch = false;
+  state.launchLast = -1;
+  renderLaunch();
+  const card = $('#launchCard');
+  if (card && card.scrollIntoView) card.scrollIntoView({ block: 'nearest' });
+}
+
+function launchFailText(l) {
+  if (l.localText) return l.localText;
+  const txt = t('launcher.launch.fail.' + l.reason);
+  // t() answers the key itself when there is no translation: a reason we have no
+  // words for is shown as it came, with its detail.
+  return txt.indexOf('launcher.launch.fail.') !== 0 ? txt : t('launcher.launch.failGeneric', l.reason + (l.detail ? ' (' + l.detail + ')' : ''));
+}
+
+function renderLaunch() {
+  const card = $('#launchCard');
+  const l = state.launch;
+  card.hidden = !l;
+  if (!l) return;
+  const failed = l.state === 'failed';
+  const role = l.role;
+  const inSession = role === 'join' || role === 'host';
+  const idx = failed ? Math.max(0, state.launchLast, l.reached || 0) : LAUNCH_ORDER.indexOf(l.state);
+  // Done: in the session; or, with no session to join, Eden open (solo) / Arma started (main menu).
+  const done = l.state === 'joined' || (role === 'solo' && l.state === 'eden-open') || (role === 'none' && !failed);
+  for (const li of document.querySelectorAll('#launchSteps .lstep')) {
+    const i = LAUNCH_ORDER.indexOf(li.dataset.step);
+    li.hidden = (li.dataset.step === 'joined' && !inSession && role !== '') || (role === 'none' && i > 0);
+    let st = 'todo';
+    if (i <= idx) st = 'done';
+    else if (i === idx + 1) st = failed ? 'failed' : 'doing';
+    li.dataset.state = st;
+  }
+  const elapsed = Math.max(0, Date.now() - (state.launchAt || Date.now()));
+  const stamp = $('#launchStamp');
+  stamp.dataset.state = failed ? 'err' : (done ? 'ok' : 'info');
+  let word = failed ? 'launcher.launch.stamp.fail' : (done ? 'launcher.launch.stamp.ok' : 'launcher.launch.stamp.run');
+  if (done && role === 'solo') word = 'launcher.launch.stamp.edenOpen';
+  if (done && role === 'none') word = 'launcher.launch.stamp.sent';
+  stamp.textContent = t(word) + (!done && !failed && !l.localFail ? ' · ' + t('launcher.launch.since', ago(Date.now() - elapsed)) : '');
+  $('#launchKeep').hidden = failed || done || l.keepOpen === false;
+  const msg = $('#launchMsg');
+  let text = '';
+  let kind = '';
+  if (failed) { text = launchFailText(l); kind = 'err'; }
+  else if (role === 'none') { text = t('launcher.launch.menuOnly'); kind = ''; }
+  else if (!state.launchApi && !done) { text = t('launcher.launch.noState'); kind = 'busy'; }
+  setStatus(msg, kind, text);
+  const retry = $('#btnLaunchRetry');
+  retry.hidden = !((l.canRetry && !l.localFail) || (l.localFail && (l.offerOpenEden || state.lastPlay)));
+  retry.textContent = t(l.offerOpenEden ? 'launcher.launch.openEden' : 'launcher.launch.retry');
+  $('#btnLaunchConsole').hidden = !done || !inSession;
+  $('#btnLaunchClose').hidden = !(l.canClose && !done);
+}
+
+async function dismissLaunch() {
+  state.launch = null;
+  state.launchWatch = false;
+  state.launchLast = -1;
+  renderLaunch();
+  try { await postQuiet('/api/launch/dismiss', {}, 8000); } catch (_) { /* an older launcher: nothing to forget */ }
+}
+
+/** Send the last launch again. A launch the launcher knows is retried by the
+ *  launcher; one that never started is sent again by us, and "Arma is already
+ *  running" becomes "join from the open Eden". */
+async function retryLaunch() {
+  const cur = state.launch;
+  await busy($('#btnLaunchRetry'), async () => {
+    setStatus($('#launchMsg'), 'busy', t('launcher.working'));
+    try {
+      let r;
+      if (cur && !cur.localFail) {
+        r = await post('/api/launch/retry', {}, 90000);
+        noteLaunch(r);
+      } else if (state.lastPlay) {
+        const payload = Object.assign({}, state.lastPlay.payload, cur && cur.offerOpenEden ? { fromOpenEden: true } : {});
+        r = await sendPlay(payload);
+      } else return;
+      playOutcome(r);
+    } catch (e) {
+      const f = joinFail(e);
+      localLaunchFail(f.text, !!(e.body && e.body.offer === 'join-from-open-eden'));
+      toast(f.text, 'err', f.raw);
+    }
+  });
+}
+
+/** The host never showed up: close the empty session this launcher created. */
+async function closeEmptySession() {
+  const l = state.launch;
+  await busy($('#btnLaunchClose'), async () => {
+    try {
+      await post('/api/session/close-empty', { sessionId: (l && l.sessionId) || (state.created && state.created.sessionId) || '' }, 15000);
+      toast(t('launcher.launch.closed'), 'ok');
+      dismissLaunch();
+      loadLobbies();
+    } catch (e) {
+      const h = humanError(e);
+      toast(t('launcher.failed', h.text), 'err', h.raw);
+    }
+  });
 }
 
 /* ── mods: a two-column drawing board ──────────────────────────────── */
@@ -1364,6 +1810,9 @@ async function loadAdmin() {
   try {
     const s = await api('/api/config');
     const has = !!s.adminTokenSet;
+    state.adminToken = has;
+    $('#panel-admin').hidden = !has;
+    syncConsoleAdmin();
     $('#adminTokenState').textContent = t(has ? 'launcher.yes' : 'launcher.no');
     $('#adminServer').textContent = s.serverUrl || '—';
     chip.textContent = t(has ? 'launcher.admin.ready' : 'launcher.admin.noToken');
@@ -1430,23 +1879,27 @@ async function loadInstall() {
   loadPreflight();
 }
 
-async function doInstall() {
-  const st = $('#setupStatus');
+async function doInstall(statusNode) {
+  const st = statusNode && statusNode.nodeType ? statusNode : $('#setupStatus');
+  let ok = false;
   setStatus(st, 'busy', t('launcher.working'));
   try {
     const r = await post('/api/install', { action: 'install-mod' });
     showSteps(r.steps);
     setStatus(st, 'ok', t('launcher.install.done'));
     toast(t('launcher.install.done'), 'ok');
+    ok = true;
   } catch (e) {
     // A failed install answers HTTP 500 WITH its steps: show them, do not
     // reduce them to "HTTP 500".
     if (e.body && e.body.steps) showSteps(e.body.steps);
-    const bad = e.body && e.body.steps ? e.body.steps.filter((s) => !s.ok).map((s) => s.name + ': ' + s.detail).join(' | ') : '';
-    setStatus(st, 'err', t('launcher.failed', bad || e.message));
-    toast(t('launcher.failed', bad || e.message), 'err');
+    const bad = e.body && e.body.steps ? e.body.steps.filter((x) => !x.ok).map((x) => x.name + ': ' + x.detail).join(' | ') : '';
+    const h = humanError(e);
+    setStatus(st, 'err', t('launcher.failed', bad || h.text));
+    toast(t('launcher.failed', bad || h.text), 'err', h.raw);
   }
   await loadInstall();
+  return ok;
 }
 
 /** The second click of the two-step confirm on the button: nothing else asks. */
@@ -1521,140 +1974,351 @@ async function saveGameFolder() {
   });
 }
 
-/* ── network: local / LAN host / remote server, and the launch preferences ── */
+/* ── server: ONE selector, on Play. Network settings: serving from this PC ── */
 async function loadNet() {
   try {
     const n = await api('/api/net');
     state.net = n;
     renderNet();
-  } catch (e) { setStatus($('#netStatus'), 'err', t('launcher.failed', errText(e))); }
+  } catch (e) { setStatus($('#netStatus'), 'err', t('launcher.failed', humanError(e).text)); }
 }
 
+/** What Settings > Network shows (the LAN server of this PC) and what every
+ *  other surface derives from it: the ticker, the server card, the checks. */
 function renderNet() {
   const n = state.net;
   if (!n) return;
-  for (const b of document.querySelectorAll('.netmode')) b.setAttribute('aria-checked', String(b.dataset.netmode === n.mode));
-  $('#netLan').hidden = n.mode !== 'lan';
-  $('#netRemote').hidden = n.mode !== 'remote';
+  if (n.mode === 'local' && n.serverUrl) state.localUrl = n.serverUrl;
   $('#netAutoEden').checked = n.autoEden !== false;
   if (document.activeElement !== $('#netPort')) $('#netPort').value = String(n.port);
-  if (document.activeElement !== $('#netUrl')) $('#netUrl').value = n.remoteUrl || '';
   const share = $('#netShare');
   share.textContent = '';
   if (n.running) for (const a of n.share) share.appendChild(el('li', 'mono', a));
   if (n.running && !n.share.length) share.appendChild(el('li', '', t('launcher.net.noAddr')));
   $('#netFirewall').textContent = n.firewall || '';
+  $('#netRun').hidden = !n.running;
   $('#btnLanStart').disabled = !!n.running;
   $('#btnLanStop').disabled = !n.running;
   const chip = $('#netChip');
-  chip.dataset.state = n.mode === 'lan' ? (n.running ? 'ok' : 'warn') : 'ok';
-  chip.textContent = t('launcher.net.chip.' + n.mode) + (n.mode === 'lan' && n.running ? ' :' + n.port : '');
+  chip.dataset.state = n.running ? 'ok' : 'idle';
+  chip.textContent = n.running ? t('launcher.net.chip.lan') + ' :' + n.port : t('launcher.net.chip.off');
+  renderTicker();
+  renderServerCard();
 }
 
 async function setNet(patch, btn) {
   const st = $('#netStatus');
-  await busy(btn || $('#btnNetSave'), async () => {
+  await busy(btn || $('#btnLanStart'), async () => {
     setStatus(st, 'busy', t('launcher.working'));
     try {
       const r = await post('/api/settings', patch, 40000);
       if (r.net) state.net = r.net;
       renderNet();
       setStatus(st, 'ok', t('launcher.net.saved'));
+      serverChanged();
     } catch (e) {
-      setStatus(st, 'err', t('launcher.net.failed', (e.body && e.body.detail) || errText(e)));
+      setStatus(st, 'err', t('launcher.net.failed', (e.body && e.body.detail) || humanError(e).text));
       await loadNet();
     }
   });
 }
 
-// ---- saved servers ----------------------------------------------------------
-// The list comes from /api/servers; "probe" asks the launcher to call /v1/info of each
-// STORED server (never a URL typed here). One probe in flight at a time.
-let srvProbing = false;
+/* ── the server selector ───────────────────────────────────────────────
+ * Rows: This PC, Hosted on my PC, every saved server. One is active. Each row
+ * shows what a probe found (latency, or why not). Switching to a server that
+ * did not answer asks once more, in place. The saved list and the probe are the
+ * launcher's: this file only draws them and asks for changes. */
+function serverRows() {
+  const n = state.net || {};
+  const rows = [];
+  rows.push({ key: '__local', name: t('launcher.srv.thisPc'), sub: shortUrl(state.localUrl || DEFAULT_LOCAL), probe: state.probes.__local });
+  let hostedSub = t('launcher.srv.hostedOff');
+  if (n.running) hostedSub = t('launcher.srv.hostedOn', n.port) + (n.share && n.share[0] ? ' · ' + shortUrl(n.share[0]) : '');
+  rows.push({ key: '__lan', name: t('launcher.srv.hosted'), sub: hostedSub, running: !!n.running, lan: true });
+  for (const s of state.servers) rows.push({ key: s.id, name: s.name, sub: shortUrl(s.url), probe: state.probes[s.id], saved: true });
+  if (activeKey() === '__custom') rows.push({ key: '__custom', name: t('launcher.srv.custom'), sub: shortUrl(n.remoteUrl) });
+  return rows;
+}
 
-function renderServers(list, active, probes) {
-  const ul = $('#srvList');
-  ul.textContent = '';
-  if (!list.length) { ul.appendChild(el('li', 'note note--tight', t('launcher.srv.none'))); return; }
-  for (const s of list) {
-    const li = el('li', 'srvlist__row');
-    li.appendChild(el('span', 'srvlist__name', s.name));
-    const p = probes && probes[s.id];
-    const meta = el('span', 'srvlist__meta mono', s.url + (p ? ' - ' + (p.ok ? t('launcher.srv.up', p.ms, p.serverVersion || '?', p.sessions === null || p.sessions === undefined ? '?' : p.sessions) : t('launcher.srv.down', p.detail)) : ''));
-    li.appendChild(meta);
-    const chip = el('span', 'chip', s.id === active ? t('launcher.srv.active') : '');
-    chip.dataset.state = p ? (p.ok ? 'ok' : 'err') : 'unknown';
-    li.appendChild(chip);
-    if (s.id !== active) {
-      const use = el('button', 'btn btn--secondary btn--sm', t('launcher.srv.use'));
-      use.type = 'button';
-      use.addEventListener('click', () => srvAct({ action: 'select', id: s.id }, use));
-      li.appendChild(use);
+/** The status at the right of a row: latency, or a short reason. */
+function rowStatus(r) {
+  if (r.lan) return { st: r.running ? 'ok' : 'idle', text: r.running ? t('launcher.net.chip.lan') : t('launcher.net.chip.off') };
+  const p = r.probe;
+  if (!p) return { st: 'idle', text: state.probing ? t('launcher.srv.probing') : '—' };
+  if (p.ok) return { st: 'ok', text: t('launcher.srv.latency', p.ms) };
+  return { st: 'err', text: humanError({ message: p.detail || '' }).text };
+}
+
+function renderServerCard() {
+  const a = activeServer();
+  const scope = $('#srvScope');
+  if (!scope) return;
+  scope.dataset.scope = a.scope;
+  scope.textContent = t(SCOPE_KEY[a.scope]);
+  $('#srvCurName').textContent = a.name;
+  $('#srvCurUrl').textContent = a.url || '—';
+  const chip = $('#srvCurState');
+  if (!state.serverKnown) { chip.dataset.state = 'unknown'; chip.textContent = t('launcher.pf.checking'); }
+  else { chip.dataset.state = state.client.reachable ? 'up' : 'down'; chip.textContent = t(state.client.reachable ? 'launcher.stamp.online' : 'launcher.stamp.offline'); }
+  const toggle = $('#btnSrvToggle');
+  toggle.setAttribute('aria-expanded', String(state.srvOpen));
+  toggle.textContent = t(state.srvOpen ? 'launcher.srv.close' : 'launcher.srv.change');
+  $('#srvPicker').hidden = !state.srvOpen;
+  if (!state.srvOpen) return;
+
+  const rows = serverRows();
+  const sig = [activeKey(), state.srvArmed, state.probing, rows.map((r) => [r.key, r.name, r.sub, rowStatus(r).text])];
+  if (!changed('srvopts', sig)) return;
+  const ul = $('#srvOpts');
+  ul.replaceChildren();
+  const act = activeKey();
+  for (const r of rows) {
+    const li = el('li', 'srvopt');
+    const on = r.key === act;
+    li.dataset.active = String(on);
+    const pick = el('button', 'srvopt__main');
+    pick.type = 'button';
+    pick.setAttribute('role', 'radio');
+    pick.setAttribute('aria-checked', String(on));
+    pick.appendChild(el('span', 'pcard__dot'));
+    const txt = el('span', 'srvopt__txt');
+    txt.appendChild(el('b', null, r.name));
+    txt.appendChild(el('span', 'mono', r.sub));
+    pick.appendChild(txt);
+    const s = rowStatus(r);
+    const chip2 = el('span', 'chip', on ? t('launcher.srv.active') : s.text);
+    chip2.dataset.state = on ? 'info' : s.st;
+    pick.appendChild(chip2);
+    pick.addEventListener('click', () => selectServer(r));
+    li.appendChild(pick);
+    if (r.saved) {
+      const rm = button(t('launcher.srv.remove'), 'btn--ghost btn--sm', () => removeServer(r));
+      li.appendChild(rm);
     }
-    const rm = el('button', 'btn btn--ghost btn--sm', t('launcher.srv.remove'));
-    rm.type = 'button';
-    rm.addEventListener('click', () => srvAct({ action: 'remove', id: s.id }, rm));
-    li.appendChild(rm);
     ul.appendChild(li);
   }
 }
 
-let srvState = { servers: [], active: '', probes: {} };
-
-async function loadServers(probe) {
-  const st = $('#netStatus');
-  try {
-    const r = await api('/api/servers');
-    srvState.servers = r.servers; srvState.active = r.active;
-    renderServers(srvState.servers, srvState.active, srvState.probes);
-    if (probe && r.servers.length && !srvProbing) {
-      srvProbing = true;
-      try {
-        const pr = await post('/api/servers/probe', {}, 20000);
-        srvState.probes = {};
-        for (const x of pr.results) srvState.probes[x.id] = x;
-        renderServers(srvState.servers, srvState.active, srvState.probes);
-      } finally { srvProbing = false; }
-    }
-  } catch (e) { setStatus(st, 'err', t('launcher.net.failed', errText(e))); }
+function openPicker(open) {
+  state.srvOpen = open;
+  state.srvArmed = '';
+  state.sig.srvopts = '';
+  if (state.view !== 'play') showView('play');
+  renderServerCard();
+  if (open) {
+    probeAll();
+    const card = $('#srvCard');
+    if (card && card.scrollIntoView) card.scrollIntoView({ block: 'nearest' });
+  }
 }
 
-async function srvAct(body, btn) {
-  const st = $('#netStatus');
-  await busy(btn, async () => {
+/** Probe what the selector lists: the saved servers (by id, never a URL typed
+ *  here) and this PC's own server. One probe at a time. */
+async function probeAll() {
+  if (state.probing) return;
+  state.probing = true;
+  renderServerCard();
+  try {
+    const jobs = [];
+    if (state.servers.length) {
+      jobs.push(postQuiet('/api/servers/probe', {}, 20000).then((pr) => {
+        for (const x of pr.results || []) state.probes[x.id] = x;
+      }).catch(() => {}));
+    }
+    jobs.push(postQuiet('/api/net/probe', { url: state.localUrl || DEFAULT_LOCAL }, 15000).then((r) => { state.probes.__local = r; })
+      .catch((e) => { state.probes.__local = { ok: false, detail: errText(e) }; }));
+    await Promise.all(jobs);
+  } finally {
+    state.probing = false;
+    state.sig.srvopts = '';
+    renderServerCard();
+    renderTicker();
+  }
+}
+
+async function loadServers(probe) {
+  try {
+    const r = await api('/api/servers');
+    state.servers = r.servers || [];
+    state.srvActive = r.active || '';
+    state.sig.srvopts = '';
+    renderServerCard();
+    renderTicker();
+    if (probe) await probeAll();
+  } catch (e) { setStatus($('#srvStatus'), 'err', t('launcher.net.failed', humanError(e).text)); }
+}
+
+/** What the rest of the screen re-reads once the server is another one. */
+function serverChanged() {
+  state.latency = [];
+  state.serverKnown = false;
+  state.client = Object.assign({}, state.client, { reachable: false, server: null });
+  state.lobbies = [];
+  state.lobbyDown = false;
+  state.sig.lobbies = '';
+  const chip = $('#serverState');
+  chip.dataset.state = 'unknown';
+  chip.textContent = t('launcher.pf.checking');
+  $('#tkLatency').textContent = '—';
+  renderSpark();
+  renderTicker();
+  renderServerCard();
+  loadVersions();
+  loadLobbies();
+  loadPreflight();
+}
+
+/** Switch to a row. A row whose last probe failed asks once more: the person
+ *  may know better than the probe, but they are told. */
+async function selectServer(r) {
+  const st = $('#srvStatus');
+  if (r.key === activeKey()) return;
+  const bad = r.probe && r.probe.ok === false;
+  if (bad && state.srvArmed !== r.key) {
+    state.srvArmed = r.key;
+    setStatus(st, 'err', t('launcher.srv.unreachable', r.name, humanError({ message: r.probe.detail || '' }).text));
+    return;
+  }
+  state.srvArmed = '';
+  setStatus(st, 'busy', t('launcher.working'));
+  try {
+    let res;
+    if (r.key === '__local') res = await post('/api/servers', { action: 'select', id: '' }, 15000);
+    else if (r.key === '__lan') res = await post('/api/settings', { netMode: 'lan' }, 40000);
+    else res = await post('/api/servers', { action: 'select', id: r.key }, 15000);
+    if (res.net) state.net = res.net;
+    setStatus(st, 'ok', t('launcher.srv.using', r.name));
+    renderNet();
+    serverChanged();
+  } catch (e) {
+    setStatus(st, 'err', t('launcher.net.failed', (e.body && e.body.detail) || humanError(e).text));
+    await loadNet();
+  }
+}
+
+async function removeServer(r) {
+  const st = $('#srvStatus');
+  try {
+    const res = await post('/api/servers', { action: 'remove', id: r.key }, 15000);
+    state.servers = res.servers || state.servers.filter((x) => x.id !== r.key);
+    delete state.probes[r.key];
+    setStatus(st, 'ok', t('launcher.srv.removed'));
+    await loadNet();
+    await loadServers(false);
+    serverChanged();
+  } catch (e) { setStatus($('#srvStatus'), 'err', t('launcher.net.failed', (e.body && e.body.detail) || humanError(e).text)); }
+}
+
+/** An address as the launcher will keep it: http(s) or ws(s), a host, no
+ *  credentials. A bare "host:8090" is http. '' when it is not an address. */
+function normalizeAddr(raw) {
+  const r = String(raw || '').trim();
+  if (!r || r.length > 200 || /[\s\u0000-\u001f\u007f]/.test(r)) return '';
+  try {
+    const u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(r) ? r : 'http://' + r);
+    if (['ws:', 'wss:', 'http:', 'https:'].indexOf(u.protocol) < 0) return '';
+    if (u.username || u.password || !u.hostname) return '';
+    return u.origin + (u.pathname === '/' ? '' : u.pathname.replace(/\/+$/, ''));
+  } catch (_) { return ''; }
+}
+
+/** The game refuses some addresses the launcher would accept (a "+", a
+ *  non-ASCII host), then quietly falls back to 127.0.0.1: say so before saving. */
+function gameAddrProblem(url) {
+  const g = String(url).replace(/^http(s?):/i, 'ws$1:');
+  if (g.indexOf('+') >= 0) return t('launcher.srv.gamePlus');
+  const host = g.replace(/^wss?:\/\//, '').split('/')[0];
+  if (/(^|[./@])xn--/i.test(host)) return t('launcher.srv.gameIdn');
+  if (!/^[A-Za-z0-9.\-:[\]/_%]+$/.test(g)) return t('launcher.srv.gameChars');
+  return '';
+}
+
+function syncAddNote() {
+  const raw = ($('#srvAddr').value || '').trim();
+  const note = $('#srvAddNote');
+  if (!raw) { note.textContent = ''; return; }
+  const u = normalizeAddr(raw);
+  const bad = u ? gameAddrProblem(u) : '';
+  note.textContent = !u ? t('launcher.srv.addBad') : (bad || t('launcher.srv.addNote', u));
+  note.dataset.state = u && !bad ? 'ok' : 'err';
+  state.addArmed = '';
+}
+
+/** Add a server and use it: probe first, and warn when it does not answer. */
+async function addServer() {
+  const st = $('#srvStatus');
+  const url = normalizeAddr($('#srvAddr').value);
+  if (!url) { setStatus(st, 'err', t('launcher.srv.addBad')); $('#srvAddr').focus(); return; }
+  const problem = gameAddrProblem(url);
+  if (problem) { setStatus(st, 'err', problem); $('#srvAddr').focus(); return; }
+  await busy($('#srvAdd'), async () => {
+    setStatus(st, 'busy', t('launcher.srv.probing'));
+    let pr;
+    try { pr = await postQuiet('/api/net/probe', { url }, 15000); } catch (e) { pr = { ok: false, detail: errText(e) }; }
+    if (!pr.ok && state.addArmed !== url) {
+      state.addArmed = url;
+      setStatus(st, 'err', t('launcher.srv.addUnreachable', humanError({ message: pr.detail || '' }).text));
+      return;
+    }
+    state.addArmed = '';
+    let name = ($('#srvName').value || '').trim();
+    if (!name) { try { name = new URL(url).hostname; } catch (_) { name = url; } }
     try {
-      const r = await post('/api/servers', body, 15000);
-      if (r.net) state.net = r.net;
-      setStatus(st, 'ok', t(body.action === 'add' ? 'launcher.srv.added' : body.action === 'remove' ? 'launcher.srv.removed' : 'launcher.net.saved'));
-      await loadNet();
-      await loadServers(true);
-    } catch (e) { setStatus(st, 'err', t('launcher.net.failed', (e.body && e.body.detail) || errText(e))); }
+      const add = await post('/api/servers', { action: 'add', name: name.slice(0, 60), url }, 15000);
+      const sel = await post('/api/servers', { action: 'select', id: add.id }, 15000);
+      if (sel.net) state.net = sel.net;
+      $('#srvAddr').value = '';
+      $('#srvName').value = '';
+      syncAddNote();
+      try { localStorage.setItem(FIRST_KEY, '1'); } catch (_) { /* not persisted */ }
+      $('#firstRun').hidden = true;
+      setStatus(st, 'ok', t('launcher.srv.using', name));
+      await loadServers(false);
+      renderNet();
+      serverChanged();
+      probeAll();
+    } catch (e) {
+      const dup = e.body && e.body.error === 'duplicate';
+      setStatus(st, 'err', dup ? t('launcher.srv.dup') : t('launcher.net.failed', (e.body && e.body.detail) || humanError(e).text));
+    }
   });
+}
+
+/* ── first run: where is the server? ───────────────────────────────── */
+function firstRunSeen() {
+  try { return localStorage.getItem(FIRST_KEY) === '1'; } catch (_) { return false; }
+}
+function dismissFirstRun() {
+  try { localStorage.setItem(FIRST_KEY, '1'); } catch (_) { /* not persisted */ }
+  $('#firstRun').hidden = true;
+}
+/** Shown once, and only to someone who has not chosen a server: no saved server
+ *  and the default local one in use. */
+function renderFirstRun() {
+  const n = state.net;
+  $('#firstRun').hidden = !n || firstRunSeen() || n.mode !== 'local' || state.servers.length > 0;
 }
 
 function wireServers() {
-  $('#srvAdd').addEventListener('click', async () => {
-    await srvAct({ action: 'add', name: $('#srvName').value, url: $('#srvUrl').value }, $('#srvAdd'));
-    $('#srvName').value = ''; $('#srvUrl').value = '';
+  $('#tkServer').addEventListener('click', () => openPicker(true));
+  $('#btnSrvToggle').addEventListener('click', () => openPicker(!state.srvOpen));
+  $('#btnLobbyServer').addEventListener('click', () => openPicker(true));
+  $('#pfServerFix').addEventListener('click', () => openPicker(true));
+  $('#srvAdd').addEventListener('click', addServer);
+  $('#srvAddr').addEventListener('input', syncAddNote);
+  $('#srvAddr').addEventListener('keydown', (e) => { if (e.key === 'Enter') addServer(); });
+  $('#srvName').addEventListener('keydown', (e) => { if (e.key === 'Enter') addServer(); });
+  $('#srvRefresh').addEventListener('click', (e) => busy(e.currentTarget, async () => { await loadServers(false); await probeAll(); }));
+  $('#btnFirstDismiss').addEventListener('click', dismissFirstRun);
+  $('#btnFirstFriend').addEventListener('click', () => { openPicker(true); $('#srvAddr').focus(); });
+  $('#btnFirstHost').addEventListener('click', async () => {
+    dismissFirstRun();
+    await selectServer({ key: '__lan', name: t('launcher.srv.hosted') });
   });
-  $('#srvRefresh').addEventListener('click', () => busy($('#srvRefresh'), () => loadServers(true)));
-  $('#srvLocal').addEventListener('click', () => srvAct({ action: 'select', id: '' }, $('#srvLocal')));
+  $('#btnFirstLocal').addEventListener('click', dismissFirstRun);
 }
 
 function wireNet() {
-  for (const b of document.querySelectorAll('.netmode')) {
-    b.addEventListener('click', () => {
-      const mode = b.dataset.netmode;
-      if (mode === 'remote' && !(state.net && state.net.remoteUrl)) {
-        // The URL comes first: show its field instead of refusing in silence.
-        state.net = Object.assign({}, state.net, { mode: 'remote' });
-        renderNet();
-        $('#netUrl').focus();
-        return;
-      }
-      setNet({ netMode: mode }, b);
-    });
-  }
   $('#netAutoEden').addEventListener('change', (e) => setNet({ autoEden: !!e.target.checked }, $('#netAutoEden')));
   $('#btnLanStart').addEventListener('click', async () => {
     const port = parseInt($('#netPort').value, 10);
@@ -1663,23 +2327,12 @@ function wireNet() {
   $('#btnLanStop').addEventListener('click', async () => {
     const st = $('#netStatus');
     await busy($('#btnLanStop'), async () => {
-      try { const r = await post('/api/net/lan', { action: 'stop' }); state.net = r.net; renderNet(); setStatus(st, 'ok', t('launcher.net.stopped')); }
-      catch (e) { setStatus(st, 'err', t('launcher.net.failed', errText(e))); }
+      try { const r = await post('/api/net/lan', { action: 'stop' }); state.net = r.net; renderNet(); setStatus(st, 'ok', t('launcher.net.stopped')); serverChanged(); }
+      catch (e) { setStatus(st, 'err', t('launcher.net.failed', humanError(e).text)); }
     });
   });
-  $('#btnNetProbe').addEventListener('click', async () => {
-    const st = $('#netStatus');
-    await busy($('#btnNetProbe'), async () => {
-      setStatus(st, 'busy', t('launcher.working'));
-      try {
-        const r = await post('/api/net/probe', { url: $('#netUrl').value }, 15000);
-        setStatus(st, r.ok ? 'ok' : 'err', r.ok ? t('launcher.net.probeOk', r.ms) : t('launcher.net.probeBad', r.detail));
-      } catch (e) { setStatus(st, 'err', t('launcher.net.probeBad', (e.body && e.body.detail) || errText(e))); }
-    });
-  });
-  $('#btnNetSave').addEventListener('click', () => setNet({ remoteUrl: $('#netUrl').value, netMode: 'remote' }, $('#btnNetSave')));
   $('#btnSecond').addEventListener('click', async () => {
-    const st = $('#netStatus');
+    const st = $('#secondStatus');
     const sid = (state.created && state.created.sessionId) || (state.selected && state.selected.sessionId) || '';
     if (!sid) { setStatus(st, 'err', t('launcher.net.secondNeeds')); return; }
     await busy($('#btnSecond'), async () => {
@@ -1805,18 +2458,12 @@ function renderDocList(hits) {
   const names = state.docNames;
   const keep = (n) => !hits || hits.has(n);
   const blurb = (n) => (hits ? t('launcher.docs.hits', hits.get(n)) : t('launcher.doc.' + n));
-  const known = new Set(DOC_INDEX.flatMap(([, items]) => items));
-  const rest = names.filter((n) => !known.has(n) && keep(n));
   let shown = 0;
   for (const [group, items] of DOC_INDEX) {
     const visible = items.filter((n) => names.includes(n) && keep(n));
     if (!visible.length) continue;
     list.appendChild(el('li', 'docgroup__t', t('launcher.docs.group.' + group)));
     for (const n of visible) { const li = el('li'); li.appendChild(docButton(n, blurb(n))); list.appendChild(li); shown += 1; }
-  }
-  if (rest.length) {
-    list.appendChild(el('li', 'docgroup__t', t('launcher.docs.others')));
-    for (const n of rest) { const li = el('li'); li.appendChild(docButton(n, hits ? blurb(n) : '')); list.appendChild(li); shown += 1; }
   }
   if (!shown) list.appendChild(el('li', 'docgroup__t', hits ? t('launcher.docs.noMatch') : t('launcher.docs.none')));
   for (const b of document.querySelectorAll('.docitem')) {
@@ -1859,7 +2506,10 @@ async function loadDocs() {
   let names = [];
   try {
     const r = await api('/api/docs');
-    names = (r.docs || []).map((n) => n.replace(/\.md$/, ''));
+    // Only the user guides: the protocol, the architecture and the engine audit
+    // are for people who read the code, and stay in the repository.
+    const guides = new Set(DOC_INDEX.flatMap(([, items]) => items));
+    names = (r.docs || []).map((n) => n.replace(/\.md$/, '')).filter((n) => guides.has(n));
   } catch (e) {
     toast(t('launcher.docs.unavailable', e.message), 'err');
     return;
@@ -1923,15 +2573,24 @@ function init() {
     // A reload re-renders every dynamic label in the new language at once.
     location.reload();
   });
+  try { state.setTab = localStorage.getItem(SETTAB_KEY) || 'profile'; } catch (_) { state.setTab = 'profile'; }
 
-  for (const tab of document.querySelectorAll('.tab')) tab.addEventListener('click', () => showView(tab.dataset.view));
-  document.querySelector('.tabs').addEventListener('keydown', tabKeys);
+  for (const tab of document.querySelectorAll('.tab')) {
+    tab.addEventListener('click', () => showView(tab.dataset.view));
+    tab.addEventListener('mouseenter', () => showRailTip(tab));
+    tab.addEventListener('mouseleave', hideRailTip);
+    tab.addEventListener('focus', () => showRailTip(tab));
+    tab.addEventListener('blur', hideRailTip);
+  }
+  for (const nav of document.querySelectorAll('.tabs')) nav.addEventListener('keydown', tabKeys);
+  for (const b of document.querySelectorAll('[data-settab]')) b.addEventListener('click', () => setSettingsTab(b.dataset.settab));
 
   $('#btnRefresh').addEventListener('click', (e) => busy(e.currentTarget, async () => { await loadLobbies(); toast(t('launcher.sessions.refreshed')); }));
   $('#lobbySearch').addEventListener('input', renderLobbies);
   $('#btnJoinCode').addEventListener('click', joinNow);
-  $('#joinCode').addEventListener('keydown', (e) => { if (e.key === 'Enter') joinNow(); });
   $('#joinPassword').addEventListener('keydown', (e) => { if (e.key === 'Enter') joinNow(); });
+  $('#btnSessHost').addEventListener('click', () => { showView('play'); setMode('host'); $('#hostTitle').focus(); });
+  $('#btnSessCode').addEventListener('click', () => { showView('play'); setMode('join'); $('#joinCode').focus(); });
   for (const b of document.querySelectorAll('.seg__b[data-visibility]')) b.addEventListener('click', () => setVisibility(b.dataset.visibility));
   setVisibility('public');
   $('#hostWorld').addEventListener('change', syncWorldField);
@@ -1981,17 +2640,27 @@ function init() {
   });
   initIdentity();
 
-  // Play: the mode picks what the big button does.
+  // Play: pick a card (or touch one), then the one big button does its verb.
   $('#modeSolo').addEventListener('click', () => setMode('solo'));
-  $('#btnHost').addEventListener('click', () => setMode('host'));
-  $('#modeJoin').addEventListener('click', () => setMode('join'));
+  $('#modeHost').addEventListener('click', () => { setMode('host'); $('#hostTitle').focus(); });
+  $('#modeJoin').addEventListener('click', () => { setMode('join'); $('#joinCode').focus(); });
+  $('#cardJoin').addEventListener('focusin', () => { if (state.mode !== 'join') setMode('join'); });
+  $('#cardHost').addEventListener('focusin', () => { if (state.mode !== 'host') setMode('host'); });
   $('#btnPlay').addEventListener('click', onPlay);
+  $('#btnPlayAnyway').addEventListener('click', playAnyway);
+  $('#joinCode').addEventListener('input', () => { state.recentPick = null; });
+  $('#joinCode').addEventListener('keydown', (e) => { if (e.key === 'Enter') onPlay(); });
+  $('#playPassword').addEventListener('keydown', (e) => { if (e.key === 'Enter') onPlay(); });
+  $('#hostTitle').addEventListener('keydown', (e) => { if (e.key === 'Enter') onPlay(); });
+  $('#btnLaunchRetry').addEventListener('click', retryLaunch);
+  $('#btnLaunchDismiss').addEventListener('click', dismissLaunch);
+  $('#btnLaunchClose').addEventListener('click', closeEmptySession);
+  $('#btnLaunchConsole').addEventListener('click', () => showView('console'));
   setMode('solo');
-  $('#btnHostCreate').addEventListener('click', hostCreate);
 
   $('#btnInstall').addEventListener('click', (e) => busy(e.currentTarget, doInstall));
-  $('#pfModFix').addEventListener('click', () => $('#btnInstall').click());
-  $('#pfExtFix').addEventListener('click', () => $('#btnInstall').click());
+  $('#pfModFix').addEventListener('click', (e) => busy(e.currentTarget, () => doInstall($('#playStatus'))));
+  $('#pfArmaFix').addEventListener('click', () => { goSettings('game'); toggleGameFolder(true); });
   $('#btnInitData').addEventListener('click', (e) => busy(e.currentTarget, doInitData));
   $('#btnUninstall').addEventListener('click', (e) => confirmClick(e.currentTarget, () => busy(e.currentTarget, doUninstall)));
   $('#btnOpenFolder').addEventListener('click', (e) => busy(e.currentTarget, openGameFolder));
@@ -2002,14 +2671,20 @@ function init() {
   $('#btnGameFolderCancel').addEventListener('click', () => toggleGameFolder(false));
   $('#gameFolderInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') saveGameFolder(); if (e.key === 'Escape') toggleGameFolder(false); });
 
+  // The server and the saved list first: the ticker names the active server
+  // from the first paint on, then everything else loads against it.
+  Promise.all([loadNet(), loadServers(false)]).then(() => { renderFirstRun(); probeAll(); });
   loadVersions();
   loadLobbies();
   loadTerrains();
   reloadMods();
   loadInstall();
   renderRecent();
+  loadLaunch();
   every(loadLobbies, 8000, () => state.view === 'play' || state.view === 'sessions');
   every(loadVersions, 20000);
+  every(loadLaunch, 3000, () => state.launchWatch);
+  every(() => { if (state.launch) renderLaunch(); }, 5000, () => state.view === 'play');
   // A second early sample, so the latency sparkline in the strip has a line to draw
   // seconds after start instead of twenty.
   setTimeout(loadVersions, 4000);
@@ -2019,6 +2694,7 @@ function init() {
   // otherwise on Play.
   const wanted = parseHash();
   if (wanted && wanted.view === 'console' && wanted.arg) focusSession(wanted.arg, '');
+  if (wanted && wanted.view === 'setup') state.setTab = SET_TABS.includes(wanted.arg) ? wanted.arg : (HASH_TAB[wanted.name] || state.setTab);
   showView(wanted ? wanted.view : 'play', { hash: !!wanted });
 }
 

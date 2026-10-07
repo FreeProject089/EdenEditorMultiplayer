@@ -120,6 +120,41 @@
             private _d = createHashMapFromArray [["uuids", _uuids], ["selected", _n]];
             _res = createHashMapFromArray [["ok", true], ["data", _d]];
         };
+        // ---- Versions: a click on a change shows that object in Eden ---------------
+        // Selects the object and moves the Eden camera 14 m behind and 9 m above it, looking at
+        // it. Nothing is written and nothing is sent. UNVERIFIED in Arma: set3DENSelected and
+        // the camera move follow panelGoto, which has not been run either (AGENTS 6).
+        case "entity.focus": {
+            private _fa = _args param [0, createHashMap, [createHashMap]];
+            private _fe = _fa getOrDefault ["entityId", ""];
+            if !(_fe isEqualType "") then { _fe = ""; };
+            if (!is3DEN) exitWith {
+                _res = createHashMapFromArray [["ok", false], ["error", "needs-eden"], ["message", (["panel.msg.needsEden"] call EEM_fnc_tr)]];
+            };
+            if ((_fe == "") || {(count _fe) > 64}) exitWith {
+                _res = createHashMapFromArray [["ok", false], ["error", "bad-request"], ["message", (["panel.msg.needArg", "entityId"] call EEM_fnc_tr)]];
+            };
+            private _fo = [_fe] call EEM_fnc_edenOfUuid;
+            if ((isNull _fo) || {!(_fo isEqualType objNull)}) exitWith {
+                diag_log text format ["[EEM] entity.focus: %1 is not an object of this scene", _fe];
+                _res = createHashMapFromArray [["ok", false], ["error", "not-found"], ["message", (["panel.msg.noObject"] call EEM_fnc_tr)]];
+            };
+            private _fsel = [_fo];
+            set3DENSelected _fsel;
+            private _fp = getPosASL _fo;
+            private _foff = [0, -14, 9];
+            // compute on one line, use on the next (AGENTS 4.15): no private on a two-operand command
+            private _fc = [0, 0, 0];
+            _fc = _fp vectorAdd _foff;
+            private _fd = [0, 1, 0];
+            _fd = vectorNormalized (_fp vectorDiff _fc);
+            private _fup = [0, 0, 1];
+            private _fcam = get3DENCamera;
+            _fcam setPosASL _fc;
+            _fcam setVectorDirAndUp [_fd, _fup];
+            diag_log text format ["[EEM] entity.focus: selected and framed %1", _fe];
+            _res = createHashMapFromArray [["ok", true], ["data", createHashMapFromArray [["entityId", _fe]]]];
+        };
         // ---- connection ---------------------------------------------------------
         case "connect": {
             [] call EEM_fnc_menuConnect;
@@ -221,7 +256,12 @@
             // script that calls the bridge on its own cannot set it honestly, so
             // the clipboard is never written without one.
             private _gesture = _args param [1, false, [true]];
-            if ((count _tx) > 300) then { _tx = _tx select [0, 300]; };
+            // The missing-content list is the one long text the page may copy; it has a fixed prefix.
+            private _isList = false;
+            if (((_tx select [0, 19]) == "EEM missing content")) then { _isList = true; };
+            private _cap = 300;
+            if (_isList) then { _cap = 2000; };
+            if ((count _tx) > _cap) then { _tx = _tx select [0, _cap]; };
             // The page copies only what it shows (see the whitelist below); refuse anything else.
             if (!(_gesture isEqualTo true)) exitWith {
                 diag_log "[EEM] panelCall: copy refused, no user gesture";
@@ -230,7 +270,11 @@
             // Allowed: an https URL, the repository address, the server start command
             // and the server address the panel itself shows (EEM_menuUrl).
             private _shownUrl = missionNamespace getVariable ["EEM_menuUrl", ""];
-            if (((_tx select [0, 8]) == "https://") || {_tx == "github.com/FreeProject089/EdenEditorMultiplayer"} || {_tx == "node server/src/index.ts"} || {(_shownUrl != "") && {_tx == _shownUrl}}) then { copyToClipboard _tx; };
+            // The invite: the join code of the session this client created, or the session id.
+            private _mySid = missionNamespace getVariable ["EEM_sessionId", ""];
+            private _joinCode = missionNamespace getVariable ["EEM_joinCode", ""];
+            if !((missionNamespace getVariable ["EEM_joinCodeSid", ""]) isEqualTo _mySid) then { _joinCode = ""; };
+            if (((_tx select [0, 8]) == "https://") || {_tx == "github.com/FreeProject089/EdenEditorMultiplayer"} || {_tx == "node server/src/index.ts"} || {(_shownUrl != "") && {_tx == _shownUrl}} || {_isList} || {(_joinCode != "") && {_tx == _joinCode}} || {(_mySid != "") && {_tx == _mySid}}) then { copyToClipboard _tx; };
             _res = _ok;
         };
         default {

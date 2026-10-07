@@ -378,6 +378,7 @@ class CfgFunctions {
             class intentParse {};
             class intentRead {};
             class intentApply {};
+            class intentPoll {};
             class extWsState {};
         };
         class Test {

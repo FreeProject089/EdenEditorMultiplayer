@@ -34,6 +34,26 @@ la session**. Dans le launcher, ajoutez le serveur dans "Serveurs enregistres", 
 session, entrez le mot de passe, puis cliquez Rejoindre. Arma demarre dans Eden sur le bon terrain.
 Vous n'avez jamais besoin du fichier `admin.token` : ne le demandez pas et ne l'envoyez pas.
 
+**Gardez le launcher ouvert et laissez la fenetre d'Arma au premier plan** jusqu'a ce qu'Eden soit
+ouvert (1 a 2 minutes) : une fenetre Arma sans focus peut caler pendant le chargement. Cliquez une
+fois dans la fenetre d'Arma, puis ne touchez a rien.
+
+Ce que vous devez voir, dans l'ordre (la carte de progression du launcher suit les memes etapes) :
+
+| Etape | Ce que vous voyez | Delai typique |
+|---|---|---|
+| 1. Lance | Le launcher affiche "Arma demarre", la fenetre d'Arma apparait | 0 a 20 s |
+| 2. Ordre lu | Le launcher passe a "Arma a lu l'ordre" ; Arma charge le menu | 20 a 60 s |
+| 3. Eden ouvert | Eden s'ouvre sur le bon terrain, sans clic de votre part | 40 a 120 s |
+| 4. En session | Le launcher passe a "En session", le panneau EEM liste les joueurs | 5 a 15 s apres Eden |
+| 5. Pret | Vous voyez les autres joueurs et leurs selections | immediat |
+
+Si Eden est ouvert mais que vous n'etes **pas** dans la session : ne relancez pas Arma. Dans le
+launcher, cliquez **Reessayer** (il redepose l'ordre pour l'Eden deja ouvert, sans second Arma). Si
+le launcher dit qu'Eden est sur un autre terrain et contient du travail, enregistrez ou videz la
+scene, puis Reessayer. Au bout de 3 minutes sans session, le launcher affiche "pas encore rejoint,
+verifiez Eden" : c'est un avertissement, la jonction peut encore aboutir.
+
 ### 4. Heberger vous-meme (optionnel)
 
 Double-cliquez `Start EEM Server.bat` (premier lancement : il cree `eem-server.json` et
@@ -104,6 +124,26 @@ The host gives you an **address** (for example `http://203.0.113.5:8090`) and th
 password**. In the launcher, add the server under "Saved servers", pick the session, enter the
 password, then Join. Arma starts in Eden on the right terrain. You never need the `admin.token`
 file: do not ask for it and do not send it.
+
+**Keep the launcher open and leave the Arma window in front** until Eden is open (1 to 2 minutes):
+an Arma window without focus can stall while loading. Click the Arma window once, then leave it
+alone.
+
+What you should see, in order (the launcher's progress card follows the same steps):
+
+| Step | What you see | Typical time |
+|---|---|---|
+| 1. Launched | The launcher shows "Arma is starting", the Arma window appears | 0 to 20 s |
+| 2. Order read | The launcher moves to "Arma read the order"; Arma loads the menu | 20 to 60 s |
+| 3. Eden open | Eden opens on the right terrain without you clicking anything | 40 to 120 s |
+| 4. In session | The launcher moves to "In the session", the EEM panel lists the players | 5 to 15 s after Eden |
+| 5. Ready | You see the other players and their selections | immediate |
+
+If Eden is open but you are **not** in the session: do not start Arma again. In the launcher press
+**Retry** (it leaves the order for the Eden that is already open, no second Arma). If the launcher
+says Eden is on another terrain and holds work, save or empty the scene, then Retry. After 3
+minutes without a session the launcher says "not joined yet, check Eden": it is a warning, the join
+can still complete.
 
 ### 4. Host yourself (optional)
 
