@@ -434,7 +434,7 @@ class display3DEN {
                 class EEM_OpenPanel {
                     text = "Open EEM";
                     tooltip = "Open the EEM panel";
-                    shortcuts[] = { "512 + 1024 + 0x12" };
+                    shortcuts[] = { 1554 }; // INPUT_CTRL_OFFSET 512 + INPUT_SHIFT_OFFSET 1024 + DIK_E 0x12
                     opensNewWindow = 1;
                     action = "['status'] call EEM_fnc_menuOpen;";
                 };
@@ -630,7 +630,7 @@ class RscDisplayEEM {
     // script all restore it. (Clearing the guard only in the Close button was
     // the "second open does nothing" bug, AT20.) The scene call restores the
     // Eden icons and lines that menuOnLoad hid.
-    onUnload = "diag_log '[EEM] onUnload fired'; missionNamespace setVariable ['EEM_menuInitialised', false]; [false] call EEM_fnc_menuScene; [] call EEM_fnc_mainStop; uiNamespace setVariable ['EEM_panelCtrl', controlNull]; uiNamespace setVariable ['EEM_panelReady', false];";
+    onUnload = "diag_log '[EEM] onUnload fired'; uiNamespace setVariable ['EEM_lastUnload', diag_tickTime]; missionNamespace setVariable ['EEM_menuInitialised', false]; [false] call EEM_fnc_menuScene; [] call EEM_fnc_mainStop; uiNamespace setVariable ['EEM_panelCtrl', controlNull]; uiNamespace setVariable ['EEM_panelReady', false];";
     class Controls {
         class EEM_Dim : RscText {
             idc = 9;

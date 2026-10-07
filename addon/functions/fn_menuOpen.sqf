@@ -32,6 +32,16 @@
         diag_log text format ["[EEM] menuOpen: unknown view %1, nothing opened", _view];
         false
     };
+    // One window only. The Eden entry points (menu item, toolbar button, shortcut)
+    // can fire a second time right after the window closed: measured 2026-10-07,
+    // a menuOpen 0.5 s after closeDialog re-created the dialog and AT12 saw "close
+    // did not take". A close is never followed by a deliberate open within a
+    // second and a half, so that call is dropped. An open window is reused.
+    private _since = diag_tickTime - (uiNamespace getVariable ["EEM_lastUnload", -100]);
+    if ((isNull (findDisplay 313831)) && (_since < 1.5)) exitWith {
+        diag_log text format ["[EEM] menuOpen: ignored, the window closed %1 s ago (scheduled=%2)", _since, canSuspend];
+        false
+    };
     if (isNull (findDisplay 313831)) then {
         _ok = [] call EEM_fnc_menuStatus;
     };
