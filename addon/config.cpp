@@ -6,7 +6,7 @@
         // (server/src/protocol.ts): the join handshake reports this string and
         // the server rejects a mismatched MAJOR (docs/COMPAT.md). Bump both
         // together, or every client gets incompatible-eem.
-        versionStr = "0.2.0";
+        versionStr = "0.3.0";
         requiredVersion = 2.22;
         requiredAddons[] = {"3DEN"}; // per Eden Editor: Modding guide â€” load after the 3DEN addon
         is3DENmod = 1; // marks missions saved with this editor mod (warns on unmodded Eden)
@@ -80,6 +80,10 @@ class CfgFunctions {
             class groupAdopt {};
             class groupMaterialize {};
             class groupSweep {};
+            class createWaypoint {};
+            class swapPairs {};
+            class coalesceSwaps {};
+            class applyCreateWaypoint {};
             class applyCreateGroup {};
             class connKey {};
             class connKeys {};
@@ -280,6 +284,7 @@ class CfgFunctions {
             class panelRecv {};
             class panelCall {};
             class panelPush {};
+            class panelWheel {};
             class panelResolve {};
             class panelTap {};
             class panelFallback {};
@@ -318,6 +323,7 @@ class CfgFunctions {
             class mainStop {};
             class intentEden {};
             class intentEdenNext {};
+            class welcomePlan {};
             class intentEdenPick {};
             class intentWorld {};
             class intentWorldPlan {};
@@ -356,6 +362,7 @@ class CfgFunctions {
             class requestSnapshot {};
             class sendVerify {};
             class netConnect {};
+            class connectArgs {};
             class netPollTick {};
             class onNetFrame {};
             class dispatchMsg {};
@@ -372,6 +379,7 @@ class CfgFunctions {
             class intentParse {};
             class intentRead {};
             class intentApply {};
+            class intentPoll {};
             class extWsState {};
         };
         class Test {
@@ -395,10 +403,42 @@ class Cfg3DEN {
 // Sync menu: Tools section (per Eden Editor: Configuring Menu Bar guide).
 // += extends the inherited arrays; class names are EEM_-tagged.
 class ctrlMenuStrip;
+class ctrlControlsGroupNoScrollbars;
+class ctrlButtonToolbar;
 class display3DEN {
     class Controls {
+        // Toolbar button with the EEM logo, in the free strip right of the Mission
+        // group (that group ends at 33.5 units; Help sits at the far right).
+        class Toolbar : ctrlControlsGroupNoScrollbars {
+            class Controls {
+                class EEM_ToolbarOpen : ctrlButtonToolbar {
+                    idc = 313840;
+                    action = "['status'] call EEM_fnc_menuOpen;";
+                    text = "\eem\data\logo_ca.paa";
+                    tooltip = "Open the EEM panel (Ctrl+Shift+E)";
+                    x = "34.5 * (5 * (pixelW * pixelGrid * 0.50))";
+                    y = "1 * (pixelH * pixelGrid * 0.50)";
+                    w = "5 * (pixelW * pixelGrid * 0.50)";
+                    h = "5 * (pixelH * pixelGrid * 0.50)";
+                };
+            };
+        };
         class MenuStrip : ctrlMenuStrip {
             class Items {
+                // Own top-level menu next to File, Edit, ... Help.
+                items[] += { "EEM_Top" };
+                class EEM_Top {
+                    text = "EEM";
+                    tooltip = "Eden Multiplayer";
+                    items[] = { "EEM_OpenPanel", "EEM_Folder" };
+                };
+                class EEM_OpenPanel {
+                    text = "Open EEM";
+                    tooltip = "Open the EEM panel";
+                    shortcuts[] = { 1554 }; // INPUT_CTRL_OFFSET 512 + INPUT_SHIFT_OFFSET 1024 + DIK_E 0x12
+                    opensNewWindow = 1;
+                    action = "['status'] call EEM_fnc_menuOpen;";
+                };
                 class Tools {
                     items[] += { "EEM_Folder" };
                 };
@@ -580,10 +620,14 @@ class RscButton;
 //
 // COLOURS are the launcher tokens, literal because a config cannot call SQF;
 // tools/theme.test.mjs fails if they drift from theme/tokens.json. The backdrop
-// is tokens.acetate.table (#12140f) at 0.92 alpha.
+// is tokens.acetate.table (#12140f), fully opaque so no Eden toolbar or panel shows through.
 class RscDisplayEEM {
     idd = 313831;
     movingEnable = 0;
+    // Belt and braces with the handlers fn_panelInit adds: this display must swallow the
+    // mouse so Eden's 3D view never sees a click, a double click or a wheel turn.
+    onMouseButtonDblClick = "true";
+    onMouseZChanged = "true";
     // The display is handed to menuOnLoad as a parameter. findDisplay does NOT
     // resolve inside onLoad (AGENTS 4.11), so nothing here looks it up.
     onLoad = "[_this select 0] call EEM_fnc_menuOnLoad;";
@@ -591,11 +635,36 @@ class RscDisplayEEM {
     // script all restore it. (Clearing the guard only in the Close button was
     // the "second open does nothing" bug, AT20.) The scene call restores the
     // Eden icons and lines that menuOnLoad hid.
-    onUnload = "diag_log '[EEM] onUnload fired'; missionNamespace setVariable ['EEM_menuInitialised', false]; [false] call EEM_fnc_menuScene; [] call EEM_fnc_mainStop; uiNamespace setVariable ['EEM_panelCtrl', controlNull]; uiNamespace setVariable ['EEM_panelReady', false];";
+    onUnload = "diag_log '[EEM] onUnload fired'; uiNamespace setVariable ['EEM_lastUnload', diag_tickTime]; missionNamespace setVariable ['EEM_menuInitialised', false]; [false] call EEM_fnc_menuScene; [] call EEM_fnc_mainStop; uiNamespace setVariable ['EEM_panelCtrl', controlNull]; uiNamespace setVariable ['EEM_panelReady', false];";
     class Controls {
         class EEM_Dim : RscText {
             idc = 9;
-            colorBackground[] = {0.071, 0.078, 0.059, 0.92};
+            colorBackground[] = {0.071, 0.078, 0.059, 1};
+            x = safeZoneXAbs - 0.2; y = safeZoneY - 0.5; w = safeZoneWAbs + 0.4; h = safeZoneH + 1;
+        };
+        // MOUSE CATCHER (idc 8). A full-screen, fully transparent button right above the
+        // backdrop and below everything else. A click, a double-click or a wheel turn
+        // that lands anywhere the page does not cover is consumed HERE instead of
+        // reaching Eden's 3D view (a double click there opened Eden's "add unit" menu).
+        // It is part of the web path, never hidden. Handlers: fn_menuWire (idc 8).
+        class EEM_Catch : RscButton {
+            idc = 8;
+            text = "";
+            style = 0;
+            colorBackground[] = {0, 0, 0, 0};
+            colorBackgroundActive[] = {0, 0, 0, 0};
+            colorBackgroundDisabled[] = {0, 0, 0, 0};
+            colorFocused[] = {0, 0, 0, 0};
+            colorBorder[] = {0, 0, 0, 0};
+            colorShadow[] = {0, 0, 0, 0};
+            colorText[] = {0.949, 0.957, 0.961, 1};
+            colorDisabled[] = {0.365, 0.4, 0.42, 1};
+            font = "RobotoCondensed";
+            sizeEx = 0.024;
+            soundEnter[] = {"", 0, 1};
+            soundPush[] = {"", 0, 1};
+            soundClick[] = {"", 0, 1};
+            soundEscape[] = {"", 0, 1};
             x = safeZoneXAbs - 0.2; y = safeZoneY - 0.5; w = safeZoneWAbs + 0.4; h = safeZoneH + 1;
         };
         class EEM_Background : RscText {

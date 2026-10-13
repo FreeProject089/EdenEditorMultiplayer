@@ -119,6 +119,10 @@ interface LauncherOpts {
   lanReadyMs?: number;
   /** Test hook: pause between a healthy probe and the "child still alive" check. */
   lanSettleMs?: number;
+  /** How long a launch may take to reach the session before the state says so, ms. Default 180000. */
+  launchTimeoutMs?: number;
+  /** Brings the Arma window to the front (best effort). Tests inject; production uses PowerShell on Windows. */
+  focusArma?: (pid: number) => void;
 }
 
 const DEFAULT_ARMA = 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Arma 3\\arma3_x64.exe';
@@ -205,6 +209,31 @@ function cleanFavUrl(raw: unknown): string {
 /** The http(s) form the launcher and the addon talk to (ws -> http, wss -> https). */
 function favHttp(url: string): string { return url.replace(/^ws(s?):/i, 'http$1:'); }
 
+/**
+ * The addon's EEM_fnc_urlValid, in TypeScript: the game refuses anything else, and
+ * a refused address makes it fall back to 127.0.0.1 without a word. Returns the
+ * reason the address cannot be used, or '' when it can. An internationalised host
+ * (punycode `xn--` once normalised) is refused on purpose: use an ASCII name or the IP.
+ */
+function gameUrlProblem(u: string): string {
+  if (u.length < 8 || u.length > 200) return 'the server address must be 8 to 200 characters long';
+  if (!/^wss?:\/\//.test(u)) return 'the game only talks to ws:// or wss:// addresses';
+  if (u.indexOf('+') >= 0) return 'the address contains "+", which the game refuses';
+  if (/(^|[./@])xn--/i.test(u.replace(/^wss?:\/\//, '').split('/')[0])) return 'the game refuses internationalised host names; use the IP address or an ASCII name';
+  if (!/^[A-Za-z0-9.\-:[\]/_%]+$/.test(u)) return 'the address contains characters the game refuses (only letters, digits and . - : [ ] / _ %)';
+  return '';
+}
+
+/** Say what a failed call to the EEM server means: a rejected certificate is not "unreachable". */
+function netFailure(e: unknown): { error: string; detail: string } {
+  const code = String((e && typeof e === 'object' && (e as { code?: unknown }).code) || '');
+  const msg = e instanceof Error ? e.message : String(e);
+  if (/CERT|SELF_SIGNED|UNABLE_TO_VERIFY|ERR_TLS|SSL/i.test(code) || /certificate/i.test(msg)) {
+    return { error: 'certificate-rejected', detail: 'the server answered but its TLS certificate was rejected (' + (code || msg) + '); the address is reachable, fix the certificate or use ws://' };
+  }
+  return { error: 'eem-server-unreachable', detail: msg };
+}
+
 /** Thrown by readBody so the top-level handler can answer 413 / 400. */
 class HttpError extends Error {
   status: number;
@@ -255,7 +284,7 @@ const DEFAULT_LAN_PORT = 8091;
 /** Managed children to stop when the launcher process ends (one listener, many launchers in tests). */
 const cleanups = new Set<() => unknown>();
 process.on('exit', () => { for (const f of cleanups) { try { f(); } catch (_) { /* best effort */ } } });
-const DEFAULT_PLAY_FLAGS = ['-noSplash', '-skipIntro', '-world=empty', '-editor'];
+const DEFAULT_PLAY_FLAGS = ['-noSplash', '-skipIntro', '-noPause', '-world=empty', '-editor'];
 
 function createLauncher(opts?: LauncherOpts): {
   httpServer: import('http').Server;
@@ -484,7 +513,18 @@ function createLauncher(opts?: LauncherOpts): {
   // ---- session metadata (contract K1) ---------------------------------------
   /** Terrain names are worldName values: printable, bounded, no markup. */
   function cleanWorld(x: unknown): string {
-    return typeof x === 'string' ? x.replace(/[\u0000-\u001f\u007f<>"'`]/g, '').trim().slice(0, 64) : '';
+    const w = typeof x === 'string' ? x.replace(/[\u0000-\u001f\u007f<>"'`]/g, '').trim().slice(0, 64) : '';
+    // '-world=empty' is a launch flag (an Eden with no terrain), not a terrain.
+    // Recorded as a session's world it made every joiner refuse the session:
+    // measured 2026-10-06, "Le terrain empty n'est pas installe".
+    return w.toLowerCase() === 'empty' ? '' : w;
+  }
+  /** The game's address for the configured server: the launcher talks to it in
+   *  http(s), the addon accepts only ws(s). Measured: an http:// serverUrl in the
+   *  intent was refused by the addon (server=(none)) and the game fell back to
+   *  127.0.0.1, which only works on the server's own machine. */
+  function gameUrl(u: string): string {
+    return String(u || '').replace(/^http:\/\//i, 'ws://').replace(/^https:\/\//i, 'wss://');
   }
   /** What a create request may carry. Unknown keys are dropped, every value is bounded. */
   function lobbySettings(body: Record<string, unknown>): Record<string, unknown> {
@@ -566,6 +606,9 @@ function createLauncher(opts?: LauncherOpts): {
     const nameOf = (k: string): string => (typeof body[k] === 'string' ? (body[k] as string) : '');
     let route = '';
     const payload: Record<string, unknown> = { sessionId };
+    // Act for one member of the session (the person at this PC) instead of the host.
+    // The server checks the client is in the session and falls back to the host if not.
+    if (/^[A-Za-z0-9_.:-]{1,64}$/.test(nameOf('clientId'))) payload.clientId = nameOf('clientId');
     switch (action) {
       case 'branch.create': {
         route = '/admin/api/branch';
@@ -578,7 +621,6 @@ function createLauncher(opts?: LauncherOpts): {
         route = '/admin/api/branch';
         if (!BRANCH_NAME_RE.test(nameOf('name')) && nameOf('name') !== 'main') return bad('bad-branch-name', 'The branch name is not valid.');
         payload.action = 'switch'; payload.name = nameOf('name');
-        if (nameOf('clientId')) payload.clientId = nameOf('clientId').slice(0, 64);
         break;
       }
       case 'branch.delete': {
@@ -667,7 +709,11 @@ function createLauncher(opts?: LauncherOpts): {
     const raw = x.trim();
     if (!raw || raw.length > 200 || /[\u0000-\u001f\u007f\s]/.test(raw)) return '';
     try {
-      const u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : 'http://' + raw);
+      // The game's address (ws/wss) and the launcher's (http/https) name the same
+      // server. A wss:// address pasted from a tunnel was refused here and the
+      // launcher silently stayed on the local server; it is now stored as https.
+      const norm = raw.replace(/^ws:\/\//i, 'http://').replace(/^wss:\/\//i, 'https://');
+      const u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(norm) ? norm : 'http://' + norm);
       if (u.protocol !== 'http:' && u.protocol !== 'https:') return '';
       if (u.username || u.password || !u.hostname) return '';
       return u.origin + (u.pathname === '/' ? '' : u.pathname.replace(/\/+$/, ''));
@@ -822,28 +868,14 @@ function createLauncher(opts?: LauncherOpts): {
     } catch (e) { return { ok: false, path: file, error: e instanceof Error ? e.message : String(e) }; }
   }
   function removeIntent(profile: string): void { try { fs.unlinkSync(intentPath(profile)); } catch (_) { /* none */ } }
-  // An order the game never read must not outlive the launch that wrote it: it
-  // holds the session password and a later start would obey it. The addon also
-  // honours `expiresAt`; this side deletes the file after the TTL and on exit.
-  const INTENT_TTL_MS = 120000;
-  const pendingIntents = new Map<string, { createdAt: number; timer: ReturnType<typeof setTimeout> | null }>();
-  function dropIntentIfUnread(profile: string, createdAt: number): void {
-    const ent = pendingIntents.get(profile);
-    if (ent && ent.timer) clearTimeout(ent.timer);
-    pendingIntents.delete(profile);
-    try {
-      const cur = JSON.parse(fs.readFileSync(intentPath(profile), 'utf8')) as { createdAt?: unknown };
-      if (cur && cur.createdAt === createdAt) removeIntent(profile); // never delete a newer launch's order
-    } catch (_) { /* already read and removed, or unreadable */ }
-  }
-  function trackIntent(profile: string, createdAt: number): void {
-    const old = pendingIntents.get(profile);
-    if (old && old.timer) clearTimeout(old.timer);
-    const timer = setTimeout(() => dropIntentIfUnread(profile, createdAt), INTENT_TTL_MS);
-    if (timer && typeof (timer as { unref?: () => void }).unref === 'function') (timer as { unref: () => void }).unref();
-    pendingIntents.set(profile, { createdAt, timer });
-  }
-  cleanups.add(() => { for (const [dir, ent] of Array.from(pendingIntents)) dropIntentIfUnread(dir, ent.createdAt); return true; });
+  // LIFETIME of an order. It lives as long as the extension is willing to read it
+  // (its freshness window is 15 min by file mtime) and is deleted by ONE party:
+  // the extension, when the game reads it. The launcher never deletes a file the
+  // game has not read: not on a timer (the old 120 s timer removed the order of a
+  // game that was still loading, and the join was silently lost) and not when it
+  // exits (the game is independent of the launcher). It only WATCHES: the file
+  // disappearing is "the order was read" (see launchState).
+  const INTENT_TTL_MS = 15 * 60 * 1000;
 
   function armaRunning(): boolean {
     if (o.isArmaRunning) return o.isArmaRunning();
@@ -913,22 +945,26 @@ function createLauncher(opts?: LauncherOpts): {
    * CT_WEBBROWSER animation, is cosmetic (docs/3DEN_API_AUDIT.md: the panel has
    * no animation). The `direct` argument is kept for the API and is now a no-op.
    */
-  function startArma(arma: { dir: string; exe: string }, argv: string[], _direct: boolean): { via: 'direct'; pid: number } | null {
+  function startArma(arma: { dir: string; exe: string }, argv: string[], _direct: boolean): { via: 'direct'; pid: number; child: ChildLike } | null {
     // -beservice makes the game wait for BattlEye; it is never passed.
     const clean = argv.filter((a) => a.toLowerCase() !== '-beservice');
     const c = run(arma.exe, clean, true);
-    return c ? { via: 'direct', pid: c.pid || 0 } : null;
+    return c ? { via: 'direct', pid: c.pid || 0, child: c } : null;
   }
 
   type PlayStep = { name: string; ok: boolean; detail: string };
-  type PlayBody = { sessionId?: unknown; code?: unknown; password?: unknown; direct?: unknown; editor?: unknown; world?: unknown; autoEden?: unknown; confirmRunning?: unknown; secondInstance?: unknown; profile?: unknown };
+  type PlayBody = { sessionId?: unknown; code?: unknown; password?: unknown; direct?: unknown; editor?: unknown; world?: unknown; autoEden?: unknown; confirmRunning?: unknown; secondInstance?: unknown; profile?: unknown;
+    role?: unknown; host?: unknown; title?: unknown; visibility?: unknown; maxPlayers?: unknown; fromOpenEden?: unknown; anyTerrain?: unknown; settings?: unknown; onlyIfRunning?: unknown };
 
   type PfCheck = { id: string; ok: boolean; level: 'ok' | 'warn' | 'fail'; detail: string; fix: string };
 
   /** The newest RPT of the real game, tail only. A previous BattlEye block is
    *  the one thing worth telling the user before they press Play again. */
+  function rptDirectory(): string | null {
+    return o.rptDir !== undefined ? o.rptDir : (process.env.EEM_MOD_SOURCES === 'none' ? null : process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'Arma 3') : null);
+  }
   function rptBlockHint(): string {
-    const dir = o.rptDir !== undefined ? o.rptDir : (process.env.EEM_MOD_SOURCES === 'none' ? null : process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'Arma 3') : null);
+    const dir = rptDirectory();
     if (!dir) return '';
     try {
       const files = (fs.readdirSync(dir) as string[]).filter((f) => /\.rpt$/i.test(f)).map((f) => ({ f, t: fs.statSync(path.join(dir, f)).mtimeMs })).sort((a, b) => b.t - a.t);
@@ -984,11 +1020,204 @@ function createLauncher(opts?: LauncherOpts): {
     return { ok: checks.every((c) => c.level !== 'fail'), checks };
   }
 
+  // ---- launch progress: what happened to the last Play, step by step ----------------
+  // Sources, all read on demand (GET /api/launch/state), nothing polls by itself:
+  //   spawned      the process was started (or, with an open Eden, the order written)
+  //   intent-read  the order file is gone: the extension read it (it deletes the file)
+  //   eden-open    the addon wrote `[EEM] launch: eden-open` in the RPT
+  //   joined       the server lists this player in the session, or the addon wrote
+  //                `[EEM] launch: in-session <id>`
+  //   failed       the addon wrote `[EEM] launch: failed <code> | <text>` (terrain plan,
+  //                socket, refused request), the process exited, or nothing happened
+  //                within the timeout. A later success still wins over a timeout.
+  type LaunchRole = 'join' | 'host' | 'solo' | 'none';
+  interface IntentSpec {
+    role: 'join' | 'host' | 'solo'; serverUrl: string; sessionId: string; code: string; world: string; autoEden: boolean;
+    instance: 'main' | 'second'; title: string; visibility: string; maxPlayers: number; password: string;
+  }
+  interface LaunchRec {
+    profile: string; pid: number; processStart: number; spawnedAt: number; role: LaunchRole; spec: IntentSpec | null;
+    intentAt: number; sessionId: string; code: string; world: string; exited: boolean; exitCode: number | null;
+    markerSkip: number; viaOpenEden: boolean; shown: string; since: number; body: PlayBody;
+    seen: { read: number; eden: number; joined: number; failed: { reason: string; detail: string } | null };
+  }
+  let launch: LaunchRec | null = null;
+  const LAUNCH_TIMEOUT_MS = typeof o.launchTimeoutMs === 'number' && o.launchTimeoutMs > 0 ? o.launchTimeoutMs : 180000;
+  const KEEP_OPEN_HINT = 'Keep this launcher open. Click the Arma window and leave it in front until Eden is open (1-2 min).';
+  /** Creator tokens of sessions this launcher created over HTTP, so an empty one can be closed. Never sent to a page. */
+  const creatorTokens = new Map<string, string>();
+
+  /** The `[EEM] launch: ...` lines of the game's RPT written by this launch. */
+  function rptMarkers(L: LaunchRec): string[] {
+    const dir = rptDirectory();
+    if (!dir) return [];
+    try {
+      const files = (fs.readdirSync(dir) as string[]).filter((f) => /\.rpt$/i.test(f)).map((f) => ({ f, t: fs.statSync(path.join(dir, f)).mtimeMs })).filter((x) => x.t >= L.processStart - 5000).sort((a, b) => b.t - a.t);
+      if (!files.length) return [];
+      const fd = fs.openSync(path.join(dir, files[0].f), 'r');
+      try {
+        const size = fs.fstatSync(fd).size;
+        const len = Math.min(size, 2 * 1024 * 1024);
+        const buf = Buffer.alloc(len);
+        fs.readSync(fd, buf, 0, len, size - len);
+        const out: string[] = [];
+        const re = /\[EEM\] launch: ([^\r\n]{1,300})/g;
+        const text = buf.toString('utf8');
+        let m: RegExpExecArray | null;
+        while ((m = re.exec(text))) out.push(m[1].trim());
+        return out.slice(L.markerSkip);
+      } finally { fs.closeSync(fd); }
+    } catch (_) { return []; }
+  }
+  function markerCount(L: LaunchRec): number {
+    const keep = L.markerSkip;
+    L.markerSkip = 0;
+    const n = rptMarkers(L).length;
+    L.markerSkip = keep;
+    return n;
+  }
+
+  const FAIL_TEXT: Record<string, string> = {
+    timeout: 'Not joined yet. Check Eden: the Arma window may be waiting, or Eden is open but not in the session.',
+    'arma-exited': 'Arma closed before the session was joined.',
+    'world-ask': 'Eden is open on another terrain and the scenario is not empty, so it was not replaced. Empty the scenario or save it, then press Retry.',
+    'world-giveup': 'The terrain could not be switched after two tries. Open Eden on the right terrain, then press Retry.',
+    'world-missing': 'The session\'s terrain is not installed on this PC (missing map mod?).',
+    'world-switch-failed': 'Eden could not be closed to switch terrain.',
+    'server-unreachable': 'The game could not reach the EEM server.',
+    refused: 'The server refused the request.',
+    'no-answer': 'The server did not answer the join.'
+  };
+
+  async function launchState(): Promise<Record<string, unknown>> {
+    const L = launch;
+    if (!L) return { state: 'idle', since: 0, keepOpen: false, canRetry: false, canCloseSession: false };
+    const now = Date.now();
+    // 1. The order: its file disappearing is the extension having read it.
+    if (L.intentAt && !L.seen.read) {
+      const f = intentPath(L.profile);
+      if (!fs.existsSync(f)) L.seen.read = now;
+      else {
+        try {
+          const cur = Number((JSON.parse(fs.readFileSync(f, 'utf8')) as { createdAt?: unknown }).createdAt) || 0;
+          if (cur && cur !== L.intentAt) L.seen.read = now; // a newer order replaced ours
+        } catch (_) { /* being written: not read */ }
+      }
+    }
+    // 2. The game's own words.
+    for (const m of rptMarkers(L)) {
+      if (m === 'eden-open') { if (!L.seen.eden) L.seen.eden = now; if (!L.seen.read) L.seen.read = now; L.seen.failed = null; }
+      else if (m.indexOf('in-session') === 0) {
+        if (!L.seen.joined) L.seen.joined = now;
+        const sid = m.slice(10).trim();
+        if (/^[A-Za-z0-9_-]{1,64}$/.test(sid)) L.sessionId = sid;
+        L.seen.failed = null;
+      } else if (m.indexOf('failed') === 0) {
+        const rest = m.slice(6).trim();
+        const bar = rest.indexOf('|');
+        const code = (bar >= 0 ? rest.slice(0, bar) : rest).trim().replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40) || 'failed';
+        const text = bar >= 0 ? rest.slice(bar + 1).trim().slice(0, 240) : '';
+        L.seen.failed = { reason: code, detail: text };
+        if (!L.seen.read) L.seen.read = now;
+      }
+    }
+    // 3. The server: is this player listed in the session?
+    if (!L.seen.joined && (L.role === 'join' || L.role === 'host') && (L.code || L.sessionId)) {
+      const nm = readIdentity().name.toLowerCase();
+      if (nm) {
+        try {
+          const q = L.code ? 'code=' + encodeURIComponent(L.code) : 'sessionId=' + encodeURIComponent(L.sessionId);
+          const r = await callServer(config.serverUrl, 'GET', '/v1/session/members?' + q);
+          const players = ((r.json || {}) as { players?: { name?: unknown }[] }).players || [];
+          if (players.some((x) => x && typeof x.name === 'string' && x.name.toLowerCase() === nm)) { L.seen.joined = Date.now(); L.seen.failed = null; }
+        } catch (_) { /* the server is the launcher's own concern elsewhere */ }
+      }
+    }
+    // 4. Decide.
+    let state = 'spawned';
+    let reason = '';
+    let detail = '';
+    if (L.seen.joined) state = 'joined';
+    else if (L.seen.failed) { state = 'failed'; reason = L.seen.failed.reason; detail = L.seen.failed.detail; }
+    else if (L.exited) { state = 'failed'; reason = 'arma-exited'; detail = 'exit code ' + String(L.exitCode); }
+    else {
+      state = L.seen.eden ? 'eden-open' : (L.seen.read ? 'intent-read' : 'spawned');
+      const done = L.role === 'none' || (L.role === 'solo' && L.seen.eden);
+      if (!done && (now - L.spawnedAt) > LAUNCH_TIMEOUT_MS) { state = 'failed'; reason = 'timeout'; detail = 'not joined yet, check Eden'; }
+    }
+    const key = state + ':' + reason;
+    if (L.shown !== key) { L.shown = key; L.since = now; }
+    let message = '';
+    if (state === 'failed') message = FAIL_TEXT[reason] || ('The launch failed: ' + reason + (detail ? ' (' + detail + ')' : ''));
+    else if (state === 'joined') message = 'In the session' + (L.sessionId ? ' ' + L.sessionId : '') + '.';
+    else if (L.role === 'none') message = 'Arma will open on the main menu.';
+    else if (state === 'eden-open') message = L.role === 'solo' ? 'Eden is open.' : 'Eden is open; joining the session.';
+    else if (state === 'intent-read') message = 'Arma read the launch order; opening Eden.';
+    else message = L.viaOpenEden ? 'The order was sent to your open Eden; it picks it up within a few seconds.' : 'Arma is starting (1-2 min). Click the Arma window and leave it alone.';
+    const canClose = !!(L.sessionId && creatorTokens.has(L.sessionId));
+    return {
+      state, reason: reason || undefined, detail: detail || undefined, message, since: L.since,
+      role: L.role, sessionId: L.sessionId, code: L.code, world: L.world, pid: L.pid, viaOpenEden: L.viaOpenEden,
+      startedAt: L.spawnedAt, elapsedMs: now - L.spawnedAt, timeoutMs: LAUNCH_TIMEOUT_MS,
+      steps: { spawned: L.spawnedAt, intentRead: L.seen.read || 0, edenOpen: L.seen.eden || 0, joined: L.seen.joined || 0 },
+      keepOpen: state !== 'joined' && L.role !== 'none' && !(L.role === 'solo' && state === 'eden-open'),
+      hint: KEEP_OPEN_HINT,
+      canRetry: L.role !== 'none' && state !== 'joined',
+      canCloseSession: canClose && state !== 'joined'
+    };
+  }
+
+  /** Best effort: bring the Arma window to the front a few times while the launch is young. */
+  function scheduleFocus(L: LaunchRec): void {
+    if (!L.pid || L.pid < 1 || !Number.isInteger(L.pid)) return;
+    const doFocus: ((pid: number) => void) | null = o.focusArma
+      ? o.focusArma
+      : (process.platform === 'win32' && !o.spawn && process.env.EEM_MOD_SOURCES !== 'none'
+        ? (pid) => { run('powershell.exe', ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', '(New-Object -ComObject WScript.Shell).AppActivate(' + String(pid) + ') | Out-Null'], false); }
+        : null);
+    if (!doFocus) return;
+    for (const ms of [8000, 25000, 60000]) {
+      const t = setTimeout(() => { if (launch === L && !L.seen.joined && !L.exited) { try { doFocus(L.pid); } catch (_) { /* cosmetic */ } } }, ms);
+      if (t && typeof (t as { unref?: () => void }).unref === 'function') (t as { unref: () => void }).unref();
+    }
+  }
+
+  /** Trade a password for a one-shot ticket: the order file never holds the password. */
+  async function ticketFor(password: string): Promise<{ ok: boolean; ticket?: string; error?: string; detail?: string }> {
+    try {
+      const r = await callServer(config.serverUrl, 'POST', '/v1/ticket', { password });
+      const t = ((r.json || {}) as { ticket?: unknown }).ticket;
+      if (r.status === 200 && typeof t === 'string' && /^tkt_[0-9a-f]{24}$/.test(t)) return { ok: true, ticket: t };
+      return { ok: false, error: 'ticket-unsupported', detail: 'this EEM server cannot issue launch tickets (too old?): a session password is never written to disk, so update the server' };
+    } catch (e) { const f = netFailure(e); return { ok: false, error: f.error, detail: f.detail }; }
+  }
+
+  /** Write the order for a spec. The password, if any, goes in as a ticket. */
+  async function writeSpecIntent(spec: IntentSpec, profile: string): Promise<{ ok: boolean; createdAt: number; error?: string; detail?: string }> {
+    const idn = readIdentity();
+    const now = Date.now();
+    const intent: Record<string, unknown> = { v: 1, role: spec.role, name: idn.name, color: idn.color, autoEden: spec.autoEden, world: spec.world, instance: spec.instance, createdAt: now, expiresAt: now + INTENT_TTL_MS };
+    if (spec.role !== 'solo') {
+      intent.serverUrl = spec.serverUrl;
+      if (spec.sessionId) intent.sessionId = spec.sessionId;
+      if (spec.code) intent.code = spec.code;
+    } else intent.edenOnly = true;
+    if (spec.role === 'host') { intent.title = spec.title; intent.visibility = spec.visibility; intent.maxPlayers = spec.maxPlayers; }
+    if (spec.password) {
+      const t = await ticketFor(spec.password);
+      if (!t.ok) return { ok: false, createdAt: 0, error: t.error, detail: t.detail };
+      intent.ticket = t.ticket;
+    }
+    const w = writeIntent(profile, intent);
+    if (!w.ok) return { ok: false, createdAt: 0, error: 'intent-failed', detail: String(w.error) };
+    return { ok: true, createdAt: now };
+  }
+
   /** The whole Play pipeline: check -> install -> build -mod= -> start -> report. */
   async function play(body: PlayBody): Promise<{ status: number; body: Record<string, unknown> }> {
     const steps: PlayStep[] = [];
-    const fail = (status: number, error: string): { status: number; body: Record<string, unknown> } =>
-      ({ status, body: { ok: false, error, steps } });
+    const fail = (status: number, error: string, extra?: Record<string, unknown>): { status: number; body: Record<string, unknown> } =>
+      ({ status, body: Object.assign({ ok: false, error, steps }, extra || {}) });
 
     const arma = resolveArma();
     if (!arma) {
@@ -997,10 +1226,33 @@ function createLauncher(opts?: LauncherOpts): {
     }
     steps.push({ name: 'arma', ok: true, detail: arma.exe });
 
+    const wantsSession = (typeof body.sessionId === 'string' && body.sessionId !== '') || (typeof body.code === 'string' && body.code !== '');
+    const isHost = !wantsSession && (body.role === 'host' || body.host === true);
+    const role: 'join' | 'host' | 'solo' = wantsSession ? 'join' : (isHost ? 'host' : 'solo');
+    const settings = readSettings();
+    const autoEden = settings.autoEden && body.autoEden !== false && body.editor !== false;
+
+    // A host chooses a concrete terrain: nobody can join a session whose terrain is "whatever".
+    const hostSettings = isHost ? lobbySettings(body as Record<string, unknown>) : {};
+    const hostWorld = isHost && typeof hostSettings.world === 'string' ? hostSettings.world : '';
+    if (isHost && (!hostWorld || !/^[A-Za-z0-9_]{1,40}$/.test(hostWorld)) && autoEden) {
+      steps.push({ name: 'world', ok: false, detail: 'a host must choose a terrain' });
+      return fail(400, 'world-required', { message: 'Choose the terrain the session is played on before hosting.', suggested: 'Stratis' });
+    }
+
     // 0. The server this launch talks to: the managed LAN server is started now.
     const net = await ensureNet();
     steps.push({ name: 'server', ok: net.ok, detail: net.ok ? config.serverUrl : String(net.detail || net.error) });
     if (!net.ok) return fail(502, String(net.error || 'server-unavailable'));
+
+    // The game refuses an address its own validator refuses, then silently uses 127.0.0.1.
+    if (role !== 'solo') {
+      const prob = gameUrlProblem(gameUrl(config.serverUrl));
+      if (prob) {
+        steps.push({ name: 'server', ok: false, detail: prob });
+        return fail(400, 'bad-game-url', { message: prob });
+      }
+    }
 
     // 1. The session, if one was named. Asked of the real server first, so a wrong
     //    code or password is reported before a two minute game start.
@@ -1008,7 +1260,6 @@ function createLauncher(opts?: LauncherOpts): {
     let joinSession = '';
     let sessionWorld = '';
     let sessionMods: Record<string, unknown>[] = [];
-    const wantsSession = (typeof body.sessionId === 'string' && body.sessionId !== '') || (typeof body.code === 'string' && body.code !== '');
     if (wantsSession) {
       const payload: Record<string, unknown> = Object.assign({}, identityFields());
       if (typeof body.code === 'string' && body.code) payload.code = body.code.trim().slice(0, 16);
@@ -1016,7 +1267,7 @@ function createLauncher(opts?: LauncherOpts): {
       if (typeof body.password === 'string') payload.password = body.password;
       try {
         const r = await callServer(config.serverUrl, 'POST', '/v1/join', payload);
-        const j = (r.json || {}) as { error?: string; detail?: string; sessionId?: string; code?: string };
+        const j = (r.json || {}) as { error?: string; detail?: string; sessionId?: string; code?: string; requiredMods?: unknown };
         if (r.status !== 200 || j.error) {
           steps.push({ name: 'session', ok: false, detail: String(j.detail || j.error || 'HTTP ' + r.status) });
           return fail(r.status === 200 ? 409 : r.status, String(j.error || 'join-refused'));
@@ -1024,24 +1275,28 @@ function createLauncher(opts?: LauncherOpts): {
         joinSession = String(j.sessionId || payload.sessionId || '');
         joinCode = String(j.code || payload.code || '');
         steps.push({ name: 'session', ok: true, detail: joinSession || joinCode });
-        // The terrain and the required mods of the session, from the public
-        // listing (a private session simply is not there: the caller's `world`
-        // or the join reply is used).
+        // The terrain and the required mods come with the join answer (a private
+        // session is not in the public listing, so this is the only source for it).
         const jw = cleanWorld((j as { world?: unknown }).world);
         if (jw) sessionWorld = jw;
-        try {
-          const ls = await callServer(config.serverUrl, 'GET', '/v1/sessions');
-          const rows = ((ls.json || {}) as { lobbies?: Record<string, unknown>[]; sessions?: Record<string, unknown>[] });
-          const row = (rows.lobbies || rows.sessions || []).find((x) => x && x.sessionId === joinSession);
-          if (row) {
-            const lw = cleanWorld(row.world !== undefined ? row.world : row.map);
-            if (lw && !sessionWorld) sessionWorld = lw;
-            if (Array.isArray(row.requiredMods)) sessionMods = row.requiredMods as Record<string, unknown>[];
-          }
-        } catch (_) { /* the listing is a convenience */ }
+        if (Array.isArray(j.requiredMods)) sessionMods = j.requiredMods as Record<string, unknown>[];
+        // An older server does not say: the public listing may.
+        if (!sessionWorld || !sessionMods.length) {
+          try {
+            const ls = await callServer(config.serverUrl, 'GET', '/v1/sessions');
+            const rows = ((ls.json || {}) as { lobbies?: Record<string, unknown>[]; sessions?: Record<string, unknown>[] });
+            const row = (rows.lobbies || rows.sessions || []).find((x) => x && x.sessionId === joinSession);
+            if (row) {
+              const lw = cleanWorld(row.world !== undefined ? row.world : row.map);
+              if (lw && !sessionWorld) sessionWorld = lw;
+              if (!sessionMods.length && Array.isArray(row.requiredMods)) sessionMods = row.requiredMods as Record<string, unknown>[];
+            }
+          } catch (_) { /* the listing is a convenience */ }
+        }
       } catch (e) {
-        steps.push({ name: 'session', ok: false, detail: e instanceof Error ? e.message : String(e) });
-        return fail(502, 'eem-server-unreachable');
+        const f = netFailure(e);
+        steps.push({ name: 'session', ok: false, detail: f.detail });
+        return fail(502, f.error, { message: f.detail });
       }
 
       // An Eden that is already running and listening is placed in the session,
@@ -1070,11 +1325,32 @@ function createLauncher(opts?: LauncherOpts): {
       }
     }
 
-    // 1b. A second Arma on top of a running one is never started by accident.
+    // Terrain: a joiner opens the session's terrain (the server's word wins over the
+    // caller's), a host the one chosen, a solo launch the caller's or the empty world.
+    const world = role === 'join' ? (sessionWorld || cleanWorld(body.world)) : (role === 'host' ? hostWorld : cleanWorld(body.world));
+    const worldOk = /^[A-Za-z0-9_]{1,40}$/.test(world) ? world : '';
+    if (world && !worldOk) steps.push({ name: 'world', ok: true, detail: 'ignored: ' + world.slice(0, 40) + ' is not a valid terrain name' });
+    if (role === 'join' && autoEden && !worldOk && body.anyTerrain !== true) {
+      steps.push({ name: 'world', ok: false, detail: 'the session does not say which terrain it is played on' });
+      return fail(409, 'world-unknown', { message: 'This session does not say which terrain it uses, so Eden cannot be opened on the right one. Ask the host, or start Eden on the terrain yourself and join from there.', sessionId: joinSession, code: joinCode });
+    }
+
+    // 1b. A second Arma on top of a running one is never started. The order goes to
+    //     the Eden that is already open instead, when the caller asks for that.
     const second = body.secondInstance === true;
-    if (armaRunning() && body.confirmRunning !== true && !second) {
+    const running = armaRunning();
+    // The command line (eem host / eem join) acts on the game that is running and never
+    // starts one: a typed command must not open a 2 minute game start by surprise.
+    if (body.onlyIfRunning === true && !running) {
+      steps.push({ name: 'running', ok: false, detail: 'Arma 3 is not running' });
+      return fail(409, 'arma-not-running', { message: 'Arma 3 is not running, so there is no Eden to send this to. Start it from the launcher (Play), or from the command line with --launch.' });
+    }
+    const toOpenEden = running && !second && body.fromOpenEden === true && role !== 'solo';
+    if (running && !second && !toOpenEden) {
       steps.push({ name: 'running', ok: false, detail: 'Arma 3 is already running' });
-      return fail(409, 'arma-running');
+      return fail(409, 'arma-running', role === 'solo'
+        ? { message: 'Arma 3 is already running.' }
+        : { offer: 'join-from-open-eden', message: 'Arma 3 is already running. Join from the Eden that is open (nothing is started), or close Arma first.', sessionId: joinSession, code: joinCode });
     }
     const intentProfile = second ? (typeof body.profile === 'string' && /^[A-Za-z0-9_]{1,24}$/.test(body.profile) ? body.profile : 'EEM2') : '';
     if (second && fs.existsSync(intentPath(intentProfile))) {
@@ -1088,32 +1364,28 @@ function createLauncher(opts?: LauncherOpts): {
     //    Missing extension = every callExtension fails = 'server OFFLINE'.
     const eem = eemFolder();
     const st = inst.modStatus(arma.dir, srcPbo, eem, srcDll) as { installed: boolean; outdated: boolean; extensionInstalled: boolean; staleRootDll: string | null };
-    if (!st.installed || st.outdated) {
-      if (fs.existsSync(srcPbo)) {
-        const r = inst.installMod(arma.dir, srcPbo, eem, srcDll) as { ok: boolean; steps: PlayStep[] };
-        for (const s of r.steps) steps.push({ name: 'install.' + s.name, ok: s.ok, detail: s.detail });
-        if (!r.ok) return fail(500, 'install-failed');
-      } else if (!st.installed) {
-        steps.push({ name: 'install', ok: false, detail: eem + ' is not installed (or lacks ' + inst.EXT_NAME + ') and there is no build to install from (' + srcPbo + ')' });
-        return fail(409, 'mod-not-installed');
+    if (!toOpenEden) {
+      if (!st.installed || st.outdated) {
+        if (fs.existsSync(srcPbo)) {
+          const r = inst.installMod(arma.dir, srcPbo, eem, srcDll) as { ok: boolean; steps: PlayStep[] };
+          for (const s of r.steps) steps.push({ name: 'install.' + s.name, ok: s.ok, detail: s.detail });
+          if (!r.ok) return fail(500, 'install-failed');
+        } else if (!st.installed) {
+          steps.push({ name: 'install', ok: false, detail: eem + ' is not installed (or lacks ' + inst.EXT_NAME + ') and there is no build to install from (' + srcPbo + ')' });
+          return fail(409, 'mod-not-installed');
+        } else {
+          steps.push({ name: 'install', ok: true, detail: eem + ' is older than the build but there is no built PBO to refresh it' });
+        }
       } else {
-        steps.push({ name: 'install', ok: true, detail: eem + ' is older than the build but there is no built PBO to refresh it' });
+        steps.push({ name: 'install', ok: true, detail: eem + ' is up to date' });
       }
-    } else {
-      steps.push({ name: 'install', ok: true, detail: eem + ' is up to date' });
-    }
-    if (st.staleRootDll) {
-      steps.push({ name: 'root-dll', ok: true, detail: 'WARNING a stale ' + st.staleRootDll + ' in the game root may shadow the mod copy; delete it by hand' });
+      if (st.staleRootDll) {
+        steps.push({ name: 'root-dll', ok: true, detail: 'WARNING a stale ' + st.staleRootDll + ' in the game root may shadow the mod copy; delete it by hand' });
+      }
     }
 
     // 3. -mod= from the enabled set, plus the flags this launcher allows.
     const d = mods.describe(config.dataDir, arma.dir, eem, modSources());
-    const settings = readSettings();
-    const autoEden = settings.autoEden && body.autoEden !== false && body.editor !== false;
-    // Terrain: the caller's, else the session's, else the empty world.
-    const world = cleanWorld(body.world) || sessionWorld;
-    const worldOk = /^[A-Za-z0-9_]{1,40}$/.test(world) ? world : '';
-    if (world && !worldOk) steps.push({ name: 'world', ok: true, detail: 'ignored: ' + world.slice(0, 40) + ' is not a valid terrain name' });
     const wantFlags = DEFAULT_PLAY_FLAGS.filter((f) => f !== '-editor' && !f.startsWith('-world=')).concat(d.extraArgs || []);
     if (autoEden) { wantFlags.push('-editor'); wantFlags.push('-world=' + (worldOk || 'empty')); }
     // Mods: the enabled set, plus the terrain's mod and the session's required
@@ -1140,34 +1412,70 @@ function createLauncher(opts?: LauncherOpts): {
     steps.push({ name: 'mods', ok: true, detail: d.onCommandLine + ' enabled mod(s) + ' + eem + ' -> ' + modArg });
     if (built.dropped.length) steps.push({ name: 'flags', ok: true, detail: 'ignored: ' + built.dropped.join(' ') });
 
-    // 3b. The launch intent: the game reads it once at start and joins by itself.
-    let intentWritten = false;
-    if (wantsSession) {
-      const idn = readIdentity();
-      const now = Date.now();
-      const intent: Record<string, unknown> = {
-        v: 1, serverUrl: config.serverUrl, sessionId: joinSession, code: joinCode,
-        name: idn.name, color: idn.color, autoEden, world: worldOk || 'empty',
-        instance: second ? 'second' : 'main', createdAt: now, expiresAt: now + INTENT_TTL_MS
-      };
-      if (typeof body.password === 'string' && body.password) intent.password = body.password;
-      const w = writeIntent(intentProfile, intent);
-      steps.push({ name: 'intent', ok: w.ok, detail: w.ok ? 'launch order written for the game' : String(w.error) });
-      if (!w.ok) return fail(500, 'intent-failed');
-      intentWritten = true;
-      trackIntent(intentProfile, now);
+    // 3b. The launch order the game reads once at start. Every launch that opens Eden
+    //     writes one (solo too: it is what carries Eden past the Welcome screen).
+    //     With the setting off and no session there is nothing to ask of the game.
+    const writeOrder = role !== 'solo' || autoEden;
+    const spec: IntentSpec | null = writeOrder ? {
+      role, serverUrl: gameUrl(config.serverUrl), sessionId: joinSession, code: joinCode, world: worldOk, autoEden,
+      instance: second ? 'second' : 'main',
+      title: typeof hostSettings.title === 'string' ? hostSettings.title.slice(0, 48) : '',
+      visibility: hostSettings.visibility === 'private' ? 'private' : 'public',
+      maxPlayers: typeof hostSettings.maxPlayers === 'number' ? hostSettings.maxPlayers : 8,
+      password: typeof body.password === 'string' && body.password ? body.password : (typeof hostSettings.password === 'string' ? hostSettings.password : '')
+    } : null;
+    let intentAt = 0;
+    if (spec) {
+      const w = await writeSpecIntent(spec, intentProfile);
+      steps.push({ name: 'intent', ok: w.ok, detail: w.ok ? 'launch order written for the game' : String(w.detail || w.error) });
+      if (!w.ok) return fail(w.error === 'intent-failed' ? 500 : 409, String(w.error), { message: w.detail });
+      intentAt = w.createdAt;
+    } else {
+      steps.push({ name: 'intent', ok: true, detail: 'none: Arma will open on the main menu' });
     }
 
-    // 4. Start it.
+    const rec: LaunchRec = {
+      profile: intentProfile, pid: 0, processStart: Date.now(), spawnedAt: Date.now(), role: spec ? spec.role : 'none', spec, intentAt,
+      sessionId: joinSession, code: joinCode, world: worldOk, exited: false, exitCode: null, markerSkip: 0, viaOpenEden: toOpenEden,
+      shown: '', since: Date.now(), body, seen: { read: 0, eden: 0, joined: 0, failed: null }
+    };
+
+    // 4. Start it, or, for an Eden that is already open, leave the order for it.
+    if (toOpenEden) {
+      launch = rec;
+      rec.markerSkip = markerCount(rec);
+      steps.push({ name: 'launch', ok: true, detail: 'no new Arma: the order was left for the open Eden' });
+      return { status: 200, body: { ok: true, launched: false, viaOpenEden: true, sessionId: joinSession, code: joinCode, world: worldOk || 'empty', autoEden, steps, launch: await launchState() } };
+    }
     const started = startArma(arma, built.argv, body.direct === true);
     if (!started) {
       steps.push({ name: 'launch', ok: false, detail: 'the process could not be started' });
-      if (intentWritten) { removeIntent(intentProfile); pendingIntents.delete(intentProfile); }
+      if (intentAt) removeIntent(intentProfile);
       return fail(500, 'spawn-failed');
     }
+    rec.pid = started.pid;
+    rec.processStart = Date.now();
+    rec.spawnedAt = rec.processStart;
+    launch = rec;
+    if (started.child && typeof started.child.on === 'function') {
+      started.child.on('exit', (code: unknown) => { rec.exited = true; rec.exitCode = typeof code === 'number' ? code : null; });
+    }
+    scheduleFocus(rec);
     steps.push({ name: 'launch', ok: true, detail: 'directly (' + path.basename(arma.exe) + '), BattlEye off' });
-    log.info('launcher.play', { via: started.via, mods: d.onCommandLine, session: joinSession ? 'yes' : 'no' });
-    return { status: 200, body: { ok: true, launched: true, via: started.via, pid: started.pid, argv: built.argv, sessionId: joinSession, code: joinCode, world: worldOk || 'empty', autoEden, steps } };
+    log.info('launcher.play', { via: started.via, mods: d.onCommandLine, role, session: joinSession ? 'yes' : 'no' });
+    const note = spec ? '' : 'Arma will open on the main menu (the "open Eden automatically" setting is off).';
+    return { status: 200, body: { ok: true, launched: true, via: started.via, pid: started.pid, argv: built.argv, sessionId: joinSession, code: joinCode, world: worldOk || 'empty', autoEden, role: rec.role, note: note || undefined, hint: spec ? KEEP_OPEN_HINT : undefined, steps, launch: await launchState() } };
+  }
+
+  /** Retry the last launch: into the open Eden if one is running, else a fresh start. */
+  async function retryLaunch(): Promise<{ status: number; body: Record<string, unknown> }> {
+    const L = launch;
+    if (!L || L.role === 'none') return { status: 404, body: { ok: false, error: 'no-launch', message: 'There is no launch to retry.' } };
+    const b: PlayBody = Object.assign({}, L.body);
+    // A game that is still running gets the order again (it picks it up in Eden);
+    // otherwise the launch starts over.
+    if (armaRunning() && !L.exited && L.profile === '') b.fromOpenEden = true;
+    return play(b);
   }
 
   // ---- installed version (best effort) ---------------------------------------
@@ -1610,6 +1918,7 @@ function createLauncher(opts?: LauncherOpts): {
         const rj = (r.json && typeof r.json === 'object' ? r.json : {}) as Record<string, unknown>;
         const sid = typeof rj.sessionId === 'string' ? rj.sessionId : typeof payload.sessionId === 'string' ? payload.sessionId : '';
         if (r.status >= 200 && r.status < 300 && sid && !rj.error) {
+          if (typeof rj.creatorToken === 'string' && rj.creatorToken) { creatorTokens.set(sid, rj.creatorToken); if (creatorTokens.size > 64) creatorTokens.delete(creatorTokens.keys().next().value as string); }
           createdHere.set(sid, {
             sessionId: sid,
             title: typeof settings.title === 'string' && settings.title ? settings.title : sid,
@@ -1659,6 +1968,41 @@ function createLauncher(opts?: LauncherOpts): {
       const started = startArma(arma, built.argv, body.direct === true);
       if (!started) { json(res, 500, { error: 'spawn-failed' }); return; }
       json(res, 200, { ok: true, pid: started.pid, via: started.via, argv: built.argv, dropped: built.dropped });
+      return;
+    }
+
+    // What happened to the last Play: spawned -> intent-read -> eden-open -> joined,
+    // or failed with a reason. Read on demand; the page polls it.
+    if (p === '/api/launch/state' && method === 'GET') {
+      json(res, 200, await launchState());
+      return;
+    }
+    // Retry the last launch: the open Eden gets the order again, otherwise Arma starts over.
+    if (p === '/api/launch/retry' && method === 'POST') {
+      await readBody(req);
+      const r = await retryLaunch();
+      json(res, r.status, r.body);
+      return;
+    }
+    // Forget the last launch (the page dismissed its progress card).
+    if (p === '/api/launch/dismiss' && method === 'POST') {
+      await readBody(req);
+      launch = null;
+      json(res, 200, { ok: true });
+      return;
+    }
+    // The host never connected: delete the empty session this launcher created.
+    if (p === '/api/session/close-empty' && method === 'POST') {
+      const body = (await readBody(req)) as { sessionId?: unknown };
+      const sid = typeof body.sessionId === 'string' && body.sessionId ? body.sessionId : (launch ? launch.sessionId : '');
+      const tok = creatorTokens.get(sid);
+      if (!sid || !tok) { json(res, 409, { error: 'not-created-here', detail: 'only a session this launcher created can be closed without the admin token' }); return; }
+      try {
+        const r = await callServer(config.serverUrl, 'POST', '/v1/session/close-empty', { sessionId: sid, creatorToken: tok });
+        const rj = (r.json || {}) as { ok?: boolean; error?: string };
+        if (rj.ok) { creatorTokens.delete(sid); createdHere.delete(sid); }
+        json(res, r.status === 200 && rj.ok ? 200 : (r.status === 200 ? 409 : r.status), r.json);
+      } catch (e) { unreachable(res, e); }
       return;
     }
 

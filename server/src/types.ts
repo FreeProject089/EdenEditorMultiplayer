@@ -139,6 +139,9 @@ export interface PresenceEntry {
   name?: string;
   /** Index in that palette, so a client can show the swatch as selected. */
   colorIndex?: number;
+  /** The branch this member is working on (additive; absent = 'main'). Filled
+   *  in by presenceList() from the client record, never taken from the wire. */
+  branch?: string;
   updatedAt: number;
 }
 
@@ -187,6 +190,8 @@ export interface MissionEntity {
   attrs?: Record<string, unknown>;
   /** K2: configSourceMod of the class ('' = vanilla). Relayed, never trusted. */
   mod?: string;
+  /** A waypoint: uuid of the group it belongs to (additive field). */
+  group?: string;
   deleted?: boolean;
   rev?: number;
 }

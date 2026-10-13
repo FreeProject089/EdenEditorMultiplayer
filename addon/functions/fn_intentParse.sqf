@@ -33,6 +33,9 @@
     private _pw = _j getOrDefault ["password", ""];
     if (!(_pw isEqualType "")) then { _pw = ""; };
     if ((count _pw) <= 128) then { _out set ["password", _pw]; };
+    private _tk = _j getOrDefault ["ticket", ""];
+    if (!(_tk isEqualType "")) then { _tk = ""; };
+    if (((count _tk) > 0) && {(count _tk) <= 64}) then { _out set ["password", _tk]; _pw = _tk; };
     private _nm = _j getOrDefault ["name", ""];
     if (!(_nm isEqualType "")) then { _nm = ""; };
     if (((count _nm) > 0) && {(count _nm) <= 48}) then { _out set ["name", _nm]; };
@@ -44,7 +47,7 @@
     _w = [_w, 40, _alnum + "_"] call EEM_fnc_intentClean;
     if (_w != "") then { _out set ["world", _w]; };
     private _role = _j getOrDefault ["role", ""];
-    if (!(_role in ["host", "join"])) then { _role = ""; };
+    if (!(_role in ["host", "join", "solo"])) then { _role = ""; };
     if ((_role == "") && {(_sid != "") || {_code != ""}}) then { _role = "join"; };
     if (_role == "") then { _role = "host"; };
     _out set ["role", _role];

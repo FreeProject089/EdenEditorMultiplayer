@@ -15,8 +15,8 @@
     "protocol is NOT here. It is a compatibility promise, not a release: it only",
     "changes when the wire format does, and a patch release does not touch it."
   ],
-  "addon": "0.2.0",
-  "server": "0.2.0",
+  "addon": "0.3.0",
+  "server": "0.3.0",
   "launcher": "0.3.0",
   "protocol": 1,
   "label": {

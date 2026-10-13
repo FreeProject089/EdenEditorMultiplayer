@@ -21,7 +21,7 @@ const { listLobbies, versionInfo }: {
 /** Server build version. Distinct from EEM_VERSION, which is the ADDON version
  *  the wire protocol expects: the two move independently, and the launcher
  *  shows both so a mismatch is diagnosable without a RPT. */
-const SERVER_VERSION = '0.2.0';
+const SERVER_VERSION = '0.3.0';
 
 const { SessionStore, publicSettings, applySettings, sessionMeta, applyMeta, rebuildBranchRefs }: {
   SessionStore: new () => SessionStoreLike;
@@ -427,6 +427,11 @@ function createServer(opts?: ServerOpts): {
     eventSeq += 1;
     eventLog.push({ seq: eventSeq, t: Date.now(), kind, msg: String(msg || ''), sessionId: sessionId || '', clientId: clientId || '' });
     if (eventLog.length > 300) eventLog.splice(0, eventLog.length - 300);
+    // Join-path evidence in the process log (docker logs): which session, which
+    // client, why refused. `msg` never carries a password, token or code.
+    if (/^(session-create|join|join-host|join-denied|join-admin-override|join-noreply|client-join)$/.test(kind)) {
+      log.info('session.event', { kind, session: sessionId || '', client: clientId || '', detail: String(msg || '').slice(0, 160) });
+    }
   }
 
   function saveSnapshots(session: SessionState): void {
@@ -761,6 +766,68 @@ function createServer(opts?: ServerOpts): {
     try { handleMessageInner(peer, msg, sessionsMap); }
     finally { peer.send = orig; }
   }
+  /** A join/create is ALWAYS answered: if handling produced no frame for the
+   *  asker (a path that returned early), say so instead of leaving the client to
+   *  time out with no evidence. */
+  function handleAnswered(peer: Peer, msg: any, sessionsMap: SessionStoreLike): void {
+    const k = msg && msg.kind;
+    if (k !== 'session.join' && k !== 'session.create') { handleMessage(peer, msg, sessionsMap); return; }
+    const orig = peer.send;
+    let answered = false;
+    peer.send = function (this: Peer, obj: WsMessage): void {
+      const ok = obj && (obj.kind === 'session.state' || obj.kind === 'session.created' || obj.kind === 'error');
+      if (ok) answered = true;
+      orig.call(this, obj);
+    };
+    try { handleMessage(peer, msg, sessionsMap); }
+    finally { peer.send = orig; }
+    if (!answered) {
+      const r = cleanReqId(msg && msg.reqId);
+      peer.send(r === null ? { v: 1, kind: 'error', code: 'join-no-answer', detail: 'the server produced no answer' } : { v: 1, kind: 'error', code: 'join-no-answer', detail: 'the server produced no answer', reqId: r });
+      logEvent('join-noreply', 'no answer was produced', String((msg && msg.sessionId) || ''), String((msg && msg.clientId) || ''));
+    }
+  }
+  // One-shot password tickets (additive). The launcher must not leave a session
+  // password in clear text in the launch order file: it trades the password for
+  // a ticket here and writes only the ticket. The ticket is accepted in place of
+  // the password by session.create / session.join (WebSocket and HTTP), once,
+  // within 15 minutes. An unknown or expired ticket is just a wrong password.
+  const TICKET_TTL_MS = 15 * 60 * 1000;
+  const tickets = new Map<string, { pw: string; exp: number }>();
+  function issueTicket(pw: string): string {
+    const now = Date.now();
+    for (const [k, v] of tickets) if (v.exp < now) tickets.delete(k);
+    if (tickets.size >= 256) tickets.delete(tickets.keys().next().value as string);
+    const t = 'tkt_' + crypto.randomBytes(12).toString('hex');
+    tickets.set(t, { pw, exp: now + TICKET_TTL_MS });
+    return t;
+  }
+  function takeTicket(v: unknown): string | undefined {
+    if (typeof v !== 'string' || !/^tkt_[0-9a-f]{24}$/.test(v)) return undefined;
+    const e = tickets.get(v);
+    tickets.delete(v);
+    return e && e.exp >= Date.now() ? e.pw : undefined;
+  }
+  /** Swap a ticket for its password in a session.create / session.join frame. */
+  function resolveTickets(msg: any): void {
+    if (!msg || typeof msg !== 'object') return;
+    const a = takeTicket(msg.password);
+    if (a !== undefined) msg.password = a;
+    if (isObject(msg.settings)) {
+      const b = takeTicket((msg.settings as any).password);
+      if (b !== undefined) (msg.settings as any).password = b;
+    }
+  }
+  /** What a launcher needs to open the right terrain and to show who is there. */
+  function sessionFacts(s: SessionState): { world: string; requiredMods: unknown[]; hostPresent: boolean } {
+    let hostPresent = false;
+    for (const c of s.clients.values()) if (c.connected && (c.role === 'host' || c.role === 'admin')) { hostPresent = true; break; }
+    return {
+      world: s.settings.world || s.settings.map || '',
+      requiredMods: (s.settings.requiredMods || []).map((m) => Object.assign({}, m)),
+      hostPresent
+    };
+  }
   function handleMessageInner(peer: Peer, msg: any, sessionsMap: SessionStoreLike): void {
     const bad = validateEnvelope(msg);
     if (bad) { peer.send({ v: 1, kind: 'error', code: bad }); return; }
@@ -791,7 +858,9 @@ function createServer(opts?: ServerOpts): {
 
       case 'session.create':
       case 'session.join': {
+        resolveTickets(msg);
         const clientId = String(msg.clientId || '');
+        log.info('session.request', { kind: msg.kind, by: msg.code ? 'code' : 'id', session: msg.code ? '' : String(msg.sessionId || '').slice(0, 64), client: clientId.slice(0, 64), world: typeof msg.world === 'string' ? msg.world.slice(0, 48) : '' });
         if (!clientId) { peer.send({ v: 1, kind: 'error', code: 'join-missing-ids' }); break; }
         if (clientId.length > 64 || /[\u0000-\u001f\u007f]/.test(clientId)) { peer.send({ v: 1, kind: 'error', code: 'bad-client-id' }); break; }
         if (msg.kind === 'session.create' && !msg.sessionId && !msg.code) {
@@ -1057,7 +1126,10 @@ function createServer(opts?: ServerOpts): {
         // session setting strictLocks it is REJECTED (`op.rejected`) instead.
         const lockable = typeof op.entityId === 'string' && ((op.type || '').startsWith('entity.') || op.type === 'undo.inverse');
         const entLock = lockable ? session.locks.get(op.entityId) : undefined;
-        if (entLock && entLock.clientId !== me) {
+        // A lock is advisory state for people editing the SAME line of work. A
+        // holder on another branch is editing another copy of the object, so it
+        // neither warns nor (with strictLocks) blocks this edit.
+        if (entLock && entLock.clientId !== me && branchOfClient(session, entLock.clientId) === wantBranch) {
           const holder = session.clients.get(entLock.clientId);
           const hname = holder ? holder.name : entLock.clientId;
           if (session.settings.strictLocks) {
@@ -1197,6 +1269,15 @@ function createServer(opts?: ServerOpts): {
         }
         const rec = session.clients.get(me);
         if (!rec) { peer.send({ v: 1, kind: 'error', code: 'not-joined' }); break; }
+        const leaving = rec.branch || MAIN;
+        // Whoever was watching my live drag on the branch I am leaving must not
+        // keep a ghost of me: close it for them before I move.
+        const lk = session.sessionId + '|' + me;
+        const lst = liveAt.get(lk);
+        if (leaving !== name && lst && lst.open) {
+          lst.open = false;
+          broadcastBranch(session, { v: 1, kind: 'live.state', sessionId: session.sessionId, clientId: me, name: rec.name, color: clientColor(session, me), items: [], phase: 'end', branch: leaving }, leaving, peer);
+        }
         rec.branch = name;
         // Hand the switcher that branch's whole folded state: it is switching
         // away from whatever it was on, so a tail replay would be wrong.
@@ -1208,6 +1289,8 @@ function createServer(opts?: ServerOpts): {
         });
         logEvent('branch-switch', `${me} -> ${name}`, session.sessionId, me);
         sendBranchLists(session, null);
+        // Presence names the branch of every member: tell the room who moved.
+        if (leaving !== name && session.presence.size) broadcastPresence(session);
         break;
       }
 
@@ -1251,6 +1334,7 @@ function createServer(opts?: ServerOpts): {
           }
         }
         const delRec = session.clients.get(me);
+        if (moved.length && session.presence.size) broadcastPresence(session);
         broadcast(session, { v: 1, kind: 'branch.deleted', sessionId: session.sessionId, branch: name, by: me, byName: delRec ? delRec.name : me }, null);
         sendBranchLists(session, null);
         break;
@@ -1542,7 +1626,7 @@ function createServer(opts?: ServerOpts): {
             serverVersion: SERVER_VERSION, protocol: PROTOCOL_VERSION,
             sessionId: session.sessionId, revision: session.revision,
             clients: Array.from(session.clients.entries()).map(([cid, c]) => {
-              return { clientId: cid, name: c.name, color: clientColor(session, cid), role: c.role };
+              return { clientId: cid, name: c.name, color: clientColor(session, cid), role: c.role, branch: c.branch || MAIN, connected: !!c.connected };
             })
           });
         } else if (view === 'history') {
@@ -1926,7 +2010,11 @@ function createServer(opts?: ServerOpts): {
         const items = sanitizeLiveItems(msg.items);
         if (phase === 'drag' && items.length === 0) { peer.send({ v: 1, kind: 'error', code: 'live-bad-payload' }); break; }
         const rec = session.clients.get(me);
-        broadcast(session, { v: 1, kind: 'live.state', sessionId: session.sessionId, clientId: me, name: rec ? rec.name : me, color: clientColor(session, me), items, phase }, peer);
+        // Ghosts are only meaningful between members of the same branch: a
+        // member on another copy of the mission would see a drag of an object
+        // that, on its own copy, may not be where the dragger thinks it is.
+        const liveBranch = branchOfClient(session, me);
+        broadcastBranch(session, { v: 1, kind: 'live.state', sessionId: session.sessionId, clientId: me, name: rec ? rec.name : me, color: clientColor(session, me), items, phase, branch: liveBranch }, liveBranch, peer);
         break;
       }
 
@@ -2266,6 +2354,7 @@ function createServer(opts?: ServerOpts): {
         const ref = normalizeCode(msg.code || '') || String(msg.sessionId || '');
         const pwKey = ref + '|' + addr;
         if (!pwLimiter.allowed(pwKey) || !codeLimiter.allowed(addr)) { json(res, 429, { error: 'rate-limited' }); return; }
+        resolveTickets(msg);
         ensureLoaded(msg);
         const chk = checkJoin(sessions, {
           v: 1, kind: 'session.join', sessionId: msg.sessionId, code: msg.code, password: msg.password
@@ -2288,8 +2377,54 @@ function createServer(opts?: ServerOpts): {
         const mayShowCode = !!msg.code || s.settings.visibility === 'public';
         json(res, 200, {
           ok: true, sessionId: s.sessionId, code: mayShowCode ? (s.code || '') : '',
-          players: connectedCount(s), maxPlayers: s.settings.maxPlayers
+          players: connectedCount(s), maxPlayers: s.settings.maxPlayers,
+          ...sessionFacts(s)
         });
+      });
+      return;
+    }
+
+    // Trade a session password for a one-shot ticket (see issueTicket).
+    if (url.pathname === '/v1/ticket' && req.method === 'POST') {
+      withBody(req, res, (jb) => {
+        const msg = parseObj(jb);
+        if (!codeLimiter.allowed(remoteOf(req))) { json(res, 429, { error: 'rate-limited' }); return; }
+        if (typeof msg.password !== 'string' || msg.password === '' || msg.password.length > 128) { json(res, 400, { error: 'bad-password' }); return; }
+        json(res, 200, { ok: true, ticket: issueTicket(msg.password), ttlMs: TICKET_TTL_MS });
+      });
+      return;
+    }
+
+    // Who is in a session, for the launcher's progress line. Names and colours
+    // only. A private or password-protected session answers only to its code.
+    if (url.pathname === '/v1/session/members' && req.method === 'GET') {
+      const addr = remoteOf(req);
+      if (!codeLimiter.allowed(addr)) { json(res, 429, { error: 'rate-limited' }); return; }
+      const qCode = normalizeCode(url.searchParams.get('code') || '');
+      const qId = url.searchParams.get('sessionId') || '';
+      let s: SessionState | null = null;
+      if (qCode) s = sessions.getByCode(qCode);
+      else if (SESSION_ID_RE.test(qId)) s = sessions.get(qId) || null;
+      if (!s) { json(res, 200, { error: 'unknown-session' }); return; }
+      if (!qCode && (s.settings.visibility === 'private' || s.settings.password)) { json(res, 200, { error: 'forbidden' }); return; }
+      const players: { name: string; color: string; role: string }[] = [];
+      for (const [cid, c] of s.clients) if (c.connected) players.push({ name: c.name, color: clientColor(s, cid), role: c.role });
+      json(res, 200, { ok: true, sessionId: s.sessionId, players, ...sessionFacts(s) });
+      return;
+    }
+
+    // Delete a session nobody is in, on the word of its creator (the token the
+    // HTTP create returned). Never closes a session that has a live member.
+    if (url.pathname === '/v1/session/close-empty' && req.method === 'POST') {
+      withBody(req, res, (jb) => {
+        const msg = parseObj(jb);
+        const s = sessions.get(String(msg.sessionId || ''));
+        if (!s) { json(res, 200, { error: 'unknown-session' }); return; }
+        if (!tokenMatches(msg.creatorToken, s.creatorHash)) { json(res, 403, { error: 'forbidden' }); return; }
+        if (connectedCount(s) > 0) { json(res, 200, { error: 'not-empty' }); return; }
+        logEvent('session-close', 'empty session closed by its creator', s.sessionId, '');
+        dropSession(s);
+        json(res, 200, { ok: true });
       });
       return;
     }
@@ -2316,6 +2451,7 @@ function createServer(opts?: ServerOpts): {
         // does not know: that way `visibility`, `title` and `topic` work at the
         // top level exactly like they do inside `settings`, and a new field
         // needs no change here. `settings` still wins on conflict.
+        resolveTickets(msg);
         const s = sanitizeSettings(Object.assign({}, msg, msg.settings || {}));
         applySettings(session, s);
         if (!session.code) sessions.assignCode(session);
@@ -2324,7 +2460,7 @@ function createServer(opts?: ServerOpts): {
         session.creatorHash = hashToken(creatorToken);
         persistMeta(session);
         logEvent('session-create', `code ${session.code} via HTTP`, sessionId, '');
-        json(res, 200, { sessionId, code: session.code, creatorToken });
+        json(res, 200, { sessionId, code: session.code, creatorToken, ...sessionFacts(session) });
       });
       return;
     }
@@ -2466,13 +2602,14 @@ function createServer(opts?: ServerOpts): {
         catch (_) { dbg(`bad json ${peerLabel}: ${text.slice(0, 120)}`); peer.send({ v: 1, kind: 'error', code: 'bad-json' }); return; }
         if (peer.bucket && !peer.bucket.take()) {
           peer.dropped += 1;
-          if (peer.dropped % 100 === 1) { const r = cleanReqId(msg && msg.reqId); peer.send(r === null ? { v: 1, kind: 'error', code: 'rate-limited' } : { v: 1, kind: 'error', code: 'rate-limited', reqId: r }); }
+          const isJoin = !!msg && (msg.kind === 'session.join' || msg.kind === 'session.create');
+          if (isJoin || peer.dropped % 100 === 1) { const r = cleanReqId(msg && msg.reqId); peer.send(r === null ? { v: 1, kind: 'error', code: 'rate-limited' } : { v: 1, kind: 'error', code: 'rate-limited', reqId: r }); }
           if (peer.dropped > 2000) violate(1008, 'message flood');
           return;
         }
         peer.dropped = 0;
         dbg(`msg ${peerLabel}: kind=${msg && msg.kind}`);
-        try { handleMessage(peer, msg, sessions); }
+        try { handleAnswered(peer, msg, sessions); }
         catch (e) { { const r = cleanReqId(msg && msg.reqId); peer.send(r === null ? { v: 1, kind: 'error', code: 'internal', detail: e instanceof Error ? (e.message || String(e)) : String(e) } : { v: 1, kind: 'error', code: 'internal', detail: e instanceof Error ? (e.message || String(e)) : String(e), reqId: r }); } }
       };
       socket.on('data', (chunk: Buffer) => {

@@ -29,7 +29,13 @@
                     diag_log text format ["[EEM] applyType uuid=%1: ItemClass write left class=%2, falling back to set3DENObjectType", _uuid, _now];
                     [_cur] set3DENObjectType _ot;
                 };
-                if (!([_cur] call EEM_fnc_entAlive)) then {
+                // Eden REPLACES the object on a type change: measured 2026-10-06, the old
+                // handle stays non-null but its id becomes -1, so a handle check alone
+                // never noticed the swap. The id is the truth.
+                private _idNow = -1;
+                if ([_cur] call EEM_fnc_entAlive) then { _idNow = get3DENEntityID _cur; };
+                private _swapped = (!([_cur] call EEM_fnc_entAlive)) || {!(_idNow isEqualTo _oldId)};
+                if (_swapped) then {
                     // The old Eden id is gone: the engine made a NEW entity. Find it
                     // (unregistered object of the wanted class at the old position),
                     // give it the SAME uuid, and move the baseline, so peers see one

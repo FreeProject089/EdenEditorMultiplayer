@@ -21,7 +21,9 @@ failure is displayed rather than swallowed:
 
 | UI | Backing call | Notes |
 |---|---|---|
-| server / arma status pills | `GET /api/config`, `GET /api/health` | `health` proxies the EEM server; a missing Arma path is reported, not hidden |
+| ticker server chip, Play server card | `GET /api/net`, `GET /api/servers`, `GET /api/version` | the active server is always named (scope badge, name, address, state); a missing Arma path is reported, not hidden |
+| server selector | `POST /api/servers`, `POST /api/settings`, `POST /api/net/probe` | one selector, on Play; see *Choosing the server* |
+| launch progress card | `GET /api/launch/state`, `POST /api/launch/retry`, `POST /api/launch/dismiss`, `POST /api/session/close-empty` | see *The one flow* |
 | session list | `GET /api/sessions` | live browser, polled every 8 s; player counts, capacity, password flag, head revision |
 | create session | `POST /api/session` | proxies the EEM server, returns the real join code |
 | join code box | create response, or `GET /admin/api/overview` when a token is set | see *Join codes* below |
@@ -32,6 +34,65 @@ failure is displayed rather than swallowed:
 | launch Arma | `POST /api/launch` | flag allowlist, discovered mods only; honest 400 when the path is missing |
 | close session | `POST /api/close` | proxies the EEM server's **token-gated** admin route |
 | log | every action, timestamped, colour-coded | |
+
+### The one flow: server, then Join / Host / Solo, then one button
+
+The Play page is one flow and nothing else on it is a signpost:
+
+1. **Server.** A card names the server in use (scope badge `LOCAL` / `MY PC` / `REMOTE`,
+   name, address, online or not). *Change server* opens the one selector (below). The
+   same name and state sit in the ticker on every page, and clicking the ticker opens the
+   selector.
+2. **Join, Host or Solo.** Three cards side by side. Touching a card makes it the active
+   one (its radio fills); there is no separate mode switch. Join: a code, a password when
+   asked, and the last sessions joined from this launcher, one click to rejoin. Host: title,
+   public or private, terrain (always a concrete terrain, defaulting to Altis; a host with
+   none is stopped with a message), and *More options* (players, password, require my
+   mods, start Arma afterwards). Solo: Eden with your mods and no session.
+3. **One big button**, which says what it will do now:
+
+   | State | Label | A click |
+   |---|---|---|
+   | Arma 3 not found | Find Arma 3 | opens Settings > Game on the folder form |
+   | EEM missing or out of date (the mod and its extension are ONE question) | Install, then play / host / join | installs through `POST /api/install`, then does the mode's verb; *Play anyway* skips the install |
+   | Host or Join and the server does not answer | Pick a server | opens the selector, spawns nothing |
+   | otherwise | Play / Host / Join | `POST /api/play` (solo: `{}`; join: code or `sessionId`; host: `POST /api/session` first, then the join) |
+
+The checks card shows **problems only**: one *Ready to play* line when all is green; when
+not, only the failing rows (Arma, EEM, the server for Host / Join, mods needing the Arma
+preset), each with its fix button, and the stamp reads *Ready* or *To fix*. There is no
+BattlEye row (Play starts the game directly) and no "0 mods" row.
+
+**First run.** Until a server has been chosen, a card asks *Where is the server?*: a friend
+gave me an address (opens the selector on the address field), host from this PC (starts the
+LAN server and uses it), or test alone (This PC). The default local server not running is
+not an error: no red toast, the Sessions list says so and offers the selector. The first
+time the launcher opens with no name saved, it picks one (the PC user name when the launcher
+knows it) and a palette colour and saves them (`POST /api/identity`); the Profile tab changes
+them.
+
+**Launch progress.** After a launch the card renders `GET /api/launch/state`
+(polled every 3 s while it is not finished): *Launch sent*, *Arma read the request*,
+*Eden is open*, *You are in the session* (solo has no last step, a launch with Eden
+automation off says Arma opens on the main menu). While it runs: "Keep this window open.
+Click the Arma window and leave it alone until Eden is open (1 to 2 minutes)". A failure
+shows the reason in words (`timeout`, `arma-exited`, `world-ask`, `world-giveup`,
+`world-missing`, `world-switch-failed`, `server-unreachable`, `refused`, `no-answer`; an
+unknown reason is shown as it came) with **Retry** (`POST /api/launch/retry`) and, when the
+launcher created the session and nobody came, **Close this empty session**
+(`POST /api/session/close-empty`). *Close* forgets the launch (`POST /api/launch/dismiss`).
+If Arma is already running, nothing is started a second time: the card offers *Join from the
+open Eden* (the same request with `fromOpenEden: true`). An older launcher without the route
+gets "Launch sent" and no step list.
+
+**Errors in words.** A failed call is shown as one sentence ("The server does not answer.",
+"No answer in time.", "The server certificate was rejected."); the raw code is behind a
+*Details* toggle on the toast. At most two toasts at a time, each with a close button, and a
+new action clears the old ones. The vocabulary is *session* everywhere.
+
+**Docs** shows the user guides only (`GUIDE`, `TESTERS`, `TROUBLESHOOTING`, `LAUNCHER`); the
+protocol, the architecture and the engine audit stay in the repository. The guides are
+written in French or in both languages (`TESTERS`); there is no per-language copy.
 
 ### Install panel (hosts)
 
@@ -141,20 +202,32 @@ leftover file is a launch order that was never read.
   then Play is called with its id. Join = the server is asked first (wrong code or
   password is reported before the two-minute game start).
 
-### Network modes (Settings > Network)
+### Choosing the server (Play, *Change server*)
 
-| Mode | Server | Intent `serverUrl` |
+One selector, with a radio row per server, each showing what a probe found (latency, or a
+short reason) and which one is in use:
+
+| Row | Server | Intent `serverUrl` |
 |---|---|---|
-| Local only | the one given by `--server` (default `http://127.0.0.1:8090`) | that URL |
-| Host (LAN / Internet) | the launcher starts `node server/src/index.ts --lan --port N` as a managed child (admin token in the environment, not argv); stopped when you leave the mode or the launcher exits | `http://127.0.0.1:N` for you; the **addresses to share** are listed (`http://<ip>:N`) with the `netsh` firewall rule to run yourself |
-| Remote server | a URL you type; **Test** probes `GET /health` | that URL (http or https) |
+| This PC | the one given by `--server` (default `http://127.0.0.1:8090`) | that URL |
+| Hosted on my PC | the launcher starts `node server/src/index.ts --lan --port N` as a managed child (admin token in the environment, not argv); stopped when you pick another server or the launcher exits | `http://127.0.0.1:N` for you; the **addresses to share** are listed in Settings > Network (`http://<ip>:N`) with the `netsh` firewall rule to run yourself |
+| each saved server | a dedicated server you added | that URL (http or https) |
 
-Friends join a host by choosing *Remote server* and typing the address you give
-them. Routes: `GET /api/net`, `POST /api/net/lan {action:start|stop}`,
-`POST /api/net/probe {url}`, `POST /api/settings {netMode, remoteUrl, lanPort,
-autoEden}`. Every UI request has a time limit and ends in a visible error.
+*Add a server* takes one field: `host:8090`, `http(s)://` or `ws(s)://`. The line under it
+says what it will connect to ("Will connect to http://host:8090"), and the game's own limits
+are checked before saving (a `+`, a non-ASCII host name or an odd character is refused with
+the reason, because the game refuses it and silently falls back to 127.0.0.1). The server is
+probed first (`POST /api/net/probe`); one that does not answer asks once more before it is
+saved, and selecting a saved server whose last probe failed asks once more before switching.
+Adding a server also selects it. Friends join a host by adding the address you give them.
 
-### Saved servers (Settings > Network)
+Routes: `GET /api/net`, `POST /api/net/lan {action:start|stop}`, `POST /api/net/probe {url}`,
+`POST /api/settings {netMode, remoteUrl, lanPort, autoEden}`. Settings > Network keeps what is
+about serving from this PC (port, start / stop, the addresses to share, the firewall line) and
+the *open Eden automatically* preference. Every UI request has a time limit and ends in a
+visible error.
+
+### Saved servers
 
 A list of dedicated servers kept in `launcher-settings.json` (`servers`: id, name, url; `activeServer`).
 The URL may be `ws://`, `wss://`, `http://` or `https://` (no credentials, at most 50 entries); the
@@ -168,13 +241,13 @@ launcher talks http(s), so `ws` becomes `http` and `wss` becomes `https` interna
 | | `{ action: "select", id }` | makes it THE server for Play / Host / Join (remote mode); `id: ""` returns to local |
 | `POST /api/servers/probe` | `{}` or `{ id }` | calls `/v1/info` (fallback `/health`) of the stored servers: `ok`, `ms`, `serverVersion`, `sessions`, `uptimeSec`, `auth` |
 
-Probing only ever targets a stored favourite by id: a URL in the request body is ignored, so the
-route cannot be used to scan other hosts. Typing a URL by hand in the "Remote server" field detaches
-the active favourite. Setup guide for the server side: `docs/DEDICATED.md`.
+The selector probes a saved server only by id: a URL in the body of `/api/servers/probe` is
+ignored, so that route cannot be used to scan other hosts (`/api/net/probe` takes the URL the
+person is about to add). Setup guide for the server side: `docs/DEDICATED.md`.
 
 ### Two games on one PC (testing)
 
-Settings > Network > Advanced > *Launch a second instance*: starts another Arma
+Settings > Advanced > *Launch a second instance* (shown only when an admin token is set): starts another Arma
 with `-name=<profile>` (default `EEM2`) so the two games do not share a profile.
 It is refused (`intent-pending`) while the first game has not yet read and deleted
 its `eem_launch.json`: start it after the first one reached Eden.
@@ -310,20 +383,25 @@ is info/selection.
 
 | Screen | What it is |
 |---|---|
-| Play | pre-flight checklist (Arma found, @EEM current, extension in @EEM, BattlEye off, server reachable, mods resolved, each with its fix), mode (Eden solo / Host / Join), the amber PLAY stamp, recent sessions (remembered in `localStorage`, joined from this launcher only) |
-| Sessions | lobby map sheets: the title leads, the terrain (and its DLC) is a small kicker above it (empty when unknown, never printed as "unknown"), seats as one segmented bar with a `2/16` count on the same line, a `VERROUILLÉ` stamp pinned to the corner, the required-mod checklist against the mods found locally, and a `Rejoindre` call to action so the card says what a click does |
-| Console | branches as a metro line (main trunk, forks at their base revision, stations from the activity log coloured by author, snapshot flags), activity timeline with an author-colour edge, presence, clients, tables. With no session picked (or no admin token) the panels collapse into ONE empty state; only the listening Eden clients card stays |
+| Play | the one flow: the server card (and its selector), three cards (Join with recent sessions, Host, Eden solo), the checks (problems only), the amber big button, and the launch progress card when something was sent to Arma |
+| Sessions | session map sheets: the title leads, the terrain (and its DLC) is a small kicker above it (empty when unknown, never printed as "unknown"), seats as one segmented bar with a `2/16` count on the same line, a `VERROUILLÉ` stamp pinned to the corner, the required-mod checklist against the mods found locally; a click selects it and the panel beside the list says what this machine has, then *Join*. Joining with a code and hosting are on Play (two buttons here lead there) |
 | Mods | two-column drawing board (available / on the command line) over every mod source, search and local/workshop filter, live `-mod=` line with Copy. Every row shows source and size. The list scrolls inside its sheet and the `-mod=` strip is sticky |
-| Setup | install and settings form sheets; the destructive action is an outline button, apart from the primary |
-| Logs | field-notes tabs: launcher, server, Arma RPT. The launcher and server lines are parsed into time / level / event columns with the other fields muted on the same line; the Arma report keeps its text with the clock in the gutter |
-| Docs | list + full-text search on the left, rendered Markdown on the right (a table with an empty header row renders without a header bar) |
-| About | versions from `/api/version`, stamp legend, licences |
+| Settings | four panes behind a segmented switch: **Profile** (name and colour), **Game** (installation, game folder, versions), **Network** (serving from this PC, open Eden automatically), **Advanced** (data and uninstall; administration and the two-game test only when an admin token is set) |
+| Help: Logs | field-notes tabs: launcher, server, Arma RPT. The launcher and server lines are parsed into time / level / event columns with the other fields muted on the same line; the Arma report keeps its text with the clock in the gutter |
+| Help: Docs | the user guides: list + full-text search on the left, rendered Markdown on the right |
+| Help: About | versions from `/api/version`, stamp legend, licences |
+| Help: Console | branches as a metro line, activity timeline, presence, tables; the session picker takes the join code, so it reads a session without the admin token (mutations need the token). With no session picked the panels collapse into ONE empty state. The "connected Eden clients" panel is shown only with an admin token |
 
-The top strip shows a server dot, round-trip latency with a sparkline of the last
-30 polls, the last revision seen in the Console, the mod state, and the `-mod=`
-line, which copies on click. It shares the content column's edges at any window
-width. The URL hash still selects a view (`#docs`, `#mods`, `#git`, `#admin`,
-`#credits`, ...).
+The rail is **four tabs (Play, Sessions, Mods, Settings) and a small Help group** (Logs, Docs,
+About, Console). Collapsed to icons below 1180 px, each icon shows its name in a tooltip on
+hover and on focus. A skip link jumps to the content, and the three search boxes have labels.
+
+The top strip names the server in use first (scope badge, name and address, online or not),
+then round-trip latency (the sparkline appears once there are five samples), the last
+revision seen in the Console (only once a session is open), the mod state, and the `-mod=`
+line, which copies on click. It shares the content column's edges at any window width. The
+URL hash still selects a view (`#docs`, `#mods`, `#git`, `#admin`, `#credits`, ...) and
+`#setup/network` opens a Settings pane.
 
 Signature elements: one amber pencil underline under each title (always the same
 length and colour), stencil display type, rotated stamps with SVG turbulence
@@ -375,22 +453,22 @@ in a system font, so a missing file degrades.
 the PLAY stamp, a 150 ms crossfade between views. Nothing tilts or lifts on hover.
 `prefers-reduced-motion` zeroes every duration (generated block in `theme.css`).
 Layout is one column with a collapsed icon rail below 1180 px (the active bar stays
-on the left, every tab has a tooltip, and the join card and the host form move above
-the lobby list) and has no horizontal scroll at 1024 px.
+on the left, every tab has a tooltip). At 1024 px the Join and Host cards sit side by side
+with the go card under them, and in a short window (1024x768) the sub-title goes so the big
+button stays in view; there is no horizontal scroll.
 
 **One palette in the stylesheet.** `theme.css` no longer emits the olive palette of
 the Eden dialog (`--accent`, `--bg-*`, `--fg-*`, `--ok`...). It is generated into
 `fn_themeColor.sqf` for the dialog and nothing in the launcher read it; a second
 palette one wrong `var()` away from being wired in was worse than none.
 
-**Screenshots** of every screen at 1024x768, 1440x900 and 1920x1080, plus the states
-(host and join mode, host form open, empty lobby list, session console, hover and
-focus) are in `docs/img/launcher-*.png`.
-
-The Play pre-flight shows a translated headline on each failing row (the server's
-English text stays in the tooltip), an inline Install button on the @EEM and
-extension rows, and the stamp turns amber when the server is up but a check fails.
-`launcher-play-serverdown-1024x768.png` is the server-unreachable state.
+**Screenshots** of every screen at 1024x768, 1440x900 and 1920x1080 are in
+`docs/img/launcher-<screen>-<size>.png`. Play also has its states: `play-first` (first run),
+`play-picker` (the server selector with an address being added), `play-host` and `play-join`
+(the active card), `play-problems` (EEM missing: the big button reads "Install, then play"),
+`play-serverdown`, and `play-launch-spawned` / `-eden` / `-joined` / `-failed` (the launch
+progress card, drawn from a mocked `/api/launch/state`). Settings has `setup` (Profile),
+`setup-game`, `setup-network` and `setup-advanced`.
 
 ## Language
 
@@ -472,7 +550,13 @@ script importing `renderMarkdown` and `t()`, every `#id` it uses existing, and
 every `launcher.*` key present in both languages, and a **dead-control check**: every
 `<button>` / `[data-action]` / `<a href="#">` in `index.html` must be wired by
 `launcher.js`, `console.js` or `identity.js` (removing a handler fails the test), and
-every `button()` made in script is given a handler. The console relay is tested
+every `button()` made in script is given a handler. The redesign is tested apart (the block
+"LAUNCHER UI REDESIGN" of the same file): four primary tabs and the Help group, one server
+selector, `host:8090` normalised with its preview, the game's own address limits, the big
+button for every blocking state (folder, install, server) and that a click installs
+before it launches, `GET /api/launch/state` parsed in every state and the progress card drawn
+for each, errors in plain words, and a string scan (no socket error name, no "lobby", no
+missing accent). The console relay is tested
 against a stub server (payload mapping, admin header, conflict report, missing
 route, refused input never forwarded, CSRF, no-token). Screenshots of every screen
 at 1024x768, 1440x900 and 1920x1080 are in `docs/img/launcher-<screen>-<size>.png`.

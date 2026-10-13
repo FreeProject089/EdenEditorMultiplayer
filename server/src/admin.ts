@@ -152,6 +152,9 @@ function createAdmin(deps: AdminDeps): {
     if (!s.snapshot) takeSnapshot(s);
     const byBranch = new Map<string, string[]>();
     for (const [cid, c] of s.clients) {
+      // Only people who are actually here: a member who left keeps its record
+      // (for a reconnect) but is not "working on" anything right now.
+      if (c && !c.connected) continue;
       const b = (c && c.branch) || 'main';
       const who = (c && c.name) || cid;
       if (!byBranch.has(b)) byBranch.set(b, []);
@@ -163,6 +166,12 @@ function createAdmin(deps: AdminDeps): {
       branches: listBranches(s),
       snapshots: listSnapshots(s),
       byBranch: Object.fromEntries(byBranch),
+      // Additive: one row per member with the branch they are on, so a UI can
+      // show "Bravo is on feature-roads" with the right colour.
+      members: Array.from(s.clients.entries()).filter(([, c]) => !c || c.connected).map(([cid, c]) => ({
+        clientId: cid, name: (c && c.name) || cid, role: (c && c.role) || 'editor',
+        color: clientColor(s, cid), branch: (c && c.branch) || 'main'
+      })),
       players: Array.from(s.clients.entries()).map(([cid, c]) => ({
         clientId: cid, name: (c && c.name) || cid, role: (c && c.role) || 'player',
         ready: !!(c && c.ready), connected: !!(c && c.connected), branch: (c && c.branch) || 'main'
@@ -341,7 +350,11 @@ function createAdmin(deps: AdminDeps): {
         const snap = takeSnapshot(s, typeof body.label === 'string' && body.label ? body.label.slice(0, 80) : 'admin');
         return send(200, { ok: true, revision: snap.revision, digest: snap.digest });
       }
-      if (isAdminCall) actor = deps.adminActor(s, path === '/admin/api/branch' && body.action === 'switch' ? body.clientId : undefined);
+      // The admin token acts as the host, unless it names a member of the session:
+      // then it acts as THAT member, with that member's rights (a switch moves only them,
+      // a restore rebuilds their branch, a created branch is theirs). The command line of
+      // the launcher and of the terminal uses this to act for "the person at this PC".
+      if (isAdminCall) actor = deps.adminActor(s, body.clientId);
       if (!actor) return send(200, { ok: false, error: 'no-actor', message: 'the session has no host to act as' });
       const str = (k: string, max: number): string => (typeof body[k] === 'string' ? (body[k] as string).slice(0, max) : '');
       let frame: Record<string, unknown>;
