@@ -27,10 +27,37 @@ export function icon(id, cls) {
 }
 
 /* ── toast ─────────────────────────────────────────────────────────── */
-export function toast(msg, kind) {
-  const n = el('div', 'toast' + (kind ? ' toast--' + kind : ''), msg);
-  $('#toasts').appendChild(n);
-  setTimeout(() => n.remove(), kind === 'err' ? 7000 : 3800);
+/** At most two at a time, each with a close button; an error can carry the raw
+ *  code behind a "Details" toggle so the headline stays in plain words. */
+const MAX_TOASTS = 2;
+
+/** Drop every toast: a new action starts from a clean slate. */
+export function clearToasts() {
+  const box = $('#toasts');
+  if (box) box.replaceChildren();
+}
+
+export function toast(msg, kind, details) {
+  const box = $('#toasts');
+  if (!box) return;
+  while (box.children.length >= MAX_TOASTS) box.firstChild.remove();
+  const n = el('div', 'toast' + (kind ? ' toast--' + kind : ''));
+  n.appendChild(el('span', 'toast__msg', msg));
+  if (details && details !== msg) {
+    const raw = el('code', 'toast__raw mono', details);
+    raw.hidden = true;
+    const more = el('button', 'toast__more', t('launcher.err.details'));
+    more.type = 'button';
+    more.addEventListener('click', () => { raw.hidden = !raw.hidden; });
+    n.append(more, raw);
+  }
+  const x = el('button', 'toast__x', '×');
+  x.type = 'button';
+  x.setAttribute('aria-label', t('launcher.err.close'));
+  x.addEventListener('click', () => n.remove());
+  n.appendChild(x);
+  box.appendChild(n);
+  setTimeout(() => n.remove(), kind === 'err' ? 9000 : 3800);
 }
 
 /* ── api ───────────────────────────────────────────────────────────── */
@@ -73,7 +100,10 @@ export async function api(path, opts) {
   }
   return body;
 }
-export const post = (p, b, timeoutMs) => api(p, {
+export const post = (p, b, timeoutMs) => { clearToasts(); return postRaw(p, b, timeoutMs); };
+/** Same call without wiping the toasts: for background probes and polls. */
+export const postQuiet = (p, b, timeoutMs) => postRaw(p, b, timeoutMs);
+const postRaw = (p, b, timeoutMs) => api(p, {
   timeoutMs,
   method: 'POST',
   headers: { 'Content-Type': 'application/json', 'x-eem-csrf': csrfToken() },
@@ -171,6 +201,18 @@ export function errText(e) {
     if (e.body.detail) return String(e.body.detail);
   }
   return e && e.message ? String(e.message) : String(e);
+}
+
+/** A failed call in plain words, plus the raw code for a "Details" toggle.
+ *  Never a socket error name in front of a tester. */
+export function humanError(e) {
+  const raw = errText(e);
+  const code = e && e.body && typeof e.body === 'object' && e.body.error ? String(e.body.error) : '';
+  let key = '';
+  if (/ECONNREFUSED|ECONNRESET|ENOTFOUND|EHOSTUNREACH|ENETUNREACH|EAI_AGAIN|fetch failed|Failed to fetch|NetworkError|socket hang up/i.test(raw + ' ' + code)) key = 'launcher.err.unreachable';
+  else if (/ETIMEDOUT|timeout|timed out/i.test(raw + ' ' + code)) key = 'launcher.err.timeout';
+  else if (/CERT|SSL|TLS|self.signed|unable to verify/i.test(raw + ' ' + code)) key = 'launcher.err.cert';
+  return { text: key ? t(key) : raw, raw, mapped: !!key };
 }
 
 /** Run an async action behind a button: the button is disabled and marked busy

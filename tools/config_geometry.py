@@ -128,6 +128,7 @@ if not specs:
 
 FALLBACK = [10, 11, 12, 13, 14, 15, 19, 74, 95, 96, 97, 98]
 BACKDROP = 9
+CATCHER = 8   # full-screen transparent mouse catcher, part of the web path
 webs = [k for k, c in specs.items() if c['web']]
 problems = []
 if len(webs) != 1:
@@ -135,7 +136,7 @@ if len(webs) != 1:
 for need in [BACKDROP] + FALLBACK:
     if need not in specs:
         raise SystemExit('idc %d is missing from the dialog' % need)
-undeclared = [k for k in specs if k not in FALLBACK and k != BACKDROP and k not in webs]
+undeclared = [k for k in specs if k not in FALLBACK and k != BACKDROP and k != CATCHER and k not in webs]
 for k in undeclared:
     problems.append('idc %d (%s) is in neither the web path nor the fallback group' % (k, specs[k]['name']))
 

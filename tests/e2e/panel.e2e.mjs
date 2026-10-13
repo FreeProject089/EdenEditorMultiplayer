@@ -10,7 +10,7 @@ import { ROOT, sleep, until } from './harness.mjs';
 import { SqfShim } from './sqf_shim.mjs';
 
 const PANEL_URL = pathToFileURL(path.join(ROOT, 'addon', 'ui', 'panel.html')).href;
-const NAV = ['status', 'sessions', 'git', 'snapshots', 'activity', 'people', 'content', 'you', 'docs', 'about'];
+const NAV = ['status', 'sessions', 'git', 'content', 'you', 'docs', 'about'];
 
 async function prepare(shim, state, sid) {
   shim.reset();
@@ -25,7 +25,7 @@ async function loadPanel(page, view) {
     if (ok) break;
     await sleep(100);
   }
-  if (view) await page.eval(`(() => { const t = document.querySelector('[role=tab][data-view="${view}"]'); if (t) t.click(); })()`);
+  if (view) await page.eval(`(() => { const t = document.querySelector('[role=tab][data-view="${view}"]'); if (t) t.click(); else if (window.EEM_APP) window.EEM_APP.go(${JSON.stringify(view)}); })()`);
   await sleep(600);
 }
 
@@ -34,11 +34,11 @@ export async function panelScopes({ stack, page, seeded }) {
   await shim.attach(page);
   const plan = [
     ['offline', ['status', 'you', 'docs', 'about']],
-    ['lobby', ['status', 'sessions', 'people', 'you']],
+    ['lobby', ['status', 'sessions', 'you']],
     ['session', NAV.filter((v) => v !== 'docs' && v !== 'about')]
   ];
   // The rail and the header exist in every view: they are swept once.
-  const shared = (c) => c.role === 'tab' || /#(refresh|closeBtn|escBtn)\|/.test(c.key);
+  const shared = (c) => c.role === 'tab' || /#(refresh|closeBtn|escBtn)\|/.test(c.key) || /#\|(Move your Eden camera|\+\d)/.test(c.key);
   const scopes = [];
   for (const [state, views] of plan) {
     for (const v of views) {
@@ -58,6 +58,15 @@ export async function panelScopes({ stack, page, seeded }) {
 }
 
 const need = (cond, msg) => { if (!cond) throw new Error(msg); };
+/** The branches drawer of Versions holds the new-branch form and the table of branches. */
+async function openBranches(page) {
+  for (let i = 0; i < 60 && !(await page.eval("!!document.querySelector('[data-act=\"local:v-branches\"]')")); i += 1) await sleep(100);
+  if (!(await page.eval("!!document.querySelector('#f-bname')"))) {
+    const p = await page.eval("(() => { const e = document.querySelector('[data-act=\"local:v-branches\"]'); if (!e) return null; e.scrollIntoView({ block: 'center' }); const b = e.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()");
+    if (p) await page.clickAt(p.x, p.y);
+  }
+  for (let i = 0; i < 60 && !(await page.eval("!!document.querySelector('#f-bname')")); i += 1) await sleep(100);
+}
 
 async function clickSel(page, sel) {
   const p = await page.eval(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null; e.scrollIntoView({ block: 'center' }); const b = e.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()`);
@@ -69,8 +78,8 @@ async function setField(page, sel, v) {
 }
 const textOf = (page) => page.eval('document.body.innerText');
 
-/** [name, async (ctx) => void] */
-export const panelFlows = [
+/** [name, async (ctx) => void]. EEM_E2E_FLOW=<regex> runs only the matching flows (debugging a single one). */
+const allPanelFlows = [
   ['Connect (offline) opens the server link', async ({ page, shim }) => {
     await prepare(shim, 'offline', '');
     await loadPanel(page, 'status');
@@ -117,6 +126,7 @@ export const panelFlows = [
   ['Git: creating a branch adds it on the server', async ({ page, shim, stack, seeded }) => {
     await prepare(shim, 'session', seeded.sid);
     await loadPanel(page, 'git');
+    await openBranches(page);
     const name = 'panel-b-' + Math.random().toString(16).slice(2, 6);
     // Diagnose before failing: what does the view show, and what does the shim think?
     const here = await page.eval(`!!document.querySelector('#f-bname')`);
@@ -131,13 +141,14 @@ export const panelFlows = [
 
   ['Git: saving a snapshot adds one on the server', async ({ page, shim, stack, seeded }) => {
     await prepare(shim, 'session', seeded.sid);
-    await loadPanel(page, 'snapshots');
+    await loadPanel(page, 'git');
     const s = stack.server.sessions.get(seeded.sid);
-    const count = () => (s.snapshots ? (s.snapshots.length !== undefined ? s.snapshots.length : s.snapshots.size) : 0);
-    const before = count();
+    // The server keeps the last 10 snapshots, so a full list does not grow: compare the newest one instead of the count.
+    const newest = () => { const l = s.snapshots ? (Array.isArray(s.snapshots) ? s.snapshots : Array.from(s.snapshots.values())) : []; const x = l[l.length - 1]; return x ? x.revision + '|' + x.label + '|' + l.length : 'none'; };
+    const before = newest();
     await clickSel(page, '[data-act="call:snapshot.save"]');
-    for (let i = 0; i < 40 && count() <= before; i += 1) await sleep(100);
-    need(count() > before, 'the server snapshot count stayed at ' + before);
+    for (let i = 0; i < 40 && newest() === before; i += 1) await sleep(100);
+    need(newest() !== before, 'the server snapshot list did not change (newest: ' + before + ')');
   }],
 
   ['You: applying a name and colour reaches the server presence list', async ({ page, shim, stack, seeded }) => {
@@ -171,6 +182,8 @@ export const panelFlows = [
   ...historyFlows()
 ];
 
+export const panelFlows = process.env.EEM_E2E_FLOW ? allPanelFlows.filter((f) => new RegExp(process.env.EEM_E2E_FLOW, 'i').test(f[0])) : allPanelFlows;
+
 const LOADING = 'Loading\\.\\.\\.|Chargement\\.\\.\\.';
 const END_MS = 14000;
 
@@ -187,7 +200,7 @@ const noReconnect = (shim, n, what) => {
 };
 /** No busy button and no "Loading..." anywhere in the page. */
 const idle = (page) => page.eval(`(() => !document.querySelector('[aria-busy="true"]') && !/${LOADING}/.test(document.body.innerText))()`);
-const rowOf = (text) => `Array.from(document.querySelectorAll('table tr')).find((r) => r.textContent.includes(${JSON.stringify(text)}))`;
+const rowOf = (text) => `Array.from(document.querySelectorAll('table tr, #hist-list li')).find((r) => r.textContent.includes(${JSON.stringify(text)}))`;
 const have = (page, sel) => until('the view shows ' + sel, () => page.eval(`!!document.querySelector(${JSON.stringify(sel)})`), END_MS);
 const rid = () => Math.random().toString(16).slice(2, 6);
 /** Records every text the page ever shows (messages, toasts), so a success that flashes and goes is still seen. */
@@ -197,11 +210,20 @@ const sawNot = async (page, re, what) => { const x = await seen(page); need(!re.
 const sawYes = (page, re, what, ms = END_MS) => until(what, async () => re.test(await seen(page)), ms).catch(async (e) => { throw new Error(e.message + '; the page showed: ' + (await seen(page)).slice(-400) + ' | toasts: ' + await page.eval("(document.getElementById('toasts') || {outerHTML: 'NONE'}).outerHTML.slice(0, 300)")); });
 /** Tag the button `act` in the row that contains `who`, then click it and confirm. */
 const rowAct = async (page, who, act) => {
-  await until('the ' + act + ' button of ' + who, () => page.eval(`(() => { document.querySelectorAll('[data-e2e-x]').forEach((e) => e.removeAttribute('data-e2e-x')); const r = ${rowOf(who)}; const b = r && r.querySelector('[data-act="${act}"]'); if (!b) return false; b.setAttribute('data-e2e-x', '1'); return true; })()`), END_MS);
-  await clickSel(page, '[data-e2e-x]');
-  await clickSel(page, '[data-act="local:dlg-ok"]');
+  // A refresh may replace the row between the press and the release of the click (the page redraws
+  // when the server's event lands): look again and click again, as a person would.
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    await until('the ' + act + ' button of ' + who, () => page.eval(`(() => { document.querySelectorAll('[data-e2e-x]').forEach((e) => e.removeAttribute('data-e2e-x')); const r = ${rowOf(who)}; const b = r && r.querySelector('[data-act="${act}"]'); if (!b) { const m = r && r.querySelector('[data-act="local:menu"]'); if (m && m.getAttribute('aria-expanded') !== 'true') m.click(); return false; } b.setAttribute('data-e2e-x', '1'); return true; })()`), END_MS);
+    await clickSel(page, '[data-e2e-x]');
+    for (let i = 0; i < 8 && !(await page.eval(`!!document.querySelector('.dlg')`)); i += 1) await sleep(100);
+    if (await page.eval(`!!document.querySelector('.dlg')`)) break;
+  }
+  try { await clickSel(page, '[data-act="local:dlg-ok"]'); } catch (e) {
+    throw new Error(e.message + '; after ' + act + ' on ' + who + ' the page shows: ' + String(await page.eval(`document.getElementById('content').innerText.slice(0, 700) + ' || menus: ' + document.querySelectorAll('.menu').length + ' || toasts: ' + document.getElementById('toasts').innerText + ' || err: ' + window.__eemErr`)));
+  }
 };
 const createVia = async (page, name) => {
+  await openBranches(page);
   await have(page, '#f-bname');
   await setField(page, '#f-bname', name);
   await clickSel(page, '[data-act="call:branch.create"]');
@@ -214,7 +236,7 @@ function lagFlows() {
   const dump = async (page) => String(await textOf(page)).replace(/\s+/g, ' ').slice(0, 400);
   return [
     t('Lag: creating a branch ends and the new branch is listed without reconnecting', async ({ page, shim }) => {
-      await loadPanel(page, 'git'); await mark(page);
+      await loadPanel(page, 'git'); await openBranches(page); await mark(page);
       const n0 = shim.mark();
       const name = 'lag-b-' + rid();
       await have(page, '#f-bname');
@@ -226,7 +248,7 @@ function lagFlows() {
       noReconnect(shim, n0, 'branch.create');
     }),
     t('Lag: saving a snapshot ends and the snapshot is listed without reconnecting', async ({ page, shim }) => {
-      await loadPanel(page, 'snapshots'); await mark(page);
+      await loadPanel(page, 'git'); await mark(page);
       await have(page, '[data-act="call:snapshot.save"]');
       const n0 = shim.mark();
       const label = 'lag-s-' + rid();
@@ -237,15 +259,8 @@ function lagFlows() {
       need(await kept(page), 'the page was reloaded');
       noReconnect(shim, n0, 'snapshot.save');
     }),
-    t('Lag: the snapshot list button ends', async ({ page, shim }) => {
-      await loadPanel(page, 'snapshots');
-      await have(page, '[data-act="call:snapshot.list"]');
-      await clickSel(page, '[data-act="call:snapshot.list"]');
-      await until('nothing is busy or loading', () => idle(page), END_MS);
-      need(shim.log.some((c) => c.name === 'snapshot.list'), 'no snapshot.list CALL');
-    }),
     t('Lag: a snapshot diff ends with its result, not with "pending"', async ({ page }) => {
-      await loadPanel(page, 'snapshots');
+      await loadPanel(page, 'git');
       await until('a Diff button', () => page.eval(`!!document.querySelector('[data-act="call:snapshot.diff"]')`), END_MS);
       await clickSel(page, '[data-act="call:snapshot.diff"]');
       await until('the diff report is final, not "Comparing..."', () => page.eval(`(() => { const r = document.querySelector('.report'); return !!r && !/Comparing|Comparaison/.test(r.textContent) && r.textContent.trim().length > 0; })()`), END_MS)
@@ -254,13 +269,15 @@ function lagFlows() {
       need(!/pending/i.test(txt), 'diff report shows "pending": ' + txt.slice(0, 200));
     }),
     t('Lag: a merge ends with the server verdict', async ({ page, shim }) => {
-      await loadPanel(page, 'git');
+      await loadPanel(page, 'git'); await openBranches(page);
       const src = 'lag-m-' + rid();
       await have(page, '#f-bname');
       await setField(page, '#f-bname', src);
       await clickSel(page, '[data-act="call:branch.create"]');
       await until('the source branch is listed', () => page.eval(`!!(${rowOf(src)})`), END_MS);
       await until('idle', () => idle(page), END_MS);
+      await clickSel(page, '[data-act="local:v-merge"]');
+      await have(page, '#f-mfrom');
       await page.eval(`(() => { const s = document.querySelector('#f-mfrom'); s.value = ${JSON.stringify(src)}; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
       await clickSel(page, '[data-act="confirm:branch.merge"]');
       await clickSel(page, '[data-act="local:dlg-ok"]');
@@ -269,14 +286,14 @@ function lagFlows() {
       await until('nothing is busy', () => idle(page), END_MS);
     }),
     t('Lag: switching to a branch and deleting it update the table', async ({ page }) => {
-      await loadPanel(page, 'git'); await watch(page);
+      await loadPanel(page, 'git'); await openBranches(page); await watch(page);
       const name = 'lag-w-' + rid();
       await have(page, '#f-bname');
       await setField(page, '#f-bname', name);
       await clickSel(page, '[data-act="call:branch.create"]');
       await until('the branch is listed', () => page.eval(`!!(${rowOf(name)})`), END_MS);
       await until('idle', () => idle(page), END_MS);
-      const tag = (who, act) => page.eval(`(() => { document.querySelectorAll('[data-e2e-x]').forEach((e) => e.removeAttribute('data-e2e-x')); const r = ${rowOf(who)}; const b = r && r.querySelector('[data-act="${act}"]'); if (!b) return false; b.setAttribute('data-e2e-x', '1'); return true; })()`);
+      const tag = (who, act) => page.eval(`(() => { document.querySelectorAll('[data-e2e-x]').forEach((e) => e.removeAttribute('data-e2e-x')); const r = ${rowOf(who)}; const b = r && r.querySelector('[data-act="${act}"]'); if (!b) { const m = r && r.querySelector('[data-act="local:menu"]'); if (m && m.getAttribute('aria-expanded') !== 'true') m.click(); return false; } b.setAttribute('data-e2e-x', '1'); return true; })()`);
       const isHere = (who) => page.eval(`(() => { const r = ${rowOf(who)}; return !!r && r.classList.contains('here'); })()`);
       await until('Switch button', () => tag(name, 'confirm:branch.switch'), END_MS);
       await clickSel(page, '[data-e2e-x]');
@@ -296,14 +313,14 @@ function lagFlows() {
       await until('idle', () => idle(page), END_MS);
     }),
     t('Lag: a created branch shows success only on the server confirmation', async ({ page, shim }) => {
-      await loadPanel(page, 'git'); await watch(page);
+      await loadPanel(page, 'git'); await openBranches(page); await watch(page);
       const name = 'lag-c-' + rid();
       await createVia(page, name);
       await sawYes(page, new RegExp('Branch ' + name + ' created'), 'the success message');
       await sawYes(page, /Creating branch/, 'the pending message');
     }),
     t('Lag: creating an existing branch is refused and never says created', async ({ page }) => {
-      await loadPanel(page, 'git');
+      await loadPanel(page, 'git'); await openBranches(page);
       const name = 'lag-x-' + rid();
       await createVia(page, name);
       await watch(page);
@@ -314,7 +331,7 @@ function lagFlows() {
       await sawNot(page, new RegExp('Branch ' + name + ' created'), 'Branch created');
     }),
     t('Lag: a silent server ends creation with "no answer", not success', async ({ page, shim }) => {
-      await loadPanel(page, 'git');
+      await loadPanel(page, 'git'); await openBranches(page);
       shim.mute = (k) => k === 'branch.state';
       try {
         await have(page, '#f-bname');
@@ -328,7 +345,7 @@ function lagFlows() {
       } finally { shim.mute = null; }
     }),
     t('Lag: a saved snapshot shows success only on the server confirmation', async ({ page }) => {
-      await loadPanel(page, 'snapshots'); await watch(page);
+      await loadPanel(page, 'git'); await watch(page);
       await have(page, '[data-act="call:snapshot.save"]');
       const label = 'lag-ss-' + rid();
       await setField(page, '#f-slabel', label);
@@ -337,7 +354,7 @@ function lagFlows() {
       await until('the snapshot row', () => page.eval(`!!(${rowOf(label)})`), END_MS);
     }),
     t('Lag: a refused snapshot save never says saved', async ({ page, shim }) => {
-      await loadPanel(page, 'snapshots');
+      await loadPanel(page, 'git');
       shim.rewrite = (m) => (m.kind === 'snapshot.create' ? Object.assign({}, m, { sessionId: 'sess_nope' }) : m);
       try {
         await have(page, '[data-act="call:snapshot.save"]'); await watch(page);
@@ -350,7 +367,7 @@ function lagFlows() {
     }),
     t('Lag: restoring a snapshot shows success on confirmation, a refusal shows none', async ({ page, shim, seeded }) => {
       // An editor may not restore (the server says op-denied: that IS a refusal, asserted first).
-      await loadPanel(page, 'snapshots');
+      await loadPanel(page, 'git');
       await have(page, '[data-act="call:snapshot.save"]');
       const lab0 = 'lag-sd-' + rid();
       await setField(page, '#f-slabel', lab0);
@@ -390,7 +407,7 @@ function lagFlows() {
       }
     }),
     t('Lag: a refused switch never says "now on"', async ({ page, shim }) => {
-      await loadPanel(page, 'git');
+      await loadPanel(page, 'git'); await openBranches(page);
       const name = 'lag-sw-' + rid();
       await createVia(page, name);
       shim.rewrite = (m) => (m.kind === 'branch.switch' ? Object.assign({}, m, { name: 'no-such-' + rid() }) : m);
@@ -403,7 +420,7 @@ function lagFlows() {
       } finally { shim.rewrite = null; }
     }),
     t('Lag: a refused delete (branch with children) never says deleted', async ({ page, shim }) => {
-      await loadPanel(page, 'git');
+      await loadPanel(page, 'git'); await openBranches(page);
       const parent = 'lag-dp-' + rid(); const child = 'lag-dc-' + rid();
       await createVia(page, parent);
       shim.sendServer({ kind: 'branch.create', sessionId: shim.state.sessionId, name: child, from: parent });
@@ -417,7 +434,7 @@ function lagFlows() {
       need(await page.eval(`!!(${rowOf(parent)})`), 'the refused branch vanished from the table');
     }),
     t('Lag: two actions in flight, only one refused -> the other still ends with success', async ({ page, shim }) => {
-      await loadPanel(page, 'git');
+      await loadPanel(page, 'git'); await openBranches(page);
       const other = 'lag-rq-' + rid();
       await createVia(page, other);
       const name = 'lag-rn-' + rid();
@@ -445,9 +462,11 @@ function lagFlows() {
       await until('server.set answered', () => idle(page), END_MS);
       need(shim.log.some((c) => c.name === 'server.set'), 'no server.set CALL');
       await loadPanel(page, 'sessions');
-      await have(page, '[data-act="call:lobby.leave"]');
-      await clickSel(page, '[data-act="call:lobby.leave"]');
-      await until('the room is left and the page shows it', () => page.eval(`!document.querySelector('[data-act="call:lobby.leave"]')`), END_MS);
+      await have(page, '[data-act="confirm:lobby.leave"]');
+      await clickSel(page, '[data-act="confirm:lobby.leave"]');
+      need(!shim.log.some((c) => c.name === 'lobby.leave'), 'Leave was sent before the confirmation');
+      await clickSel(page, '[data-act="local:dlg-ok"]');
+      await until('the room is left and the page shows it', () => page.eval(`!document.querySelector('[data-act="confirm:lobby.leave"]')`), END_MS);
       await until('idle', () => idle(page), END_MS);
       need(!shim.state.sessionId, 'still in a session');
     })
@@ -459,13 +478,11 @@ function historyFlows() {
   const t = (name, fn) => [name, async (ctx) => { await prepare(ctx.shim, 'session', ctx.seeded.sid); return lagged(ctx.shim, () => fn(ctx)); }];
   const opsOf = (stack, sid) => (stack.server.sessions.get(sid).ops || []).filter((o) => (o.branch || 'main') === 'main');
   const openHistory = async (page) => {
-    await loadPanel(page, 'activity');
-    await have(page, '[data-act="local:act-mode-history"]');
-    await clickSel(page, '[data-act="local:act-mode-history"]');
+    await loadPanel(page, 'git');
     await have(page, '#hist-list li');
     await until('nothing is busy or loading', () => idle(page), END_MS);
   };
-  const rowsText = (page) => page.eval(`Array.from(document.querySelectorAll('#hist-list li')).map((li) => li.textContent.replace(/\\s+/g, ' ').trim())`);
+  const rowsText = (page) => page.eval(`Array.from(document.querySelectorAll('#hist-list li:not(.snapm)')).map((li) => li.textContent.replace(/\\s+/g, ' ').trim())`);
   return [
     t('Lag: History lists the real authors and ops, filters by author and kind, and ends', async ({ page, shim, stack, seeded }) => {
       seeded.bravo.submit(seeded.ents[1], 'entity.transform', { position: [130, 100, 0] });
@@ -503,6 +520,8 @@ function historyFlows() {
       need(expect.length >= 2, 'the seed has no history for the entity');
       // nothing selected: the call is read-only, answers, and the page says so (no entity query is sent)
       shim.selection = [];
+      await clickSel(page, '[data-act="local:hist-obj"]');
+      await have(page, '[data-act="call:selection"]');
       await clickSel(page, '[data-act="call:selection"]');
       await until('the empty selection is explained', async () => /Nothing is selected/.test(await textOf(page)), END_MS);
       await until('idle', () => idle(page), END_MS);
@@ -530,15 +549,12 @@ function historyFlows() {
       need(shim.sent.length === sent0, 'a malformed object id was sent to the server');
     }),
     t('Lag: History refused by an old server falls back to the feed instead of sticking', async ({ page, shim }) => {
-      await loadPanel(page, 'activity');
-      await have(page, '[data-act="local:act-mode-history"]');
       shim.rewrite = (m) => (m.kind === 'ui.query' && m.view === 'history' ? Object.assign({}, m, { view: 'nonsense' }) : m);
       try {
-        await watch(page);
-        await clickSel(page, '[data-act="local:act-mode-history"]');
-        await sawYes(page, /too old for History/, 'the fallback notice');
-        await have(page, '.feed li');
-        need(!(await page.eval(`!!document.querySelector('#hist-list')`)), 'the history timeline is still drawn');
+        await loadPanel(page, 'git');
+        await until('the fallback notice', async () => /too old for History/.test(await page.eval(`document.getElementById('toasts').innerText`)), END_MS);
+        await have(page, '#hist-list li');
+        need((await page.eval(`document.querySelectorAll('[data-act="local:hist-author"]').length`)) === 0, 'the feed fallback shows author chips it cannot know');
         await until('idle', () => idle(page), END_MS);
       } finally { shim.rewrite = null; }
     })

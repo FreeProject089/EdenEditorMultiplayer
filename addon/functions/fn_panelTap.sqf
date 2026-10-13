@@ -31,6 +31,12 @@
                 missionNamespace setVariable ["EEM_sessionId", _sid];
                 missionNamespace setVariable ["EEM_menuSession", _sid];
                 missionNamespace setVariable ["EEM_listening", false];
+                // The code of a session this client CREATED, bound to that session: the panel
+                // offers it as "copy join code" and never shows it for another session.
+                if (_kind == "session.created") then {
+                    missionNamespace setVariable ["EEM_joinCode", _m getOrDefault ["code", ""]];
+                    missionNamespace setVariable ["EEM_joinCodeSid", _sid];
+                };
             };
         };
     };

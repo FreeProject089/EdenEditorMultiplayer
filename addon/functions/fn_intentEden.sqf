@@ -39,6 +39,7 @@
     private _ti = controlNull;
     private _ok = controlNull;
     private _route2 = "";
+    private _wCnt = 0;
     diag_log text format ["[EEM] intentEden: step wait (attempt 1) world=%1 worldOk=%2 reason=%3", _w, _worldOk, _wr select 1];
     if (!_worldOk) then {
         _msg = format ["Intent world: %1. Click Editor and choose a world yourself.", _wr select 1];
@@ -50,6 +51,15 @@
         _isl = displayNull;
         private _m = findDisplay 0;
         private _eden = !(isNull (findDisplay 313));
+        // The first-launch Welcome display (idd 999999) sits on top of the main menu and eats
+        // clicks: do not spend steps or attempts while it is up (at most 60 s of waiting).
+        if ((!isNull (findDisplay 999999)) && {_wCnt < 40}) then {
+            _wCnt = _wCnt + 1;
+            _t0 = diag_tickTime;
+            _tStep = diag_tickTime;
+            _m = displayNull;
+            if (_wCnt == 1) then { diag_log "[EEM] intentEden: Welcome display is up, waiting for it to close"; };
+        };
         if ((!_eden) && {!isNull _m}) then {
             // FACT (ui_f config.bin, RscDisplayMain >> Controls >> GroupSingleplayer >> Controls >> Editor):
             // idc 142. BI's own Editor spotlight does ctrlactivate (display displayctrl 142)

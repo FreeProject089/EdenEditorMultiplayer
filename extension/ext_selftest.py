@@ -259,6 +259,61 @@ call('connect', 'ws://127.0.0.1:%d' % dead, '', 'client1', 'Tester'); time.sleep
 rc, st = call('state')
 check('dead server: state is down with a reason', st.startswith('down|') and 'tcp connect failed' in st, st)
 
+# ---- 2026-10-06: the join by id that vanished, and the connect that took 2 s ----------------
+def traffic_log():
+    for d in (os.environ.get('TEMP'), os.environ.get('TMP')):
+        if d and os.path.exists(os.path.join(d, 'EEM_traffic.log')):
+            return os.path.join(d, 'EEM_traffic.log')
+    return ''
+def tail_log():
+    f = traffic_log()
+    return open(f, encoding='utf-8', errors='replace').read()[-200000:] if f else ''
+# (1) a frame queued BEFORE connect is neither lost nor reordered: it goes out on the new socket
+before = len(received)
+qf = '{"v":1,"kind":"ui.query","view":"sessions","reqId":901,"clientId":"client1","params":{}}'
+call('send', '"' + qf.replace('"', '""') + '"')
+t0 = time.time()
+rc, out = call('connect', 'ws://127.0.0.1:18090', '', 'client1', 'Tester')
+dt = time.time() - t0
+check('connect returns fast (no wait for the old worker, no engine err 301)', out == 'ok' and dt < 0.4, '%.3f s' % dt)
+time.sleep(2.0)
+check('a frame queued right before connect is delivered after it', any('"reqId":901' in f for f in received[before:]), str(received[before:])[:200])
+# (2) connect again at once, while the previous worker is still alive: still fast, still one socket
+t0 = time.time()
+rc, out = call('connect', 'ws://127.0.0.1:18090', '', 'client1', 'Tester')
+dt = time.time() - t0
+check('back-to-back connect returns fast', out == 'ok' and dt < 0.4, '%.3f s' % dt)
+time.sleep(1.5)
+rc, st = call('state')
+check('back-to-back connect: socket up', st.startswith('up|'), st)
+# (3) a server ping must not park the worker: the next outbound frame leaves at once.
+# (The old wsRecvText looped after a control frame, waiting for a DATA frame, so the outbox
+#  was not flushed until the server said something: measured as the join by id lost.)
+before = len(received)
+conns[-1].sendall(b'\x89\x00')          # server ping
+time.sleep(0.5)
+jf = '{"v":1,"kind":"session.join","sessionId":"sess_idle","clientId":"client1","name":"Tester","caps":["frag"],"since":0}'
+call('send', '"' + jf.replace('"', '""') + '"')
+time.sleep(1.2)
+check('a frame sent after a server ping leaves within 1.2 s', any('sess_idle' in f for f in received[before:]), str(received[before:])[:200])
+before = len(received)
+conns[-1].sendall(b'\x8a\x00')          # server pong
+time.sleep(0.5)
+jf2 = jf.replace('sess_idle', 'sess_idle2')
+call('send', '"' + jf2.replace('"', '""') + '"')
+time.sleep(1.2)
+check('a frame sent after a server pong leaves within 1.2 s', any('sess_idle2' in f for f in received[before:]), str(received[before:])[:200])
+# (4) a frame that can never be sent is logged as DROPPED, whatever its kind
+call('disconnect'); time.sleep(0.5)
+sf = '{"v":1,"kind":"session.join","sessionId":"sess_stale65","clientId":"client1","name":"Tester","caps":["frag"],"since":0}'
+call('send', '"' + sf.replace('"', '""') + '"')
+time.sleep(10.6)
+call('connect', 'ws://127.0.0.1:18090', '', 'client1', 'Tester'); time.sleep(2.0)
+tl = tail_log()
+check('a stale session.join is dropped AND logged with its kind', 'DROP stale frame kind=session.join' in tl, tl[-300:])
+check('the stale join was not sent', not any('sess_stale65' in f for f in received[-20:]), '')
+call('disconnect')
+
 # ---- wss:// support (added 2026-10-07) --------------------------------------------
 for u, want in [('wss://abc.trycloudflare.com', 'wss|abc.trycloudflare.com|443|/'),
                 ('wss://h.example:8443/x/y', 'wss|h.example|8443|/x/y'),
@@ -270,7 +325,7 @@ for u, want in [('wss://abc.trycloudflare.com', 'wss|abc.trycloudflare.com|443|/
 # unreachable TLS host: must report a clear down|<reason>, never block the caller
 t0 = time.time()
 rc, out = call('connect', 'wss://eem-unreachable.invalid/', '', 'client1', 'Tester')
-check('wss connect returns promptly', out == 'ok' and time.time() - t0 < 3.0, out)  # connect() waits up to 2 s for the previous worker
+check('wss connect returns promptly', out == 'ok' and time.time() - t0 < 3.0, out)
 time.sleep(4.0)
 rc, st = call('state')
 check('wss unreachable: state is down with a wss reason', st.startswith('down|') and 'wss' in st, st)

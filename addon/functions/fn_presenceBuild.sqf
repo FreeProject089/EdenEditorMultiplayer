@@ -8,7 +8,7 @@
     // reads and draws them. That is the whole "keep it cheap" requirement.
     //
     //   EEM_peerDraw   clientId -> record {name, col, cam, sel, editPos, editText,
-    //                  seen, upd, selKey, selAt, tag}
+    //                  seen, upd, selKey, selAt, tag, other}
     //   EEM_peerNames  clientId -> name        (the toasts use it, fn_activityFlush)
     //
     // Own presence is skipped (nobody draws themselves). A peer that vanishes from
@@ -40,9 +40,21 @@
                 if !(_nm isEqualType "") then { _nm = _cid; };
                 if ((count _nm) > 32) then { _nm = _nm select [0, 32]; };
                 _names set [_cid, _nm];
+                // The branch this person is on (additive field of presence.state). Everybody
+                // stays visible, but a person working on another copy of the mission is
+                // labelled with it and does not point at objects: their selection and their
+                // editing badge name entities of a copy this scene does not hold.
+                private _pb = _c getOrDefault ["branch", "main"];
+                if (!(_pb isEqualType "")) then { _pb = "main"; };
+                private _mineB = missionNamespace getVariable ["EEM_branch", "main"];
+                private _other = false;
+                if (!(_pb isEqualTo _mineB)) then { _other = true; };
+                private _label = _nm;
+                if (_other) then { _label = format ["%1 [%2]", _nm, _pb]; };
                 private _rec = _prev getOrDefault [_cid, nil];
                 if (isNil "_rec") then { _rec = createHashMap; };
-                _rec set ["name", _nm];
+                _rec set ["name", _label];
+                _rec set ["other", _other];
                 _rec set ["col", [_c getOrDefault ["color", []]] call EEM_fnc_colorParse];
                 // Liveness (see FADE above).
                 private _upd = _c getOrDefault ["updatedAt", nil];
@@ -65,6 +77,7 @@
                 if !(_sel isEqualType []) then { _sel = []; };
                 _sel = _sel select { _x isEqualType "" };
                 if ((count _sel) > 64) then { _sel = _sel select [0, 64]; };
+                if (_other) then { _sel = []; };
                 private _key = _sel joinString ",";
                 if ((_key != (_rec getOrDefault ["selKey", "?"])) || {((_now - (_rec getOrDefault ["selAt", -10])) > 1)}) then {
                     private _items = [];
@@ -86,6 +99,7 @@
                 };
                 // Editing badge.
                 private _ed = _c getOrDefault ["editing", ""];
+                if (_other) then { _ed = ""; };
                 private _editPos = [];
                 if ((_ed isEqualType "") && {_ed != ""}) then {
                     private _ei = [_ed, false] call EEM_fnc_peerItem;

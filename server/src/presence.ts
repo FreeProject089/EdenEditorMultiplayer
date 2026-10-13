@@ -199,7 +199,10 @@ function presenceList(session: SessionState): (PresenceEntry & { name: string; r
     return Object.assign({}, p, {
       name: c ? c.name : p.clientId,
       role: c ? c.role : 'editor',
-      color: (c && c.color) || p.color || defaultColor(p.clientId)
+      color: (c && c.color) || p.color || defaultColor(p.clientId),
+      // Which line of work this member is on. Authoritative: it comes from the
+      // client record that branch.switch writes, never from a presence frame.
+      branch: (c && c.branch) || 'main'
     });
   });
 }

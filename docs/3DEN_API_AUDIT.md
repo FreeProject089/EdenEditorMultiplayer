@@ -745,3 +745,31 @@ without leaving Eden; that the location flag is the only source of the label; th
 of the main-menu button on 16:9 and 21:9. RPT lines to look for: `intentEden: route: Editor found by idc 142`,
 `route: island display found by idc 101/24691/1`, `pick: selected row N by lbData`, `pick: Continue activated`,
 `edenLeave: scripted: display 316 is up`, `menuScene: location labels ... were`, `mainButton: EEM button on top`.
+
+## First launch: the Welcome display (config facts, 2026-10-06, NOT yet an engine run)
+
+Read with `tools/arma_config_dump.py` from `ui_f.pbo` (config.bin, `scripts\GUI\RscDisplayMain.sqf`,
+`scripts\GUI\RscDisplayWelcome.sqf`) and `functions_f.pbo` (`GUI\fn_showWelcomeScreen.sqf`).
+
+| Fact | Value |
+|---|---|
+| Display | `RscDisplayWelcome`, `idd = 999999`, onLoad/onUnload through `BIS_fnc_initDisplay` (script `RscDisplayWelcome.sqf`) |
+| Continue | `class ButtonContinue : RscButtonMenuOK`, base `RscButtonMenuOK` has `idc = 1`, `default = 1`, shortcuts Enter (28) / Space (57) / NumEnter (156). Text `$STR_A3_RscDisplayWelcome_ButtonContinue`. No `action` in config: the native OK action closes the display |
+| Other controls | Title idc 1000, group idc 2300 (text 1100, spoiler 1101, text 2 1102), Picture 998, backgrounds 1080/1081 |
+| Who opens it | `RscDisplayMain.sqf` onLoad: `[_display] call bis_fnc_showWelcomeScreen`; the function does `_display createDisplay "RscDisplayWelcome"`, so it is a CHILD of display 0 (display 0 still exists, `findDisplay 0` is not null, but clicks on it are blocked while the child is up) |
+| When | not in autotest, `uiNamespace bis_fnc_showWelcomeScreen_shown` false, and on Windows full game `profileNamespace BIS_welcomeScreenShown <= 0` (a NEW profile). Opening it sets `BIS_welcomeScreenShown` in profileNamespace (saved), so it appears once per profile |
+| Related | no EULA / data-collection display exists in `ui_f.pbo` configs; only `RscDisplayIntro` (idd -1 intro video) and `RscDisplayWelcome`. The Welcome screen is the only first-run gate found |
+
+Consequence for EEM: with a new profile the main menu loads, Welcome opens over it and `-editor`
+is not honoured. Fix in `fn_mainButton` (intent pending and autoEden only): `ctrlActivate (display 999999 displayCtrl 1)`,
+fallback `closeDisplay 1` on the 3rd try, decision in `EEM_fnc_welcomePlan` (AT43), then `fn_intentEden`.
+`fn_intentEden` does not spend steps while display 999999 is up.
+
+OPEN QUESTION: the RPT of the 16:55 run showed `preStart: mainButton spawned` and NEVER `main: hook ready`, i.e. the
+spawned script did not execute even its first line within 20 s. It is not the `findDisplay 0` wait (that code is after
+the first log line). Either the scheduler was not running scripts spawned from preStart in that state, or they were
+dropped. Not provable without a run. RPT lines for the next fresh-profile run: `[EEM] preStart: mainButton spawned`,
+`[EEM] main: hook ready (profile=...`, `[EEM] main: intent read, pending=true`, `[EEM] mainButton: waiting display0=... welcome=true`
+(every 5 s), `[EEM] welcome: RscDisplayWelcome is up`, `[EEM] welcome: closing it for the launch intent, try 1`,
+`[EEM] welcome: display is gone`, `[EEM] welcome: closed, starting intentEden`, then the `intentEden: step ...` lines.
+If `main: hook ready` is still missing, the thread never starts: the fallback is `preInit` respawn / `init3DEN`.

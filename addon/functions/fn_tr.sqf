@@ -155,6 +155,7 @@ if (isNil "_t") then {
         ["en.act.identityBadColor", "the color must look like #rrggbb or #rrggbbaa"],
         ["en.act.badView", "unknown console view"],
         ["en.act.consoleFailed", "the web console could not be opened"],
+        ["en.panel.msg.noObject", "That object is not in your scene (it may be hidden by a missing mod)."],
         ["fr.action.close", "Fermer"],
         ["fr.msg.alreadyConnected", "deja connecte"],
         ["fr.msg.connecting", "connexion..."],
@@ -275,7 +276,8 @@ if (isNil "_t") then {
         ["fr.act.identityBadName", "le nom est vide une fois les caractères non imprimables retirés"],
         ["fr.act.identityBadColor", "la couleur doit ressembler à #rrggbb ou #rrggbbaa"],
         ["fr.act.badView", "vue de console inconnue"],
-        ["fr.act.consoleFailed", "la console web n'a pas pu être ouverte"]
+        ["fr.act.consoleFailed", "la console web n'a pas pu être ouverte"],
+        ["fr.panel.msg.noObject", "Cet objet n'est pas dans votre scène (il peut être masqué par un mod manquant)."]
     ];
     missionNamespace setVariable ["EEM_trTable", _t];
     diag_log text format ["[EEM] tr: table built, %1 entries", count _t];

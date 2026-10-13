@@ -14,6 +14,7 @@
 <link rel="stylesheet" href="/launcher.css" />
 </head>
 <body>
+<a class="skip" href="#desk" data-i18n="launcher.a11y.skip">Aller au contenu</a>
 
 <!-- ACETATE. The launcher is a mission-planning table: printed map sheets on a
      dark chart table, one transparent acetate overlay per collaborator. Colours,
@@ -49,7 +50,7 @@
 
 <div class="table" id="app">
 
-  <!-- ── left rail: the acetate tabs ─────────────────────────────────── -->
+  <!-- ── left rail: four tabs, then a small Help group ───────────────── -->
   <aside class="rail">
     <div class="brand">
       <svg class="brand__mark" aria-hidden="true"><use href="#i-logo" /></svg>
@@ -66,25 +67,31 @@
       <button class="tab" role="tab" type="button" data-view="sessions" id="tab-sessions" aria-selected="false" aria-controls="view-sessions">
         <svg class="tab__ico" aria-hidden="true"><use href="#i-sessions" /></svg><span class="tab__txt" data-i18n="launcher.sessions.title">Sessions</span>
       </button>
-      <button class="tab" role="tab" type="button" data-view="console" id="tab-console" aria-selected="false" aria-controls="view-console">
-        <svg class="tab__ico" aria-hidden="true"><use href="#i-console" /></svg><span class="tab__txt" data-i18n="launcher.nav.console">Console</span>
-      </button>
       <button class="tab" role="tab" type="button" data-view="mods" id="tab-mods" aria-selected="false" aria-controls="view-mods">
         <svg class="tab__ico" aria-hidden="true"><use href="#i-mods" /></svg><span class="tab__txt" data-i18n="launcher.mods.title">Mods</span>
       </button>
       <button class="tab" role="tab" type="button" data-view="setup" id="tab-setup" aria-selected="false" aria-controls="view-setup">
         <svg class="tab__ico" aria-hidden="true"><use href="#i-setup" /></svg><span class="tab__txt" data-i18n="launcher.nav.setup">Réglages</span>
       </button>
-      <button class="tab" role="tab" type="button" data-view="logs" id="tab-logs" aria-selected="false" aria-controls="view-logs">
-        <svg class="tab__ico" aria-hidden="true"><use href="#i-logs" /></svg><span class="tab__txt" data-i18n="launcher.logs.title">Journaux</span>
-      </button>
-      <button class="tab" role="tab" type="button" data-view="docs" id="tab-docs" aria-selected="false" aria-controls="view-docs">
-        <svg class="tab__ico" aria-hidden="true"><use href="#i-docs" /></svg><span class="tab__txt" data-i18n="launcher.nav.docs">Documentation</span>
-      </button>
-      <button class="tab" role="tab" type="button" data-view="about" id="tab-about" aria-selected="false" aria-controls="view-about">
-        <svg class="tab__ico" aria-hidden="true"><use href="#i-about" /></svg><span class="tab__txt" data-i18n="launcher.nav.about">À propos</span>
-      </button>
     </nav>
+
+    <div class="rail__help">
+      <span class="rail__label" id="railHelpLabel" data-i18n="launcher.nav.help">Aide</span>
+      <nav class="tabs tabs--help" role="tablist" aria-orientation="vertical" aria-labelledby="railHelpLabel">
+        <button class="tab" role="tab" type="button" data-view="logs" id="tab-logs" aria-selected="false" aria-controls="view-logs">
+          <svg class="tab__ico" aria-hidden="true"><use href="#i-logs" /></svg><span class="tab__txt" data-i18n="launcher.logs.title">Journaux</span>
+        </button>
+        <button class="tab" role="tab" type="button" data-view="docs" id="tab-docs" aria-selected="false" aria-controls="view-docs">
+          <svg class="tab__ico" aria-hidden="true"><use href="#i-docs" /></svg><span class="tab__txt" data-i18n="launcher.nav.docs">Documentation</span>
+        </button>
+        <button class="tab" role="tab" type="button" data-view="about" id="tab-about" aria-selected="false" aria-controls="view-about">
+          <svg class="tab__ico" aria-hidden="true"><use href="#i-about" /></svg><span class="tab__txt" data-i18n="launcher.nav.about">À propos</span>
+        </button>
+        <button class="tab" role="tab" type="button" data-view="console" id="tab-console" aria-selected="false" aria-controls="view-console">
+          <svg class="tab__ico" aria-hidden="true"><use href="#i-console" /></svg><span class="tab__txt" data-i18n="launcher.nav.console">Console</span>
+        </button>
+      </nav>
+    </div>
 
     <div class="rail__foot">
       <button class="langbtn mono" id="btnLang" type="button" data-i18n-title="launcher.nav.langTitle" title="Langue">FR</button>
@@ -94,159 +101,154 @@
 
   <div class="stage">
 
-    <!-- ── ticker tape: live state, monospace ─────────────────────────── -->
+    <!-- ── ticker tape: which server, and its state ───────────────────── -->
     <header class="ticker" role="status" data-i18n-aria="launcher.tk.aria" aria-label="État">
-      <span class="tk"><span class="tk__k" data-i18n="launcher.tk.server">SERVEUR</span>
-        <span class="chip" id="serverState" data-state="unknown" data-i18n="launcher.server.unknown">Serveur : inconnu</span></span>
+      <button class="tk tk--srv" id="tkServer" type="button" data-scope="local" data-i18n-title="launcher.tk.serverTitle" title="Choisir le serveur">
+        <span class="scope" id="tkScope" data-scope="local">LOCAL</span>
+        <span class="tk__v tk__v--name" id="tkSrvName">—</span>
+        <span class="chip" id="serverState" data-state="unknown" data-i18n="launcher.server.unknown">Serveur : inconnu</span>
+      </button>
       <span class="tk"><span class="tk__k" data-i18n="launcher.tk.latency">LATENCE</span> <span class="tk__v" id="tkLatency">—</span>
         <svg class="spark" id="tkSpark" viewBox="0 0 60 14" preserveAspectRatio="none" aria-hidden="true"><polyline id="tkSparkLine" points="" /></svg></span>
-      <span class="tk"><span class="tk__k" data-i18n="launcher.tk.rev">RÉV</span> <span class="tk__v" id="tkRev">—</span></span>
+      <span class="tk" id="tkRevWrap" hidden><span class="tk__k" data-i18n="launcher.tk.rev">RÉV</span> <span class="tk__v" id="tkRev">—</span></span>
       <span class="tk"><span class="tk__k" data-i18n="launcher.tk.mod">MOD</span> <span class="tk__v" id="tkMod" data-state="unknown">—</span></span>
       <button class="tk tk--end tk--copy" id="tkCopy" type="button" data-i18n-title="launcher.tk.copy" title="Copier la ligne -mod=">
         <span class="tk__k" data-i18n="launcher.tk.args">-MOD=</span> <span class="tk__v tk__v--trim" id="tkArg">—</span>
         <svg class="ico" aria-hidden="true"><use href="#i-copy" /></svg></button>
     </header>
+    <main class="desk" id="desk" tabindex="-1">
 
-    <main class="desk" id="desk">
-
-      <!-- ═══════════════ PLAY ═══════════════ -->
+      <!-- ═══════════════ PLAY: pick a server, Host / Join / Solo, go ═══════════════ -->
       <section class="view" id="view-play" data-view="play" role="tabpanel" aria-labelledby="tab-play">
         <header class="view__head">
           <h1 class="display" data-i18n="launcher.nav.play">Jouer</h1>
-          <p class="lede"><span data-i18n="launcher.hero.tag1">Éditeur Eden collaboratif en temps réel pour Arma 3.</span>
-            <span data-i18n="launcher.hero.tag2">Un serveur autoritaire ordonne chaque changement : deux personnes ne se battent jamais pour le même objet.</span></p>
+          <p class="lede" data-i18n="launcher.play.lede">Choisissez un serveur, puis rejoignez ou hébergez une session.</p>
         </header>
 
-        <div class="cols cols--play">
-          <article class="sheet sheet--map">
-            <header class="sheet__head">
-              <h2 class="sheet__title" data-i18n="launcher.play.pre">Vérifications</h2>
-              <span class="stamp" id="serverStamp" data-state="unknown" data-i18n="launcher.server.unknown">Serveur : inconnu</span>
-            </header>
-            <ul class="checks" id="pfList">
-              <li class="check" id="pfArma" data-state="unknown">
-                <span class="check__mark" aria-hidden="true"></span>
-                <span class="check__label" data-i18n="launcher.pf.arma">Arma 3 trouvé</span>
-                <span class="check__val mono" id="pfArmaVal">—</span>
-              </li>
-              <li class="check" id="pfMod" data-state="unknown">
-                <span class="check__mark" aria-hidden="true"></span>
-                <span class="check__label" data-i18n="launcher.pf.mod">@EEM installé et à jour</span>
-                <span class="check__val mono" id="pfModVal">—</span>
-                <button class="btn btn--sm check__fix" type="button" id="pfModFix" hidden data-i18n="launcher.pf.fix.btn">Installer</button>
-              </li>
-              <li class="check" id="pfExt" data-state="unknown">
-                <span class="check__mark" aria-hidden="true"></span>
-                <span class="check__label" data-i18n="launcher.pf.ext">Extension dans @EEM</span>
-                <span class="check__val mono" id="pfExtVal">—</span>
-                <button class="btn btn--sm check__fix" type="button" id="pfExtFix" hidden data-i18n="launcher.pf.fix.btn">Installer</button>
-              </li>
-              <li class="check" id="pfBE" data-state="unknown">
-                <span class="check__mark" aria-hidden="true"></span>
-                <span class="check__label" data-i18n="launcher.pf.be">BattlEye désactivé</span>
-                <span class="check__val mono" id="pfBEVal">—</span>
-              </li>
-              <li class="check" id="pfServer" data-state="unknown">
-                <span class="check__mark" aria-hidden="true"></span>
-                <span class="check__label" data-i18n="launcher.pf.server">Serveur de sessions joignable</span>
-                <span class="check__val mono" id="pfServerVal">—</span>
-              </li>
-              <li class="check" id="pfMods" data-state="unknown">
-                <span class="check__mark" aria-hidden="true"></span>
-                <span class="check__label" data-i18n="launcher.pf.mods">Mods résolus</span>
-                <span class="check__val mono" id="pfModsVal">—</span>
-              </li>
-            </ul>
-          </article>
-
-          <article class="sheet sheet--go">
-            <h2 class="sheet__title" data-i18n="launcher.play.mode">Mode</h2>
-            <div class="modes" role="radiogroup" data-i18n-aria="launcher.play.mode" aria-label="Mode">
-              <button class="mode" type="button" role="radio" id="modeSolo" data-mode="solo" aria-checked="true" data-i18n="launcher.play.modeSolo">Eden solo</button>
-              <button class="mode" type="button" role="radio" id="btnHost" data-mode="host" aria-checked="false" data-i18n="launcher.play.modeHost">Héberger</button>
-              <button class="mode" type="button" role="radio" id="modeJoin" data-mode="join" aria-checked="false" data-i18n="launcher.play.modeJoin">Rejoindre</button>
-            </div>
-            <p class="hint hint--play" id="playHint" data-i18n="launcher.play.hintSolo">Lance Arma 3 avec vos mods activés et ouvre l'éditeur Eden.</p>
-            <button class="stampbtn" id="btnPlay" type="button" data-mode="solo">
-              <span class="stampbtn__row">
-                <span class="stampbtn__word" id="playWord" data-i18n="launcher.play.go">Jouer</span>
-                <svg class="stampbtn__go" aria-hidden="true"><use href="#i-go" /></svg>
-              </span>
-              <span class="stampbtn__sub" id="playSub">-mod=@EEM</span>
+        <!-- first run: where is the server? -->
+        <article class="sheet sheet--form firstrun" id="firstRun" hidden>
+          <header class="sheet__head">
+            <h2 class="sheet__title" data-i18n="launcher.first.title">Où est le serveur ?</h2>
+            <button class="btn btn--ghost btn--sm" id="btnFirstDismiss" type="button" data-i18n="launcher.first.dismiss">Plus tard</button>
+          </header>
+          <p class="note note--tight" data-i18n="launcher.first.lead">EEM a besoin d'un serveur pour relier les joueurs. Choisissez comment commencer.</p>
+          <div class="firstrun__opts">
+            <button class="firstopt" id="btnFirstFriend" type="button">
+              <b data-i18n="launcher.first.friend">Un ami m'a donné une adresse</b>
+              <span data-i18n="launcher.first.friendSub">Collez-la, c'est tout.</span>
             </button>
-            <ol class="steps" id="installSteps" hidden></ol>
-          </article>
-        </div>
-
-        <section class="recent">
-          <h2 class="minor" data-i18n="launcher.play.recent">Sessions récentes</h2>
-          <ul class="folds" id="recentList"></ul>
-          <div class="emptybox" id="recentEmpty">
-            <svg class="emptybox__ico emptybox__ico--logo" aria-hidden="true"><use href="#i-logo" /></svg>
-            <p class="emptybox__t" data-i18n="launcher.play.recentEmpty">Aucune session rejointe pour l'instant.</p>
-            <button class="btn btn--ghost btn--sm" id="btnRecentGo" type="button" data-i18n="launcher.play.recentGo">Voir les sessions</button>
+            <button class="firstopt" id="btnFirstHost" type="button">
+              <b data-i18n="launcher.first.host">Héberger sur ce PC</b>
+              <span data-i18n="launcher.first.hostSub">Vos amis se connectent à votre PC.</span>
+            </button>
+            <button class="firstopt" id="btnFirstLocal" type="button">
+              <b data-i18n="launcher.first.local">Tester seul sur ce PC</b>
+              <span data-i18n="launcher.first.localSub">Serveur local, sans réseau.</span>
+            </button>
           </div>
-        </section>
-      </section>
+        </article>
 
-      <!-- ═══════════════ SESSIONS ═══════════════ -->
-      <section class="view" id="view-sessions" data-view="sessions" role="tabpanel" aria-labelledby="tab-sessions" hidden>
-        <header class="view__head view__head--row">
-          <div>
-            <h1 class="display" data-i18n="launcher.sessions.title">Sessions</h1>
+        <!-- launch progress: only after something was sent to Arma -->
+        <article class="sheet sheet--map launchcard" id="launchCard" hidden>
+          <header class="sheet__head">
+            <h2 class="sheet__title" data-i18n="launcher.launch.title">Lancement</h2>
+            <span class="stamp" id="launchStamp" data-state="info">—</span>
+          </header>
+          <ol class="lsteps" id="launchSteps">
+            <li class="lstep" data-step="spawned" data-state="todo"><span class="lstep__mark" aria-hidden="true"></span><span data-i18n="launcher.launch.s.spawned">Lancement envoyé</span></li>
+            <li class="lstep" data-step="intent-read" data-state="todo"><span class="lstep__mark" aria-hidden="true"></span><span data-i18n="launcher.launch.s.intent-read">Arma a lu la demande</span></li>
+            <li class="lstep" data-step="eden-open" data-state="todo"><span class="lstep__mark" aria-hidden="true"></span><span data-i18n="launcher.launch.s.eden-open">Eden est ouvert</span></li>
+            <li class="lstep" data-step="joined" data-state="todo"><span class="lstep__mark" aria-hidden="true"></span><span data-i18n="launcher.launch.s.joined">Vous êtes dans la session</span></li>
+          </ol>
+          <p class="launch__keep" id="launchKeep">
+            <b data-i18n="launcher.launch.keep">Gardez cette fenêtre ouverte.</b>
+            <span data-i18n="launcher.launch.click">Cliquez sur la fenêtre d'Arma et n'y touchez plus jusqu'à l'ouverture d'Eden (1 à 2 minutes).</span>
+          </p>
+          <p class="status" id="launchMsg" role="status" hidden></p>
+          <div class="btnrow btnrow--tight">
+            <button class="btn btn--primary btn--sm" id="btnLaunchRetry" type="button" hidden data-i18n="launcher.launch.retry">Réessayer</button>
+            <button class="btn btn--secondary btn--sm" id="btnLaunchConsole" type="button" hidden data-i18n="launcher.host.openConsole">Ouvrir la console</button>
+            <button class="btn btn--ghost btn--sm" id="btnLaunchClose" type="button" hidden data-i18n="launcher.launch.close">Fermer cette session vide</button>
+            <button class="btn btn--ghost btn--sm" id="btnLaunchDismiss" type="button" data-i18n="launcher.launch.dismiss">Fermer</button>
           </div>
-          <div class="tools">
-            <input class="input input--sm" id="lobbySearch" type="search" data-i18n-ph="launcher.sessions.filter" placeholder="Filtrer…" autocomplete="off" />
-            <button class="btn btn--icon" id="btnRefresh" type="button" data-i18n-title="launcher.sessions.refresh" data-i18n-aria="launcher.sessions.refresh" aria-label="Rafraîchir la liste" title="Rafraîchir la liste"><svg class="ico" aria-hidden="true"><use href="#i-refresh" /></svg></button>
-          </div>
-        </header>
+        </article>
 
-        <div class="cols cols--sessions">
-          <div class="cols__main">
-            <ul class="lobbies" id="lobbyList"></ul>
-            <div class="emptybox" id="lobbyEmpty" hidden>
-              <svg class="emptybox__ico emptybox__ico--logo" aria-hidden="true"><use href="#i-logo" /></svg>
-              <p class="emptybox__t" data-i18n="launcher.sessions.empty">Aucun lobby public. Hébergez-en un, ou rejoignez avec un code.</p>
+        <!-- step 1: the server. One selector, here and nowhere else. -->
+        <article class="sheet sheet--form srvcard" id="srvCard">
+          <div class="srvcur">
+            <span class="scope" id="srvScope" data-scope="local">LOCAL</span>
+            <div class="srvcur__txt">
+              <b id="srvCurName">—</b>
+              <span class="mono" id="srvCurUrl">—</span>
             </div>
-            <p class="emptybox__t" id="lobbyScopeNote" data-i18n="launcher.sessions.scopeNote" hidden>Seuls les lobbies publics sont listés.</p>
+            <span class="chip" id="srvCurState" data-state="unknown">—</span>
+            <button class="btn btn--secondary btn--sm" id="btnSrvToggle" type="button" aria-expanded="false" aria-controls="srvPicker" data-i18n="launcher.srv.change">Changer de serveur</button>
           </div>
-
-          <div class="cols__side">
-            <article class="sheet sheet--form" id="joinSheet">
-              <h2 class="sheet__title" data-i18n="launcher.sessions.joinTitle">Rejoindre</h2>
-              <div class="pick" id="joinPick"></div>
+          <div class="srvpick" id="srvPicker" hidden>
+            <ul class="srvopts" id="srvOpts" role="radiogroup" data-i18n-aria="launcher.srv.card" aria-label="Serveur"></ul>
+            <div class="srvadd">
               <label class="field">
-                <span data-i18n="launcher.sessions.codeLabel">Code</span>
-                <input class="input input--code mono" id="joinCode" placeholder="ABC123" maxlength="12" autocomplete="off" />
+                <span data-i18n="launcher.srv.addLabel">Ajouter un serveur</span>
+                <input class="input mono" id="srvAddr" maxlength="200" autocomplete="off" spellcheck="false" data-i18n-ph="launcher.srv.addPh" placeholder="eem.exemple.org:8090 ou wss://…" />
+                <small class="field__hint" id="srvAddNote"></small>
               </label>
-              <label class="field" id="passwordField" hidden>
-                <span data-i18n="launcher.sessions.password">Mot de passe</span>
-                <input class="input" id="joinPassword" type="password" placeholder="••••" autocomplete="off" />
-              </label>
-              <button class="btn btn--primary btn--wide" id="btnJoinCode" type="button" data-i18n="launcher.sessions.join">Rejoindre</button>
-              <p class="status" id="joinStatus" role="status" hidden></p>
-            </article>
+              <div class="srvadd__row">
+                <input class="input" id="srvName" maxlength="60" autocomplete="off" data-i18n-ph="launcher.srv.namePh" data-i18n-aria="launcher.srv.name" aria-label="Nom" placeholder="Nom (facultatif)" />
+                <button class="btn btn--primary btn--sm" id="srvAdd" type="button" data-i18n="launcher.srv.addGo">Ajouter et utiliser</button>
+                <button class="btn btn--ghost btn--sm" id="srvRefresh" type="button" data-i18n="launcher.srv.refresh">Actualiser</button>
+              </div>
+            </div>
+            <p class="status" id="srvStatus" role="status" hidden></p>
+          </div>
+        </article>
 
-            <article class="sheet sheet--form" id="hostSheet">
-              <h2 class="sheet__title" data-i18n="launcher.host.title">Héberger une session</h2>
-              <label class="field">
-                <span data-i18n="launcher.host.name">Titre de la session</span>
-                <input class="input" id="hostTitle" maxlength="60" autocomplete="off" data-i18n-ph="launcher.host.namePh" placeholder="Opération Blackfish" />
-              </label>
-              <div class="field">
-                <span data-i18n="launcher.host.visibility">Visibilité</span>
-                <div class="seg seg--fill" role="group" data-i18n-aria="launcher.host.visibility" aria-label="Visibilité">
-                  <button class="seg__b" type="button" data-visibility="public" aria-pressed="true" data-i18n="launcher.host.public">Publique</button>
-                  <button class="seg__b" type="button" data-visibility="private" aria-pressed="false" data-i18n="launcher.host.private">Privée</button>
-                </div>
-                <small class="field__hint" id="hostVisHint"></small>
+        <!-- step 2: what do you want to do? Three choices, one big button. -->
+        <div class="cols cols--play" id="playCols" role="radiogroup" data-i18n-aria="launcher.play.choose" aria-label="Que voulez-vous faire ?">
+
+          <article class="sheet sheet--form pcard" id="cardJoin" data-mode="join">
+            <button class="pcard__pick" type="button" role="radio" id="modeJoin" data-mode="join" aria-checked="false">
+              <span class="pcard__dot" aria-hidden="true"></span><span class="sheet__title" data-i18n="launcher.play.modeJoin">Rejoindre</span>
+            </button>
+            <label class="field">
+              <span data-i18n="launcher.sessions.codeLabel">Code</span>
+              <input class="input input--code mono" id="joinCode" placeholder="ABC123" maxlength="12" autocomplete="off" />
+            </label>
+            <label class="field" id="playPwField" hidden>
+              <span data-i18n="launcher.sessions.password">Mot de passe</span>
+              <input class="input" id="playPassword" type="password" placeholder="••••" autocomplete="off" />
+            </label>
+            <div class="pcard__sub">
+              <h3 class="minor" data-i18n="launcher.play.recent">Sessions récentes</h3>
+              <button class="btn btn--ghost btn--sm" id="btnRecentGo" type="button" data-i18n="launcher.play.recentGo">Toutes les sessions</button>
+            </div>
+            <ul class="recents" id="recentList"></ul>
+            <p class="hint" id="recentEmpty" data-i18n="launcher.play.recentEmpty">Aucune session rejointe pour l'instant.</p>
+          </article>
+
+          <article class="sheet sheet--form pcard" id="cardHost" data-mode="host">
+            <button class="pcard__pick" type="button" role="radio" id="modeHost" data-mode="host" aria-checked="false">
+              <span class="pcard__dot" aria-hidden="true"></span><span class="sheet__title" data-i18n="launcher.play.modeHost">Héberger</span>
+            </button>
+            <label class="field">
+              <span data-i18n="launcher.host.name">Titre de la session</span>
+              <input class="input" id="hostTitle" maxlength="60" autocomplete="off" data-i18n-ph="launcher.host.namePh" placeholder="Opération Blackfish" />
+            </label>
+            <div class="field">
+              <span data-i18n="launcher.host.visibility">Visibilité</span>
+              <div class="seg seg--fill" role="group" data-i18n-aria="launcher.host.visibility" aria-label="Visibilité">
+                <button class="seg__b" type="button" data-visibility="public" aria-pressed="true" data-i18n="launcher.host.public">Publique</button>
+                <button class="seg__b" type="button" data-visibility="private" aria-pressed="false" data-i18n="launcher.host.private">Privée</button>
               </div>
-              <div class="field">
-                <label for="hostWorld"><span data-i18n="launcher.host.world">Terrain</span></label>
-                <select class="input" id="hostWorld"></select>
-                <input class="input" id="hostWorldOther" maxlength="64" autocomplete="off" hidden data-i18n-ph="launcher.host.worldOtherPh" placeholder="worldName exact, ex. Chernarus" />
-                <small class="field__hint" id="hostWorldNote"></small>
-              </div>
+              <small class="field__hint" id="hostVisHint"></small>
+            </div>
+            <div class="field">
+              <label for="hostWorld"><span data-i18n="launcher.host.world">Terrain</span></label>
+              <select class="input" id="hostWorld"></select>
+              <input class="input" id="hostWorldOther" maxlength="64" autocomplete="off" hidden data-i18n-ph="launcher.host.worldOtherPh" data-i18n-aria="launcher.host.world" aria-label="Terrain" placeholder="worldName exact, ex. Chernarus" />
+              <small class="field__hint" id="hostWorldNote"></small>
+            </div>
+            <details class="more" id="hostMore">
+              <summary data-i18n="launcher.host.more">Plus d'options</summary>
               <div class="fieldrow">
                 <label class="field">
                   <span data-i18n="launcher.host.max">Joueurs maximum</span>
@@ -263,16 +265,111 @@
               <label class="check-line">
                 <input type="checkbox" id="hostLaunch" checked /> <span data-i18n="launcher.host.launch">puis lancer Arma</span>
               </label>
-              <button class="btn btn--primary btn--wide" id="btnHostCreate" type="button" data-i18n="launcher.host.create">Créer la session</button>
-              <p class="status" id="hostStatus" role="status" hidden></p>
-              <div class="created" id="hostResult" hidden>
-                <span class="created__k" data-i18n="launcher.host.codeIs">Code à partager</span>
-                <code class="created__v mono" id="hostResultCode"></code>
-                <div class="btnrow btnrow--tight">
-                  <button class="btn btn--ghost btn--sm" id="btnHostCopy" type="button" data-i18n="launcher.host.copyCode">Copier le code</button>
-                  <button class="btn btn--secondary btn--sm" id="btnHostConsole" type="button" data-i18n="launcher.host.openConsole">Ouvrir la console</button>
-                </div>
+            </details>
+            <p class="status" id="hostStatus" role="status" hidden></p>
+            <div class="created" id="hostResult" hidden>
+              <span class="created__k" data-i18n="launcher.host.codeIs">Code à partager</span>
+              <code class="created__v mono" id="hostResultCode"></code>
+              <div class="btnrow btnrow--tight">
+                <button class="btn btn--ghost btn--sm" id="btnHostCopy" type="button" data-i18n="launcher.host.copyCode">Copier le code</button>
+                <button class="btn btn--secondary btn--sm" id="btnHostConsole" type="button" data-i18n="launcher.host.openConsole">Ouvrir la console</button>
               </div>
+            </div>
+          </article>
+
+          <article class="sheet sheet--map sheet--go" id="cardGo">
+           <div class="go__info">
+            <button class="pcard__pick" type="button" role="radio" id="modeSolo" data-mode="solo" aria-checked="true">
+              <span class="pcard__dot" aria-hidden="true"></span><span class="sheet__title" data-i18n="launcher.play.modeSolo">Eden solo</span>
+            </button>
+            <p class="hint" data-i18n="launcher.play.soloSub">Ouvre Eden avec vos mods, sans session.</p>
+
+            <div class="ready">
+              <div class="ready__head">
+                <span class="ready__t" data-i18n="launcher.play.pre">Vérifications</span>
+                <span class="stamp stamp--sm" id="readyStamp" data-state="unknown" data-i18n="launcher.pf.checking">Vérification…</span>
+              </div>
+              <ul class="checks" id="pfList">
+                <li class="check" id="pfArma" data-state="unknown" hidden>
+                  <span class="check__mark" aria-hidden="true"></span>
+                  <span class="check__label" data-i18n="launcher.pf.armaBad">Arma 3 est introuvable</span>
+                  <span class="check__val mono" id="pfArmaVal">—</span>
+                  <button class="btn btn--sm check__fix" type="button" id="pfArmaFix" data-i18n="launcher.pf.fix.folder">Choisir le dossier</button>
+                </li>
+                <li class="check" id="pfMod" data-state="unknown" hidden>
+                  <span class="check__mark" aria-hidden="true"></span>
+                  <span class="check__label" id="pfModLabel" data-i18n="launcher.pf.mod">EEM installé</span>
+                  <span class="check__val mono" id="pfModVal">—</span>
+                  <button class="btn btn--sm check__fix" type="button" id="pfModFix" data-i18n="launcher.pf.fix.btn">Installer</button>
+                </li>
+                <li class="check" id="pfServer" data-state="unknown" hidden>
+                  <span class="check__mark" aria-hidden="true"></span>
+                  <span class="check__label" data-i18n="launcher.pf.serverDown">Le serveur ne répond pas</span>
+                  <span class="check__val mono" id="pfServerVal">—</span>
+                  <button class="btn btn--sm check__fix" type="button" id="pfServerFix" data-i18n="launcher.pf.fix.server">Choisir un serveur</button>
+                </li>
+                <li class="check" id="pfMods" data-state="unknown" hidden>
+                  <span class="check__mark" aria-hidden="true"></span>
+                  <span class="check__label" data-i18n="launcher.pf.mods">Mods à vérifier</span>
+                  <span class="check__val mono" id="pfModsVal">—</span>
+                </li>
+              </ul>
+              <p class="ready__ok" id="pfReady" hidden data-i18n="launcher.pf.ready">Prêt à jouer</p>
+            </div>
+           </div>
+
+           <div class="go__act">
+            <p class="hint hint--play" id="playHint" data-i18n="launcher.play.hintSolo">Lance Arma 3 avec vos mods activés et ouvre l'éditeur Eden.</p>
+            <button class="stampbtn" id="btnPlay" type="button" data-mode="solo">
+              <span class="stampbtn__row">
+                <span class="stampbtn__word" id="playWord" data-i18n="launcher.play.go">Jouer</span>
+                <svg class="stampbtn__go" aria-hidden="true"><use href="#i-go" /></svg>
+              </span>
+              <span class="stampbtn__sub" id="playSub">-mod=@EEM</span>
+            </button>
+            <button class="btn btn--ghost btn--sm" id="btnPlayAnyway" type="button" hidden data-i18n="launcher.play.anyway">Jouer quand même</button>
+            <p class="status" id="playStatus" role="status" hidden></p>
+            <ol class="steps" id="installSteps" hidden></ol>
+           </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- ═══════════════ SESSIONS: browse and join ═══════════════ -->
+      <section class="view" id="view-sessions" data-view="sessions" role="tabpanel" aria-labelledby="tab-sessions" hidden>
+        <header class="view__head view__head--row">
+          <div>
+            <h1 class="display" data-i18n="launcher.sessions.title">Sessions</h1>
+          </div>
+          <div class="tools">
+            <input class="input input--sm" id="lobbySearch" type="search" data-i18n-ph="launcher.sessions.filter" data-i18n-aria="launcher.sessions.filterAria" aria-label="Filtrer les sessions" placeholder="Filtrer…" autocomplete="off" />
+            <button class="btn btn--icon" id="btnRefresh" type="button" data-i18n-title="launcher.sessions.refresh" data-i18n-aria="launcher.sessions.refresh" aria-label="Rafraîchir la liste" title="Rafraîchir la liste"><svg class="ico" aria-hidden="true"><use href="#i-refresh" /></svg></button>
+            <button class="btn btn--secondary btn--sm" id="btnSessHost" type="button" data-i18n="launcher.sessions.hostBtn">Héberger une session</button>
+          </div>
+        </header>
+
+        <div class="cols cols--sessions">
+          <div class="cols__main">
+            <ul class="lobbies" id="lobbyList"></ul>
+            <div class="emptybox" id="lobbyEmpty" hidden>
+              <svg class="emptybox__ico emptybox__ico--logo" aria-hidden="true"><use href="#i-logo" /></svg>
+              <p class="emptybox__t" id="lobbyEmptyText" data-i18n="launcher.sessions.empty">Aucune session publique. Hébergez-en une, ou rejoignez avec un code.</p>
+              <button class="btn btn--secondary btn--sm" id="btnLobbyServer" type="button" hidden data-i18n="launcher.pf.fix.server">Choisir un serveur</button>
+            </div>
+            <p class="emptybox__t" id="lobbyScopeNote" data-i18n="launcher.sessions.scopeNote" hidden>Seules les sessions publiques sont listées.</p>
+          </div>
+
+          <div class="cols__side">
+            <article class="sheet sheet--form" id="joinSheet">
+              <h2 class="sheet__title" data-i18n="launcher.sessions.joinTitle">Rejoindre</h2>
+              <div class="pick" id="joinPick"></div>
+              <label class="field" id="passwordField" hidden>
+                <span data-i18n="launcher.sessions.password">Mot de passe</span>
+                <input class="input" id="joinPassword" type="password" placeholder="••••" autocomplete="off" />
+              </label>
+              <button class="btn btn--primary btn--wide" id="btnJoinCode" type="button" data-i18n="launcher.sessions.join">Rejoindre</button>
+              <p class="status" id="joinStatus" role="status" hidden></p>
+              <button class="btn btn--ghost btn--sm btn--wide" id="btnSessCode" type="button" data-i18n="launcher.sessions.codeBtn">Rejoindre avec un code</button>
             </article>
           </div>
         </div>
@@ -305,6 +402,22 @@
         </p>
 
         <p class="note note--warn" id="conOldNote" hidden></p>
+
+        <article class="sheet cmdcard" id="cmdCard">
+          <header class="sheet__head">
+            <h2 class="sheet__title" data-i18n="launcher.cmd.title">Ligne de commande</h2>
+            <span class="note note--tight" data-i18n="launcher.cmd.note">Les mêmes commandes que dans le jeu et dans le terminal.</span>
+          </header>
+          <div class="cmd__log mono" id="cmdLog" role="log" aria-live="polite" tabindex="0"></div>
+          <div class="cmd__hints" id="cmdHints"></div>
+          <form class="cmd__row" id="cmdForm" autocomplete="off">
+            <span class="cmd__prompt mono" aria-hidden="true">&gt;</span>
+            <input class="input mono" id="cmdIn" type="text" maxlength="400" spellcheck="false" data-i18n-ph="launcher.cmd.ph" placeholder="branch switch roads" data-i18n-aria="launcher.cmd.title" aria-label="Ligne de commande" />
+            <button class="btn btn--primary btn--sm" id="cmdRun" type="button" data-i18n="launcher.cmd.run">Exécuter</button>
+            <button class="btn btn--ghost btn--sm" id="cmdHelp" type="button" data-i18n="launcher.cmd.help">Aide</button>
+            <button class="btn btn--ghost btn--sm" id="cmdClear" type="button" data-i18n="launcher.cmd.clear">Effacer</button>
+          </form>
+        </article>
 
         <div class="emptybox emptybox--wide" id="conIdle">
           <svg class="emptybox__ico" aria-hidden="true"><use href="#i-console" /></svg>
@@ -454,7 +567,7 @@
             <h1 class="display" data-i18n="launcher.mods.title">Mods</h1>
           </div>
           <div class="tools tools--wrap">
-            <input class="input input--sm" id="modSearch" type="search" data-i18n-ph="launcher.mods.search" placeholder="Chercher un mod…" autocomplete="off" />
+            <input class="input input--sm" id="modSearch" type="search" data-i18n-ph="launcher.mods.search" data-i18n-aria="launcher.mods.searchAria" aria-label="Chercher un mod" placeholder="Chercher un mod…" autocomplete="off" />
             <div class="seg" role="group" data-i18n-aria="launcher.mods.filter" aria-label="Filtre">
               <button class="seg__b" type="button" data-filter="all" aria-pressed="true" data-i18n="launcher.mods.fAll">Tous</button>
               <button class="seg__b" type="button" data-filter="local" aria-pressed="false" data-i18n="launcher.mods.fLocal">Locaux</button>
@@ -528,14 +641,22 @@
         </article>
       </section>
 
-      <!-- ═══════════════ SETUP (install + settings) ═══════════════ -->
+      <!-- ═══════════════ SETTINGS: Profile, Game, Network, Advanced ═══════════════ -->
       <section class="view" id="view-setup" data-view="setup" role="tabpanel" aria-labelledby="tab-setup" hidden>
-        <header class="view__head">
-          <h1 class="display" data-i18n="launcher.nav.setup">Réglages</h1>
+        <header class="view__head view__head--row">
+          <div>
+            <h1 class="display" data-i18n="launcher.nav.setup">Réglages</h1>
+          </div>
+          <div class="seg settabs" role="tablist" data-i18n-aria="launcher.set.tabs" aria-label="Réglages">
+            <button class="seg__b" type="button" role="tab" id="settab-profile" data-settab="profile" aria-selected="true" data-i18n="launcher.set.profile">Profil</button>
+            <button class="seg__b" type="button" role="tab" id="settab-game" data-settab="game" aria-selected="false" data-i18n="launcher.set.game">Jeu</button>
+            <button class="seg__b" type="button" role="tab" id="settab-network" data-settab="network" aria-selected="false" data-i18n="launcher.set.network">Réseau</button>
+            <button class="seg__b" type="button" role="tab" id="settab-advanced" data-settab="advanced" aria-selected="false" data-i18n="launcher.set.advanced">Avancé</button>
+          </div>
         </header>
 
-        <div class="cols cols--setup">
-          <!-- YOU: the name and pencil colour this person draws with. -->
+        <!-- PROFILE: the name and pencil colour this person draws with. -->
+        <div class="setpane" data-pane="profile" role="tabpanel" aria-labelledby="settab-profile">
           <article class="sheet sheet--form sheet--you" id="panel-you">
             <header class="sheet__head">
               <h2 class="sheet__title" data-i18n="launcher.you.title">Vous</h2>
@@ -558,140 +679,128 @@
               <div class="you__picker" id="idPicker"></div>
             </div>
           </article>
+        </div>
 
-          <article class="sheet sheet--form" id="panel-install">
-            <header class="sheet__head">
-              <h2 class="sheet__title" data-i18n="launcher.install.title">Installation</h2>
-              <span class="chip" id="installChip" data-state="unknown">—</span>
-            </header>
-            <dl class="kv">
-              <dt>Arma 3</dt><dd id="kvArma">—</dd>
-              <dt data-i18n="launcher.install.installed">@EEM installé</dt><dd id="kvInstalled">—</dd>
-              <dt data-i18n="launcher.install.version">Version installée</dt><dd id="kvVersion" class="mono">—</dd>
-              <dt data-i18n="launcher.install.folder">Dossier de jeu</dt><dd id="kvFolder" class="mono">—</dd>
-            </dl>
-            <ol class="steps" id="setupSteps" hidden></ol>
-            <p class="status" id="setupStatus" role="status" hidden></p>
-            <div class="btnrow">
-              <button class="btn btn--primary btn--sm" id="btnInstall" type="button" data-i18n="launcher.install.installBtn">Installer / mettre à jour</button>
-              <button class="btn btn--secondary btn--sm" id="btnOpenFolder" type="button" data-i18n="launcher.install.openFolder">Ouvrir le dossier</button>
-              <button class="btn btn--ghost btn--sm" id="btnInitData" type="button" data-i18n="launcher.install.initData">Préparer les données</button>
-              <button class="btn btn--danger btn--sm" id="btnUninstall" type="button" data-i18n="launcher.install.uninstall">Désinstaller</button>
-            </div>
-          </article>
+        <!-- GAME: the install, the game folder, the versions. -->
+        <div class="setpane" data-pane="game" role="tabpanel" aria-labelledby="settab-game" hidden>
+          <div class="cols cols--setup">
+            <article class="sheet sheet--form" id="panel-install">
+              <header class="sheet__head">
+                <h2 class="sheet__title" data-i18n="launcher.install.title">Installation</h2>
+                <span class="chip" id="installChip" data-state="unknown">—</span>
+              </header>
+              <dl class="kv">
+                <dt>Arma 3</dt><dd id="kvArma">—</dd>
+                <dt data-i18n="launcher.install.installed">@EEM installé</dt><dd id="kvInstalled">—</dd>
+                <dt data-i18n="launcher.install.version">Version installée</dt><dd id="kvVersion" class="mono">—</dd>
+                <dt data-i18n="launcher.install.folder">Dossier de jeu</dt><dd id="kvFolder" class="mono">—</dd>
+              </dl>
+              <ol class="steps" id="setupSteps" hidden></ol>
+              <p class="status" id="setupStatus" role="status" hidden></p>
+              <div class="btnrow">
+                <button class="btn btn--primary btn--sm" id="btnInstall" type="button" data-i18n="launcher.install.installBtn">Installer / mettre à jour</button>
+                <button class="btn btn--secondary btn--sm" id="btnOpenFolder" type="button" data-i18n="launcher.install.openFolder">Ouvrir le dossier</button>
+              </div>
+            </article>
 
-          <!-- NETWORK: where the session server is, and how the game starts. -->
+            <article class="sheet sheet--form" id="panel-game">
+              <header class="sheet__head">
+                <h2 class="sheet__title" data-i18n="launcher.setup.game">Jeu et versions</h2>
+              </header>
+              <dl class="kv">
+                <dt data-i18n="launcher.foot.game">VOTRE JEU</dt>
+                <dd class="kv__edit"><span class="mono" id="footGameFolder">—</span> <button class="btn btn--ghost btn--sm" id="btnGameFolder" type="button" data-i18n="launcher.foot.change">Changer</button></dd>
+                <dt data-i18n="launcher.foot.client">CLIENT</dt><dd id="footClient" class="mono">—</dd>
+                <dt data-i18n="launcher.foot.server">SERVEUR</dt><dd id="footServer" class="mono">—</dd>
+              </dl>
+              <div class="folderform" id="gameFolderForm" hidden>
+                <label class="field">
+                  <span data-i18n="launcher.foot.folderLabel">Dossier d'Arma 3</span>
+                  <input class="input mono" id="gameFolderInput" autocomplete="off" spellcheck="false" />
+                </label>
+                <div class="btnrow btnrow--tight">
+                  <button class="btn btn--primary btn--sm" id="btnGameFolderSave" type="button" data-i18n="launcher.foot.folderSave">Utiliser ce dossier</button>
+                  <button class="btn btn--ghost btn--sm" id="btnGameFolderCancel" type="button" data-i18n="launcher.foot.folderCancel">Annuler</button>
+                </div>
+                <p class="status" id="gameFolderStatus" role="status" hidden></p>
+              </div>
+            </article>
+          </div>
+        </div>
+
+        <!-- NETWORK: serving the others from this PC, and how the game starts.
+             The server you USE is chosen on Play, in one place. -->
+        <div class="setpane" data-pane="network" role="tabpanel" aria-labelledby="settab-network" hidden>
           <article class="sheet sheet--form" id="panel-net">
             <header class="sheet__head">
-              <h2 class="sheet__title" data-i18n="launcher.net.title">Reseau et lancement</h2>
+              <h2 class="sheet__title" data-i18n="launcher.net.title">Héberger depuis ce PC</h2>
               <span class="chip" id="netChip" data-state="unknown">-</span>
             </header>
-            <p class="note note--tight" data-i18n="launcher.net.note">Emplacement du serveur EEM et comportement au lancement d’Arma depuis ce launcher.</p>
-            <div class="btnrow" role="radiogroup" aria-label="Network mode">
-              <button class="btn btn--secondary btn--sm netmode" type="button" role="radio" aria-checked="false" data-netmode="local" data-i18n="launcher.net.local">Local seulement</button>
-              <button class="btn btn--secondary btn--sm netmode" type="button" role="radio" aria-checked="false" data-netmode="lan" data-i18n="launcher.net.lan">Heberger (LAN / Internet)</button>
-              <button class="btn btn--secondary btn--sm netmode" type="button" role="radio" aria-checked="false" data-netmode="remote" data-i18n="launcher.net.remote">Serveur distant</button>
+            <p class="note note--tight" data-i18n="launcher.net.note">Pour jouer avec des amis sans serveur dédié : démarrez le serveur de ce PC, puis donnez-leur l'adresse. Le serveur que vous utilisez se choisit sur la page Jouer.</p>
+            <label class="field">
+              <span data-i18n="launcher.net.port">Port</span>
+              <input class="input" id="netPort" inputmode="numeric" maxlength="5" autocomplete="off" />
+            </label>
+            <div class="btnrow btnrow--tight">
+              <button class="btn btn--primary btn--sm" id="btnLanStart" type="button" data-i18n="launcher.net.startUse">Démarrer et utiliser</button>
+              <button class="btn btn--ghost btn--sm" id="btnLanStop" type="button" data-i18n="launcher.net.stop">Arrêter</button>
             </div>
-            <div id="netLan" hidden>
-              <label class="field">
-                <span data-i18n="launcher.net.port">Port</span>
-                <input class="input" id="netPort" inputmode="numeric" maxlength="5" autocomplete="off" />
-              </label>
-              <div class="btnrow">
-                <button class="btn btn--primary btn--sm" id="btnLanStart" type="button" data-i18n="launcher.net.start">Demarrer le serveur</button>
-                <button class="btn btn--ghost btn--sm" id="btnLanStop" type="button" data-i18n="launcher.net.stop">Arreter</button>
-              </div>
-              <p class="note note--tight" data-i18n="launcher.net.share">Adresse a donner aux autres joueurs :</p>
+            <div id="netRun" hidden>
+              <p class="note note--tight" data-i18n="launcher.net.share">Adresse à donner aux autres joueurs :</p>
               <ul class="steps" id="netShare"></ul>
-              <p class="note note--tight" data-i18n="launcher.net.firewall">Si personne ne peut se connecter, ouvre le port dans le pare-feu Windows (PowerShell administrateur) :</p>
-              <code class="mono" id="netFirewall"></code>
+              <p class="note note--tight" data-i18n="launcher.net.firewall">Si personne ne peut se connecter, ouvrez le port dans le pare-feu Windows (PowerShell administrateur) :</p>
+              <code class="mono wrapcode" id="netFirewall"></code>
             </div>
-            <div id="netRemote" hidden>
-              <label class="field">
-                <span data-i18n="launcher.net.url">URL du serveur</span>
-                <input class="input" id="netUrl" maxlength="200" autocomplete="off" placeholder="http://203.0.113.5:8090" />
-              </label>
-              <div class="btnrow">
-                <button class="btn btn--secondary btn--sm" id="btnNetProbe" type="button" data-i18n="launcher.net.probe">Tester</button>
-                <button class="btn btn--primary btn--sm" id="btnNetSave" type="button" data-i18n="launcher.net.save">Utiliser ce serveur</button>
-              </div>
-            </div>
-            <section class="srvbox" id="netServers" aria-labelledby="srvTitle">
-              <h3 class="srvbox__title" id="srvTitle" data-i18n="launcher.srv.title">Serveurs enregistrés</h3>
-              <p class="note note--tight" data-i18n="launcher.srv.note">Serveurs dédiés enregistrés. Choisissez celui que Jouer, Héberger et Rejoindre utilisent.</p>
-              <ul class="srvlist" id="srvList"></ul>
-              <div class="btnrow btnrow--tight">
-                <label class="field">
-                  <span data-i18n="launcher.srv.name">Nom</span>
-                  <input class="input" id="srvName" maxlength="60" autocomplete="off" placeholder="Ops FR" />
-                </label>
-                <label class="field">
-                  <span data-i18n="launcher.srv.url">Adresse ws:// ou wss://</span>
-                  <input class="input" id="srvUrl" maxlength="200" autocomplete="off" placeholder="wss://eem.example.org" />
-                </label>
-              </div>
-              <div class="btnrow">
-                <button class="btn btn--primary btn--sm" id="srvAdd" type="button" data-i18n="launcher.srv.add">Ajouter</button>
-                <button class="btn btn--secondary btn--sm" id="srvRefresh" type="button" data-i18n="launcher.srv.refresh">Actualiser</button>
-                <button class="btn btn--ghost btn--sm" id="srvLocal" type="button" data-i18n="launcher.srv.local">Retour au serveur local</button>
-              </div>
-            </section>
-            <label class="check">
-              <input type="checkbox" id="netAutoEden" checked /> <span data-i18n="launcher.net.autoEden">Ouvrir Eden automatiquement en rejoignant / hebergeant</span>
+            <label class="check-line">
+              <input type="checkbox" id="netAutoEden" checked /> <span data-i18n="launcher.net.autoEden">Ouvrir Eden automatiquement en rejoignant ou en hébergeant</span>
             </label>
             <p class="status" id="netStatus" role="status" hidden></p>
-            <details class="note">
-              <summary data-i18n="launcher.net.advanced">Avance : tester a deux sur un PC</summary>
-              <p class="note note--tight" data-i18n="launcher.net.second">Lance une seconde instance d'Arma avec un profil distinct. Lance-la apres que la premiere a atteint Eden.</p>
-              <button class="btn btn--ghost btn--sm" id="btnSecond" type="button" data-i18n="launcher.net.secondBtn">Lancer une seconde instance</button>
-            </details>
           </article>
+        </div>
 
-          <article class="sheet sheet--form">
-            <header class="sheet__head">
-              <h2 class="sheet__title" data-i18n="launcher.setup.game">Jeu et versions</h2>
-            </header>
-            <dl class="kv">
-              <dt data-i18n="launcher.foot.game">VOTRE JEU</dt>
-              <dd class="kv__edit"><span class="mono" id="footGameFolder">—</span> <button class="btn btn--ghost btn--sm" id="btnGameFolder" type="button" data-i18n="launcher.foot.change">Changer</button></dd>
-              <dt data-i18n="launcher.foot.client">CLIENT</dt><dd id="footClient" class="mono">—</dd>
-              <dt data-i18n="launcher.foot.server">SERVEUR</dt><dd id="footServer" class="mono">—</dd>
-            </dl>
-            <div class="folderform" id="gameFolderForm" hidden>
-              <label class="field">
-                <span data-i18n="launcher.foot.folderLabel">Dossier d'Arma 3</span>
-                <input class="input mono" id="gameFolderInput" autocomplete="off" spellcheck="false" />
-              </label>
+        <!-- ADVANCED: maintenance, and what only an administrator needs. -->
+        <div class="setpane" data-pane="advanced" role="tabpanel" aria-labelledby="settab-advanced" hidden>
+          <div class="cols cols--setup">
+            <article class="sheet sheet--form" id="panel-maint">
+              <header class="sheet__head">
+                <h2 class="sheet__title" data-i18n="launcher.adv.maint">Maintenance</h2>
+              </header>
+              <p class="note note--tight" data-i18n="launcher.adv.maintNote">À n'utiliser qu'en cas de problème.</p>
               <div class="btnrow btnrow--tight">
-                <button class="btn btn--primary btn--sm" id="btnGameFolderSave" type="button" data-i18n="launcher.foot.folderSave">Utiliser ce dossier</button>
-                <button class="btn btn--ghost btn--sm" id="btnGameFolderCancel" type="button" data-i18n="launcher.foot.folderCancel">Annuler</button>
+                <button class="btn btn--ghost btn--sm" id="btnInitData" type="button" data-i18n="launcher.install.initData">Préparer les données</button>
+                <button class="btn btn--danger btn--sm" id="btnUninstall" type="button" data-i18n="launcher.install.uninstall">Désinstaller</button>
               </div>
-              <p class="status" id="gameFolderStatus" role="status" hidden></p>
-            </div>
-          </article>
+            </article>
 
-          <!-- ADMIN: for whoever runs the sessions, not for everyone. -->
-          <article class="sheet sheet--form" id="panel-admin">
-            <header class="sheet__head">
-              <h2 class="sheet__title" data-i18n="launcher.admin.title">Administration</h2>
-              <span class="chip" id="adminChip" data-state="unknown">—</span>
-            </header>
-            <p class="note note--tight" data-i18n="launcher.admin.note">
-              Pour ceux qui gèrent les sessions : codes de connexion,
-              fermeture d'une session, vue d'ensemble. Ces actions passent par le
-              serveur EEM et exigent un jeton — le launcher ne les invente pas.
-            </p>
-            <dl class="kv" id="adminBox">
-              <dt data-i18n="launcher.admin.token">Jeton configuré</dt><dd id="adminTokenState">inconnu</dd>
-              <dt data-i18n="launcher.admin.server">Serveur</dt><dd class="mono" id="adminServer">—</dd>
-              <dt data-i18n="launcher.admin.sessions">Sessions ouvertes</dt><dd id="adminSessionCount">—</dd>
-            </dl>
-            <div class="btnrow">
-              <button class="btn btn--ghost btn--sm" id="btnAdminRefresh" type="button" data-i18n="launcher.admin.refresh">Actualiser</button>
-              <a class="btn btn--ghost btn--sm" id="btnAdminOpen" href="#" target="_blank" rel="noopener" data-i18n="launcher.admin.open">Ouvrir le panneau serveur</a>
-            </div>
-            <p class="note note--tight" id="adminHint" hidden></p>
-          </article>
+            <!-- ADMIN: for whoever runs the sessions. Hidden without a token. -->
+            <article class="sheet sheet--form" id="panel-admin" hidden>
+              <header class="sheet__head">
+                <h2 class="sheet__title" data-i18n="launcher.admin.title">Administration</h2>
+                <span class="chip" id="adminChip" data-state="unknown">—</span>
+              </header>
+              <p class="note note--tight" data-i18n="launcher.admin.note">
+                Pour ceux qui gèrent les sessions : codes de connexion,
+                fermeture d'une session, vue d'ensemble. Ces actions passent par le
+                serveur EEM et exigent un jeton, le launcher ne les invente pas.
+              </p>
+              <dl class="kv" id="adminBox">
+                <dt data-i18n="launcher.admin.token">Jeton configuré</dt><dd id="adminTokenState">inconnu</dd>
+                <dt data-i18n="launcher.admin.server">Serveur</dt><dd class="mono" id="adminServer">—</dd>
+                <dt data-i18n="launcher.admin.sessions">Sessions ouvertes</dt><dd id="adminSessionCount">—</dd>
+              </dl>
+              <div class="btnrow">
+                <button class="btn btn--ghost btn--sm" id="btnAdminRefresh" type="button" data-i18n="launcher.admin.refresh">Actualiser</button>
+                <a class="btn btn--ghost btn--sm" id="btnAdminOpen" href="#" target="_blank" rel="noopener" data-i18n="launcher.admin.open">Ouvrir le panneau serveur</a>
+              </div>
+              <p class="note note--tight" id="adminHint" hidden></p>
+              <details class="more" id="advTwoPc">
+                <summary data-i18n="launcher.net.advanced">Avancé : tester à deux sur un PC</summary>
+                <p class="note note--tight" data-i18n="launcher.net.second">Lance une seconde instance d'Arma avec un profil distinct. Lancez-la après que la première a atteint Eden.</p>
+                <button class="btn btn--ghost btn--sm" id="btnSecond" type="button" data-i18n="launcher.net.secondBtn">Lancer une seconde instance</button>
+                <p class="status" id="secondStatus" role="status" hidden></p>
+              </details>
+            </article>
+          </div>
         </div>
       </section>
 
@@ -746,7 +855,7 @@
         </header>
         <div class="docs">
           <aside class="docs__side">
-            <input class="input input--sm" id="docSearch" type="search" data-i18n-ph="launcher.docs.search" placeholder="Chercher dans la doc…" autocomplete="off" />
+            <input class="input input--sm" id="docSearch" type="search" data-i18n-ph="launcher.docs.search" data-i18n-aria="launcher.docs.searchAria" aria-label="Chercher dans la doc" placeholder="Chercher dans la doc…" autocomplete="off" />
             <p class="hint hint--tight mono" id="docHits" hidden></p>
             <ul class="doclist" id="docList"></ul>
             <nav class="doctoc" id="docToc" hidden data-i18n-aria="launcher.docs.toc" aria-label="Sommaire"></nav>
@@ -790,7 +899,9 @@
 </div>
 
 <div class="toasts" id="toasts" aria-live="polite"></div>
+<div class="railtip" id="railTip" role="tooltip" hidden></div>
 
+<script src="/components/commands.js"></script>
 <script type="module" src="/launcher.js"></script>
 </body>
 </html>

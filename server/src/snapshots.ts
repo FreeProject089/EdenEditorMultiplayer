@@ -58,6 +58,7 @@ function applyOpToState(state: MissionState, op: Op): MissionState {
       // K2: keep the source mod of the class so a joiner (or a restore) can
       // tell "missing content" from "unknown class". Absent stays absent.
       if (typeof p.mod === 'string') state.entities[id].mod = p.mod;
+      if (typeof p.group === 'string' && p.group.length <= 128) state.entities[id].group = p.group;
       break;
     case 'entity.delete':
       if (state.entities[id]) { state.entities[id].deleted = true; state.entities[id].rev = op.revision; }

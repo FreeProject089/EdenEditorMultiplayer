@@ -40,6 +40,21 @@
             _attrs set [("x." + (_x select 0)), (_x select 1)];
         } forEach (_dump select 6);
     };
+    // A waypoint is created inside its group: carry the group uuid so a receiver
+    // can create it there (applyCreateWaypoint) without waiting for the Group link.
+    if (_edenKind == "Waypoint") then {
+        private _wcc = get3DENConnections _entity;
+        if (!isNil "_wcc") then {
+            {
+                if ((_x isEqualType []) && {(count _x) >= 2}) then {
+                    if (((_x select 0) isEqualTo "Group") && {(([(_x select 1)] call EEM_fnc_resolveAny) select 0) == "Group"}) then {
+                        private _wgu = [(get3DENEntityID (_x select 1))] call EEM_fnc_uuidOfEden;
+                        if (_wgu != "") then { _payload set ["group", _wgu]; };
+                    };
+                };
+            } forEach _wcc;
+        };
+    };
     _payload set ["attrs", _attrs];
     _op set ["payload", _payload];
     // Preimage for per-user undo: a create has none (did not exist before).

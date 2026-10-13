@@ -118,7 +118,8 @@ export const launcherFlows = [
   ['host form creates a session on the server', async ({ page, stack, sleep }) => {
     await page.goto(stack.launcherUrl + '/');
     await sleep(600);
-    await page.eval(`document.querySelector('#tab-sessions').click()`);
+    // The host form is a card on Play now: touching it makes Host the mode of the one big button.
+    await page.eval(`document.querySelector('#modeHost').click()`);
     await sleep(400);
     const setVal = (sel, v) => page.eval(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); e.value = ${JSON.stringify(v)}; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); })()`);
     await setVal('#hostTitle', 'E2E hosted room');
@@ -127,17 +128,17 @@ export const launcherFlows = [
     await setVal('#hostPassword', 'pw-e2e');
     await page.eval(`(() => { const c = document.querySelector('#hostLaunch'); if (c && c.checked) c.click(); })()`);
     const before = stack.spawned.length;
-    const p = await page.eval(`(() => { const e = document.querySelector('#btnHostCreate'); e.scrollIntoView({ block: 'center' }); const b = e.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()`);
+    const p = await page.eval(`(() => { const e = document.querySelector('#btnPlay'); e.scrollIntoView({ block: 'center' }); const b = e.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()`);
     await page.clickAt(p.x, p.y);
     let found = null;
-    for (let i = 0; i < 40 && !found; i += 1) {
+    for (let i = 0; i < 100 && !found; i += 1) {
       await sleep(100);
       for (const s of stack.server.sessions.sessions.values()) {
         const st = s.settings || {};
         if ((st.title || s.title) === 'E2E hosted room') found = s;
       }
     }
-    need(found, 'no session titled "E2E hosted room" reached the server; page status: ' + await page.eval(`(document.querySelector('#hostStatus')||{}).textContent`));
+    need(found, 'no session titled "E2E hosted room" reached the server; page status: ' + await page.eval(`(document.querySelector('#hostStatus')||{}).textContent + ' / ' + (document.querySelector('#playStatus')||{}).textContent`));
     const st = found.settings || {};
     need(st.maxPlayers === 5 || found.maxPlayers === 5, 'maxPlayers 5 was not applied: ' + JSON.stringify({ a: st.maxPlayers, b: found.maxPlayers }));
     need(st.visibility === 'private' || found.visibility === 'private', 'visibility private was not applied');
@@ -148,10 +149,11 @@ export const launcherFlows = [
     await page.goto(stack.launcherUrl + '/');
     await sleep(700);
     const before = stack.spawned.length;
-    const p = await page.eval(`(() => { const b = document.querySelector('#btnPlay').getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()`);
+    const p = await page.eval(`(() => { const e = document.querySelector('#btnPlay'); e.scrollIntoView({ block: 'center' }); const b = e.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()`);
     await page.clickAt(p.x, p.y);
-    for (let i = 0; i < 30 && stack.spawned.length === before; i += 1) await sleep(100);
-    need(stack.spawned.length > before, 'Play spawned nothing');
+    // With EEM not installed in the throw-away Arma folder the big button installs first, then starts the game.
+    for (let i = 0; i < 100 && stack.spawned.length === before; i += 1) await sleep(100);
+    need(stack.spawned.length > before, 'Play spawned nothing; status: ' + await page.eval(`(document.querySelector('#playStatus')||{}).textContent`));
     const last = stack.spawned[stack.spawned.length - 1];
     need(/-mod=.*@EEM/i.test(JSON.stringify(last.args)), 'the launch line has no -mod=@EEM: ' + JSON.stringify(last.args));
   }],

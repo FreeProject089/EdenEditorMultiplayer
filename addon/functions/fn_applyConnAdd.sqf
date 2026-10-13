@@ -27,6 +27,19 @@
     };
     // An adopted auto group already holds the unit: the link exists, adding it
     // again is not needed.
+    // A waypoint created in its group (binary create) already holds the link.
+    private _have = false;
+    if (_ctype == "Group") then {
+        private _hc = get3DENConnections _from;
+        if (!isNil "_hc") then {
+            {
+                if ((_x isEqualType []) && {(count _x) >= 2}) then {
+                    if (((_x select 0) isEqualTo "Group") && {((_x select 1) isEqualTo _to)}) then { _have = true; };
+                };
+            } forEach _hc;
+        };
+    };
+    if (_have) then { _adopted = true; };
     if (!_adopted) then {
         add3DENConnection [_ctype, [_from], _to];
     };

@@ -1,5 +1,5 @@
-    // Go to a view of the panel: 0 status (overview), 1 sessions, 2 branches, 3 activity,
-    // 4 you, 5 docs, 6 about, 7 snapshots, 8 people, 9 content (VIEWS in ui-src/app.js).
+    // Go to a view of the panel: 0 status (Now), 1 sessions, 2 git (Versions), 3 activity,
+    // 4 you, 5 docs, 6 about, 7 snapshots, 8 people, 9 content (VIEWS in ui-src/app.js); the page maps 3 and 7 to Versions, 8 to Now.
     //
     // The window used to have five native panels and this hid and showed them
     // with ctrlShow, which is not a container and drew them on top of each other

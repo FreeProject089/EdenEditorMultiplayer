@@ -15,8 +15,9 @@
     };
     // The launcher's launch intent is read here, once per process, as early as
     // the first script slice (the extension deletes the file on read).
-    diag_log "[EEM] main: hook ready";
+    diag_log text format ["[EEM] main: hook ready (profile=%1, scheduled thread is running)", profileName];
     private _intent = [] call EEM_fnc_intentRead;
+    diag_log text format ["[EEM] main: intent read, pending=%1 keys=%2", uiNamespace getVariable ["EEM_intentPending", false], count _intent];
     if (uiNamespace getVariable ["EEM_intentPending", false]) then {
         // The game is on the main menu with a session to open: try to press Editor.
         [] spawn EEM_fnc_intentEden;
@@ -46,8 +47,58 @@
     private _uh = 0.04;
     private _btnH = 0.04;
     private _hintY = 0.9;
+    private _lastWait = -100;
+    private _wd = displayNull;
+    private _wSeen = -1;
+    private _wTries = 0;
+    private _wAct = -100;
+    private _wPlan = "none";
+    private _wBtn = controlNull;
+    private _wClosed = false;
+    private _i0 = createHashMap;
     while { true } do {
         uiNamespace setVariable ["EEM_mainBeat", diag_tickTime];
+        // Waiting state, every 5 s, so an idle hook is never silent in the RPT.
+        if ((diag_tickTime - _lastWait) > 5) then {
+            _lastWait = diag_tickTime;
+            diag_log text format ["[EEM] mainButton: waiting display0=%1 eden=%2 welcome=%3 pending=%4 running=%5", !isNull (findDisplay 0), !isNull (findDisplay 313), !isNull (findDisplay 999999), uiNamespace getVariable ["EEM_intentPending", false], uiNamespace getVariable ["EEM_intentEdenRunning", false]];
+        };
+        // First-launch Welcome display (RscDisplayWelcome, idd 999999, Continue idc 1). Touched ONLY
+        // when a launch intent with autoEden is pending; the decision is EEM_fnc_welcomePlan.
+        _wd = findDisplay 999999;
+        if (isNull _wd) then {
+            if (_wSeen >= 0) then {
+                diag_log "[EEM] welcome: display is gone";
+                _wSeen = -1;
+                _wClosed = true;
+            };
+        };
+        if (!isNull _wd) then {
+            if (_wSeen < 0) then {
+                _wSeen = diag_tickTime;
+                diag_log text format ["[EEM] welcome: RscDisplayWelcome is up on the main menu (pending=%1)", uiNamespace getVariable ["EEM_intentPending", false]];
+            };
+            _i0 = uiNamespace getVariable ["EEM_intent", createHashMap];
+            _wPlan = [uiNamespace getVariable ["EEM_intentPending", false], _i0 getOrDefault ["autoEden", true], true, diag_tickTime - _wSeen, _wTries, diag_tickTime - _wAct] call EEM_fnc_welcomePlan;
+            if (_wPlan == "close") then {
+                _wTries = _wTries + 1;
+                _wAct = diag_tickTime;
+                _wBtn = _wd displayCtrl 1;
+                diag_log text format ["[EEM] welcome: closing it for the launch intent, try %1, Continue idc 1 found=%2 enabled=%3", _wTries, !isNull _wBtn, ctrlEnabled _wBtn];
+                if ((_wTries < 3) && {!isNull _wBtn}) then { ctrlActivate _wBtn; };
+                if ((_wTries >= 3) || {isNull _wBtn}) then { _wd closeDisplay 1; };
+            };
+            if (_wPlan == "giveup") then {
+                if ((diag_tickTime - _wAct) < 6) then { diag_log "[EEM] welcome: GIVE UP, could not close it; the person has to press Continue"; };
+            };
+        };
+        if (_wClosed && {isNull _wd}) then {
+            _wClosed = false;
+            if ((uiNamespace getVariable ["EEM_intentPending", false]) && {!(uiNamespace getVariable ["EEM_intentEdenRunning", false])} && {isNull (findDisplay 313)}) then {
+                diag_log "[EEM] welcome: closed, starting intentEden (Editor -> world -> Continue)";
+                [] spawn EEM_fnc_intentEden;
+            };
+        };
         if (isNull (findDisplay 313)) then {
             private _m = findDisplay 0;
             if (isNull _m) then {

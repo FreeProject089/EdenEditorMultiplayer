@@ -16,6 +16,18 @@
     };
     private _wired = 0;
 
+    // idc 8 is the full-screen mouse catcher (config.cpp EEM_Catch): a click, a double
+    // click or a wheel turn outside the page ends here and never reaches Eden's 3D view.
+    private _b8 = _d displayCtrl 8;
+    if (!isNull _b8) then {
+        _b8 ctrlAddEventHandler ["ButtonClick", { true }];
+        _b8 ctrlAddEventHandler ["MouseButtonDblClick", { true }];
+        _b8 ctrlAddEventHandler ["MouseZChanged", { true }];
+        _wired = _wired + 1;
+    } else {
+        diag_log "[EEM] menuWire: idc 8 (mouse catcher) is missing, Eden would receive the mouse";
+    };
+
     private _b74 = _d displayCtrl 74;
     if (!isNull _b74) then {
         _b74 ctrlAddEventHandler ["ButtonClick", { [] call EEM_fnc_menuClose; }];

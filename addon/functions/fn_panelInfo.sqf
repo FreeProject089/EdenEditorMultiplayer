@@ -52,6 +52,13 @@
     };
     if !(_col isEqualType "") then { _col = ""; };
     _h set ["color", _col];
+    // The join code of the session THIS client created (empty for a joiner): bound to the
+    // session id so a code from an earlier session is never shown for the current one.
+    private _jsid = missionNamespace getVariable ["EEM_joinCodeSid", ""];
+    private _jcode = "";
+    if ((_jsid != "") && {_jsid == (missionNamespace getVariable ["EEM_sessionId", ""])}) then { _jcode = missionNamespace getVariable ["EEM_joinCode", ""]; };
+    if !(_jcode isEqualType "") then { _jcode = ""; };
+    _h set ["joinCode", _jcode];
     private _peers = missionNamespace getVariable ["EEM_presenceCache", []];
     if !(_peers isEqualType []) then { _peers = []; };
     _h set ["peers", _peers];

@@ -66,13 +66,28 @@ export function identity() {
 
 export async function initIdentity() {
   let cur = { name: '', color: '', suggested: '' };
+  let auto = false;
   try { cur = await api('/api/identity'); } catch (e) { setStatus($('#idStatus'), 'err', t('launcher.you.failed', errText(e))); }
+  // First run: nobody should have to fill a form before they can play. A name
+  // (the PC user's, when the launcher knows it) and a colour from the palette are
+  // picked and saved now; the Profile tab changes them whenever the person wants.
+  if (!cur.name) {
+    const pre = presets();
+    const name = cur.suggested || (t('launcher.you.defaultName') + ' ' + (100 + Math.floor(Math.random() * 900)));
+    const color = pre.length ? pre[Math.floor(Math.random() * pre.length)] : '#e8c547';
+    try {
+      const r = await post('/api/identity', { name, color: normalise(color) || color });
+      cur = Object.assign({}, cur, { name: r.name, color: r.color });
+      auto = true;
+    } catch (_) { /* the form is still there to fill by hand */ }
+  }
   me.saved = { name: cur.name || '', color: cur.color || '' };
   const firstColor = presets()[0] || '#e8c547';
   me.color = cur.color || firstColor;
   me.name = cur.name || '';
   $('#idName').value = cur.name || '';
   if (!cur.name && cur.suggested) $('#idName').placeholder = cur.suggested;
+  if (auto) setStatus($('#idStatus'), 'ok', t('launcher.you.auto', cur.name));
   if (cur.name && cur.color) peerColors.set(cur.name, cur.color);
 
   me.picker = createColorPicker($('#idPicker'), {

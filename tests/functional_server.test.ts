@@ -1041,6 +1041,153 @@ async function kReqId(port: number, done: string[]): Promise<void> {
   done.push('reqId echoed on replies and errors, dropped when invalid');
 }
 
+async function kLauncherHostJoinById(done: string[]): Promise<void> {
+  // The launcher Host flow, then the addon's join by sessionId (real run
+  // 2026-10-06: the join by id got no visible answer, the join by code did).
+  // Every variant must be ANSWERED with session.state or an error frame.
+  const fs = require('fs');
+  const path = require('path');
+  const { createServer }: { createServer(o: Record<string, unknown>): { httpServer: import('http').Server; close(): Promise<void> } } = require('../server/src/server.ts');
+  const dir = path.join(__dirname, '.tmp-data-fs-hostjoin');
+  fs.rmSync(dir, { recursive: true, force: true });
+  const srv = createServer({ dataDir: dir });
+  await new Promise<void>((r) => srv.httpServer.listen(0, () => r()));
+  const a = srv.httpServer.address();
+  const port = typeof a === 'object' && a ? a.port : 0;
+  const post = (p: string, body: unknown): Promise<Record<string, unknown>> => new Promise((resolve, reject) => {
+    const rq = http.request({ port, host: '127.0.0.1', path: p, method: 'POST', headers: { 'content-type': 'application/json' } }, (res: import('http').IncomingMessage) => {
+      let b = ''; res.on('data', (c: Buffer) => { b += c.toString('utf8'); }); res.on('end', () => resolve(JSON.parse(b)));
+    });
+    rq.on('error', reject); rq.end(JSON.stringify(body));
+  });
+  const cid = 'ent_e4ab5fd244c4963e';
+  const created = await post('/v1/session', { settings: { title: 'T', visibility: 'private', world: 'Altis', maxPlayers: 8 } });
+  const sid = String(created.sessionId);
+  assert.ok(sid && created.code, 'launcher Host created a session over HTTP');
+  const frame = (extra: Record<string, unknown>): WsMessage => Object.assign({
+    v: 1, kind: 'session.join', clientId: cid, name: 'FreeProject', eemVersion: '0.2.0', armaVersion: '0.0.0',
+    caps: ['frag'], since: 0, world: 'Altis', reqId: 'r_join1'
+  }, extra) as unknown as WsMessage;
+  // 1. a listening client (connected, not joined), then the join by sessionId
+  const ws = new WsClient();
+  await ws.connect(port);
+  ws.send({ v: 1, kind: 'session.list', clientId: cid, caps: ['frag'] } as unknown as WsMessage);
+  await ws.nextKind('session.list');
+  ws.send(frame({ sessionId: sid }));
+  const st = await ws.nextKind('session.state');
+  assert.strictEqual(st.sessionId, sid, 'join by sessionId answered with session.state');
+  assert.strictEqual(st.reqId, 'r_join1', 'the answer echoes reqId');
+  assert.strictEqual((st.you as { role: string }).role, 'host', 'first joiner of the Host-created session is host');
+  // 2. the same client joins again by sessionId (retry): still answered
+  ws.send(frame({ sessionId: sid, reqId: 'r_join2' }));
+  assert.strictEqual((await ws.nextKind('session.state')).reqId, 'r_join2', 'retry by sessionId answered');
+  ws.close();
+  await sleep(100);
+  // 3. unknown id, wrong terrain, bad id, empty ids: each one an error frame
+  const w2 = new WsClient();
+  await w2.connect(port);
+  w2.send(frame({ sessionId: 'sess_nope0001', clientId: 'fs_hj_2', reqId: 'r_a' }));
+  const first = await w2.next();
+  assert.ok(first.kind === 'session.state' || first.kind === 'error', 'unknown id is answered');
+  w2.send(frame({ sessionId: sid, clientId: 'fs_hj_3', world: 'Tanoa', reqId: 'r_b' }));
+  assert.strictEqual((await w2.nextKind('error')).code, 'world-mismatch', 'wrong terrain refused with a frame');
+  w2.send(frame({ sessionId: 'bad id!', clientId: 'fs_hj_4', reqId: 'r_c' }));
+  assert.strictEqual((await w2.nextKind('error')).code, 'bad-session-id', 'malformed id refused with a frame');
+  w2.send(frame({ clientId: 'fs_hj_5', reqId: 'r_d' }));
+  assert.strictEqual((await w2.nextKind('error')).code, 'join-missing-ids', 'no id and no code refused with a frame');
+  w2.close();
+  await srv.close();
+  fs.rmSync(dir, { recursive: true, force: true });
+  done.push('launcher Host then join by sessionId: always answered (state or error)');
+}
+
+async function kJourney(done: string[]): Promise<void> {
+  // WP1: what the launcher needs from the server to open the right terrain, keep a
+  // password out of the order file, show who is in, and clean up an empty session.
+  const fs = require('fs');
+  const path = require('path');
+  const { createServer }: { createServer(o: Record<string, unknown>): { httpServer: import('http').Server; close(): Promise<void> } } = require('../server/src/server.ts');
+  const dir = path.join(__dirname, '.tmp-data-fs-journey');
+  fs.rmSync(dir, { recursive: true, force: true });
+  const srv = createServer({ dataDir: dir });
+  await new Promise<void>((r) => srv.httpServer.listen(0, () => r()));
+  const a = srv.httpServer.address();
+  const port = typeof a === 'object' && a ? a.port : 0;
+  const call = (method: string, p: string, body?: unknown): Promise<{ status: number; j: Record<string, unknown> }> => new Promise((resolve, reject) => {
+    const rq = http.request({ port, host: '127.0.0.1', path: p, method, headers: { 'content-type': 'application/json' } }, (res: import('http').IncomingMessage) => {
+      let b = ''; res.on('data', (c: Buffer) => { b += c.toString('utf8'); }); res.on('end', () => resolve({ status: res.statusCode || 0, j: JSON.parse(b || '{}') }));
+    });
+    rq.on('error', reject); rq.end(body === undefined ? undefined : JSON.stringify(body));
+  });
+  const joinFrame = (extra: Record<string, unknown>): WsMessage => Object.assign({ v: 1, kind: 'session.join', name: 'Alice', eemVersion: '0.3.0', armaVersion: '0.0.0', caps: ['frag'], since: 0, world: 'Altis' }, extra) as unknown as WsMessage;
+
+  // 1. the create and the join answer carry world, requiredMods and hostPresent
+  const c1 = await call('POST', '/v1/session', { settings: { title: 'T', visibility: 'private', world: 'Altis', requiredMods: [{ mod: '@CBA_A3', classes: 3 }] } });
+  assert.deepStrictEqual([c1.j.world, c1.j.hostPresent, Array.isArray(c1.j.requiredMods)], ['Altis', false, true], 'create answers with the terrain: ' + JSON.stringify(c1.j));
+  const sid = String(c1.j.sessionId);
+  const code = String(c1.j.code);
+  const j1 = await call('POST', '/v1/join', { code });
+  assert.deepStrictEqual([j1.j.ok, j1.j.world, j1.j.hostPresent], [true, 'Altis', false], 'a private join by code returns the terrain: ' + JSON.stringify(j1.j));
+  assert.strictEqual(((j1.j.requiredMods as { mod: string }[])[0] || { mod: '' }).mod, '@CBA_A3', 'and the required mods');
+
+  // 2. members: names only; a private session answers to its code only; hostPresent turns true
+  const m0 = await call('GET', '/v1/session/members?code=' + code);
+  assert.deepStrictEqual([m0.j.ok, (m0.j.players as unknown[]).length, m0.j.hostPresent], [true, 0, false], 'empty at first');
+  assert.strictEqual((await call('GET', '/v1/session/members?sessionId=' + sid)).j.error, 'forbidden', 'a private session does not answer to its id alone');
+  assert.strictEqual((await call('GET', '/v1/session/members?code=ZZZZZZ')).j.error, 'unknown-session', 'unknown code');
+  const ws = new WsClient();
+  await ws.connect(port);
+  ws.send(joinFrame({ sessionId: sid, clientId: 'jr_a' }));
+  await ws.nextKind('session.state');
+  const m1 = await call('GET', '/v1/session/members?code=' + code);
+  const ps = m1.j.players as { name: string; role: string }[];
+  assert.deepStrictEqual([ps.length, ps[0].name, ps[0].role, m1.j.hostPresent], [1, 'Alice', 'host', true], 'the player is listed, the host is present: ' + JSON.stringify(m1.j));
+  assert.ok(JSON.stringify(m1.j).indexOf('jr_a') < 0 && JSON.stringify(m1.j).indexOf('resume') < 0, 'no client id or token in the answer');
+
+  // 3. close-empty: needs the creator token, refuses a session with a member, works once it is empty
+  assert.strictEqual((await call('POST', '/v1/session/close-empty', { sessionId: sid, creatorToken: 'nope' })).status, 403, 'a wrong creator token is refused');
+  assert.strictEqual((await call('POST', '/v1/session/close-empty', { sessionId: sid, creatorToken: String(c1.j.creatorToken) })).j.error, 'not-empty', 'never closes a session with a live member');
+  ws.close();
+  await sleep(300);
+  const ce = await call('POST', '/v1/session/close-empty', { sessionId: sid, creatorToken: String(c1.j.creatorToken) });
+  assert.strictEqual(ce.j.ok, true, 'an empty session is closed by its creator: ' + JSON.stringify(ce.j));
+  assert.strictEqual((await call('GET', '/v1/session/members?code=' + code)).j.error, 'unknown-session', 'and is gone');
+
+  // 4. one-shot tickets stand in for the password
+  const c2 = await call('POST', '/v1/session', { settings: { visibility: 'public', world: 'Stratis', password: 'secret' } });
+  const sid2 = String(c2.j.sessionId);
+  assert.strictEqual((await call('POST', '/v1/ticket', {})).status, 400, 'a ticket needs a password');
+  const t1 = await call('POST', '/v1/ticket', { password: 'secret' });
+  assert.ok(/^tkt_[0-9a-f]{24}$/.test(String(t1.j.ticket)), 'a ticket looks like tkt_<24 hex>: ' + JSON.stringify(t1.j));
+  assert.ok(JSON.stringify(t1.j).indexOf('secret') < 0, 'and never echoes the password');
+  const w1 = new WsClient();
+  await w1.connect(port);
+  w1.send(joinFrame({ sessionId: sid2, clientId: 'jr_b', password: t1.j.ticket, world: 'Stratis' }));
+  assert.strictEqual((await w1.nextKind('session.state')).sessionId, sid2, 'a ticket opens the password-protected session');
+  w1.close();
+  await sleep(150);
+  const w2 = new WsClient();
+  await w2.connect(port);
+  w2.send(joinFrame({ sessionId: sid2, clientId: 'jr_c', password: t1.j.ticket, world: 'Stratis' }));
+  assert.strictEqual((await w2.nextKind('error')).code, 'wrong-password', 'a ticket works once');
+  w2.close();
+  assert.strictEqual((await call('POST', '/v1/join', { sessionId: sid2, password: String(t1.j.ticket) })).j.error, 'wrong-password', 'also over HTTP, a spent ticket is a wrong password');
+  const t2 = await call('POST', '/v1/ticket', { password: 'secret' });
+  assert.strictEqual((await call('POST', '/v1/join', { sessionId: sid2, password: String(t2.j.ticket) })).j.ok, true, 'a fresh ticket opens the HTTP join');
+  assert.strictEqual((await call('POST', '/v1/join', { sessionId: sid2, password: 'tkt_000000000000000000000000' })).j.error, 'wrong-password', 'an invented ticket is a wrong password');
+  // hosting through a ticket stores the REAL password
+  const t3 = await call('POST', '/v1/ticket', { password: 'hostpw' });
+  const hw = new WsClient();
+  await hw.connect(port);
+  hw.send(joinFrame({ kind: 'session.create', sessionId: 'sess_jr_host1', clientId: 'jr_h', settings: { password: t3.j.ticket, world: 'Altis' } }));
+  await hw.nextKind('session.created');
+  assert.strictEqual((await call('POST', '/v1/join', { sessionId: 'sess_jr_host1', password: 'hostpw' })).j.ok, true, 'a session created with a ticket is protected by the real password');
+  hw.close();
+  await srv.close();
+  fs.rmSync(dir, { recursive: true, force: true });
+  done.push('journey: join/create answers carry world+requiredMods+hostPresent, members list (names only, private by code), close-empty by creator token, one-shot password tickets');
+}
+
 async function test(port: number): Promise<string> {
   const done: string[] = [];
   await k1Lobby(port, done);
@@ -1055,6 +1202,8 @@ async function test(port: number): Promise<string> {
   await adminRoutes(done);
   await persistence(done);
   await k7NotPersisted(done);
+  await kLauncherHostJoinById(done);
+  await kJourney(done);
   return 'functional server: ' + done.join(' | ');
 }
 

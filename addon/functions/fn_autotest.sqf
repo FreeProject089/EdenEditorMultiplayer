@@ -1571,6 +1571,18 @@
     uiNamespace setVariable ["EEM_notifySession", _s42];
     ["AT42b.notifyDedupe", (_n42a isEqualTo true) && {(_n42b isEqualTo false)} && {(_n42c isEqualTo false)}, format ["first=%1 duplicate=%2 staleListening=%3", _n42a, _n42b, _n42c]] call EEM_fnc_atCheck;
 
+    // AT43 - Welcome display decision, logic only (pure; the main menu is out of reach in Eden).
+    private _w43a = [true, true, true, 0.5, 0, 0] call EEM_fnc_welcomePlan;
+    private _w43b = [true, true, true, 3, 0, 0] call EEM_fnc_welcomePlan;
+    private _w43c = [true, true, true, 4, 1, 2] call EEM_fnc_welcomePlan;
+    private _w43d = [true, true, true, 9, 1, 6] call EEM_fnc_welcomePlan;
+    private _w43e = [true, true, true, 20, 3, 6] call EEM_fnc_welcomePlan;
+    private _w43f = [false, true, true, 9, 0, 0] call EEM_fnc_welcomePlan;
+    private _w43g = [true, false, true, 9, 0, 0] call EEM_fnc_welcomePlan;
+    private _w43h = [true, true, false, 9, 0, 0] call EEM_fnc_welcomePlan;
+    ["AT43a.welcomePlan", (_w43a == "wait") && {(_w43b == "close")} && {(_w43c == "wait")} && {(_w43d == "close")} && {(_w43e == "giveup")}, format ["%1 %2 %3 %4 %5", _w43a, _w43b, _w43c, _w43d, _w43e]] call EEM_fnc_atCheck;
+    ["AT43b.welcomeUntouched", (_w43f == "none") && {(_w43g == "none")} && {(_w43h == "none")}, format ["noIntent=%1 autoOff=%2 notUp=%3", _w43f, _w43g, _w43h]] call EEM_fnc_atCheck;
+
     // AT50 - outbound capture of a connection (Sync add, then remove), no network.
     // captureConns only RETURNS ops; nothing is sent. Both soldiers are registered
     // by snapshotLocal (adoption) so their uuids resolve.
@@ -1645,6 +1657,8 @@
     // alone left the class read back unchanged (measured 2026-10-06); it is tried
     // second so the log says which form this build honours.
     private _p52 = [52] call EEM_fnc_atPos;
+    private _o52all = all3DENEntities select 0;
+    private _g52all = all3DENEntities select 1;
     private _e52 = create3DENEntity ["Object", "B_Soldier_F", _p52];
     call EEM_fnc_snapshotLocal;
     private _id52 = get3DENEntityID _e52;
@@ -1652,29 +1666,42 @@
     private _h52a = [_e52] call EEM_fnc_hashEntity;
     private _r52a = [_u52, _h52a select 0, _h52a select 1, _e52, 0];
     private _form52 = "none";
-    _e52 set3DENAttribute ["ItemClass", "O_Soldier_F"];
-    // Measured 2026-10-06: the handle held before the write stops reading back
-    // ([]), so the class is read from what the Eden id resolves to NOW.
     private _cur52 = _e52;
-    private _t52 = get3DENEntity _id52;
-    if (!isNil "_t52") then {
-        if (_t52 isEqualType objNull) then { if (!isNull _t52) then { _cur52 = _t52; }; };
-    };
-    private _cls52 = [_cur52, "itemClass", []] call EEM_fnc_attrOr;
-    if (_cls52 isEqualTo "O_Soldier_F") then { _form52 = "ItemClass"; };
-    if (_form52 == "none") then {
-        [_cur52] set3DENObjectType "O_Soldier_F";
-        private _t52b = get3DENEntity _id52;
-        if (!isNil "_t52b") then {
-            if (_t52b isEqualType objNull) then { if (!isNull _t52b) then { _cur52 = _t52b; }; };
+    private _cls52 = [];
+    private _bef52 = all3DENEntities select 0;
+    // Eden REPLACES the object on a class change (measured 2026-10-06: the old id
+    // stops resolving, the old handle keeps the old type). The replacement is the
+    // entity of all3DENEntities select 0 that was not there before the write.
+    // Forms in order: ItemClass (what the Attributes dialog writes), then
+    // set3DENObjectType; the first one that leaves O_Soldier_F in place wins.
+    for "_pass52" from 0 to 1 do {
+        if (_form52 == "none") then {
+            if (_pass52 == 0) then { _e52 set3DENAttribute ["ItemClass", "O_Soldier_F"]; };
+            if (_pass52 == 1) then { [_cur52] set3DENObjectType "O_Soldier_F"; };
+            private _aft52 = all3DENEntities select 0;
+            private _rep52 = objNull;
+            {
+                if (!(_x in _bef52) && {isNull _rep52}) then { _rep52 = _x; };
+            } forEach _aft52;
+            if (!isNull _rep52) then {
+                _cur52 = _rep52;
+            } else {
+                private _t52 = get3DENEntity _id52;
+                if (!isNil "_t52") then {
+                    if (_t52 isEqualType objNull) then { if (!isNull _t52) then { _cur52 = _t52; }; };
+                };
+            };
+            _cls52 = [_cur52, "itemClass", []] call EEM_fnc_attrOr;
+            diag_log text format ["[EEM-AT] AT52 pass=%1 replacement=%2 typeOf=%3 itemClass=%4 objects %5->%6", _pass52, !isNull _rep52, typeOf _cur52, _cls52, count _bef52, count _aft52];
+            if (((typeOf _cur52) == "O_Soldier_F") && {(_pass52 == 0)}) then { _form52 = "ItemClass"; };
+            if (((typeOf _cur52) == "O_Soldier_F") && {(_pass52 == 1)}) then { _form52 = "set3DENObjectType"; };
+            _bef52 = _aft52;
         };
-        _cls52 = [_cur52, "itemClass", []] call EEM_fnc_attrOr;
-        if (_cls52 isEqualTo "O_Soldier_F") then { _form52 = "set3DENObjectType"; };
     };
     private _same52 = (_cur52 isEqualTo _e52);
     private _newId52 = get3DENEntityID _cur52;
     private _typeOf52 = typeOf _cur52;
-    diag_log text format ["[EEM-AT] AT52 swap: oldId=%1 idNow=%2 sameHandle=%3 typeOfNow=%4 class=%5", _id52, _newId52, _same52, _typeOf52, _cls52];
+    diag_log text format ["[EEM-AT] AT52 swap: oldId=%1 idNow=%2 sameHandle=%3 typeOfNow=%4 class=%5 form=%6", _id52, _newId52, _same52, _typeOf52, _cls52, _form52];
     if (_form52 != "none") then {
         private _h52b = [_cur52] call EEM_fnc_hashEntity;
         private _r52b = [_u52, _h52b select 0, _h52b select 1, _cur52, 0];
@@ -1685,12 +1712,67 @@
             if (_tt52 == "entity.type") then { _ty52 = _tt52; };
         } forEach _o52;
         ["AT52.entityTypeCaptured", (_ty52 == "entity.type"), format ["form=%1 class=%2 ops=%3 sameHandle=%4 idKept=%5", _form52, _cls52, count _o52, _same52, (_newId52 == _id52)]] call EEM_fnc_atCheck;
+        // The replaced case through the real coalescing: baseline holds the old
+        // id, the live scene holds the new one -> ONE entity.type for the old uuid,
+        // no create, no delete, and the uuid now resolves to the new entity.
+        if (_same52) then {
+            ["AT52b.swapCoalesced", false, "the entity was changed in place, nothing was replaced", "no replacement in this build: nothing to coalesce"] call EEM_fnc_atCheck;
+        } else {
+            private _now52 = call EEM_fnc_snapshotLocal;
+            private _nk52 = str _newId52;
+            private _nr52 = _now52 getOrDefault [_nk52, []];
+            if ((count _nr52) < 5) then {
+                ["AT52b.swapCoalesced", false, format ["snapshotLocal has no record for the new id %1", _newId52], "the replacement did not appear in snapshotLocal"] call EEM_fnc_atCheck;
+            } else {
+                private _nu52 = _nr52 select 0;
+                private _ops52 = [];
+                private _base52 = createHashMap;
+                _base52 set [(str _id52), _r52a];
+                private _n52 = [_ops52, _now52, _base52, [_nk52], [_r52a]] call EEM_fnc_coalesceSwaps;
+                private _nt52 = 0;
+                private _nx52 = 0;
+                {
+                    private _ot52 = _x getOrDefault ["type", ""];
+                    private _oe52 = _x getOrDefault ["entityId", ""];
+                    if ((_ot52 == "entity.type") && {(_oe52 == _u52)}) then { _nt52 = _nt52 + 1; };
+                    if ((_ot52 == "entity.create") || {(_ot52 == "entity.delete")}) then { _nx52 = _nx52 + 1; };
+                } forEach _ops52;
+                private _res52 = [_u52] call EEM_fnc_edenOfUuid;
+                private _idr52 = -1;
+                if (!isNull _res52) then { _idr52 = get3DENEntityID _res52; };
+                private _back52 = [_newId52] call EEM_fnc_uuidOfEden;
+                ["AT52b.swapCoalesced", (_n52 == 1) && {(_nt52 == 1)} && {(_nx52 == 0)} && {(_idr52 == _newId52)} && {(_back52 == _u52)}, format ["merged=%1 entity.type=%2 create/delete=%3 uuid->id=%4 (new %5) id->uuid=%6 (adopted=%7)", _n52, _nt52, _nx52, _idr52, _newId52, _back52, _nu52]] call EEM_fnc_atCheck;
+            };
+        };
+        // applyType (remote entity.type) re-registers the SAME uuid on the new Eden
+        // id when the engine replaces the entity.
+        private _e52c = create3DENEntity ["Object", "B_Soldier_F", _p52];
+        call EEM_fnc_snapshotLocal;
+        private _idc52 = get3DENEntityID _e52c;
+        private _uc52 = [_idc52] call EEM_fnc_uuidOfEden;
+        private _pl52 = createHashMap;
+        _pl52 set ["objectType", "O_Soldier_F"];
+        isNil { [_uc52, _pl52] call EEM_fnc_applyType; };
+        private _rc52 = [_uc52] call EEM_fnc_edenOfUuid;
+        private _idn52 = -1;
+        private _cc52 = [];
+        if (!isNull _rc52) then {
+            _idn52 = get3DENEntityID _rc52;
+            _cc52 = [_rc52, "itemClass", []] call EEM_fnc_attrOr;
+        };
+        private _bu52 = [_idn52] call EEM_fnc_uuidOfEden;
+        ["AT52c.applyTypeReregisters", (_idn52 >= 0) && {(_cc52 isEqualTo "O_Soldier_F")} && {(_bu52 == _uc52)}, format ["uuid=%1 id %2 -> %3 class=%4 id->uuid=%5", _uc52, _idc52, _idn52, _cc52, _bu52]] call EEM_fnc_atCheck;
     } else {
-        ["AT52.entityTypeCaptured", false, format ["class after both forms=%1 typeOf=%2 sameHandle=%3 idNow=%4 oldId=%5", _cls52, _typeOf52, _same52, _newId52, _id52], "neither ItemClass nor set3DENObjectType changed the class read back in this build"] call EEM_fnc_atCheck;
+        ["AT52.entityTypeCaptured", false, format ["class after both forms=%1 typeOf=%2 sameHandle=%3 idNow=%4 oldId=%5", _cls52, _typeOf52, _same52, _newId52, _id52], "neither ItemClass nor set3DENObjectType gave an entity of the wanted class in this build"] call EEM_fnc_atCheck;
     };
-    // Cleanup of both handles: a swap that replaced the entity would leave the new one.
-    delete3DENEntities [_cur52];
-    if (!(_cur52 isEqualTo _e52)) then { delete3DENEntities [_e52]; };
+    // Cleanup: every object and group that was not there before the test, whether
+    // the swap replaced the entity or not.
+    {
+        if (!(_x in _o52all)) then { delete3DENEntities [_x]; };
+    } forEach (all3DENEntities select 0);
+    {
+        if (!(_x in _g52all)) then { delete3DENEntities [_x]; };
+    } forEach (all3DENEntities select 1);
 
     // AT60..AT64 - groups, waypoints, markers, triggers: identity, kind, links,
     // extension attributes, no echo. Local capture only (nothing is sent). Every
@@ -1760,42 +1842,38 @@
     private _pw61 = [61] call EEM_fnc_atPos;
     private _w61 = objNull;
     private _wc61 = "";
-    private _wlist61 = ["Move", "MOVE"];
-    // Forms tried in order, each logged with what it returned and how the waypoint
-    // count of all3DENEntities (index 4) moved: 0 = position, 1 = the group,
-    // 2 = [group, position]. A create that returns nothing but adds one counts.
-    {
-        private _wcl61 = _x;
-        // Forms 1 (group) and 2 ([group, position]) are measured invalid on
-        // 2026-10-06 ("Type Groupement, Tableau attendu", "2 elements fournis, 3
-        // attendus") and only polluted the RPT; only the position form is tried.
-        for "_fi61" from 0 to 0 do {
+    private _wlist61 = ["Move", "MOVE", ""];
+    // BINARY form (group create3DENEntity ["Waypoint", class, position]); the unary
+    // and [group, ...] forms are measured dead/invalid (2026-10-06). Tried in order,
+    // each logged with its return (type, value) and the waypoint count of
+    // all3DENEntities (index 4) before/after. A create that returns nothing but adds
+    // one counts: the new entry is the one that was not listed before.
+    if (!isNull _g60) then {
+        {
+            private _wcl61 = _x;
             if (!([_w61] call EEM_fnc_entAlive)) then {
-                private _third61 = _pw61;
-                private _skip61 = false;
-                if (_fi61 == 1) then { _third61 = _g60; };
-                if (_fi61 == 2) then { _third61 = [_g60, _pw61]; };
-                if ((_fi61 > 0) && {isNull _g60}) then { _skip61 = true; };
-                if (!_skip61) then {
-                    private _n0 = count (all3DENEntities select 4);
-                    private _try61 = create3DENEntity ["Waypoint", _wcl61, _third61];
-                    private _n1 = count (all3DENEntities select 4);
-                    private _rt61 = "nil";
-                    if (!isNil "_try61") then { _rt61 = format ["%1 %2", typeName _try61, _try61]; };
-                    diag_log text format ["[EEM-AT] AT61 try class=%1 form=%2 returned=%3 waypoints %4->%5", _wcl61, _fi61, _rt61, _n0, _n1];
-                    if (!isNil "_try61") then {
-                        if ([_try61] call EEM_fnc_entAlive) then { _w61 = _try61; _wc61 = format ["%1/form%2", _wcl61, _fi61]; };
-                    };
-                    if ((_n1 > _n0) && {!([_w61] call EEM_fnc_entAlive)}) then {
-                        _w61 = (all3DENEntities select 4) select (_n1 - 1);
-                        _wc61 = format ["%1/form%2/listed", _wcl61, _fi61];
-                    };
+                private _bef61 = all3DENEntities select 4;
+                private _try61 = _g60 create3DENEntity ["Waypoint", _wcl61, _pw61];
+                private _aft61 = all3DENEntities select 4;
+                private _rt61 = "nil";
+                if (!isNil "_try61") then { _rt61 = format ["%1 %2", typeName _try61, _try61]; };
+                diag_log text format ["[EEM-AT] AT61 try binary class='%1' returned=%2 waypoints %3->%4", _wcl61, _rt61, count _bef61, count _aft61];
+                if (!isNil "_try61") then {
+                    if ([_try61] call EEM_fnc_entAlive) then { _w61 = _try61; _wc61 = format ["binary/'%1'", _wcl61]; };
                 };
+                if (!([_w61] call EEM_fnc_entAlive)) then {
+                    {
+                        if (!(_x in _bef61) && {!([_w61] call EEM_fnc_entAlive)}) then { _w61 = _x; _wc61 = format ["binary/'%1'/listed", _wcl61]; };
+                    } forEach _aft61;
+                };
+                if ([_w61] call EEM_fnc_entAlive) then { missionNamespace setVariable ["EEM_wpClass", _wcl61]; };
             };
-        };
-    } forEach _wlist61;
+        } forEach _wlist61;
+    } else {
+        diag_log text "[EEM-AT] AT61 no group from AT60, binary create not tried";
+    };
     if (!([_w61] call EEM_fnc_entAlive)) then {
-        ["AT61.waypointCaptured", false, "create3DENEntity Waypoint (Move, MOVE; position, group, [group, position]) created nothing, see the AT61 try lines", "this build did not create a waypoint from create3DENEntity"] call EEM_fnc_atCheck;
+        ["AT61.waypointCaptured", false, "group create3DENEntity [Waypoint, Move|MOVE|empty, position] created nothing, see the AT61 try lines", "this build did not create a waypoint from create3DENEntity"] call EEM_fnc_atCheck;
     } else {
         if (!isNull _g60) then { add3DENConnection ["Group", [_w61], _g60]; };
         private _s61 = call EEM_fnc_snapshotLocal;
@@ -1828,8 +1906,23 @@
         private _wo61c = [];
         if (((count _wr61b) >= 5) && {((count _wr61c) >= 5)}) then { _wo61c = ["t", _wr61b, _wr61c] call EEM_fnc_makeUpdateOps; };
         ["AT61d.waypointNoEcho", ((count _wr61c) >= 5) && {((count _wo61c) == 0)}, format ["ops on a second pass=%1", count _wo61c]] call EEM_fnc_atCheck;
+        // The create op must carry the group uuid, and the APPLY path must rebuild a
+        // waypoint from it (a remote create): same payload, new uuid, then delete it.
+        private _wop61 = ["entity.create", _wr61] call EEM_fnc_makeCreateOp;
+        private _wpl61 = _wop61 get "payload";
+        private _wgp61 = _wpl61 getOrDefault ["group", ""];
+        ["AT61e.createCarriesGroup", (_wgp61 == _gu60) && {(_gu60 != "")}, format ["payload group=%1 expected=%2", _wgp61, _gu60]] call EEM_fnc_atCheck;
+        private _nu61 = "at61_remote";
+        private _nb61 = count (all3DENEntities select 4);
+        isNil { [_nu61, _wpl61] call EEM_fnc_applyCreateWaypoint; };
+        private _na61 = count (all3DENEntities select 4);
+        private _re61 = [_nu61] call EEM_fnc_edenAny;
+        ["AT61f.remoteWaypointApplied", ([_re61] call EEM_fnc_entAlive) && {(_na61 == (_nb61 + 1))}, format ["waypoints %1->%2 resolved=%3", _nb61, _na61, [_re61] call EEM_fnc_entAlive], "applyCreateWaypoint created no waypoint in the group"] call EEM_fnc_atCheck;
+        if ([_re61] call EEM_fnc_entAlive) then { delete3DENEntities [_re61]; };
         delete3DENEntities [_w61];
     };
+    missionNamespace setVariable ["EEM_wpClass", nil];
+    // The test group is deleted with the AT60 entities further down.
 
     // AT62 - a marker: create, capture, attribute change as an op, no echo.
     private _p62 = [62] call EEM_fnc_atPos;
@@ -1947,6 +2040,47 @@
     delete3DENEntities [_u60];
     if (!isNull _g60) then { delete3DENEntities [_g60]; };
     call EEM_fnc_connRebase;
+
+    // AT65 - a join by session id reaches the extension's send call, and no connect carries
+    // "default" or an empty clientId. Measured 2026-10-06: the join by id left no trace in the
+    // extension and the intent timed out after 15 s. The send is captured through the
+    // EEM_lastSent / EEM_sentRing hook of fn_extCall (nothing here depends on a server).
+    private _sv65c = missionNamespace getVariable ["EEM_connected", false];
+    private _sv65w = missionNamespace getVariable ["EEM_wsUp", true];
+    private _sv65s = missionNamespace getVariable ["EEM_sessionId", ""];
+    private _sv65j = missionNamespace getVariable ["EEM_joined", false];
+    private _sv65r = missionNamespace getVariable ["EEM_sentRing", []];
+    missionNamespace setVariable ["EEM_connected", true];
+    missionNamespace setVariable ["EEM_wsUp", true];
+    missionNamespace setVariable ["EEM_sessionId", "sess_at65"];
+    missionNamespace setVariable ["EEM_sentRing", []];
+    private _a65 = createHashMapFromArray [["sessionId", "sess_at65"], ["password", ""]];
+    private _r65 = [_a65] call EEM_fnc_actLobbyJoin;
+    private _l65 = missionNamespace getVariable ["EEM_lastSent", ""];
+    private _l65s = "";
+    _l65s = _l65 select [0, 160];
+    ["AT65a.joinByIdSends", ((_r65 getOrDefault ["ok", false]) isEqualTo true) && {("session.join" in _l65)} && {("sess_at65" in _l65)}, format ["ok=%1 last=%2", _r65 getOrDefault ["ok", false], _l65s]] call EEM_fnc_atCheck;
+    missionNamespace setVariable ["EEM_sentRing", []];
+    private _b65 = createHashMapFromArray [["code", "AT65AA"], ["password", ""]];
+    private _rb65 = [_b65] call EEM_fnc_actLobbyJoin;
+    private _lb65 = missionNamespace getVariable ["EEM_lastSent", ""];
+    private _lb65s = "";
+    _lb65s = _lb65 select [0, 160];
+    ["AT65b.joinByCodeSends", ((_rb65 getOrDefault ["ok", false]) isEqualTo true) && {("AT65AA" in _lb65)}, format ["last=%1", _lb65s]] call EEM_fnc_atCheck;
+    private _nSent65 = count (missionNamespace getVariable ["EEM_sentRing", []]);
+    missionNamespace setVariable ["EEM_connected", false];
+    private _ro65 = [_a65] call EEM_fnc_actLobbyJoin;
+    private _nOff65 = count (missionNamespace getVariable ["EEM_sentRing", []]);
+    ["AT65c.offlineRefusedLoudly", ((_ro65 getOrDefault ["ok", true]) isEqualTo false) && {(_nOff65 == _nSent65)}, format ["ok=%1 sends before=%2 after=%3", _ro65 getOrDefault ["ok", true], _nSent65, _nOff65]] call EEM_fnc_atCheck;
+    private _c65a = ["default", ""] call EEM_fnc_connectArgs;
+    private _c65b = ["", "ent_abc"] call EEM_fnc_connectArgs;
+    private _c65c = ["sess_x", "ent_abc"] call EEM_fnc_connectArgs;
+    ["AT65d.noDefaultNoEmptyClient", ((_c65a select 0) == "") && {((_c65a select 1) != "")} && {((_c65b select 0) == "")} && {((_c65b select 1) == "ent_abc")} && {((_c65c select 0) == "sess_x")} && {((_c65c select 1) == "ent_abc")}, format ["%1 %2 %3", _c65a, _c65b, _c65c]] call EEM_fnc_atCheck;
+    missionNamespace setVariable ["EEM_connected", _sv65c];
+    missionNamespace setVariable ["EEM_wsUp", _sv65w];
+    missionNamespace setVariable ["EEM_sessionId", _sv65s];
+    missionNamespace setVariable ["EEM_joined", _sv65j];
+    missionNamespace setVariable ["EEM_sentRing", _sv65r];
 
     // Summary
     //

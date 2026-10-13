@@ -11,6 +11,7 @@
 //
 // Inputs (all read-only here):
 //   addon/ui-src/{panel.css,bridge.js,mock.js,boot.js,app.js,markdown.js,acetate.json,index.tpl.html}
+//   launcher/src/ui/components/commands.js           the shared command parser, INLINED (the panel's command line)
 //   launcher/src/ui/components/colorpicker.{js,css}   the shared colour picker, INLINED
 //                                                     (an ES module there, a plain script here)
 //   theme/tokens.json           peerColors.list (the 8 presets); optional `acetate` group
@@ -153,9 +154,20 @@ function build() {
   const cpJs = 'var EEM_CP = (function () {\n' + cpBody.trim() + '\nreturn { createColorPicker: createColorPicker, parseHex: parseHex, toHex: toHex };\n})();';
   const cpCss = read(path.join(ROOT, 'launcher', 'src', 'ui', 'components', 'colorpicker.css'));
 
+  // The command parser is ONE file shared with the launcher's browser console and the terminal
+  // program (launcher/src/ui/components/commands.js). It is a UMD module; here it gets a `module`
+  // to export into, and its leading doc comment is dropped (it names script tags and URLs the
+  // page's static scan rightly refuses to see anywhere in panel.html).
+  const cmdSrc = read(path.join(ROOT, 'launcher', 'src', 'ui', 'components', 'commands.js'));
+  if (/^\s*(import|export)\s/m.test(cmdSrc)) fail('commands.js uses ES module syntax: it cannot be inlined');
+  const cmdBody = cmdSrc.replace(/^\/\*[\s\S]*?\*\/\s*/, '');
+  if (cmdBody === cmdSrc) fail('commands.js must start with its doc comment (gen_panel drops it)');
+  const cmdJs = ['var EEM_CMD = (function () {', 'var module = { exports: {} };', cmdBody.trim(), 'return module.exports;', '})();'].join('\n');
+
   const js = [
     read(path.join(SRC, 'markdown.js')),
     cpJs,
+    cmdJs,
     read(path.join(SRC, 'bridge.js')),
     read(path.join(SRC, 'mock.js')),
     read(path.join(SRC, 'boot.js')),

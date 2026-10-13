@@ -13,7 +13,10 @@
     if !(_r isEqualType "") then { _r = ""; };
     if ((count _r) > 32) then { _r = ""; };
     if (_r == "") then {
-        _n = floor (random 1000000000);
-        _r = format ["s%1", _n];
+        // format renders a number above 999999 in scientific notation
+        // ("s3.37012e+08", measured 2026-10-06), and the server drops a reqId
+        // with '.' or '+'. Two small parts stay plain digits.
+        _n = floor (random 100000);
+        _r = format ["s%1x%2", _n, floor (random 100000)];
     };
     _r

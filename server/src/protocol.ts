@@ -12,7 +12,7 @@ import type { ModEntry, Permissions, Role, SettingsInput, Visibility } from './t
 const PROTOCOL_VERSION = 1;
 
 // Must match addon CfgPatches EEM versionStr (see docs/COMPAT.md).
-const EEM_VERSION = '0.2.0';
+const EEM_VERSION = '0.3.0';
 function eemMajor(v: unknown): number | null {
   const m = String(v || '').match(/^(\d+)\./);
   return m ? parseInt(m[1], 10) : null;
@@ -181,8 +181,10 @@ function sanitizeSettings(input: unknown): SettingsInput {
   // so the lobby list, which has always shown `map`, shows it too.
   if (typeof input.world === 'string') {
     const w = input.world.replace(/[\x00-\x1f\x7f]/g, '').trim().slice(0, 64);
-    out.world = w;
-    if (out.map === undefined) out.map = w;
+    // 'empty' is Arma's no-terrain launch flag, not a terrain: a session recorded
+    // with it made every joiner refuse to join (measured 2026-10-06).
+    out.world = w.toLowerCase() === 'empty' ? '' : w;
+    if (out.map === undefined) out.map = out.world;
   }
   if (Array.isArray(input.requiredMods)) {
     // Two shapes are accepted and normalised to one that carries both spellings:
@@ -299,6 +301,7 @@ function validatePayload(type: string, payload: unknown, inner?: boolean): strin
       // K2: the mod the class comes from ('' = vanilla). Relayed to peers who
       // may not have it, so it is bounded and free of control characters.
       if (p.mod !== undefined && (!boundedString(p.mod, 64) || /[\x00-\x1f\x7f]/.test(p.mod))) return 'op-bad-payload';
+      if (p.group !== undefined && (!boundedString(p.group, 128) || /[\x00-\x1f\x7f]/.test(p.group))) return 'op-bad-payload';
       if (p.position !== undefined && !isVec3(p.position)) return 'op-bad-position';
       if (p.rotation !== undefined && !isVec3(p.rotation)) return 'op-bad-rotation';
       if (p.attrs !== undefined) {

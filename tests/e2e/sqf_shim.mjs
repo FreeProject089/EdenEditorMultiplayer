@@ -423,6 +423,7 @@ export class SqfShim {
         if (hasT) st.toasts = a.toasts;
         return good({ showPeers: st.showPeers !== false, toasts: st.toasts !== false });
       }
+      case 'entity.focus': this.opened.push('focus:' + JSON.stringify(a || args[0] || {})); return good();
       case 'camera.goto': this.opened.push('camera:' + JSON.stringify(a || args[0] || {})); return good();
       case 'content.missing': return good({ missing: [], summary: '' });
       case 'openLauncher': case 'console.open': {
