@@ -245,6 +245,14 @@
     lock: '<rect x="3.5" y="7" width="9" height="6.5" rx="1"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/>',
     pin: '<path d="M6 2h4l-.6 4.2L12 9H4l2.6-2.8z"/><path d="M8 9v5"/>',
     more: '<circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/>',
+    save: '<path d="M3 2.5h8l2.5 2.5v8.5h-10.5z"/><path d="M5.5 2.5v3.5h4.5v-3.5M5.5 13.5v-4h5v4"/>',
+    undo: '<path d="M5.5 3.5l-3 3 3 3"/><path d="M2.5 6.5h6a4 4 0 0 1 0 8h-2"/>',
+    redo: '<path d="M10.5 3.5l3 3-3 3"/><path d="M13.5 6.5h-6a4 4 0 0 0 0 8h2"/>',
+    restore: '<path d="M2.5 8a5.5 5.5 0 1 0 1.7-4"/><path d="M3 2.5v3h3"/><path d="M8 5v3.2l2 1.3"/>',
+    plus: '<path d="M8 3v10M3 8h10"/>',
+    join: '<path d="M7 3.5h5.5v9H7"/><path d="M2.5 8h7M7 5.5L9.5 8 7 10.5"/>',
+    list: '<path d="M5.5 4h8M5.5 8h8M5.5 12h8"/><circle cx="2.8" cy="4" r=".6"/><circle cx="2.8" cy="8" r=".6"/><circle cx="2.8" cy="12" r=".6"/>',
+    plug: '<path d="M6 2.5v3M10 2.5v3M4.5 5.5h7v2.5a3.5 3.5 0 0 1-7 0z"/><path d="M8 11.5v2"/>',
     cam: '<circle cx="8" cy="8" r="2.4"/><path d="M1.5 8C3.2 4.6 5.4 3.2 8 3.2S12.8 4.6 14.5 8c-1.7 3.4-3.9 4.8-6.5 4.8S3.2 11.4 1.5 8z"/>'
   };
   function icon(name) {
@@ -632,8 +640,9 @@
             h('div', { class: 'esc' }, h('button', { id: 'escBtn', type: 'button', 'data-act': 'call:close', onclick: closePanel }, h('kbd', { text: 'Esc' }), h('span', { id: 'escHint' })))),
           h('main', { class: 'main' },
             h('div', { class: 'top' }, h('h1', { id: 'title' }), h('span', { class: 'chip', id: 'sub' })),
+            h('div', { class: 'qa', id: 'qa', role: 'toolbar' }),
             h('div', { class: 'content', id: 'content', role: 'tabpanel' }),
-            h('div', { class: 'cue', id: 'cue', 'aria-hidden': 'true' }, h('span', { id: 'cueTxt' })))),
+            h('div', { class: 'cue', id: 'cue', 'aria-hidden': 'true' }, h('span', { id: 'cueTxt', onclick: function () { scrollPage(1); } })))),
         h('div', { class: 'hdr-actions' },
           h('button', { class: 'icon-btn', id: 'refresh', type: 'button', 'data-act': 'call:info', onclick: function () { show(true); } }, icon('refresh')),
           h('button', { class: 'icon-btn close', id: 'closeBtn', type: 'button', 'data-act': 'call:close', onclick: closePanel }, icon('close')))),
@@ -657,6 +666,7 @@
       while (n) { if (n.className && String(n.className).split(/\s+/).indexOf('ovf') >= 0) return; n = n.parentNode; }
       S.f.menu = ''; repaint();
     });
+    installPointer();
     window.addEventListener('resize', applyScale);
     $('#content').addEventListener('scroll', updateFade);
     applyScale();
@@ -701,7 +711,8 @@
       if (ins && role === 'viewer') w.appendChild(h('span', { class: 'tag ro', title: t('panel.role.viewerWhy'), text: t('panel.role.viewer') }));
     }
     var bc = $('#bchip');
-    bc.textContent = ins ? (i.branch || 'main') + ' · r' + (i.revision || 0) : '';
+    bc.textContent = ins ? (i.branch || 'main') + ' · #' + (i.revision || 0) : '';
+    drawQuick();
   }
   function relabel() {
     var labels = document.querySelectorAll('[data-l]');
@@ -1075,12 +1086,12 @@
     var snaps = plain(d && d.git && d.git.snapshots);
     var lastSnap = null;
     snaps.forEach(function (s) { if (!lastSnap || Number(s.revision) > Number(lastSnap.revision)) lastSnap = s; });
-    var snapText = lastSnap ? t('panel.now.lastSnap', lastSnap.label || ('r' + lastSnap.revision), ago(lastSnap.createdAt)) : t('panel.now.noSnap');
+    var snapText = lastSnap ? t('panel.now.lastSnap', lastSnap.label || ('#' + lastSnap.revision), ago(lastSnap.createdAt)) : t('panel.now.noSnap');
     var lmsg = msgLine('now-leave');
     var lb = null;
     var menu = overflow('now', t('panel.now.more'), [{ label: t('panel.leave') + '...', act: 'confirm:lobby.leave', danger: true, run: function () { leaveSession(lb, lmsg); } }]);
     var strip = h('section', { class: 'sheet c12 strip nowbar', 'data-state': 'ok' },
-      tag(i.branch || 'main', 'info'), tag('r' + (i.revision || 0)), h('span', { class: 'muted', text: snapText }), h('span', { class: 'sp' }),
+      tag(i.branch || 'main', 'info'), tag('#' + (i.revision || 0)), h('span', { class: 'muted', text: snapText }), h('span', { class: 'sp' }),
       rows.length > 1 ? inviteBlock(false) : null, menu);
     var alone = rows.length <= 1;
     var people = h('div', { class: 'people' });
@@ -1162,7 +1173,7 @@
       var lmsg = msgLine('sess-leave');
       var lb = btn(t('panel.leave'), 'danger', 'confirm:lobby.leave', function () { leaveSession(lb, lmsg); });
       here = sheet(t('panel.sessions.current'), { cls: 'c12 strip', state: 'ok' },
-        tag(i.sessionId, 'ok', 'ring'), tag(t('panel.status.branch') + ' ' + (i.branch || 'main')), tag('r' + (i.revision || 0)),
+        tag(i.sessionId, 'ok', 'ring'), tag(t('panel.status.branch') + ' ' + (i.branch || 'main')), tag('#' + (i.revision || 0)),
         h('span', { class: 'sp' }), inviteBlock(false), lb, lmsg);
       var swOpen = !!S.f.switchSess;
       swBtn = btn(t(swOpen ? 'panel.sessions.switchHide' : 'panel.sessions.switch'), 'sm ghost', 'local:sess-switch', function () { S.f.switchSess = !S.f.switchSess; repaint(); }, { 'aria-expanded': String(swOpen) });
@@ -1290,7 +1301,7 @@
           tb.appendChild(h('tr', null,
             h('td', { class: 'num', text: String(b.at || '-') }),
             h('td', { text: String(b.session || '-') + ' / ' + String(b.branch || 'main') }),
-            h('td', { class: 'num', text: 'r' + (b.revision || 0) }),
+            h('td', { class: 'num', text: '#' + (b.revision || 0) }),
             h('td', { class: 'num', text: (b.count || 0) + (b.total > b.count ? '/' + b.total : '') }),
             h('td', { class: 'act' }, h('div', { class: 'acts' },
               restoreBtn(function () {
@@ -1476,7 +1487,7 @@
     else if (e.entityId) go2 = function () { focusEntity(e.entityId); };
     var li = h('li', { class: 'hrow' + (go2 ? ' act' : ''), style: c ? '--pc:' + c : null, title: (go2 ? t(conflict ? 'panel.row.diffTip' : 'panel.row.focusTip') + ' - ' : '') + (e.type || '') + ' ' + (e.entityId || ''),
       role: go2 ? 'button' : null, tabindex: go2 ? '0' : null, 'data-act': go2 ? (conflict ? 'call:snapshot.diff' : 'call:entity.focus') : null },
-      h('span', { class: 'rev', text: 'r' + e.revision }),
+      h('span', { class: 'rev', text: '#' + e.revision }),
       h('span', { class: 'what' }, av(e.author || '?', c, 'sm'), who(e.author || '?', c), h('span', null, niceText(e)),
         compact ? null : tag(t(HKIND_KEY[kindGroup(e.kind)]), 'info'),
         branchToo ? tag(e.branch || 'main', 'info') : null,
@@ -1498,7 +1509,7 @@
     return Promise.all([gt, st, hs]).then(function (r) { return { git: r[0], hist: r[2].hist, entityErr: r[2].entityErr, feed: r[2].feed }; });
   }
   function switchTo(name, ctx) {
-    confirmDlg(t('panel.git.switchTitle'), t('panel.git.switchBody', name), t('panel.git.switch')).then(function (ok) {
+    confirmDlg(t('panel.git.switchTitle', name), t('panel.git.switchBody', name), t('panel.git.switch')).then(function (ok) {
       if (!ok) return;
       expect({ key: 'switch', msg: ctx.vmsg, busy: t('panel.git.switching', name), okText: t('panel.git.switchedOk', name),
         match: function (m) { return m.kind === 'branch.state' && m.switched === true && m.branch === name; } });
@@ -1514,33 +1525,44 @@
       run('branch.delete', { name: name }, { pending: 'delete', noRefresh: true });
     });
   }
+  /** Go back to a version. The dialog names the version, the people and the copy, and says what is replaced. */
   function restoreSnap(s, ctx) {
     var n = Math.max(1, peerRows(S.status).length);
     var br = (S.info && S.info.branch) || 'main';
-    confirmDlg(t('panel.git.restoreTitle', s.revision), t('panel.git.restoreBody', s.revision, tn('panel.plural.players', n), br), t('panel.git.restore')).then(function (ok) {
+    var nm = s.label || ('#' + s.revision);
+    confirmDlg(t('panel.git.restoreTitle', nm), t('panel.git.restoreBody', nm, s.revision, tn('panel.plural.players', n), br), t('panel.git.restore')).then(function (ok) {
       if (!ok) return;
-      expect({ key: 'restore', msg: ctx.vmsg, busy: t('panel.git.restoring'), okText: t('panel.git.restoredOk', s.revision),
+      expect({ key: 'restore', msg: ctx.vmsg, busy: t('panel.git.restoring'), okText: t('panel.git.restoredOk', nm),
         match: function (m) { return m.kind === 'snapshot.restored' && Number(m.revision) === Number(s.revision); } });
       run('snapshot.restore', { rev: s.revision }, { pending: 'restore', noRefresh: true });
     });
   }
-  /** A snapshot is a pinned marker in the timeline, with its branch, author, age, Diff and (in the menu) Restore. */
-  function snapRow(s, ctx) {
+  /** A version is a pinned marker in the timeline. Its one obvious action is Restore; "What changed" is the quiet one. */
+  function snapRow(s, ctx, prevRev) {
     var by = s.by || s.author || s.name || '';
-    var diffB = btn(t('panel.snap.diff'), 'sm', 'call:snapshot.diff', function () { doDiff(s.revision); });
-    var menu = overflow('snap' + s.revision, t('panel.v.snapMore', s.revision), [
-      { label: t('panel.git.restore') + '...', act: 'confirm:snapshot.restore', danger: true, why: ctx.ro ? t('panel.viewer.why') : '', run: function () { restoreSnap(s, ctx); } }]);
+    var since = Math.max(0, (Number(s.revision) || 0) - (Number(prevRev) || 0));
+    var diffB = btn(t('panel.snap.diff'), 'sm ghost-ink', 'call:snapshot.diff', function () { doDiff(s.revision); }, { title: t('panel.snap.diffTip') });
+    var restoreB = btn(t('panel.git.restore'), 'sm', 'confirm:snapshot.restore', function () { restoreSnap(s, ctx); }, { title: t('panel.v.restoreTip', s.label || ('#' + s.revision)) });
+    if (ctx.ro) { restoreB.disabled = true; restoreB.setAttribute('title', t('panel.viewer.why')); }
     return flash(h('li', { class: 'hrow snapm' + (S.diff && S.diff.rev === s.revision ? ' here' : ''), title: t('panel.v.digestTip', String(s.digest || '').slice(0, 12)) },
-      h('span', { class: 'rev', text: 'r' + s.revision }),
-      h('span', { class: 'what' }, icon('pin'), h('b', { text: s.label || '-' }), tag(s.branch || ctx.branch, 'info'),
-        by ? [av(by, colorOf(by), 'sm'), who(by, colorOf(by))] : null),
+      h('span', { class: 'rev', text: '#' + s.revision }),
+      h('span', { class: 'what' }, icon('pin'), tag(t('panel.v.version'), 'ok'), h('b', { text: s.label || '-' }), tag(s.branch || ctx.branch, 'info'),
+        by ? [av(by, colorOf(by), 'sm'), who(by, colorOf(by))] : null,
+        h('span', { class: 'subline', text: prevRev === undefined ? t('panel.v.sinceStart', tn('panel.plural.changes', since)) : t('panel.v.sincePrev', tn('panel.plural.changes', since)) })),
       h('span', { class: 'when', text: ago(s.createdAt) }),
-      h('span', { class: 'racts' }, diffB, menu)), ctx.fresh(s.revision));
+      h('span', { class: 'racts' }, diffB, restoreB)), ctx.fresh(s.revision));
   }
   function toggleBtn(id, label, key, extra) {
     var on = S.f.vPanel === key;
     return h('button', { type: 'button', class: 'btn sm ghost-ink tg', 'data-act': 'local:' + id, 'aria-pressed': String(on), 'aria-expanded': String(on), text: label,
       onclick: function () { S.f.vPanel = on ? '' : key; repaint(); } });
+  }
+  /** A task card: a title and one sentence of what it does, opening its drawer. */
+  function taskBtn(id, title, desc, key) {
+    var on = S.f.vPanel === key;
+    return h('button', { type: 'button', class: 'task' + (on ? ' on' : ''), 'data-act': 'local:' + id, 'aria-pressed': String(on), 'aria-expanded': String(on),
+      onclick: function () { S.f.vPanel = on ? '' : key; repaint(); } },
+      h('b', { text: title }), h('span', { text: desc }));
   }
   function drawVersions(root, d, fresh) {
     var i = S.info || {};
@@ -1557,29 +1579,34 @@
     var byBranch = g.byBranch || {};
     var vmsg = msgLine('vm');
     var ctx = { vmsg: vmsg, ro: ro, branch: viewed, fresh: fresh };
+    var snaps = plain(g.snapshots);
+    var lastSnap = null;
+    snaps.forEach(function (s) { if (!lastSnap || Number(s.revision) > Number(lastSnap.revision)) lastSnap = s; });
+    var head = Number(i.revision) || 0;
+    var unsaved = lastSnap ? Math.max(0, head - Number(lastSnap.revision)) : head;
 
-    /* ---- the sticky action bar: one amber primary (Save snapshot), the rest quiet ---- */
+    /* ---- where you are, and the one primary action: save a version (sticky) ---- */
     var lab = field('slabel', { maxlength: 64, placeholder: t('panel.snap.labelPh'), 'aria-label': t('panel.snap.saveTitle') });
     var sbtn = btn(t('panel.git.saveSnap'), 'primary', 'call:snapshot.save', function () {
-      var want = lab.value.trim();
-      /* an empty label is named by SQF: its answer says which, and the match follows it */
-      var sp = { key: 'save', btn: sbtn, msg: vmsg, busy: t('panel.snap.saving'), okText: t('panel.snap.savedOk', want), label: want || null,
-        match: function (m) { return m.kind === 'snapshot.saved' && sp.label !== null && String(m.label) === sp.label; },
-        onOk: function () { S.f.slabel = ''; lab.value = ''; } };
-      expect(sp);
-      run('snapshot.save', { label: want }, { btn: sbtn, msg: vmsg, pending: 'save', noRefresh: true,
-        onOk: function (r) {
-          var l = r && r.data && r.data.label;
-          if (l != null && expects.save === sp) { sp.label = String(l); sp.okText = t('panel.snap.savedOk', String(l)); }
-        } });
+      saveVersion({ label: lab.value, btn: sbtn, msg: vmsg, onOk: function () { S.f.slabel = ''; lab.value = ''; } });
     });
     gate(sbtn);
     onEnter(lab, sbtn);
-    var what = btn(t('panel.v.what'), 'sm ghost-ink', 'local:what', function () { S.f.what = !S.f.what; repaint(); }, { 'aria-expanded': String(!!S.f.what) });
+    var status;
+    if (!lastSnap) status = t('panel.v.noneSaved');
+    else if (!unsaved) status = t('panel.v.lastSavedClean', lastSnap.label || ('#' + lastSnap.revision), ago(lastSnap.createdAt));
+    else status = t('panel.v.lastSaved', lastSnap.label || ('#' + lastSnap.revision), ago(lastSnap.createdAt), tn('panel.plural.changes', unsaved));
     var bar = h('div', { class: 'abar' },
-      h('div', { class: 'group' }, lab, sbtn),
-      h('div', { class: 'row tools' }, toggleBtn('v-branches', t('panel.v.newBranch'), 'branches'), toggleBtn('v-merge', t('panel.git.mergeHead') + '...', 'merge'),
-        toggleBtn('v-saves', t('panel.v.safety'), 'saves'), what));
+      h('div', { class: 'where' },
+        h('span', { class: 'k', text: t('panel.v.where') }), h('b', { class: 'cname', text: cur }), cur === 'main' ? tag(t('panel.v.original'), 'info') : null,
+        h('span', { class: 'sline', text: status })),
+      h('div', { class: 'group' }, lab, sbtn));
+
+    /* ---- the three things you can do besides saving ---- */
+    var tasks = h('div', { class: 'tasks' },
+      taskBtn('v-branches', t('panel.v.t.idea'), t('panel.v.t.ideaD'), 'branches'),
+      taskBtn('v-merge', t('panel.v.t.back'), t('panel.v.t.backD'), 'merge'),
+      taskBtn('v-saves', t('panel.v.safety'), t('panel.v.t.safetyD'), 'saves'));
 
     /* ---- drawers: one open at a time ---- */
     var drawer = null;
@@ -1599,8 +1626,8 @@
             { label: t('panel.git.delete') + '...', act: 'confirm:branch.delete', danger: true, why: ro ? t('panel.viewer.why') : '', run: function () { deleteBranch(b.name, ctx); } }]));
         }
         bt.appendChild(flash(h('tr', { class: here ? 'here' : '' },
-          h('td', null, h('b', { text: b.name }), crowd),
-          h('td', { class: 'num', text: b.base }), h('td', { class: 'num', text: b.head }), h('td', { class: 'num', text: b.commits }),
+          h('td', null, h('b', { text: b.name }), b.name === 'main' ? tag(t('panel.v.original'), 'info') : null, crowd),
+          h('td', { class: 'num', text: '#' + b.base }), h('td', { class: 'num', text: '#' + b.head }), h('td', { class: 'num', text: b.commits }),
           h('td', { class: 'act' }, acts)), fresh(b.head)));
       });
       var nb = field('bname', { maxlength: 48, placeholder: t('panel.git.newPh') });
@@ -1616,12 +1643,14 @@
       });
       gate(cbtn);
       onEnter(nb, cbtn);
-      drawer = sheet(t('panel.git.branches'), { cls: 'drawer', aux: tag(String(branches.length)) },
+      drawer = sheet(t('panel.v.t.idea'), { cls: 'drawer', aux: tag(String(branches.length)) },
+        h('p', { class: 'muted', text: t('panel.v.ideaHelp') }),
         h('div', { class: 'two-col even' },
           h('div', null, label(t('panel.git.newName'), 'f-bname'), nb),
           h('div', null, label(t('panel.git.fromLabel'), 'f-bfrom'), from)),
         h('p', { class: 'msg', text: t('panel.git.fromHint') }), cmsg,
         h('div', { class: 'row', style: 'margin:.6rem 0 1rem' }, cbtn),
+        h('h3', { text: t('panel.v.copies') }),
         branches.length
           ? h('table', null, cols([null, '5rem', '5rem', '5rem', '15rem']),
               h('thead', null, h('tr', null, h('th', { text: t('panel.git.colName') }), h('th', { class: 'num', text: t('panel.git.colBase') }), h('th', { class: 'num', text: t('panel.git.colHead') }), h('th', { class: 'num', text: t('panel.git.colOps') }), h('th', { class: 'act' }))), bt)
@@ -1638,7 +1667,7 @@
         var a = mfrom.value, b = minto.value, s = S.f.mstrat || 'fail';
         if (!a || !b || a === b) { setMsg(mmsg, 'err', t('panel.git.mergeSame')); return; }
         setMsg(mmsg, '', '');
-        confirmDlg(t('panel.git.mergeTitle'), t('panel.git.mergeBody', a, b, t(STRAT[['fail', 'ours', 'theirs'].indexOf(s)][1])), t('panel.git.merge'), 'plain').then(function (ok) {
+        confirmDlg(t('panel.git.mergeTitle'), t('panel.git.mergeBody', a, b, t(STRAT_HINT[s])), t('panel.git.merge'), 'plain').then(function (ok) {
           if (!ok) return;
           var mrid = newReqId();
           S.merge = { state: 'run', from: a, into: b, reqId: mrid };
@@ -1661,6 +1690,7 @@
       });
       gate(mbtn);
       drawer = sheet(t('panel.git.mergeHead'), { cls: 'drawer' },
+        h('p', { class: 'muted', text: t('panel.v.backHelp') }),
         h('div', { class: 'two-col even' },
           h('div', null, label(t('panel.git.mergeFrom'), 'f-mfrom'), mfrom),
           h('div', null, label(t('panel.git.mergeInto'), 'f-minto'), minto)),
@@ -1671,9 +1701,8 @@
       drawer = savesSheet(false);
     }
 
-    /* ---- the timeline: entries and snapshot markers, newest first ---- */
+    /* ---- the timeline: where you are, then versions and changes, newest first ---- */
     var entries = plain(hd.entries);
-    var snaps = plain(g.snapshots);
     var authors = plain(hd.authors);
     var fa = S.f.hAuthor || '';
     var fk = S.f.hKind || 'all';
@@ -1694,11 +1723,19 @@
       });
     }
     items.sort(function (a, b) { return (b.rev - a.rev) || (b.rank - a.rank); });
-    var ul = h('ul', { class: 'feed', id: 'hist-list' });
+    var revs = snaps.map(function (s) { return Number(s.revision) || 0; }).sort(function (a, b) { return a - b; });
+    var prevOf = function (rev) { var p; revs.forEach(function (x) { if (x < rev) p = x; }); return p; };
+    var ul = h('ul', { class: 'feed tl', id: 'hist-list' });
+    if (!fa && fk === 'all' && viewed === cur) {
+      ul.appendChild(h('li', { class: 'hrow nowm' },
+        h('span', { class: 'rev', text: '#' + head }),
+        h('span', { class: 'what' }, icon('tick'), h('b', { text: t('panel.v.nowRow') }), h('span', { class: 'subline', text: unsaved ? t('panel.v.nowUnsaved', tn('panel.plural.changes', unsaved)) : t('panel.v.nowClean') })),
+        h('span', { class: 'when' })));
+    }
     if (!entries.length && !snaps.length) ul.appendChild(h('li', { class: 'empty', text: hd.total > 0 ? t('panel.now.olderOnly', hd.total) : t('panel.hist.empty') }));
     else if (!items.length) ul.appendChild(h('li', { class: 'empty' }, h('span', { class: 'sp', text: t('panel.hist.noMatch') }),
       btn(t('panel.hist.clear'), 'sm', 'local:hist-clear', function () { S.f.hAuthor = ''; S.f.hKind = 'all'; repaint(); })));
-    items.forEach(function (it) { ul.appendChild(it.s ? snapRow(it.s, ctx) : histRow(it.e, fresh, false, false)); });
+    items.forEach(function (it) { ul.appendChild(it.s ? snapRow(it.s, ctx, prevOf(it.rev)) : histRow(it.e, fresh, false, false)); });
 
     var bsel = h('select', { class: 'in', id: 'f-hbranch', 'aria-label': t('panel.hist.branch') });
     names.forEach(function (n) { bsel.appendChild(h('option', { value: n, text: n })); });
@@ -1735,7 +1772,7 @@
       bbar, h('div', { class: 'hbar' }, kinds), authors.length ? chips : null,
       objOpen ? objectSheet(d, hd) : null, vmsg, ul, more);
 
-    var kids = [bar];
+    var kids = [bar, tasks];
     if (S.f.what) kids.push(h('div', { class: 'whatis' }, h('p', { text: t('panel.v.whatBody') })));
     if (drawer) kids.push(drawer);
     if (S.diff) {
@@ -1743,8 +1780,9 @@
       if (S.diff.state !== 'run' && !S.diff.seen) { S.scrollTo = '#diffbox'; S.diff.seen = true; }
     }
     kids.push(tl);
+    kids.push(h('div', { class: 'row', style: 'justify-content:flex-end' }, btn(t('panel.v.what'), 'sm ghost', 'local:what', function () { S.f.what = !S.f.what; repaint(); }, { 'aria-expanded': String(!!S.f.what) })));
     root.appendChild(h('div', { class: 'ver' }, kids));
-    setSub(t('panel.hist.sub', tn('panel.plural.ops', hd.total || 0), viewed));
+    setSub(t('panel.hist.sub', tn('panel.plural.changes', hd.total || 0), viewed));
   }
 
   function peerRows(d) {
@@ -1985,6 +2023,184 @@
     if (!srv && S.info && S.info.connected && sid()) B.query('status', { sessionId: sid() }).then(function (d) { S.status = d; if (d && d.serverVersion) srvCell.textContent = d.serverVersion; }, function () {});
   }
 
+  /* ---- the mouse belongs to the panel --------------------------------------------
+     Eden's own 3D view sits under this window. The SQF side swallows the clicks (idc 8, the
+     display handlers, fn_panelInit); the page does its part here:
+       * a double click and a context menu are never passed on to the engine;
+       * the wheel scrolls the area under the pointer. When the engine delivers a native
+         "wheel" event the page scrolls by itself (wheelNative); when it does not, the SQF
+         MouseZChanged handler calls window.EEM_wheel (fn_panelWheel), so the wheel works
+         either way and never steps twice;
+       * the keyboard scrolls too (PageUp / PageDown / Home / End), and the "more below"
+         cue is a button, for a mouse with no wheel. */
+  var wheelNative = false;
+  var ptr = { x: 0, y: 0 };
+  function scrollerAt(x, y) {
+    var el = document.elementFromPoint ? document.elementFromPoint(x, y) : null;
+    while (el && el !== document.body && el.nodeType === 1) {
+      var cs = window.getComputedStyle ? window.getComputedStyle(el) : null;
+      var oy = cs && cs.overflowY;
+      if ((oy === 'auto' || oy === 'scroll') && el.scrollHeight > el.clientHeight + 1) return el;
+      el = el.parentNode;
+    }
+    return $('#content');
+  }
+  function scrollStep() { return (parseFloat(document.documentElement.style && document.documentElement.style.fontSize) || 16) * 3.2; }
+  window.EEM_wheel = function (z) {
+    if (wheelNative) return;
+    var n = Number(z);
+    if (!isFinite(n) || n === 0) return;
+    var el = scrollerAt(ptr.x, ptr.y);
+    if (el) el.scrollTop += n > 0 ? -scrollStep() : scrollStep();
+  };
+  function scrollPage(dir) {
+    var c = $('#content');
+    if (c) c.scrollTop += dir * Math.max(120, c.clientHeight * 0.85);
+  }
+  function installPointer() {
+    document.addEventListener('mousemove', function (e) { ptr.x = e.clientX; ptr.y = e.clientY; });
+    document.addEventListener('wheel', function () { wheelNative = true; }, { passive: true });
+    document.addEventListener('dblclick', function (e) { if (e.preventDefault) e.preventDefault(); });
+    document.addEventListener('contextmenu', function (e) { if (e.preventDefault) e.preventDefault(); });
+    document.addEventListener('keydown', function (e) {
+      if (inField() || openDlg) return;
+      var c = $('#content');
+      if (!c) return;
+      if (e.key === 'PageDown') { if (e.preventDefault) e.preventDefault(); scrollPage(1); }
+      else if (e.key === 'PageUp') { if (e.preventDefault) e.preventDefault(); scrollPage(-1); }
+      else if (e.key === 'Home' && !(document.activeElement && document.activeElement.getAttribute && document.activeElement.getAttribute('role') === 'tab')) c.scrollTop = 0;
+      else if (e.key === 'End' && !(document.activeElement && document.activeElement.getAttribute && document.activeElement.getAttribute('role') === 'tab')) c.scrollTop = c.scrollHeight;
+    });
+  }
+
+  /* ---- a small form in a dialog (Host, Join) --------------------------------------
+     fields: [{id, label, type, ph, max, value}]; check(values) -> '' or the reason it cannot go on.
+     Resolves the values, or null when cancelled (Esc, the backdrop, Cancel). */
+  function formDlg(title, hint, fields, okLabel, check, extra) {
+    return new Promise(function (resolve) {
+      var done = function (v) { openDlg = null; if (veil.parentNode) veil.parentNode.removeChild(veil); resolve(v); };
+      openDlg = function () { done(null); };
+      var msg = h('p', { class: 'msg', 'aria-live': 'polite' });
+      var els = {};
+      var kids = [h('h3', { text: title }), hint ? h('p', { text: hint }) : null];
+      var ok = btn(okLabel, 'primary', 'local:dlg-ok', function () {
+        var vals = {};
+        Object.keys(els).forEach(function (k) { vals[k] = els[k].value; });
+        var bad = check ? check(vals) : '';
+        if (bad) { msg.className = 'msg err'; msg.textContent = bad; return; }
+        done(vals);
+      });
+      fields.forEach(function (f) {
+        var el = h('input', { class: 'in', id: 'dlg-' + f.id, type: f.type || 'text', maxlength: f.max || 64, placeholder: f.ph || null, autocomplete: 'off', value: f.value || null });
+        els[f.id] = el;
+        onEnter(el, ok);
+        kids.push(label(f.label, 'dlg-' + f.id), el);
+      });
+      if (extra) kids.push(extra);
+      kids.push(msg, h('div', { class: 'row end', style: 'margin-top:1rem' }, btn(t('panel.confirm.cancel'), '', 'local:dlg-cancel', function () { done(null); }), ok));
+      var veil = h('div', { class: 'veil', onclick: function (e) { if (e.target === veil) done(null); } }, h('div', { class: 'dlg', role: 'dialog', 'data-tone': 'plain' }, kids));
+      document.body.appendChild(veil);
+      var first = Object.keys(els)[0];
+      if (first && els[first].focus) els[first].focus();
+    });
+  }
+
+  /* ---- quick actions: the EEM entries of the Eden menu, one click away on every view ---
+     Every button is wired to the same bridge call the menu used (or the same view), so
+     nothing here is a second implementation. Mutations are off for a viewer, with the reason. */
+  /** Save a version. The label is optional: SQF names an empty one, and its answer says which. */
+  function saveVersion(o) {
+    var want = String(o.label || '').trim();
+    var sp = { key: 'save', btn: o.btn, msg: o.msg, busy: t('panel.snap.saving'), okText: t('panel.snap.savedOk', want), label: want || null,
+      match: function (m) { return m.kind === 'snapshot.saved' && sp.label !== null && String(m.label) === sp.label; },
+      onOk: o.onOk };
+    expect(sp);
+    run('snapshot.save', { label: want }, { btn: o.btn, msg: o.msg, pending: 'save', noRefresh: true,
+      onOk: function (r) {
+        var l = r && r.data && r.data.label;
+        if (l != null && expects.save === sp) { sp.label = String(l); sp.okText = t('panel.snap.savedOk', String(l)); }
+      } });
+  }
+  /** Restore the most recent version (of this copy when it has one). The dialog says what will happen. */
+  function restoreLatest() {
+    B.query('git', { sessionId: sid() }).then(function (g) {
+      var cur = (S.info && S.info.branch) || 'main';
+      var best = null;
+      plain(g && g.snapshots).forEach(function (s) {
+        var mine = !s.branch || s.branch === cur;
+        var bestMine = best && (!best.branch || best.branch === cur);
+        if (!best || (mine && !bestMine) || (mine === bestMine && Number(s.revision) > Number(best.revision))) best = s;
+      });
+      if (!best) { toast(t('panel.qa.noVersion'), 'err'); return; }
+      restoreSnap(best, { vmsg: null });
+    }, function (e) { toast(errText(e), 'err'); });
+  }
+  function hostDialog() {
+    var vhint = h('p', { class: 'msg', text: t(S.visibility === 'public' ? 'panel.sessions.publicHint' : 'panel.sessions.privateHint') });
+    var vis = seg([{ v: 'public', label: t('panel.sessions.public') }, { v: 'private', label: t('panel.sessions.private') }], S.visibility, function (v) {
+      S.visibility = v; vhint.textContent = t(v === 'public' ? 'panel.sessions.publicHint' : 'panel.sessions.privateHint');
+    }, 'qvis');
+    formDlg(t('panel.sessions.hostTitle'), t('panel.qa.hostBody', (S.info && S.info.world) || '?'),
+      [{ id: 'title', label: t('panel.sessions.hostTitleLabel'), ph: t('panel.sessions.hostTitlePh'), max: 48 }], t('panel.sessions.host'), null,
+      h('div', null, label(t('panel.sessions.visibility')), vis, vhint)).then(function (v) {
+      if (!v) return;
+      run('lobby.create', { title: v.title.trim(), visibility: S.visibility, password: '', maxPlayers: 8 },
+        { busy: t('panel.sessions.hosting'), ok: t('panel.sessions.hostSent'), noRefresh: true, onOk: function (r, rid) { awaitServer(null, null, t('panel.sessions.hostSent'), rid); } });
+    });
+  }
+  function joinDialog() {
+    formDlg(t('panel.sessions.joinTitle'), t('panel.qa.joinBody'),
+      [{ id: 'code', label: t('panel.sessions.code'), ph: t('panel.sessions.codePh'), max: 32 }, { id: 'pass', label: t('panel.sessions.password'), type: 'password', max: 128 }],
+      t('panel.sessions.join'), function (v) { return v.code.trim() ? '' : t('panel.sessions.needCode'); }).then(function (v) {
+      if (!v) return;
+      run('lobby.join', { code: v.code.trim(), password: v.pass }, { busy: t('panel.sessions.joining'), ok: t('panel.sessions.requested'), noRefresh: true, onOk: function (r, rid) { awaitServer(null, null, t('panel.sessions.requested'), rid); } });
+    });
+  }
+  function qaBtn(ico, label, act, fn, why) {
+    var b = h('button', { class: 'btn sm ghost qa-b', type: 'button', 'data-act': act, onclick: fn }, icon(ico), label);
+    if (why) { b.disabled = true; b.setAttribute('title', why); }
+    return b;
+  }
+  var qaSig = '';
+  function drawQuick() {
+    var box = $('#qa');
+    if (!box) return;
+    var i = S.info || {};
+    var on = !!i.connected, ins = inSession();
+    var ro = ins && isViewer();
+    var sig = JSON.stringify([S.lang, on, ins, ro, joinCode(), sid()]);
+    if (sig === qaSig) return;
+    qaSig = sig;
+    box.textContent = '';
+    box.setAttribute('aria-label', t('panel.qa.title'));
+    var why = ro ? t('panel.viewer.why') : '';
+    var items = [];
+    if (!on) {
+      items.push(qaBtn('plug', t('panel.connect'), 'call:connect', function () { act('connect', [], t('panel.connecting')); }));
+    } else if (!ins) {
+      items.push(qaBtn('plus', t('panel.qa.host'), 'call:lobby.create', hostDialog));
+      items.push(qaBtn('join', t('panel.qa.join'), 'call:lobby.join', joinDialog));
+      items.push(qaBtn('list', t('panel.qa.sessions'), 'go:sessions', function () { go('sessions'); }));
+    } else {
+      items.push(qaBtn('save', t('panel.qa.save'), 'call:snapshot.save', function (ev) { saveVersion({ label: '', btn: ev.currentTarget }); }, why));
+      items.push(qaBtn('restore', t('panel.qa.restore'), 'confirm:snapshot.restore', restoreLatest, why));
+      items.push(qaBtn('undo', t('panel.qa.undo'), 'call:undo', function () { act('undo', []); }, why));
+      items.push(qaBtn('redo', t('panel.qa.redo'), 'call:redo', function () { act('redo', []); }, why));
+      items.push(qaBtn('save', t('panel.qa.mission'), 'call:save.sqm', function () {
+        run('save.sqm', {}, { noRefresh: true, ok: function (r) { return t('panel.save.sqmOk', (r && r.data && r.data.name) || ''); } });
+      }));
+      var code = joinCode() || sid();
+      if (code) items.push(qaBtn('copy', t('panel.qa.invite'), 'call:copy', function (ev) { act('copy', [code, trusted(ev)], t('panel.copied')); }));
+      items.push(qaBtn('list', t('panel.qa.sessions'), 'go:sessions', function () { go('sessions'); }));
+    }
+    if (on) {
+      items.push(qaBtn('close', t('panel.disconnect'), 'confirm:disconnect', function () {
+        confirmDlg(t('panel.disconnect.title'), t('panel.disconnect.body'), t('panel.disconnect')).then(function (ok) { if (ok) act('disconnect', [], t('panel.disconnected')); });
+      }));
+    }
+    items.forEach(function (b) { box.appendChild(b); });
+  }
+
   var V = {
     status: { load: loadNow, draw: drawNow },
     sessions: { load: loadSessions, draw: drawSessions, need: 'connection', base: function () { return String(!!(S.info && S.info.connected)) + '|' + S.lang + '|' + (S.lastCode || '') + '|' + sid() + '|' + ((S.info && S.info.world) || ''); } },
@@ -2155,7 +2371,7 @@
       S.merge = { state: 'err', from: 'feature-roads', into: 'main', msg: t('panel.git.mergeConflictPreview'), data: { conflicts: [{ entityId: 'ent_7710', text: 'skill' }, { entityId: 'ent_44ab', text: 'position' }], strategy: 'fail', merged: 0 } };
       repaint();
     });
-    if (/!dlg/.test(hash)) wait(function () { confirmDlg(t('panel.git.switchTitle'), t('panel.git.switchBody', 'feature-roads'), t('panel.git.switch')); });
+    if (/!dlg/.test(hash)) wait(function () { confirmDlg(t('panel.git.switchTitle', 'feature-roads'), t('panel.git.switchBody', 'feature-roads'), t('panel.git.switch')); });
     if (/!toast/.test(hash)) wait(function () { toast(tw(TOAST.moved, 3, 'Bravo'), '', '#4aa3e0'); toast(tw(TOAST.created, 1, 'Charlie'), '', '#e06a4a'); });
   }
   function start(info) {

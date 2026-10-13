@@ -24,6 +24,8 @@
     };
     missionNamespace setVariable ["EEM_menuInitialised", true];
     diag_log "[EEM] menuOnLoad: begin";
+    // Observability for the input question (does Eden's display sit under this one?).
+    diag_log text format ["[EEM] menuOnLoad: edenDisplay=%1 displays=%2 is3DEN=%3", !isNull (findDisplay 313), count allDisplays, is3DEN];
 
     {
         private _c = _d displayCtrl _x;

@@ -284,6 +284,7 @@ class CfgFunctions {
             class panelRecv {};
             class panelCall {};
             class panelPush {};
+            class panelWheel {};
             class panelResolve {};
             class panelTap {};
             class panelFallback {};
@@ -623,6 +624,10 @@ class RscButton;
 class RscDisplayEEM {
     idd = 313831;
     movingEnable = 0;
+    // Belt and braces with the handlers fn_panelInit adds: this display must swallow the
+    // mouse so Eden's 3D view never sees a click, a double click or a wheel turn.
+    onMouseButtonDblClick = "true";
+    onMouseZChanged = "true";
     // The display is handed to menuOnLoad as a parameter. findDisplay does NOT
     // resolve inside onLoad (AGENTS 4.11), so nothing here looks it up.
     onLoad = "[_this select 0] call EEM_fnc_menuOnLoad;";
@@ -635,6 +640,31 @@ class RscDisplayEEM {
         class EEM_Dim : RscText {
             idc = 9;
             colorBackground[] = {0.071, 0.078, 0.059, 1};
+            x = safeZoneXAbs - 0.2; y = safeZoneY - 0.5; w = safeZoneWAbs + 0.4; h = safeZoneH + 1;
+        };
+        // MOUSE CATCHER (idc 8). A full-screen, fully transparent button right above the
+        // backdrop and below everything else. A click, a double-click or a wheel turn
+        // that lands anywhere the page does not cover is consumed HERE instead of
+        // reaching Eden's 3D view (a double click there opened Eden's "add unit" menu).
+        // It is part of the web path, never hidden. Handlers: fn_menuWire (idc 8).
+        class EEM_Catch : RscButton {
+            idc = 8;
+            text = "";
+            style = 0;
+            colorBackground[] = {0, 0, 0, 0};
+            colorBackgroundActive[] = {0, 0, 0, 0};
+            colorBackgroundDisabled[] = {0, 0, 0, 0};
+            colorFocused[] = {0, 0, 0, 0};
+            colorBorder[] = {0, 0, 0, 0};
+            colorShadow[] = {0, 0, 0, 0};
+            colorText[] = {0.949, 0.957, 0.961, 1};
+            colorDisabled[] = {0.365, 0.4, 0.42, 1};
+            font = "RobotoCondensed";
+            sizeEx = 0.024;
+            soundEnter[] = {"", 0, 1};
+            soundPush[] = {"", 0, 1};
+            soundClick[] = {"", 0, 1};
+            soundEscape[] = {"", 0, 1};
             x = safeZoneXAbs - 0.2; y = safeZoneY - 0.5; w = safeZoneWAbs + 0.4; h = safeZoneH + 1;
         };
         class EEM_Background : RscText {

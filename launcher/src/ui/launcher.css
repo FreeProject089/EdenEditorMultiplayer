@@ -843,7 +843,7 @@ input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--signal);
   /* the bar stays on the left at every width; the label is the tooltip */
   .tab { justify-content: center; width: 52px; padding: 0; }
   .rail__foot { padding: 0; justify-content: center; }
-  .desk { padding: var(--sp-4) var(--sp-4) var(--sp-6); }
+  .desk { padding: var(--sp-5) var(--sp-5) var(--sp-6); }
   .ticker { gap: var(--sp-3); }
   .tk + .tk { padding-left: var(--sp-3); }
   .tk--copy { display: none; }

@@ -846,9 +846,10 @@ t('EVERY button in EVERY view does something (a CALL, a view change, a dialog or
       if (dlg) {
         const ok = pg.$('[data-act="local:dlg-ok"]');
         const n1 = pg.calls.length;
+        const b1 = snapshot(pg.body);
         ok.dispatch('click');
         await settle();
-        if (pg.calls.length === n1) dead.push(id + ' -> confirm sent no CALL');
+        if (pg.calls.length === n1 && snapshot(pg.body) === b1) dead.push(id + ' -> confirm sent no CALL');
       }
     }
   }
@@ -882,7 +883,7 @@ t('Versions timeline: changes and snapshot markers in one list, per-author chips
   await settle();
   assert(pg.$('#hist-list'), 'no timeline');
   const rows = () => pg.$('#hist-list').querySelectorAll('li');
-  eq(rows().length, 8, 'timeline rows: 6 changes and 2 snapshot markers');
+  eq(rows().length, 9, 'timeline rows: the you-are-here row, 6 changes and 2 version markers');
   eq(pg.$$('#hist-list li').filter((li) => li.className.includes('snapm')).length, 2, 'snapshots are pinned markers in the same list');
   const marker = pg.$$('#hist-list li').find((li) => li.className.includes('snapm'));
   assert(/main/.test(text(marker)), 'a snapshot row shows its branch: ' + text(marker));
@@ -900,7 +901,7 @@ t('Versions timeline: changes and snapshot markers in one list, per-author chips
   assert(/No change matches/.test(text(pg.$('#hist-list'))), 'author x kind with no match must say so: ' + text(pg.$('#hist-list')));
   pg.$$('button').find((b) => b.attrs['data-act'] === 'local:hist-clear').dispatch('click');
   await settle();
-  eq(rows().length, 8, 'clear filters restores the timeline');
+  eq(rows().length, 9, 'clear filters restores the timeline');
   pg.$$('button').find((b) => b.attrs['data-act'] === 'local:hist-kind-snap').dispatch('click');
   await settle();
   eq(rows().length, 2, 'the Snapshots filter shows the markers only');
@@ -1075,7 +1076,7 @@ t('persistent header: an avatar stack with initials on every view, a click means
     const av = pg.$$('#who .av-b');
     eq(av.length, 3, hash + ': the header shows the three people');
     assert(pg.$$('#who .av').every((a) => /^[A-Z]$/.test(a.textContent)), hash + ': each avatar carries an initial, not only a colour');
-    assert(/main/.test(pg.$('#bchip').textContent) && /r128/.test(pg.$('#bchip').textContent), hash + ': no branch and revision in the header');
+    assert(/main/.test(pg.$('#bchip').textContent) && /#128/.test(pg.$('#bchip').textContent), hash + ': no branch and revision in the header');
     assert(pg.$('#conn').textContent.length > 0, hash + ': no status pill');
   }
   const pg = loadPage({ hash: '#docs', spy: true });
@@ -1120,7 +1121,7 @@ t('Versions: one view for the timeline, snapshots, branches and merge; Save snap
   const pg = loadPage({ hash: '#git' });
   await settle();
   eq(pg.$$('#content .btn.primary').length, 1, 'one primary button');
-  assert(/Save snapshot/.test(pg.$('#content .btn.primary').textContent));
+  assert(/Save a version/.test(pg.$('#content .btn.primary').textContent));
   assert(pg.$('.abar'), 'no action bar');
   for (const id of ['local:v-branches', 'local:v-merge', 'local:v-saves']) assert(pg.$('[data-act="' + id + '"]'), id + ' is missing');
   assert(pg.$$('button').some((b) => b.attrs['data-act'] === 'call:snapshot.diff'), 'a snapshot has no Diff');
@@ -1135,17 +1136,13 @@ t('Restore, Delete branch and Leave never fire before a confirmation that names 
   let pg = loadPage({ hash: '#git', spy: true });
   await settle();
   const marker = pg.$$('#hist-list li').find((li) => li.className.includes('snapm'));
-  assert(!marker.querySelector('[data-act="confirm:snapshot.restore"]'), 'Restore must live in the overflow menu, not beside Diff');
-  marker.querySelector('[data-act="local:menu"]').dispatch('click');
-  await settle();
-  const m2 = pg.$$('#hist-list li').find((li) => li.className.includes('snapm'));
-  const item = m2.querySelector('[data-act="confirm:snapshot.restore"]');
-  assert(item, 'the menu has no Restore');
+  const item = marker.querySelector('[data-act="confirm:snapshot.restore"]');
+  assert(item, 'a version has no Restore button: it is the one obvious action of the row');
   item.dispatch('click');
   await settle();
   assert(pg.$('.dlg'), 'no confirmation');
   const body = textOf2(pg.$('.dlg'));
-  assert(/r120/.test(body) && /3 players/.test(body) && /main/.test(body), 'the confirmation must name the snapshot, the people and the branch: ' + body);
+  assert(/Preview 902/.test(body) && /#120/.test(body) && /3 players/.test(body) && /main/.test(body), 'the confirmation must name the snapshot, the people and the branch: ' + body);
   eq(pg.calls.filter((c) => c[0] === 'snapshot.restore').length, 0, 'Restore fired before the confirmation');
   pg.$('[data-act="local:dlg-cancel"]').dispatch('click');
   await settle();
@@ -1251,7 +1248,7 @@ t('viewers: a read-only badge with its reason, and every mutation is disabled wi
 t('a refused action leaves an inline error under it that survives the toast and a redraw', async () => {
   const pg = loadPage({ hash: '#git!fail', spy: true });
   await settle();
-  pg.$$('button').find((b) => b.attrs['data-act'] === 'call:snapshot.save').dispatch('click');
+  pg.$('#content [data-act="call:snapshot.save"]').dispatch('click');
   await settle();
   const inline = () => pg.$$('#content .msg').filter((m) => /refused on purpose/.test(m.textContent) && /err/.test(m.className));
   eq(inline().length, 1, 'no inline error under the failed action');

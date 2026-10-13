@@ -11,6 +11,7 @@ tests/.tmp-cliff*/
 tests/.tmp-launcher*/
 server/data/
 data/
+!addon/data/
 server-8090.*
 *.log
 .DS_Store

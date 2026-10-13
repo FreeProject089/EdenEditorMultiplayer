@@ -574,3 +574,44 @@ button.av-b:hover { transform: translateY(-1px); border-color: var(--line-hi); z
 @media (max-width: 1000px) { .g12 > .c6 { grid-column: 1 / -1; } .abar .group { max-width: none; } }
 
 .content:focus, .content:focus-visible { outline: 0; }
+
+/* ---- quick actions: the Eden-menu entries as buttons, on every view ---- */
+.qa { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; padding: .3rem 1.5rem .5rem; flex: none; border-bottom: 1px solid var(--line); }
+.qa:empty { display: none; }
+.qa .btn.sm { height: 2rem; padding: 0 .7rem; }
+.qa .ico svg { width: 1rem; height: 1rem; }
+.cue span { pointer-events: auto; cursor: pointer; }
+
+/* ---- Versions, redesigned: where you are, three tasks, one timeline ---- */
+.ver { gap: 1rem; }
+.abar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(16rem, 30rem); gap: .6rem 1.5rem; align-items: center; padding: .8rem 1rem .8rem 1.2rem; }
+.abar .where { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .6rem; min-width: 0; }
+.abar .where .k { font-size: var(--fs-cap); color: var(--ink-2); font-weight: 700; }
+.abar .where .cname { font: 700 var(--fs-strong) var(--font-cond); letter-spacing: .04em; }
+.abar .where .sline { flex-basis: 100%; font-size: var(--fs-cap); color: var(--ink-2); }
+.abar .group { max-width: none; display: flex; gap: .6rem; }
+.abar .group .in { flex: 1; min-width: 0; }
+.tasks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
+.task { display: flex; flex-direction: column; align-items: flex-start; gap: .25rem; text-align: left; padding: .8rem 1rem; border: 1px solid var(--line-hi); border-radius: var(--r); background: transparent; color: var(--fg); cursor: pointer; font: inherit; }
+.task b { font: 700 var(--fs-body) var(--font-cond); letter-spacing: .04em; }
+.task span { font-size: var(--fs-cap); color: var(--fg-dim); }
+.task:hover { background: var(--table-3); }
+.task.on { border-color: var(--blue); box-shadow: inset 0 -.2rem 0 var(--blue); }
+.drawer h3 { margin: 1rem 0 .4rem; font: 700 var(--fs-body) var(--font-cond); letter-spacing: .04em; }
+.feed.tl { position: relative; padding-left: 1.4rem; }
+.feed.tl::before { content: ""; position: absolute; left: .5rem; top: .6rem; bottom: .6rem; width: 2px; background: var(--paper-edge); }
+.feed.tl li { position: relative; border-left: 0; padding-left: .2rem; }
+.feed.tl li::before { content: ""; position: absolute; left: -1.15rem; top: 50%; width: .6rem; height: .6rem; margin-top: -.3rem; border-radius: 50%; background: var(--pc, var(--ink-3)); box-shadow: 0 0 0 3px var(--paper); }
+.feed.tl li.empty::before { display: none; }
+.feed.tl li.snapm { padding-top: .6rem; padding-bottom: .6rem; background: var(--amber-tint); }
+.feed.tl li.snapm::before { left: -1.3rem; width: .9rem; height: .9rem; margin-top: -.45rem; background: var(--amber); }
+.feed.tl li.nowm::before { background: var(--green); }
+.feed .subline { flex-basis: 100%; font-size: var(--fs-cap); color: var(--ink-2); }
+.feed.tl li .rev { min-width: 3.5rem; }
+@media (max-width: 1100px) { .tasks { grid-template-columns: 1fr; } .abar { grid-template-columns: 1fr; } }
+.task { position: relative; padding-right: 2.4rem; }
+.task::after { content: "+"; position: absolute; right: 1rem; top: .7rem; font: 700 var(--fs-strong) var(--font-cond); color: var(--amber); }
+.task.on::after { content: "-"; }
+.feed .what .ico svg { width: 1rem; height: 1rem; }
+.feed.tl li.nowm .ico { color: var(--green-ink, var(--green)); }
+.top { padding-bottom: .6rem; }

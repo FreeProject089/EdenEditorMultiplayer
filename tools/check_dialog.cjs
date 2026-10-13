@@ -130,7 +130,7 @@ function check(src) {
   info.push(`buttons: ${buttons.sort((a, b) => a - b).join(', ')}  wired: ${[...wired].sort((a, b) => a - b).join(', ')}`);
 
   // ---- 3. ownership: chrome / web / fallback
-  const BACKDROP = [9];
+  const BACKDROP = [8, 9];   // 8 = the full-screen mouse catcher, 9 = the dim
   const onload = stripComments(src.sqf['fn_menuOnLoad.sqf'] || '');
   const hideList = (/forEach\s*\[([\d,\s]+)\]/.exec(onload) || [, ''])[1].split(',').map((s) => s.trim()).filter(Boolean).map(Number);
   const fbSrc = stripComments(src.sqf['fn_panelFallback.sqf'] || '');
@@ -203,6 +203,21 @@ function check(src) {
   if (webCls && !(/\bx\s*=\s*safeZoneX\b/.test(webCls.body) && /\bw\s*=\s*safeZoneW\b/.test(webCls.body))) {
     problems.push('the web control does not use safeZone expressions for x/w -> it is not centred on every aspect ratio');
   }
+  // ---- 6. the mouse belongs to the panel (a double click used to open Eden's "add unit" menu)
+  const catcher = classes.find((c) => c.idc === 8);
+  if (!catcher || catcher.base !== 'RscButton' || !/\bx\s*=\s*safeZoneXAbs/.test(catcher.body) || !/\bw\s*=\s*safeZoneWAbs/.test(catcher.body)) {
+    problems.push('the mouse catcher (idc 8) is missing, is not an RscButton or does not cover the whole screen -> clicks outside the page reach Eden');
+  }
+  const wireSrc = stripComments(src.sqf['fn_menuWire.sqf'] || '');
+  for (const ev of ['MouseButtonDblClick', 'MouseZChanged']) {
+    if (!new RegExp('_b8\\s+ctrlAddEventHandler\\s*\\[\\s*"' + ev + '"').test(wireSrc)) problems.push('fn_menuWire.sqf does not attach ' + ev + ' to the mouse catcher (idc 8) -> that mouse event is not consumed');
+  }
+  const initSrc = stripComments(src.sqf['fn_panelInit.sqf'] || '');
+  for (const ev of ['MouseButtonDown', 'MouseButtonUp', 'MouseButtonDblClick', 'MouseZChanged']) {
+    if (!new RegExp('_d\\s+displayAddEventHandler\\s*\\[\\s*"' + ev + '"\\s*,\\s*\\{\\s*true\\s*\\}').test(initSrc)) problems.push('fn_panelInit.sqf does not make the display swallow ' + ev + ' -> Eden may receive it');
+  }
+  if (!/_ctrl\s+ctrlAddEventHandler\s*\[\s*"MouseZChanged"[^;]*?EEM_fnc_panelWheel/s.test(initSrc)) problems.push('the web control does not forward the wheel to the page (MouseZChanged -> EEM_fnc_panelWheel) -> the page may not scroll');
+  if (!/window\.EEM_wheel\s*=/.test(src.app)) problems.push('app.js defines no window.EEM_wheel -> fn_panelWheel calls nothing');
   info.push(`dialog: ${idcs.size} idc defined, ${buttons.length} buttons, ${Object.keys(src.sqf).length} SQF files scanned`);
   return { problems, info };
 }
@@ -233,9 +248,12 @@ function selftest() {
     ['a fallback control that is never shown', (s) => { s.sqf['fn_panelFallback.sqf'] = s.sqf['fn_panelFallback.sqf'].replace('19, 74, 95', '19, 95'); }, /never shows it/],
     ['a native control left visible in the web path', (s) => { s.sqf['fn_menuOnLoad.sqf'] = s.sqf['fn_menuOnLoad.sqf'].replace('19, 74, 95', '19, 95'); }, /idc 74 that is backdrop, web nor fallback/],
     ['a backdrop that stops covering the screen', (s) => { s.cfg = s.cfg.replace('x = safeZoneXAbs - 0.2;', 'x = 0.1;'); }, /backdrop \(idc 9\)/],
-    ['a see-through backdrop', (s) => { s.cfg = s.cfg.replace('{0.071, 0.078, 0.059, 0.92}', '{0.071, 0.078, 0.059, 0.4}'); }, /alpha is below/],
+    ['a see-through backdrop', (s) => { s.cfg = s.cfg.replace('{0.071, 0.078, 0.059, 1}', '{0.071, 0.078, 0.059, 0.4}'); }, /alpha is below/],
     ['an idc referenced in SQF that config lacks', (s) => { s.sqf['fn_menuLocalize.sqf'] = s.sqf['fn_menuLocalize.sqf'].replace('[74, "action.close"]', '[75, "action.close"]'); }, /idc 75 which config.cpp does NOT define/],
     ['a control nobody owns', (s) => { s.cfg = s.cfg.replace('class EEM_Accent : RscText {\n            idc = 19;', 'class EEM_Accent : RscText {\n            idc = 19;\n        };\n        class EEM_Stray : RscText {\n            idc = 33;'); }, /idc 33 that is backdrop, web nor fallback/],
+    ['a mouse catcher with no double-click handler', (s) => { s.sqf['fn_menuWire.sqf'] = s.sqf['fn_menuWire.sqf'].replace(/_b8 ctrlAddEventHandler \["MouseButtonDblClick"[^\n]*\n/, ''); }, /does not attach MouseButtonDblClick/],
+    ['a display that lets the double click through', (s) => { s.sqf['fn_panelInit.sqf'] = s.sqf['fn_panelInit.sqf'].replace(/_d displayAddEventHandler \["MouseButtonDblClick"[^\n]*\n/, ''); }, /swallow MouseButtonDblClick/],
+    ['no wheel forwarding to the page', (s) => { s.sqf['fn_panelInit.sqf'] = s.sqf['fn_panelInit.sqf'].replace('EEM_fnc_panelWheel', 'EEM_fnc_nothing'); }, /does not forward the wheel/],
     ['a panel without the scene restore on unload', (s) => { s.cfg = s.cfg.replace('[false] call EEM_fnc_menuScene;', ''); }, /onUnload must clear/]
   ];
   let bad = 0;

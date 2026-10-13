@@ -46,6 +46,22 @@
         uiNamespace setVariable ["EEM_panelLoadedAt", diag_tickTime];
         diag_log "[EEM] panel: PageLoaded fired";
     }];
+    // THE MOUSE BELONGS TO THE PANEL. Three layers, each one a different way the click
+    // could still reach Eden (all UNVERIFIED in an engine run, see docs/3DEN_API_AUDIT.md):
+    //   1. the display swallows button down / up / double click and the wheel (true);
+    //   2. the page control forwards the wheel to the page (fn_panelWheel) in case the
+    //      engine does not deliver it to the HTML itself, and swallows it;
+    //   3. idc 8, the full-screen transparent button (config.cpp), catches whatever
+    //      lands outside the page (handlers in fn_menuWire).
+    _d displayAddEventHandler ["MouseButtonDown", { true }];
+    _d displayAddEventHandler ["MouseButtonUp", { true }];
+    _d displayAddEventHandler ["MouseButtonDblClick", { true }];
+    _d displayAddEventHandler ["MouseZChanged", { true }];
+    _ctrl ctrlAddEventHandler ["MouseButtonDblClick", { true }];
+    _ctrl ctrlAddEventHandler ["MouseZChanged", {
+        _this call EEM_fnc_panelWheel;
+        true
+    }];
     diag_log "[EEM] panelInit: handlers attached, waiting for the page to say HELLO";
 
     // Watchdog: retry the load once, then fall back.

@@ -245,6 +245,23 @@
             [] call EEM_fnc_menuVerify;
             _res = _ok;
         };
+        // ---- Undo / Redo of MY changes: the Eden menu entries as panel buttons ------------
+        // menuUndo / menuRedo report their own outcome (an Eden notification and a panel
+        // toast), so the answer is a plain ok: the page adds no second message.
+        case "undo": {
+            if (!is3DEN) exitWith {
+                _res = createHashMapFromArray [["ok", false], ["error", "needs-eden"], ["message", (["panel.msg.needsEden"] call EEM_fnc_tr)]];
+            };
+            [] call EEM_fnc_menuUndo;
+            _res = _ok;
+        };
+        case "redo": {
+            if (!is3DEN) exitWith {
+                _res = createHashMapFromArray [["ok", false], ["error", "needs-eden"], ["message", (["panel.msg.needsEden"] call EEM_fnc_tr)]];
+            };
+            [] call EEM_fnc_menuRedo;
+            _res = _ok;
+        };
         // ---- helpers --------------------------------------------------------------
         case "copyInfo": {
             [] call EEM_fnc_menuCopyInfo;
