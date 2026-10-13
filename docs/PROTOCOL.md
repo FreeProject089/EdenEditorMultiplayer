@@ -407,3 +407,21 @@ snapshotted and relayed, but are NOT part of the convergence digest (like `init`
 digest covers kind, class, position, rotation and links. Statement attributes
 (`x.condition`, `x.onActivation`, ...) are applied by a client only while `EEM_allowInit`
 is on.
+
+
+### Addendum: members on different branches (additive, `v:1`)
+Each member has its own branch (docs/BRANCHES.md, "Each member has their own branch"). New optional fields,
+all ignored by clients that do not know them:
+
+- `presence.state.clients[].branch` - the branch the member works on, from the server's client record (`'main'` when
+  none). Never read from `presence.update`.
+- `live.state.branch` - the sender's branch. `live.state` is delivered only to members on that branch, and a
+  `phase:'end'` with empty `items` is sent to them when the sender switches away mid-drag.
+- `ui.query status` rows: `{ clientId, name, color, role, branch, connected }`. `/admin/api/git`: `members[]`
+  (`{ clientId, name, role, color, branch }`, connected members only); `byBranch` now lists connected members only.
+- `/admin/api/branch`, `/admin/api/snapshot/restore`, `/admin/api/snapshot/diff`: `clientId` (optional) makes the
+  admin token act as that member instead of the host, for every action.
+- Delivery: `op.broadcast` is branch-scoped (unchanged); a merge replays onto the target branch and is delivered to
+  its members only. A lock held by a member of another branch does not warn or reject.
+
+Nothing was removed or renamed.

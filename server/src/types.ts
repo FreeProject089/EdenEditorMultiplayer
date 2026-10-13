@@ -139,6 +139,9 @@ export interface PresenceEntry {
   name?: string;
   /** Index in that palette, so a client can show the swatch as selected. */
   colorIndex?: number;
+  /** The branch this member is working on (additive; absent = 'main'). Filled
+   *  in by presenceList() from the client record, never taken from the wire. */
+  branch?: string;
   updatedAt: number;
 }
 

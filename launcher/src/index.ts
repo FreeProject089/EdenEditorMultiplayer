@@ -606,6 +606,9 @@ function createLauncher(opts?: LauncherOpts): {
     const nameOf = (k: string): string => (typeof body[k] === 'string' ? (body[k] as string) : '');
     let route = '';
     const payload: Record<string, unknown> = { sessionId };
+    // Act for one member of the session (the person at this PC) instead of the host.
+    // The server checks the client is in the session and falls back to the host if not.
+    if (/^[A-Za-z0-9_.:-]{1,64}$/.test(nameOf('clientId'))) payload.clientId = nameOf('clientId');
     switch (action) {
       case 'branch.create': {
         route = '/admin/api/branch';
@@ -618,7 +621,6 @@ function createLauncher(opts?: LauncherOpts): {
         route = '/admin/api/branch';
         if (!BRANCH_NAME_RE.test(nameOf('name')) && nameOf('name') !== 'main') return bad('bad-branch-name', 'The branch name is not valid.');
         payload.action = 'switch'; payload.name = nameOf('name');
-        if (nameOf('clientId')) payload.clientId = nameOf('clientId').slice(0, 64);
         break;
       }
       case 'branch.delete': {
@@ -952,7 +954,7 @@ function createLauncher(opts?: LauncherOpts): {
 
   type PlayStep = { name: string; ok: boolean; detail: string };
   type PlayBody = { sessionId?: unknown; code?: unknown; password?: unknown; direct?: unknown; editor?: unknown; world?: unknown; autoEden?: unknown; confirmRunning?: unknown; secondInstance?: unknown; profile?: unknown;
-    role?: unknown; host?: unknown; title?: unknown; visibility?: unknown; maxPlayers?: unknown; fromOpenEden?: unknown; anyTerrain?: unknown; settings?: unknown };
+    role?: unknown; host?: unknown; title?: unknown; visibility?: unknown; maxPlayers?: unknown; fromOpenEden?: unknown; anyTerrain?: unknown; settings?: unknown; onlyIfRunning?: unknown };
 
   type PfCheck = { id: string; ok: boolean; level: 'ok' | 'warn' | 'fail'; detail: string; fix: string };
 
@@ -1337,6 +1339,12 @@ function createLauncher(opts?: LauncherOpts): {
     //     the Eden that is already open instead, when the caller asks for that.
     const second = body.secondInstance === true;
     const running = armaRunning();
+    // The command line (eem host / eem join) acts on the game that is running and never
+    // starts one: a typed command must not open a 2 minute game start by surprise.
+    if (body.onlyIfRunning === true && !running) {
+      steps.push({ name: 'running', ok: false, detail: 'Arma 3 is not running' });
+      return fail(409, 'arma-not-running', { message: 'Arma 3 is not running, so there is no Eden to send this to. Start it from the launcher (Play), or from the command line with --launch.' });
+    }
     const toOpenEden = running && !second && body.fromOpenEden === true && role !== 'solo';
     if (running && !second && !toOpenEden) {
       steps.push({ name: 'running', ok: false, detail: 'Arma 3 is already running' });

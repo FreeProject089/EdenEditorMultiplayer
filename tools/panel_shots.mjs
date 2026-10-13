@@ -17,7 +17,7 @@ const SIZES = [[1411, 590], [1728, 972], [2304, 1296]];
 const SHOTS = [
   ['now', '#status'], ['now-alone', '#status!empty'], ['now-fr', '#status!fr'], ['sessions', '#sessions!nosession'], ['sessions-in', '#sessions'],
   ['versions', '#git'], ['versions-branches', '#git!branches'], ['versions-merge', '#git!merge'], ['versions-dialog', '#git!dlg'],
-  ['versions-diff', '#git!diff'], ['versions-empty', '#git!empty'], ['content', '#content'], ['you', '#you'], ['docs', '#docs'], ['about', '#about'], ['offline', '#status!offline']
+  ['versions-diff', '#git!diff'], ['commands', '#git!cli'], ['now-commands', '#status!cli'], ['versions-empty', '#git!empty'], ['content', '#content'], ['you', '#you'], ['docs', '#docs'], ['about', '#about'], ['offline', '#status!offline']
 ];
 const args = process.argv.slice(2);
 const audit = args.includes('--audit');

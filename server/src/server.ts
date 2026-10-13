@@ -1126,7 +1126,10 @@ function createServer(opts?: ServerOpts): {
         // session setting strictLocks it is REJECTED (`op.rejected`) instead.
         const lockable = typeof op.entityId === 'string' && ((op.type || '').startsWith('entity.') || op.type === 'undo.inverse');
         const entLock = lockable ? session.locks.get(op.entityId) : undefined;
-        if (entLock && entLock.clientId !== me) {
+        // A lock is advisory state for people editing the SAME line of work. A
+        // holder on another branch is editing another copy of the object, so it
+        // neither warns nor (with strictLocks) blocks this edit.
+        if (entLock && entLock.clientId !== me && branchOfClient(session, entLock.clientId) === wantBranch) {
           const holder = session.clients.get(entLock.clientId);
           const hname = holder ? holder.name : entLock.clientId;
           if (session.settings.strictLocks) {
@@ -1266,6 +1269,15 @@ function createServer(opts?: ServerOpts): {
         }
         const rec = session.clients.get(me);
         if (!rec) { peer.send({ v: 1, kind: 'error', code: 'not-joined' }); break; }
+        const leaving = rec.branch || MAIN;
+        // Whoever was watching my live drag on the branch I am leaving must not
+        // keep a ghost of me: close it for them before I move.
+        const lk = session.sessionId + '|' + me;
+        const lst = liveAt.get(lk);
+        if (leaving !== name && lst && lst.open) {
+          lst.open = false;
+          broadcastBranch(session, { v: 1, kind: 'live.state', sessionId: session.sessionId, clientId: me, name: rec.name, color: clientColor(session, me), items: [], phase: 'end', branch: leaving }, leaving, peer);
+        }
         rec.branch = name;
         // Hand the switcher that branch's whole folded state: it is switching
         // away from whatever it was on, so a tail replay would be wrong.
@@ -1277,6 +1289,8 @@ function createServer(opts?: ServerOpts): {
         });
         logEvent('branch-switch', `${me} -> ${name}`, session.sessionId, me);
         sendBranchLists(session, null);
+        // Presence names the branch of every member: tell the room who moved.
+        if (leaving !== name && session.presence.size) broadcastPresence(session);
         break;
       }
 
@@ -1320,6 +1334,7 @@ function createServer(opts?: ServerOpts): {
           }
         }
         const delRec = session.clients.get(me);
+        if (moved.length && session.presence.size) broadcastPresence(session);
         broadcast(session, { v: 1, kind: 'branch.deleted', sessionId: session.sessionId, branch: name, by: me, byName: delRec ? delRec.name : me }, null);
         sendBranchLists(session, null);
         break;
@@ -1611,7 +1626,7 @@ function createServer(opts?: ServerOpts): {
             serverVersion: SERVER_VERSION, protocol: PROTOCOL_VERSION,
             sessionId: session.sessionId, revision: session.revision,
             clients: Array.from(session.clients.entries()).map(([cid, c]) => {
-              return { clientId: cid, name: c.name, color: clientColor(session, cid), role: c.role };
+              return { clientId: cid, name: c.name, color: clientColor(session, cid), role: c.role, branch: c.branch || MAIN, connected: !!c.connected };
             })
           });
         } else if (view === 'history') {
@@ -1995,7 +2010,11 @@ function createServer(opts?: ServerOpts): {
         const items = sanitizeLiveItems(msg.items);
         if (phase === 'drag' && items.length === 0) { peer.send({ v: 1, kind: 'error', code: 'live-bad-payload' }); break; }
         const rec = session.clients.get(me);
-        broadcast(session, { v: 1, kind: 'live.state', sessionId: session.sessionId, clientId: me, name: rec ? rec.name : me, color: clientColor(session, me), items, phase }, peer);
+        // Ghosts are only meaningful between members of the same branch: a
+        // member on another copy of the mission would see a drag of an object
+        // that, on its own copy, may not be where the dragger thinks it is.
+        const liveBranch = branchOfClient(session, me);
+        broadcastBranch(session, { v: 1, kind: 'live.state', sessionId: session.sessionId, clientId: me, name: rec ? rec.name : me, color: clientColor(session, me), items, phase, branch: liveBranch }, liveBranch, peer);
         break;
       }
 

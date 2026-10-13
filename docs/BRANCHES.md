@@ -236,3 +236,48 @@ orphans), but the switch-rebuild path, the `remove` attribute path in
 `fn_setAttrSafe.sqf`, and the four menu actions have not been executed in Eden.
 `docs/3DEN_API_AUDIT.md` §9–10 already records that script-level 3DEN behaviour
 needs a real Eden run, and the same applies here.
+
+
+## Each member has their own branch (several branches, one session, at the same time)
+
+This is how branches already behave, written down as one rule: **a session does not have a
+current branch, each member does.** `branch.switch` moves only the member who asks (or the member
+an admin names, see below), never the room.
+
+| Question | Answer |
+|---|---|
+| Where is "my branch" stored? | `session.clients[id].branch` on the server. Absent means `main`, so a v1 client that never says anything is on `main`. |
+| Who receives an op? | Members whose branch is the op's branch (`broadcastBranch`). The author included, nobody else. |
+| What does a member on another branch see? | Nothing of it: no `op.broadcast`, no `live.state`, and its `lastApplied` does not move. |
+| Presence | Still lists **everyone**. Each row of `presence.state.clients` carries `branch` (additive, taken from the client record, never from the frame the client sent). A switch fans presence out at once. |
+| Live ghosts (K7) | `live.state` goes only to members on the sender's branch and carries `branch`. When a member leaves a branch mid-drag, the people left behind get a `phase:'end'` for it. |
+| Locks | Advisory state for people on the same branch: a lock held by a member of **another** branch neither warns (`lock.warning`) nor, with `strictLocks`, rejects. `lock.state` still lists every lock. |
+| Switching | The switcher gets `branch.state { switched: true }` with the whole folded state of that branch and rebuilds through the existing restore path (`fn_restoreSnapshot`). |
+| Merge | Three-way, as above. The replay lands on the **target** branch as fresh ops, and `op.broadcast` goes to the target's members only; the source's members do not get them. `branch.merged` and `branch.list` go to the whole session. |
+| Deleting a branch | Whoever was on it falls back to `main` and receives `main`'s state. |
+
+### Acting for one member over HTTP
+
+The admin routes (`/admin/api/branch`, `/admin/api/snapshot/restore`, `/admin/api/snapshot/diff`) act as the
+session host. They now accept `clientId` for **every** action: when it names a member of the session the call runs
+as that member, with that member's rights (a created branch is theirs, a restore rebuilds their branch, a switch
+moves only them). An unknown `clientId` falls back to the host, as before. The launcher forwards it; the command
+line (`eem.bat`, the Console view) uses it to act "for the person at this PC".
+
+### What the panel shows
+
+Versions: a line "On other copies" names who works elsewhere and where; the copies table and the "showing" bar list
+who is on each copy; "Work on this copy" switches only you (after a confirmation); "Bring changes back" merges.
+Now: a person on another copy carries an "on <copy>" tag. In Eden, a person on another copy is drawn with their
+copy in brackets and does not point at objects (their selection and editing badge name objects of a copy this scene
+does not hold).
+
+### Tests
+
+`tests/branch_members.test.ts` (four members, one session): ops stay inside a branch in both directions, presence
+names the branch of every member, live ghosts and locks stay inside a branch, a ghost ends when its owner leaves,
+a merge delivers to the target branch's members only (into `main` and into another branch), a client that never
+switches is on `main`, and the admin routes can act for one member.
+
+**UNVERIFIED in the engine:** `fn_presenceBuild.sqf` (the bracketed label, hiding other-branch selections) and the
+rebuild on switch. Neither has run in Eden.

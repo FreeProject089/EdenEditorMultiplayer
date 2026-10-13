@@ -403,6 +403,22 @@
 
         <p class="note note--warn" id="conOldNote" hidden></p>
 
+        <article class="sheet cmdcard" id="cmdCard">
+          <header class="sheet__head">
+            <h2 class="sheet__title" data-i18n="launcher.cmd.title">Ligne de commande</h2>
+            <span class="note note--tight" data-i18n="launcher.cmd.note">Les mêmes commandes que dans le jeu et dans le terminal.</span>
+          </header>
+          <div class="cmd__log mono" id="cmdLog" role="log" aria-live="polite" tabindex="0"></div>
+          <div class="cmd__hints" id="cmdHints"></div>
+          <form class="cmd__row" id="cmdForm" autocomplete="off">
+            <span class="cmd__prompt mono" aria-hidden="true">&gt;</span>
+            <input class="input mono" id="cmdIn" type="text" maxlength="400" spellcheck="false" data-i18n-ph="launcher.cmd.ph" placeholder="branch switch roads" data-i18n-aria="launcher.cmd.title" aria-label="Ligne de commande" />
+            <button class="btn btn--primary btn--sm" id="cmdRun" type="button" data-i18n="launcher.cmd.run">Exécuter</button>
+            <button class="btn btn--ghost btn--sm" id="cmdHelp" type="button" data-i18n="launcher.cmd.help">Aide</button>
+            <button class="btn btn--ghost btn--sm" id="cmdClear" type="button" data-i18n="launcher.cmd.clear">Effacer</button>
+          </form>
+        </article>
+
         <div class="emptybox emptybox--wide" id="conIdle">
           <svg class="emptybox__ico" aria-hidden="true"><use href="#i-console" /></svg>
           <p class="emptybox__t" id="conIdleText" data-i18n="launcher.con.idle">Choisissez une session ci-dessus pour voir ses branches et son activité.</p>
@@ -885,6 +901,7 @@
 <div class="toasts" id="toasts" aria-live="polite"></div>
 <div class="railtip" id="railTip" role="tooltip" hidden></div>
 
+<script src="/components/commands.js"></script>
 <script type="module" src="/launcher.js"></script>
 </body>
 </html>

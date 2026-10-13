@@ -615,3 +615,30 @@ button.av-b:hover { transform: translateY(-1px); border-color: var(--line-hi); z
 .feed .what .ico svg { width: 1rem; height: 1rem; }
 .feed.tl li.nowm .ico { color: var(--green-ink, var(--green)); }
 .top { padding-bottom: .6rem; }
+
+/* ---- the command line: a dock under the page, the buttons' commands typed ---- */
+.cli-host:empty { display: none; }
+.cli-host { flex: none; padding: 0 1.4rem 1rem; }
+.cli { display: flex; flex-direction: column; max-height: 22rem; background: var(--table-2); border: 1px solid var(--line-hi); border-top: 2px solid var(--amber-dim); border-radius: var(--r); }
+.cli-head { display: flex; align-items: center; gap: .6rem; padding: .3rem .7rem; border-bottom: 1px solid var(--line); color: var(--fg-dim); }
+.cli-head b { font: 700 var(--fs-cap) var(--font-cond); letter-spacing: .08em; text-transform: uppercase; color: var(--fg); }
+.cli-head .sp { flex: 1; }
+.cli-head .ico svg { width: 1rem; height: 1rem; }
+.cli-keys { font-size: var(--fs-cap); }
+.cli-log { flex: 1; min-height: 5rem; overflow-y: auto; padding: .4rem .8rem; }
+.cli-log .msg { margin: 0; white-space: pre-wrap; font: var(--fs-cap)/1.5 var(--font-mono); color: var(--fg); }
+.cli-log .msg.cl-in { color: var(--amber); }
+.cli-log .msg.cl-head { font-weight: 700; margin-top: .3rem; }
+.cli-log .msg.cl-dim { color: var(--fg-dim); }
+.cli-log .msg.cl-warn { color: var(--amber); }
+.cli-log .msg.err { color: var(--red-hi); }
+.cli-log .msg.ok { color: var(--green-lit); }
+.cli-log .msg.busy { color: var(--fg-dim); }
+.cli-hints { display: flex; flex-wrap: wrap; gap: .3rem; padding: 0 .8rem; }
+.cli-hints:empty { display: none; }
+.cli-hints .btn.sm { height: 1.7rem; padding: 0 .6rem; font-family: var(--font-mono); }
+.cli-row { display: flex; align-items: center; gap: .5rem; padding: .5rem .8rem; }
+.cli-prompt { color: var(--amber); font: 700 var(--fs-strong) var(--font-mono); }
+.cli-in { flex: 1; min-width: 0; font-family: var(--font-mono); }
+.elsewhere { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .2rem .2rem; }
+.elsewhere .k { font-size: var(--fs-cap); color: var(--fg-dim); font-weight: 700; }

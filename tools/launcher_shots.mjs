@@ -1,11 +1,11 @@
-// Screenshots + spacing audit of the launcher UI against a real launcher on a scratch stack.
+﻿// Screenshots + spacing audit of the launcher UI against a real launcher on a scratch stack.
 //   node tools/launcher_shots.mjs [--audit]    -> docs/img/launcher-<view>-<W>x<H>.png
 import path from 'node:path';
 import { launchBrowser } from '../tests/e2e/cdp.mjs';
 import { startStack, ROOT, sleep } from '../tests/e2e/harness.mjs';
 
 const SIZES = [[1024, 768], [1440, 900], [1920, 1080]];
-const VIEWS = ['play', 'sessions', 'mods', 'setup', 'logs', 'docs', 'about'];
+const VIEWS = ['play', 'sessions', 'console', 'mods', 'setup', 'logs', 'docs', 'about'];
 const AUDIT = `(() => {
   const out = [];
   const view = document.querySelector('.view:not([hidden])');

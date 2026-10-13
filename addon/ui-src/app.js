@@ -34,6 +34,7 @@
   var DATA = window.EEM_DATA;
   var B = window.EEMP;
   var CP = window.EEM_CP;
+  var CMDX = window.EEM_CMD;   // the shared command parser (launcher/src/ui/components/commands.js)
   /* VIEWS is the numbering SQF knows (fn_panelCall "view", fn_menuTab, fn_menuOpen);
      NAV lists every view, PRIMARY / FOOT are what the rail shows, ALIAS maps a
      retired view to the one that replaced it. New views are appended to VIEWS. */
@@ -253,6 +254,7 @@
     join: '<path d="M7 3.5h5.5v9H7"/><path d="M2.5 8h7M7 5.5L9.5 8 7 10.5"/>',
     list: '<path d="M5.5 4h8M5.5 8h8M5.5 12h8"/><circle cx="2.8" cy="4" r=".6"/><circle cx="2.8" cy="8" r=".6"/><circle cx="2.8" cy="12" r=".6"/>',
     plug: '<path d="M6 2.5v3M10 2.5v3M4.5 5.5h7v2.5a3.5 3.5 0 0 1-7 0z"/><path d="M8 11.5v2"/>',
+    term: '<path d="M2.5 4.5l4 3.5-4 3.5"/><path d="M8 12h5.5"/>',
     cam: '<circle cx="8" cy="8" r="2.4"/><path d="M1.5 8C3.2 4.6 5.4 3.2 8 3.2S12.8 4.6 14.5 8c-1.7 3.4-3.9 4.8-6.5 4.8S3.2 11.4 1.5 8z"/>'
   };
   function icon(name) {
@@ -581,6 +583,7 @@
      menu, otherwise the panel asks SQF to close the window (CLOSE call, fn_panelCall "close"). */
   function closePanel() {
     if (openDlg) { openDlg(false); return 'dialog'; }
+    if (S.cli && S.cli.open) { cliToggle(false); return 'console'; }
     if (S.f.menu) { S.f.menu = ''; repaint(); return 'menu'; }
     B.call('close', []).then(null, function () {});
     return 'close';
@@ -642,6 +645,7 @@
             h('div', { class: 'top' }, h('h1', { id: 'title' }), h('span', { class: 'chip', id: 'sub' })),
             h('div', { class: 'qa', id: 'qa', role: 'toolbar' }),
             h('div', { class: 'content', id: 'content', role: 'tabpanel' }),
+            h('div', { class: 'cli-host', id: 'cliHost' }),
             h('div', { class: 'cue', id: 'cue', 'aria-hidden': 'true' }, h('span', { id: 'cueTxt', onclick: function () { scrollPage(1); } })))),
         h('div', { class: 'hdr-actions' },
           h('button', { class: 'icon-btn', id: 'refresh', type: 'button', 'data-act': 'call:info', onclick: function () { show(true); } }, icon('refresh')),
@@ -658,6 +662,10 @@
       } else if (e.key === '/' && !inField() && !openDlg) {
         var s = $('#content [data-search]');
         if (s) { if (e.preventDefault) e.preventDefault(); if (s.focus) s.focus(); }
+      } else if (e.key === ':' && !inField() && !openDlg) {
+        /* the command line: ':' as in a text editor (no Shift needed on a French keyboard) */
+        if (e.preventDefault) e.preventDefault();
+        cliToggle(true);
       }
     });
     document.addEventListener('click', function (e) {
@@ -684,6 +692,7 @@
     var nm = c.name || c.clientId;
     if (mine) return h('span', { class: 'av-b me', title: t('panel.hdr.you', nm) }, av(nm, c.color));
     var tip = t('panel.people.gotoHint', nm);
+    if (c.branch && c.branch !== ((S.info && S.info.branch) || 'main')) tip += ' - ' + t('panel.people.onBranchTip', nm, c.branch);
     return h('button', { type: 'button', class: 'av-b', 'data-act': 'call:camera.goto', title: tip, 'aria-label': tip,
       onclick: function () { run('camera.goto', { clientId: c.clientId }, { noRefresh: true, ok: t('panel.people.went', nm) }); } }, av(nm, c.color));
   }
@@ -693,7 +702,7 @@
     var ins = inSession();
     var rows = ins ? peerRows(S.status) : [];
     var role = meRole();
-    var sig = JSON.stringify([S.lang, st.cls, ins, role, rows.map(function (p) { return [p.clientId, p.name, hexOf(p.color)]; })]);
+    var sig = JSON.stringify([S.lang, st.cls, ins, role, i.branch || 'main', rows.map(function (p) { return [p.clientId, p.name, hexOf(p.color), p.branch || '']; })]);
     if (sig !== hdrSig) {
       hdrSig = sig;
       var c = $('#conn');
@@ -1044,6 +1053,12 @@
     var hs = histFetch({ sessionId: sid(), limit: 12 }, false).then(function (r) { return r.hist; }, function (e) { return { error: e }; });
     return Promise.all([st, gt, hs]).then(function (r) { return { status: r[0], git: r[1], hist: r[2] }; });
   }
+  /** The copy (branch) a person works on, when it is not the one you are on. Everybody stays in the list. */
+  function elsewhereTag(c) {
+    var here = (S.info && S.info.branch) || 'main';
+    if (!c || !c.branch || c.branch === here) return null;
+    return tag(t('panel.people.onBranch', c.branch), 'info', null, t('panel.people.onBranchTip', c.name || c.clientId, c.branch));
+  }
   function personRow(c, i) {
     var mine = c.clientId === i.clientId;
     var nm = c.name || c.clientId;
@@ -1062,7 +1077,7 @@
     }
     return h('div', { class: 'person' }, av(nm, c.color, 'lg'),
       h('div', { class: 'who-col' },
-        h('span', { class: 'nm' }, who(nm, c.color), mine ? tag(t('panel.you'), 'you') : null, c.role ? tag(c.role, '', null, roleTip(c.role)) : null),
+        h('span', { class: 'nm' }, who(nm, c.color), mine ? tag(t('panel.you'), 'you') : null, c.role ? tag(c.role, '', null, roleTip(c.role)) : null, elsewhereTag(c)),
         h('span', { class: 'doing' }, doing)),
       action);
   }
@@ -1602,6 +1617,21 @@
         h('span', { class: 'sline', text: status })),
       h('div', { class: 'group' }, lab, sbtn));
 
+    /* ---- the people who work on another copy right now (everybody stays visible) ---- */
+    var elsewhere = peerRows(S.status).filter(function (p) { return p.branch && p.branch !== cur && p.clientId !== i.clientId; });
+    if (!elsewhere.length) {
+      /* the git view lists who is where even before the status query has answered */
+      var memb = plain(g.members).filter(function (m) { return m.branch && m.branch !== cur && m.clientId !== i.clientId; });
+      elsewhere = memb;
+    }
+    var others = elsewhere.length
+      ? h('div', { class: 'elsewhere', id: 'elsewhere' }, h('span', { class: 'k', text: t('panel.v.elsewhere') }),
+          elsewhere.map(function (p) {
+            var nm = p.name || p.clientId;
+            return h('span', { class: 'tag info', title: t('panel.people.onBranchTip', nm, p.branch) }, av(nm, p.color || colorOf(nm), 'sm'), nm + ' · ' + p.branch);
+          }))
+      : null;
+
     /* ---- the three things you can do besides saving ---- */
     var tasks = h('div', { class: 'tasks' },
       taskBtn('v-branches', t('panel.v.t.idea'), t('panel.v.t.ideaD'), 'branches'),
@@ -1772,7 +1802,7 @@
       bbar, h('div', { class: 'hbar' }, kinds), authors.length ? chips : null,
       objOpen ? objectSheet(d, hd) : null, vmsg, ul, more);
 
-    var kids = [bar, tasks];
+    var kids = [bar, others, tasks].filter(Boolean);
     if (S.f.what) kids.push(h('div', { class: 'whatis' }, h('p', { text: t('panel.v.whatBody') })));
     if (drawer) kids.push(drawer);
     if (S.diff) {
@@ -2168,7 +2198,7 @@
     var i = S.info || {};
     var on = !!i.connected, ins = inSession();
     var ro = ins && isViewer();
-    var sig = JSON.stringify([S.lang, on, ins, ro, joinCode(), sid()]);
+    var sig = JSON.stringify([S.lang, on, ins, ro, joinCode(), sid(), !!(S.cli && S.cli.open)]);
     if (sig === qaSig) return;
     qaSig = sig;
     box.textContent = '';
@@ -2198,8 +2228,348 @@
         confirmDlg(t('panel.disconnect.title'), t('panel.disconnect.body'), t('panel.disconnect')).then(function (ok) { if (ok) act('disconnect', [], t('panel.disconnected')); });
       }));
     }
+    var cb = qaBtn('term', t('panel.cli.open'), 'local:console', function () { cliToggle(); }, '');
+    cb.setAttribute('aria-pressed', String(!!(S.cli && S.cli.open)));
+    cb.setAttribute('title', t('panel.cli.openTip'));
+    items.push(cb);
     items.forEach(function (b) { box.appendChild(b); });
   }
+
+  /* ---- the command line: the buttons' own commands, typed -----------------------------------
+     Parsing, completion and help are launcher/src/ui/components/commands.js, the file the
+     launcher's browser console and the terminal program use too. RUNNING a command is a call to
+     the bridge, the very call the matching button makes (run / act / the same dialogs), so a
+     command can do nothing a button cannot, a destructive one asks the same question, and the
+     server decides either way. */
+  function cli() {
+    if (!S.cli) S.cli = { open: false, hist: [], hi: 0, ctx: { branches: [], versions: [] }, merge: null, trusted: false };
+    return S.cli;
+  }
+  function curBranch() { return (S.info && S.info.branch) || 'main'; }
+  /** A password typed on the line must not stay in the log or in the history. */
+  function maskSecret(line) { return String(line).replace(/(--password(?:=|\s+))("[^"]*"|'[^']*'|\S+)/gi, '$1***'); }
+  function cliLineEl(kind, text) {
+    var cls = 'msg';
+    if (kind === 'ok' || kind === 'err' || kind === 'busy') cls += ' ' + kind;
+    else if (kind) cls += ' cl-' + kind;
+    return h('p', { class: cls, text: text });
+  }
+  /** Add a line to the log; returns it, so a later answer can fill it in (setMsg). */
+  function cliAdd(kind, text) {
+    var c = cli();
+    var el = cliLineEl(kind, text);
+    if (c.logEl) {
+      c.logEl.appendChild(el);
+      while (c.logEl.children.length > 200) c.logEl.removeChild(c.logEl.children[0]);
+      c.logEl.scrollTop = c.logEl.scrollHeight;
+    }
+    return el;
+  }
+  function cliLines(lines) { lines.forEach(function (l) { cliAdd(l.k, l.t); }); }
+  function cliPad(s, n) { s = String(s); while (s.length < n) s += ' '; return s; }
+  /** The names Tab completes: copies and versions, as the Versions view loads them. */
+  function cliLearn() {
+    if (!inSession()) { cli().ctx = { branches: [], versions: [] }; return Promise.resolve(null); }
+    return B.query('git', { sessionId: sid() }).then(function (g) {
+      cli().ctx = { branches: plain(g && g.branches).map(function (b) { return b.name; }), versions: plain(g && g.snapshots) };
+      return g;
+    }, function () { return null; });
+  }
+  function cliNeedSession() {
+    if (!(S.info && S.info.connected)) { cliAdd('err', t('panel.err.offline')); return false; }
+    if (!inSession()) { cliAdd('err', CMDX.tr(S.lang, 'needsSession')); return false; }
+    return true;
+  }
+  function cliStatus() {
+    loadInfo().then(function (i) {
+      i = i || {};
+      var on = !!i.connected;
+      cliAdd('info', cliPad(t('panel.cli.stGame'), 10) + 'Arma ' + (i.arma || '?') + ' / EEM ' + (i.addon || '?'));
+      cliAdd(on ? 'ok' : 'err', cliPad(t('panel.cli.stServer'), 10) + (on ? (i.url || '') : t('panel.state.offline')));
+      var code = i.joinCode || S.lastCode;
+      cliAdd('info', cliPad(t('panel.cli.stSession'), 10) + (i.sessionId ? i.sessionId + (code ? '  (' + t('panel.invite.code') + ' ' + code + ')' : '') : t('panel.cli.stNone')));
+      if (i.sessionId) cliAdd('info', cliPad(t('panel.cli.stCopy'), 10) + (i.branch || 'main') + '  #' + (i.revision || 0));
+      cliAdd('info', cliPad(t('panel.cli.stYou'), 10) + (i.displayName || i.profile || '?'));
+    }, function (e) { cliAdd('err', errText(e)); });
+  }
+  function cliGitThen(fn) {
+    if (!cliNeedSession()) return;
+    cliLearn().then(function (g) { if (!g) { cliAdd('err', t('panel.err.timeout')); return; } fn(g); });
+  }
+  function cliKnown(g, name) {
+    if (name === 'main') return true;
+    return plain(g && g.branches).some(function (b) { return b.name === name; });
+  }
+  function cliMergeEnd(ok, text) {
+    var m = cli().merge;
+    if (!m) return;
+    cli().merge = null;
+    setMsg(m.line, ok ? 'ok' : 'err', text);
+  }
+  function cliMerge(a, f) {
+    var cur = curBranch();
+    var from = a.from === '@current' ? cur : a.from;
+    var into = a.into === '@current' ? cur : a.into;
+    if (from === into) { cliAdd('err', t('panel.git.mergeSame')); return; }
+    var s = f.strategy || 'fail';
+    cliGitThen(function (g) {
+      if (!cliKnown(g, from)) { cliAdd('err', t('panel.cli.noBranch', from)); return; }
+      if (!cliKnown(g, into)) { cliAdd('err', t('panel.cli.noBranch', into)); return; }
+      confirmDlg(t('panel.git.mergeTitle'), t('panel.git.mergeBody', from, into, t(STRAT_HINT[s])), t('panel.git.merge'), 'plain').then(function (ok) {
+        if (!ok) { cliAdd('dim', t('panel.cli.cancelled')); return; }
+        var line = cliAdd('busy', t('panel.cli.mergeRun', from, into));
+        var mrid = newReqId();
+        S.merge = { state: 'run', from: from, into: into, reqId: mrid };
+        cli().merge = { line: line, from: from, into: into, reqId: mrid };
+        repaint();
+        run('branch.merge', { from: from, into: into, strategy: s }, {
+          reqId: mrid,
+          onOk: function (r) {
+            var dd = (r && r.data) || {};
+            if (dd.requested) {
+              pendStart('merge', function () {
+                if (S.merge && S.merge.state === 'run') { S.merge = { state: 'err', data: {}, msg: t('panel.sessions.noReply'), from: from, into: into }; repaint(); }
+                cliMergeEnd(false, t('panel.sessions.noReply'));
+              });
+              return;
+            }
+            S.merge = { state: 'ok', data: dd, from: from, into: into }; repaint();
+            cliMergeEnd(true, t('panel.cli.mergeOk', from, into));
+          },
+          onFail: function (r) { S.merge = { state: 'err', data: (r && r.data) || {}, msg: failText(r), from: from, into: into }; repaint(); cliMergeEnd(false, failText(r)); }
+        });
+      });
+    });
+  }
+  function cliRestore(a) {
+    cliGitThen(function (g) {
+      var cur = curBranch();
+      var want = null;
+      var ref = a.ref || {};
+      plain(g.snapshots).forEach(function (s) {
+        if (ref.rev !== undefined) { if (Number(s.revision) === ref.rev) want = s; }
+        else if (ref.label) { if (low(s.label) === low(ref.label)) want = s; }
+        else {
+          var mine = !s.branch || s.branch === cur;
+          var bestMine = want && (!want.branch || want.branch === cur);
+          if (!want || (mine && !bestMine) || (mine === bestMine && Number(s.revision) > Number(want.revision))) want = s;
+        }
+      });
+      if (!want) { cliAdd('err', t('panel.cli.noVersion', ref.label || (ref.rev !== undefined ? '#' + ref.rev : 'latest'))); return; }
+      restoreSnap(want, { vmsg: cliAdd('', '') });
+    });
+  }
+  function cliExec(cmd) {
+    var id = cmd.id, a = cmd.args, f = cmd.flags;
+    var online = !!(S.info && S.info.connected);
+    var MUT = ['branch.new', 'branch.merge', 'branch.delete', 'save', 'restore', 'undo', 'redo'];
+    if (id === 'help') { cliLines(CMDX.helpLines(a.topic, S.lang, 'panel')); return; }
+    if (id === 'clear') { var lg = cli().logEl; if (lg) lg.textContent = ''; return; }
+    if (id === 'status') { cliStatus(); return; }
+    if (MUT.indexOf(id) >= 0 && inSession() && isViewer()) { cliAdd('err', t('panel.viewer.why')); return; }
+    if (id === 'connect') {
+      var go1 = function () { act('connect', [], null).then(function (r) { if (!r || r.ok !== false) cliAdd('ok', t('panel.connecting')); }); };
+      if (a.url) run('server.set', { url: a.url }, { busy: t('panel.connecting'), noRefresh: true, msg: cliAdd('', ''), onOk: go1 }); else go1();
+      return;
+    }
+    if (id === 'disconnect') {
+      if (!online) { cliAdd('err', t('panel.err.offline')); return; }
+      confirmDlg(t('panel.disconnect.title'), t('panel.disconnect.body'), t('panel.disconnect')).then(function (ok) {
+        if (!ok) { cliAdd('dim', t('panel.cli.cancelled')); return; }
+        act('disconnect', [], null).then(function (r) { if (!r || r.ok !== false) cliAdd('ok', t('panel.disconnected')); });
+      });
+      return;
+    }
+    if (id === 'sessions') {
+      if (!online) { cliAdd('err', t('panel.err.offline')); return; }
+      B.query('sessions', {}).then(function (d) {
+        var rows = plain(d && d.lobbies);
+        if (!rows.length) { cliAdd('dim', t('panel.cli.noSessions')); return; }
+        rows.forEach(function (l) { cliAdd('row', cliPad(l.title || l.sessionId, 24) + cliPad((l.players || 0) + '/' + (l.maxPlayers || '?'), 7) + cliPad(l.world || '', 10) + l.sessionId + (l.hasPassword ? '  [' + t('panel.sessions.password') + ']' : '')); });
+        cliAdd('dim', t('panel.cli.joinHint'));
+      }, function (e) { cliAdd('err', errText(e)); });
+      return;
+    }
+    if (id === 'host') {
+      if (!online) { cliAdd('err', t('panel.err.offline')); return; }
+      var hl = cliAdd('', '');
+      run('lobby.create', { title: a.title || '', visibility: f.private ? 'private' : (f.public ? 'public' : S.visibility), password: f.password || '', maxPlayers: f.max || 8 },
+        { msg: hl, busy: t('panel.sessions.hosting'), ok: t('panel.sessions.hostSent'), noRefresh: true, onOk: function (r, rid) { awaitServer(hl, null, t('panel.sessions.hostSent'), rid); } });
+      return;
+    }
+    if (id === 'join') {
+      if (!online) { cliAdd('err', t('panel.err.offline')); return; }
+      var jl = cliAdd('', '');
+      var ja = { password: f.password || '' };
+      if (a.code.indexOf('_') >= 0) ja.sessionId = a.code; else ja.code = a.code;
+      run('lobby.join', ja, { msg: jl, busy: t('panel.sessions.joining'), ok: t('panel.sessions.requested'), noRefresh: true, onOk: function (r, rid) { awaitServer(jl, null, t('panel.sessions.requested'), rid); } });
+      return;
+    }
+    if (id === 'leave') {
+      if (!cliNeedSession()) return;
+      leaveSession(null, cliAdd('', ''));
+      return;
+    }
+    if (id === 'who') {
+      if (!cliNeedSession()) return;
+      B.query('status', { sessionId: sid() }).then(function (d) {
+        S.status = d; learnColors(d && d.clients);
+        var me = (S.info && S.info.clientId) || '';
+        peerRows(d).forEach(function (p) { cliAdd('row', cliPad(p.name || p.clientId, 22) + cliPad(p.role || '', 9) + (p.branch || '?') + (p.clientId === me ? '   <- ' + t('panel.you') : '')); });
+      }, function (e) { cliAdd('err', errText(e)); });
+      return;
+    }
+    if (id === 'invite') {
+      if (!cliNeedSession()) return;
+      var code = joinCode();
+      var what = code || sid();
+      cliAdd('ok', (code ? t('panel.invite.code') : t('panel.invite.id')) + ': ' + what);
+      if (cli().trusted) act('copy', [what, true], t('panel.copied'));
+      return;
+    }
+    if (id === 'branch.list') {
+      cliGitThen(function (g) {
+        var cur = curBranch();
+        var by = g.byBranch || {};
+        plain(g.branches).forEach(function (b) {
+          var here = plain(by[b.name]);
+          cliAdd(b.name === cur ? 'ok' : 'row', (b.name === cur ? '* ' : '  ') + cliPad(b.name, 22) + cliPad('#' + b.base + '..#' + b.head, 14) + cliPad(b.commits + ' ops', 9) + here.join(', '));
+        });
+      });
+      return;
+    }
+    if (id === 'versions') {
+      cliGitThen(function (g) {
+        var sn = plain(g.snapshots).slice().sort(function (x, y) { return y.revision - x.revision; });
+        if (!sn.length) { cliAdd('dim', t('panel.v.noneSaved')); return; }
+        sn.forEach(function (s) { cliAdd('row', cliPad('#' + s.revision, 8) + cliPad(s.label || '-', 28) + (s.branch || 'main') + '  ' + ago(s.createdAt)); });
+      });
+      return;
+    }
+    if (id === 'branch.new') {
+      cliGitThen(function (g) {
+        var from = a.from === '@current' ? curBranch() : a.from;
+        if (!cliKnown(g, from)) { cliAdd('err', t('panel.cli.noBranch', from)); return; }
+        var cl = cliAdd('', '');
+        expect({ key: 'create', msg: cl, busy: t('panel.git.creating'), okText: t('panel.git.created', a.name),
+          match: function (m) { return m.kind === 'branch.state' && m.created === true && m.branch === a.name; } });
+        run('branch.create', { name: a.name, from: from }, { msg: cl, pending: 'create', noRefresh: true });
+      });
+      return;
+    }
+    if (id === 'branch.switch') {
+      cliGitThen(function (g) {
+        if (a.name === curBranch()) { cliAdd('info', t('panel.cli.alreadyOn', a.name)); return; }
+        if (!cliKnown(g, a.name)) { cliAdd('err', t('panel.cli.noBranch', a.name)); return; }
+        switchTo(a.name, { vmsg: cliAdd('', '') });
+      });
+      return;
+    }
+    if (id === 'branch.delete') {
+      cliGitThen(function (g) {
+        if (!cliKnown(g, a.name)) { cliAdd('err', t('panel.cli.noBranch', a.name)); return; }
+        deleteBranch(a.name, { vmsg: cliAdd('', '') });
+      });
+      return;
+    }
+    if (id === 'branch.merge') { cliMerge(a, f); return; }
+    if (id === 'save') {
+      if (!cliNeedSession()) return;
+      saveVersion({ label: a.label || '', msg: cliAdd('', '') });
+      return;
+    }
+    if (id === 'restore') { cliRestore(a); return; }
+    if (id === 'undo' || id === 'redo') {
+      if (!cliNeedSession()) return;
+      act(id, [], null).then(function (r) { if (!r || r.ok !== false) cliAdd('ok', t('panel.cli.done')); });
+      return;
+    }
+    cliAdd('err', CMDX.tr(S.lang, 'unknown', id));
+  }
+  function cliRun(line) {
+    var c = cli();
+    line = String(line == null ? '' : line);
+    if (!line.trim()) return;
+    var shown = maskSecret(line);
+    if (c.hist[c.hist.length - 1] !== shown) c.hist.push(shown);
+    while (c.hist.length > 100) c.hist.shift();
+    c.hi = c.hist.length;
+    cliAdd('in', '> ' + shown);
+    var r = CMDX.parse(line);
+    if (!r.ok) { cliLines(CMDX.errorLines(r.error, S.lang)); return; }
+    try { cliExec(r.cmd); } catch (e) { cliAdd('err', errText(e)); B.call('log', ['command line threw: ' + (e && e.message)]).then(null, function () {}); }
+  }
+  function cliComp() { var c = cli(); return CMDX.complete(c.input.value, { branches: c.ctx.branches, versions: c.ctx.versions, lang: S.lang }); }
+  /** The suggestions under the input: what Tab would offer, as buttons. */
+  function cliHints() {
+    var c = cli();
+    if (!c.hintEl || !c.input) return;
+    var comp = cliComp();
+    c.comp = comp;
+    c.hintEl.textContent = '';
+    comp.items.slice(0, 8).forEach(function (it) {
+      c.hintEl.appendChild(h('button', { type: 'button', class: 'btn sm ghost sg', 'data-act': 'local:cli-pick', title: it.hint || null, text: it.text, onclick: function () { cliPick(it.text); } }));
+    });
+  }
+  function cliPick(text) {
+    var c = cli();
+    var comp = cliComp();
+    c.input.value = c.input.value.slice(0, comp.start) + CMDX.quoteIfNeeded(text) + ' ';
+    if (c.input.focus) c.input.focus();
+    cliHints();
+  }
+  function cliTab() {
+    var c = cli();
+    var comp = cliComp();
+    c.comp = comp;
+    if (!comp.items.length) return;
+    var cur = c.input.value.slice(comp.start);
+    if (comp.items.length === 1) { cliPick(comp.items[0].text); return; }
+    if (comp.common && comp.common.length > cur.length) c.input.value = c.input.value.slice(0, comp.start) + comp.common;
+    cliHints();
+  }
+  function cliBuild() {
+    var c = cli();
+    c.logEl = h('div', { class: 'cli-log', id: 'cliLog', role: 'log', 'aria-live': 'polite', tabindex: '0' });
+    c.hintEl = h('div', { class: 'cli-hints', id: 'cliHints' });
+    c.input = h('input', { class: 'in cli-in', id: 'cliIn', type: 'text', maxlength: 400, autocomplete: 'off', spellcheck: 'false', placeholder: t('panel.cli.ph'), 'aria-label': t('panel.cli.title') });
+    var send = function (ev) { c.trusted = !!(ev && ev.isTrusted === true); var v = c.input.value; c.input.value = ''; cliRun(v); cliHints(); };
+    c.input.addEventListener('keydown', function (ev) {
+      var k = ev && ev.key;
+      if (k === 'Enter') { if (ev.preventDefault) ev.preventDefault(); send(ev); }
+      else if (k === 'ArrowUp' || k === 'ArrowDown') {
+        if (ev.preventDefault) ev.preventDefault();
+        if (!c.hist.length) return;
+        c.hi = Math.max(0, Math.min(c.hist.length, c.hi + (k === 'ArrowUp' ? -1 : 1)));
+        c.input.value = c.hi >= c.hist.length ? '' : c.hist[c.hi];
+        cliHints();
+      } else if (k === 'Tab') { if (ev.preventDefault) ev.preventDefault(); cliTab(); }
+      else if (k === 'Escape') { if (ev.preventDefault) ev.preventDefault(); if (ev.stopPropagation) ev.stopPropagation(); cliToggle(false); }
+    });
+    c.input.addEventListener('input', cliHints);
+    var runB = btn(t('panel.cli.run'), 'sm primary', 'local:cli-run', function (ev) { send(ev); });
+    var helpB = btn(t('panel.cli.help'), 'sm ghost', 'local:cli-help', function () { cliRun('help'); if (c.input.focus) c.input.focus(); });
+    var closeB = btn(t('panel.cli.hide'), 'sm ghost', 'local:cli-close', function () { cliToggle(false); }, { title: t('panel.cli.hideTip') });
+    c.dock = h('section', { class: 'cli', id: 'cli', 'aria-label': t('panel.cli.title') },
+      h('div', { class: 'cli-head' }, icon('term'), h('b', { text: t('panel.cli.title') }), h('span', { class: 'sp' }), h('span', { class: 'cli-keys', text: t('panel.cli.keys') }), helpB, closeB),
+      c.logEl, c.hintEl,
+      h('div', { class: 'cli-row' }, h('span', { class: 'cli-prompt', 'aria-hidden': 'true', text: '>' }), c.input, runB));
+    cliAdd('dim', t('panel.cli.welcome'));
+  }
+  /** Open or close the dock (undefined toggles). It lives outside #content, so a redraw never touches it. */
+  function cliToggle(on) {
+    var c = cli();
+    var host = $('#cliHost');
+    if (!host) return;
+    if (on === undefined || on === null) on = !c.open;
+    if (on && !c.dock) cliBuild();
+    c.open = !!on;
+    if (on) host.replaceChildren(c.dock); else host.replaceChildren();
+    if (on) { cliLearn().then(cliHints); cliHints(); if (c.input && c.input.focus) c.input.focus(); }
+    qaSig = '';
+    drawQuick();
+  }
+  window.EEM_CLI = { run: function (line) { cliRun(line); }, toggle: cliToggle };
 
   var V = {
     status: { load: loadNow, draw: drawNow },
@@ -2371,6 +2741,7 @@
       S.merge = { state: 'err', from: 'feature-roads', into: 'main', msg: t('panel.git.mergeConflictPreview'), data: { conflicts: [{ entityId: 'ent_7710', text: 'skill' }, { entityId: 'ent_44ab', text: 'position' }], strategy: 'fail', merged: 0 } };
       repaint();
     });
+    if (/!cli/.test(hash)) wait(function () { cliToggle(true); cliRun('branch list'); cliRun('who'); cliRun('branch merge feature-roads into mian'); cli().input.value = 'branch sw'; cliHints(); });
     if (/!dlg/.test(hash)) wait(function () { confirmDlg(t('panel.git.switchTitle', 'feature-roads'), t('panel.git.switchBody', 'feature-roads'), t('panel.git.switch')); });
     if (/!toast/.test(hash)) wait(function () { toast(tw(TOAST.moved, 3, 'Bravo'), '', '#4aa3e0'); toast(tw(TOAST.created, 1, 'Charlie'), '', '#e06a4a'); });
   }
@@ -2430,6 +2801,7 @@
     /* a refused merge / diff must end too, not wait for a result that will never come */
     if (S.merge && S.merge.state === 'run' && (!erid || S.merge.reqId === erid)) { pendEnd('merge'); S.merge = { state: 'err', data: {}, msg: why, from: S.merge.from, into: S.merge.into }; repaint(); }
     if (S.diff && S.diff.state === 'run' && (!erid || S.diff.reqId === erid)) { pendEnd('diff'); S.diff = { state: 'err', rev: S.diff.rev, msg: why }; repaint(); }
+    if (S.cli && S.cli.merge && (!erid || S.cli.merge.reqId === erid)) cliMergeEnd(false, why);
     toast(why, 'err');
     schedule(400);
   });
@@ -2449,6 +2821,13 @@
       var n = plain(m.conflicts).length;
       S.merge = { state: m.ok ? 'ok' : 'err', data: m, msg: m.ok ? '' : t('panel.err.server', 'merge-conflict') + ' (' + n + ')', from: S.merge.from || m.from, into: S.merge.into || m.into };
       repaint();
+    }
+    /* the command line asked for this merge: it gets the answer in its own words too */
+    if (S.cli && S.cli.merge && !(m.reqId && S.cli.merge.reqId && m.reqId !== S.cli.merge.reqId)) {
+      var cm = S.cli.merge;
+      var cn = plain(m.conflicts).length;
+      cliMergeEnd(!!m.ok, m.ok ? t('panel.cli.mergeOk', cm.from, cm.into) + (cn ? ' ' + t('panel.cli.mergeKept', cn) : '') : t('panel.cli.mergeConflicts', cn));
+      plain(m.conflicts).slice(0, 6).forEach(function (c) { cliAdd('dim', '  ' + niceId(c.entityId || c.id || '?') + (c.text ? ': ' + c.text : '')); });
     }
     schedule(300);
   });

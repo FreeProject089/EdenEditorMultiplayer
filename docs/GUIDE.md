@@ -220,3 +220,51 @@ Le RPT : `%LOCALAPPDATA%\Arma 3\*.rpt`, le plus récent. Cherchez `[EEM]`.
 - `docs/PAIR_TEST.md` — tester à deux clients
 - `docs/TESTING.md` — ce que chaque test vérifie réellement
 - `AGENTS.md` — pour reprendre le projet sans contexte
+
+
+## La ligne de commande (trois endroits, les mêmes commandes)
+
+Tout ce que font les boutons se tape aussi. Une seule liste de commandes, un seul analyseur
+(`launcher/src/ui/components/commands.js`) :
+
+| Où | Comment |
+|---|---|
+| **Dans le jeu** | panneau EEM, bouton **Commandes** (ou la touche `:`). Historique (flèches), Tab complète, `help`. Une commande qui remplace du travail (changer de copie, restaurer, supprimer, quitter) ouvre la même confirmation que le bouton. |
+| **Navigateur** | launcher, vue **Console**, carte **Ligne de commande**. Choisissez la session au-dessus ; avec un seul jeu connecté elle est trouvée seule. |
+| **Terminal** | `eem.bat` à la racine (ou `node tools/eem.cjs`). Sans argument : un invite interactif. |
+
+```text
+status        sessions        who        invite        help [commande]
+host "Nuit" --private --max 6        join K7Q2MX [--password P]        leave
+branch list | new <nom> [from <copie>] | switch <nom> | merge [<src>] [into <cible>] [--strategy fail|ours|theirs] | delete <nom>
+save [libellé]        versions        restore <révision|libellé|latest>        undo        redo
+connect [adresse]     disconnect
+```
+
+Exemples dans un terminal :
+
+```text
+eem status
+eem host "Operation nuit" --private --max 6
+eem join K7Q2MX
+eem branch new routes
+eem branch switch routes --yes
+eem save avant l'assaut
+eem branch merge routes into main --strategy ours
+eem restore latest --yes
+eem branch list --json
+eem --server http://mon-serveur:8090 sessions        (jeton : variable EEM_ADMIN_TOKEN)
+```
+
+`connect`, `disconnect`, `leave`, `undo`, `redo` n'existent que **dans le jeu** : elles agissent sur l'état du client
+à l'intérieur d'Arma, et le seul canal vers le jeu est le fichier d'ordre (`host`/`join`). `host` et `join` depuis
+un terminal ou le navigateur parlent à l'Eden **déjà ouvert** (il lit l'ordre sous 5 s) ; ils ne lancent jamais Arma.
+Dans un terminal, une commande destructive demande `yes` (ou `--yes`). Le terminal passe par le launcher
+(`127.0.0.1:8181`, jeton CSRF lu dans sa page, jeton admin jamais vu ni affiché) ; `--server` parle directement au
+serveur et lit le jeton dans `EEM_ADMIN_TOKEN` seulement. Codes de sortie : 0 fait, 1 refusé, 2 mauvaise commande, 3 injoignable.
+
+## Plusieurs copies en même temps
+
+Chaque membre a **sa** copie (branche). « Travailler sur cette copie » ne déplace que vous ; les autres restent où ils sont
+et ne reçoivent pas vos changements. Vous voyez toujours tout le monde, avec la copie de chacun. « Rapporter les changements »
+fusionne une copie dans une autre ; ceux qui travaillent sur la cible les reçoivent en direct.

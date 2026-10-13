@@ -22,6 +22,7 @@ import {
   $, el, icon, toast, api, post, postQuiet, every, ago, busy, setStatus, confirmClick, button, errText, humanError
 } from './kit.js';
 import { initConsole, enterConsole, focusSession, consoleRevision } from './console.js';
+import { initCmdline } from './cmdline.js';
 import { initIdentity } from './identity.js';
 
 /* ── language ──────────────────────────────────────────────────────── */
@@ -2639,6 +2640,7 @@ function init() {
     ready: state.configReady
   });
   initIdentity();
+  initCmdline();
 
   // Play: pick a card (or touch one), then the one big button does its verb.
   $('#modeSolo').addEventListener('click', () => setMode('solo'));

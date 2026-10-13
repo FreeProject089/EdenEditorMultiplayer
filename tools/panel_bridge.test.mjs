@@ -586,6 +586,8 @@ function loadPage({ hash = '', a3 = false, height = 1000, spy = false } = {}) {
   Object.defineProperty(win, 'renderMarkdown', { get: () => ctx.renderMarkdown, set: (v) => { ctx.renderMarkdown = v; } });
   Object.defineProperty(win, 'EEMP', { get: () => ctx.EEMP, set: (v) => { ctx.EEMP = v; } });
   Object.defineProperty(win, 'EEM_CP', { get: () => ctx.EEM_CP, set: (v) => { ctx.EEM_CP = v; } });
+  Object.defineProperty(win, 'EEM_CMD', { get: () => ctx.EEM_CMD, set: (v) => { ctx.EEM_CMD = v; } });
+  Object.defineProperty(win, 'EEM_CLI', { get: () => ctx.EEM_CLI, set: (v) => { ctx.EEM_CLI = v; } });
   Object.defineProperty(win, 'EEM_APP', { get: () => ctx.EEM_APP, set: (v) => { ctx.EEM_APP = v; } });
   if (a3) ctx.A3API = { SendAlert: (x) => { sent.push(JSON.parse(x)); } };
   const calls = [];
@@ -1327,6 +1329,47 @@ t('SQF: the clipboard accepts the join code and the session id, and the info car
   assert(/EEM_joinCode/.test(read('addon/functions/fn_panelTap.sqf')), 'panelTap does not remember the code of the session it created');
 });
 
+
+t('Command line: the Commands button opens it, every control in it works, commands go through the same bridge calls as the buttons', async () => {
+  const pg = loadPage({ hash: '#git', spy: true });
+  await settle();
+  assert(!pg.$('#cli'), 'the dock is closed at load');
+  pg.$('[data-act="local:console"]').dispatch('click');
+  await settle();
+  const dock = pg.$('#cli');
+  assert(dock, 'the Commands button did not open the command line');
+  const input = pg.$('#cliIn');
+  const say = async (line) => { input.value = line; input.dispatch('keydown', { key: 'Enter' }); await settle(); };
+  const log = () => pg.$('#cliLog').textContent;
+  await say('help');
+  assert(/branch switch/.test(log()) && /restore/.test(log()), 'help lists the commands');
+  await say('stauts');
+  assert(/Did you mean "status"/.test(log()), 'unknown command gets a suggestion');
+  const n0 = pg.calls.length;
+  await say('save before the end');
+  assert(pg.calls.some((c, i) => i >= n0 && c[0] === 'snapshot.save' && c[1][0].label === 'before the end'), 'save sends snapshot.save with the label');
+  await say('branch switch feature-roads');
+  assert(pg.$('.dlg'), 'a switch asks first, as the button does');
+  pg.$('[data-act="local:dlg-ok"]').dispatch('click');
+  await settle();
+  assert(pg.calls.some((c) => c[0] === 'branch.switch' && c[1][0].name === 'feature-roads'), 'branch.switch was sent after the confirmation');
+  await say('host x --password secret123');
+  assert(!/secret123/.test(log()), 'a password is not echoed into the log');
+  input.value = 'branch sw';
+  input.dispatch('input');
+  assert(pg.$$('[data-act="local:cli-pick"]').length >= 1, 'suggestions appear');
+  input.dispatch('keydown', { key: 'Tab' });
+  assert(/branch switch /.test(input.value), 'Tab completes: ' + input.value);
+  for (const act of ['local:cli-help', 'local:cli-run']) { const l0 = log().length; pg.$(`[data-act="${act}"]`).dispatch('click'); await settle(); assert(log().length >= l0, act); }
+  pg.$('[data-act="local:cli-close"]').dispatch('click');
+  await settle();
+  assert(!pg.$('#cli'), 'Hide closes the dock');
+  pg.key(':');
+  await settle();
+  assert(pg.$('#cli'), 'the colon key opens it');
+  pg.$('#cliIn').dispatch('keydown', { key: 'Escape' });
+  assert(!pg.$('#cli'), 'Esc in the line closes it, not the panel');
+});
 
 for (const [name, fn] of pending) {
   try {

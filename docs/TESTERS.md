@@ -182,3 +182,22 @@ When something goes wrong, send, in this order:
   real clients, the automatic opening of the editor from the main menu, mission-attribute
   persistence, and the peer test (AT17). Report what you see, even if it seems to work.
 - Languages: French and English only.
+
+
+---
+
+## Commandes / Commands (nouveau / new)
+
+**Français.** À tester : (1) dans le panneau, bouton **Commandes** : `help`, `status`, `who`, `branch list`, `branch new essai`,
+`branch switch essai` (confirmation), `save test`, `restore latest`, `branch merge essai into main` ; (2) avec **deux** joueurs :
+l'un reste sur `main`, l'autre passe sur `essai` : chacun doit voir l'autre dans la liste avec sa copie, mais **pas** ses objets ni ses
+fantômes ; après `branch merge essai into main`, celui sur `main` reçoit les objets ; (3) dans un terminal : `eem status`, `eem who`,
+`eem branch list` (le jeu doit être connecté, launcher lancé avec `EEM_ADMIN_TOKEN`) ; (4) navigateur : launcher > Console > Ligne de commande.
+Non vérifié dans le moteur : l'étiquette `[copie]` et le masquage des sélections des gens d'une autre copie (`fn_presenceBuild.sqf`).
+
+**English.** To test: (1) in the panel, the **Commands** button: `help`, `status`, `who`, `branch list`, `branch new trial`,
+`branch switch trial` (asks first), `save test`, `restore latest`, `branch merge trial into main`; (2) with **two** players: one stays on
+`main`, the other goes to `trial`: each must see the other in the list with their copy, but **not** their objects or ghosts; after
+`branch merge trial into main`, the one on `main` receives the objects; (3) in a terminal: `eem status`, `eem who`, `eem branch list` (game
+connected, launcher started with `EEM_ADMIN_TOKEN`); (4) browser: launcher > Console > Command line. Not verified in the engine: the
+`[copy]` label and hiding the selections of people on another copy (`fn_presenceBuild.sqf`).

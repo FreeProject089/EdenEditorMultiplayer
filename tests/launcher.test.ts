@@ -1090,7 +1090,7 @@ async function test(): Promise<string> {
     // [data-action], role=button/radio and every <a> without a real target in
     // index.html must be wired by launcher.js / console.js / identity.js.
     {
-      const src = ['launcher.js', 'console.js', 'identity.js'].map((f) => fs.readFileSync(path.join(ui, f), 'utf8')).join('\n');
+      const src = ['launcher.js', 'console.js', 'identity.js', 'cmdline.js'].map((f) => fs.readFileSync(path.join(ui, f), 'utf8')).join('\n');
       const esc = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, (c) => '\\' + c);
       const R = String.raw;
       const wiredId = (id: string): boolean =>
@@ -1650,6 +1650,21 @@ async function test(): Promise<string> {
     assert.ok(!/peerColors/.test(csrc), 'console.js reads colours only through colorFor');
     assert.ok(!/el\('b'[^;]*\.clientId\)/.test(csrc) && !/\.by \|\|/.test(csrc.replace(/colorFor\(b\.by \|\| b\.name\)/, '')), 'console.js renders no raw client id or branch author id');
     assert.ok(/displayName\(row\)/.test(csrc) && /displayName\(a\)/.test(csrc) && /byName\(b\.by\)/.test(csrc), 'feed, authors and branch authors go through displayName');
+  }
+
+  // The browser command line (Console view): the shared parser is served, the card and its controls
+  // exist, and the module wires them to the shared executor with the launcher's own CSRF-bearing calls.
+  {
+    const uiDir = path.join(__dirname, '..', 'launcher', 'src', 'ui');
+    const page = (await req(lch2Port, "GET", "/")).body;
+    for (const id of ['cmdCard', 'cmdLog', 'cmdForm', 'cmdIn', 'cmdRun', 'cmdHelp', 'cmdClear', 'cmdHints']) assert.ok(page.includes('id="' + id + '"'), 'the console view lacks #' + id);
+    assert.ok(/<script src="\/components\/commands\.js"><\/script>/.test(page), 'the shared parser is loaded before the module');
+    const cj = await req(lch2Port, "GET", "/components/commands.js");
+    assert.strictEqual(cj.status, 200); assert.ok(/javascript/.test(cj.type)); assert.ok(/runLauncher/.test(cj.body), 'commands.js is the shared file');
+    const csrc2 = fs.readFileSync(path.join(uiDir, 'cmdline.js'), 'utf8');
+    for (const w of ['CMD.parse', 'CMD.runLauncher', 'CMD.complete', "'#cmdForm'", "'#cmdHelp'", "'#cmdClear'"]) assert.ok(csrc2.includes(w), 'cmdline.js does not use ' + w);
+    assert.ok(/initCmdline\(\)/.test(fs.readFileSync(path.join(uiDir, 'launcher.js'), 'utf8')), 'launcher.js never starts the command line');
+    assert.ok(!/adminToken|x-eem-admin/.test(csrc2), 'the browser command line never handles the admin token');
   }
 
   for (const s of [lch2.httpServer, lch3.httpServer, eem2.httpServer]) await close(s);

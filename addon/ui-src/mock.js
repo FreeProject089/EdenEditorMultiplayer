@@ -15,13 +15,13 @@ function eemMock(name, args) {
   var hash = (typeof location !== 'undefined' && location.hash) || '';
   var empty = hash.indexOf('!empty') >= 0;
   var myRole = hash.indexOf('!viewer') >= 0 ? 'viewer' : 'host';
-  var me = { clientId: 'cli_me', name: 'Preview', color: '#ffb000', role: myRole };
+  var me = { clientId: 'cli_me', name: 'Preview', color: '#ffb000', role: myRole, branch: 'main' };
   var peers = [me,
-    { clientId: 'cli_b', name: 'Bravo', color: '#4aa3e0', role: 'editor' },
-    { clientId: 'cli_c', name: 'Charlie', color: '#e06a4a', role: 'viewer' }];
+    { clientId: 'cli_b', name: 'Bravo', color: '#4aa3e0', role: 'editor', branch: 'feature-roads' },
+    { clientId: 'cli_c', name: 'Charlie', color: '#e06a4a', role: 'viewer', branch: 'main' }];
   var presence = [
     { clientId: 'cli_me', name: 'Preview', color: '#ffb000', role: myRole, selection: ['ent_91cd'], editing: '', camera: [[1200, 900, 40], [0, 1, -0.2]] },
-    { clientId: 'cli_b', name: 'Bravo', color: '#4aa3e0', role: 'editor', selection: ['ent_44ab', 'ent_44ac', 'ent_44ad'], editing: 'ent_44ab', camera: [[3400, 5200, 60], [1, 0, -0.3]] },
+    { clientId: 'cli_b', name: 'Bravo', color: '#4aa3e0', role: 'editor', branch: 'feature-roads', selection: ['ent_44ab', 'ent_44ac', 'ent_44ad'], editing: 'ent_44ab', camera: [[3400, 5200, 60], [1, 0, -0.3]] },
     { clientId: 'cli_c', name: 'Charlie', color: '#e06a4a', role: 'viewer', selection: [], editing: '', camera: [[900, 300, 90], [0, -1, -0.5]] }];
   var fail = hash.indexOf('!fail') >= 0;
   var K5 = ['lobby.create', 'lobby.join', 'lobby.leave', 'branch.create', 'branch.switch', 'branch.merge', 'branch.delete',
