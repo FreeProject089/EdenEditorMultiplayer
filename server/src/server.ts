@@ -628,6 +628,21 @@ function createServer(opts?: ServerOpts): {
   function broadcastLocks(session: SessionState): void {
     broadcast(session, { v: 1, kind: 'lock.state', locks: lockList(session) }, null);
   }
+  // An automatic soft lock is taken by the first accepted edit of each free
+  // entity. The frame carries the WHOLE lock list (name, colour per entry), so
+  // sending it per edit costs O(members x locks) bytes per edit: with 25 clients
+  // editing distinct entities that was +49 % bytes in, and 3-4x the apply time
+  // on a 2-CPU runner (bench/scenarios many-users-good, 97b00b9 -> aac2bf5).
+  // Coalesce: at most one lock.state per session per LOCK_COALESCE_MS, always
+  // carrying the final list. Explicit lock/unlock stay immediate.
+  const LOCK_COALESCE_MS = 250;
+  const lockFlush = new Map<string, ReturnType<typeof setTimeout>>();
+  function broadcastLocksSoon(session: SessionState): void {
+    if (lockFlush.has(session.sessionId)) return;
+    const t = setTimeout(() => { lockFlush.delete(session.sessionId); broadcastLocks(session); }, LOCK_COALESCE_MS);
+    if (typeof t.unref === 'function') t.unref();
+    lockFlush.set(session.sessionId, t);
+  }
   /** Send a push frame to a member by clientId (no-op when not connected). */
   function sendToClient(session: SessionState, clientId: string, obj: WsMessage): void {
     const rec = session.clients.get(clientId);
@@ -1163,7 +1178,7 @@ function createServer(opts?: ServerOpts): {
           else if (!cur) {
             let mine = 0;
             for (const l of session.locks.values()) if (l.clientId === me) mine += 1;
-            if (mine < MAX_LOCKS_PER_CLIENT) { session.locks.set(stamped.entityId, { clientId: me, since: Date.now(), soft: true }); broadcastLocks(session); }
+            if (mine < MAX_LOCKS_PER_CLIENT) { session.locks.set(stamped.entityId, { clientId: me, since: Date.now(), soft: true }); broadcastLocksSoon(session); }
           }
         }
         // Lost-conflict notice: this op arrived after a concurrent one on the same

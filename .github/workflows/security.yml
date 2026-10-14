@@ -228,8 +228,6 @@ jobs:
   # ------------------------------------------------- DAST reports (from dast.yml)
   dast-reports:
     name: DAST reports (nuclei + zap)
-    needs: dast
-    if: always() && needs.dast.result != 'skipped'
     uses: ./.github/workflows/dast.yml
     permissions:
       contents: read

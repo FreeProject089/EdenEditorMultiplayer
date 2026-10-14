@@ -397,6 +397,10 @@ export class SqfShim {
         this.sendServer({ kind: 'sync.verify', sessionId: sid, revision: st.revision, digest: 'e2e' });
         return good();
       }
+      // fn_panelCall "undo" / "redo": the Eden menu entries (EEM_fnc_menuUndo/Redo), which
+      // report their own outcome, so the answer is a plain ok. The shim has no Eden history to
+      // walk: it records the order, as it does for entity.focus and camera.goto.
+      case 'undo': case 'redo': this.opened.push(name); return good();
       case 'setColor': case 'setName': case 'identity.set': {
         let nm = st.name; let col = st.color;
         if (name === 'setColor') col = String(args[0] || '');
