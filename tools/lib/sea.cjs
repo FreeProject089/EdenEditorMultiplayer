@@ -17,8 +17,10 @@ function makeBlob(bundleJs, blobOut) {
   if (r.status !== 0 || !fs.existsSync(blobOut)) throw new Error('sea blob failed: ' + r.stdout + r.stderr);
 }
 
-function inject(nodeBinary, blob, exeOut) {
+/** opts.icon: a .ico that replaces Node's icon (Windows only), applied BEFORE the blob is injected. */
+function inject(nodeBinary, blob, exeOut, opts) {
   fs.copyFileSync(nodeBinary, exeOut);
+  if (opts && opts.icon) require('./peicons.cjs').setIcon(exeOut, opts.icon);
   const r = spawnSync(process.execPath, [ensurePostject(), exeOut, 'NODE_SEA_BLOB', blob, '--sentinel-fuse', FUSE], { encoding: 'utf8' });
   if (r.status !== 0) throw new Error('postject failed for ' + path.basename(exeOut) + ': ' + r.stdout + r.stderr);
 }

@@ -33,6 +33,7 @@ const skip = new Set((argOf('--skip') || '').split(',').filter(Boolean));
 const dist = path.resolve(argOf('--out') || path.join(root, 'dist'));
 const ver = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
 const V = ver.addon;
+const icon = path.join(root, 'installer', 'eem.ico'); // python tools/gen_ico.py rebuilds it
 const stage = path.join(dist, '.stage');
 const app = path.join(stage, 'app');
 const results = []; // { name, file?, status, note }
@@ -101,9 +102,9 @@ const CRLF = (s) => s.replace(/\r?\n/g, '\r\n');
       sea.makeBlob(serverJs, blobS);
       sea.makeBlob(multiJs, blobL);
       const sExe = path.join(dist, 'eem-server-win-x64.exe');
-      sea.inject(process.execPath, blobS, sExe); ok('server exe (Windows)', sExe);
+      sea.inject(process.execPath, blobS, sExe, { icon }); ok('server exe (Windows)', sExe);
       const lExe = path.join(app, 'eem-launcher.exe');
-      sea.inject(process.execPath, blobL, lExe);
+      sea.inject(process.execPath, blobL, lExe, { icon });
       const lDist = path.join(dist, 'eem-launcher-win-x64.exe');
       fs.copyFileSync(lExe, lDist); ok('launcher exe (Windows, also holds the server)', lDist);
       haveWinExes = true;
@@ -179,7 +180,7 @@ const CRLF = (s) => s.replace(/\r?\n/g, '\r\n');
       const out = path.join(dist, 'EEM-' + V + '-setup.exe');
       fs.rmSync(out, { force: true });
       // MSYS-style argument mangling does not apply to spawnSync; "-" prefixes avoid the "/D" ambiguity.
-      const r = run(mk, ['-V2', '-DVERSION=' + V, '-DSTAGE=' + stage, '-DOUTFILE=' + out, path.join(root, 'installer', 'eem.nsi')], { cwd: root });
+      const r = run(mk, ['-V2', '-DVERSION=' + V, '-DSTAGE=' + stage, '-DOUTFILE=' + out, '-DICON=' + icon, path.join(root, 'installer', 'eem.nsi')], { cwd: root });
       if (r.status === 0 && fs.existsSync(out)) ok('NSIS setup', out); else miss('NSIS setup', 'makensis failed:\n' + r.stdout + r.stderr);
     }
   }
@@ -193,14 +194,14 @@ const CRLF = (s) => s.replace(/\r?\n/g, '\r\n');
       fs.rmSync(out, { force: true });
       fs.rmSync(out.replace(/\.msi$/, '.wixpdb'), { force: true });
       const r = run(wix, ['build', path.join(root, 'installer', 'eem.wxs'), '-ext', 'WixToolset.UI.wixext', '-arch', 'x64',
-        '-d', 'Version=' + V, '-d', 'Stage=' + stage, '-o', out], { cwd: root });
+        '-d', 'Version=' + V, '-d', 'IconFile=' + icon, '-d', 'Stage=' + stage, '-o', out], { cwd: root });
       fs.rmSync(out.replace(/\.msi$/, '.wixpdb'), { force: true }); // debug symbols, not shipped
       if (r.status === 0 && fs.existsSync(out)) ok('MSI', out); else miss('MSI', 'wix build failed:\n' + r.stdout + r.stderr);
     }
   }
 
   // ---- 6. checksums of what is in dist/ (top level files only)
-  const names = fs.readdirSync(dist, { withFileTypes: true }).filter((e) => e.isFile() && !e.name.endsWith('.sha256') && (e.name.startsWith('EEM-' + V) || /^eem-.*(\.exe|\.tar\.gz|-linux-x64)$/.test(e.name))).map((e) => e.name).sort();
+  const names = fs.readdirSync(dist, { withFileTypes: true }).filter((e) => e.isFile() && !e.name.endsWith('.sha256') && ((e.name.startsWith('EEM-' + V) && !/-all\.zip$/.test(e.name)) || /^eem-.*(\.exe|\.tar\.gz|-linux-x64)$/.test(e.name))).map((e) => e.name).sort();
   const sums = names.map((n) => crypto.createHash('sha256').update(fs.readFileSync(path.join(dist, n))).digest('hex') + '  ' + n);
   fs.writeFileSync(path.join(dist, 'SHA256SUMS'), sums.join('\n') + '\n');
   fs.rmSync(stage, { recursive: true, force: true });
