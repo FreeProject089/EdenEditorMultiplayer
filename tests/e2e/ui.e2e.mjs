@@ -105,9 +105,19 @@ if (!selectorGiven) {
   };
   process.on('SIGINT', () => stopAll('interrupted'));
   process.on('SIGTERM', () => stopAll('terminated'));
-  const cap = setTimeout(() => stopAll('timeout'), T + 30000);
-  const done = await Promise.all(jobs.map(runJob));
-  clearTimeout(cap);
+  const capTimer = setTimeout(() => stopAll('timeout'), T + 30000);
+  // Concurrency cap: every child owns a browser, a server and a launcher. 6+ Edge instances
+  // starting at once starve a 4-vCPU runner ("devtools http timeout" in CI). Default: half the
+  // CPUs, at least 2; starts are staggered. CI itself runs one job per matrix entry instead.
+  const cap = Math.max(1, Number(process.env.EEM_E2E_JOBS) || Math.max(2, Math.floor(os.cpus().length / 2)));
+  console.log(`ui.e2e: at most ${cap} job(s) at once`);
+  const done = new Array(jobs.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(cap, jobs.length) }, async (_, w) => {
+    await sleep(w * 3000);
+    while (next < jobs.length) { const n = next++; done[n] = await runJob(jobs[n], n); }
+  }));
+  clearTimeout(capTimer);
   const merged = { launcher: null, panel: { results: [], flows: [], calls: 0 } };
   let bad = 0;
   for (const d of done) {

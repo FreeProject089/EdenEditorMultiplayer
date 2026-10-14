@@ -82,7 +82,14 @@ function compareMetric(prev, cur, opts) {
   return r('ok', 'below threshold');
 }
 
-/** Which way is better, and how small a change is noise, per metric name. */
+/**
+ * Which way is better, and how small a change is noise, per metric name.
+ * deterministic: true = does not depend on how loaded the machine is (bytes on the wire),
+ * so a regression there is a code change. Every other metric is TIMING: on a shared
+ * 2-vCPU runner it moves by 2-8x between two runs of the SAME commit (measured: applyP50
+ * 6 -> 51 ms, load/16c -55 % on a commit whose server code was identical), so compare.mjs
+ * only warns on it unless --strict-timing.
+ */
 const METRICS = {
   convergeMs: { better: 'lower', absFloor: 50 },
   recoveryMs: { better: 'lower', absFloor: 75 },
@@ -91,8 +98,8 @@ const METRICS = {
   applyP99Ms: { better: 'lower', absFloor: 60 },
   commitP95Ms: { better: 'lower', absFloor: 50 },
   opsPerSec: { better: 'higher', absFloor: 25 },
-  bytesIn: { better: 'lower', absFloor: 4096 },
-  bytesOut: { better: 'lower', absFloor: 2048 }
+  bytesIn: { better: 'lower', absFloor: 4096, deterministic: true },
+  bytesOut: { better: 'lower', absFloor: 2048, deterministic: true }
 };
 
 module.exports = { MIN_SAMPLES, METRICS, summarize, compareMetric, quantile };
