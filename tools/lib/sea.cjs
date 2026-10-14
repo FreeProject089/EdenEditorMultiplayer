@@ -1,0 +1,26 @@
+'use strict';
+// Node Single Executable Application: bundle.js -> blob -> injected into a copy of a node binary.
+// Official feature (node --experimental-sea-config) + postject as the injector (build time only).
+const fs = require('node:fs');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+const { ensurePostject } = require('./tools.cjs');
+
+const FUSE = 'NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2';
+
+/** Make the blob with the RUNNING node: it must be the same version as the binary it is injected into. */
+function makeBlob(bundleJs, blobOut) {
+  const cfg = bundleJs + '.sea.json';
+  fs.writeFileSync(cfg, JSON.stringify({ main: bundleJs, output: blobOut, disableExperimentalSEAWarning: true, useSnapshot: false, useCodeCache: false }));
+  const r = spawnSync(process.execPath, ['--experimental-sea-config', cfg], { encoding: 'utf8' });
+  fs.rmSync(cfg, { force: true });
+  if (r.status !== 0 || !fs.existsSync(blobOut)) throw new Error('sea blob failed: ' + r.stdout + r.stderr);
+}
+
+function inject(nodeBinary, blob, exeOut) {
+  fs.copyFileSync(nodeBinary, exeOut);
+  const r = spawnSync(process.execPath, [ensurePostject(), exeOut, 'NODE_SEA_BLOB', blob, '--sentinel-fuse', FUSE], { encoding: 'utf8' });
+  if (r.status !== 0) throw new Error('postject failed for ' + path.basename(exeOut) + ': ' + r.stdout + r.stderr);
+}
+
+module.exports = { makeBlob, inject };

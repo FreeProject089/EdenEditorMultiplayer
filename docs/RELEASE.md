@@ -42,6 +42,63 @@ tests, no `node_modules`), `build/@EEM` (the copy the launcher installs from), `
 Never in it: `admin.token`, `eem-server.json`, `.env`, `data/`, logs, keys, `.bikey` / `.bisign`.
 `tools/release.cjs` refuses to build if one is present.
 
+## Installers and server binaries: `tools/build_all.cjs`
+
+One command builds everything into `dist/` (`tools\build_all.bat` is the same thing):
+
+```bash
+node tools/build_all.cjs                    # packs the PBO, then builds all of the below
+node tools/build_all.cjs --no-pack          # reuse build/@EEM
+node tools/build_all.cjs --skip msi,linux   # leave some out (zip, win, linux, nsis, msi)
+node tools/verify_dist.cjs [--wsl]          # run what was built (see "Verify")
+```
+
+| File | What | Needs on the target |
+|---|---|---|
+| `EEM-<v>.zip` | tester folder with `.bat` launchers | Node 22.18+ |
+| `EEM-<v>-setup.exe` | NSIS installer: mod to `<Arma 3>\@EEM`, launcher + server to `Program Files\EEM`, Start menu, uninstaller | nothing (admin) |
+| `EEM-<v>.msi` | WiX installer, same content, with an "Arma 3 folder" page | nothing (admin) |
+| `eem-server-win-x64.exe` | standalone server (Node SEA) | nothing |
+| `eem-launcher-win-x64.exe` | launcher; also holds the server (`--eem-server`). Needs `launcher\src\ui` and `build\@EEM` next to it, which both installers provide | nothing |
+| `eem-server-linux-x64` | standalone server for Linux x64 (Node SEA) | glibc Linux |
+| `eem-server-<v>-linux.tar.gz` | `eem-server.js` bundle, `start.sh`, `eem-server.service`, example config | Node 22.18+ |
+| `SHA256SUMS` | hashes of the files above | |
+
+The installers detect Arma 3 from the Bohemia registry key, the Steam registry keys and every
+library in `steamapps\libraryfolders.vdf`; otherwise they ask for the folder. Silent:
+`setup.exe /S /ARMA="D:\Games\Arma 3" /D=C:\Tools\EEM` (`/D=` last) and
+`msiexec /i EEM-<v>.msi /qn ARMADIR="D:\Games\Arma 3" INSTALLMOD=1 INSTALLFOLDER="C:\Tools\EEM"`.
+With no usable Arma folder a silent install skips the mod and installs the launcher only.
+
+How it works: `tools/lib/bundle.cjs` strips the TypeScript types with `node:module`
+`stripTypeScriptTypes` (the engine behind `node file.ts`) and joins the files into one plain JS file.
+`node --experimental-sea-config` makes the blob and `postject` injects it into a copy of `node.exe`
+(the running Node) or into the official Linux `node` (downloaded from nodejs.org for the same
+version, SHA-256 checked against `SHASUMS256.txt`), so the Linux binary is built from Windows.
+Runtime stays at zero npm packages: `postject` is installed into `~/.eem-tools` only. The launcher
+and server share one executable (`eem-launcher.exe --eem-server ...` is the server), which is why
+the launcher starts the LAN server by running itself when it is a single executable.
+
+Build-time tools (none is needed to run EEM):
+
+- **NSIS 3**: `NSIS_HOME`, `PATH`, `Program Files (x86)\NSIS`, scoop, choco, `~/.eem-tools/nsis-*`.
+  `winget install NSIS.NSIS` needs admin; per user, unzip `nsis-3.x.zip` (sourceforge.net) into `~/.eem-tools`.
+- **WiX v4+**: `dotnet tool install --global wix`, then `wix extension add -g WixToolset.UI.wixext`.
+  `installer/eem.wxs` is v4 syntax, WiX 3 `candle`/`light` cannot build it. WiX 6+ asks for the OSMF
+  EULA once (`wix eula accept wix7`).
+- **npm** and internet on the first run (postject, the Linux node); later runs are offline.
+
+A missing tool skips only its artifact; the script lists what is missing and exits 1.
+
+### Verify
+
+`node tools/verify_dist.cjs` starts the Windows server and launcher executables and asks
+`/v1/health`, installs the NSIS setup silently into a temp folder with a fake Arma folder (never the
+real one), checks the files, uninstalls, and unpacks the MSI as an administrative image
+(`msiexec /a`, no elevation). `--wsl` also runs the Linux binary and the tar.gz under WSL and removes
+its temp files. Not covered: a real per-machine MSI install (needs admin), the MSI wizard pages
+and Start menu shortcuts (need admin / a screen), SmartScreen. Every `.exe` and `.msi` is unsigned.
+
 ## CI
 
 `.github/workflows/release.yml` builds the same zip on a `v*` tag push and uploads it as a

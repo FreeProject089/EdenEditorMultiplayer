@@ -813,7 +813,12 @@ function createLauncher(opts?: LauncherOpts): {
     let c: ChildLike;
     try {
       // Token via env, not argv: argv is visible to every process on the machine.
-      c = spawnFn(process.execPath, [entry, '--lan', '--port', String(port), '--data', path.join(config.dataDir, 'lan-server')],
+      // In a single executable build (eem-launcher.exe) process.execPath is the exe itself,
+      // which carries the server too: --eem-server selects it. From source it is `node entry`.
+      let isSea = false;
+      try { isSea = require('node:sea').isSea() === true; } catch (_) { /* old Node: not a single executable */ }
+      const lead = isSea ? ['--eem-server'] : [entry];
+      c = spawnFn(process.execPath, lead.concat(['--lan', '--port', String(port), '--data', path.join(config.dataDir, 'lan-server')]),
         { cwd: repoRoot, stdio: 'ignore', windowsHide: true, env: Object.assign({}, process.env, { EEM_ADMIN_TOKEN: lanToken, EEM_PORT: String(port) }) });
     } catch (e) {
       return { ok: false, error: 'lan-spawn-failed', detail: e instanceof Error ? e.message : String(e) };
