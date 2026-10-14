@@ -11,10 +11,11 @@ const { execFileSync } = require('child_process');
 const root = path.join(__dirname, '..');
 const target = path.join(root, 'addon', 'config.cpp');
 const before = fs.readFileSync(target, 'utf8');
-const stale = before.replace('versionStr = "0.2.0";', 'versionStr = "0.1.9";');
+// Break whatever version is current, so a version bump never breaks the fixture.
+const stale = before.replace(/versionStr = "[^"]+";/, 'versionStr = "0.0.0-stale";');
 
 if (stale === before) {
-  console.error('selftest: could not find versionStr = "0.2.0" to break. Fix the fixture.');
+  console.error('selftest: could not find a versionStr line to break. Fix the fixture.');
   process.exit(1);
 }
 
