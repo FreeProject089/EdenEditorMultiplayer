@@ -134,14 +134,18 @@ jobs:
           # the missing report.
           docker run --rm -v "$PWD:/src" -w /src \
             -e SEMGREP_SEND_METRICS=off "$SEMGREP_IMG" \
-            ci --config auto --config security/semgrep-sqf.yml \
-               --sarif --json --json-output "$REPORTS_DIR/semgrep.json" \
-               --output sarif --output-file "$REPORTS_DIR/semgrep.sarif" \
+            semgrep scan --config p/default --config security/semgrep-sqf.yml \
+               --metrics=off \
+               --json-output "$REPORTS_DIR/semgrep.json" \
+               --sarif-output "$REPORTS_DIR/semgrep.sarif" \
             || echo "::warning::semgrep exited non-zero; the gate will judge the report"
           [ -f "$REPORTS_DIR/semgrep.json" ] || echo '{"results":[]}' > "$REPORTS_DIR/semgrep.json"
       - name: SARIF for code scanning
         uses: github/codeql-action/upload-sarif@v3
-        if: always() && github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        # Code scanning needs GitHub Advanced Security on private repos; the
+        # gate, not this upload, decides pass/fail, so never fail the job here.
+        continue-on-error: true
+        if: (always() && github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && hashFiles('security/reports/semgrep.sarif') != ''
         with:
           sarif_file: ${{ env.REPORTS_DIR }}/semgrep.sarif
           category: semgrep
@@ -171,9 +175,10 @@ jobs:
             "$TRIVY_IMG" fs --scanners vuln,secret,misconfig \
               --format json --output "$REPORTS_DIR/trivy-fs.json" \
               --ignore-unfixed=false --severity LOW,MEDIUM,HIGH,CRITICAL \
-              --ignorefile .trivyignore /src \
+              --ignorefile /src/.trivyignore /src \
             || echo "::warning::trivy fs exited non-zero"
-          [ -f "$REPORTS_DIR/trivy-fs.json" ] || echo '{"Results":[]}' > "$REPORTS_DIR/trivy-fs.json"
+          # Placeholder must be a full trivy report, or `trivy convert` rejects it.
+          [ -f "$REPORTS_DIR/trivy-fs.json" ] || echo '{"SchemaVersion":2,"ArtifactName":"/src","ArtifactType":"filesystem","Results":[]}' > "$REPORTS_DIR/trivy-fs.json"
       - name: Convert to SARIF (no rescan)
         run: |
           set -euo pipefail
@@ -182,7 +187,8 @@ jobs:
             || echo "::warning::trivy convert failed"
       - name: SARIF for code scanning
         uses: github/codeql-action/upload-sarif@v3
-        if: always() && github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        continue-on-error: true   # same reason as the semgrep upload
+        if: (always() && github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && hashFiles('security/reports/trivy-fs.sarif') != ''
         with:
           sarif_file: ${{ env.REPORTS_DIR }}/trivy-fs.sarif
           category: trivy-fs
@@ -258,12 +264,11 @@ jobs:
           set -euo pipefail
           mkdir -p "$REPORTS_DIR"
           # download-artifact keeps each artifact in its own subdirectory.
-          for a in security/artifacts/*/; do
-            [ -d "$a" ] || continue
-            cp -f "$a"*.json "$REPORTS_DIR"/ 2>/dev/null || true
-            cp -f "$a"*.sarif "$REPORTS_DIR"/ 2>/dev/null || true
-            cp -f "$a"*.html "$REPORTS_DIR"/ 2>/dev/null || true
-          done
+          # The dast-reports artifact nests its files one level deeper
+          # (reports/nuclei.json), so search recursively. Only the known report
+          # names are collected; dast logs and *.log are ignored.
+          find security/artifacts -type f \( -name '*.json' -o -name '*.sarif' -o -name '*.html' \) \
+            -exec cp -f {} "$REPORTS_DIR"/ \;
           echo "reports collected:"; ls -l "$REPORTS_DIR" || true
       - name: Collect the DAST html for the artifact set
         run: cp -f security/artifacts/*/zap.html "$REPORTS_DIR"/ 2>/dev/null || true
