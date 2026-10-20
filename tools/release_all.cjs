@@ -70,6 +70,9 @@ const setup = need(path.join(dist, 'EEM-' + V + '-setup.exe'));
 const msi = need(path.join(dist, 'EEM-' + V + '.msi'));
 put('windows/EEM-' + V + '-setup.exe', fs.readFileSync(setup));
 put('windows/EEM-' + V + '.msi', fs.readFileSync(msi));
+const biSetup = path.join(dist, 'EEM-' + V + '-installer.exe'); // BetterInstaller (tools/build_installer.cjs); absent with --skip bi
+if (fs.existsSync(biSetup)) put('windows/EEM-' + V + '-installer.exe', fs.readFileSync(biSetup));
+else console.log('[release_all] no EEM-' + V + '-installer.exe in dist: the BetterInstaller setup is not in this release');
 put('windows/eem-server.exe', fs.readFileSync(need(path.join(dist, 'eem-server-win-x64.exe'))));
 put('windows/EEM.exe', fs.readFileSync(need(path.join(dist, 'EEM-win-x64.exe'))));
 put('windows/eem.ico', fs.readFileSync(need(path.join(root, 'installer', 'eem.ico'))));
@@ -98,6 +101,9 @@ kitTree('cli', 'cli/');
 put('cli/tools/eem.cjs', fs.readFileSync(path.join(root, 'tools', 'eem.cjs')), true);
 put('cli/launcher/src/ui/components/commands.js', fs.readFileSync(path.join(root, 'launcher', 'src', 'ui', 'components', 'commands.js')), true);
 kitTree('docs', 'docs/');
+// legal texts (templates, EN + FR) and the licence, readable from the zip root without installing
+put('LICENSE', fs.readFileSync(need(path.join(root, 'LICENSE'))), true);
+for (const f of fs.readdirSync(path.join(root, 'docs', 'legal'))) if (f.endsWith('.md')) put('docs/legal/' + f, fs.readFileSync(path.join(root, 'docs', 'legal', f)), true);
 put('docs/TESTERS.md', fs.readFileSync(path.join(root, 'docs', 'TESTERS.md')), true);
 put('docs/TROUBLESHOOTING.md', fs.readFileSync(path.join(root, 'docs', 'TROUBLESHOOTING.md')), true);
 

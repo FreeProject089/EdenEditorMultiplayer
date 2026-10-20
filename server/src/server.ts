@@ -153,6 +153,8 @@ interface FileLogStoreLike {
   loadMeta(sessionId: string): Record<string, unknown> | null;
   listMetas(): { sessionId: string; code: string }[];
   remove(sessionId: string): void;
+  flush(sessionId?: string): void;
+  close(): void;
 }
 
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
@@ -360,6 +362,8 @@ function createServer(opts?: ServerOpts): {
   const port = opts.port || 0;
   const sessions = new SessionStore();
   const fileLog = new FileLogStore(opts.dataDir);
+  // Queued op lines must reach the disk even when the process is told to stop.
+  process.once('exit', () => { try { fileLog.flush(); } catch (_) {} });
   const peers = new Set<Peer>();
   let shuttingDown = false;
 
@@ -2851,6 +2855,7 @@ function createServer(opts?: ServerOpts): {
     try { clearInterval(sweepTimer); } catch (_) {}
     for (const t of presenceTimers.values()) { try { clearTimeout(t); } catch (_) {} }
     presenceTimers.clear();
+    try { fileLog.close(); } catch (_) {}
     for (const p of peers) { try { p.close(); } catch (_) {} }
     peers.clear();
     lockTouch.clear();

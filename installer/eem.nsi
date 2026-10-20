@@ -1,19 +1,31 @@
-; EEM - Windows installer (NSIS 3, unicode). Built by tools/build_all.cjs:
+; EEM - Windows installer (NSIS 3, unicode), machine-wide, needs administrator rights. Built by tools/build_all.cjs:
 ;
-;   makensis /DVERSION=0.3.0 /DSTAGE=<dist\.stage> /DOUTFILE=<dist\EEM-0.3.0-setup.exe> installer\eem.nsi
+;   makensis /DVERSION=0.3.0 /DSTAGE=<dist\.stage> /DOUTFILE=<dist\EEM-0.3.0-setup.exe> /DICON=installer\eem.ico /DART=installer\art installer\eem.nsi
 ;
-; STAGE\app is the install tree (EEM.exe, launcher\src\ui, build\@EEM, docs, ...).
-; The same STAGE\app\build\@EEM is copied into the Arma 3 folder as @EEM.
+; STAGE\app is the install tree (EEM.exe, build\@EEM, docs, legal, setup, ...); STAGE\license_en.txt / license_fr.txt
+; are the licence pages. The same STAGE\app\build\@EEM is copied into the Arma 3 folder as @EEM.
+;
+; The per-user, no-admin installer is dist\EEM-<v>-installer.exe (BetterInstaller); this one stays for
+; machine-wide installs and because it can do what BetterInstaller cannot: write into the Arma 3 folder and
+; add the firewall rule in one elevated run.
 ;
 ; What it does
-;   1. finds Arma 3 (Bohemia key, Steam registry, every library in libraryfolders.vdf) and lets
-;      the user pick the folder when nothing is found;
-;   2. installs the mod to <Arma 3>\@EEM, the launcher + server to Program Files\EEM;
-;   3. Start menu shortcuts, Add/Remove Programs entry, uninstaller.
+;   1. shows the Terms of Use and Privacy Policy (accept to continue; EN or FR following the Windows language);
+;   2. finds Arma 3 (Bohemia key, Steam registry, every library in libraryfolders.vdf) and lets the user
+;      browse when nothing is found;
+;   3. installs the app + server to Program Files\EEM and the mod to <Arma 3>\@EEM;
+;   4. optional components, all OFF by default: Windows Firewall rule (TCP 8090), cloudflared (official release,
+;      SHA-256 checked), desktop shortcut;
+;   5. Start menu shortcuts, Add/Remove Programs entry, uninstaller. Upgrading over 0.3.x removes stale files.
 ;
-; Silent install (used by the tests):  setup.exe /S /ARMA="D:\Games\Arma 3" /D=C:\Where\EEM
-;   /ARMA=<dir>   explicit Arma 3 folder, skips detection. /D= must be the LAST argument.
-;   Without a usable Arma 3 folder, a silent install skips the mod and says so in the log.
+; Silent install:  setup.exe /S /ACCEPT=1 /ARMA="D:\Games\Arma 3" [/FIREWALL=1] [/CLOUDFLARED=1] [/DESKTOP=1] /D=C:\Where\EEM
+;   /ACCEPT=1       you accept docs\legal\TERMS.md and PRIVACY.md. REQUIRED with /S: exit code 11 without it.
+;   /ARMA=<dir>     explicit Arma 3 folder, skips detection.
+;   /FIREWALL=1     add the Windows Firewall rule (inbound TCP 8090, private and domain networks).
+;   /CLOUDFLARED=1  download cloudflared into <install>\tools (needs internet).
+;   /DESKTOP=1      desktop shortcut.      /D= must be the LAST argument.
+;   Without a usable Arma 3 folder a silent install skips the mod and says so in the log.
+;   Uninstall silently: "Uninstall EEM.exe" /S
 ; Unsigned: SmartScreen will warn. Nothing here is signed.
 
 Unicode true
@@ -34,12 +46,14 @@ SetCompressorDictSize 64
 !define PRODUCT "EEM"
 !define REGKEY "Software\EEM"
 !define UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\EEM"
+!define FWRULE "EEM server TCP 8090"
 
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
 !include "FileFunc.nsh"
 !include "WordFunc.nsh"
 !include "x64.nsh"
+!include "Sections.nsh"
 
 Name "EEM ${VERSION}"
 OutFile "${OUTFILE}"
@@ -60,9 +74,31 @@ Var ArmaDir
   !define MUI_ICON "${ICON}"
   !define MUI_UNICON "${ICON}"
 !endif
+!ifdef ART
+  !define MUI_HEADERIMAGE
+  !define MUI_HEADERIMAGE_BITMAP "${ART}\header.bmp"
+  !define MUI_HEADERIMAGE_RIGHT
+  !define MUI_WELCOMEFINISHPAGE_BITMAP "${ART}\welcome.bmp"
+  !define MUI_UNWELCOMEFINISHPAGE_BITMAP "${ART}\welcome.bmp"
+!endif
 !define MUI_ABORTWARNING
+
+; --- welcome
+!define MUI_WELCOMEPAGE_TITLE "EEM ${VERSION}"
+!define MUI_WELCOMEPAGE_TEXT "Eden Editor Multiplayer: several people edit the same Arma 3 mission in Eden, live.$\r$\n$\r$\nThis setup installs the EEM app and server and the @EEM mod, finds Arma 3, and offers the optional parts (firewall rule, cloudflared tunnel client).$\r$\n$\r$\nUnsigned test build: Windows SmartScreen will warn. Click Next to read the terms."
 !insertmacro MUI_PAGE_WELCOME
+
+; --- terms (accept to continue)
+!define MUI_LICENSEPAGE_CHECKBOX
+!define MUI_PAGE_HEADER_TEXT "Terms of Use and Privacy Policy"
+!define MUI_PAGE_HEADER_SUBTEXT "Template texts, not legal advice. Accept to continue."
+!define MUI_LICENSEPAGE_CHECKBOX_TEXT "I have read and accept the Terms of Use and the Privacy Policy"
+!insertmacro MUI_PAGE_LICENSE "$(TermsLic)"
+
+; --- components + folders
 !insertmacro MUI_PAGE_COMPONENTS
+!define MUI_PAGE_HEADER_TEXT "Install folder"
+!define MUI_PAGE_HEADER_SUBTEXT "Where EEM.exe and its documentation go."
 !insertmacro MUI_PAGE_DIRECTORY
 
 ; second folder page: the Arma 3 folder (detected, or chosen by hand)
@@ -76,6 +112,14 @@ Var ArmaDir
 !insertmacro MUI_PAGE_DIRECTORY
 
 !insertmacro MUI_PAGE_INSTFILES
+
+; --- finish: launch EEM, open the guide, link to the legal texts
+!define MUI_FINISHPAGE_RUN "$INSTDIR\EEM.exe"
+!define MUI_FINISHPAGE_RUN_TEXT "Launch EEM"
+!define MUI_FINISHPAGE_SHOWREADME "$INSTDIR\docs\GUIDE.md"
+!define MUI_FINISHPAGE_SHOWREADME_TEXT "Open the quick-start guide"
+!define MUI_FINISHPAGE_LINK "Terms of Use and Privacy Policy (legal folder)"
+!define MUI_FINISHPAGE_LINK_LOCATION "$INSTDIR\legal"
 !insertmacro MUI_PAGE_FINISH
 
 !insertmacro MUI_UNPAGE_CONFIRM
@@ -83,6 +127,9 @@ Var ArmaDir
 
 !insertmacro MUI_LANGUAGE "English"
 !insertmacro MUI_LANGUAGE "French"
+
+LicenseLangString TermsLic ${LANG_ENGLISH} "${STAGE}\license_en.txt"
+LicenseLangString TermsLic ${LANG_FRENCH} "${STAGE}\license_fr.txt"
 
 ; --------------------------------------------------------------------------- detection
 
@@ -98,7 +145,7 @@ Function CheckLibrary
   ${EndIf}
 FunctionEnd
 
-Function DetectArma
+Function DetectArmaReg
   StrCpy $ArmaDir ""
 
   ; explicit /ARMA= wins and disables detection (tests rely on it)
@@ -164,12 +211,62 @@ Function DetectArma
   FileClose $2
 FunctionEnd
 
+; Registry first (Bohemia, Steam, every Steam library), then a bounded probe of the usual folders on every FIXED drive:
+; X:\SteamLibrary, X:\Steam, X:\Program Files (x86)\Steam, X:\Games. With several installs the registry/Steam main one wins
+; and the "Arma 3 folder" page lets the user browse to another (the PowerShell scripts and the launcher show a full list).
+Function ScanDrive
+  ; $9 = drive root like "D:\"
+  ${If} $ArmaDir == ""
+    ${ForEach} $R5 0 5 + 1
+      ${If} $R5 == 0
+        StrCpy $R6 "$9SteamLibrary\steamapps\common\Arma 3"
+      ${ElseIf} $R5 == 1
+        StrCpy $R6 "$9Steam\steamapps\common\Arma 3"
+      ${ElseIf} $R5 == 2
+        StrCpy $R6 "$9Program Files (x86)\Steam\steamapps\common\Arma 3"
+      ${ElseIf} $R5 == 3
+        StrCpy $R6 "$9Program Files\Steam\steamapps\common\Arma 3"
+      ${ElseIf} $R5 == 4
+        StrCpy $R6 "$9Games\Arma 3"
+      ${Else}
+        StrCpy $R6 "$9Arma 3"
+      ${EndIf}
+      ${If} ${FileExists} "$R6\arma3_x64.exe"
+        StrCpy $ArmaDir $R6
+        ${Break}
+      ${EndIf}
+    ${Next}
+  ${EndIf}
+  Push 0
+FunctionEnd
+
+Function DetectArma
+  Call DetectArmaReg
+  ${If} $ArmaDir == ""
+    ${GetDrives} "HDD" "ScanDrive"
+  ${EndIf}
+FunctionEnd
+
 Function .onInit
   SetRegView 64
   ${If} $INSTDIR == ""
     StrCpy $INSTDIR "$PROGRAMFILES64\EEM"
   ${EndIf}
   Call DetectArma
+
+  ; consent is never assumed: a silent install has to say it accepts the terms
+  ${If} ${Silent}
+    ${GetParameters} $R0
+    ClearErrors
+    ${GetOptions} $R0 "/ACCEPT=" $R1
+    ${If} ${Errors}
+    ${OrIf} $R1 != "1"
+      SetErrorLevel 11
+      Abort
+    ${EndIf}
+  ${EndIf}
+
+  Call ApplyOptionalFlags
 FunctionEnd
 
 Function ArmaPageLeave
@@ -182,10 +279,17 @@ FunctionEnd
 
 ; --------------------------------------------------------------------------- install
 
-Section "EEM launcher and server" SecApp
+Section "EEM app and server" SecApp
   SectionIn RO
   SetRegView 64
   SetShellVarContext all
+
+  ; upgrade over 0.3.x / older: files that no longer exist in this version
+  Delete "$INSTDIR\eem-launcher.exe"
+  Delete "$INSTDIR\eem-launcher-win-x64.exe"
+  Delete "$INSTDIR\uninstall.bat"
+  Delete "$INSTDIR\eem.ico"
+
   SetOutPath "$INSTDIR"
   File /r "${STAGE}\app\*.*"
   WriteUninstaller "$INSTDIR\Uninstall EEM.exe"
@@ -202,6 +306,7 @@ Section "EEM launcher and server" SecApp
   ; LAN host: binds the network, prints the share address and the admin token it generated
   CreateShortcut "$SMPROGRAMS\EEM\EEM Server (host a session).lnk" "$INSTDIR\EEM.exe" "--eem-server --host" "$INSTDIR\EEM.exe" 0
   CreateShortcut "$SMPROGRAMS\EEM\EEM Documentation.lnk" "$INSTDIR\docs"
+  CreateShortcut "$SMPROGRAMS\EEM\Terms and Privacy.lnk" "$INSTDIR\legal"
   CreateShortcut "$SMPROGRAMS\EEM\Uninstall EEM.lnk" "$INSTDIR\Uninstall EEM.exe"
 
   WriteRegStr HKLM "${UNINSTKEY}" "DisplayName" "EEM - Eden Editor Multiplayer"
@@ -240,6 +345,52 @@ Section "EEM mod for Arma 3 (@EEM)" SecMod
   done:
 SectionEnd
 
+Section /o "Windows Firewall rule for the server (TCP 8090)" SecFw
+  SetRegView 64
+  ; private and domain networks only, for EEM.exe: other PCs on your network can join a session you host
+  nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="${FWRULE}"'
+  nsExec::ExecToLog 'netsh advfirewall firewall add rule name="${FWRULE}" dir=in action=allow protocol=TCP localport=8090 program="$INSTDIR\EEM.exe" profile=private,domain'
+  Pop $0
+  DetailPrint "Firewall rule (netsh exit code $0)"
+SectionEnd
+
+Section /o "cloudflared tunnel client (downloads about 53 MB)" SecCf
+  SetRegView 64
+  ; the same script the BetterInstaller setup offers: official GitHub release, SHA-256 pinned in the script
+  DetailPrint "Downloading cloudflared (official release, checked against a pinned SHA-256)..."
+  nsExec::ExecToLog 'powershell -NoProfile -ExecutionPolicy Bypass -File "$INSTDIR\setup\get-cloudflared.ps1" -Yes -InstallDir "$INSTDIR"'
+  Pop $0
+  ${If} $0 != 0
+    DetailPrint "cloudflared was not installed (exit code $0). EEM works without it; run setup\get-cloudflared.cmd later."
+  ${EndIf}
+SectionEnd
+
+Section /o "Desktop shortcut" SecDesk
+  SetShellVarContext all
+  CreateShortcut "$DESKTOP\EEM Launcher.lnk" "$INSTDIR\EEM.exe" "" "$INSTDIR\EEM.exe" 0
+SectionEnd
+
+; (defined after the sections: it needs their ids)
+Function ApplyOptionalFlags
+  ; optional components are OFF unless asked for on the command line
+  ${GetParameters} $R0
+  ClearErrors
+  ${GetOptions} $R0 "/FIREWALL=" $R1
+  ${If} $R1 == "1"
+    !insertmacro SelectSection ${SecFw}
+  ${EndIf}
+  ClearErrors
+  ${GetOptions} $R0 "/CLOUDFLARED=" $R1
+  ${If} $R1 == "1"
+    !insertmacro SelectSection ${SecCf}
+  ${EndIf}
+  ClearErrors
+  ${GetOptions} $R0 "/DESKTOP=" $R1
+  ${If} $R1 == "1"
+    !insertmacro SelectSection ${SecDesk}
+  ${EndIf}
+FunctionEnd
+
 ; (defined after the sections: it needs ${SecMod})
 Function ArmaPagePre
   ; skipped when the mod component is unticked
@@ -251,8 +402,11 @@ Function ArmaPagePre
 FunctionEnd
 
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
-  !insertmacro MUI_DESCRIPTION_TEXT ${SecApp} "The launcher (browser UI) and the session server, with their documentation."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecApp} "EEM.exe (launcher, server dashboard and session server in one file), the documentation and the legal texts."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecMod} "The Arma 3 mod, copied to <Arma 3>\@EEM. Start Arma with -mod=@EEM (the launcher does it for you)."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecFw} "Lets other PCs on your private network reach a session you host (inbound TCP 8090, for EEM.exe only). Off by default."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecCf} "Optional tunnel client to reach your server over the internet without opening a router port. Downloaded from Cloudflare's official release and verified. Off by default."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecDesk} "A shortcut to EEM on the desktop."
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
 
 ; --------------------------------------------------------------------------- uninstall
@@ -276,21 +430,31 @@ Section "Uninstall"
     RMDir /r "$0\@EEM"
   ${EndIf}
 
+  ; the firewall rule, if it was added (harmless when it was not)
+  nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="${FWRULE}"'
+  Pop $0
+
   Delete "$SMPROGRAMS\EEM\EEM Launcher.lnk"
   Delete "$SMPROGRAMS\EEM\EEM Server (host a session).lnk"
   Delete "$SMPROGRAMS\EEM\EEM Documentation.lnk"
+  Delete "$SMPROGRAMS\EEM\Terms and Privacy.lnk"
   Delete "$SMPROGRAMS\EEM\Uninstall EEM.lnk"
   RMDir "$SMPROGRAMS\EEM"
+  Delete "$DESKTOP\EEM Launcher.lnk"
 
   ; only what we installed, never a recursive delete of a folder the user picked
   RMDir /r "$INSTDIR\launcher"
   RMDir /r "$INSTDIR\build"
   RMDir /r "$INSTDIR\docs"
+  RMDir /r "$INSTDIR\legal"
+  RMDir /r "$INSTDIR\setup"
+  RMDir /r "$INSTDIR\tools"
   Delete "$INSTDIR\EEM.exe"
   Delete "$INSTDIR\eem-server.cmd"
   Delete "$INSTDIR\eem-server.example.json"
   Delete "$INSTDIR\version.json"
   Delete "$INSTDIR\README.txt"
+  Delete "$INSTDIR\LICENSE.txt"
   Delete "$INSTDIR\arma-dir.txt"
   Delete "$INSTDIR\Uninstall EEM.exe"
   RMDir "$INSTDIR"

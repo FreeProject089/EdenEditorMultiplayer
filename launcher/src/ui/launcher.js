@@ -138,7 +138,8 @@ const DLC = {
 /* The in-launcher Docs show the user guides only. Protocol, architecture and
  * the engine audit stay in the repository: a tester has no use for them. */
 const DOC_INDEX = [
-  ['start', ['GUIDE', 'TESTERS', 'TROUBLESHOOTING', 'LAUNCHER']]
+  ['start', ['GUIDE', 'TESTERS', 'TROUBLESHOOTING', 'LAUNCHER']],
+  ['legal', ['TERMS', 'PRIVACY', 'TERMS_FR', 'PRIVACY_FR']]
 ];
 
 const MAX_SEATS = 32;
@@ -2696,6 +2697,20 @@ function renderAbout() {
   sec(t('launcher.credits.design'), [t('launcher.credits.design1'), t('launcher.credits.design2')]);
   sec('Mods', [t('launcher.credits.mods1'), t('launcher.credits.mods2')]);
   sec(t('launcher.credits.license'), [t('launcher.credits.license1')]);
+
+  // About > Legal: the Terms of Use and Privacy Policy open in the Docs view (served from docs/legal).
+  const lg = el('section', 'credits__sec');
+  lg.appendChild(el('h3', null, t('launcher.credits.legal')));
+  lg.appendChild(el('p', null, t('launcher.credits.legal1')));
+  const row = el('p', 'credits__legal');
+  for (const n of ['TERMS', 'PRIVACY', 'TERMS_FR', 'PRIVACY_FR']) {
+    const b = el('button', 'btn btn--ghost btn--sm', n.replace('_FR', ' (FR)'));
+    b.type = 'button';
+    b.addEventListener('click', async () => { showView('docs'); await loadDocs(); openDoc(n); });
+    row.appendChild(b);
+  }
+  lg.appendChild(row);
+  more.appendChild(lg);
 }
 
 /* ── wiring ────────────────────────────────────────────────────────── */

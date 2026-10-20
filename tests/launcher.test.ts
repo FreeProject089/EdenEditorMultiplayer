@@ -1276,7 +1276,7 @@ async function test(): Promise<string> {
     const docIdx = /const DOC_INDEX = \[([\s\S]*?)\];/.exec(js2);
     assert.ok(docIdx, 'DOC_INDEX is declared');
     const docNames = [...(docIdx ? docIdx[1] : '').matchAll(/'([A-Z_]+)'/g)].map((m) => m[1]);
-    assert.deepStrictEqual(docNames, ['GUIDE', 'TESTERS', 'TROUBLESHOOTING', 'LAUNCHER'], 'the in-launcher docs are the user guides');
+    assert.deepStrictEqual(docNames, ['GUIDE', 'TESTERS', 'TROUBLESHOOTING', 'LAUNCHER', 'TERMS', 'PRIVACY', 'TERMS_FR', 'PRIVACY_FR'], 'the in-launcher docs are the user guides plus the legal texts (docs/legal)');
     for (const dev of ['PROTOCOL', 'ARCHITECTURE', '3DEN_API_AUDIT', 'REFERENCE', 'CONTRIBUTING_GUIDE']) assert.ok(docNames.indexOf(dev) < 0, dev + ' is not shown to testers');
 
     // --- the active server, in one sentence --------------------------------------

@@ -363,6 +363,7 @@ async function test(port: number): Promise<string> {
   const st = new FileLogStore(dir);
   const mk = (rev: number): Op => Object.assign(op('s1', 'c', 'e' + rev, 'entity.create', { position: [0, 0, 0] }), { revision: rev });
   st.append('s1', mk(1)); st.append('s1', mk(2));
+  st.flush(); // appends are batched per event-loop turn; this test writes the file by hand next
   fs.appendFileSync(st.fileFor('s1'), '{"operationId":"op_torn","clientId":"c","sess', 'utf8');
   const loaded: Op[] = st.load('s1');
   assert.strictEqual(loaded.length, 2, 'a torn last line drops only that line, got ' + loaded.length);

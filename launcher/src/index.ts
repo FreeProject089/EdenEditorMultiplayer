@@ -1591,14 +1591,17 @@ function createLauncher(opts?: LauncherOpts): {
   }
 
   // ---- docs ------------------------------------------------------------------
+  const LEGAL_DOCS = ['TERMS', 'PRIVACY', 'TERMS_FR', 'PRIVACY_FR'];
   /** A doc name -> file inside docs/, or null. Never a request-built path. */
   function docFile(nameRaw: string): string | null {
     const name = nameRaw.replace(/\.md$/i, '');
     if (!/^[A-Za-z0-9_-]{1,64}$/.test(name)) return null;
-    const target = path.join(docsDir, name + '.md');
+    // The legal texts live in docs/legal/ and are served under a fixed whitelist of names.
+    const dir = LEGAL_DOCS.includes(name) ? path.join(docsDir, 'legal') : docsDir;
+    const target = path.join(dir, name + '.md');
     try {
       const real = fs.realpathSync(target);
-      const root = fs.realpathSync(docsDir);
+      const root = fs.realpathSync(dir);
       if (path.dirname(real) !== root) return null;
       return real;
     } catch (_) { return null; }
@@ -2426,6 +2429,7 @@ function createLauncher(opts?: LauncherOpts): {
       try {
         names = fs.readdirSync(docsDir).filter((f: string) => /^[A-Za-z0-9_-]{1,64}\.md$/.test(f)).sort();
       } catch (_) { names = []; }
+      for (const n of LEGAL_DOCS) if (docFile(n)) names.push(n + '.md');
       json(res, 200, { docs: names });
       return;
     }
@@ -2446,6 +2450,11 @@ function createLauncher(opts?: LauncherOpts): {
 
     // ---- installer -----------------------------------------------------
     // Never mutates: a separate POST does the writing, so a status poll is safe.
+    // Every Arma 3 found (path, drive, version, Steam main, source) so the page can offer a choice. Read only.
+    if (p === '/api/arma/installs' && method === 'GET') {
+      json(res, 200, { installs: inst.findArmaAll() });
+      return;
+    }
     if (p === '/api/install/status' && method === 'GET') {
       const a = resolveArma();
       const eem = eemFolder();

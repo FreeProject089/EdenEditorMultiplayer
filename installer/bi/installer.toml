@@ -1,0 +1,108 @@
+# EEM - BetterInstaller configuration (https://github.com/FreeProject089/BetterInstaller).
+# Built by tools/build_installer.cjs, which copies this file with @VERSION@ replaced, packs the
+# payload into a .bpkg and stamps it into dist/EEM-<version>-installer.exe. UNSIGNED: no
+# [security] section, so the installer shows "Unsigned package" (nothing in this repo signs).
+#
+# What BetterInstaller can NOT do (so the payload scripts in setup/ do it, started from the last
+# page): copy a folder into <Arma 3>, add a firewall rule (it never elevates), download an exe
+# that is not a zip or an installer, run something at uninstall. See docs/INSTALLERS.md.
+
+[app]
+id        = "com.freeproject089.eem"   # keys the uninstall entry; deliberately NOT "EEM" (the 0.3.0 kit used that key)
+name      = "EEM"
+version   = "@VERSION@"
+publisher = "EEM"
+platforms = ["windows"]
+
+[branding]
+accent     = "#a3bf35"
+logo       = "assets/logo.png"
+background = "assets/installer-bg.png"
+
+[theme]
+mode = "dark"
+
+[i18n]
+default     = "auto"
+locales_dir = "installer-locales"
+
+[install]
+main_exe         = "EEM.exe"
+create_shortcuts = true
+desktop_shortcut = false
+autostart        = false
+
+[[components]]
+id          = "core"
+name        = "EEM app and server"
+description = "EEM.exe (launcher, server dashboard and session server in one file), documentation and legal texts."
+required    = true
+default     = true
+size_mb     = 95
+
+[[components]]
+id          = "mod"
+name        = "EEM mod for Arma 3 (@EEM)"
+description = "The Arma 3 addon and its extension DLL. Copied into your Arma 3 folder on the last page."
+required    = false
+default     = true
+size_mb     = 2
+paths       = ["build/"]
+
+[[setup_group]]
+id          = "terms"
+label       = "Terms and privacy"
+description = "EEM is a template-licensed test build. Read and accept both texts to continue."
+always_ask  = true
+
+[[setup_option]]
+id        = "legal"
+type      = "license"
+label_key = "setup.acceptLegal"
+label     = "Terms of Use and Privacy Policy"
+required  = true
+group     = "terms"
+documents = ["TERMS.md", "PRIVACY.md"]
+localized_documents = [
+  { lang = "fr", documents = ["TERMS_FR.md", "PRIVACY_FR.md"] },
+]
+maps_to   = ["settings.terms_accepted", "settings.privacy_accepted"]
+
+# --- checked prerequisites (nothing is downloaded: see docs/INSTALLERS.md for why) -----------
+[[prerequisite]]
+id             = "arma3"
+name           = "Arma 3 (Bohemia registry key)"
+check_registry = 'HKLM\SOFTWARE\WOW6432Node\Bohemia Interactive\Arma 3'
+required       = false
+
+[[prerequisite]]
+id             = "edge"
+name           = "Microsoft Edge (app window)"
+check_registry = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe'
+required       = false
+
+# --- last page ---------------------------------------------------------------------------------
+[[launch]]
+id      = "app"
+label   = "Launch EEM"
+exe     = "EEM.exe"
+default = true
+
+[[launch]]
+id        = "finish"
+label     = "Finish setup: find Arma 3, install @EEM, remove old 0.3.0 files"
+exe       = "setup/finish-setup.cmd"
+default   = true
+component = "mod"
+
+[[launch]]
+id      = "firewall"
+label   = "Allow EEM through Windows Firewall, TCP 8090 (asks for administrator)"
+exe     = "setup/open-firewall.cmd"
+default = false
+
+[[launch]]
+id      = "cloudflared"
+label   = "Download cloudflared for internet tunnels (official release, checked)"
+exe     = "setup/get-cloudflared.cmd"
+default = false

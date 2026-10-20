@@ -36,7 +36,7 @@ const CRLF_FILES = /\.(bat|ps1|txt)$/i;
 
 const REQUIRED = [
   'README.txt', 'VERSION.txt', 'SHA256SUMS',
-  'windows/EEM-' + V + '-setup.exe', 'windows/EEM-' + V + '.msi', 'windows/install.bat', 'windows/uninstall.bat',
+  'windows/EEM-' + V + '-setup.exe', 'windows/EEM-' + V + '.msi', 'windows/EEM-' + V + '-installer.exe', 'windows/install.bat', 'windows/uninstall.bat',
   'windows/start-server.bat', 'windows/start-launcher.bat', 'windows/eem-server.exe', 'windows/EEM.exe', 'windows/eem.ico',
   'windows/find-arma.ps1', 'windows/make-shortcut.ps1',
   'windows/mod/@EEM/mod.cpp', 'windows/mod/@EEM/addons/eem.pbo', 'windows/mod/@EEM/EEM_x64.dll',
@@ -44,6 +44,7 @@ const REQUIRED = [
   'linux/server-js/eem-server.js', 'linux/server-js/eem-server.example.json',
   'docker/Dockerfile', 'docker/docker-compose.yml', 'docker/.env.example',
   'cli/eem.bat', 'cli/eem.sh', 'cli/tools/eem.cjs', 'cli/launcher/src/ui/components/commands.js',
+  'LICENSE', 'docs/legal/TERMS.md', 'docs/legal/PRIVACY.md', 'docs/legal/TERMS_FR.md', 'docs/legal/PRIVACY_FR.md',
   'docs/INSTALL_WINDOWS.md', 'docs/INSTALL_LINUX.md', 'docs/SERVER.md', 'docs/TESTERS.md', 'docs/COMMANDS.md', 'docs/TROUBLESHOOTING.md'
 ];
 const isExec = (rel) => /\.sh$/.test(rel) || rel === 'linux/eem-server';
@@ -120,7 +121,7 @@ async function main() {
   // icons
   const t = fs.mkdtempSync(path.join(os.tmpdir(), 'eem-ico-'));
   const sizesOf = (rel) => { const f = path.join(t, path.basename(rel)); fs.writeFileSync(f, byRel.get(rel).data()); const g = listIcons(f).groups; return g.length ? g[0].entries.map((x) => x.w).join(',') : ''; };
-  for (const rel of ['windows/eem-server.exe', 'windows/EEM.exe', 'windows/EEM-' + V + '-setup.exe']) {
+  for (const rel of ['windows/eem-server.exe', 'windows/EEM.exe', 'windows/EEM-' + V + '-setup.exe', 'windows/EEM-' + V + '-installer.exe']) {
     if (!byRel.has(rel)) continue;
     const s = sizesOf(rel);
     check(/(^|,)256(,|$)/.test(s) && /(^|,)16(,|$)/.test(s), rel + ' carries the EEM icon (sizes ' + s + ')');
@@ -129,7 +130,7 @@ async function main() {
   const ico = byRel.get('windows/eem.ico').data();
   check(ico.readUInt16LE(2) === 1 && ico.readUInt16LE(4) === 7, 'windows/eem.ico has 7 sizes');
 
-  if (args.includes('--install')) await installTest(entries);
+  if (args.includes('--install')) { await installTest(entries); await installersTest(entries); }
   if (args.includes('--wsl')) wslTest(zp);
 }
 
@@ -150,7 +151,20 @@ async function installTest(entries) {
   const fa = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(w, 'find-arma.ps1')], { env: Object.assign({}, process.env, { EEM_SKIP_REG: '1', EEM_STEAM_DIR: steam }), encoding: 'utf8' });
   check(fa.stdout.trim().toLowerCase() === lib.toLowerCase(), 'find-arma.ps1 finds Arma through libraryfolders.vdf');
 
-  const r = sh('"' + path.join(w, 'install.bat') + '" /Q /ARMA "' + arma + '" /DESKTOP', env, w);
+  // several installs (fake folders): all listed, Steam main first, a choice is remembered
+  {
+    const fx = path.join(t, 'multi'), x = path.join(fx, 'X');
+    for (const d of [path.join(fx, 'st', 'steamapps', 'common', 'Arma 3'), path.join(x, 'Games', 'Arma 3'), path.join(x, 'SteamLibrary', 'steamapps', 'common', 'Arma 3')]) { fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'arma3_x64.exe'), ''); }
+    const menv = Object.assign({}, process.env, { EEM_SKIP_REG: '1', EEM_STEAM_DIR: path.join(fx, 'st'), EEM_FAKE_DRIVES: x, EEM_STATE: path.join(fx, 'state') });
+    const run = (a, input) => spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(w, 'find-arma.ps1')].concat(a), { env: menv, encoding: 'utf8', input });
+    const all = JSON.parse(run(['-All']).stdout || '[]');
+    check(all.length === 3 && all[0].steamMain === true && all.filter((e) => e.source === 'drive-scan').length === 2, 'find-arma.ps1 -All lists 3 fake installs, the Steam main one first, 2 from the drive scan');
+    const pick = run(['-Choose'], '2\n');
+    check(pick.stdout.trim().toLowerCase() === all[1].path.toLowerCase(), 'find-arma.ps1 -Choose: the user picks the 2nd of several');
+    check(run([]).stdout.trim().toLowerCase() === all[1].path.toLowerCase(), 'find-arma.ps1 remembers the choice');
+  }
+
+  const r = sh('"' + path.join(w, 'install.bat') + '" /Q /ACCEPT /ARMA "' + arma + '" /DESKTOP', env, w);
   check(r.status === 0, 'install.bat exit 0' + (r.status ? '\n' + r.stdout + r.stderr : ''));
   for (const f of ['mod.cpp', 'addons/eem.pbo', 'EEM_x64.dll']) check(fs.existsSync(path.join(arma, '@EEM', f)), 'install: <Arma>/@EEM/' + f);
   for (const f of ['EEM.exe', 'eem-server.exe', 'eem.ico', 'uninstall.bat']) check(fs.existsSync(path.join(env.EEM_DEST, f)), 'install: program folder has ' + f);
@@ -177,6 +191,77 @@ async function installTest(entries) {
   check(!fs.existsSync(env.EEM_DEST), 'uninstall: program folder removed');
   check(!fs.existsSync(env.EEM_SHORTCUTS_DIR) && !fs.existsSync(path.join(env.EEM_DESKTOP_DIR, 'EEM Launcher.lnk')), 'uninstall: shortcuts removed');
   check(fs.existsSync(path.join(arma, 'arma3_x64.exe')), 'uninstall: the Arma folder itself is untouched');
+  fs.rmSync(t, { recursive: true, force: true });
+}
+
+// BetterInstaller setup: silent install into a temp folder with a fake Arma 3, the helper scripts, the installed
+// server, then uninstall. The setup writes its Apps & features entry (HKCU) and Start menu shortcut for real
+// (it has no redirect switch); the uninstall removes them and this test checks it did.
+// The NSIS setup and the msi need administrator rights (UAC) and are only built and inspected here, not run.
+async function installersTest(entries) {
+  const name = 'EEM-' + V + '-installer.exe';
+  const e = entries.find((x) => x.name === top + 'windows/' + name);
+  if (!e) { skip('installer: ' + name + ' is not in the zip'); return; }
+  const t = fs.mkdtempSync(path.join(os.tmpdir(), 'eem-bi-'));
+  const exe = path.join(t, name);
+  fs.writeFileSync(exe, e.data());
+  const prog = path.join(t, 'prog files'), arma = path.join(t, 'Arma 3 (test)'), state = path.join(t, 'state'), sm = path.join(t, 'startmenu');
+  fs.mkdirSync(arma, { recursive: true }); fs.writeFileSync(path.join(arma, 'arma3_x64.exe'), '');
+  fs.mkdirSync(prog, { recursive: true });
+  fs.writeFileSync(path.join(prog, 'eem-launcher.exe'), 'old'); fs.writeFileSync(path.join(prog, 'uninstall.bat'), 'old'); // what a 0.3.0 install left
+  const env = Object.assign({}, process.env, { EEM_STATE: state, EEM_SHORTCUTS_DIR: sm, EEM_NO_REG: '1', EEM_NOPAUSE: '1', EEM_SKIP_REG: '1', EEM_STEAM_DIR: path.join(t, 'nosteam') });
+  const run = (a, o) => spawnSync(exe, a, Object.assign({ encoding: 'utf8', env: process.env, timeout: 240000 }, o || {}));
+  const ps = (file, a) => spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(prog, 'setup', file)].concat(a || []), { env, encoding: 'utf8', timeout: 60000 });
+  const regKey = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\com.freeproject089.eem';
+
+  let r = run(['--mode', 'install', '--quiet', '--dir', prog, '--lang', 'en']);
+  check(r.status === 11, 'installer: a silent install without --accept-terms/--accept-privacy is refused (exit ' + r.status + ')');
+  check(!fs.existsSync(path.join(prog, 'EEM.exe')), 'installer: nothing was written without consent');
+
+  r = run(['--mode', 'install', '--quiet', '--accept-terms', '--accept-privacy', '--dir', prog, '--lang', 'en', '--log', path.join(t, 'bi.log')]);
+  check(r.status === 0, 'installer: silent install exit 0' + (r.status ? '\n' + r.stdout + r.stderr : ''));
+  for (const f of ['EEM.exe', 'build/@EEM/mod.cpp', 'build/@EEM/addons/eem.pbo', 'build/@EEM/EEM_x64.dll', 'TERMS.md', 'PRIVACY.md', 'TERMS_FR.md', 'PRIVACY_FR.md', 'LICENSE.txt', 'docs/legal/TERMS.md', 'setup/finish-setup.cmd', 'setup/open-firewall.cmd', 'setup/get-cloudflared.cmd', 'setup/find-arma.ps1', 'uninstall.exe']) {
+    check(fs.existsSync(path.join(prog, f)), 'installer: installed ' + f);
+  }
+  check(spawnSync('reg', ['query', regKey], { encoding: 'utf8' }).status === 0, 'installer: Apps & features entry written');
+
+  // the finish step: legacy cleanup, Arma detection by argument, the mod copy, the Start menu entry
+  r = ps('finish-setup.ps1', ['-Quiet', '-Arma', arma]);
+  check(r.status === 0, 'finish-setup: exit 0' + (r.status ? '\n' + r.stdout + r.stderr : ''));
+  for (const f of ['mod.cpp', 'addons/eem.pbo', 'EEM_x64.dll']) check(fs.existsSync(path.join(arma, '@EEM', f)), 'finish-setup: <Arma>/@EEM/' + f);
+  check(!fs.existsSync(path.join(prog, 'eem-launcher.exe')) && !fs.existsSync(path.join(prog, 'uninstall.bat')), 'finish-setup: stale 0.3.0 files removed (eem-launcher.exe, uninstall.bat)');
+  check(fs.existsSync(path.join(sm, 'EEM Server (host a session).lnk')), 'finish-setup: Start menu entry to host a session');
+  check(fs.existsSync(path.join(prog, 'arma-dir.txt')), 'finish-setup: arma-dir.txt recorded');
+  r = ps('finish-setup.ps1', ['-Quiet', '-NoLegacy']);
+  check(r.status === 0 || r.status === 3, 'finish-setup: without -Arma it finds none and -Quiet does not ask (exit ' + r.status + ')');
+  fs.writeFileSync(path.join(arma, '@EEM-marker'), '');
+  fs.mkdirSync(path.join(t, 'A2', '@EEM'), { recursive: true }); fs.writeFileSync(path.join(t, 'A2', 'arma3_x64.exe'), ''); fs.writeFileSync(path.join(t, 'A2', '@EEM', 'other.txt'), 'not ours');
+  r = ps('finish-setup.ps1', ['-Quiet', '-NoLegacy', '-Arma', path.join(t, 'A2')]);
+  check(r.status === 4 && fs.existsSync(path.join(t, 'A2', '@EEM', 'other.txt')), 'finish-setup: an @EEM folder that is not ours is left alone (exit ' + r.status + ')');
+
+  r = ps('open-firewall.ps1', ['-DryRun']);
+  check(r.status === 0 && /TCP 8090/.test(r.stdout) && /dry run/.test(r.stdout), 'open-firewall: -DryRun says what it would do and changes nothing');
+  r = ps('get-cloudflared.ps1', ['-DryRun']);
+  check(r.status === 0 && /github\.com\/cloudflare\/cloudflared\/releases\/download/.test(r.stdout), 'get-cloudflared: -DryRun names the official release and downloads nothing');
+  check(/\$Sha256 = '[0-9a-f]{64}'/.test(fs.readFileSync(path.join(prog, 'setup', 'get-cloudflared.ps1'), 'utf8')), 'get-cloudflared: a SHA-256 is pinned');
+
+  // the installed EEM.exe is the server too
+  const port = await freePort(), data = path.join(t, 'sdata');
+  const child = spawn(path.join(prog, 'EEM.exe'), ['--eem-server', '--port', String(port), '--data', data], { stdio: 'ignore', windowsHide: true });
+  child.on('error', () => {});
+  let h = null; for (let i = 0; i < 40 && !h; i++) { h = await get(port, '/v1/health'); if (!h) await sleep(250); }
+  check(h && h.status === 200 && /"ok":true/.test(h.body), 'installer: installed EEM.exe --eem-server answers /v1/health');
+  spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F']); await sleep(500);
+
+  r = ps('remove-mod.ps1', ['-Arma', arma]);
+  check(r.status === 0 && !fs.existsSync(path.join(arma, '@EEM')), 'remove-mod: <Arma>/@EEM removed');
+  check(fs.existsSync(path.join(arma, 'arma3_x64.exe')), 'remove-mod: the Arma folder itself is untouched');
+
+  r = spawnSync(path.join(prog, 'uninstall.exe'), ['--uninstall', '--quiet'], { encoding: 'utf8', timeout: 120000 });
+  check(r.status === 0, 'installer: silent uninstall exit 0' + (r.status ? '\n' + r.stdout + r.stderr : ''));
+  for (let i = 0; i < 40 && fs.existsSync(path.join(prog, 'EEM.exe')); i++) await sleep(250);
+  check(!fs.existsSync(path.join(prog, 'EEM.exe')), 'installer: uninstall removed EEM.exe');
+  check(spawnSync('reg', ['query', regKey], { encoding: 'utf8' }).status !== 0, 'installer: uninstall removed the Apps & features entry');
   fs.rmSync(t, { recursive: true, force: true });
 }
 

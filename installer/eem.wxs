@@ -4,7 +4,7 @@
   Built by tools/build_all.cjs:
 
     wix build installer\eem.wxs -ext WixToolset.UI.wixext -arch x64
-        -d Version=0.3.0 -d IconFile=installer\eem.ico -d Stage=<dist\.stage> -o dist\EEM-0.3.0.msi
+        -d Version=0.3.0 -d IconFile=installer\eem.ico -d Stage=<dist\.stage> -d Art=installer\art -o dist\EEM-0.3.0.msi
 
   Same layout as the NSIS setup:
     [ProgramFiles64]\EEM            EEM.exe (launcher + server), launcher\src\ui, build\@EEM, docs
@@ -15,7 +15,12 @@
   every library listed in steamapps\libraryfolders.vdf, and sets ARMADIR and INSTALLMOD=1. If nothing is found,
   the "Arma 3 folder" dialog (after the install-folder dialog) asks for it. Command line:
 
-    msiexec /i EEM-0.3.0.msi /qn ARMADIR="D:\Games\Arma 3" INSTALLMOD=1 INSTALLFOLDER="C:\Tools\EEM"
+    msiexec /i EEM-0.3.0.msi /qn ACCEPTTERMS=1 ARMADIR="D:\Games\Arma 3" INSTALLMOD=1 INSTALLFOLDER="C:\Tools\EEM"
+
+  ACCEPTTERMS=1 says you accept docs\legal\TERMS.md and PRIVACY.md; a silent install (/qn) without it is refused
+  (error 1603, message in the log). With the wizard the licence page asks. The optional extras (firewall rule,
+  cloudflared) are in the BetterInstaller and NSIS setups; with the MSI run setup\open-firewall.cmd or
+  setup\get-cloudflared.cmd afterwards.
 
   Without INSTALLMOD=1 the mod feature is switched off (level 0) and only the launcher is
   installed; the launcher can install the mod later. Unsigned.
@@ -31,6 +36,13 @@
     <Property Id="ARPPRODUCTICON" Value="EemIcon.ico" />
     <Property Id="ARPCOMMENTS" Value="EEM launcher, server and Arma 3 mod (unsigned test build)" />
     <Property Id="INSTALLMOD" Secure="yes" />
+    <Property Id="ACCEPTTERMS" Secure="yes" />
+    <!-- licence page text (English, then French) and branding -->
+    <WixVariable Id="WixUILicenseRtf" Value="$(Stage)\license.rtf" />
+    <WixVariable Id="WixUIBannerBmp" Value="$(Art)\banner.bmp" />
+    <WixVariable Id="WixUIDialogBmp" Value="$(Art)\dialog.bmp" />
+    <!-- consent is never assumed: UILevel above 3 means a wizard (it shows the licence page) -->
+    <Launch Condition="Installed OR UILevel &gt; 3 OR ACCEPTTERMS = &quot;1&quot;" Message="Silent install needs ACCEPTTERMS=1 (you accept the Terms of Use and Privacy Policy in docs\legal)." />
 
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="INSTALLFOLDER" Name="EEM" />
@@ -70,6 +82,7 @@
       <Shortcut Id="ServerShortcut" Name="EEM Server (host a session)" Target="[INSTALLFOLDER]EEM.exe"
                 Arguments="--eem-server --host" WorkingDirectory="INSTALLFOLDER" Icon="EemIcon.ico" />
       <Shortcut Id="DocsShortcut" Name="EEM Documentation" Target="[INSTALLFOLDER]docs" />
+      <Shortcut Id="LegalShortcut" Name="Terms and Privacy" Target="[INSTALLFOLDER]legal" />
       <RemoveFolder Id="RemoveAppMenuDir" On="uninstall" />
       <RegistryValue Root="HKLM" Key="Software\EEM" Name="Version" Type="string" Value="$(Version)" KeyPath="yes" />
     </Component>

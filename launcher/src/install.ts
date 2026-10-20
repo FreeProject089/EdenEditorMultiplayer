@@ -44,6 +44,10 @@ function findArma(extra?: string): Installed {
     const exe = path.join(c, 'arma3_x64.exe');
     if (fs.existsSync(exe)) return { ok: true, found: c, exe, candidates };
   }
+  if (!extra) {
+    const all = findArmaAll();
+    if (all.length) return { ok: true, found: all[0].path, exe: path.join(all[0].path, 'arma3_x64.exe'), candidates };
+  }
   return { ok: false, found: null, exe: null, candidates };
 }
 
@@ -278,7 +282,9 @@ function modArg(gameRoot: string, modName?: string): string {
   return '-mod=' + (modName || '@EEM');
 }
 
+const { findArmaAll }: { findArmaAll(o?: { drives?: string[]; steamRoots?: string[]; bohemia?: string[]; deadlineMs?: number }): Array<{ path: string; drive: string; version: string | null; steamMain: boolean; source: string }> } = require('./armafind.ts');
+
 module.exports = {
-  ARMA_CANDIDATES, findArma, findSteamViaRegistry, installMod, uninstallMod,
+  ARMA_CANDIDATES, findArma, findArmaAll, findSteamViaRegistry, installMod, uninstallMod,
   validModName, modDirIn, modStatus, srcDllFor, staleRootDll, EXT_NAME, serverDataDir, initServerData, modArg
 };

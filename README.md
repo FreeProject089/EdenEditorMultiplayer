@@ -119,6 +119,18 @@ steps. Server: sessions, client IDs, monotonic revisions, broadcast, dedupe,
 basic snapshot, reconnect catch-up. Convergence without echo loops is verified
 at protocol level by `tests/`; engine-level verification is manual (T1–T7).
 
+## Install, terms, privacy
+
+Windows installers (all unsigned, all ask you to accept the terms): `dist/EEM-<v>-installer.exe`
+(BetterInstaller, per user, recommended), `EEM-<v>-setup.exe` (NSIS, admin), `EEM-<v>.msi`.
+What they check and offer, silent flags, upgrading from 0.3.0: `installer/kit/docs/INSTALL_WINDOWS.md`;
+how they are built and what BetterInstaller can and cannot do: `docs/INSTALLERS.md`.
+
+Legal (templates written by the developers, not legal advice): [Terms of Use](docs/legal/TERMS.md) /
+[FR](docs/legal/TERMS_FR.md), [Privacy Policy](docs/legal/PRIVACY.md) / [FR](docs/legal/PRIVACY_FR.md),
+[LICENSE](LICENSE) (a placeholder: the repository had none, pick the licence you want).
+In the launcher: About > Legal.
+
 ## Security
 
 A dependency-free gate plus DAST, no AI anywhere in the decision path:

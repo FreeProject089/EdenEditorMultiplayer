@@ -7,7 +7,8 @@
 //   --skip-dll        keep build/dll/EEM_x64.dll (do not rebuild the extension with MSVC)
 //   --skip-pack       keep build/@EEM (do not run tools/pack_pbo.py)
 //   --skip-installers shorthand for --skip-nsis --skip-msi
-//   --skip-nsis  --skip-msi  --skip-linux  --skip-win  --skip-zip     passed to tools/build_all.cjs
+//   --skip-nsis  --skip-msi  --skip-bi  --skip-linux  --skip-win  --skip-zip     passed to tools/build_all.cjs
+//                     (bi = the BetterInstaller setup, dist/EEM-<v>-installer.exe; first build needs git + Rust/cargo)
 //   --skip-workshop   do not assemble build/@EEM-workshop (lean) and build/@EEM-workshop-full
 //   --skip-verify     do not run tools/verify_release.cjs (the install/uninstall + WSL checks)
 //   --no-wsl          verify without the Linux/WSL part
@@ -34,7 +35,7 @@ const green = (s) => C('32', s), red = (s) => C('31', s), yellow = (s) => C('33'
 const fast = has('--fast');
 const skip = new Set();
 for (const a of args) { const m = /^--skip-(\w+)$/.exec(a); if (m) skip.add(m[1]); }
-if (has('--skip-installers')) { skip.add('nsis'); skip.add('msi'); }
+if (has('--skip-installers')) { skip.add('nsis'); skip.add('msi'); skip.add('bi'); }
 if (has('--skip')) for (const x of String(argOf('--skip') || '').split(',').filter(Boolean)) skip.add(x); // old syntax
 if (has('--no-pack')) skip.add('pack');
 if (fast) for (const x of ['dll', 'pack', 'build', 'workshop']) skip.add(x);
@@ -132,6 +133,7 @@ function summary(failed) {
     if (!skip.has('build') && !fast) {
       const tools = require('./lib/tools.cjs');
       if (!skip.has('nsis') && !tools.findMakensis()) notes.push('NSIS missing (setup.exe will not be built): winget install NSIS.NSIS, or --skip-nsis');
+      if (!skip.has('bi') && !require('node:fs').existsSync(require('node:path').join(tools.cacheDir, 'BetterInstaller', 'target', 'release', 'bpkg.exe')) && !process.env.BPKG) notes.push('BetterInstaller engine not built yet (EEM-<v>-installer.exe): the first run clones it and builds it with cargo (rustup.rs, several minutes), or --skip-bi');
       if (!skip.has('msi') && !tools.findWix()) notes.push('WiX missing (msi will not be built): dotnet tool install --global wix, or --skip-msi');
     }
     if (missing.length) throw err('Missing prerequisites:\n- ' + missing.join('\n- '), []);
@@ -173,7 +175,7 @@ function summary(failed) {
   // ---- 5. executables + installers + zip
   await step('Build executables and installers', 'build', () => {
     const a = [path.join('tools', 'build_all.cjs'), '--no-pack'];
-    const sk = ['nsis', 'msi', 'linux', 'win', 'zip'].filter((k) => skip.has(k));
+    const sk = ['nsis', 'msi', 'bi', 'linux', 'win', 'zip'].filter((k) => skip.has(k));
     if (sk.length) a.push('--skip', sk.join(','));
     const r = sh(process.execPath, a);
     if (!r.ok) {
@@ -232,7 +234,8 @@ function summary(failed) {
   const dist = path.join(root, 'dist');
   const add = (label, f) => { if (fs.existsSync(f) && fs.statSync(f).isFile()) rows.push([label, path.relative(root, f).split(path.sep).join('/'), fs.statSync(f).size, sha256(f)]); };
   add('release zip', path.join(dist, 'EEM-' + V + '-all.zip'));
-  add('Windows setup', path.join(dist, 'EEM-' + V + '-setup.exe'));
+  add('Windows installer (BetterInstaller)', path.join(dist, 'EEM-' + V + '-installer.exe'));
+  add('Windows setup (NSIS)', path.join(dist, 'EEM-' + V + '-setup.exe'));
   add('Windows MSI', path.join(dist, 'EEM-' + V + '.msi'));
   add('EEM app (all-in-one)', path.join(dist, 'EEM-win-x64.exe'));
   add('server (Windows)', path.join(dist, 'eem-server-win-x64.exe'));

@@ -1,11 +1,12 @@
 'use strict';
 // One command: every distributable into dist/.
 //
-//   node tools/build_all.cjs [--no-pack] [--skip nsis,msi,linux,win,zip] [--out DIR]
+//   node tools/build_all.cjs [--no-pack] [--skip nsis,msi,bi,linux,win,zip] [--out DIR]
 //
 // dist/EEM-<v>.zip                    tester folder (needs Node), tools/release.cjs
 // dist/EEM-<v>-setup.exe              NSIS installer (mod + launcher + server)
 // dist/EEM-<v>.msi                    WiX installer, same content
+// dist/EEM-<v>-installer.exe          BetterInstaller setup (primary Windows installer, per-user; tools/build_installer.cjs)
 // dist/eem-server-win-x64.exe         standalone server (Node SEA, no Node needed)
 // dist/eem-server-linux-x64           standalone server for Linux x64 (Node SEA, injected from Windows)
 // dist/eem-server-<v>-linux.tar.gz    plain JS bundle + start.sh + systemd unit (needs Node >= 22.18)
@@ -25,6 +26,7 @@ const { bundle } = require('./lib/bundle.cjs');
 const sea = require('./lib/sea.cjs');
 const tools = require('./lib/tools.cjs');
 const { tarGz } = require('./lib/tar.cjs');
+const legal = require('./lib/legal.cjs');
 
 const root = path.resolve(__dirname, '..');
 const args = process.argv.slice(2);
@@ -154,7 +156,7 @@ const CRLF = (s) => s.replace(/\r?\n/g, '\r\n');
   }
 
   // ---- 5. installers: stage the install tree
-  if (!skip.has('nsis') || !skip.has('msi')) {
+  if (!skip.has('nsis') || !skip.has('msi') || !skip.has('bi')) {
     copyTree(path.join(root, 'launcher', 'src', 'ui'), path.join(app, 'launcher', 'src', 'ui'), junk);
     fs.copyFileSync(path.join(root, 'launcher', 'src', 'i18n.js'), path.join(app, 'launcher', 'src', 'i18n.js'));
     copyTree(path.join(root, 'build', '@EEM'), path.join(app, 'build', '@EEM'), junk);
@@ -162,6 +164,14 @@ const CRLF = (s) => s.replace(/\r?\n/g, '\r\n');
     fs.mkdirSync(path.join(app, 'docs'), { recursive: true });
     for (const f of fs.readdirSync(path.join(root, 'docs'))) if (f.endsWith('.md')) fs.copyFileSync(path.join(root, 'docs', f), path.join(app, 'docs', f));
     fs.copyFileSync(path.join(root, 'server', 'eem-server.example.json'), path.join(app, 'eem-server.example.json'));
+    // legal texts (Terms of Use, Privacy Policy, LICENSE) + the helper scripts the optional components use
+    copyTree(legal.legalDir, path.join(app, 'legal'), junk);
+    fs.copyFileSync(path.join(root, 'LICENSE'), path.join(app, 'LICENSE.txt'));
+    fs.mkdirSync(path.join(app, 'setup'), { recursive: true });
+    for (const f of ['get-cloudflared.ps1', 'open-firewall.ps1', 'remove-mod.ps1']) fs.copyFileSync(path.join(root, 'installer', 'bi', 'setup', f), path.join(app, 'setup', f));
+    // licence pages: plain text for NSIS (UTF-8 with BOM, CRLF), RTF for WiX (English then French)
+    for (const l of ['en', 'fr']) fs.writeFileSync(path.join(stage, 'license_' + l + '.txt'), '﻿' + CRLF(legal.licenseText(l)));
+    fs.writeFileSync(path.join(stage, 'license.rtf'), legal.rtf([legal.licenseText('en'), '='.repeat(70), 'FRANCAIS', '='.repeat(70), '', legal.licenseText('fr')].join('\n')));
     fs.copyFileSync(path.join(root, 'version.json'), path.join(app, 'version.json'));
     fs.writeFileSync(path.join(app, 'eem-server.cmd'), CRLF('@echo off\n"%~dp0EEM.exe" --eem-server %*\n'));
     fs.writeFileSync(path.join(app, 'README.txt'), CRLF(
@@ -184,7 +194,7 @@ const CRLF = (s) => s.replace(/\r?\n/g, '\r\n');
       const out = path.join(dist, 'EEM-' + V + '-setup.exe');
       fs.rmSync(out, { force: true });
       // MSYS-style argument mangling does not apply to spawnSync; "-" prefixes avoid the "/D" ambiguity.
-      const r = run(mk, ['-V2', '-DVERSION=' + V, '-DSTAGE=' + stage, '-DOUTFILE=' + out, '-DICON=' + icon, path.join(root, 'installer', 'eem.nsi')], { cwd: root });
+      const r = run(mk, ['-V2', '-DVERSION=' + V, '-DSTAGE=' + stage, '-DOUTFILE=' + out, '-DICON=' + icon, '-DART=' + path.join(root, 'installer', 'art'), path.join(root, 'installer', 'eem.nsi')], { cwd: root });
       if (r.status === 0 && fs.existsSync(out)) ok('NSIS setup', out); else miss('NSIS setup', 'makensis failed:\n' + r.stdout + r.stderr);
     }
   }
@@ -198,9 +208,18 @@ const CRLF = (s) => s.replace(/\r?\n/g, '\r\n');
       fs.rmSync(out, { force: true });
       fs.rmSync(out.replace(/\.msi$/, '.wixpdb'), { force: true });
       const r = run(wix, ['build', path.join(root, 'installer', 'eem.wxs'), '-ext', 'WixToolset.UI.wixext', '-arch', 'x64',
-        '-d', 'Version=' + V, '-d', 'IconFile=' + icon, '-d', 'Stage=' + stage, '-o', out], { cwd: root });
+        '-d', 'Version=' + V, '-d', 'IconFile=' + icon, '-d', 'Stage=' + stage, '-d', 'Art=' + path.join(root, 'installer', 'art'), '-o', out], { cwd: root });
       fs.rmSync(out.replace(/\.msi$/, '.wixpdb'), { force: true }); // debug symbols, not shipped
       if (r.status === 0 && fs.existsSync(out)) ok('MSI', out); else miss('MSI', 'wix build failed:\n' + r.stdout + r.stderr);
+    }
+  }
+
+  if (!skip.has('bi')) {
+    if (!haveWinExes) miss('BetterInstaller setup', 'needs EEM.exe (the Windows executables step did not run)');
+    else {
+      const r = run(process.execPath, [path.join(root, 'tools', 'build_installer.cjs'), '--stage', stage, '--out', dist], { cwd: root, stdio: 'inherit' });
+      const out = path.join(dist, 'EEM-' + V + '-installer.exe');
+      if (r.status === 0 && fs.existsSync(out)) ok('BetterInstaller setup', out); else miss('BetterInstaller setup', 'tools/build_installer.cjs failed (needs git + cargo/Rust the first time; see its output above). Use --skip bi to leave it out');
     }
   }
 

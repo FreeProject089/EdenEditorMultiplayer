@@ -13,6 +13,7 @@ set "QUIET=0"
 set "NOSC=0"
 set "DESK=0"
 set "NOMOD=0"
+set "ACCEPT=0"
 :args
 if "%~1"=="" goto argsdone
 if /i "%~1"=="/ARMA" set "ARMA=%~2" & shift & shift & goto args
@@ -21,11 +22,22 @@ if /i "%~1"=="/Q" set "QUIET=1" & shift & goto args
 if /i "%~1"=="/NOSHORTCUTS" set "NOSC=1" & shift & goto args
 if /i "%~1"=="/DESKTOP" set "DESK=1" & shift & goto args
 if /i "%~1"=="/NOMOD" set "NOMOD=1" & shift & goto args
+if /i "%~1"=="/ACCEPT" set "ACCEPT=1" & shift & goto args
 if "%~1"=="/?" goto usage
 if /i "%~1"=="/HELP" goto usage
 echo Unknown option: %~1
 goto usage
 :argsdone
+
+rem ---- 0. the terms: never assumed. /ACCEPT says you read docs\legal\TERMS.md and PRIVACY.md (FR: *_FR.md) and LICENSE.
+if "%ACCEPT%"=="1" goto accepted
+if "%QUIET%"=="1" echo ERROR: /Q needs /ACCEPT ^(you accept the Terms of Use and Privacy Policy in docs\legal^). & exit /b 11
+echo EEM Terms of Use and Privacy Policy ^(template texts, not legal advice^): "%HERE%..\docs\legal\TERMS.md" and PRIVACY.md ^(FR: TERMS_FR.md, PRIVACY_FR.md^), and "%HERE%..\LICENSE".
+echo In short: self-hosted, no telemetry, session hosts see your name and IP, other members' edits can run scripts in your game, no warranty, not affiliated with Bohemia Interactive.
+set "ACCEPTANS="
+set /p "ACCEPTANS=Type Y to accept and continue: "
+if /i not "%ACCEPTANS%"=="Y" echo Not accepted: nothing was installed. & exit /b 11
+:accepted
 
 if not defined EEM_STATE set "EEM_STATE=%LOCALAPPDATA%\EEM"
 if not defined DEST set "DEST=%EEM_DEST%"
@@ -39,7 +51,9 @@ if not exist "%HERE%mod\@EEM\mod.cpp" echo ERROR: mod\@EEM is missing next to in
 rem ---- 1. the Arma 3 folder
 if "%NOMOD%"=="1" goto armadone
 if defined ARMA goto armacheck
-for /f "usebackq delims=" %%A in (`powershell -NoProfile -ExecutionPolicy Bypass -File "%HERE%find-arma.ps1"`) do set "ARMA=%%A"
+set "FINDARGS="
+if not "%QUIET%"=="1" set "FINDARGS=-Choose"
+for /f "usebackq delims=" %%A in (`powershell -NoProfile -ExecutionPolicy Bypass -File "%HERE%find-arma.ps1" %FINDARGS%`) do set "ARMA=%%A"
 if defined ARMA call :log "Arma 3 found: %ARMA%"
 :armacheck
 if defined ARMA if exist "%ARMA%\arma3_x64.exe" goto armadone
@@ -114,7 +128,7 @@ echo Start Arma 3 WITHOUT BattlEye (the mod is not signed). Never share admin.to
 exit /b 0
 
 :usage
-echo Usage: install.bat [/ARMA "folder"] [/DEST "folder"] [/NOSHORTCUTS] [/DESKTOP] [/NOMOD] [/Q]
+echo Usage: install.bat [/ARMA "folder"] [/DEST "folder"] [/NOSHORTCUTS] [/DESKTOP] [/NOMOD] [/Q] [/ACCEPT]
 exit /b 1
 
 :log
