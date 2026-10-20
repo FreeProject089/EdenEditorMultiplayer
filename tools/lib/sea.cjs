@@ -9,9 +9,10 @@ const { ensurePostject } = require('./tools.cjs');
 const FUSE = 'NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2';
 
 /** Make the blob with the RUNNING node: it must be the same version as the binary it is injected into. */
-function makeBlob(bundleJs, blobOut) {
+/** assets: optional { key: filePath } embedded in the blob (node:sea getAsset). */
+function makeBlob(bundleJs, blobOut, assets) {
   const cfg = bundleJs + '.sea.json';
-  fs.writeFileSync(cfg, JSON.stringify({ main: bundleJs, output: blobOut, disableExperimentalSEAWarning: true, useSnapshot: false, useCodeCache: false }));
+  fs.writeFileSync(cfg, JSON.stringify(Object.assign({ main: bundleJs, output: blobOut, disableExperimentalSEAWarning: true, useSnapshot: false, useCodeCache: false }, assets ? { assets } : {})));
   const r = spawnSync(process.execPath, ['--experimental-sea-config', cfg], { encoding: 'utf8' });
   fs.rmSync(cfg, { force: true });
   if (r.status !== 0 || !fs.existsSync(blobOut)) throw new Error('sea blob failed: ' + r.stdout + r.stderr);

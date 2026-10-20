@@ -39,3 +39,6 @@ deploy/.env
 # Release folder helpers: secrets created at first run
 admin.token
 eem-server.json
+
+# The Workshop folder assembled by tools/workshop.cjs (90 MB with the server exe)
+build/@EEM-workshop*/

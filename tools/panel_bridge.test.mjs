@@ -487,22 +487,12 @@ t('the panel CHUNK store expires, the clipboard needs a user gesture, fragments 
   assert(/EEM_rebaselinePending/.test(read('addon/functions/fn_captureTick.sqf')), 'captureTick ignores EEM_rebaselinePending');
 });
 
-t('MEASURED 2026-09-29: every allowedHTMLLoadURIs entry is a valid regex (a literal backslash is written doubled), and there are few', () => {
-  // The engine compiles each entry as a regex with the glob star turned into ".*".
-  // A single backslash is an escape and failed ("regex_error(error_escape)").
+t('the Eden config carries no web whitelist any more (the HTML panel left Eden)', () => {
+  // The panel was a CT_WEBBROWSER whose allowedHTMLLoadURIs entries were regexes (AGENTS 4.18).
+  // The Eden UI is native controls now, so neither the control nor the whitelist may be back.
   const cfg = read('addon/config.cpp');
-  const wl = cfg.split('allowedHTMLLoadURIs[] += {')[1].split('};')[0];
-  const entries = [...wl.replace(/\/\/[^\n]*/g, '').matchAll(/"([^"]*)"/g)].map((m) => m[1]);
-  assert(entries.length >= 1 && entries.length <= 4, `expected a minimal list, got ${entries.length} entries`);
-  for (const e of entries) {
-    for (const run of e.match(/\\+/g) || []) assert(run.length % 2 === 0, `entry ${JSON.stringify(e)} has a lone backslash: the engine rejects it as a regex escape error`);
-    let ok = true;
-    try { new RegExp(e.replace(/\*/g, '.*')); } catch (x) { ok = false; }
-    assert(ok, `entry ${JSON.stringify(e)} does not compile as a regex`);
-    assert(/eem[\\/]+ui/.test(e), `entry ${JSON.stringify(e)} does not point at eem/ui`);
-  }
-  assert(entries.some((e) => e.includes('/')), 'no forward-slash spelling');
-  assert(entries.some((e) => e.includes('\\\\')), 'no doubled-backslash spelling');
+  assert(!/allowedHTMLLoadURIs/.test(cfg), 'allowedHTMLLoadURIs is back in config.cpp');
+  assert(!/\btype\s*=\s*106\s*;/.test(cfg), 'a CT_WEBBROWSER is back in config.cpp');
 });
 
 // ------------------------------------------- the page itself, in a node vm

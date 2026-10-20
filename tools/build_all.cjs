@@ -86,7 +86,7 @@ const CRLF = (s) => s.replace(/\r?\n/g, '\r\n');
   const multi = bundle({
     root,
     apps: { server: 'server/src/index.ts', launcher: 'launcher/src/index.ts' },
-    // eem-launcher.exe is both programs: --eem-server runs the server (the launcher spawns itself with it)
+    // EEM.exe is both programs: --eem-server runs the server (the launcher spawns itself with it)
     dispatch: "const __i = process.argv.indexOf('--eem-server');\n" +
       "if (__i >= 0) { process.argv.splice(__i, 1); __eem_run(__eem_apps.server); } else { __eem_run(__eem_apps.launcher); }"
   });
@@ -100,20 +100,24 @@ const CRLF = (s) => s.replace(/\r?\n/g, '\r\n');
     try {
       const blobS = path.join(stage, 'server.blob'), blobL = path.join(stage, 'launcher.blob');
       sea.makeBlob(serverJs, blobS);
-      sea.makeBlob(multiJs, blobL);
+      // The UI is embedded in EEM.exe (node:sea assets), so the app is ONE file that works anywhere.
+      const uiRoot = path.join(root, 'launcher', 'src', 'ui');
+      const assets = { 'i18n.js': path.join(root, 'launcher', 'src', 'i18n.js') };
+      (function walk(d) { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, e.name); if (e.isDirectory()) walk(f); else assets['ui/' + path.relative(uiRoot, f).split(path.sep).join('/')] = f; } })(uiRoot);
+      sea.makeBlob(multiJs, blobL, assets);
       const sExe = path.join(dist, 'eem-server-win-x64.exe');
       sea.inject(process.execPath, blobS, sExe, { icon }); ok('server exe (Windows)', sExe);
-      const lExe = path.join(app, 'eem-launcher.exe');
+      const lExe = path.join(app, 'EEM.exe');
       sea.inject(process.execPath, blobL, lExe, { icon });
-      const lDist = path.join(dist, 'eem-launcher-win-x64.exe');
+      const lDist = path.join(dist, 'EEM-win-x64.exe');
       fs.copyFileSync(lExe, lDist); ok('launcher exe (Windows, also holds the server)', lDist);
       haveWinExes = true;
     } catch (e) { miss('Windows executables', e.message); }
   }
 
-  if (skip.has('win') && fs.existsSync(path.join(dist, 'eem-launcher-win-x64.exe'))) {
-    fs.copyFileSync(path.join(dist, 'eem-launcher-win-x64.exe'), path.join(app, 'eem-launcher.exe'));
-    haveWinExes = true; say('reusing dist/eem-launcher-win-x64.exe');
+  if (skip.has('win') && fs.existsSync(path.join(dist, 'EEM-win-x64.exe'))) {
+    fs.copyFileSync(path.join(dist, 'EEM-win-x64.exe'), path.join(app, 'EEM.exe'));
+    haveWinExes = true; say('reusing dist/EEM-win-x64.exe');
   }
 
   // ---- 4. Linux: SEA binary + tar.gz
@@ -159,7 +163,7 @@ const CRLF = (s) => s.replace(/\r?\n/g, '\r\n');
     for (const f of fs.readdirSync(path.join(root, 'docs'))) if (f.endsWith('.md')) fs.copyFileSync(path.join(root, 'docs', f), path.join(app, 'docs', f));
     fs.copyFileSync(path.join(root, 'server', 'eem-server.example.json'), path.join(app, 'eem-server.example.json'));
     fs.copyFileSync(path.join(root, 'version.json'), path.join(app, 'version.json'));
-    fs.writeFileSync(path.join(app, 'eem-server.cmd'), CRLF('@echo off\n"%~dp0eem-launcher.exe" --eem-server %*\n'));
+    fs.writeFileSync(path.join(app, 'eem-server.cmd'), CRLF('@echo off\n"%~dp0EEM.exe" --eem-server %*\n'));
     fs.writeFileSync(path.join(app, 'README.txt'), CRLF(
       'EEM ' + V + ' (unsigned test build)\n\n' +
       'Start menu > EEM > EEM Launcher opens the launcher; browse to http://127.0.0.1:8181 if it does not open by itself.\n' +
@@ -174,7 +178,7 @@ const CRLF = (s) => s.replace(/\r?\n/g, '\r\n');
 
   if (!skip.has('nsis')) {
     const mk = tools.findMakensis();
-    if (!haveWinExes) miss('NSIS setup', 'needs eem-launcher.exe (the Windows executables step did not run)');
+    if (!haveWinExes) miss('NSIS setup', 'needs EEM.exe (the Windows executables step did not run)');
     else if (!mk) miss('NSIS setup', 'makensis not found. Install NSIS 3 (winget install NSIS.NSIS, or unzip nsis-3.x.zip from https://sourceforge.net/projects/nsis/ into ' + tools.cacheDir + ') or set NSIS_HOME');
     else {
       const out = path.join(dist, 'EEM-' + V + '-setup.exe');
@@ -187,7 +191,7 @@ const CRLF = (s) => s.replace(/\r?\n/g, '\r\n');
 
   if (!skip.has('msi')) {
     const wix = tools.findWix();
-    if (!haveWinExes) miss('MSI', 'needs eem-launcher.exe (the Windows executables step did not run)');
+    if (!haveWinExes) miss('MSI', 'needs EEM.exe (the Windows executables step did not run)');
     else if (!wix) miss('MSI', 'wix not found. Install it with: dotnet tool install --global wix, then wix extension add -g WixToolset.UI.wixext (WiX 3 candle/light cannot build installer/eem.wxs, which is v4+ syntax)');
     else {
       const out = path.join(dist, 'EEM-' + V + '.msi');
@@ -201,7 +205,7 @@ const CRLF = (s) => s.replace(/\r?\n/g, '\r\n');
   }
 
   // ---- 6. checksums of what is in dist/ (top level files only)
-  const names = fs.readdirSync(dist, { withFileTypes: true }).filter((e) => e.isFile() && !e.name.endsWith('.sha256') && ((e.name.startsWith('EEM-' + V) && !/-all\.zip$/.test(e.name)) || /^eem-.*(\.exe|\.tar\.gz|-linux-x64)$/.test(e.name))).map((e) => e.name).sort();
+  const names = fs.readdirSync(dist, { withFileTypes: true }).filter((e) => e.isFile() && !e.name.endsWith('.sha256') && ((e.name.startsWith('EEM-' + V) && !/-all\.zip$/.test(e.name)) || /^(eem|EEM)-.*(\.exe|\.tar\.gz|-linux-x64)$/.test(e.name))).map((e) => e.name).sort();
   const sums = names.map((n) => crypto.createHash('sha256').update(fs.readFileSync(path.join(dist, n))).digest('hex') + '  ' + n);
   fs.writeFileSync(path.join(dist, 'SHA256SUMS'), sums.join('\n') + '\n');
   fs.rmSync(stage, { recursive: true, force: true });

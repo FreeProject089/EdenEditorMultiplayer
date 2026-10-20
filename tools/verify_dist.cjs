@@ -4,7 +4,7 @@
 //
 //  1. eem-server-win-x64.exe: start, GET /v1/health, stop
 //  2. NSIS setup: silent install to a temp folder with a FAKE Arma folder (/ARMA=), check the files,
-//     run the installed eem-launcher.exe (UI served, then --eem-server health), uninstall, check it is gone
+//     run the installed EEM.exe (UI served, then --eem-server health), uninstall, check it is gone
 //  3. MSI: administrative image (msiexec /a, no elevation), check the files
 //  4. --wsl: eem-server-linux-x64 and the tar.gz (start.sh) under WSL, temp files removed
 // The installers ask for administrator rights; the test runs them with RunAsInvoker, so registry and
@@ -64,7 +64,7 @@ async function runServerExe(exe, label, extra) {
     const env = Object.assign({}, process.env, { __COMPAT_LAYER: 'RunAsInvoker' });
     const r = spawnSync(setup, ['/S', '/ARMA=' + arma, '/D=' + inst], { env, encoding: 'utf8' });
     for (let i = 0; i < 40 && !fs.existsSync(path.join(inst, 'Uninstall EEM.exe')); i++) await sleep(250);
-    check(fs.existsSync(path.join(inst, 'eem-launcher.exe')), 'nsis: eem-launcher.exe installed' + (r.error ? ' (' + r.error.message + ')' : ''));
+    check(fs.existsSync(path.join(inst, 'EEM.exe')), 'nsis: EEM.exe installed' + (r.error ? ' (' + r.error.message + ')' : ''));
     for (const f of ['eem-server.cmd', 'launcher/src/ui/index.html', 'launcher/src/i18n.js', 'build/@EEM/addons/eem.pbo', 'docs/TESTERS.md', 'Uninstall EEM.exe']) {
       check(fs.existsSync(path.join(inst, f)), 'nsis: ' + f);
     }
@@ -72,14 +72,14 @@ async function runServerExe(exe, label, extra) {
 
     // the installed launcher exe: UI + its embedded server
     const lp = await freePort();
-    const lchild = spawn(path.join(inst, 'eem-launcher.exe'), ['--port', String(lp), '--arma', path.join(arma, 'arma3_x64.exe')],
+    const lchild = spawn(path.join(inst, 'EEM.exe'), ['--port', String(lp), '--arma', path.join(arma, 'arma3_x64.exe')],
       { cwd: inst, stdio: 'ignore', windowsHide: true, env: Object.assign({}, process.env, { EEM_DATA: path.join(t, 'ldata') }) });
     const ui = await waitFor(lp, '/');
     check(ui && ui.status === 200 && /<html/i.test(ui.body), 'launcher exe: UI served from the installed folder');
     const css = await get(lp, '/launcher.css');
     check(css && css.status === 200, 'launcher exe: static files found next to the exe');
     killTree(lchild); await sleep(500);
-    await runServerExe(path.join(inst, 'eem-launcher.exe'), 'launcher exe --eem-server', ['--eem-server']);
+    await runServerExe(path.join(inst, 'EEM.exe'), 'launcher exe --eem-server', ['--eem-server']);
 
     const un = path.join(t, 'un.exe');
     fs.copyFileSync(path.join(inst, 'Uninstall EEM.exe'), un);
@@ -98,7 +98,7 @@ async function runServerExe(exe, label, extra) {
     const r = spawnSync('msiexec.exe', ['/a', msi, '/qn', 'TARGETDIR=' + path.join(t, 'img')], { encoding: 'utf8' });
     check(r.status === 0, 'msi: administrative image extracted (exit ' + r.status + ')');
     const files = fs.existsSync(path.join(t, 'img')) ? walk(path.join(t, 'img')).map((f) => path.relative(path.join(t, 'img'), f).split(path.sep).join('/')) : [];
-    for (const f of ['PFiles64/EEM/eem-launcher.exe', 'PFiles64/EEM/launcher/src/ui/index.html', 'PFiles64/EEM/build/@EEM/addons/eem.pbo', '@EEM/mod.cpp', '@EEM/EEM_x64.dll', '@EEM/addons/eem.pbo']) {
+    for (const f of ['PFiles64/EEM/EEM.exe', 'PFiles64/EEM/launcher/src/ui/index.html', 'PFiles64/EEM/build/@EEM/addons/eem.pbo', '@EEM/mod.cpp', '@EEM/EEM_x64.dll', '@EEM/addons/eem.pbo']) {
       check(files.includes(f), 'msi: ' + f);
     }
     fs.rmSync(t, { recursive: true, force: true });

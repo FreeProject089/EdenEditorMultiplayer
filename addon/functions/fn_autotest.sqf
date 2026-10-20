@@ -184,265 +184,173 @@
     private _encOk = ((_enc == '{"a":"x y","b":2}')) || {(_enc == '{"b":2,"a":"x y"}')};
     ["AT11e.encode", _encOk, format ["enc=%1", _enc]] call EEM_fnc_atCheck;
 
-    // AT12/AT13 — sync menu dialog (DEFERRED: createDialog during Eden init
-    // fails because display 313 is still loading — ENGINE-VERIFIED).
-    // Single serialized flow (two parallel dialog tests raced each other).
+    // AT12/AT13/AT20/AT21 - the native EEM UI (dock, command line, presence setting).
     //
-    // AT13 used to assert a lobby listbox size, i.e. the OLD
-    // collaborator listbox. It broke the moment the dialog was rebuilt with
-    // three tabs, because idc 30 became a caption and the list moved to 32.
-    // A test coupled to an idc is a test that fails when the layout changes,
-    // which is the opposite of what a regression test is for.
+    // The old HTML window is gone. The dock is a controls group of the Eden display itself
+    // (config.cpp, display3DEN >> Controls >> EEM_Dock), so these tests run against the REAL
+    // controls: they go through EEM_fnc_dockAct, which is what every button action calls, and
+    // read the controls back. A test that called the helper functions directly would not prove
+    // the buttons are wired (AGENTS 4.11); tools/check_dialog.cjs proves the wiring statically,
+    // these prove the engine accepted the config.
     //
-    // It now checks the CONTRACT instead: every control the dialog promises
-    // must exist and be creatable. That is layout-independent, catches a
-    // genuinely missing control, and does not depend on lobby data being
-    // present, which it never is during a solo autotest run.
-    //
-    // The list is derived from what the dialog actually is now: four tabs, a
-    // control from each panel, the About label/value pairs, the picker grid
-    // sampled across its range, and the footer.
-    //
-    // It listed idc 51 for a long time after 51 stopped existing - the About tab
-    // became fourteen RscText controls - and then 90 and 97 after the eight colour
-    // swatches became a forty-cell picker at 400..439. Both times the test
-    // reported `FAIL missing [...]` and the summary said fail=1, because these
-    // two tests were not reaching the tally at all. Both problems are fixed; the
-    // second one is described at the bottom of this block.
+    //   AT12  dock exists, opens, each page shows exactly one group, fold/unfold, hide/show,
+    //         and the Eden display stays the active one (nothing modal is left open)
+    //   AT13  the CONTRACT: every control listed in _want exists (layout-independent)
+    //   AT20  hide + show again brings the dock back in the same state (the "second open" case)
+    //   AT21  the command line: help, an unknown word, a preference toggled and restored
+    //   AT21b presence: with the default setting a silent peer stays visible; with
+    //         "show only while they edit" it fades. Same code path as a real presence frame.
+    //   AT21c the setting goes through the prefs action, is persisted and is validated
     private _atDialogDone = false;
     [] spawn {
         waitUntil { !isNull (findDisplay 313) };
         sleep 1;
         private _res12 = "FAIL";
-        private _res13 = "FAIL";
-        [] call EEM_fnc_menuStatus;
-        uiSleep 0.5;
-        private _d = findDisplay 313831;
-        if (!isNull _d) then {
-            _res12 = "open-ok";
-            [] call EEM_fnc_menuRefresh;
-            private _missing = [];
-            private _want = [
-                12, 14, 15, 19, 74, 96, 98
-            ];
-            {
-                if (isNull (_d displayCtrl _x)) then { _missing pushBack format ["idc %1", _x]; };
-            } forEach _want;
-            // Published here because this is the only place _want is visible: a
-            // local does not survive out of the block that declares it, and the
-            // engine reported "Variable undefined: _want" further down where the
-            // result is reported.
-            missionNamespace setVariable ["EEM_at13Count", count _want];
-            if ((count _missing) == 0) then {
-                _res13 = "PASS";
-            } else {
-                _res13 = "FAIL " + format ["missing %1", _missing];
-            };
-            // Switching tabs must not close the dialog: a tab that closed the
-            // window would be indistinguishable from a crash to the user.
-            [1] call EEM_fnc_menuTab;
-            [2] call EEM_fnc_menuTab;
-            [3] call EEM_fnc_menuTab;
-            [0] call EEM_fnc_menuTab;
-            sleep 0.2;
-            if (isNull (findDisplay 313831)) then { _res12 = "FAIL tabs closed the dialog"; };
-            closeDialog 0;
-            uiSleep 0.5;
-            // AT12 and AT13 are SEPARATE results. They used to be folded into
-            // one condition, so an AT13 failure reported itself as
-            // "close did not take", which sends you to look at closeDialog when
-            // the dialog was never the problem.
-            if (!(isNull (findDisplay 313831))) then { _res12 = "FAIL close did not take"; };
+        private _g = [313850] call EEM_fnc_dockCtrl;
+        private _i = 0;
+        private _j = 0;
+        private _vis = 0;
+        private _grp = controlNull;
+        private _bad = "";
+        if (isNull _g) then {
+            _res12 = "FAIL the dock group (idc 313850) is not in display 313: the config did not load it";
         } else {
-            _res12 = "FAIL dialog never opened";
+            [true] call EEM_fnc_dockShow;
+            uiSleep 0.3;
+            for "_i" from 0 to 4 do {
+                ["tab" + (str _i)] call EEM_fnc_dockAct;
+                _vis = 0;
+                for "_j" from 0 to 4 do {
+                    _grp = [313870 + _j] call EEM_fnc_dockCtrl;
+                    if (!isNull _grp) then { if (ctrlShown _grp) then { _vis = _vis + 1; }; };
+                };
+                if (_vis != 1) then { _bad = _bad + format [" page%1:%2groups", _i, _vis]; };
+            };
+            ["tab0"] call EEM_fnc_dockAct;
+            private _h0 = (ctrlPosition _g) select 3;
+            ["collapse"] call EEM_fnc_dockAct;
+            private _h1 = (ctrlPosition _g) select 3;
+            ["collapse"] call EEM_fnc_dockAct;
+            private _h2 = (ctrlPosition _g) select 3;
+            if (!(_h1 < _h0)) then { _bad = _bad + format [" fold:%1>=%2", _h1, _h0]; };
+            if (!(_h2 > _h1)) then { _bad = _bad + " unfold"; };
+            ["hide"] call EEM_fnc_dockAct;
+            private _hid = !(ctrlShown _g);
+            ["toggle"] call EEM_fnc_dockAct;
+            private _shown = ctrlShown _g;
+            if (!_hid) then { _bad = _bad + " hide"; };
+            if (!_shown) then { _bad = _bad + " show"; };
+            if (!isNull (findDisplay 313832)) then { _bad = _bad + " prompt-left-open"; };
+            if (isNull (findDisplay 313)) then { _bad = _bad + " eden-display-lost"; };
+            if (_bad == "") then { _res12 = "open-ok"; } else { _res12 = "FAIL" + _bad; };
         };
-
-        // Through atCheck, so the two land in the pass/fail tally.
-        //
-        // They used to bare diag_log a line "standalone after DONE (async by
-        // necessity)" and be counted nowhere. That is how `FAIL missing
-        // ["idc 51"]` - and later `["idc 90","idc 97"]` - could appear in the log
-        // on every single run while the summary said fail=1. A test that cannot
-        // fail the run is not a test. The DONE line now waits for this flag, see
-        // the bottom.
+        diag_log text format ["[EEM-AT] AT12 dock: %1", _res12];
         if (_res12 == "open-ok") then {
-            ["AT12.menuDialog", true, "dialog opened, tabs switched, close took"] call EEM_fnc_atCheck;
+            ["AT12.dock", true, "dock opened, 5 pages show one group each, fold, hide and show took, Eden stays active"] call EEM_fnc_atCheck;
         } else {
-            ["AT12.menuDialog", false, _res12] call EEM_fnc_atCheck;
+            ["AT12.dock", false, _res12] call EEM_fnc_atCheck;
         };
-        if (_res13 == "PASS") then {
-            ["AT13.menuContent", true, format ["%1 controls present", missionNamespace getVariable ["EEM_at13Count", -1]]] call EEM_fnc_atCheck;
-        } else {
-            ["AT13.menuContent", false, _res13] call EEM_fnc_atCheck;
-        };
-        // AT20: a second open must be a working dialog.
-        //
-        // The bug this pins: fn_menuOnLoad guards itself with
-        // EEM_menuInitialised so a dialog opened by the addon is not
-        // initialised twice, and fn_menuClose cleared that flag - but ONLY when
-        // the close BUTTON was pressed. Escape, a script closing the display,
-        // the autotest: all of them left the flag set, so the next open returned
-        // before its spawned block. Nothing localised, nothing was wired, no tab
-        // was chosen, and every control drew at its config default - which is
-        // visible. Six panels stacked over a dead dialog, reported as "the
-        // visual is broken" in one report and "the buttons do nothing" in
-        // another, both with the same cause.
-        //
-        // The fix is onUnload clearing the flag, so the test has to close the
-        // display WITHOUT calling fn_menuClose. closeDisplay is the engine path
-        // and the one that was broken.
-        private _flagOpen1 = missionNamespace getVariable ["EEM_menuInitialised", false];
-        // AT12 closed the dialog as part of its own check, so there is nothing
-        // here to reopen. Opening it first is also more honest: the test then
-        // exercises open -> close -> open exactly as a user does, with no
-        // dependency on the order AT12 happened to leave things in.
-        createDialog "RscDisplayEEM";
-        waitUntil { !isNull (findDisplay 313831) };
-        sleep 1;
-        private _res20 = "FAIL";
-        private _d20 = findDisplay 313831;
-        if (!isNull _d20) then {
-            _d20 closeDisplay 2;
-            waitUntil { isNull (findDisplay 313831) };
-            private _flagClosed = missionNamespace getVariable ["EEM_menuInitialised", true];
-            if (_flagClosed == false) then {
-                createDialog "RscDisplayEEM";
-                waitUntil { !isNull (findDisplay 313831) };
-                sleep 1;
-                private _flagOpen2 = missionNamespace getVariable ["EEM_menuInitialised", false];
-                private _tab20 = missionNamespace getVariable ["EEM_menuTab", -1];
-                if (_flagOpen2 == true) then {
-                    if ((_tab20 isEqualType 0) && {_tab20 >= 0}) then {
-                        _res20 = format ["reopen ok, tab %1", _tab20];
-                    } else {
-                        _res20 = format ["reopen initialised but NO TAB selected (%1) -> every panel visible", _tab20];
-                    };
-                } else {
-                    _res20 = "reopen did NOT initialise: EEM_menuInitialised still false after createDialog";
-                };
-            } else {
-                _res20 = "onUnload did not clear EEM_menuInitialised -> the next open will be dead";
-            };
-        } else {
-            _res20 = "dialog was not open to begin with";
-        };
-        // Published rather than reported inline, for the same reason _want is:
-        // these are locals of this block and are not readable at the call site.
-        // The verdict is "reopen ok", nothing else - the detail is for the log,
-        // and a test whose detail is its verdict is a test that cannot fail.
-        missionNamespace setVariable ["EEM_atRes20", _res20];
-        missionNamespace setVariable ["EEM_at20Pass", ((_res20 select [0, 9]) isEqualTo "reopen ok")];
 
-        // Reported HERE, after the measurement and not before it: the first
-        // version of this read EEM_atRes20 three lines above where it was set,
-        // so the test reported "not-run" every time and a SKIP hid a test that
-        // was about to work. Order in a straight-line script is not a detail.
-        private _r20 = missionNamespace getVariable ["EEM_atRes20", "not-run"];
-        diag_log text format ["[EEM-AT] AT20 reopen: %1", _r20];
-        // SKIP, not FAIL, when the block never got here. A compile error in any
-        // other function of the addon stops this whole block, and reporting that
-        // as AT20's failure would put a red on a test that never ran - the exact
-        // confusion this file exists to prevent, in the other direction.
-        if (_r20 == "not-run") then {
-            ["AT20.reopen", false, "not-run", "the dialog spawn block aborted before AT20; check the RPT for a compile error in another function"] call EEM_fnc_atCheck;
+        // AT13 - the contract. The idc list is what the dock promises (config.cpp), not a layout.
+        private _want = [313850, 313851, 313853, 313854, 313855, 313856, 313857,
+            313860, 313861, 313862, 313863, 313864, 313865, 313866, 313867, 313868, 313869,
+            313870, 313871, 313872, 313873, 313874, 313880, 313881, 313882, 313883, 313884, 313887, 313888,
+            313890, 313891, 313894, 313895, 313896, 313897, 313898, 313899, 313904, 313905, 313906,
+            313912, 313913, 313914, 313915, 313930, 313931, 313932,
+            313840, 313841, 313842, 313843];
+        private _missing = [];
+        private _c = controlNull;
+        {
+            _c = [_x] call EEM_fnc_dockCtrl;
+            if (isNull _c) then { _missing pushBack _x; };
+        } forEach _want;
+        missionNamespace setVariable ["EEM_at13Count", (count _want) - (count _missing)];
+        diag_log text format ["[EEM-AT] AT13 contract: %1 of %2 controls present, missing=%3", (count _want) - (count _missing), count _want, _missing];
+        if ((count _missing) == 0) then {
+            ["AT13.dockContent", true, format ["%1 controls present", count _want]] call EEM_fnc_atCheck;
         } else {
-            ["AT20.reopen", missionNamespace getVariable ["EEM_at20Pass", false], _r20] call EEM_fnc_atCheck;
+            ["AT13.dockContent", false, format ["missing %1", _missing]] call EEM_fnc_atCheck;
         };
-        // AT21: the HTML panel inside the window, through createDialog.
-        //
-        // What it proves, in order: the page said HELLO within 5 s (so the web
-        // control renders in 3DEN, A3API was injected and the JSDialog handler
-        // receives); a round trip works (page -> SQF ping -> answer -> page ->
-        // SQF log); and a close + reopen brings up a FRESH panel that says HELLO
-        // again (onUnload cleared the state).
-        //
-        // It calls nothing directly: it asks the PAGE to do the ping through
-        // ExecJS, so a pass means the whole bridge carried both directions. A
-        // test that called EEM_fnc_panelCall would prove the switch statement and
-        // nothing about the web control (AGENTS 4.11, corollary).
-        //
-        // SKIP with the measurement, not FAIL, when the page never says HELLO:
-        // whether CT_WEBBROWSER renders inside Eden is an open question until an
-        // engine run, and a FAIL would claim a product defect the panel's own
-        // fallback is designed to absorb. In that case the fallback is what is
-        // tested instead (AT21b). AGENTS 4.8: the 4th argument is a STRING.
-        private _skip21 = "";
-        private _pass21 = false;
-        private _detail21 = "";
-        if (isNull (findDisplay 313831)) then {
-            createDialog "RscDisplayEEM";
-            waitUntil { !isNull (findDisplay 313831) };
-        };
-        private _t21 = diag_tickTime;
-        waitUntil {
-            (uiNamespace getVariable ["EEM_panelReady", false]) || {diag_tickTime - _t21 > 5} || {isNull (findDisplay 313831)}
-        };
-        private _ready21 = uiNamespace getVariable ["EEM_panelReady", false];
-        private _helloMs = round ((diag_tickTime - _t21) * 1000);
-        if (_ready21) then {
-            private _wc = uiNamespace getVariable ["EEM_panelCtrl", controlNull];
-            uiNamespace setVariable ["EEM_panelLastLog", ""];
-            _wc ctrlWebBrowserAction ["ExecJS", "EEMP.call('ping',['at21']).then(function(r){return EEMP.call('log',['pong:'+r.pong]);});"];
-            private _t22 = diag_tickTime;
-            waitUntil {
-                (((uiNamespace getVariable ["EEM_panelLastLog", ""]) find "pong:at21") >= 0) || {diag_tickTime - _t22 > 3}
-            };
-            private _rtt = round ((diag_tickTime - _t22) * 1000);
-            private _pong = ((uiNamespace getVariable ["EEM_panelLastLog", ""]) find "pong:at21") >= 0;
-            if (_pong) then {
-                private _d21 = findDisplay 313831;
-                if (!isNull _d21) then {
-                    _d21 closeDisplay 2;
-                    waitUntil { isNull (findDisplay 313831) };
-                    private _clearedReady = uiNamespace getVariable ["EEM_panelReady", true];
-                    createDialog "RscDisplayEEM";
-                    waitUntil { !isNull (findDisplay 313831) };
-                    private _t23 = diag_tickTime;
-                    waitUntil {
-                        (uiNamespace getVariable ["EEM_panelReady", false]) || {diag_tickTime - _t23 > 5} || {isNull (findDisplay 313831)}
-                    };
-                    private _again = uiNamespace getVariable ["EEM_panelReady", false];
-                    if ((!_clearedReady) && _again) then {
-                        _pass21 = true;
-                        _detail21 = format ["HELLO in %1 ms, ping round trip %2 ms, reopen gave a fresh HELLO", _helloMs, _rtt];
-                    } else {
-                        _detail21 = format ["reopen failed: readyAfterClose=%1 readyAfterReopen=%2", _clearedReady, _again];
-                    };
-                } else {
-                    _detail21 = "the dialog vanished before the reopen step";
-                };
+
+        // AT20 - hide, show, and the dock is back with the page it had.
+        private _r20 = "FAIL";
+        private _gs = "null";
+        if (!isNull _g) then {
+            ["tab2"] call EEM_fnc_dockAct;
+            ["hide"] call EEM_fnc_dockAct;
+            uiSleep 0.2;
+            ["toggle"] call EEM_fnc_dockAct;
+            uiSleep 0.2;
+            _grp = [313872] call EEM_fnc_dockCtrl;
+            if (!isNull _grp) then { _gs = str (ctrlShown _grp); };
+            if ((ctrlShown _g) && {!isNull _grp} && {ctrlShown _grp}) then {
+                _r20 = "reopen-ok";
             } else {
-                _detail21 = format ["HELLO in %1 ms but the ping did not come back within 3 s (page -> SQF or SQF -> page is broken)", _helloMs];
+                _r20 = format ["FAIL dock=%1 branchPage=%2", ctrlShown _g, _gs];
             };
-        } else {
-            private _loaded21 = uiNamespace getVariable ["EEM_panelLoadedAt", -1];
-            private _fb21 = uiNamespace getVariable ["EEM_panelFallbackReason", ""];
-            _skip21 = format ["the web control never said HELLO within 5 s (PageLoaded at %1, fallback reason %2): CT_WEBBROWSER in 3DEN is unverified, see docs/3DEN_API_AUDIT.md", _loaded21, _fb21];
-            _detail21 = _skip21;
+            ["tab0"] call EEM_fnc_dockAct;
         };
-        diag_log text format ["[EEM-AT] AT21 panel: %1", _detail21];
-        if (_skip21 != "") then {
-            ["AT21.panel", false, _detail21, _skip21] call EEM_fnc_atCheck;
-            // The fallback must be up instead, with the web control hidden and the
-            // launcher button shown: this is what the user sees when the panel
-            // cannot start, and it is checkable even when the panel is not.
-            private _t24 = diag_tickTime;
-            waitUntil {
-                ((uiNamespace getVariable ["EEM_panelFallbackReason", ""]) != "") || {diag_tickTime - _t24 > 4} || {isNull (findDisplay 313831)}
-            };
-            private _d24 = findDisplay 313831;
-            private _fbOk = false;
-            private _fbDetail = "no display";
-            if (!isNull _d24) then {
-                private _webShown = ctrlShown (_d24 displayCtrl 200);
-                private _btnShown = ctrlShown (_d24 displayCtrl 96);
-                _fbOk = (!_webShown) && _btnShown;
-                _fbDetail = format ["web control shown=%1, launcher button shown=%2", _webShown, _btnShown];
-            };
-            ["AT21b.fallback", _fbOk, _fbDetail] call EEM_fnc_atCheck;
+        diag_log text format ["[EEM-AT] AT20 reopen: %1", _r20];
+        ["AT20.reopen", _r20 == "reopen-ok", _r20] call EEM_fnc_atCheck;
+
+        // AT21 - the command line runs the same actions as the buttons.
+        private _r21 = "FAIL";
+        private _before = missionNamespace getVariable ["EEM_toasts", true];
+        uiNamespace setVariable ["EEM_dockNoteText", ""];
+        ["help"] call EEM_fnc_dockCmd;
+        private _helpTxt = uiNamespace getVariable ["EEM_dockNoteText", ""];
+        ["nosuchword"] call EEM_fnc_dockCmd;
+        private _unkTxt = uiNamespace getVariable ["EEM_dockNoteText", ""];
+        ["toasts"] call EEM_fnc_dockCmd;
+        private _after = missionNamespace getVariable ["EEM_toasts", true];
+        ["toasts"] call EEM_fnc_dockCmd;
+        private _restored = missionNamespace getVariable ["EEM_toasts", true];
+        private _helpOk = ((_helpTxt find "Commands") >= 0);
+        private _unkOk = ((_unkTxt find "Unknown") >= 0);
+        if (_helpOk && {_unkOk} && {!(_after isEqualTo _before)} && {_restored isEqualTo _before}) then {
+            _r21 = "cli-ok";
         } else {
-            ["AT21.panel", _pass21, _detail21] call EEM_fnc_atCheck;
+            _r21 = format ["FAIL help=%1 unknown=%2 toasts %3 -> %4 -> %5", _helpOk, _unkOk, _before, _after, _restored];
         };
+        diag_log text format ["[EEM-AT] AT21 commandLine: %1", _r21];
+        ["AT21.commandLine", _r21 == "cli-ok", _r21] call EEM_fnc_atCheck;
+
+        // AT21b - presence visibility. A peer whose presence has not CHANGED for 100 s is
+        // visible (seen refreshed) by default, and faded (seen left alone) with the setting on.
+        private _savePD = missionNamespace getVariable ["EEM_peerDraw", createHashMap];
+        private _saveAO = missionNamespace getVariable ["EEM_presenceActiveOnly", false];
+        private _peer = createHashMapFromArray [["clientId", "at21-peer"], ["name", "AT21 peer"], ["color", [1, 0, 0, 1]], ["updatedAt", 1000], ["branch", missionNamespace getVariable ["EEM_branch", "main"]]];
+        private _ageDefault = -1;
+        private _ageActive = -1;
+        private _rec = createHashMap;
+        missionNamespace setVariable ["EEM_peerDraw", createHashMap];
+        missionNamespace setVariable ["EEM_presenceActiveOnly", false];
+        [[_peer]] call EEM_fnc_presenceBuild;
+        _rec = (missionNamespace getVariable ["EEM_peerDraw", createHashMap]) getOrDefault ["at21-peer", createHashMap];
+        _rec set ["seen", diag_tickTime - 100];
+        [[_peer]] call EEM_fnc_presenceBuild;
+        _rec = (missionNamespace getVariable ["EEM_peerDraw", createHashMap]) getOrDefault ["at21-peer", createHashMap];
+        _ageDefault = diag_tickTime - (_rec getOrDefault ["seen", -1000]);
+        missionNamespace setVariable ["EEM_presenceActiveOnly", true];
+        _rec set ["seen", diag_tickTime - 100];
+        [[_peer]] call EEM_fnc_presenceBuild;
+        _rec = (missionNamespace getVariable ["EEM_peerDraw", createHashMap]) getOrDefault ["at21-peer", createHashMap];
+        _ageActive = diag_tickTime - (_rec getOrDefault ["seen", -1000]);
+        missionNamespace setVariable ["EEM_peerDraw", _savePD];
+        missionNamespace setVariable ["EEM_presenceActiveOnly", _saveAO];
+        diag_log text format ["[EEM-AT] AT21b presence: age default=%1 activeOnly=%2", _ageDefault, _ageActive];
+        ["AT21b.presenceAlwaysVisible", (_ageDefault < 5) && {_ageActive > 50}, format ["default age %1 s, show-only-while-editing age %2 s", _ageDefault, _ageActive]] call EEM_fnc_atCheck;
+
+        // AT21c - the setting goes through the prefs action, is persisted and validated.
+        private _good = ["prefs.set", [createHashMapFromArray [["activeOnly", true]]]] call EEM_fnc_panelCall;
+        private _now21 = missionNamespace getVariable ["EEM_presenceActiveOnly", false];
+        private _prof21 = profileNamespace getVariable ["EEM_presenceActiveOnly", false];
+        private _bad21 = ["prefs.set", [createHashMapFromArray [["activeOnly", "yes"]]]] call EEM_fnc_panelCall;
+        ["prefs.set", [createHashMapFromArray [["activeOnly", _saveAO]]]] call EEM_fnc_panelCall;
+        private _refused = !((_bad21 getOrDefault ["ok", true]) isEqualTo true);
+        private _goodOk = ((_good getOrDefault ["ok", false]) isEqualTo true);
+        ["AT21c.activeOnlyPref", _goodOk && {_now21 isEqualTo true} && {_prof21 isEqualTo true} && {_refused}, format ["set=%1 mission=%2 profile=%3 badValueRefused=%4", _goodOk, _now21, _prof21, _refused]] call EEM_fnc_atCheck;
+
         missionNamespace setVariable ["EEM_atDialogDone", true];
     };
 
@@ -2082,6 +1990,9 @@
     missionNamespace setVariable ["EEM_joined", _sv65j];
     missionNamespace setVariable ["EEM_sentRing", _sv65r];
 
+    // AT70-AT76: generic attribute sync, code gate, paste, resync (fn_atSync).
+    [] call EEM_fnc_atSync;
+
     // Summary
     //
     // Wait for the dialog test first. AT12/AT13 run in a spawn because the Eden
@@ -2095,7 +2006,7 @@
         diag_tickTime - _t > 60 || {(missionNamespace getVariable ["EEM_atDialogDone", false])};
     };
     if (!(missionNamespace getVariable ["EEM_atDialogDone", false])) then {
-        ["AT12.menuDialog", false, "dialog test did not finish within 60s"] call EEM_fnc_atCheck;
+        ["AT12.dock", false, "dock test did not finish within 60s"] call EEM_fnc_atCheck;
     };
     private _p = missionNamespace getVariable ["EEM_atPass", 0];
     private _f = missionNamespace getVariable ["EEM_atFail", 0];
@@ -2106,5 +2017,5 @@
     // Leave the sync dialog on screen at the end. This is the @EEM-TEST build
     // only, and it means the redesigned layout is rendered (and screenshotable)
     // on every automated run instead of needing menu navigation by hand.
-    [] spawn { sleep 1; if (canSuspend) then { createDialog "RscDisplayEEM"; }; };
+    [] spawn { sleep 1; [true] call EEM_fnc_dockShow; };
     };

@@ -37,7 +37,7 @@ const CRLF_FILES = /\.(bat|ps1|txt)$/i;
 const REQUIRED = [
   'README.txt', 'VERSION.txt', 'SHA256SUMS',
   'windows/EEM-' + V + '-setup.exe', 'windows/EEM-' + V + '.msi', 'windows/install.bat', 'windows/uninstall.bat',
-  'windows/start-server.bat', 'windows/start-launcher.bat', 'windows/eem-server.exe', 'windows/eem-launcher.exe', 'windows/eem.ico',
+  'windows/start-server.bat', 'windows/start-launcher.bat', 'windows/eem-server.exe', 'windows/EEM.exe', 'windows/eem.ico',
   'windows/find-arma.ps1', 'windows/make-shortcut.ps1',
   'windows/mod/@EEM/mod.cpp', 'windows/mod/@EEM/addons/eem.pbo', 'windows/mod/@EEM/EEM_x64.dll',
   'linux/eem-server', 'linux/install.sh', 'linux/uninstall.sh', 'linux/start.sh', 'linux/eem-server.service',
@@ -120,7 +120,7 @@ async function main() {
   // icons
   const t = fs.mkdtempSync(path.join(os.tmpdir(), 'eem-ico-'));
   const sizesOf = (rel) => { const f = path.join(t, path.basename(rel)); fs.writeFileSync(f, byRel.get(rel).data()); const g = listIcons(f).groups; return g.length ? g[0].entries.map((x) => x.w).join(',') : ''; };
-  for (const rel of ['windows/eem-server.exe', 'windows/eem-launcher.exe', 'windows/EEM-' + V + '-setup.exe']) {
+  for (const rel of ['windows/eem-server.exe', 'windows/EEM.exe', 'windows/EEM-' + V + '-setup.exe']) {
     if (!byRel.has(rel)) continue;
     const s = sizesOf(rel);
     check(/(^|,)256(,|$)/.test(s) && /(^|,)16(,|$)/.test(s), rel + ' carries the EEM icon (sizes ' + s + ')');
@@ -153,7 +153,7 @@ async function installTest(entries) {
   const r = sh('"' + path.join(w, 'install.bat') + '" /Q /ARMA "' + arma + '" /DESKTOP', env, w);
   check(r.status === 0, 'install.bat exit 0' + (r.status ? '\n' + r.stdout + r.stderr : ''));
   for (const f of ['mod.cpp', 'addons/eem.pbo', 'EEM_x64.dll']) check(fs.existsSync(path.join(arma, '@EEM', f)), 'install: <Arma>/@EEM/' + f);
-  for (const f of ['eem-launcher.exe', 'eem-server.exe', 'eem.ico', 'uninstall.bat']) check(fs.existsSync(path.join(env.EEM_DEST, f)), 'install: program folder has ' + f);
+  for (const f of ['EEM.exe', 'eem-server.exe', 'eem.ico', 'uninstall.bat']) check(fs.existsSync(path.join(env.EEM_DEST, f)), 'install: program folder has ' + f);
   const lnks = ['EEM Launcher.lnk', 'EEM Server (host a session).lnk', 'Uninstall EEM.lnk'].map((n) => path.join(env.EEM_SHORTCUTS_DIR, n));
   check(lnks.every((l) => fs.existsSync(l)) && fs.existsSync(path.join(env.EEM_DESKTOP_DIR, 'EEM Launcher.lnk')), 'install: 3 Start menu shortcuts + desktop shortcut');
   const ic = spawnSync('powershell.exe', ['-NoProfile', '-Command', "(New-Object -ComObject WScript.Shell).CreateShortcut('" + lnks[0] + "').IconLocation"], { encoding: 'utf8' });

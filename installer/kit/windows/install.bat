@@ -70,8 +70,8 @@ call :log "mod -> %ARMA%\@EEM"
 
 rem ---- 3. launcher and server
 if not exist "%DEST%" mkdir "%DEST%"
-copy /Y "%HERE%eem-launcher.exe" "%DEST%\" >nul
-if errorlevel 1 echo ERROR: could not write to "%DEST%". Is eem-launcher.exe running? & call :log "copy exe failed" & exit /b 5
+copy /Y "%HERE%EEM.exe" "%DEST%\" >nul
+if errorlevel 1 echo ERROR: could not write to "%DEST%". Is EEM.exe running? & call :log "copy exe failed" & exit /b 5
 copy /Y "%HERE%eem-server.exe" "%DEST%\" >nul
 copy /Y "%HERE%eem.ico" "%DEST%\" >nul
 copy /Y "%HERE%uninstall.bat" "%DEST%\" >nul
@@ -86,12 +86,12 @@ if not defined DKDIR set "DKDIR=%USERPROFILE%\Desktop"
 if "%NOSC%"=="1" goto scdone
 set "LARGS="
 if "%NOMOD%"=="0" set "LARGS=--arma ""%ARMA%\arma3_x64.exe"""
-powershell -NoProfile -ExecutionPolicy Bypass -File "%HERE%make-shortcut.ps1" -Link "%SMDIR%\EEM Launcher.lnk" -Target "%DEST%\eem-launcher.exe" -Arguments "%LARGS%" -Icon "%DEST%\eem.ico" -WorkDir "%DEST%"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%HERE%make-shortcut.ps1" -Link "%SMDIR%\EEM Launcher.lnk" -Target "%DEST%\EEM.exe" -Arguments "%LARGS%" -Icon "%DEST%\eem.ico" -WorkDir "%DEST%"
 powershell -NoProfile -ExecutionPolicy Bypass -File "%HERE%make-shortcut.ps1" -Link "%SMDIR%\EEM Server (host a session).lnk" -Target "%DEST%\eem-server.exe" -Arguments "--host" -Icon "%DEST%\eem.ico" -WorkDir "%DEST%"
 powershell -NoProfile -ExecutionPolicy Bypass -File "%HERE%make-shortcut.ps1" -Link "%SMDIR%\Uninstall EEM.lnk" -Target "%DEST%\uninstall.bat" -Icon "%DEST%\eem.ico" -WorkDir "%DEST%"
 call :log "shortcuts -> %SMDIR%"
 echo Start menu: %SMDIR%
-if "%DESK%"=="1" powershell -NoProfile -ExecutionPolicy Bypass -File "%HERE%make-shortcut.ps1" -Link "%DKDIR%\EEM Launcher.lnk" -Target "%DEST%\eem-launcher.exe" -Arguments "%LARGS%" -Icon "%DEST%\eem.ico" -WorkDir "%DEST%"
+if "%DESK%"=="1" powershell -NoProfile -ExecutionPolicy Bypass -File "%HERE%make-shortcut.ps1" -Link "%DKDIR%\EEM Launcher.lnk" -Target "%DEST%\EEM.exe" -Arguments "%LARGS%" -Icon "%DEST%\eem.ico" -WorkDir "%DEST%"
 if "%DESK%"=="1" call :log "shortcut -> %DKDIR%"
 :scdone
 

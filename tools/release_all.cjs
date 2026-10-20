@@ -71,7 +71,7 @@ const msi = need(path.join(dist, 'EEM-' + V + '.msi'));
 put('windows/EEM-' + V + '-setup.exe', fs.readFileSync(setup));
 put('windows/EEM-' + V + '.msi', fs.readFileSync(msi));
 put('windows/eem-server.exe', fs.readFileSync(need(path.join(dist, 'eem-server-win-x64.exe'))));
-put('windows/eem-launcher.exe', fs.readFileSync(need(path.join(dist, 'eem-launcher-win-x64.exe'))));
+put('windows/EEM.exe', fs.readFileSync(need(path.join(dist, 'EEM-win-x64.exe'))));
 put('windows/eem.ico', fs.readFileSync(need(path.join(root, 'installer', 'eem.ico'))));
 kitTree('windows', 'windows/');
 const modSrc = need(path.join(root, 'build', '@EEM', 'mod.cpp')) && path.join(root, 'build', '@EEM');
@@ -101,6 +101,21 @@ kitTree('docs', 'docs/');
 put('docs/TESTERS.md', fs.readFileSync(path.join(root, 'docs', 'TESTERS.md')), true);
 put('docs/TROUBLESHOOTING.md', fs.readFileSync(path.join(root, 'docs', 'TROUBLESHOOTING.md')), true);
 
+// ---- changelog + the lean Workshop folder (EEM_x64.dll + addon only; tools/workshop.cjs builds it)
+const clog = path.join(dist, 'CHANGELOG-' + V + '.md');
+if (fs.existsSync(clog)) put('CHANGELOG.md', fs.readFileSync(clog), true);
+const wsLean = path.join(root, 'build', '@EEM-workshop');
+if (fs.existsSync(wsLean)) {
+  (function walk(d) {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const f = path.join(d, e.name);
+      if (e.isDirectory()) { walk(f); continue; }
+      if (/\.(log|pem|bikey|bisign|tmp)$/i.test(e.name) || e.name === 'admin.token') continue;
+      put('workshop/@EEM/' + path.relative(wsLean, f).split(path.sep).join('/'), fs.readFileSync(f));
+    }
+  })(wsLean);
+}
+
 // ---- top level
 put('README.txt', fs.readFileSync(path.join(kit, 'README.txt')), true);
 put('VERSION.txt', Buffer.from([
@@ -123,7 +138,7 @@ const EXEC = (rel) => /\.sh$/.test(rel) || rel === 'linux/eem-server';
 const STORED = /\.(msi|exe|zip|gz|pbo)$/i; // already compressed or not worth the time
 const top = 'EEM-' + V + '/';
 const entries = listFiles(outDir).map((f) => ({
-  name: top + rels(f), data: fs.readFileSync(f), mode: EXEC(rels(f)) ? 0o755 : 0o644, level: STORED.test(f) && !/eem-(server|launcher)\.exe$/.test(f) ? 1 : 6
+  name: top + rels(f), data: fs.readFileSync(f), mode: EXEC(rels(f)) ? 0o755 : 0o644, level: STORED.test(f) && !/(eem-server|EEM)\.exe$/.test(f) ? 1 : 6
 }));
 const zp = path.join(dist, 'EEM-' + V + '-all.zip');
 fs.writeFileSync(zp, zip.writeZip(entries, new Date()));

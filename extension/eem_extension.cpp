@@ -13,6 +13,15 @@
 //   resume(token)                           -> "ok" (token joins the replayed session.join on reconnect)
 //   openConsole(view)                       -> "launcher" | "server" | "error:<reason>"
 //                                              (opens the browser; URL built from the connect address only)
+//   server.start([port])                    -> "starting|port|pid" | "already|port|pid" | "error:<reason>"
+//                                              runs bin\eem-server.exe as a child (Job Object, killed with the game)
+//   server.stop()                           -> "ok" | "not-running"
+//   server.status()                         -> "stopped|0|0|no" | "running|port|pid|healthy|starting" | "exited|port|pid|no|code"
+//   server.token()                          -> the local admin token (%LOCALAPPDATA%\EEM\local-server.token)
+//   server.addrs()                          -> "ip,ip": LAN IPv4 addresses to share
+//   app.open()                              -> "app" | "download" | "error:rate-limited"
+//                                              starts EEM.exe (mod bin\\, registry InstallDir, %LOCALAPPDATA%\\Programs\\EEM)
+//                                              or opens the download page (one constant, kEemDownloadUrl)
 //   disconnect()                            -> "ok"
 //   state()                                 -> "<up|down|stopped>|<queued frames>|<last reason>"
 //                                              (truth about the SOCKET: connect() only starts the
@@ -37,6 +46,7 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <winhttp.h>
+#include <bcrypt.h>
 
 #include <atomic>
 #include <condition_variable>
@@ -53,6 +63,8 @@
 #pragma comment(lib, "ws2_32.lib")
 #pragma comment(lib, "shell32.lib")
 #pragma comment(lib, "winhttp.lib")
+#pragma comment(lib, "bcrypt.lib")
+#pragma comment(lib, "advapi32.lib")
 
 namespace eem {
 
@@ -858,6 +870,302 @@ static std::string readIntent(const std::string &profileArg) {
     return "";
 }
 
+static std::string findInstalledApp();
+// ---------------- bundled local server (LAN host mode) -----------------------
+// server.start [port] / server.stop / server.status / server.token / server.addrs
+// Runs <this DLL's folder>\bin\eem-server.exe (or bin\eem-launcher.exe --eem-server) as a
+// child process, bound to the LAN (--lan), data under %LOCALAPPDATA%\EEM\local-server.
+//  - The admin token is generated once (BCryptGenRandom, 144 bits), kept in
+//    %LOCALAPPDATA%\EEM\local-server.token, handed to the child through its ENVIRONMENT
+//    (argv is readable by every process on the machine) and never logged.
+//  - The child lives in a Job Object with KILL_ON_JOB_CLOSE: when the game exits, crashes or
+//    is killed, the last handle to the job closes and Windows kills the server with it.
+//  - Nothing here takes a path or a command from SQF: only an optional port number.
+static std::mutex g_srvMu;
+static HANDLE g_srvProc = nullptr;
+static HANDLE g_srvJob = nullptr;
+static DWORD g_srvPid = 0;
+static int g_srvPort = 0;
+
+static std::string envVar(const char *n) {
+    char b[MAX_PATH * 2] = {0};
+    DWORD r = GetEnvironmentVariableA(n, b, sizeof(b));
+    return (r > 0 && r < sizeof(b)) ? std::string(b) : std::string();
+}
+static std::string eemHome() {
+    std::string la = envVar("LOCALAPPDATA");
+    if (la.empty()) { std::string up = envVar("USERPROFILE"); if (up.empty()) return ""; la = up + "\\AppData\\Local"; }
+    std::string d = la + "\\EEM";
+    CreateDirectoryA(d.c_str(), nullptr);
+    return d;
+}
+static std::string dllDir() {
+    HMODULE m = nullptr;
+    if (!GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)&dllDir, &m)) return "";
+    char p[MAX_PATH] = {0};
+    DWORD n = GetModuleFileNameA(m, p, MAX_PATH);
+    if (n == 0 || n >= MAX_PATH) return "";
+    std::string s(p, n);
+    size_t k = s.find_last_of("\\/");
+    return k == std::string::npos ? "" : s.substr(0, k);
+}
+static bool fileExists(const std::string &p) { DWORD a = GetFileAttributesA(p.c_str()); return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY); }
+static std::string srvToken() {
+    std::string home = eemHome();
+    if (home.empty()) return "";
+    std::string f = home + "\\local-server.token";
+    FILE *fp = nullptr;
+    if (fopen_s(&fp, f.c_str(), "rb") == 0 && fp) {
+        char b[128] = {0}; size_t n = fread(b, 1, sizeof(b) - 1, fp); fclose(fp);
+        std::string t(b, n);
+        bool ok = t.size() >= 32 && t.size() <= 64;
+        for (char c : t) if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) ok = false;
+        if (ok) return t;
+    }
+    uint8_t rnd[18];
+    if (BCryptGenRandom(nullptr, rnd, sizeof(rnd), BCRYPT_USE_SYSTEM_PREFERRED_RNG) != 0) return "";
+    static const char *hx = "0123456789abcdef";
+    std::string t;
+    for (uint8_t b : rnd) { t += hx[b >> 4]; t += hx[b & 15]; }
+    if (fopen_s(&fp, f.c_str(), "wb") != 0 || !fp) return "";
+    fwrite(t.data(), 1, t.size(), fp); fclose(fp);
+    return t;
+}
+/** GET /v1/health on loopback, 400 ms budget. True only on an HTTP 200. */
+static bool srvHealthy(int port) {
+    ensureWSA();
+    SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (s == INVALID_SOCKET) return false;
+    DWORD to = 400;
+    setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (const char *)&to, sizeof(to));
+    setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, (const char *)&to, sizeof(to));
+    sockaddr_in a{}; a.sin_family = AF_INET; a.sin_port = htons((u_short)port); a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    bool ok = false;
+    if (connect(s, (sockaddr *)&a, sizeof(a)) == 0) {
+        const char *rq = "GET /v1/health HTTP/1.0\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
+        send(s, rq, (int)strlen(rq), 0);
+        char b[64] = {0};
+        int n = recv(s, b, sizeof(b) - 1, 0);
+        ok = n >= 12 && memcmp(b, "HTTP/1.", 7) == 0 && b[9] == '2' && b[10] == '0' && b[11] == '0';
+    }
+    closesocket(s);
+    return ok;
+}
+static bool portAnswers(int port) {
+    ensureWSA();
+    SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (s == INVALID_SOCKET) return false;
+    DWORD to = 300;
+    setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, (const char *)&to, sizeof(to));
+    sockaddr_in a{}; a.sin_family = AF_INET; a.sin_port = htons((u_short)port); a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    bool ok = connect(s, (sockaddr *)&a, sizeof(a)) == 0;
+    closesocket(s);
+    return ok;
+}
+static bool srvAlive() { return g_srvProc && WaitForSingleObject(g_srvProc, 0) == WAIT_TIMEOUT; }
+static void srvClose() { if (g_srvProc) { CloseHandle(g_srvProc); g_srvProc = nullptr; } g_srvPid = 0; }
+
+static std::string srvStart(const std::string &portArg) {
+    std::lock_guard<std::mutex> lk(g_srvMu);
+    int port = 8090;
+    std::string pa = trimQ(portArg);
+    if (!pa.empty()) { if (!validPort(pa)) return "error:bad-port"; port = atoi(pa.c_str()); if (port < 1024) return "error:bad-port"; }
+    if (srvAlive()) return "already|" + std::to_string(g_srvPort) + "|" + std::to_string(g_srvPid);
+    srvClose();
+    std::string dir = dllDir();
+    if (dir.empty()) return "error:no-dll-dir";
+    // Order: the headless server, then the all-in-one app (it holds the server: --eem-server), then
+    // an installed app. Only fixed names under the mod's own bin folder / the install folder.
+    std::string exe = dir + "\\bin\\eem-server.exe", lead;
+    if (!fileExists(exe)) { exe = dir + "\\bin\\EEM.exe"; lead = " --eem-server"; }
+    if (!fileExists(exe)) { exe = findInstalledApp(); lead = " --eem-server"; }
+    if (!fileExists(exe)) return "error:no-server-binary";
+    std::string home = eemHome();
+    if (home.empty()) return "error:no-home";
+    std::string data = home + "\\local-server";
+    CreateDirectoryA(data.c_str(), nullptr);
+    std::string tok = srvToken();
+    if (tok.empty()) return "error:no-token";
+    if (portAnswers(port)) return "error:port-in-use";
+
+    // Job object: killed with the game, whatever way the game ends.
+    if (!g_srvJob) {
+        g_srvJob = CreateJobObjectW(nullptr, nullptr);
+        if (g_srvJob) {
+            JOBOBJECT_EXTENDED_LIMIT_INFORMATION li{};
+            li.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            SetInformationJobObject(g_srvJob, JobObjectExtendedLimitInformation, &li, sizeof(li));
+        }
+    }
+    if (!g_srvJob) return "error:no-job";
+
+    // stdout/stderr -> server.log (the only handles the child inherits)
+    SECURITY_ATTRIBUTES sa{sizeof(sa), nullptr, TRUE};
+    std::string logp = data + "\\server.log";
+    HANDLE hlog = CreateFileA(logp.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    HANDLE hnul = CreateFileA("NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING, 0, nullptr);
+    if (hlog == INVALID_HANDLE_VALUE || hnul == INVALID_HANDLE_VALUE) {
+        if (hlog != INVALID_HANDLE_VALUE) CloseHandle(hlog);
+        if (hnul != INVALID_HANDLE_VALUE) CloseHandle(hnul);
+        return "error:no-log";
+    }
+
+    // Environment: ours + the token and port. The token never appears on a command line.
+    std::wstring env;
+    if (LPWCH blk = GetEnvironmentStringsW()) {
+        for (LPWCH p = blk; *p;) {
+            size_t n = wcslen(p); std::wstring kv(p, n); p += n + 1;
+            if (_wcsnicmp(kv.c_str(), L"EEM_ADMIN_TOKEN=", 16) == 0 || _wcsnicmp(kv.c_str(), L"EEM_PORT=", 9) == 0) continue;
+            env += kv; env.push_back(L'\0');
+        }
+        FreeEnvironmentStringsW(blk);
+    }
+    env += widen("EEM_ADMIN_TOKEN=" + tok); env.push_back(L'\0');
+    env += widen("EEM_PORT=" + std::to_string(port)); env.push_back(L'\0');
+    env.push_back(L'\0');
+
+    std::wstring cmd = widen("\"" + exe + "\"" + lead + " --lan --port " + std::to_string(port) + " --data \"" + data + "\"");
+    std::wstring cwd = widen(data);
+
+    SIZE_T asz = 0;
+    InitializeProcThreadAttributeList(nullptr, 1, 0, &asz);
+    std::vector<char> abuf(asz);
+    LPPROC_THREAD_ATTRIBUTE_LIST al = (LPPROC_THREAD_ATTRIBUTE_LIST)abuf.data();
+    if (!InitializeProcThreadAttributeList(al, 1, 0, &asz)) { CloseHandle(hlog); CloseHandle(hnul); return "error:attr"; }
+    HANDLE inherit[2] = { hlog, hnul };
+    UpdateProcThreadAttribute(al, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherit, sizeof(inherit), nullptr, nullptr);
+    STARTUPINFOEXW si{};
+    si.StartupInfo.cb = sizeof(si);
+    si.StartupInfo.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
+    si.StartupInfo.wShowWindow = SW_HIDE;
+    si.StartupInfo.hStdInput = hnul; si.StartupInfo.hStdOutput = hlog; si.StartupInfo.hStdError = hlog;
+    si.lpAttributeList = al;
+    PROCESS_INFORMATION pi{};
+    std::vector<wchar_t> cl(cmd.begin(), cmd.end()); cl.push_back(L'\0');
+    // Suspended, then into the job, then resumed: the child can never run outside the job.
+    BOOL okc = CreateProcessW(nullptr, cl.data(), nullptr, nullptr, TRUE,
+        EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW | CREATE_SUSPENDED,
+        (LPVOID)env.data(), cwd.c_str(), &si.StartupInfo, &pi);
+    DWORD cerr = okc ? 0 : GetLastError();
+    DeleteProcThreadAttributeList(al);
+    CloseHandle(hlog); CloseHandle(hnul);
+    if (!okc) { logLine("INFO", "server.start CreateProcess failed " + std::to_string(cerr)); return "error:spawn-" + std::to_string(cerr); }
+    if (!AssignProcessToJobObject(g_srvJob, pi.hProcess)) {
+        DWORD e = GetLastError();
+        TerminateProcess(pi.hProcess, 1); CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
+        logLine("INFO", "server.start AssignProcessToJobObject failed " + std::to_string(e));
+        return "error:job-" + std::to_string(e);
+    }
+    ResumeThread(pi.hThread);
+    CloseHandle(pi.hThread);
+    g_srvProc = pi.hProcess; g_srvPid = pi.dwProcessId; g_srvPort = port;
+    logLine("INFO", "server.start pid=" + std::to_string(g_srvPid) + " port=" + std::to_string(port) + " exe=" + exe);
+    return "starting|" + std::to_string(port) + "|" + std::to_string(g_srvPid);
+}
+static std::string srvStop() {
+    std::lock_guard<std::mutex> lk(g_srvMu);
+    if (!g_srvProc) return "not-running";
+    bool was = srvAlive();
+    if (was) { TerminateProcess(g_srvProc, 0); WaitForSingleObject(g_srvProc, 3000); }
+    logLine("INFO", "server.stop pid=" + std::to_string(g_srvPid));
+    srvClose();
+    return was ? "ok" : "not-running";
+}
+// stopped|0|0|no   running|port|pid|healthy-or-starting   exited|port|pid|no|exitcode
+static std::string srvStatus() {
+    std::lock_guard<std::mutex> lk(g_srvMu);
+    if (!g_srvProc) return "stopped|0|0|no";
+    if (!srvAlive()) {
+        DWORD code = 0; GetExitCodeProcess(g_srvProc, &code);
+        std::string r = "exited|" + std::to_string(g_srvPort) + "|" + std::to_string(g_srvPid) + "|no|" + std::to_string(code);
+        srvClose();
+        return r;
+    }
+    bool h = srvHealthy(g_srvPort);
+    return std::string("running|") + std::to_string(g_srvPort) + "|" + std::to_string(g_srvPid) + "|" + (h ? "healthy" : "starting");
+}
+/** Non-loopback IPv4 addresses of this PC, comma separated: what other players type. */
+static std::string srvAddrs() {
+    ensureWSA();
+    char host[256] = {0};
+    if (gethostname(host, sizeof(host) - 1) != 0) return "";
+    addrinfo hints{}; hints.ai_family = AF_INET; hints.ai_socktype = SOCK_STREAM;
+    addrinfo *res = nullptr;
+    if (getaddrinfo(host, nullptr, &hints, &res) != 0 || !res) return "";
+    std::string out;
+    for (addrinfo *p = res; p; p = p->ai_next) {
+        char ip[64] = {0};
+        sockaddr_in *sin = (sockaddr_in *)p->ai_addr;
+        inet_ntop(AF_INET, &sin->sin_addr, ip, sizeof(ip));
+        std::string s = ip;
+        if (s.compare(0, 4, "127.") == 0 || s.compare(0, 8, "169.254.") == 0) continue;
+        if (out.find(s) != std::string::npos) continue;
+        if (!out.empty()) out += ",";
+        out += s;
+    }
+    freeaddrinfo(res);
+    return out;
+}
+
+
+// ---------------- app.open: the EEM desktop app (EEM.exe) -------------------------
+// ONE place for the download page. Fixed constants only: nothing from the network, the mission
+// or SQF ever reaches ShellExecute (SQF passes no argument at all).
+static const wchar_t *kEemDownloadUrl = L"https://github.com/FreeProject089/EdenEditorMultiplayer/releases/latest";
+
+static std::string regInstallDir(HKEY root) {
+    char b[MAX_PATH] = {0};
+    DWORD n = sizeof(b) - 1, type = 0;
+    HKEY k = nullptr;
+    if (RegOpenKeyExA(root, "Software\\EEM", 0, KEY_READ | KEY_WOW64_64KEY, &k) != ERROR_SUCCESS) return "";
+    LONG r = RegQueryValueExA(k, "InstallDir", nullptr, &type, (LPBYTE)b, &n);
+    RegCloseKey(k);
+    if (r != ERROR_SUCCESS || type != REG_SZ) return "";
+    return std::string(b);
+}
+/** EEM.exe from the registry (installer: HKLM\Software\EEM\InstallDir) or %LOCALAPPDATA%\Programs\EEM; "" if none. */
+static std::string findInstalledApp() {
+    std::string c[3] = { regInstallDir(HKEY_LOCAL_MACHINE), regInstallDir(HKEY_CURRENT_USER), "" };
+    std::string la = envVar("LOCALAPPDATA");
+    if (!la.empty()) c[2] = la + "\\Programs\\EEM";
+    for (auto &d : c) {
+        if (d.empty()) continue;
+        std::string f = d + "\\EEM.exe";
+        if (fileExists(f)) return f;
+    }
+    return "";
+}
+static std::string appOpen() {
+    static std::mutex mu;
+    static std::chrono::steady_clock::time_point last;
+    static bool haveLast = false;
+    {
+        std::lock_guard<std::mutex> lk(mu);
+        auto now = std::chrono::steady_clock::now();
+        if (haveLast && now - last < std::chrono::seconds(2)) return "error:rate-limited";
+        last = now; haveLast = true;
+    }
+    std::string exe;
+    std::string dir = dllDir();
+    if (!dir.empty() && fileExists(dir + "\\bin\\EEM.exe")) exe = dir + "\\bin\\EEM.exe";
+    if (exe.empty()) exe = findInstalledApp();
+    char cap[MAX_PATH] = {0};
+    bool capture = GetEnvironmentVariableA("EEM_OPEN_CAPTURE", cap, sizeof(cap)) > 0;   // test hook: record, do not launch
+    if (capture) {
+        FILE *f = nullptr;
+        if (fopen_s(&f, cap, "ab") == 0 && f) { fprintf(f, "%s\n", exe.empty() ? "download" : ("app " + exe).c_str()); fclose(f); }
+        return exe.empty() ? "download" : "app";
+    }
+    logLine("INFO", exe.empty() ? std::string("app.open: not installed, opening the download page") : "app.open " + exe);
+    if (exe.empty()) {
+        std::thread([]() { ShellExecuteW(nullptr, L"open", kEemDownloadUrl, nullptr, nullptr, SW_SHOWNORMAL); }).detach();
+        return "download";
+    }
+    std::wstring w = widen(exe), wd = widen(exe.substr(0, exe.find_last_of("\\/")));
+    std::thread([w, wd]() { ShellExecuteW(nullptr, L"open", w.c_str(), nullptr, wd.c_str(), SW_SHOWNORMAL); }).detach();
+    return "app";
+}
+
 } // namespace eem
 
 using namespace eem;
@@ -1046,13 +1354,19 @@ __declspec(dllexport) int __stdcall RVExtensionArgs(char *output, int outputSize
         copyOut(output, outputSize, readIntent(arg(0)));
         return 0;
     }
+    if (fn == "app.open") { copyOut(output, outputSize, appOpen()); return 0; }
+    if (fn == "server.start") { copyOut(output, outputSize, srvStart(arg(0))); return 0; }
+    if (fn == "server.stop") { copyOut(output, outputSize, srvStop()); return 0; }
+    if (fn == "server.status") { copyOut(output, outputSize, srvStatus()); return 0; }
+    if (fn == "server.token") { std::string t = srvToken(); copyOut(output, outputSize, t.empty() ? "error:no-token" : t); return 0; }
+    if (fn == "server.addrs") { copyOut(output, outputSize, srvAddrs()); return 0; }
     if (fn == "disconnect") {
         g_run.store(false);
         g_gen.fetch_add(1);
         copyOut(output, outputSize, "ok");
         return 0;
     }
-    copyOut(output, outputSize, "EEM v1: connect|poll|send|resume|state|instance|intent|openConsole|disconnect");
+    copyOut(output, outputSize, "EEM v1: connect|poll|send|resume|state|instance|intent|openConsole|server.start|server.stop|server.status|server.token|server.addrs|app.open|disconnect");
     return 3;
 }
 

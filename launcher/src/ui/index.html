@@ -78,7 +78,10 @@
     <div class="rail__help">
       <span class="rail__label" id="railHelpLabel" data-i18n="launcher.nav.help">Aide</span>
       <nav class="tabs tabs--help" role="tablist" aria-orientation="vertical" aria-labelledby="railHelpLabel">
-        <button class="tab" role="tab" type="button" data-view="logs" id="tab-logs" aria-selected="false" aria-controls="view-logs">
+        <button class="tab" role="tab" type="button" data-view="server" id="tab-server" aria-selected="false" aria-controls="view-server">
+        <svg class="tab__ico" aria-hidden="true"><use href="#i-console" /></svg><span class="tab__txt" data-i18n="launcher.server.title">Serveur</span>
+      </button>
+      <button class="tab" role="tab" type="button" data-view="logs" id="tab-logs" aria-selected="false" aria-controls="view-logs">
           <svg class="tab__ico" aria-hidden="true"><use href="#i-logs" /></svg><span class="tab__txt" data-i18n="launcher.logs.title">Journaux</span>
         </button>
         <button class="tab" role="tab" type="button" data-view="docs" id="tab-docs" aria-selected="false" aria-controls="view-docs">
@@ -592,6 +595,8 @@
           <span class="warn" id="modPresetWrap" hidden><b id="modNeedsPreset">0</b> <span data-i18n="launcher.mods.needsPreset">nécessitent le preset</span></span>
         </div>
 
+        <article class="sheet reqbox" id="modReq" hidden></article>
+
         <div class="board">
           <article class="sheet sheet--map board__col">
             <header class="sheet__head">
@@ -754,6 +759,9 @@
             <label class="check-line">
               <input type="checkbox" id="netAutoEden" checked /> <span data-i18n="launcher.net.autoEden">Ouvrir Eden automatiquement en rejoignant ou en hébergeant</span>
             </label>
+            <label class="check-line">
+              <input type="checkbox" id="netWindowed" /> <span data-i18n="launcher.net.windowed">Lancer Arma en fenêtre</span>
+            </label>
             <p class="status" id="netStatus" role="status" hidden></p>
           </article>
         </div>
@@ -802,6 +810,29 @@
             </article>
           </div>
         </div>
+      </section>
+
+      <!-- ═══════════════ SERVER: dashboard ═══════════════ -->
+      <section class="view" id="view-server" data-view="server" role="tabpanel" aria-labelledby="tab-server" hidden>
+        <header class="view__head view__head--row">
+          <div>
+            <h1 class="display" data-i18n="launcher.server.title">Serveur</h1>
+          </div>
+          <div class="tools">
+            <span class="chip" id="srvChip" data-state="unknown">—</span>
+            <button class="btn btn--primary btn--sm" id="btnSrvToggle" type="button" data-i18n="launcher.server.start">Démarrer le serveur</button>
+            <button class="btn btn--ghost btn--sm" id="btnSrvRefresh" type="button" data-i18n="launcher.server.refresh">Actualiser</button>
+          </div>
+        </header>
+        <p class="note" data-i18n="launcher.server.note">Le serveur EEM utilisé par cette appli.</p>
+        <article class="sheet">
+          <dl id="srvFacts" class="mono"></dl>
+          <div id="srvShare"></div>
+        </article>
+        <h2 class="display display--sm" data-i18n="launcher.server.sessions">Sessions</h2>
+        <article class="sheet" id="srvSessions"></article>
+        <h2 class="display display--sm" data-i18n="launcher.server.log">Sortie du serveur</h2>
+        <article class="sheet"><pre class="notes__body mono" id="srvLog"></pre></article>
       </section>
 
       <!-- ═══════════════ LOGS: field notes ═══════════════ -->

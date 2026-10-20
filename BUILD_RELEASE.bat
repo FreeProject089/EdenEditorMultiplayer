@@ -1,21 +1,22 @@
 @echo off
 setlocal
-rem One command: build every installer and executable, then assemble ONE documented release folder
-rem and ONE zip (Windows + Linux + Docker) in dist\.
-rem   BUILD_RELEASE.bat [--no-pack] [--skip nsis,msi,linux,win,zip] [--fast]
-rem   --fast  keeps what is already in dist\ and only assembles + verifies (build_all is skipped)
-rem Output: dist\release\EEM-<version>\   dist\EEM-<version>-all.zip   dist\EEM-<version>-all.zip.sha256
+rem One command: build every installer and executable, the Workshop folders, a changelog, then assemble
+rem ONE documented release folder and ONE zip (Windows + Linux + Docker) in dist\, and verify it.
+rem
+rem   BUILD_RELEASE.bat [--version x.y.z] [--skip-dll] [--skip-pack] [--skip-installers] [--skip-nsis]
+rem                     [--skip-msi] [--skip-linux] [--skip-win] [--skip-zip] [--skip-workshop]
+rem                     [--skip-verify] [--no-wsl] [--fast] [--open] [--no-color]
+rem   --fast  keeps what is already in dist\ and build\ and only assembles + verifies
+rem Output: dist\release\EEM-<version>\   dist\EEM-<version>-all.zip (+ .sha256)   build\@EEM-workshop (upload this)
+rem Nothing is signed, committed, tagged or published. Details: tools\build_release.cjs
 cd /d "%~dp0"
-if /i "%~1"=="--fast" goto assemble
-echo [BUILD_RELEASE] 1/3 build_all
-node tools\build_all.cjs %*
-if errorlevel 1 echo [BUILD_RELEASE] build_all reported missing artifacts; see above. & exit /b 1
-:assemble
-echo [BUILD_RELEASE] 2/3 assemble folder and zip
-node tools\release_all.cjs
-if errorlevel 1 exit /b 1
-echo [BUILD_RELEASE] 3/3 verify
-node tools\verify_release.cjs --install --wsl
-if errorlevel 1 exit /b 1
-echo [BUILD_RELEASE] done.
-exit /b 0
+where node >nul 2>nul
+if errorlevel 1 (
+  echo.
+  echo RELEASE FAILED: Node.js is not installed or not on PATH.
+  echo   Install Node.js 22.18 or newer:  winget install OpenJS.NodeJS.LTS   ^(or https://nodejs.org^)
+  exit /b 1
+)
+set "FORCE_COLOR=1"
+node tools\build_release.cjs %*
+exit /b %errorlevel%

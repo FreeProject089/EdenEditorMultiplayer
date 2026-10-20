@@ -37,7 +37,7 @@ const { SessionStore, publicSettings, applySettings, sessionMeta, applyMeta, reb
 } = require('./session.ts');
 const {
   PROTOCOL_VERSION, EEM_VERSION, validateEnvelope, validateOp, OP_PERMISSION,
-  sanitizeSettings, normalizeCode, cleanText, isObject,
+  sanitizeSettings, normalizeCode, cleanText, isObject, opCarriesCode,
   MAX_FRAME_BYTES, MAX_HTTP_BODY_BYTES, FRAG_THRESHOLD, SESSION_ID_RE
 }: {
   PROTOCOL_VERSION: number;
@@ -49,6 +49,7 @@ const {
   normalizeCode(code: unknown): string;
   cleanText(v: unknown, max: number): string | undefined;
   isObject(x: unknown): x is Record<string, unknown>;
+  opCarriesCode(op: { type?: unknown; payload?: unknown }): boolean;
   MAX_FRAME_BYTES: number;
   MAX_HTTP_BODY_BYTES: number;
   FRAG_THRESHOLD: number;
@@ -476,10 +477,13 @@ function createServer(opts?: ServerOpts): {
     // `settings`; `settings` wins on conflict. Only this whitelist is read from
     // the top level, so an unrelated frame key can never become a setting.
     const top: Record<string, unknown> = {};
-    for (const k of ['password', 'maxPlayers', 'title', 'topic', 'visibility', 'world', 'map', 'requiredMods', 'enforceMods', 'strictLocks']) {
+    for (const k of ['password', 'maxPlayers', 'title', 'topic', 'visibility', 'world', 'map', 'requiredMods', 'enforceMods', 'strictLocks', 'allowInit']) {
       if (msg[k] !== undefined) top[k] = msg[k];
     }
     const s = sanitizeSettings(Object.assign({}, top, isObject(msg.settings) ? msg.settings : {}));
+    // Code sync default: ON for a private session (the host chose who may join),
+    // OFF for a public one (any stranger could push SQF into every member's Eden).
+    if (s.allowInit === undefined) s.allowInit = (s.visibility === 'private');
     applySettings(session, s);
   }
 
@@ -1135,6 +1139,12 @@ function createServer(opts?: ServerOpts): {
             logEvent('op-denied', 'undo of a foreign or unknown op', session.sessionId, me);
             break;
           }
+        }
+        // Code gate (additive): SQF-bearing attributes need the session setting allowInit.
+        if (!session.settings.allowInit && opCarriesCode(op)) {
+          peer.send({ v: 1, kind: 'op.rejected', sessionId: session.sessionId, operationId: op.operationId, entityId: op.entityId, code: 'code-disabled' });
+          logEvent('op-rejected', 'code attribute while allowInit is off', session.sessionId, me);
+          break;
         }
         // Locks (additive). Advisory by default: an edit to an entity someone
         // else holds goes through and the editor gets a `lock.warning`. With the
@@ -1801,6 +1811,20 @@ function createServer(opts?: ServerOpts): {
         break;
       }
 
+      case 'sync.full': {
+        // Resync (additive): the folded state at the HEAD of the caller's branch. Unlike
+        // snapshot.request it is never an older snapshot, so a client reconciling against it
+        // cannot be pushed backwards. Rate limited: it is the heaviest reply there is.
+        const sc = scoped(peer, msg, sessionsMap); if (!sc) break;
+        const { session, me } = sc;
+        if (throttled('f|' + session.sessionId + '|' + me, 2000)) { peer.send({ v: 1, kind: 'error', code: 'resync-rate-limited', detail: 'sync.full min 2000 ms' }); break; }
+        const onBranch = branchOfClient(session, me);
+        const st = foldCached(session, session.revision, onBranch);
+        if (!st) { peer.send({ v: 1, kind: 'resync.required', sessionId: session.sessionId, head: session.revision }); break; }
+        peer.send({ v: 1, kind: 'sync.full.state', sessionId: session.sessionId, revision: session.revision, branch: onBranch, state: st });
+        break;
+      }
+
       case 'lobby.update': {
         const sc = scoped(peer, msg, sessionsMap);
         if (!sc) break;
@@ -1827,6 +1851,8 @@ function createServer(opts?: ServerOpts): {
         const s = sanitizeSettings(msg.settings || msg);
         // strictLocks changes what other people may do: host only.
         if (s.strictLocks !== undefined && roleOf(session, me) !== 'host') { delete s.strictLocks; peer.send({ v: 1, kind: 'error', code: 'lobby-denied', detail: 'strictLocks is host only' }); }
+        // allowInit decides whether SQF written by one member runs on every machine: host only.
+        if (s.allowInit !== undefined && roleOf(session, me) !== 'host') { delete s.allowInit; peer.send({ v: 1, kind: 'error', code: 'lobby-denied', detail: 'allowInit is host only' }); }
         applySettings(session, s);
         persistMeta(session);
         logEvent('lobby-settings', `by ${me}`, session.sessionId, me);

@@ -5,7 +5,7 @@ import { launchBrowser } from '../tests/e2e/cdp.mjs';
 import { startStack, ROOT, sleep } from '../tests/e2e/harness.mjs';
 
 const SIZES = [[1024, 768], [1440, 900], [1920, 1080]];
-const VIEWS = ['play', 'sessions', 'console', 'mods', 'setup', 'logs', 'docs', 'about'];
+const VIEWS = ['play', 'sessions', 'server', 'console', 'mods', 'setup', 'logs', 'docs', 'about'];
 const AUDIT = `(() => {
   const out = [];
   const view = document.querySelector('.view:not([hidden])');

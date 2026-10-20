@@ -63,6 +63,10 @@ export interface SessionSettings {
   /** Additive: when true a lock held by someone else REJECTS edits to that
    *  entity (op.rejected). Default false: locks are advisory (a warning). */
   strictLocks: boolean;
+  /** Additive: when true, attributes that carry SQF (init, conditions, statements, scripts)
+   *  are accepted and applied by every member. Host only. Default off for a public session,
+   *  on for a private one. The server refuses code ops while it is off (`code-disabled`). */
+  allowInit: boolean;
 }
 
 export interface SettingsInput {
@@ -77,6 +81,7 @@ export interface SettingsInput {
   map?: string;
   world?: string;
   strictLocks?: boolean;
+  allowInit?: boolean;
 }
 
 /** One entry of the public discovery list (GET /v1/sessions).

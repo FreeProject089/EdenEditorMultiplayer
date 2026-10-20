@@ -118,3 +118,44 @@ node tests/run.ts
 Never claim a Workshop build works without the RPT lines from a real Eden run
 (`docs/3DEN_API_AUDIT.md` §11 for the current state: three engine checks are
 still failing).
+
+## Workshop folder, bundled app and server (added 2026-10-20)
+
+`BUILD_RELEASE.bat` (or `node tools/workshop.cjs`) assembles two ready-to-upload folders. Nothing is signed, no
+key is created, nothing is uploaded.
+
+| Folder | Content | Size | Use |
+|---|---|---|---|
+| `build/@EEM-workshop` | `mod.cpp`, logos, `addons/eem.pbo`, `EEM_x64.dll` | ~2.5 MB | **Recommended public upload.** Joining a session needs nothing else. |
+| `build/@EEM-workshop-full` | the same + `bin/EEM.exe` (~92 MB, launcher + dashboard + server in one file) | ~94 MB | Friends/private distribution, or a Workshop item whose owner accepts an unsigned exe. |
+
+How the mod uses the bundled programs (all through `EEM_x64.dll`, fixed paths only):
+
+- `server.start [port]` / `server.stop` / `server.status` / `server.token` / `server.addrs`: runs
+  `bin\eem-server.exe`, else `bin\EEM.exe --eem-server`, else the installed `EEM.exe`, as a hidden child
+  (LAN, TCP 8090 by default). Data and log in `%LOCALAPPDATA%\EEM\local-server`; the admin token is generated
+  once into `%LOCALAPPDATA%\EEM\local-server.token`, passed through the child's environment, never on a
+  command line and never sent to SQF. The child lives in a Job Object (`KILL_ON_JOB_CLOSE`): it dies with
+  the game, even if the game crashes.
+- `app.open`: starts `bin\EEM.exe`, else the installed one (registry `HKLM\Software\EEM\InstallDir`,
+  `%LOCALAPPDATA%\Programs\EEM`), else opens the GitHub releases page (constant `kEemDownloadUrl` in
+  `extension/eem_extension.cpp`).
+- SQF: `EEM_fnc_localServer` (`[createHashMapFromArray [["op","start"]]]`, op start|stop|status) and `EEM_fnc_openApp`.
+
+### Upload with the Arma 3 Publisher
+
+1. Install **Arma 3 Tools** from Steam and open **Publisher**.
+2. Create a new item, choose the folder `build/@EEM-workshop` (or `-full`), add a preview image and a description.
+3. Publish. A Workshop item cannot run an installer, so anything the mod needs must already be inside the folder.
+
+### Honest caveats
+
+- **Signing / BattlEye.** `EEM_x64.dll` is an unsigned native DLL, so Arma must be started **without BattlEye**,
+  and a public Workshop item still needs the signed-PBO setup described at the top of this file (not done here).
+- **Antivirus / SmartScreen.** `EEM.exe` is a Node single executable, unsigned: heuristics may flag it. That is the
+  main reason the public folder is lean. Code signing would fix it and is out of scope.
+- **Size.** ~92 MB for the exe; every update re-uploads it. The lean folder avoids that.
+- **Firewall.** The first server start makes Windows ask to allow `eem-server.exe`/`EEM.exe` on private networks.
+- **Reaching the host.** Other players must reach the host's TCP port: same LAN, a router port forward
+  (8090 TCP), a VPN (Tailscale, ZeroTier) or a tunnel (cloudflared, then use the `wss://` address). `server.addrs`
+  only lists LAN addresses.

@@ -524,7 +524,7 @@ async function testIsolated(): Promise<string> {
   // -- frag capability, locks, idle GC --
   ({ srv, port } = await start({ dataDir: mkDir('frag'), lockTtlMs: 200, idleSessionMs: 400 }));
   const fs1 = 'sess_sec_frag';
-  const fa = await join(port, fs1, 'cli_fa');
+  const fa = await join(port, fs1, 'cli_fa', { allowInit: true });
   const fe = newEntId();
   for (let i = 0; i < 40; i++) {
     await submit(fa, op(fs1, 'cli_fa', fe + '_' + i, 'entity.create', { kind: 'Object', class: 'B_Soldier_F', position: [i, i, i], attrs: { name: 'unit number ' + i, init: 'x'.repeat(80) } }));

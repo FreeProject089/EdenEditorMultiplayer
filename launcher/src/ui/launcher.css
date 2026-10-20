@@ -1130,3 +1130,9 @@ td.rowacts .btn { margin-bottom: 0; }
 .cmd__hints:empty { display: none; }
 .cmd__row { display: flex; align-items: center; gap: .5rem; margin-top: .5rem; }
 .cmd__row .input { flex: 1; min-width: 0; }
+
+/* Mods: load order and the session badge */
+.mod__pos { min-width: 2ch; color: var(--pp-2, #8b949e); text-align: right; margin-right: 8px; }
+.mod__mv { padding: 0 6px; line-height: 1.4; font-size: 10px; }
+.mod__tag--req { background: var(--accent, #f0a500); color: #111; }
+.reqbox { margin: 12px 0; }

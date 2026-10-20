@@ -2,7 +2,7 @@
 ;
 ;   makensis /DVERSION=0.3.0 /DSTAGE=<dist\.stage> /DOUTFILE=<dist\EEM-0.3.0-setup.exe> installer\eem.nsi
 ;
-; STAGE\app is the install tree (eem-launcher.exe, launcher\src\ui, build\@EEM, docs, ...).
+; STAGE\app is the install tree (EEM.exe, launcher\src\ui, build\@EEM, docs, ...).
 ; The same STAGE\app\build\@EEM is copied into the Arma 3 folder as @EEM.
 ;
 ; What it does
@@ -195,19 +195,19 @@ Section "EEM launcher and server" SecApp
 
   CreateDirectory "$SMPROGRAMS\EEM"
   ${If} $ArmaDir != ""
-    CreateShortcut "$SMPROGRAMS\EEM\EEM Launcher.lnk" "$INSTDIR\eem-launcher.exe" '--arma "$ArmaDir\arma3_x64.exe"' "$INSTDIR\eem-launcher.exe" 0
+    CreateShortcut "$SMPROGRAMS\EEM\EEM Launcher.lnk" "$INSTDIR\EEM.exe" '--arma "$ArmaDir\arma3_x64.exe"' "$INSTDIR\EEM.exe" 0
   ${Else}
-    CreateShortcut "$SMPROGRAMS\EEM\EEM Launcher.lnk" "$INSTDIR\eem-launcher.exe" "" "$INSTDIR\eem-launcher.exe" 0
+    CreateShortcut "$SMPROGRAMS\EEM\EEM Launcher.lnk" "$INSTDIR\EEM.exe" "" "$INSTDIR\EEM.exe" 0
   ${EndIf}
   ; LAN host: binds the network, prints the share address and the admin token it generated
-  CreateShortcut "$SMPROGRAMS\EEM\EEM Server (host a session).lnk" "$INSTDIR\eem-launcher.exe" "--eem-server --host" "$INSTDIR\eem-launcher.exe" 0
+  CreateShortcut "$SMPROGRAMS\EEM\EEM Server (host a session).lnk" "$INSTDIR\EEM.exe" "--eem-server --host" "$INSTDIR\EEM.exe" 0
   CreateShortcut "$SMPROGRAMS\EEM\EEM Documentation.lnk" "$INSTDIR\docs"
   CreateShortcut "$SMPROGRAMS\EEM\Uninstall EEM.lnk" "$INSTDIR\Uninstall EEM.exe"
 
   WriteRegStr HKLM "${UNINSTKEY}" "DisplayName" "EEM - Eden Editor Multiplayer"
   WriteRegStr HKLM "${UNINSTKEY}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKLM "${UNINSTKEY}" "Publisher" "EEM"
-  WriteRegStr HKLM "${UNINSTKEY}" "DisplayIcon" "$INSTDIR\eem-launcher.exe,0"
+  WriteRegStr HKLM "${UNINSTKEY}" "DisplayIcon" "$INSTDIR\EEM.exe,0"
   WriteRegStr HKLM "${UNINSTKEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKLM "${UNINSTKEY}" "UninstallString" '"$INSTDIR\Uninstall EEM.exe"'
   WriteRegStr HKLM "${UNINSTKEY}" "QuietUninstallString" '"$INSTDIR\Uninstall EEM.exe" /S'
@@ -286,7 +286,7 @@ Section "Uninstall"
   RMDir /r "$INSTDIR\launcher"
   RMDir /r "$INSTDIR\build"
   RMDir /r "$INSTDIR\docs"
-  Delete "$INSTDIR\eem-launcher.exe"
+  Delete "$INSTDIR\EEM.exe"
   Delete "$INSTDIR\eem-server.cmd"
   Delete "$INSTDIR\eem-server.example.json"
   Delete "$INSTDIR\version.json"

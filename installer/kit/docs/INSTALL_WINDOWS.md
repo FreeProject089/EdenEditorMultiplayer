@@ -24,7 +24,7 @@ What it does, in order:
 1. Finds Arma 3: the Bohemia registry key, then Steam's install path and every library listed in
    `steamapps\libraryfolders.vdf`. If nothing is found it asks for the folder (with `/Q` it fails).
 2. Copies `windows\mod\@EEM` to `<Arma 3>\@EEM` (replacing a previous EEM copy, only if it holds `mod.cpp`).
-3. Copies `eem-launcher.exe`, `eem-server.exe`, `eem.ico`, `uninstall.bat` to the program folder.
+3. Copies `EEM.exe`, `eem-server.exe`, `eem.ico`, `uninstall.bat` to the program folder.
 4. Creates Start menu shortcuts (EEM Launcher, EEM Server, Uninstall) with the EEM icon.
 5. Registers a per-user Add/Remove Programs entry.
 

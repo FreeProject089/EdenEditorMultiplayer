@@ -59,7 +59,7 @@ node tools/verify_dist.cjs [--wsl]          # run what was built (see "Verify")
 | `EEM-<v>-setup.exe` | NSIS installer: mod to `<Arma 3>\@EEM`, launcher + server to `Program Files\EEM`, Start menu, uninstaller | nothing (admin) |
 | `EEM-<v>.msi` | WiX installer, same content, with an "Arma 3 folder" page | nothing (admin) |
 | `eem-server-win-x64.exe` | standalone server (Node SEA) | nothing |
-| `eem-launcher-win-x64.exe` | launcher; also holds the server (`--eem-server`). Needs `launcher\src\ui` and `build\@EEM` next to it, which both installers provide | nothing |
+| `EEM-win-x64.exe` | launcher; also holds the server (`--eem-server`). Needs `launcher\src\ui` and `build\@EEM` next to it, which both installers provide | nothing |
 | `eem-server-linux-x64` | standalone server for Linux x64 (Node SEA) | glibc Linux |
 | `eem-server-<v>-linux.tar.gz` | `eem-server.js` bundle, `start.sh`, `eem-server.service`, example config | Node 22.18+ |
 | `SHA256SUMS` | hashes of the files above | |
@@ -76,7 +76,7 @@ How it works: `tools/lib/bundle.cjs` strips the TypeScript types with `node:modu
 (the running Node) or into the official Linux `node` (downloaded from nodejs.org for the same
 version, SHA-256 checked against `SHASUMS256.txt`), so the Linux binary is built from Windows.
 Runtime stays at zero npm packages: `postject` is installed into `~/.eem-tools` only. The launcher
-and server share one executable (`eem-launcher.exe --eem-server ...` is the server), which is why
+and server share one executable (`EEM.exe --eem-server ...` is the server), which is why
 the launcher starts the LAN server by running itself when it is a single executable.
 
 Build-time tools (none is needed to run EEM):

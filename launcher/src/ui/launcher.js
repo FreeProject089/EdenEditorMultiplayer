@@ -24,6 +24,7 @@ import {
 import { initConsole, enterConsole, focusSession, consoleRevision } from './console.js';
 import { initCmdline } from './cmdline.js';
 import { initIdentity } from './identity.js';
+import { enterServerView, refreshServer, toggleServer } from './serverview.js';
 
 /* ── language ──────────────────────────────────────────────────────── */
 function detectLang() {
@@ -108,12 +109,12 @@ const state = {
   sig: {}
 };
 
-const VIEWS = ['play', 'sessions', 'console', 'mods', 'setup', 'logs', 'docs', 'about'];
+const VIEWS = ['play', 'sessions', 'server', 'console', 'mods', 'setup', 'logs', 'docs', 'about'];
 const SET_TABS = ['profile', 'game', 'network', 'advanced'];
 
 /* URL hash (from the Eden button) -> view. The old names still work. */
 const HASH_VIEW = {
-  play: 'play', sessions: 'sessions', join: 'sessions', console: 'console', git: 'console', activity: 'console',
+  play: 'play', server: 'server', dashboard: 'server', sessions: 'sessions', join: 'sessions', console: 'console', git: 'console', activity: 'console',
   mods: 'mods', setup: 'setup', settings: 'setup', install: 'setup', admin: 'setup', network: 'setup', profile: 'setup',
   logs: 'logs', docs: 'docs', about: 'about', credits: 'about'
 };
@@ -198,6 +199,7 @@ function onEnter(name) {
   else if (name === 'about') renderAbout();
   else if (name === 'console') { syncConsoleAdmin(); enterConsole(); }
   else if (name === 'sessions') { loadLobbies(); loadTerrains(); }
+  else if (name === 'server') enterServerView();
   else if (name === 'mods') reloadMods();
   else if (name === 'logs') loadLogs();
   else if (name === 'setup') setSettingsTab(state.setTab);
@@ -1441,6 +1443,29 @@ function modRow(m, index) {
   const chip = el('span', 'mod__tag', m.onDisk === false ? t('launcher.mods.notFound') : tag);
   chip.title = (m.origin ? m.origin + ' - ' : '') + (m.path || '');
   li.appendChild(chip);
+  if (m.enabled && index !== undefined && index >= 0) {
+    // Load order: the position in -mod=, with buttons (a <label> row cannot be dragged reliably).
+    const pos = el('span', 'mod__pos mono', String(index + 1));
+    pos.title = t('launcher.mods.order');
+    li.insertBefore(pos, name);
+    for (const dir of ['up', 'down']) {
+      const b = el('button', 'btn btn--ghost btn--icon btn--sm mod__mv', dir === 'up' ? '\u25B2' : '\u25BC');
+      b.type = 'button';
+      b.title = t(dir === 'up' ? 'launcher.mods.up' : 'launcher.mods.down');
+      b.setAttribute('aria-label', b.title);
+      b.addEventListener('click', async (ev) => {
+        ev.preventDefault(); ev.stopPropagation();
+        state.modFocusKey = String(key);
+        try { await post('/api/mods', { move: { key, dir } }); await reloadMods(); }
+        catch (e) { toast(t('launcher.mods.saveFailed', e.message), 'err'); }
+      });
+      li.appendChild(b);
+    }
+  }
+  if (sessionNeeds(m)) {
+    const bd = el('span', 'mod__tag mod__tag--req', t('launcher.mods.required'));
+    li.insertBefore(bd, chip);
+  }
   cb.addEventListener('change', async () => {
     const want = cb.checked;
     // The server's answer wins: if the write fails the checkbox is put back.
@@ -1454,6 +1479,57 @@ function modRow(m, index) {
     }
   });
   return li;
+}
+
+/** The mods the picked session needs: [{name, workshopId, state, local}] (state: ok | off | missing). */
+function sessionReqs() {
+  const l = state.selected;
+  if (!l || !state.modsLoaded) return null;
+  return (l.requiredMods || []).map((r) => {
+    const local = localModFor(r);
+    return { name: reqName(r), workshopId: r.workshopId ? String(r.workshopId) : '', local, state: !local ? 'missing' : (local.enabled ? 'ok' : 'off') };
+  }).filter((r) => r.name);
+}
+function sessionNeeds(m) {
+  const reqs = sessionReqs();
+  return !!reqs && reqs.some((r) => r.local && modKey(r.local) === modKey(m));
+}
+const workshopUrl = (r) => r.workshopId && /^\d{5,12}$/.test(r.workshopId)
+  ? 'https://steamcommunity.com/sharedfiles/filedetails/?id=' + r.workshopId
+  : 'https://steamcommunity.com/workshop/browse/?appid=107410&searchtext=' + encodeURIComponent(r.name);
+
+/** "Required by session": what the picked session needs, what is missing (with a Workshop link), one-click enable. */
+function renderReqBox() {
+  const box = $('#modReq');
+  if (!box) return;
+  box.replaceChildren();
+  const reqs = sessionReqs();
+  if (!reqs) { box.hidden = false; box.appendChild(el('p', 'note', t('launcher.mods.noSession'))); return; }
+  if (!reqs.length) { box.hidden = true; return; }
+  box.hidden = false;
+  box.appendChild(el('p', 'note', t('launcher.mods.requiredNote', state.selected.title || state.selected.sessionId, reqs.length)));
+  const off = reqs.filter((r) => r.state === 'off').map((r) => r.local);
+  const missing = reqs.filter((r) => r.state === 'missing');
+  if (off.length) {
+    box.appendChild(button(t('launcher.mods.selectRequired') + ' (' + off.length + ')', 'btn--secondary btn--sm', async (ev) => {
+      await busy(ev.currentTarget, async () => { try { await activateLocal(off); await reloadMods(); } catch (e) { toast(t('launcher.failed', errText(e)), 'err'); } });
+    }));
+  }
+  if (missing.length) {
+    const warn = el('div', 'pick__warn');
+    warn.dataset.state = 'err';
+    warn.appendChild(el('b', null, t('launcher.mods.missingTitle')));
+    const ul = el('ul', 'reqs');
+    for (const r of missing) {
+      const li = el('li', 'req', r.name + ' ');
+      const a = el('a', 'link', t('launcher.mods.workshopLink'));
+      a.href = workshopUrl(r); a.target = '_blank'; a.rel = 'noopener noreferrer';
+      li.appendChild(a);
+      ul.appendChild(li);
+    }
+    warn.appendChild(ul);
+    box.appendChild(warn);
+  } else if (!off.length) box.appendChild(el('p', 'pick__ready', t('launcher.mods.requiredOk')));
 }
 
 function modVisible(m) {
@@ -1474,10 +1550,11 @@ function renderMods() {
   $('#modCountOff').textContent = String(off.length);
   $('#modEmptyOn').hidden = on.length > 0;
   $('#modEmptyOff').hidden = off.length > 0;
-  if (!changed('mods', [state.modFilter, state.modSearch, minorityIsSteam(), on.map((m) => m.name), off.map((m) => m.name)])) return;
+  renderReqBox();
+  if (!changed('mods', [state.modFilter, state.modSearch, minorityIsSteam(), on.map((m) => m.name), off.map((m) => m.name), (sessionReqs() || []).map((r) => r.name + r.state)])) return;
   const fill = (list, rows) => {
     list.replaceChildren();
-    rows.forEach((m, i) => list.appendChild(modRow(m, i)));
+    rows.forEach((m, i) => list.appendChild(modRow(m, m.enabled ? (state.mods.filter((x) => x.enabled).indexOf(m)) : -1)));
   };
   fill($('#modList'), on);
   fill($('#modListOff'), off);
@@ -1991,6 +2068,7 @@ function renderNet() {
   if (!n) return;
   if (n.mode === 'local' && n.serverUrl) state.localUrl = n.serverUrl;
   $('#netAutoEden').checked = n.autoEden !== false;
+  $('#netWindowed').checked = n.windowed === true;
   if (document.activeElement !== $('#netPort')) $('#netPort').value = String(n.port);
   const share = $('#netShare');
   share.textContent = '';
@@ -2321,6 +2399,7 @@ function wireServers() {
 
 function wireNet() {
   $('#netAutoEden').addEventListener('change', (e) => setNet({ autoEden: !!e.target.checked }, $('#netAutoEden')));
+  $('#netWindowed').addEventListener('change', (e) => setNet({ windowed: !!e.target.checked }, $('#netWindowed')));
   $('#btnLanStart').addEventListener('click', async () => {
     const port = parseInt($('#netPort').value, 10);
     await setNet({ lanPort: port, netMode: 'lan' }, $('#btnLanStart'));
@@ -2624,6 +2703,8 @@ function init() {
   $('#setName').addEventListener('keydown', (e) => { if (e.key === 'Enter') saveSet(); });
   $('#btnAdminRefresh').addEventListener('click', (e) => busy(e.currentTarget, loadAdmin));
   $('#btnAdminOpen').addEventListener('click', (e) => { if (e.currentTarget.getAttribute('aria-disabled') === 'true') e.preventDefault(); });
+  $('#btnSrvRefresh').addEventListener('click', (e) => busy(e.currentTarget, refreshServer));
+  $('#btnSrvToggle').addEventListener('click', (e) => busy(e.currentTarget, toggleServer));
   $('#btnLogsRefresh').addEventListener('click', (e) => busy(e.currentTarget, loadLogs));
   $('#btnLogView').addEventListener('click', (e) => busy(e.currentTarget, async () => { if (state.logSel) await showLogTail(state.logSel); }));
   $('#btnOpenDataDir').addEventListener('click', () => openFolder('data'));

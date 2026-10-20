@@ -192,7 +192,7 @@ type NetMode = 'local' | 'lan' | 'remote';
 /** A saved server (Servers list in settings). `url` keeps the scheme the user typed: ws, wss, http or https. */
 interface ServerFav { id: string; name: string; url: string }
 const MAX_FAVS = 50;
-interface LauncherSettings { armaDir?: string; autoEden: boolean; netMode: NetMode; remoteUrl: string; lanPort: number; servers: ServerFav[]; activeServer: string }
+interface LauncherSettings { armaDir?: string; autoEden: boolean; windowed: boolean; netMode: NetMode; remoteUrl: string; lanPort: number; servers: ServerFav[]; activeServer: string }
 
 /** A favourite's URL: ws/wss/http/https (scheme optional = http), no credentials. '' when refused. */
 function cleanFavUrl(raw: unknown): string {
@@ -243,6 +243,16 @@ class HttpError extends Error {
     this.status = status;
     this.code = code;
   }
+}
+
+/** The UI files embedded in the single executable (Node SEA assets), or null when not running as one / not embedded. */
+function seaAsset(key: string): Buffer | null {
+  if (key.indexOf('..') >= 0) return null;
+  try {
+    const sea = require('node:sea');
+    if (!sea.isSea()) return null;
+    return Buffer.from(sea.getAsset(key));
+  } catch (_) { return null; }
 }
 
 const MIME: Record<string, string> = {
@@ -328,11 +338,12 @@ function createLauncher(opts?: LauncherOpts): {
   // ---- persisted settings --------------------------------------------------
   const settingsFile = (): string => path.join(config.dataDir, 'launcher-settings.json');
   function readSettings(): LauncherSettings {
-    const out: LauncherSettings = { autoEden: true, netMode: 'local', remoteUrl: '', lanPort: DEFAULT_LAN_PORT, servers: [], activeServer: '' };
+    const out: LauncherSettings = { autoEden: true, windowed: false, netMode: 'local', remoteUrl: '', lanPort: DEFAULT_LAN_PORT, servers: [], activeServer: '' };
     try {
       const j = JSON.parse(fs.readFileSync(settingsFile(), 'utf8')) as Record<string, unknown>;
       if (typeof j.armaDir === 'string') out.armaDir = j.armaDir;
       if (j.autoEden === false) out.autoEden = false;
+      if (j.windowed === true) out.windowed = true;
       if (j.netMode === 'lan' || j.netMode === 'remote') out.netMode = j.netMode;
       if (typeof j.remoteUrl === 'string') out.remoteUrl = j.remoteUrl;
       if (typeof j.lanPort === 'number' && Number.isInteger(j.lanPort) && j.lanPort >= 1024 && j.lanPort <= 65535) out.lanPort = j.lanPort;
@@ -355,7 +366,7 @@ function createLauncher(opts?: LauncherOpts): {
       const next = Object.assign(readSettings(), patch);
       fs.mkdirSync(config.dataDir, { recursive: true });
       const tmp = settingsFile() + '.tmp';
-      fs.writeFileSync(tmp, JSON.stringify({ v: 1, armaDir: next.armaDir, autoEden: next.autoEden, netMode: next.netMode, remoteUrl: next.remoteUrl, lanPort: next.lanPort, servers: next.servers, activeServer: next.activeServer }, null, 2));
+      fs.writeFileSync(tmp, JSON.stringify({ v: 1, armaDir: next.armaDir, autoEden: next.autoEden, windowed: next.windowed, netMode: next.netMode, remoteUrl: next.remoteUrl, lanPort: next.lanPort, servers: next.servers, activeServer: next.activeServer }, null, 2));
       fs.renameSync(tmp, settingsFile());
       return { ok: true };
     } catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
@@ -702,6 +713,15 @@ function createLauncher(opts?: LauncherOpts): {
   let lanChild: ChildLike | null = null;
   let lanToken = '';
   let lanStartedPort = 0;
+  /** Last lines the managed server printed (the dashboard shows them). */
+  const lanLog: string[] = [];
+  const pushLanLog = (chunk: unknown): void => {
+    for (const ln of String(chunk).split(/\r?\n/)) {
+      if (!ln) continue;
+      lanLog.push(ln.length > 400 ? ln.slice(0, 400) + '...' : ln);
+      while (lanLog.length > 300) lanLog.shift();
+    }
+  };
 
   /** http(s) URL, no credentials, bounded; returns the normalised base or ''. */
   function cleanServerUrl(x: unknown): string {
@@ -756,7 +776,7 @@ function createLauncher(opts?: LauncherOpts): {
       mode: s.netMode, running, port, url: 'http://127.0.0.1:' + port,
       share: lanChild ? lanAddresses(port) : [],
       firewall: 'netsh advfirewall firewall add rule name="EEM server" dir=in action=allow protocol=TCP localport=' + port,
-      remoteUrl: s.remoteUrl, serverUrl: config.serverUrl, autoEden: s.autoEden, activeServer: s.activeServer
+      remoteUrl: s.remoteUrl, serverUrl: config.serverUrl, autoEden: s.autoEden, windowed: s.windowed, activeServer: s.activeServer
     };
   }
 
@@ -819,12 +839,16 @@ function createLauncher(opts?: LauncherOpts): {
       try { isSea = require('node:sea').isSea() === true; } catch (_) { /* old Node: not a single executable */ }
       const lead = isSea ? ['--eem-server'] : [entry];
       c = spawnFn(process.execPath, lead.concat(['--lan', '--port', String(port), '--data', path.join(config.dataDir, 'lan-server')]),
-        { cwd: repoRoot, stdio: 'ignore', windowsHide: true, env: Object.assign({}, process.env, { EEM_ADMIN_TOKEN: lanToken, EEM_PORT: String(port) }) });
+        { cwd: repoRoot, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env: Object.assign({}, process.env, { EEM_ADMIN_TOKEN: lanToken, EEM_PORT: String(port) }) });
     } catch (e) {
       return { ok: false, error: 'lan-spawn-failed', detail: e instanceof Error ? e.message : String(e) };
     }
     lanChild = c;
     lanStartedPort = port;
+    lanLog.length = 0;
+    for (const st of [(c as { stdout?: { on?: (e: string, f: (d: unknown) => void) => void } }).stdout, (c as { stderr?: { on?: (e: string, f: (d: unknown) => void) => void } }).stderr]) {
+      if (st && typeof st.on === 'function') st.on('data', pushLanLog);
+    }
     if (!config.adminToken) config.adminToken = lanToken;
     if (typeof c.on === 'function') c.on('exit', () => { if (lanChild === c) { lanChild = null; lanStartedPort = 0; } });
     const deadline = Date.now() + (o.lanReadyMs || 10000);
@@ -1391,7 +1415,11 @@ function createLauncher(opts?: LauncherOpts): {
 
     // 3. -mod= from the enabled set, plus the flags this launcher allows.
     const d = mods.describe(config.dataDir, arma.dir, eem, modSources());
-    const wantFlags = DEFAULT_PLAY_FLAGS.filter((f) => f !== '-editor' && !f.startsWith('-world=')).concat(d.extraArgs || []);
+    // Display mode: Arma uses the player's own profile (fullscreen, resolution) unless Windowed is switched on
+    // in Settings. A stale -window left in the saved extra arguments is dropped when it is off.
+    const windowed = readSettings().windowed === true;
+    const wantFlags = DEFAULT_PLAY_FLAGS.filter((f) => f !== '-editor' && !f.startsWith('-world=')).concat((d.extraArgs || []).filter((a: string) => windowed || a.toLowerCase() !== '-window'));
+    if (windowed && !wantFlags.some((f: string) => f.toLowerCase() === '-window')) wantFlags.push('-window');
     if (autoEden) { wantFlags.push('-editor'); wantFlags.push('-world=' + (worldOk || 'empty')); }
     // Mods: the enabled set, plus the terrain's mod and the session's required
     // mods that this machine has but the user left off.
@@ -1528,12 +1556,12 @@ function createLauncher(opts?: LauncherOpts): {
       if (!cand.startsWith(path.resolve(uiRoot) + path.sep)) return false;
       file = cand;
     }
-    let st: import('fs').Stats;
-    try { st = fs.statSync(file); } catch (_) { return false; }
-    if (!st.isFile()) return false;
+    let data: Buffer | null = null;
+    try { const st = fs.statSync(file); if (st.isFile()) data = fs.readFileSync(file); } catch (_) { /* maybe embedded */ }
+    if (!data) data = seaAsset(fixedStatic[pathname] ? 'i18n.js' : 'ui/' + decodeURIComponent(pathname === '/' ? '/index.html' : pathname).replace(/^\/+/, ''));
+    if (!data) return false;
     const ext = path.extname(file).toLowerCase();
     const type = MIME[ext] || 'application/octet-stream';
-    let data: Buffer = fs.readFileSync(file);
     if (path.basename(file) === 'index.html') {
       data = Buffer.from(data.toString('utf8').replace('__EEM_CSRF__', csrfToken), 'utf8');
     }
@@ -1608,17 +1636,21 @@ function createLauncher(opts?: LauncherOpts): {
     if (p === '/api/settings' && method === 'GET') {
       const a = resolveArma();
       const st = readSettings();
-      json(res, 200, { armaDir: a ? a.dir : '', armaExe: a ? a.exe : '', armaExists: !!a, configured: armaExplicit, autoEden: st.autoEden, netMode: st.netMode, remoteUrl: st.remoteUrl, lanPort: st.lanPort });
+      json(res, 200, { armaDir: a ? a.dir : '', armaExe: a ? a.exe : '', armaExists: !!a, configured: armaExplicit, autoEden: st.autoEden, windowed: st.windowed, netMode: st.netMode, remoteUrl: st.remoteUrl, lanPort: st.lanPort });
       return;
     }
     if (p === '/api/settings' && method === 'POST') {
-      const body = (await readBody(req)) as { armaDir?: unknown; autoEden?: unknown; netMode?: unknown; remoteUrl?: unknown; lanPort?: unknown };
+      const body = (await readBody(req)) as { armaDir?: unknown; autoEden?: unknown; windowed?: unknown; netMode?: unknown; remoteUrl?: unknown; lanPort?: unknown };
       // Launch / network preferences: each field is optional and validated alone.
-      if (body.armaDir === undefined && (body.autoEden !== undefined || body.netMode !== undefined || body.remoteUrl !== undefined || body.lanPort !== undefined)) {
+      if (body.armaDir === undefined && (body.autoEden !== undefined || body.windowed !== undefined || body.netMode !== undefined || body.remoteUrl !== undefined || body.lanPort !== undefined)) {
         const patch: Partial<LauncherSettings> = {};
         if (body.autoEden !== undefined) {
           if (typeof body.autoEden !== 'boolean') { json(res, 400, { error: 'bad-auto-eden' }); return; }
           patch.autoEden = body.autoEden;
+        }
+        if (body.windowed !== undefined) {
+          if (typeof body.windowed !== 'boolean') { json(res, 400, { error: 'bad-windowed' }); return; }
+          patch.windowed = body.windowed;
         }
         if (body.remoteUrl !== undefined) {
           const u = body.remoteUrl === '' ? '' : cleanServerUrl(body.remoteUrl);
@@ -1664,6 +1696,29 @@ function createLauncher(opts?: LauncherOpts): {
       armaExplicit = true;
       log.info('launcher.arma_dir_set', { dir });
       json(res, 200, { ok: true, armaDir: dir, armaExe: config.armaPath });
+      return;
+    }
+
+    // Server dashboard: one call = state of the server this app talks to (status, sessions, users, log).
+    if (p === '/api/server' && method === 'GET') {
+      const net = lanStatus();
+      const info = await probeInfo(config.serverUrl);
+      let sessions: Record<string, unknown>[] = [];
+      let privileged = false;
+      if (info.ok && config.adminToken) {
+        try {
+          const ov = await callServer(config.serverUrl, 'GET', '/admin/api/overview', undefined, config.adminToken);
+          const ovj = ov.json as { sessions?: { sessionId: string; players?: { name?: unknown; connected?: boolean }[]; revision?: number; maxPlayers?: number; hasPassword?: boolean }[] };
+          if (ov.status === 200 && ovj && Array.isArray(ovj.sessions)) {
+            privileged = true;
+            sessions = ovj.sessions.map((x) => ({
+              sessionId: String(x.sessionId), revision: x.revision || 0, maxPlayers: x.maxPlayers || 0, hasPassword: !!x.hasPassword,
+              users: (Array.isArray(x.players) ? x.players : []).filter((q) => q && q.connected !== false).map((q) => String(q.name || '?').slice(0, 40))
+            }));
+          }
+        } catch (_) { /* dashboard shows the server without detail */ }
+      }
+      json(res, 200, { net, info, privileged, sessions, log: lanLog.slice(-120), managed: !!lanChild, serverUrl: config.serverUrl });
       return;
     }
 
@@ -2086,7 +2141,20 @@ function createLauncher(opts?: LauncherOpts): {
           .filter((a: string) => a.length > 0 && !/[;&|`$><]/.test(a))
           .slice(0, 16);
       }
-      if (typeof body.all === 'boolean') {
+      const mv = (body as { move?: { key?: unknown; dir?: unknown } }).move;
+      if (mv && typeof mv.key === 'string' && (mv.dir === 'up' || mv.dir === 'down' || mv.dir === 'top')) {
+        // Load order = the order of the enabled mods in the saved state (it is the order of -mod=).
+        const hit = (m: { workshopId?: string; folder?: string; name?: string }): boolean => !!((m.workshopId && m.workshopId === mv.key) || (m.folder && m.folder.toLowerCase() === String(mv.key).toLowerCase()) || (m.name && m.name === mv.key));
+        const i = st.mods.findIndex(hit);
+        if (i < 0) { json(res, 404, { error: 'no-such-mod', detail: mv.key }); return; }
+        let j = i;
+        if (mv.dir === 'top') { j = st.mods.findIndex((m: { enabled: boolean }) => m.enabled); if (j < 0) j = 0; }
+        else { j = i + (mv.dir === 'up' ? -1 : 1); while (j >= 0 && j < st.mods.length && !st.mods[j].enabled) j += mv.dir === 'up' ? -1 : 1; }
+        if (j >= 0 && j < st.mods.length && j !== i) {
+          if (mv.dir === 'top') { const [x] = st.mods.splice(i, 1); st.mods.splice(j, 0, x); }
+          else { const x = st.mods[i]; st.mods[i] = st.mods[j]; st.mods[j] = x; }
+        }
+      } else if (typeof body.all === 'boolean') {
         st.mods = st.mods.map((m) => ({ ...m, enabled: body.all as boolean }));
       } else if (typeof body.key === 'string' && body.key) {
         // Single-mod toggle, matched on workshop id, then folder, then name.
@@ -2455,6 +2523,10 @@ function makeUiPoller(cfg: {
 
 // Standalone entry: node launcher/src/index.ts [--port 8181] [--server URL]
 if (require.main === module) {
+  let isSeaExe = false;
+  try { isSeaExe = require('node:sea').isSea() === true; } catch (_) { /* not a single executable */ }
+  // The single executable (EEM.exe) opens its own window; from source it is opt-in (--app).
+  const appMode = (isSeaExe || process.argv.indexOf('--app') >= 0) && process.argv.indexOf('--no-app') < 0;
   const port = parseInt(arg('--port', process.env.EEM_LAUNCHER_PORT || '8181') || '8181', 10);
   // Logging comes first, before anything that can fail.
   const inst = require('./install.ts');
@@ -2465,6 +2537,10 @@ if (require.main === module) {
   const { httpServer, config, uiPoll } = createLauncher({ port });
   // Loopback only. Listening on every interface exposed install, uninstall and
   // launch to the whole LAN.
+  httpServer.on('error', (e: NodeJS.ErrnoException) => {
+    if (e.code === 'EADDRINUSE' && appMode) { console.log('[EEM launcher] already running on port ' + port + ': opening another window'); openAppWindow(port, () => process.exit(0)); return; }
+    console.error('[EEM launcher] ' + e.message); process.exit(1);
+  });
   httpServer.listen(port, '127.0.0.1', () => {
     log.info('launcher.listening', {
       ui: `http://127.0.0.1:${port}`,
@@ -2483,7 +2559,30 @@ if (require.main === module) {
     console.log(`[EEM launcher] arma    ${config.armaPath}${fs.existsSync(config.armaPath) ? '' : '  (NOT FOUND)'}`);
     console.log(`[EEM launcher] log     ${log.filePath() || '(console only)'}`);
     uiPoll.start();
+    if (appMode) openAppWindow(port, () => { try { httpServer.close(); } catch (_) { /* exiting */ } process.exit(0); });
   });
+}
+
+/** Edge (or Chrome) in app mode: a window of its own, no tabs or address bar, own profile, EEM favicon. */
+function findAppBrowser(): string | null {
+  const pf = [process.env['ProgramFiles(x86)'], process.env.ProgramFiles, process.env.LOCALAPPDATA];
+  const rel = ['Microsoft\\Edge\\Application\\msedge.exe', 'Google\\Chrome\\Application\\chrome.exe'];
+  for (const r of rel) for (const b of pf) { if (b) { const f = path.join(b, r); if (fs.existsSync(f)) return f; } }
+  return null;
+}
+function openAppWindow(port: number, onClosed: () => void): void {
+  const exe = process.platform === 'win32' ? findAppBrowser() : null;
+  const url = `http://127.0.0.1:${port}/`;
+  if (!exe) {
+    console.log('[EEM launcher] no Edge/Chrome found for an app window; opening the default browser instead');
+    try { spawn('rundll32.exe', ['url.dll,FileProtocolHandler', url], { stdio: 'ignore', windowsHide: true }).unref(); } catch (_) { /* user can open the URL */ }
+    return;
+  }
+  const la = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
+  const profile = path.join(la, 'EEM', 'app-profile');
+  const c = spawn(exe, ['--app=' + url, '--user-data-dir=' + profile, '--window-size=1280,820', '--no-first-run', '--no-default-browser-check', '--disable-features=Translate'], { stdio: 'ignore' });
+  c.on('exit', () => onClosed());
+  c.on('error', () => { /* the URL is printed above */ });
 }
 
 module.exports = { createLauncher };

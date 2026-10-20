@@ -24,6 +24,10 @@
     private _rq = _m getOrDefault ["reqId", ""];
     if !(_rq isEqualType "") then { _rq = ""; };
 
+    // The native EEM UI (dock) listens to the same frames: sessions list, invite code, merge
+    // verdict. It does its own cheap filtering and does not need the web panel to be open.
+    if (!isNil "EEM_fnc_dockTap") then { [_m] call EEM_fnc_dockTap; };
+
     if ((_kind == "session.state") || {_kind == "snapshot.state"} || {_kind == "session.created"}) then {
         private _sid = _m getOrDefault ["sessionId", ""];
         if (_sid isEqualType "") then {

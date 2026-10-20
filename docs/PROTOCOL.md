@@ -425,3 +425,19 @@ all ignored by clients that do not know them:
   its members only. A lock held by a member of another branch does not warn or reject.
 
 Nothing was removed or renamed.
+
+
+### Addendum: generic attributes, code gate, full resync (additive, `v:1`)
+- **`a.` attributes.** Any Eden attribute, vanilla or modded (inventory `a.unitLoadout`/`a.ammoBox`, vehicle
+  appearance, module settings...), travels as an entity attribute keyed `a.` + Eden name, in `entity.create.attrs`
+  and `entity.attribute`. Key `^a\.[A-Za-z0-9_]{1,64}$`; value plain data only: boolean, finite number < 1e12,
+  string <= 20000, or arrays of those nested <= 7 deep with <= 3000 values. Else `op-bad-attrs`. Not part of the
+  digest. `a._layer` is the layer name. Limits raised: <= 160 attrs per create, payload depth 12.
+- **Code gate.** Session setting `allowInit` (boolean, in `settings` of `session.created`, `session.state.session`
+  and `lobby.state`), set by the host only via `lobby.settings` (others: `lobby-denied`). Default on for a private
+  session, off for a public one (an explicit value wins). While off the server answers an op carrying SQF text
+  (`init`, `x.`/`a.` keys whose name has the word init, condition, onActivation, onDeactivation, statement(s),
+  script, expression, code...) with `op.rejected { code:"code-disabled" }`. Clients enforce the same rule.
+  Tradeoff: ON means any member's SQF runs on every machine that previews the mission. Keep it for trusted groups.
+- **`sync.full`** (client -> server) -> `sync.full.state { revision, branch, state:{entities,connections,mission} }`:
+  the folded state at the head of the caller's branch. Min 2 s between requests (`resync-rate-limited`).

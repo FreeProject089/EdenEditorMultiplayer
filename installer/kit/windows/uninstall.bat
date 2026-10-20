@@ -21,7 +21,7 @@ if exist "%SMDIR%" rmdir "%SMDIR%" 2>nul
 if exist "%DKDIR%\EEM Launcher.lnk" del /q "%DKDIR%\EEM Launcher.lnk"
 >> "%LOG%" echo shortcuts removed
 if not "%EEM_NO_REG%"=="1" reg delete "HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\EEM" /f >nul 2>&1
-if exist "%DEST%\eem-launcher.exe" del /q "%DEST%\eem-launcher.exe"
+if exist "%DEST%\EEM.exe" del /q "%DEST%\EEM.exe"
 if exist "%DEST%\eem-server.exe" del /q "%DEST%\eem-server.exe"
 if exist "%DEST%\eem.ico" del /q "%DEST%\eem.ico"
 >> "%LOG%" echo program files removed from %DEST%

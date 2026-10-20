@@ -7,7 +7,7 @@
         -d Version=0.3.0 -d IconFile=installer\eem.ico -d Stage=<dist\.stage> -o dist\EEM-0.3.0.msi
 
   Same layout as the NSIS setup:
-    [ProgramFiles64]\EEM            eem-launcher.exe (launcher + server), launcher\src\ui, build\@EEM, docs
+    [ProgramFiles64]\EEM            EEM.exe (launcher + server), launcher\src\ui, build\@EEM, docs
     [Arma 3 folder]\@EEM            the mod (mod.cpp, addons\eem.pbo, EEM_x64.dll, logos)
     Start menu\EEM                  launcher, server, documentation
 
@@ -65,9 +65,9 @@
 
     <!-- shortcuts -->
     <Component Id="Shortcuts" Directory="AppMenuDir" Guid="*">
-      <Shortcut Id="LauncherShortcut" Name="EEM Launcher" Target="[INSTALLFOLDER]eem-launcher.exe"
+      <Shortcut Id="LauncherShortcut" Name="EEM Launcher" Target="[INSTALLFOLDER]EEM.exe"
                 Arguments="[LAUNCHERARGS]" WorkingDirectory="INSTALLFOLDER" Icon="EemIcon.ico" />
-      <Shortcut Id="ServerShortcut" Name="EEM Server (host a session)" Target="[INSTALLFOLDER]eem-launcher.exe"
+      <Shortcut Id="ServerShortcut" Name="EEM Server (host a session)" Target="[INSTALLFOLDER]EEM.exe"
                 Arguments="--eem-server --host" WorkingDirectory="INSTALLFOLDER" Icon="EemIcon.ico" />
       <Shortcut Id="DocsShortcut" Name="EEM Documentation" Target="[INSTALLFOLDER]docs" />
       <RemoveFolder Id="RemoveAppMenuDir" On="uninstall" />

@@ -128,6 +128,8 @@ missionNamespace setVariable ["EEM_ehMissionLoad", add3DENEventHandler ["OnMissi
 // - Eden display mousemove + edit/selection EHs: extra unscheduled drains.
 // Remote APPLY is unscheduled-only (collect3DENHistory); drainInbox enforces
 // this with canSuspend.
+// Native EEM UI: restore preferences, place the dock, start its refresh loop.
+[] call EEM_fnc_dockInit;
 [_url, _sessionId, _clientId, _name] call EEM_fnc_netConnect;
 // The launcher asked for a session (host or join): do it as soon as the socket is up.
 [] spawn EEM_fnc_intentApply;

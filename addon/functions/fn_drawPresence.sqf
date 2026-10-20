@@ -7,7 +7,9 @@
     //   * a bounding-box outline (or, past the box budget, a ring) on every entity
     //     they have selected, with a small name tag on the first one
     //   * an "editing" badge on the entity they are editing
-    // and all of it fades out when the peer has been silent for more than 5 s.
+    // and all of it fades out when the peer has been silent for more than 5 s, BUT ONLY with
+    // the setting EEM_presenceActiveOnly ("Show others only while they edit"). By default
+    // fn_presenceBuild keeps `seen` fresh, so every peer of the frame is drawn all the time.
     //
     // Cheap by construction: at most EEM_peerMaxBoxes outlines (12 lines each) per
     // frame across all peers, the rest degrade to one icon; boxes further than

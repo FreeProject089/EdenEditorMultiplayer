@@ -22,6 +22,9 @@
     if (_refused) exitWith { false };
     if ((_kind == "session.state") || {_kind == "session.created"}) then { [_m] call EEM_fnc_resumeStore; };
     if (!isNil "EEM_fnc_panelTap") then { [_m] call EEM_fnc_panelTap; };
+    // The session settings carry the code gate (allowInit): applied on every frame that
+    // announces them, before any op of the same frame is looked at.
+    if (_kind in ["session.state", "session.created", "lobby.state"]) then { [_m] call EEM_fnc_applySessionSettings; };
     switch (_kind) do {
         case "op.broadcast": {
             private _op = _m getOrDefault ["op", nil];
@@ -134,6 +137,7 @@
         };
         case "sync.digests.page": { [_m] call EEM_fnc_healOnDigests; };
         case "sync.entities.page": { [_m] call EEM_fnc_healOnEntities; };
+        case "sync.full.state": { [_m] call EEM_fnc_resyncRecv; };
         case "lock.warning";
         case "op.rejected": { [_m] call EEM_fnc_lockWarn; };
         case "op.overridden": { [_m] call EEM_fnc_onOverridden; };

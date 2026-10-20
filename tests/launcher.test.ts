@@ -334,6 +334,13 @@ async function test(): Promise<string> {
     assert.ok(after.modArg.split(';').indexOf('@Local One') >= 0, 'the local mod goes on the -mod= line by its folder: ' + after.modArg);
     assert.strictEqual(after.onCommandLine, 2, 'both counted on the command line');
     assert.strictEqual(after.needsPreset, 0, 'none needs the preset');
+    // Load order: move reorders the -mod= line; the first enabled mod cannot go up, an unknown key is a 404.
+    const before = after.modArg.split(';').filter((x) => x !== '@EEM');
+    const mvDown = await req(port, 'POST', '/api/mods', { move: { key: before[0] === ws ? '5551' : '@Local One', dir: 'down' } });
+    assert.strictEqual(mvDown.status, 200, 'move down answers 200, got ' + mvDown.status + ' ' + mvDown.body);
+    const moved = (JSON.parse((await req(port, 'GET', '/api/mods')).body) as { modArg: string }).modArg.split(';').filter((x) => x !== '@EEM');
+    assert.deepStrictEqual(moved, before.slice().reverse(), 'the load order changed: ' + before.join(',') + ' -> ' + moved.join(','));
+    assert.strictEqual((await req(port, 'POST', '/api/mods', { move: { key: 'nope', dir: 'up' } })).status, 404, 'moving an unknown mod is a 404');
     // A path can never be injected by a request: an unknown key is a 404, not a command line.
     const inj = await req(port, 'POST', '/api/mods', { key: 'C:\\evil;..\\x', enable: true });
     assert.strictEqual(inj.status, 404, 'an unknown key is refused, got ' + inj.status);
@@ -653,6 +660,7 @@ async function test(): Promise<string> {
       [1, 'ws://127.0.0.1:' + fakePort, 's1', 'ABC123', 'tkt_0123456789abcdef01234567', 'Alice', '#aabbcc', true, 'Stratis', 'join'], 'the intent has the agreed shape: ' + JSON.stringify(intent));
     assert.ok(intent.password === undefined && fs.readFileSync(intentFile, 'utf8').indexOf('"pw"') < 0, '1.5: no cleartext password in the order file, only a one-shot ticket');
     assert.ok(jj.argv.indexOf('-noPause') >= 0, '1.3: Play passes -noPause, got ' + JSON.stringify(jj.argv));
+    assert.ok(!jj.argv.some((x) => /^-(window|posX|posY|resX|resY|x=|y=)/i.test(x)), 'Play passes no window or resolution flag: Arma uses the players own display settings, got ' + JSON.stringify(jj.argv));
     assert.strictEqual((intent.expiresAt as number) - (intent.createdAt as number), 15 * 60 * 1000, '1.1: the order lives as long as the extension reads it (15 min)');
     assert.ok(typeof intent.createdAt === 'number', 'the intent is dated');
     assert.ok(typeof intent.expiresAt === 'number' && (intent.expiresAt as number) > (intent.createdAt as number), 'and expires, so a stale order is ignorable');
@@ -1181,7 +1189,7 @@ async function test(): Promise<string> {
     // --- structure: four primary tabs, a Help group, one server selector -------
     const navs = [...html2.matchAll(/<nav class="tabs[^"]*"[\s\S]*?<\/nav>/g)].map((m) => [...m[0].matchAll(/data-view="([a-z]+)"/g)].map((x) => x[1]));
     assert.deepStrictEqual(navs[0], ['play', 'sessions', 'mods', 'setup'], 'the rail has four primary tabs: Play, Sessions, Mods, Settings');
-    assert.deepStrictEqual(navs[1], ['logs', 'docs', 'about', 'console'], 'and a Help group: Logs, Docs, About, Console');
+    assert.deepStrictEqual(navs[1], ['server', 'logs', 'docs', 'about', 'console'], 'and a Help group: Server, Logs, Docs, About, Console');
     for (const gone of ['id="netUrl"', 'id="srvUrl"', 'id="btnHostCreate"', 'class="modes"', 'data-netmode']) {
       assert.ok(html2.indexOf(gone) < 0, 'the old ' + gone + ' is gone (one selector, one big button)');
     }
