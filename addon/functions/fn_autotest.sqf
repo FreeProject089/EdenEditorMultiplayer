@@ -1467,6 +1467,10 @@
     private _p42e = ["Tanoa", "Altis", 0, 2, true] call EEM_fnc_intentWorldPlan;
     private _p42f = ["NoSuchWorld_zz", "Altis", 0, 0, false] call EEM_fnc_intentWorldPlan;
     ["AT42a.worldPlan", (_p42a == "proceed") && {(_p42b == "proceed")} && {(_p42c == "switch")} && {(_p42d == "ask")} && {(_p42e == "giveup")} && {(_p42f == "missing")}, format ["match=%1 noWorld=%2 empty=%3 entities=%4 capped=%5 missing=%6", _p42a, _p42b, _p42c, _p42d, _p42e, _p42f]] call EEM_fnc_atCheck;
+    private _p42g = ["altis", "Altis", 5, 0, false] call EEM_fnc_intentWorldPlan;
+    private _p42h = ["Tanoa", "Altis", 0, 1, true] call EEM_fnc_intentWorldPlan;
+    private _p42i = ["Tanoa", "Altis", 4, 1, true] call EEM_fnc_intentWorldPlan;
+    ["AT42c.worldPlanCase", (_p42g == "proceed") && {(_p42h == "switch")} && {(_p42i == "ask")}, format ["caseInsensitive=%1 secondTry=%2 holdsWork=%3", _p42g, _p42h, _p42i]] call EEM_fnc_atCheck;
     private _k42 = uiNamespace getVariable ["EEM_notifyKey", ""];
     private _t42 = uiNamespace getVariable ["EEM_notifyAt", -100];
     private _s42 = uiNamespace getVariable ["EEM_notifySession", false];

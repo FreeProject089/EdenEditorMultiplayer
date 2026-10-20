@@ -839,6 +839,46 @@ async function test(): Promise<string> {
       assert.ok(String(r5.j.message).length > 20, 'with a reason the person can read');
       assert.strictEqual(spawnedBefore(), nS, 'and nothing was spawned');
       assert.ok(!fs.existsSync(intentFile), 'nor written');
+      // Terrain spelling: the session's world is normalised to the CfgWorlds class name, so
+      // -world= and the intent carry "Altis"/"VR", never "altis"/"vr".
+      for (const [given, want] of [['altis', 'Altis'], ['vr', 'VR'], ['STRATIS', 'Stratis']]) {
+        fakeJoin = () => ({ sessionId: 'sp_' + given, code: 'SPL123', world: given });
+        const rn = await play({ code: 'SPL123' });
+        assert.strictEqual(rn.status, 200, 'join on ' + given + ': ' + JSON.stringify(rn.j));
+        const argvN = rn.j.argv as string[];
+        assert.ok(argvN.indexOf('-world=' + want) >= 0 && argvN.indexOf('-editor') >= 0, given + ' -> -world=' + want + ' -editor, got ' + JSON.stringify(argvN));
+        assert.ok(argvN.indexOf('-noPause') >= 0, 'and -noPause: ' + JSON.stringify(argvN));
+        const inN = readIntent();
+        assert.deepStrictEqual([inN.world, inN.role, inN.autoEden], [want, 'join', true], 'the intent carries the exact spelling: ' + JSON.stringify(inN));
+        fs.unlinkSync(intentFile);
+      }
+      // A terrain this PC lacks, with no required mod to provide it: refused with the reason, nothing spawned.
+      fakeJoin = () => ({ sessionId: 'far', code: 'FAR123', world: 'Chernarus', requiredMods: [] });
+      const nM = spawnedBefore();
+      const rm0 = await play({ code: 'FAR123' });
+      assert.deepStrictEqual([rm0.status, rm0.j.error], [409, 'world-missing'], 'unknown terrain, no mod: ' + JSON.stringify(rm0.j));
+      assert.ok(/Chernarus/.test(String(rm0.j.message)), 'the message names the terrain');
+      assert.strictEqual(spawnedBefore(), nM, 'nothing spawned');
+      assert.ok(!fs.existsSync(intentFile), 'no intent written');
+      // The same terrain with its map mod installed and listed in requiredMods: the mod is added to -mod=.
+      fs.mkdirSync(path.join(a.dir, '@Chernarus_Map', 'addons'), { recursive: true });
+      fs.writeFileSync(path.join(a.dir, '@Chernarus_Map', 'addons', 'map.pbo'), 'PBO');
+      fakeJoin = () => ({ sessionId: 'far', code: 'FAR123', world: 'Chernarus', requiredMods: [{ mod: '@Chernarus_Map', classes: 1 }] });
+      const rm1 = await play({ code: 'FAR123' });
+      assert.strictEqual(rm1.status, 200, 'map mod installed: ' + JSON.stringify(rm1.j));
+      const modArgv = (rm1.j.argv as string[]).find((x) => /^-mod=/.test(x)) || '';
+      assert.ok(/@Chernarus_Map/.test(modArgv) && /@EEM/.test(modArgv), 'the map mod is added to -mod=: ' + modArgv);
+      assert.ok((rm1.j.argv as string[]).indexOf('-world=Chernarus') >= 0, 'on its terrain');
+      fs.unlinkSync(intentFile);
+      // "Open Eden directly" is per launch: off means the menu, on means Eden, whatever the saved default.
+      fakeJoin = () => ({ sessionId: 's1', code: 'ABC123', world: 'Stratis' });
+      const eOff = await play({ sessionId: 's1', autoEden: false });
+      assert.ok((eOff.j.argv as string[]).indexOf('-editor') < 0 && !(eOff.j.argv as string[]).some((x) => /^-world=/.test(x)), 'autoEden:false -> main menu: ' + JSON.stringify(eOff.j.argv));
+      assert.strictEqual(readIntent().autoEden, false, 'and the intent says so');
+      fs.unlinkSync(intentFile);
+      const eOn = await play({ sessionId: 's1', autoEden: true });
+      assert.ok((eOn.j.argv as string[]).indexOf('-editor') >= 0 && (eOn.j.argv as string[]).indexOf('-world=Stratis') >= 0, 'autoEden:true -> Eden on Stratis: ' + JSON.stringify(eOn.j.argv));
+      fs.unlinkSync(intentFile);
       fakeJoin = () => ({ sessionId: 's1', code: 'ABC123' });
 
       // 1.2 / 1.5 host: a concrete terrain, role:host with its fields, no cleartext password

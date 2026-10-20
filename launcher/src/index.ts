@@ -563,8 +563,17 @@ function createLauncher(opts?: LauncherOpts): {
    *  http(s), the addon accepts only ws(s). Measured: an http:// serverUrl in the
    *  intent was refused by the addon (server=(none)) and the game fell back to
    *  127.0.0.1, which only works on the server's own machine. */
+  /** The terrain as CfgWorlds spells it, from the official list and the @mods' .wrp names. */
+  function canonicalWorld(armaDir: string, w: string): { world: string; known: boolean } {
+    const hit = mods.scanTerrains(armaDir).find((x: { world: string }) => x.world.toLowerCase() === w.toLowerCase());
+    return hit ? { world: hit.world, known: true } : { world: w, known: false };
+  }
   function gameUrl(u: string): string {
-    return String(u || '').replace(/^http:\/\//i, 'ws://').replace(/^https:\/\//i, 'wss://');
+    // Only scheme://host[:port] goes to the game: a pasted ".../v1/health" would otherwise be
+    // the socket path (seen in the 2026-10-20 02:11 RPT: server=wss://...trycloudflare.com/v1/health).
+    const ws = String(u || '').replace(/^http:\/\//i, 'ws://').replace(/^https:\/\//i, 'wss://');
+    const m = /^(wss?:\/\/[^/?#]+)(?:[/?#].*)?$/i.exec(ws);
+    return m ? m[1] : ws;
   }
   /** What a create request may carry. Unknown keys are dropped, every value is bounded. */
   function lobbySettings(body: Record<string, unknown>): Record<string, unknown> {
@@ -1295,7 +1304,9 @@ function createLauncher(opts?: LauncherOpts): {
     // A session launch opens Eden when `autoEden` is on. A solo Play opens it only when the person
     // turned on "Start directly in Eden" (edenDirect, off by default) or asked for it in this request.
     const soloEden = role === 'solo' && (settings.edenDirect === true || body.editor === true);
-    const autoEden = body.autoEden !== false && body.editor !== false && (role === 'solo' ? soloEden : settings.autoEden);
+    // "Open Eden directly" is chosen per launch (checkbox, default on). An explicit value in the request
+    // wins over the saved default for a session launch; solo keeps its own opt-in.
+    const autoEden = body.autoEden !== false && body.editor !== false && (role === 'solo' ? soloEden : (body.autoEden === true ? true : settings.autoEden));
 
     // A host chooses a concrete terrain: nobody can join a session whose terrain is "whatever".
     const hostSettings = isHost ? lobbySettings(body as Record<string, unknown>) : {};
@@ -1312,7 +1323,7 @@ function createLauncher(opts?: LauncherOpts): {
 
     // The game refuses an address its own validator refuses, then silently uses 127.0.0.1.
     if (role !== 'solo') {
-      const prob = gameUrlProblem(gameUrl(config.serverUrl));
+      const prob = gameUrlProblem(String(config.serverUrl || '').replace(/^http:\/\//i, 'ws://').replace(/^https:\/\//i, 'wss://'));
       if (prob) {
         steps.push({ name: 'server', ok: false, detail: prob });
         return fail(400, 'bad-game-url', { message: prob });
@@ -1393,8 +1404,28 @@ function createLauncher(opts?: LauncherOpts): {
     // Terrain: a joiner opens the session's terrain (the server's word wins over the
     // caller's), a host the one chosen, a solo launch the caller's or the empty world.
     const world = role === 'join' ? (sessionWorld || cleanWorld(body.world)) : (role === 'host' ? hostWorld : (cleanWorld(body.world) || (role === 'solo' && soloEden ? settings.edenWorld : '')));
-    const worldOk = /^[A-Za-z0-9_]{1,40}$/.test(world) ? world : '';
+    let worldOk = /^[A-Za-z0-9_]{1,40}$/.test(world) ? world : '';
     if (world && !worldOk) steps.push({ name: 'world', ok: true, detail: 'ignored: ' + world.slice(0, 40) + ' is not a valid terrain name' });
+    // The exact CfgWorlds spelling (altis -> Altis, vr -> VR): what -world= and the intent carry.
+    // A terrain this machine does not have (no official class, no @mod with that .wrp) is only
+    // playable if one of the session's required mods is installed; otherwise Eden would open on
+    // some other map, so a join is refused here with the reason (override: anyTerrain).
+    let worldKnown = false;
+    if (worldOk) {
+      const canon = canonicalWorld(arma.dir, worldOk);
+      worldKnown = canon.known;
+      if (canon.world !== worldOk) steps.push({ name: 'world', ok: true, detail: 'terrain spelled as the game knows it: ' + worldOk + ' -> ' + canon.world });
+      worldOk = canon.world;
+      if (!worldKnown) {
+        const kn = knownModFolders(arma.dir);
+        const haveMod = sessionMods.some((m) => kn.has(String((m && (m.mod || m.name)) || '').toLowerCase()));
+        if (!haveMod && role === 'join' && autoEden && body.anyTerrain !== true) {
+          steps.push({ name: 'world', ok: false, detail: 'terrain ' + worldOk + ' is not installed and no required mod provides it' });
+          return fail(409, 'world-missing', { message: 'The terrain ' + worldOk + ' is not installed on this PC (no official map and no enabled mod provides it). Install or enable the map mod, then join again.', world: worldOk, sessionId: joinSession, code: joinCode });
+        }
+        steps.push({ name: 'world', ok: true, detail: 'WARNING terrain ' + worldOk + ' not found in the game files or @mods; relying on the session mods' });
+      }
+    }
     if (role === 'join' && autoEden && !worldOk && body.anyTerrain !== true) {
       steps.push({ name: 'world', ok: false, detail: 'the session does not say which terrain it is played on' });
       return fail(409, 'world-unknown', { message: 'This session does not say which terrain it uses, so Eden cannot be opened on the right one. Ask the host, or start Eden on the terrain yourself and join from there.', sessionId: joinSession, code: joinCode });

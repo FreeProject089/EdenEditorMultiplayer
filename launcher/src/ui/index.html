@@ -206,6 +206,9 @@
         </article>
 
         <!-- step 2: what do you want to do? Three choices, one big button. -->
+        <label class="check-line" id="edenDirectLine">
+          <input type="checkbox" data-eden-direct checked /> <span data-i18n="launcher.play.edenDirect">Ouvrir Eden directement dans la session, sur son terrain</span>
+        </label>
         <div class="cols cols--play" id="playCols" role="radiogroup" data-i18n-aria="launcher.play.choose" aria-label="Que voulez-vous faire ?">
 
           <article class="sheet sheet--form pcard" id="cardJoin" data-mode="join">
@@ -369,6 +372,9 @@
               <label class="field" id="passwordField" hidden>
                 <span data-i18n="launcher.sessions.password">Mot de passe</span>
                 <input class="input" id="joinPassword" type="password" placeholder="••••" autocomplete="off" />
+              </label>
+              <label class="check-line">
+                <input type="checkbox" data-eden-direct checked /> <span data-i18n="launcher.play.edenDirect">Ouvrir Eden directement dans la session, sur son terrain</span>
               </label>
               <button class="btn btn--primary btn--wide" id="btnJoinCode" type="button" data-i18n="launcher.sessions.join">Rejoindre</button>
               <p class="status" id="joinStatus" role="status" hidden></p>

@@ -277,3 +277,18 @@ Non vérifié dans le moteur : l'étiquette `[copie]` et le masquage des sélect
 `branch merge trial into main`, the one on `main` receives the objects; (3) in a terminal: `eem status`, `eem who`, `eem branch list` (game
 connected, launcher started with `EEM_ADMIN_TOKEN`); (4) browser: launcher > Console > Command line. Not verified in the engine: the
 `[copy]` label and hiding the selections of people on another copy (`fn_presenceBuild.sqf`).
+
+## Open Eden directly: the RPT lines that prove each step
+
+Tick "Open Eden directly in the session, on its terrain" (on by default) in the launcher before Join or Host. Then read the newest `%LOCALAPPDATA%\Arma 3\arma3_x64_*.rpt`. Each step leaves one line; the first missing line is where it broke.
+
+| Step | RPT line | If missing |
+|---|---|---|
+| Command line | `arma3_x64.exe -noSplash -skipIntro -noPause -editor -world=<Terrain> -mod=@EEM...` (the terrain is spelled as CfgWorlds spells it, e.g. `Altis`, `VR`) | The launcher refused or the box was unticked (menu start). `world-missing` = the map mod is not installed here. |
+| Order read | `[EEM] intent: role=join ... world=<Terrain> autoEden=true` | The order file was not found: wrong `-name` profile, older than 15 min, or a new profile stuck on the Welcome screen. |
+| Eden open | `[EEM] launch: eden-open` | The window had no focus and the load stalled: click the Arma window. |
+| Terrain decision | `[EEM] intentApply: world plan=proceed want=<T> have=<T>` | `plan=switch` then `switching terrain A -> B`: Eden restarts on B by itself and applies the order again. `ask` = the scenario holds work, press Retry. `missing`/`giveup` = a `[EEM] launch: failed world-...` line follows. |
+| Request sent | `[EEM] intentApply: start role=join server=ws://...` | After a `switch` this line appears only after the restart (a second `launch: eden-open`). |
+| In session | `[EEM] launch: in-session <sessionId>` | `launch: failed server-unreachable / refused / no-answer` names the cause. |
+
+What only a real launch confirms: that `-world=<Terrain> -editor` skips the menus on a modded terrain, and that the switch path (`plan=switch`) restarts Eden and then joins.

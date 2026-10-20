@@ -805,7 +805,7 @@ function playOutcome(r) {
 
 const JOIN_ERRORS = ['wrong-password', 'bad-code', 'session-full', 'unknown-session', 'missing-mods', 'world-mismatch',
   'incompatible-eem', 'rate-limited', 'arma-running', 'intent-pending', 'lan-exited', 'lan-not-ready', 'timeout', 'arma-not-found', 'admin-denied', 'eem-server-unreachable', 'mod-not-installed', 'spawn-failed',
-  'world-required', 'world-unknown', 'bad-game-url', 'certificate-rejected', 'install-failed', 'server-unavailable', 'no-launch'];
+  'world-required', 'world-unknown', 'world-missing', 'bad-game-url', 'certificate-rejected', 'install-failed', 'server-unavailable', 'no-launch'];
 
 /** A refused join, in words: the reason for the code, then what the server (or
  *  the failing step) said about it. The raw code stays behind "Details". */
@@ -869,7 +869,27 @@ async function doJoin(payload, meta, ui) {
 
 /** Every launch goes through here: the payload is kept (in memory only) so
  *  "Retry" can send exactly the same thing, and the launch card starts. */
+function edenDirectChecked() {
+  const b = document.querySelector('[data-eden-direct]');
+  return b ? b.checked : true;
+}
+function wireEdenDirect() {
+  const boxes = Array.prototype.slice.call(document.querySelectorAll('[data-eden-direct]'));
+  let v = true;
+  try { v = localStorage.getItem('eem.edenDirect') !== '0'; } catch (_) { /* default on */ }
+  boxes.forEach((b) => {
+    b.checked = v;
+    b.addEventListener('change', () => {
+      boxes.forEach((o) => { o.checked = b.checked; });
+      try { localStorage.setItem('eem.edenDirect', b.checked ? '1' : '0'); } catch (_) { /* per-viewer convenience */ }
+    });
+  });
+}
 async function sendPlay(payload) {
+  // "Open Eden directly" (per launch, default on) rides on every session launch.
+  if (payload && (payload.sessionId || payload.code || payload.role === 'host' || payload.host === true) && payload.autoEden === undefined) {
+    payload = Object.assign({}, payload, { autoEden: edenDirectChecked() });
+  }
   state.lastPlay = { payload: Object.assign({}, payload) };
   const r = await post('/api/play', payload, 90000);
   noteLaunch(r);
@@ -2793,6 +2813,7 @@ function init() {
   $('#btnUninstall').addEventListener('click', (e) => confirmClick(e.currentTarget, () => busy(e.currentTarget, doUninstall)));
   $('#btnOpenFolder').addEventListener('click', (e) => busy(e.currentTarget, openGameFolder));
   wireNet();
+  wireEdenDirect();
   wireServers();
   $('#btnGameFolder').addEventListener('click', () => toggleGameFolder(!state.gameFolderOpen));
   $('#btnGameFolderSave').addEventListener('click', saveGameFolder);
