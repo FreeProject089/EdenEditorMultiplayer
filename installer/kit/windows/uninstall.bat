@@ -15,10 +15,12 @@ echo Removed %ARMA%\@EEM
 >> "%LOG%" echo removed %ARMA%\@EEM
 :skipmod
 if exist "%SMDIR%\EEM Launcher.lnk" del /q "%SMDIR%\EEM Launcher.lnk"
+if exist "%SMDIR%\EEM.lnk" del /q "%SMDIR%\EEM.lnk"
 if exist "%SMDIR%\EEM Server (host a session).lnk" del /q "%SMDIR%\EEM Server (host a session).lnk"
 if exist "%SMDIR%\Uninstall EEM.lnk" del /q "%SMDIR%\Uninstall EEM.lnk"
 if exist "%SMDIR%" rmdir "%SMDIR%" 2>nul
 if exist "%DKDIR%\EEM Launcher.lnk" del /q "%DKDIR%\EEM Launcher.lnk"
+if exist "%DKDIR%\EEM.lnk" del /q "%DKDIR%\EEM.lnk"
 >> "%LOG%" echo shortcuts removed
 if not "%EEM_NO_REG%"=="1" reg delete "HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\EEM" /f >nul 2>&1
 if exist "%DEST%\EEM.exe" del /q "%DEST%\EEM.exe"

@@ -240,6 +240,7 @@ function summary(failed) {
   add('EEM app (all-in-one)', path.join(dist, 'EEM-win-x64.exe'));
   add('server (Windows)', path.join(dist, 'eem-server-win-x64.exe'));
   add('server (Linux)', path.join(dist, 'eem-server-linux-x64'));
+  add('EEM app (Linux)', path.join(dist, 'eem-linux-x64'));
   add('server (Linux tar.gz)', path.join(dist, 'eem-server-' + V + '-linux.tar.gz'));
   add('tester zip', path.join(dist, 'EEM-' + V + '.zip'));
   add('extension DLL', path.join(root, 'build', 'dll', 'EEM_x64.dll'));

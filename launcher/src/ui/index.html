@@ -6,6 +6,7 @@
 <!-- Per-process CSRF token, substituted by the launcher when it serves this
      page. Every mutating request must send it back in x-eem-csrf. -->
 <meta name="eem-csrf" content="__EEM_CSRF__" />
+<meta name="eem-ui-build" content="__EEM_UI_BUILD__" />
 <title>EEM — Eden Editor Multiplayer</title>
 <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg" />
 <link rel="icon" type="image/png" sizes="512x512" href="/assets/favicon.png" />
@@ -740,6 +741,20 @@
                 <dt data-i18n="launcher.foot.client">CLIENT</dt><dd id="footClient" class="mono">—</dd>
                 <dt data-i18n="launcher.foot.server">SERVEUR</dt><dd id="footServer" class="mono">—</dd>
               </dl>
+              <div class="btnrow btnrow--tight" id="shortcutRow" hidden>
+                <h3 class="sheet__sub" data-i18n="launcher.shortcut.title">Desktop shortcut</h3>
+                <button class="btn btn--ghost btn--sm" id="btnShortcut" type="button" data-i18n="launcher.shortcut.create">Create desktop shortcut</button>
+                <span class="hint" id="shortcutState" role="status"></span>
+              </div>
+              <div class="armalist" id="armaInstalls">
+                <div class="btnrow btnrow--tight">
+                  <h3 class="sheet__sub" data-i18n="launcher.arma.found">Arma 3 installs found</h3>
+                  <button class="btn btn--ghost btn--sm" id="btnArmaRescan" type="button" data-i18n="launcher.arma.rescan">Rescan</button>
+                  <button class="btn btn--ghost btn--sm" id="btnArmaBrowse" type="button" data-i18n="launcher.arma.browse">Browse…</button>
+                </div>
+                <ul class="armalist__rows" id="armaRows"></ul>
+                <p class="status" id="armaListStatus" role="status" hidden></p>
+              </div>
               <div class="folderform" id="gameFolderForm" hidden>
                 <label class="field">
                   <span data-i18n="launcher.foot.folderLabel">Dossier d'Arma 3</span>
@@ -1007,6 +1022,12 @@
   </div>
 </div>
 
+<dialog class="sheet armaprompt" id="armaPrompt" aria-labelledby="armaPromptTitle">
+  <h2 class="sheet__title" id="armaPromptTitle" data-i18n="launcher.arma.promptTitle">Several Arma 3 installs found</h2>
+  <p class="hint" data-i18n="launcher.arma.promptBody">Pick the one EEM should use. You can change it later in Settings.</p>
+  <ul class="armalist__rows" id="armaPromptRows"></ul>
+  <div class="btnrow btnrow--tight"><button class="btn btn--ghost btn--sm" id="btnArmaPromptLater" type="button" data-i18n="launcher.arma.later">Decide later</button></div>
+</dialog>
 <div class="toasts" id="toasts" aria-live="polite"></div>
 <div class="railtip" id="railTip" role="tooltip" hidden></div>
 

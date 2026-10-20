@@ -40,14 +40,14 @@ const REQUIRED = [
   'windows/start-server.bat', 'windows/start-launcher.bat', 'windows/eem-server.exe', 'windows/EEM.exe', 'windows/eem.ico',
   'windows/find-arma.ps1', 'windows/make-shortcut.ps1',
   'windows/mod/@EEM/mod.cpp', 'windows/mod/@EEM/addons/eem.pbo', 'windows/mod/@EEM/EEM_x64.dll',
-  'linux/eem-server', 'linux/install.sh', 'linux/uninstall.sh', 'linux/start.sh', 'linux/eem-server.service',
+  'linux/eem-server', 'linux/eem', 'linux/eem.png', 'linux/install-app.sh', 'linux/uninstall-app.sh', 'linux/install.sh', 'linux/uninstall.sh', 'linux/start.sh', 'linux/eem-server.service',
   'linux/server-js/eem-server.js', 'linux/server-js/eem-server.example.json',
   'docker/Dockerfile', 'docker/docker-compose.yml', 'docker/.env.example',
   'cli/eem.bat', 'cli/eem.sh', 'cli/tools/eem.cjs', 'cli/launcher/src/ui/components/commands.js',
   'LICENSE', 'docs/legal/TERMS.md', 'docs/legal/PRIVACY.md', 'docs/legal/TERMS_FR.md', 'docs/legal/PRIVACY_FR.md',
   'docs/INSTALL_WINDOWS.md', 'docs/INSTALL_LINUX.md', 'docs/SERVER.md', 'docs/TESTERS.md', 'docs/COMMANDS.md', 'docs/TROUBLESHOOTING.md'
 ];
-const isExec = (rel) => /\.sh$/.test(rel) || rel === 'linux/eem-server';
+const isExec = (rel) => /\.sh$/.test(rel) || rel === 'linux/eem-server' || rel === 'linux/eem';
 
 function extract(entries, to) {
   for (const e of entries) {
@@ -168,8 +168,8 @@ async function installTest(entries) {
   check(r.status === 0, 'install.bat exit 0' + (r.status ? '\n' + r.stdout + r.stderr : ''));
   for (const f of ['mod.cpp', 'addons/eem.pbo', 'EEM_x64.dll']) check(fs.existsSync(path.join(arma, '@EEM', f)), 'install: <Arma>/@EEM/' + f);
   for (const f of ['EEM.exe', 'eem-server.exe', 'eem.ico', 'uninstall.bat']) check(fs.existsSync(path.join(env.EEM_DEST, f)), 'install: program folder has ' + f);
-  const lnks = ['EEM Launcher.lnk', 'EEM Server (host a session).lnk', 'Uninstall EEM.lnk'].map((n) => path.join(env.EEM_SHORTCUTS_DIR, n));
-  check(lnks.every((l) => fs.existsSync(l)) && fs.existsSync(path.join(env.EEM_DESKTOP_DIR, 'EEM Launcher.lnk')), 'install: 3 Start menu shortcuts + desktop shortcut');
+  const lnks = ['EEM.lnk', 'EEM Server (host a session).lnk', 'Uninstall EEM.lnk'].map((n) => path.join(env.EEM_SHORTCUTS_DIR, n));
+  check(lnks.every((l) => fs.existsSync(l)) && fs.existsSync(path.join(env.EEM_DESKTOP_DIR, 'EEM.lnk')), 'install: 3 Start menu shortcuts + desktop shortcut');
   const ic = spawnSync('powershell.exe', ['-NoProfile', '-Command', "(New-Object -ComObject WScript.Shell).CreateShortcut('" + lnks[0] + "').IconLocation"], { encoding: 'utf8' });
   check(/eem\.ico/i.test(ic.stdout), 'install: the launcher shortcut uses eem.ico (' + ic.stdout.trim() + ')');
   const log = path.join(env.EEM_STATE, 'install.log');
@@ -189,7 +189,7 @@ async function installTest(entries) {
   for (let i = 0; i < 20 && fs.existsSync(env.EEM_DEST); i++) await sleep(250);
   check(!fs.existsSync(path.join(arma, '@EEM')), 'uninstall: <Arma>/@EEM removed');
   check(!fs.existsSync(env.EEM_DEST), 'uninstall: program folder removed');
-  check(!fs.existsSync(env.EEM_SHORTCUTS_DIR) && !fs.existsSync(path.join(env.EEM_DESKTOP_DIR, 'EEM Launcher.lnk')), 'uninstall: shortcuts removed');
+  check(!fs.existsSync(env.EEM_SHORTCUTS_DIR) && !fs.existsSync(path.join(env.EEM_DESKTOP_DIR, 'EEM.lnk')), 'uninstall: shortcuts removed');
   check(fs.existsSync(path.join(arma, 'arma3_x64.exe')), 'uninstall: the Arma folder itself is untouched');
   fs.rmSync(t, { recursive: true, force: true });
 }
@@ -218,12 +218,16 @@ async function installersTest(entries) {
   check(r.status === 11, 'installer: a silent install without --accept-terms/--accept-privacy is refused (exit ' + r.status + ')');
   check(!fs.existsSync(path.join(prog, 'EEM.exe')), 'installer: nothing was written without consent');
 
-  r = run(['--mode', 'install', '--quiet', '--accept-terms', '--accept-privacy', '--dir', prog, '--lang', 'en', '--log', path.join(t, 'bi.log')]);
+  const deskDir = spawnSync('powershell.exe', ['-NoProfile', '-Command', '[Environment]::GetFolderPath("Desktop")'], { encoding: 'utf8' }).stdout.trim();
+  const deskLnk = path.join(deskDir, 'EEM.lnk');
+  const hadDesk = fs.existsSync(deskLnk); // never delete a shortcut that was there before this test
+  r = run(['--mode', 'install', '--quiet', '--accept-terms', '--accept-privacy', '--dir', prog, '--lang', 'en', '--shortcuts', 'desktop,startmenu', '--log', path.join(t, 'bi.log')]);
   check(r.status === 0, 'installer: silent install exit 0' + (r.status ? '\n' + r.stdout + r.stderr : ''));
   for (const f of ['EEM.exe', 'build/@EEM/mod.cpp', 'build/@EEM/addons/eem.pbo', 'build/@EEM/EEM_x64.dll', 'TERMS.md', 'PRIVACY.md', 'TERMS_FR.md', 'PRIVACY_FR.md', 'LICENSE.txt', 'docs/legal/TERMS.md', 'setup/finish-setup.cmd', 'setup/open-firewall.cmd', 'setup/get-cloudflared.cmd', 'setup/find-arma.ps1', 'uninstall.exe']) {
     check(fs.existsSync(path.join(prog, f)), 'installer: installed ' + f);
   }
   check(spawnSync('reg', ['query', regKey], { encoding: 'utf8' }).status === 0, 'installer: Apps & features entry written');
+  check(fs.existsSync(deskLnk), 'installer: desktop shortcut "EEM" created (' + deskLnk + ')');
 
   // the finish step: legacy cleanup, Arma detection by argument, the mod copy, the Start menu entry
   r = ps('finish-setup.ps1', ['-Quiet', '-Arma', arma]);
@@ -245,6 +249,29 @@ async function installersTest(entries) {
   check(r.status === 0 && /github\.com\/cloudflare\/cloudflared\/releases\/download/.test(r.stdout), 'get-cloudflared: -DryRun names the official release and downloads nothing');
   check(/\$Sha256 = '[0-9a-f]{64}'/.test(fs.readFileSync(path.join(prog, 'setup', 'get-cloudflared.ps1'), 'utf8')), 'get-cloudflared: a SHA-256 is pinned');
 
+  // the installed EEM.exe serves the NEWEST launcher: version, build id and every page of this release
+  {
+    const lport = await freePort();
+    const lch = spawn(path.join(prog, 'EEM.exe'), ['--no-app', '--port', String(lport)], { stdio: 'ignore', windowsHide: true });
+    lch.on('error', () => {});
+    let pg = null; for (let i = 0; i < 60 && !pg; i++) { pg = await get(lport, '/api/ping'); if (!pg) await sleep(250); }
+    const pj = pg && pg.status === 200 ? JSON.parse(pg.body) : null;
+    check(pj && pj.launcher === V, 'installed EEM.exe serves launcher version ' + V + ' (' + (pj ? pj.launcher : 'no answer') + ')');
+    const idx = await get(lport, '/'), js = await get(lport, '/launcher.js'), tr = await get(lport, '/i18n.js');
+    const html = idx ? idx.body : '', all = html + (js ? js.body : '') + (tr ? tr.body : '');
+    for (const [label, mark] of [['Server page', 'id="view-server"'], ['command reference', 'id="cmdCard"'], ['Arma chooser', 'id="armaPrompt"'], ['Arma rescan', 'id="btnArmaRescan"'],
+      ['mods load order', 'launcher.mods.order'], ['Legal section', 'launcher.docs.group.legal'], ['ui build id', 'name="eem-ui-build" content="' + (pj ? pj.ui : '?') + '"']]) {
+      check(all.includes(mark), 'installed EEM.exe serves the ' + label);
+    }
+    check(/\/launcher\.js\?v=/.test(html), 'installed EEM.exe versions its asset URLs');
+    const vv = await get(lport, '/api/version');
+    check(vv && vv.status === 200 && JSON.parse(vv.body).launcher === V, 'installed EEM.exe reports launcher ' + V + ' on /api/version');
+    // a second start on the same port reuses it instead of failing
+    const second = spawnSync(path.join(prog, 'EEM.exe'), ['--no-app', '--port', String(lport)], { encoding: 'utf8', timeout: 30000 });
+    check(second.status === 0 && /reusing it/.test(second.stdout || ''), 'a second EEM.exe on the same port reuses the running one (exit ' + second.status + ')');
+    spawnSync('taskkill', ['/PID', String(lch.pid), '/T', '/F']); await sleep(500);
+  }
+
   // the installed EEM.exe is the server too
   const port = await freePort(), data = path.join(t, 'sdata');
   const child = spawn(path.join(prog, 'EEM.exe'), ['--eem-server', '--port', String(port), '--data', data], { stdio: 'ignore', windowsHide: true });
@@ -261,6 +288,7 @@ async function installersTest(entries) {
   check(r.status === 0, 'installer: silent uninstall exit 0' + (r.status ? '\n' + r.stdout + r.stderr : ''));
   for (let i = 0; i < 40 && fs.existsSync(path.join(prog, 'EEM.exe')); i++) await sleep(250);
   check(!fs.existsSync(path.join(prog, 'EEM.exe')), 'installer: uninstall removed EEM.exe');
+  check(hadDesk || !fs.existsSync(deskLnk), 'installer: uninstall removed the desktop shortcut');
   check(spawnSync('reg', ['query', regKey], { encoding: 'utf8' }).status !== 0, 'installer: uninstall removed the Apps & features entry');
   fs.rmSync(t, { recursive: true, force: true });
 }

@@ -1,7 +1,8 @@
 @echo off
 setlocal EnableExtensions
 rem EEM per-user installer. No administrator rights needed.
-rem   install.bat [/ARMA "D:\Games\Arma 3"] [/DEST "dir"] [/NOSHORTCUTS] [/DESKTOP] [/Q] [/NOMOD]
+rem   install.bat [/ARMA "D:\Games\Arma 3"] [/DEST "dir"] [/NOSHORTCUTS] [/NODESKTOP] [/Q] [/NOMOD]
+rem   A desktop shortcut "EEM" (with the EEM icon) is created unless /NODESKTOP or /NOSHORTCUTS.
 rem   /ARMA  Arma 3 folder (the one with arma3_x64.exe); otherwise found automatically, or asked
 rem   /DEST  where the launcher and server go (default %LOCALAPPDATA%\Programs\EEM)
 rem   /Q     quiet: never ask, fail instead
@@ -11,7 +12,7 @@ set "ARMA="
 set "DEST="
 set "QUIET=0"
 set "NOSC=0"
-set "DESK=0"
+set "DESK=1"
 set "NOMOD=0"
 set "ACCEPT=0"
 :args
@@ -21,6 +22,7 @@ if /i "%~1"=="/DEST" set "DEST=%~2" & shift & shift & goto args
 if /i "%~1"=="/Q" set "QUIET=1" & shift & goto args
 if /i "%~1"=="/NOSHORTCUTS" set "NOSC=1" & shift & goto args
 if /i "%~1"=="/DESKTOP" set "DESK=1" & shift & goto args
+if /i "%~1"=="/NODESKTOP" set "DESK=0" & shift & goto args
 if /i "%~1"=="/NOMOD" set "NOMOD=1" & shift & goto args
 if /i "%~1"=="/ACCEPT" set "ACCEPT=1" & shift & goto args
 if "%~1"=="/?" goto usage
@@ -83,6 +85,13 @@ call :log "mod -> %ARMA%\@EEM"
 :moddone
 
 rem ---- 3. launcher and server
+rem An EEM.exe still running keeps serving its OLD pages and blocks the copy: stop it, drop old binaries and the
+rem browser caches of the app window, so an upgrade really shows the new version.
+if not "%EEM_NO_REG%"=="1" taskkill /im EEM.exe /f >nul 2>nul
+if exist "%DEST%\eem-launcher.exe" del /q "%DEST%\eem-launcher.exe"
+if exist "%DEST%\eem-launcher-win-x64.exe" del /q "%DEST%\eem-launcher-win-x64.exe"
+for %%D in ("Cache" "Code Cache" "GPUCache" "Service Worker" "Default\Cache" "Default\Code Cache" "Default\GPUCache" "Default\Service Worker") do if exist "%LOCALAPPDATA%\EEM\app-profile\%%~D" rmdir /s /q "%LOCALAPPDATA%\EEM\app-profile\%%~D"
+if exist "%LOCALAPPDATA%\EEM\app-profile\.eem-build" del /q "%LOCALAPPDATA%\EEM\app-profile\.eem-build"
 if not exist "%DEST%" mkdir "%DEST%"
 copy /Y "%HERE%EEM.exe" "%DEST%\" >nul
 if errorlevel 1 echo ERROR: could not write to "%DEST%". Is EEM.exe running? & call :log "copy exe failed" & exit /b 5
@@ -100,12 +109,13 @@ if not defined DKDIR set "DKDIR=%USERPROFILE%\Desktop"
 if "%NOSC%"=="1" goto scdone
 set "LARGS="
 if "%NOMOD%"=="0" set "LARGS=--arma ""%ARMA%\arma3_x64.exe"""
-powershell -NoProfile -ExecutionPolicy Bypass -File "%HERE%make-shortcut.ps1" -Link "%SMDIR%\EEM Launcher.lnk" -Target "%DEST%\EEM.exe" -Arguments "%LARGS%" -Icon "%DEST%\eem.ico" -WorkDir "%DEST%"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%HERE%make-shortcut.ps1" -Link "%SMDIR%\EEM.lnk" -Target "%DEST%\EEM.exe" -Arguments "%LARGS%" -Icon "%DEST%\eem.ico" -WorkDir "%DEST%"
 powershell -NoProfile -ExecutionPolicy Bypass -File "%HERE%make-shortcut.ps1" -Link "%SMDIR%\EEM Server (host a session).lnk" -Target "%DEST%\eem-server.exe" -Arguments "--host" -Icon "%DEST%\eem.ico" -WorkDir "%DEST%"
 powershell -NoProfile -ExecutionPolicy Bypass -File "%HERE%make-shortcut.ps1" -Link "%SMDIR%\Uninstall EEM.lnk" -Target "%DEST%\uninstall.bat" -Icon "%DEST%\eem.ico" -WorkDir "%DEST%"
 call :log "shortcuts -> %SMDIR%"
 echo Start menu: %SMDIR%
-if "%DESK%"=="1" powershell -NoProfile -ExecutionPolicy Bypass -File "%HERE%make-shortcut.ps1" -Link "%DKDIR%\EEM Launcher.lnk" -Target "%DEST%\EEM.exe" -Arguments "%LARGS%" -Icon "%DEST%\eem.ico" -WorkDir "%DEST%"
+if exist "%DKDIR%\EEM Launcher.lnk" del /q "%DKDIR%\EEM Launcher.lnk"
+if "%DESK%"=="1" powershell -NoProfile -ExecutionPolicy Bypass -File "%HERE%make-shortcut.ps1" -Link "%DKDIR%\EEM.lnk" -Target "%DEST%\EEM.exe" -Arguments "%LARGS%" -Icon "%DEST%\eem.ico" -WorkDir "%DEST%"
 if "%DESK%"=="1" call :log "shortcut -> %DKDIR%"
 :scdone
 
@@ -128,7 +138,7 @@ echo Start Arma 3 WITHOUT BattlEye (the mod is not signed). Never share admin.to
 exit /b 0
 
 :usage
-echo Usage: install.bat [/ARMA "folder"] [/DEST "folder"] [/NOSHORTCUTS] [/DESKTOP] [/NOMOD] [/Q] [/ACCEPT]
+echo Usage: install.bat [/ARMA "folder"] [/DEST "folder"] [/NOSHORTCUTS] [/NODESKTOP] [/NOMOD] [/Q] [/ACCEPT]
 exit /b 1
 
 :log

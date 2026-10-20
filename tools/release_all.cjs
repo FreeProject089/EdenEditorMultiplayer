@@ -89,6 +89,8 @@ const modSrc = need(path.join(root, 'build', '@EEM', 'mod.cpp')) && path.join(ro
 
 // ---- linux/
 put('linux/eem-server', fs.readFileSync(need(path.join(dist, 'eem-server-linux-x64'))));
+put('linux/eem', fs.readFileSync(need(path.join(dist, 'eem-linux-x64')))); // the app (UI + server)
+put('linux/eem.png', fs.readFileSync(need(path.join(root, 'launcher', 'src', 'ui', 'assets', 'favicon.png'))));
 kitTree('linux', 'linux/');
 for (const t of untar(fs.readFileSync(need(path.join(dist, 'eem-server-' + V + '-linux.tar.gz'))))) {
   const rel = t.name.split('/').slice(1).join('/');
@@ -140,7 +142,7 @@ const sums = listFiles(outDir).filter((f) => rels(f) !== 'SHA256SUMS')
 fs.writeFileSync(path.join(outDir, 'SHA256SUMS'), sums.join('\n') + '\n');
 
 // ---- the zip, with unix modes
-const EXEC = (rel) => /\.sh$/.test(rel) || rel === 'linux/eem-server';
+const EXEC = (rel) => /\.sh$/.test(rel) || rel === 'linux/eem-server' || rel === 'linux/eem';
 const STORED = /\.(msi|exe|zip|gz|pbo)$/i; // already compressed or not worth the time
 const top = 'EEM-' + V + '/';
 const entries = listFiles(outDir).map((f) => ({

@@ -29,7 +29,7 @@ locales_dir = "installer-locales"
 [install]
 main_exe         = "EEM.exe"
 create_shortcuts = true
-desktop_shortcut = false
+desktop_shortcut = true    # a desktop shortcut "EEM" with the EEM icon; ticked by default, optional on the Location page
 autostart        = false
 
 [[components]]

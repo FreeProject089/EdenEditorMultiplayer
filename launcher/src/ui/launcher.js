@@ -274,7 +274,7 @@ function setSettingsTab(name) {
   try { localStorage.setItem(SETTAB_KEY, tab); } catch (_) { /* not persisted */ }
   if (tab === 'network') loadNet();
   else if (tab === 'advanced') loadAdmin();
-  else if (tab === 'game') loadInstall();
+  else if (tab === 'game') { loadInstall(); loadArmaInstalls(); loadShortcut(); }
 }
 
 /** Check marks inside the pre-flight rows. */
@@ -457,12 +457,25 @@ function setServerState(up) {
   }
 }
 
+/** This page was served by an older process or came from a cache: reload once to get the current pages. */
+function checkUiBuild(v) {
+  try {
+    const m = document.querySelector('meta[name="eem-ui-build"]');
+    const mine = m ? m.content : '';
+    if (!v || !v.ui || !mine || mine === v.ui || mine.indexOf('__') === 0) return;
+    if (sessionStorage.getItem('eem-ui-reload') === v.ui) return; // once per build, never a loop
+    sessionStorage.setItem('eem-ui-reload', v.ui);
+    location.reload();
+  } catch (_) { /* no storage: leave the page as it is */ }
+}
+
 async function loadVersions() {
   const t0 = performance.now();
   try {
     const v = await api('/api/version');
     const ms = Math.round(performance.now() - t0);
     state.client = v;
+    checkUiBuild(v);
     $('#footClient').textContent = t('launcher.foot.launcherV', v.launcher);
     $('#heroVersion').textContent = 'v' + v.launcher;
     if (v.reachable && v.server) {
@@ -805,7 +818,7 @@ function playOutcome(r) {
 }
 
 const JOIN_ERRORS = ['wrong-password', 'bad-code', 'session-full', 'unknown-session', 'missing-mods', 'world-mismatch',
-  'incompatible-eem', 'rate-limited', 'arma-running', 'intent-pending', 'lan-exited', 'lan-not-ready', 'timeout', 'arma-not-found', 'admin-denied', 'eem-server-unreachable', 'mod-not-installed', 'spawn-failed',
+  'incompatible-eem', 'rate-limited', 'arma-running', 'intent-pending', 'lan-exited', 'lan-not-ready', 'lan-firewall', 'timeout', 'arma-not-found', 'admin-denied', 'eem-server-unreachable', 'mod-not-installed', 'spawn-failed',
   'world-required', 'world-unknown', 'world-missing', 'bad-game-url', 'certificate-rejected', 'install-failed', 'server-unavailable', 'no-launch'];
 
 /** A refused join, in words: the reason for the code, then what the server (or
@@ -2107,6 +2120,104 @@ async function saveGameFolder() {
   });
 }
 
+/* ── Desktop shortcut (Settings > Game) ── */
+async function loadShortcut() {
+  const row = $('#shortcutRow');
+  if (!row) return;
+  try {
+    const r = await api('/api/desktop-shortcut');
+    row.hidden = !r.supported;
+    $('#shortcutState').textContent = r.exists ? t('launcher.shortcut.exists') : '';
+    $('#btnShortcut').disabled = !r.supported;
+  } catch (_) { row.hidden = true; }
+}
+
+async function createShortcut() {
+  await busy($('#btnShortcut'), async () => {
+    try {
+      await post('/api/desktop-shortcut', {});
+      toast(t('launcher.shortcut.done'), 'ok');
+    } catch (e) {
+      toast(t('launcher.failed', errText(e)), 'err');
+    }
+    await loadShortcut();
+  });
+}
+
+/* ── Arma 3 installs found (Settings > Game, and a one-time prompt on first run) ── */
+/** One row per install: path, drive, build, a Steam main badge, "Use this one". */
+function armaRow(x, onUse) {
+  const li = el('li', 'armarow');
+  li.appendChild(el('span', 'mono armarow__path', x.path));
+  const bits = [x.drive || '', x.version || ''].filter(Boolean).join(' · ');
+  if (bits) li.appendChild(el('span', 'armarow__meta', bits));
+  if (x.steamMain) { const b = el('span', 'chip', t('launcher.arma.steamMain')); b.dataset.state = 'info'; li.appendChild(b); }
+  if (x.chosen) { const b = el('span', 'chip', t('launcher.arma.inUse')); b.dataset.state = 'up'; li.appendChild(b); }
+  else {
+    const btn = el('button', 'btn btn--primary btn--sm', t('launcher.arma.use'));
+    btn.type = 'button';
+    btn.addEventListener('click', () => onUse(x.path, btn));
+    li.appendChild(btn);
+  }
+  return li;
+}
+
+async function loadArmaInstalls() {
+  const rows = $('#armaRows');
+  const st = $('#armaListStatus');
+  if (!rows) return null;
+  setStatus(st, 'busy', t('launcher.arma.scanning'));
+  try {
+    const r = await api('/api/arma/installs');
+    state.armaInstalls = r;
+    rows.replaceChildren();
+    if (!r.installs.length) rows.appendChild(el('li', 'hint', t('launcher.arma.none')));
+    for (const x of r.installs) rows.appendChild(armaRow(x, chooseArma));
+    setStatus(st, '', '');
+    return r;
+  } catch (e) {
+    setStatus(st, 'err', t('launcher.failed', errText(e)));
+    return null;
+  }
+}
+
+/** Persist the choice. The launcher applies it from the next request: no restart. */
+async function chooseArma(dir, btn) {
+  const st = $('#armaListStatus');
+  await busy(btn, async () => {
+    try {
+      const r = await post('/api/settings', { armaDir: dir });
+      toast(t('launcher.foot.folderSet', r.armaDir), 'ok');
+      closeArmaPrompt();
+      await Promise.all([loadInstall(), reloadMods(), loadLogs(), loadTerrains(), loadArmaInstalls()]);
+      state.config = await api('/api/config');
+    } catch (e) {
+      setStatus(st, 'err', t('launcher.failed', errText(e)));
+    }
+  });
+}
+
+function closeArmaPrompt() {
+  const d = $('#armaPrompt');
+  if (d && d.open) d.close();
+}
+
+/** First run: several installs and none chosen -> ask once. */
+async function maybeArmaPrompt() {
+  const r = await loadArmaInstalls();
+  const d = $('#armaPrompt');
+  if (!r || !r.needsChoice || !d) return;
+  const rows = $('#armaPromptRows');
+  rows.replaceChildren();
+  for (const x of r.installs) rows.appendChild(armaRow(x, chooseArma));
+  d.showModal();
+}
+
+async function dismissArmaPrompt() {
+  closeArmaPrompt();
+  try { await post('/api/settings', { armaPrompted: true }); } catch (_) { /* asked again next time */ }
+}
+
 /* ── server: ONE selector, on Play. Network settings: serving from this PC ── */
 async function loadNet() {
   try {
@@ -2146,13 +2257,23 @@ async function setNet(patch, btn) {
   await busy(btn || $('#btnLanStart'), async () => {
     setStatus(st, 'busy', t('launcher.working'));
     try {
-      const r = await post('/api/settings', patch, 40000);
+      let r;
+      // First LAN start on Windows: the firewall asks. The launcher keeps the server alive and answers
+      // 'lan-firewall'; ask again for about a minute instead of showing an error.
+      for (let tries = 0; ; tries++) {
+        try { r = await post('/api/settings', patch, 40000); break; }
+        catch (e) {
+          if (!(e.body && e.body.error === 'lan-firewall') || tries >= 5) throw e;
+          setStatus(st, 'busy', t('launcher.net.firewallWait'));
+        }
+      }
       if (r.net) state.net = r.net;
       renderNet();
       setStatus(st, 'ok', t('launcher.net.saved'));
       serverChanged();
     } catch (e) {
-      setStatus(st, 'err', t('launcher.net.failed', (e.body && e.body.detail) || humanError(e).text));
+      if (e.body && e.body.error === 'lan-firewall') setStatus(st, 'err', t('launcher.net.firewallRetry'));
+      else setStatus(st, 'err', t('launcher.net.failed', (e.body && e.body.detail) || humanError(e).text));
       await loadNet();
     }
   });
@@ -2831,6 +2952,11 @@ function init() {
   wireEdenDirect();
   wireServers();
   $('#btnGameFolder').addEventListener('click', () => toggleGameFolder(!state.gameFolderOpen));
+  $('#btnShortcut').addEventListener('click', createShortcut);
+  $('#btnArmaRescan').addEventListener('click', loadArmaInstalls);
+  $('#btnArmaBrowse').addEventListener('click', () => toggleGameFolder(true));
+  $('#btnArmaPromptLater').addEventListener('click', dismissArmaPrompt);
+  $('#armaPrompt').addEventListener('cancel', dismissArmaPrompt);
   $('#btnGameFolderSave').addEventListener('click', saveGameFolder);
   $('#btnGameFolderCancel').addEventListener('click', () => toggleGameFolder(false));
   $('#gameFolderInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') saveGameFolder(); if (e.key === 'Escape') toggleGameFolder(false); });
@@ -2843,6 +2969,7 @@ function init() {
   loadTerrains();
   reloadMods();
   loadInstall();
+  maybeArmaPrompt();
   renderRecent();
   loadLaunch();
   every(loadLobbies, 8000, () => state.view === 'play' || state.view === 'sessions');

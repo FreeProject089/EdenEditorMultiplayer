@@ -6,7 +6,7 @@
 # 4. adds a Start menu entry to host a session
 # -Quiet never asks: it fails (exit 3) when Arma 3 is not found and -Arma is missing.
 # Test hooks: EEM_STATE, EEM_SHORTCUTS_DIR, EEM_NO_REG, EEM_SKIP_REG, EEM_STEAM_DIR (same as the 0.3.0 kit).
-param([string]$Arma = '', [switch]$Quiet, [switch]$NoMod, [switch]$NoLegacy, [string]$InstallDir = '')
+param([string]$Arma = '', [switch]$Quiet, [switch]$NoMod, [switch]$NoLegacy, [switch]$NoDesktop, [string]$InstallDir = '')
 $ErrorActionPreference = 'Stop'
 if (-not $InstallDir) { $InstallDir = Split-Path -Parent $PSScriptRoot }
 $InstallDir = $InstallDir.TrimEnd('\')
@@ -15,6 +15,20 @@ New-Item -ItemType Directory -Force -Path $state | Out-Null
 $logf = Join-Path $state 'install.log'
 function Say($m) { Write-Host $m; Add-Content -LiteralPath $logf -Value ((Get-Date -Format s) + ' finish-setup: ' + $m) }
 $smd = if ($env:EEM_SHORTCUTS_DIR) { $env:EEM_SHORTCUTS_DIR } else { Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\EEM' }
+
+# ---- 0. an upgrade must show the NEW pages ----------------------------------------------------
+# The app window is Edge/Chrome with its own profile: wipe its caches so no page from an older EEM
+# is reused, and say so in the log. (The launcher also does this itself when its version changes.)
+$prof = Join-Path $state 'app-profile'
+foreach ($d in 'Cache', 'Code Cache', 'GPUCache', 'Service Worker', 'Default\Cache', 'Default\Code Cache', 'Default\GPUCache', 'Default\Service Worker') {
+  $p = Join-Path $prof $d
+  if (Test-Path -LiteralPath $p) { try { Remove-Item -LiteralPath $p -Recurse -Force -ErrorAction Stop; Say "cleared app window cache $d" } catch { Say "could not clear $d (EEM is running?)" } }
+}
+$stamp = Join-Path $prof '.eem-build'
+if (Test-Path -LiteralPath $stamp) { Remove-Item -LiteralPath $stamp -Force -ErrorAction SilentlyContinue }
+# the old desktop shortcut was called "EEM Launcher"
+$oldDesk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'EEM Launcher.lnk'
+if ((-not $env:EEM_SHORTCUTS_DIR) -and (Test-Path -LiteralPath $oldDesk)) { Remove-Item -LiteralPath $oldDesk -Force -ErrorAction SilentlyContinue; Say 'removed the old desktop shortcut "EEM Launcher"' }
 
 # ---- 1. legacy (0.3.0 per-user kit, or older) ------------------------------------------------
 $hint = ''
@@ -48,6 +62,25 @@ if (-not $NoLegacy) {
     }
   }
   if (Test-Path -LiteralPath (Join-Path $env:ProgramFiles 'EEM\Uninstall EEM.exe')) { Say 'NOTE: a machine-wide EEM (setup.exe or msi) is also installed. Remove it from Apps and features to avoid two copies.' }
+}
+
+# ---- 1b. desktop shortcut "EEM" with the EEM icon: default on, -NoDesktop skips it ------------
+# BetterInstaller may have made it already (its Location page tick); then nothing is asked again.
+$deskDir = if ($env:EEM_DESKTOP_DIR) { $env:EEM_DESKTOP_DIR } else { [Environment]::GetFolderPath('Desktop') }
+$deskLnk = Join-Path $deskDir 'EEM.lnk'
+$exeApp = Join-Path $InstallDir 'EEM.exe'
+if ($NoDesktop) { Say 'desktop shortcut skipped (-NoDesktop)' }
+elseif (-not (Test-Path -LiteralPath $exeApp)) { Say 'desktop shortcut skipped: EEM.exe is not in the install folder' }
+elseif (Test-Path -LiteralPath $deskLnk) { Say 'desktop shortcut already there' }
+else {
+  $yes = $true
+  if (-not $Quiet) { $ans = Read-Host 'Create a desktop shortcut for EEM? [Y/n]'; if ($ans -match '^(n|non)') { $yes = $false } }
+  if ($yes) {
+    New-Item -ItemType Directory -Force -Path $deskDir | Out-Null
+    $d = (New-Object -ComObject WScript.Shell).CreateShortcut($deskLnk)
+    $d.TargetPath = $exeApp; $d.WorkingDirectory = $InstallDir; $d.IconLocation = $exeApp + ',0'; $d.Description = 'EEM - Eden Editor Multiplayer'; $d.Save()
+    Say "desktop shortcut -> $deskLnk"
+  } else { Say 'desktop shortcut declined' }
 }
 
 if ($NoMod) { Say 'mod step skipped (-NoMod)'; exit 0 }

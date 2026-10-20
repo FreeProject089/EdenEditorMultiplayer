@@ -77,7 +77,9 @@ interface LauncherModState {
 }
 
 /** Launcher build version, independent from the addon and the server versions. */
-const LAUNCHER_VERSION = '0.3.0';
+const LAUNCHER_VERSION = '0.4.0';
+/** Changes on every process start: a page whose build differs from the process serving it reloads. */
+const UI_BUILD = LAUNCHER_VERSION + '-' + Date.now().toString(36);
 
 /** Minimal shape of a spawned child, so tests can inject a recorder. */
 interface ChildLike { pid?: number; unref(): void; kill?(): unknown; on?(ev: string, fn: (...a: unknown[]) => void): unknown; exitCode?: number | null }
@@ -115,6 +117,16 @@ interface LauncherOpts {
   modSources?: { steamRoots?: string[]; launcherDir?: string | null };
   /** Where Arma writes its RPT files. Tests pass null to skip the real one. */
   rptDir?: string | null;
+  /** Every Arma 3 install on the PC. Tests inject fake ones; production scans the drives. */
+  armaInstalls?: () => { path: string; drive: string; version: string | null; steamMain: boolean; source: string }[];
+  /** Is there a Windows Firewall rule for EEM / the server port? Tests inject; production asks netsh. */
+  firewallCheck?: (port: number) => Promise<'present' | 'absent' | 'unknown'>;
+  /** Add the rule (self-elevating). Tests inject; production runs netsh through an elevated PowerShell. */
+  firewallAllow?: (port: number) => Promise<{ ok: boolean; detail: string }>;
+  /** Where the desktop shortcut goes (tests inject a temp folder and so also enable the route from source). */
+  desktopDir?: string;
+  /** How long the start-up check waits for the server to answer /health, ms. Default 10000. */
+  startupMs?: number;
   /** Is arma3_x64.exe already running? Tests inject; production asks the OS. */
   isArmaRunning?: () => boolean;
   /** Network interfaces for the "address to share" list. Tests inject. */
@@ -196,7 +208,7 @@ type NetMode = 'local' | 'lan' | 'remote';
 /** A saved server (Servers list in settings). `url` keeps the scheme the user typed: ws, wss, http or https. */
 interface ServerFav { id: string; name: string; url: string }
 const MAX_FAVS = 50;
-interface LauncherSettings { armaDir?: string; autoEden: boolean; edenDirect: boolean; edenWorld: string; windowed: boolean; netMode: NetMode; remoteUrl: string; lanPort: number; servers: ServerFav[]; activeServer: string }
+interface LauncherSettings { armaDir?: string; armaPrompted?: boolean; firewallPrompted?: boolean; autoEden: boolean; edenDirect: boolean; edenWorld: string; windowed: boolean; netMode: NetMode; remoteUrl: string; lanPort: number; servers: ServerFav[]; activeServer: string }
 
 /** A favourite's URL: ws/wss/http/https (scheme optional = http), no credentials. '' when refused. */
 function cleanFavUrl(raw: unknown): string {
@@ -298,6 +310,11 @@ const DEFAULT_LAN_PORT = 8091;
 /** Managed children to stop when the launcher process ends (one listener, many launchers in tests). */
 const cleanups = new Set<() => unknown>();
 process.on('exit', () => { for (const f of cleanups) { try { f(); } catch (_) { /* best effort */ } } });
+/** One start-up check. pending -> ok | fail | action (needs the person) | skipped. */
+interface StartupStep { id: 'launcher' | 'firewall' | 'server'; state: 'pending' | 'ok' | 'fail' | 'action' | 'skipped'; detail: string }
+/** running: checking. ready: the window may show the app. blocked: a step failed or needs the person. */
+interface StartupState { phase: 'idle' | 'running' | 'ready' | 'blocked'; steps: StartupStep[]; forced: boolean }
+const FIREWALL_RULE = 'EEM server TCP 8090';
 const DEFAULT_PLAY_FLAGS = ['-noSplash', '-skipIntro', '-noPause', '-world=empty', '-editor'];
 
 function createLauncher(opts?: LauncherOpts): {
@@ -305,6 +322,7 @@ function createLauncher(opts?: LauncherOpts): {
   config: LauncherConfig;
   uiPoll: UiPoller;
   csrfToken: string;
+  startup: { run: () => Promise<StartupState>; state: () => StartupState };
 } {
   const o = opts || {};
   const inst = require('./install.ts');
@@ -363,6 +381,8 @@ function createLauncher(opts?: LauncherOpts): {
     try {
       const j = JSON.parse(fs.readFileSync(settingsFile(), 'utf8')) as Record<string, unknown>;
       if (typeof j.armaDir === 'string') out.armaDir = j.armaDir;
+      if (j.armaPrompted === true) out.armaPrompted = true;
+      if (j.firewallPrompted === true) out.firewallPrompted = true;
       if (j.autoEden === false) out.autoEden = false;
       // "Start directly in Eden": solo Play goes straight into the editor. OFF unless the person asked.
       if (j.edenDirect === true) out.edenDirect = true;
@@ -390,7 +410,7 @@ function createLauncher(opts?: LauncherOpts): {
       const next = Object.assign(readSettings(), patch);
       fs.mkdirSync(config.dataDir, { recursive: true });
       const tmp = settingsFile() + '.tmp';
-      fs.writeFileSync(tmp, JSON.stringify({ v: 1, armaDir: next.armaDir, autoEden: next.autoEden, edenDirect: next.edenDirect, edenWorld: next.edenWorld, windowed: next.windowed, netMode: next.netMode, remoteUrl: next.remoteUrl, lanPort: next.lanPort, servers: next.servers, activeServer: next.activeServer }, null, 2));
+      fs.writeFileSync(tmp, JSON.stringify({ v: 1, armaDir: next.armaDir, armaPrompted: next.armaPrompted, firewallPrompted: next.firewallPrompted, autoEden: next.autoEden, edenDirect: next.edenDirect, edenWorld: next.edenWorld, windowed: next.windowed, netMode: next.netMode, remoteUrl: next.remoteUrl, lanPort: next.lanPort, servers: next.servers, activeServer: next.activeServer }, null, 2));
       fs.renameSync(tmp, settingsFile());
       return { ok: true };
     } catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
@@ -864,8 +884,13 @@ function createLauncher(opts?: LauncherOpts): {
 
   /** Start the bundled EEM server as a managed child, bound to the LAN. */
   async function startLan(): Promise<{ ok: boolean; error?: string; detail?: string }> {
-    if (lanChild) return { ok: true };
     const port = readSettings().lanPort;
+    // A child already running (it may be waiting for the Windows Firewall prompt): this is the retry.
+    if (lanChild) {
+      const pr0 = await probeServer('http://127.0.0.1:' + lanStartedPort);
+      if (pr0.ok) return { ok: true };
+      return waitLanReady(lanChild, lanStartedPort || port);
+    }
     const entry = path.join(repoRoot, 'server', 'src', 'index.ts');
     if (!config.adminToken && tokenDirActive()) {
       // Same file the standalone server uses, so both agree on one token.
@@ -893,6 +918,11 @@ function createLauncher(opts?: LauncherOpts): {
     }
     if (!config.adminToken) config.adminToken = lanToken;
     if (typeof c.on === 'function') c.on('exit', () => { if (lanChild === c) { lanChild = null; lanStartedPort = 0; } });
+    return waitLanReady(c, port);
+  }
+
+  /** Wait for the LAN server child to answer. Slow on a first run: Windows asks whether to allow it. */
+  async function waitLanReady(c: ChildLike, port: number): Promise<{ ok: boolean; error?: string; detail?: string }> {
     const deadline = Date.now() + (o.lanReadyMs || 10000);
     for (;;) {
       const pr = await probeServer('http://127.0.0.1:' + port);
@@ -906,7 +936,14 @@ function createLauncher(opts?: LauncherOpts): {
         return { ok: true };
       }
       if (!lanChild) return { ok: false, error: 'lan-exited', detail: 'the server process exited (is port ' + port + ' already in use?)' };
-      if (Date.now() > deadline) { stopLan(); return { ok: false, error: 'lan-not-ready', detail: 'no answer on port ' + port + ' (' + pr.detail + ')' }; }
+      if (Date.now() > deadline) {
+        // The child is alive but silent. On Windows that is almost always the firewall prompt (shown
+        // behind other windows, or waiting for an administrator). Keep the child so a retry can just
+        // wait again, instead of killing it and showing a raw error.
+        if (process.platform === 'win32') return { ok: false, error: 'lan-firewall', detail: 'waiting for Windows Firewall permission on port ' + port + ' (' + pr.detail + ')' };
+        stopLan();
+        return { ok: false, error: 'lan-not-ready', detail: 'no answer on port ' + port + ' (' + pr.detail + ')' };
+      }
       await new Promise((r) => setTimeout(r, 250));
     }
   }
@@ -1632,8 +1669,12 @@ function createLauncher(opts?: LauncherOpts): {
     if (!data) return false;
     const ext = path.extname(file).toLowerCase();
     const type = MIME[ext] || 'application/octet-stream';
-    if (path.basename(file) === 'index.html') {
-      data = Buffer.from(data.toString('utf8').replace('__EEM_CSRF__', csrfToken), 'utf8');
+    if (path.basename(file) === 'index.html' || path.basename(file) === 'boot.html') {
+      // The build id goes in the page and on every local asset URL: nothing cached under an older
+      // build can be reused, and the page can compare its build with the process serving it.
+      const html = data.toString('utf8').replace('__EEM_CSRF__', csrfToken).replace('__EEM_UI_BUILD__', UI_BUILD)
+        .replace(/(\s(?:href|src)=")(\/[^"?#]+\.(?:css|js|svg|png))"/g, '$1$2?v=' + UI_BUILD + '"');
+      data = Buffer.from(html, 'utf8');
     }
     res.writeHead(200, {
       'Content-Type': type,
@@ -1746,10 +1787,14 @@ function createLauncher(opts?: LauncherOpts): {
       return;
     }
     if (p === '/api/settings' && method === 'POST') {
-      const body = (await readBody(req)) as { armaDir?: unknown; autoEden?: unknown; edenDirect?: unknown; edenWorld?: unknown; windowed?: unknown; netMode?: unknown; remoteUrl?: unknown; lanPort?: unknown };
+      const body = (await readBody(req)) as { armaDir?: unknown; armaPrompted?: unknown; autoEden?: unknown; edenDirect?: unknown; edenWorld?: unknown; windowed?: unknown; netMode?: unknown; remoteUrl?: unknown; lanPort?: unknown };
       // Launch / network preferences: each field is optional and validated alone.
-      if (body.armaDir === undefined && (body.autoEden !== undefined || body.edenDirect !== undefined || body.edenWorld !== undefined || body.windowed !== undefined || body.netMode !== undefined || body.remoteUrl !== undefined || body.lanPort !== undefined)) {
+      if (body.armaDir === undefined && (body.armaPrompted !== undefined || body.autoEden !== undefined || body.edenDirect !== undefined || body.edenWorld !== undefined || body.windowed !== undefined || body.netMode !== undefined || body.remoteUrl !== undefined || body.lanPort !== undefined)) {
         const patch: Partial<LauncherSettings> = {};
+        if (body.armaPrompted !== undefined) {
+          if (body.armaPrompted !== true) { json(res, 400, { error: 'bad-arma-prompted' }); return; }
+          patch.armaPrompted = true; // the one-time "which Arma?" prompt was dismissed
+        }
         if (body.autoEden !== undefined) {
           if (typeof body.autoEden !== 'boolean') { json(res, 400, { error: 'bad-auto-eden' }); return; }
           patch.autoEden = body.autoEden;
@@ -1804,7 +1849,7 @@ function createLauncher(opts?: LauncherOpts): {
         json(res, 400, { error: 'not-an-arma-folder', detail: ARMA_EXE + ' was not found in ' + dir });
         return;
       }
-      const w = writeSettings({ armaDir: dir });
+      const w = writeSettings({ armaDir: dir, armaPrompted: true });
       if (!w.ok) { json(res, 500, { error: 'persist-failed', detail: w.error }); return; }
       config.armaPath = path.join(dir, ARMA_EXE);
       armaExplicit = true;
@@ -2205,6 +2250,11 @@ function createLauncher(opts?: LauncherOpts): {
       return;
     }
 
+    // Cheap liveness for the app window and for a second EEM.exe: no upstream call, answers at once.
+    if (p === '/api/ping' && method === 'GET') {
+      json(res, 200, { ok: true, launcher: LAUNCHER_VERSION, ui: UI_BUILD, pid: process.pid });
+      return;
+    }
     // ---- version -------------------------------------------------------
     if (p === '/api/version' && method === 'GET') {
       let server: unknown = null;
@@ -2213,7 +2263,24 @@ function createLauncher(opts?: LauncherOpts): {
         const r = await callServer(config.serverUrl, 'GET', '/v1/version');
         if (r.status === 200) { server = r.json; reachable = true; }
       } catch (_) { /* reported as not reachable */ }
-      json(res, 200, { launcher: LAUNCHER_VERSION, server, reachable });
+      json(res, 200, { launcher: LAUNCHER_VERSION, server, reachable, pid: process.pid, ui: UI_BUILD });
+      return;
+    }
+    // Desktop shortcut for the packaged EEM.exe (Windows .lnk, Linux .desktop). Loopback + CSRF checked above.
+    if (p === '/api/desktop-shortcut' && method === 'GET') {
+      json(res, 200, desktopShortcutState());
+      return;
+    }
+    if (p === '/api/desktop-shortcut' && method === 'POST') {
+      const r = createDesktopShortcut();
+      json(res, r.ok ? 200 : 400, r.ok ? { ok: true, path: r.path } : { error: r.error });
+      return;
+    }
+    // A newer EEM.exe asks an older running one to leave (same version means: reuse it). Loopback + CSRF checked above.
+    if (p === '/api/quit' && method === 'POST') {
+      json(res, 200, { ok: true });
+      log.info('launcher.quit_requested', {});
+      setTimeout(() => { try { stopLan(); } catch (_) { /* exiting */ } process.exit(0); }, 150);
       return;
     }
 
@@ -2452,7 +2519,13 @@ function createLauncher(opts?: LauncherOpts): {
     // Never mutates: a separate POST does the writing, so a status poll is safe.
     // Every Arma 3 found (path, drive, version, Steam main, source) so the page can offer a choice. Read only.
     if (p === '/api/arma/installs' && method === 'GET') {
-      json(res, 200, { installs: inst.findArmaAll() });
+      const list = (o.armaInstalls ? o.armaInstalls() : inst.findArmaAll()) as { path: string }[];
+      const st = readSettings();
+      const cur = (st.armaDir || '').toLowerCase();
+      const installs = list.map((x) => Object.assign({}, x, { chosen: !!cur && x.path.toLowerCase() === cur }));
+      // First run: several installs, none chosen, nothing forced on the command line, not asked before.
+      const needsChoice = list.length > 1 && !st.armaDir && !armaGiven && !st.armaPrompted;
+      json(res, 200, { installs, chosen: st.armaDir || '', needsChoice });
       return;
     }
     if (p === '/api/install/status' && method === 'GET') {
@@ -2526,10 +2599,181 @@ function createLauncher(opts?: LauncherOpts): {
       return;
     }
 
+
+    // ---- start-up gate (boot.html polls this; the app window opens only when it is ready) -------
+    if (p === '/api/startup' && method === 'GET') {
+      if (startupState.phase === 'idle') void runStartup();
+      json(res, 200, startupState);
+      return;
+    }
+    if (p === '/api/startup/retry' && method === 'POST') {
+      startupState.forced = false;
+      await runStartup();
+      json(res, 200, startupState);
+      return;
+    }
+    if (p === '/api/startup/continue' && method === 'POST') {
+      startupState.forced = true;
+      startupState.phase = 'ready';
+      json(res, 200, startupState);
+      return;
+    }
+    if (p === '/api/startup/firewall' && method === 'POST') {
+      const body = (await readBody(req)) as { action?: unknown };
+      const s0 = readSettings();
+      if (body.action === 'skip') {
+        writeSettings({ firewallPrompted: true });
+      } else if (body.action === 'allow') {
+        const r = await firewallAllow(s0.netMode === 'lan' ? s0.lanPort : 8090);
+        if (!r.ok) { await runStartup(); setStep('firewall', 'action', r.detail + ' You can retry, or skip.'); json(res, 200, startupState); return; }
+        writeSettings({ firewallPrompted: true });
+      } else { json(res, 400, { error: 'bad-action' }); return; }
+      await runStartup();
+      json(res, 200, startupState);
+      return;
+    }
+
     // ---- static UI ----
     if ((method === 'GET' || method === 'HEAD') && serveStatic(req, res, p)) return;
 
     json(res, 404, { error: 'not-found' });
+  }
+
+
+
+  // ---- desktop shortcut -----------------------------------------------------------------------
+  const isPackaged = (): boolean => { try { return require('node:sea').isSea() === true; } catch (_) { return false; } };
+  function desktopDir(): string {
+    if (o.desktopDir) return o.desktopDir;
+    if (process.platform === 'win32') return path.join(process.env.USERPROFILE || os.homedir(), 'Desktop');
+    return process.env.XDG_DESKTOP_DIR || path.join(os.homedir(), 'Desktop');
+  }
+  function desktopShortcutFile(): string { return path.join(desktopDir(), process.platform === 'win32' ? 'EEM.lnk' : 'EEM.desktop'); }
+  function desktopShortcutState(): { supported: boolean; exists: boolean } {
+    const supported = (isPackaged() || !!o.desktopDir) && (process.platform === 'win32' || process.platform === 'linux');
+    return { supported, exists: supported && fs.existsSync(desktopShortcutFile()) };
+  }
+  function createDesktopShortcut(): { ok: boolean; error?: string; path?: string } {
+    const st = desktopShortcutState();
+    if (!st.supported) return { ok: false, error: 'not-supported' };
+    const exe = process.execPath;
+    const target = desktopShortcutFile();
+    try {
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      if (process.platform === 'win32') {
+        // WScript.Shell writes the .lnk; the icon is EEM.exe's own. Paths go through single-quoted PowerShell strings.
+        const q = (x: string): string => "'" + x.replace(/'/g, "''") + "'";
+        const ps = '$s=(New-Object -ComObject WScript.Shell).CreateShortcut(' + q(target) + ');$s.TargetPath=' + q(exe) + ';$s.WorkingDirectory=' + q(path.dirname(exe)) + ';$s.IconLocation=' + q(exe + ',0') + ";$s.Description='EEM - Eden Editor Multiplayer';$s.Save()";
+        if (!o.desktopDir) require('child_process').execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true, timeout: 20000 });
+        else fs.writeFileSync(target, 'lnk:' + exe);
+      } else {
+        // The icon is the embedded favicon, written next to the user's data so the entry survives moving the binary.
+        const data = process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share');
+        const iconPath = path.join(data, 'EEM', 'eem.png');
+        const png = seaAsset('ui/assets/favicon.png');
+        if (png) { fs.mkdirSync(path.dirname(iconPath), { recursive: true }); fs.writeFileSync(iconPath, png); }
+        const body = '[Desktop Entry]\nType=Application\nName=EEM\nComment=Eden Editor Multiplayer\nExec="' + exe.replace(/(["`$\\])/g, '\\$1') + '"\nIcon=' + (png ? iconPath : 'applications-games') + '\nTerminal=false\nCategories=Game;\n';
+        fs.writeFileSync(target, body, { mode: 0o755 });
+        try { fs.chmodSync(target, 0o755); } catch (_) { /* best effort */ }
+      }
+      log.info('launcher.desktop_shortcut', { target });
+      return { ok: true, path: target };
+    } catch (e) {
+      log.warn('launcher.desktop_shortcut_failed', { error: e instanceof Error ? e.message : String(e) });
+      return { ok: false, error: 'create-failed' };
+    }
+  }
+
+  // ---- start-up gate: the app window opens only when these checks pass ----------------------
+  let startupState: StartupState = { phase: 'idle', steps: [], forced: false };
+  let startupRun: Promise<StartupState> | null = null;
+  const startupMs = o.startupMs || 10000;
+
+  /** netsh output (null when it failed). A named rule is judged by exit code, which does not depend on the Windows language. */
+  function netshOut(args: string[]): Promise<string | null> {
+    return new Promise((resolve) => {
+      try {
+        const cp = require('child_process') as typeof import('child_process');
+        cp.execFile('netsh', args, { windowsHide: true, timeout: 15000, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }, (err, out) => resolve(err ? null : String(out)));
+      } catch (_) { resolve(null); }
+    });
+  }
+  async function firewallCheckReal(port: number): Promise<'present' | 'absent' | 'unknown'> {
+    if (process.platform !== 'win32') return 'unknown';
+    // The rule open-firewall.ps1 adds, then the one the Server page tells to add, then any inbound rule naming an EEM exe or the port.
+    for (const n of [FIREWALL_RULE, 'EEM server']) {
+      if ((await netshOut(['advfirewall', 'firewall', 'show', 'rule', 'name=' + n])) !== null) return 'present';
+    }
+    const all = await netshOut(['advfirewall', 'firewall', 'show', 'rule', 'name=all', 'dir=in', 'verbose']);
+    if (all === null) return 'unknown';
+    if (/[\\/](EEM|eem-server)\.exe/i.test(all) || new RegExp('^\\S[^\\n]*:\\s*' + port + '\\s*$', 'm').test(all)) return 'present';
+    return 'absent';
+  }
+  function firewallAllowReal(port: number): Promise<{ ok: boolean; detail: string }> {
+    return new Promise((resolve) => {
+      if (process.platform !== 'win32') { resolve({ ok: false, detail: 'Windows only.' }); return; }
+      const pn = Math.floor(Number(port));
+      if (!(pn >= 1 && pn <= 65535)) { resolve({ ok: false, detail: 'Bad port.' }); return; }
+      const isSea = (() => { try { return require('node:sea').isSea() === true; } catch (_) { return false; } })();
+      // The program path is only used for the packaged EEM.exe: from source it would be node.exe.
+      const prog = isSea ? ' program="' + String(process.execPath).replace(/["']/g, '') + '"' : '';
+      const netsh = 'advfirewall firewall add rule name="' + FIREWALL_RULE + '" dir=in action=allow protocol=TCP localport=' + pn + ' profile=private,domain' + prog;
+      const ps = "try { $p = Start-Process -FilePath netsh -ArgumentList '" + netsh.replace(/'/g, "''") + "' -Verb RunAs -Wait -PassThru -WindowStyle Hidden; exit $p.ExitCode } catch { exit 4 }";
+      try {
+        require('child_process').execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true, timeout: 120000 }, (err: (Error & { code?: number }) | null) => {
+          resolve(err ? { ok: false, detail: err.code === 4 ? 'Administrator permission was refused: nothing changed.' : 'netsh failed (' + String(err.code || err.message) + ').' } : { ok: true, detail: 'Rule added.' });
+        });
+      } catch (e) { resolve({ ok: false, detail: e instanceof Error ? e.message : String(e) }); }
+    });
+  }
+  const firewallCheck = o.firewallCheck || firewallCheckReal;
+  const firewallAllow = o.firewallAllow || firewallAllowReal;
+
+  function setStep(id: StartupStep['id'], state: StartupStep['state'], detail: string): void {
+    const st = startupState.steps.find((x) => x.id === id);
+    if (st) { st.state = state; st.detail = detail; } else startupState.steps.push({ id, state, detail });
+  }
+
+  /** The checks, in order. Never throws: a failed step is recorded with its reason. */
+  async function runStartupChecks(): Promise<StartupState> {
+    const s = readSettings();
+    startupState = { phase: 'running', steps: [], forced: startupState.forced };
+    setStep('launcher', 'ok', 'http://127.0.0.1:' + config.port);
+    setStep('firewall', 'pending', '');
+    setStep('server', 'pending', '');
+    // 1. Firewall: a Windows question. Needed to host for other PCs; otherwise asked once.
+    const port = s.netMode === 'lan' ? s.lanPort : 8090;
+    if (process.platform !== 'win32' && !o.firewallCheck) setStep('firewall', 'skipped', 'not applicable');
+    else if (s.netMode !== 'lan' && s.firewallPrompted) setStep('firewall', 'skipped', 'not needed');
+    else {
+      let fw: 'present' | 'absent' | 'unknown' = 'unknown';
+      try { fw = await firewallCheck(port); } catch (_) { /* unknown */ }
+      if (fw === 'present') setStep('firewall', 'ok', 'a rule allows EEM / TCP ' + port);
+      else if (fw === 'unknown') setStep('firewall', 'skipped', 'could not be checked');
+      else setStep('firewall', 'action', 'No Windows Firewall rule for EEM / TCP ' + port + '. It is only needed so other PCs can join a server hosted here. Allow it now (Windows asks for administrator rights), or skip.');
+    }
+    // 2. Server: start the managed one in LAN mode, then wait for /health in every mode.
+    let startErr = '';
+    if (s.netMode === 'lan') {
+      const r = await startLan();
+      if (!r.ok) startErr = (r.error || 'lan-start-failed') + (r.detail ? ': ' + r.detail : '');
+    }
+    const end = Date.now() + startupMs;
+    let pr = await probeServer(config.serverUrl);
+    while (!pr.ok && !startErr && Date.now() < end) {
+      await new Promise((res) => setTimeout(res, 250));
+      pr = await probeServer(config.serverUrl);
+    }
+    if (pr.ok) setStep('server', 'ok', config.serverUrl + ' answers /v1/health in ' + pr.ms + ' ms');
+    else setStep('server', 'fail', (startErr || 'No answer from ' + config.serverUrl + ' (' + pr.detail + ')') + (s.netMode === 'local' ? '. Start the server, or switch Settings > Network to "Host on this PC".' : ''));
+    const bad = startupState.steps.some((x) => x.state === 'fail' || x.state === 'action');
+    startupState.phase = bad && !startupState.forced ? 'blocked' : 'ready';
+    log.info('launcher.startup', { phase: startupState.phase, steps: startupState.steps.map((x) => x.id + ':' + x.state) });
+    return startupState;
+  }
+  function runStartup(): Promise<StartupState> {
+    if (!startupRun) startupRun = runStartupChecks().finally(() => { startupRun = null; });
+    return startupRun;
   }
 
   const httpServer = http.createServer((req: IncomingMessage, res: ServerResponse) => {
@@ -2553,7 +2797,7 @@ function createLauncher(opts?: LauncherOpts): {
   httpServer.on('close', () => { uiPoll.stop(); stopLan(); cleanups.delete(stopLan); });
   applyNetMode();
 
-  return { httpServer, config, uiPoll, csrfToken };
+  return { httpServer, config, uiPoll, csrfToken, startup: { run: runStartup, state: () => startupState } };
 }
 
 /** What the Eden button needs from the launcher process. */
@@ -2644,6 +2888,79 @@ function makeUiPoller(cfg: {
 
 // Standalone entry: node launcher/src/index.ts [--port 8181] [--server URL]
 if (require.main === module) {
+  void main();
+}
+
+type Ping = { ok: boolean; launcher?: string; ui?: string; pid?: number };
+/** Ask whatever listens on the port who it is. Never throws. */
+function pingLauncher(port: number, timeoutMs: number): Promise<Ping> {
+  return new Promise((resolve) => {
+    const rq = http.request({ host: '127.0.0.1', port, path: '/api/ping', method: 'GET', timeout: timeoutMs }, (r: IncomingMessage) => {
+      const chunks: Buffer[] = [];
+      r.on('data', (d: Buffer) => chunks.push(d));
+      r.on('end', () => {
+        try { const j = JSON.parse(Buffer.concat(chunks).toString('utf8')) as Ping; resolve(j && j.ok === true ? j : { ok: false }); }
+        catch (_) { resolve({ ok: false }); }
+      });
+    });
+    rq.on('timeout', () => { rq.destroy(); resolve({ ok: false }); });
+    rq.on('error', () => resolve({ ok: false }));
+    rq.end();
+  });
+}
+
+/** Wait until our own server answers: the window never opens on a port that is not serving yet. */
+async function waitReady(port: number, totalMs: number): Promise<boolean> {
+  const end = Date.now() + totalMs;
+  for (;;) {
+    const r = await pingLauncher(port, 1500);
+    if (r.ok) return true;
+    if (Date.now() > end) return false;
+    await new Promise((res) => setTimeout(res, 150));
+  }
+}
+
+/** POST /api/quit to an older EEM on the port: read its page for the CSRF token first. */
+function askToQuit(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const get = http.request({ host: '127.0.0.1', port, path: '/', method: 'GET', timeout: 3000 }, (r: IncomingMessage) => {
+      const chunks: Buffer[] = [];
+      r.on('data', (d: Buffer) => chunks.push(d));
+      r.on('end', () => {
+        const m = /name="eem-csrf" content="([0-9a-f]+)"/.exec(Buffer.concat(chunks).toString('utf8'));
+        if (!m) { resolve(false); return; }
+        const body = '{}';
+        const post = http.request({ host: '127.0.0.1', port, path: '/api/quit', method: 'POST', timeout: 3000, headers: {
+          'Content-Type': 'application/json', 'Content-Length': String(body.length), 'x-eem-csrf': m[1], Origin: 'http://127.0.0.1:' + port } }, (r2: IncomingMessage) => { r2.resume(); resolve(r2.statusCode === 200); });
+        post.on('error', () => resolve(false));
+        post.on('timeout', () => { post.destroy(); resolve(false); });
+        post.end(body);
+      });
+    });
+    get.on('error', () => resolve(false));
+    get.on('timeout', () => { get.destroy(); resolve(false); });
+    get.end();
+  });
+}
+
+/** Last resort for a 0.3.x EEM that has no /api/quit: Windows only, and only a process that is an EEM binary. */
+function killStaleEem(port: number): boolean {
+  if (process.platform !== 'win32') return false;
+  try {
+    const cp = require('node:child_process');
+    const out = cp.execFileSync('netstat', ['-ano', '-p', 'TCP'], { encoding: 'utf8', windowsHide: true }) as string;
+    const m = new RegExp('127\\.0\\.0\\.1:' + port + '\\s+\\S+\\s+LISTENING\\s+(\\d+)').exec(out);
+    if (!m) return false;
+    const pid = parseInt(m[1], 10);
+    if (!pid || pid === process.pid) return false;
+    const tl = cp.execFileSync('tasklist', ['/FI', 'PID eq ' + pid, '/FO', 'CSV', '/NH'], { encoding: 'utf8', windowsHide: true }) as string;
+    if (!/^"(EEM|eem-launcher)[^"]*\.exe"/i.test(tl.trim())) return false; // never kill a stranger
+    cp.execFileSync('taskkill', ['/PID', String(pid), '/F'], { windowsHide: true });
+    return true;
+  } catch (_) { return false; }
+}
+
+async function main(): Promise<void> {
   let isSeaExe = false;
   try { isSeaExe = require('node:sea').isSea() === true; } catch (_) { /* not a single executable */ }
   // The single executable (EEM.exe) opens its own window; from source it is opt-in (--app).
@@ -2653,16 +2970,51 @@ if (require.main === module) {
   const inst = require('./install.ts');
   log.init(inst.serverDataDir());
   log.installCrashHandlers();
+  log.info('launcher.starting', { version: LAUNCHER_VERSION, ui: UI_BUILD, exe: process.execPath, sea: isSeaExe, pid: process.pid });
+  console.log('[EEM launcher] version ' + LAUNCHER_VERSION + ' (' + (isSeaExe ? process.execPath : 'from source') + ')');
+
+  // Port already used: by the same EEM (reuse it), by an older EEM (replace it), or by a stranger.
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const probe = http.createServer();
+    const free = await new Promise<boolean>((resolve) => {
+      probe.once('error', () => resolve(false));
+      probe.listen(port, '127.0.0.1', () => probe.close(() => resolve(true)));
+    });
+    if (free) break;
+    const who = await pingLauncher(port, 2000);
+    if (who.ok && who.launcher === LAUNCHER_VERSION) {
+      console.log('[EEM launcher] already running (version ' + who.launcher + ', pid ' + who.pid + '): reusing it');
+      if (appMode) openAppWindow(port, () => process.exit(0), true); else process.exit(0);
+      return;
+    }
+    if (who.ok) {
+      console.log('[EEM launcher] an older EEM (' + (who.launcher || 'unknown') + ') holds port ' + port + ': replacing it');
+      if (!(await askToQuit(port))) killStaleEem(port);
+    } else if (!killStaleEem(port)) {
+      // Not answering /api/ping: an EEM older than 0.4 (no such route) or a stranger. Try the old way once.
+      const old = await new Promise<boolean>((resolve) => {
+        const rq = http.request({ host: '127.0.0.1', port, path: '/api/version', method: 'GET', timeout: 3000 }, (r: IncomingMessage) => { r.resume(); resolve(r.statusCode === 200); });
+        rq.on('error', () => resolve(false)); rq.on('timeout', () => { rq.destroy(); resolve(false); }); rq.end();
+      });
+      if (!old) { console.error('[EEM launcher] port ' + port + ' is used by another program. Close it, or start with --port <n>.'); process.exit(1); }
+      console.log('[EEM launcher] an EEM older than 0.4 holds port ' + port + ' and could not be replaced: close it from the Task Manager');
+      process.exit(1);
+    }
+    await new Promise((r) => setTimeout(r, 700));
+  }
+
   // The parsed port is passed in: config.port used to be a constant 8181, so the
   // browser the Eden button opened pointed at the wrong port for any --port.
-  const { httpServer, config, uiPoll } = createLauncher({ port });
-  // Loopback only. Listening on every interface exposed install, uninstall and
-  // launch to the whole LAN.
+  const { httpServer, config, uiPoll, startup } = createLauncher({ port });
+  let lastSeen = Date.now();
+  httpServer.on('request', () => { lastSeen = Date.now(); });
   httpServer.on('error', (e: NodeJS.ErrnoException) => {
-    if (e.code === 'EADDRINUSE' && appMode) { console.log('[EEM launcher] already running on port ' + port + ': opening another window'); openAppWindow(port, () => process.exit(0)); return; }
-    console.error('[EEM launcher] ' + e.message); process.exit(1);
+    console.error('[EEM launcher] ' + e.message + (e.code === 'EADDRINUSE' ? ' (port ' + port + ' is in use: start with --port <n>)' : ''));
+    process.exit(1);
   });
-  httpServer.listen(port, '127.0.0.1', () => {
+  // Loopback only (127.0.0.1): not reachable from the network, so Windows never shows a firewall
+  // prompt for the launcher. Only the LAN game server, when started, can need one.
+  httpServer.listen(port, '127.0.0.1', async () => {
     log.info('launcher.listening', {
       ui: `http://127.0.0.1:${port}`,
       server: config.serverUrl,
@@ -2680,30 +3032,89 @@ if (require.main === module) {
     console.log(`[EEM launcher] arma    ${config.armaPath}${fs.existsSync(config.armaPath) ? '' : '  (NOT FOUND)'}`);
     console.log(`[EEM launcher] log     ${log.filePath() || '(console only)'}`);
     uiPoll.start();
-    if (appMode) openAppWindow(port, () => { try { httpServer.close(); } catch (_) { /* exiting */ } process.exit(0); });
+    if (!appMode) return;
+    // Open the window only once everything answers: this server, the EEM server (/health) and the firewall check.
+    if (!(await waitReady(port, 15000))) { console.error('[EEM launcher] the UI server did not answer: not opening a window'); log.error('launcher.not_ready', {}); process.exit(1); }
+    const onClosed = (): void => { try { httpServer.close(); } catch (_) { /* exiting */ } process.exit(0); };
+    console.log('[EEM launcher] checking the server and the firewall before opening the window...');
+    // Slow checks (the server is still starting) get a splash after 1.5 s; it opens the app by itself when ready.
+    const t0 = Date.now();
+    let splashOpen = false;
+    const splash = setTimeout(() => { splashOpen = true; openAppWindow(port, onClosed, false, () => lastSeen, 'boot.html'); }, 1500);
+    const st = await startup.run();
+    clearTimeout(splash);
+    if (splashOpen || Date.now() - t0 >= 1500) return; // the splash window is open and navigates on its own
+    openAppWindow(port, onClosed, false, () => lastSeen, st.phase === 'ready' ? '' : 'boot.html');
   });
 }
 
-/** Edge (or Chrome) in app mode: a window of its own, no tabs or address bar, own profile, EEM favicon. */
+/** Edge or Chrome (Windows), a Chromium-family browser (Linux). */
 function findAppBrowser(): string | null {
-  const pf = [process.env['ProgramFiles(x86)'], process.env.ProgramFiles, process.env.LOCALAPPDATA];
-  const rel = ['Microsoft\\Edge\\Application\\msedge.exe', 'Google\\Chrome\\Application\\chrome.exe'];
-  for (const r of rel) for (const b of pf) { if (b) { const f = path.join(b, r); if (fs.existsSync(f)) return f; } }
+  if (process.platform === 'win32') {
+    const pf = [process.env['ProgramFiles(x86)'], process.env.ProgramFiles, process.env.LOCALAPPDATA];
+    const rel = ['Microsoft\\Edge\\Application\\msedge.exe', 'Google\\Chrome\\Application\\chrome.exe'];
+    for (const r of rel) for (const b of pf) { if (b) { const f = path.join(b, r); if (fs.existsSync(f)) return f; } }
+    return null;
+  }
+  if (process.platform === 'darwin') return null;
+  for (const name of ['microsoft-edge', 'microsoft-edge-stable', 'google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser', 'brave-browser']) {
+    for (const d of String(process.env.PATH || '').split(path.delimiter)) {
+      if (!d) continue;
+      const f = path.join(d, name);
+      try { fs.accessSync(f, fs.constants.X_OK); return f; } catch (_) { /* next */ }
+    }
+  }
   return null;
 }
-function openAppWindow(port: number, onClosed: () => void): void {
-  const exe = process.platform === 'win32' ? findAppBrowser() : null;
-  const url = `http://127.0.0.1:${port}/`;
+
+/** The old pages live in the browser profile's caches: wipe them when the launcher version changes. */
+function freshenProfile(profile: string): void {
+  try {
+    fs.mkdirSync(profile, { recursive: true });
+    const stamp = path.join(profile, '.eem-build');
+    let prev = '';
+    try { prev = fs.readFileSync(stamp, 'utf8').trim(); } catch (_) { /* first run */ }
+    if (prev === LAUNCHER_VERSION) return;
+    for (const d of ['Cache', 'Code Cache', 'GPUCache', 'Service Worker', 'ShaderCache', 'GrShaderCache']) {
+      for (const base of [profile, path.join(profile, 'Default')]) {
+        try { fs.rmSync(path.join(base, d), { recursive: true, force: true }); } catch (_) { /* locked: no-store still applies */ }
+      }
+    }
+    fs.writeFileSync(stamp, LAUNCHER_VERSION);
+    log.info('launcher.profile_refreshed', { from: prev || null, to: LAUNCHER_VERSION });
+  } catch (_) { /* best effort */ }
+}
+
+function openAppWindow(port: number, onClosed: () => void, reused?: boolean, lastSeen?: () => number, page?: string): void {
+  const exe = findAppBrowser();
+  const url = `http://127.0.0.1:${port}/${page || ''}`;
+  const openDefault = (): void => {
+    try {
+      if (process.platform === 'win32') spawn('rundll32.exe', ['url.dll,FileProtocolHandler', url], { stdio: 'ignore', windowsHide: true }).unref();
+      else spawn(process.platform === 'darwin' ? 'open' : 'xdg-open', [url], { stdio: 'ignore', detached: true }).unref();
+    } catch (_) { /* the URL is printed above */ }
+  };
   if (!exe) {
-    console.log('[EEM launcher] no Edge/Chrome found for an app window; opening the default browser instead');
-    try { spawn('rundll32.exe', ['url.dll,FileProtocolHandler', url], { stdio: 'ignore', windowsHide: true }).unref(); } catch (_) { /* user can open the URL */ }
-    return;
+    console.log('[EEM launcher] no Edge/Chrome/Chromium found for an app window; opening the default browser instead');
+    openDefault();
+    if (reused) process.exit(0);
+    return; // a plain browser tab has no "closed" signal: this process keeps serving until it is stopped
   }
-  const la = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
-  const profile = path.join(la, 'EEM', 'app-profile');
+  const base = process.platform === 'win32'
+    ? (process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'))
+    : (process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'));
+  const profile = path.join(base, 'EEM', 'app-profile');
+  freshenProfile(profile);
+  const started = Date.now();
   const c = spawn(exe, ['--app=' + url, '--user-data-dir=' + profile, '--window-size=1280,820', '--no-first-run', '--no-default-browser-check', '--disable-features=Translate'], { stdio: 'ignore' });
-  c.on('exit', () => onClosed());
-  c.on('error', () => { /* the URL is printed above */ });
+  c.on('exit', () => {
+    // Chromium hands the window to an already running browser that uses the same profile and exits at
+    // once. That is not "the window closed": quitting here would kill the server under the new window.
+    if (Date.now() - started > 4000 || reused) { onClosed(); return; }
+    if (!lastSeen) return;
+    const t = setInterval(() => { if (Date.now() - lastSeen() > 180000) { clearInterval(t); onClosed(); } }, 15000);
+  });
+  c.on('error', () => openDefault());
 }
 
 module.exports = { createLauncher };

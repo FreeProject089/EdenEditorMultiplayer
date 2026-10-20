@@ -22,9 +22,11 @@ interface LauncherOpts {
   openUrl?: (url: string) => void; openPath?: (target: string) => void; uiPollMs?: number;
   modSources?: { steamRoots?: string[]; launcherDir?: string | null }; rptDir?: string | null; lanReadyMs?: number; lanSettleMs?: number;
   launchTimeoutMs?: number; focusArma?: (pid: number) => void;
+  armaInstalls?: () => { path: string; drive: string; version: string | null; steamMain: boolean; source: string }[];
+  firewallCheck?: (port: number) => Promise<'present' | 'absent' | 'unknown'>; firewallAllow?: (port: number) => Promise<{ ok: boolean; detail: string }>; startupMs?: number; desktopDir?: string;
   isArmaRunning?: () => boolean; netInterfaces?: () => Record<string, { address: string; family: string | number; internal: boolean }[] | undefined>;
 }
-const { createLauncher }: { createLauncher(opts?: LauncherOpts): { httpServer: import('http').Server; config: { serverUrl: string; port: number; armaPath: string }; uiPoll: UiPoller; csrfToken: string } } = require('../launcher/src/index.ts');
+const { createLauncher }: { createLauncher(opts?: LauncherOpts): { httpServer: import('http').Server; config: { serverUrl: string; port: number; armaPath: string }; uiPoll: UiPoller; csrfToken: string; startup: { run(): Promise<{ phase: string; steps: { id: string; state: string; detail: string }[]; forced: boolean }> } } } = require('../launcher/src/index.ts');
 
 type Reply = { status: number; body: string; type: string; headers: Record<string, string | string[] | undefined> };
 
@@ -348,6 +350,115 @@ async function test(): Promise<string> {
     void base;
     await close(l.httpServer);
     fs.rmSync(a.root, { recursive: true, force: true });
+  }
+
+  // =====================================================================
+  // Start-up gate: the window opens only when the server answers and the firewall is handled
+  // =====================================================================
+  {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'eem-boot-'));
+    let fw: 'present' | 'absent' = 'absent';
+    let allowed = 0;
+    const mk = (url: string): ReturnType<typeof createLauncher> => createLauncher({
+      serverUrl: url, armaPath: '', dataDir: root, startupMs: 600, modSources: { launcherDir: null },
+      firewallCheck: async () => fw, firewallAllow: async () => { allowed++; fw = 'present'; return { ok: true, detail: 'Rule added.' }; }
+    });
+    // an EEM server that answers /health
+    const eem = createServer({ dataDir: path.join(root, 'srv') });
+    const eemPort = await listen(eem.httpServer);
+    let l = mk('http://127.0.0.1:' + eemPort);
+    let port = await listen(l.httpServer);
+    const gate = (): Promise<{ phase: string; steps: { id: string; state: string; detail: string }[] }> => req(port, 'GET', '/api/startup').then((r) => JSON.parse(r.body));
+    let st = await l.startup.run();
+    assert.strictEqual(st.phase, 'blocked', 'no firewall rule on a first run: the window waits for the person');
+    assert.strictEqual(st.steps.find((x) => x.id === 'server')!.state, 'ok', 'the server answered /health');
+    assert.strictEqual(st.steps.find((x) => x.id === 'firewall')!.state, 'action', 'the firewall step asks for an action');
+    assert.strictEqual((await req(port, 'POST', '/api/startup/firewall', { action: 'nope' })).status, 400, 'unknown firewall action refused');
+    const dead = await rawReq(port, 'POST', '/api/startup/firewall', JSON.stringify({ action: 'allow' }), { 'Content-Type': 'application/json' });
+    assert.strictEqual(dead.status, 403, 'the firewall route needs the CSRF token');
+    const done = JSON.parse((await req(port, 'POST', '/api/startup/firewall', { action: 'allow' })).body) as { phase: string };
+    assert.strictEqual(allowed, 1, 'Allow ran the elevated rule once');
+    assert.strictEqual(done.phase, 'ready', 'rule present and server up: ready');
+    assert.strictEqual((await gate()).phase, 'ready', 'GET /api/startup reports ready');
+    await close(l.httpServer);
+    // a dead server: blocked with the reason, Retry works, Continue anyway opens the app
+    fw = 'present';
+    l = mk('http://127.0.0.1:9');
+    port = await listen(l.httpServer);
+    st = await l.startup.run();
+    assert.strictEqual(st.phase, 'blocked', 'an unreachable server blocks the window');
+    const sv = st.steps.find((x) => x.id === 'server')!;
+    assert.ok(sv.state === 'fail' && /127\.0\.0\.1:9/.test(sv.detail), 'the reason names the address, got ' + sv.detail);
+    assert.strictEqual(JSON.parse((await req(port, 'POST', '/api/startup/retry', {})).body).phase, 'blocked', 'Retry re-checks (still down)');
+    assert.strictEqual(JSON.parse((await req(port, 'POST', '/api/startup/continue', {})).body).phase, 'ready', 'Continue anyway lets the window open');
+    // the splash page is served, with a CSRF token and no inline script
+    const bp = await req(port, 'GET', '/boot.html');
+    assert.ok(bp.status === 200 && /name="eem-csrf" content="[0-9a-f]{32,}"/.test(bp.body) && !/<script>/.test(bp.body), 'boot.html is served with its token');
+    assert.strictEqual((await req(port, 'GET', '/boot.js')).status, 200, 'boot.js is served');
+    // the Settings button: GET says whether it can be made, POST makes it
+    const dk = path.join(root, 'desk');
+    const l2 = createLauncher({ serverUrl: 'http://127.0.0.1:9', armaPath: '', dataDir: root, desktopDir: dk, modSources: { launcherDir: null } });
+    const p2 = await listen(l2.httpServer);
+    assert.deepStrictEqual(JSON.parse((await req(p2, 'GET', '/api/desktop-shortcut')).body), { supported: true, exists: false }, 'no shortcut yet');
+    assert.strictEqual((await req(p2, 'POST', '/api/desktop-shortcut', {})).status, 200, 'the shortcut is created');
+    assert.strictEqual(JSON.parse((await req(p2, 'GET', '/api/desktop-shortcut')).body).exists, true, 'and is reported');
+    assert.strictEqual((await rawReq(p2, 'POST', '/api/desktop-shortcut', '{}', { 'Content-Type': 'application/json' })).status, 403, 'creating needs the CSRF token');
+    await close(l2.httpServer);
+    await close(l.httpServer);
+    await close(eem.httpServer);
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+
+  // =====================================================================
+  // Several Arma installs: list, first-run prompt, choose, persist, Play uses it
+  // =====================================================================
+  {
+    const a1 = fakeArma('inst1');
+    const a2 = fakeArma('inst2');
+    fs.mkdirSync(path.join(a2.dir, '@EEM', 'addons'), { recursive: true });
+    fs.writeFileSync(path.join(a2.dir, '@EEM', 'addons', 'eem.pbo'), 'PBO');
+    const data = path.join(a1.root, 'data');
+    const spawned2: { cmd: string; args: string[] }[] = [];
+    const found = [
+      { path: a1.dir, drive: 'C:', version: 'build 1', steamMain: true, source: 'steam' },
+      { path: a2.dir, drive: 'D:', version: null, steamMain: false, source: 'drive-scan' }
+    ];
+    const mk = (): ReturnType<typeof createLauncher> => createLauncher({
+      serverUrl: 'http://127.0.0.1:9', armaPath: '', dataDir: data, armaInstalls: () => found, modSources: { launcherDir: null },
+      spawn: (cmd, args) => { spawned2.push({ cmd, args }); return { pid: 4243, unref() { /* recorder */ } }; }
+    });
+    let l = mk();
+    let port = await listen(l.httpServer);
+    const r0 = JSON.parse((await req(port, 'GET', '/api/arma/installs')).body) as { installs: { path: string; drive: string; version: string | null; steamMain: boolean; chosen: boolean }[]; chosen: string; needsChoice: boolean };
+    assert.strictEqual(r0.installs.length, 2, 'the endpoint lists every install');
+    assert.deepStrictEqual([r0.installs[0].drive, r0.installs[0].steamMain, r0.installs[1].version], ['C:', true, null], 'path, drive, build and Steam main come through');
+    assert.strictEqual(r0.needsChoice, true, 'several installs and none chosen: first-run prompt');
+    assert.ok(r0.installs.every((x) => !x.chosen), 'nothing is marked chosen yet');
+    // dismissing the prompt is remembered
+    assert.strictEqual((await req(port, 'POST', '/api/settings', { armaPrompted: 'no' })).status, 400, 'armaPrompted must be true');
+    assert.strictEqual((await req(port, 'POST', '/api/settings', { armaPrompted: true })).status, 200, 'the prompt can be dismissed');
+    assert.strictEqual(JSON.parse((await req(port, 'GET', '/api/arma/installs')).body).needsChoice, false, 'and is not asked again');
+    // choosing: persisted, effective at once, and Play launches THAT exe
+    const ch = await req(port, 'POST', '/api/settings', { armaDir: a2.dir });
+    assert.strictEqual(ch.status, 200, 'choosing an install is accepted, got ' + ch.status + ' ' + ch.body);
+    const r1 = JSON.parse((await req(port, 'GET', '/api/arma/installs')).body) as { installs: { chosen: boolean }[]; chosen: string };
+    assert.deepStrictEqual(r1.installs.map((x) => x.chosen), [false, true], 'the chosen install is marked');
+    const saved = JSON.parse(fs.readFileSync(path.join(data, 'launcher-settings.json'), 'utf8')) as { armaDir: string };
+    assert.strictEqual(saved.armaDir, a2.dir, 'the choice is persisted in the launcher settings');
+    const before2 = spawned2.length;
+    const pl = await req(port, 'POST', '/api/play', {});
+    assert.strictEqual(pl.status, 200, 'Play works after choosing, got ' + pl.status + ' ' + pl.body);
+    assert.strictEqual(spawned2.length, before2 + 1, 'Play spawned once');
+    assert.strictEqual(spawned2[spawned2.length - 1].cmd, a2.exe, 'Play uses the chosen install without a restart');
+    await close(l.httpServer);
+    // a restart keeps the choice
+    l = mk();
+    port = await listen(l.httpServer);
+    assert.strictEqual(l.config.armaPath, a2.exe, 'a new launcher starts on the chosen install');
+    assert.strictEqual(JSON.parse((await req(port, 'GET', '/api/arma/installs')).body).needsChoice, false, 'no prompt once chosen');
+    await close(l.httpServer);
+    fs.rmSync(a1.root, { recursive: true, force: true });
+    fs.rmSync(a2.root, { recursive: true, force: true });
   }
 
   // =====================================================================
@@ -1716,13 +1827,25 @@ async function test(): Promise<string> {
     const uiDir = path.join(__dirname, '..', 'launcher', 'src', 'ui');
     const page = (await req(lch2Port, "GET", "/")).body;
     for (const id of ['cmdCard', 'cmdLog', 'cmdForm', 'cmdIn', 'cmdRun', 'cmdHelp', 'cmdClear', 'cmdHints']) assert.ok(page.includes('id="' + id + '"'), 'the console view lacks #' + id);
-    assert.ok(/<script src="\/components\/commands\.js"><\/script>/.test(page), 'the shared parser is loaded before the module');
+    assert.ok(/<script src="\/components\/commands\.js(\?v=[^"]+)?"><\/script>/.test(page), 'the shared parser is loaded before the module');
     const cj = await req(lch2Port, "GET", "/components/commands.js");
     assert.strictEqual(cj.status, 200); assert.ok(/javascript/.test(cj.type)); assert.ok(/runLauncher/.test(cj.body), 'commands.js is the shared file');
     const csrc2 = fs.readFileSync(path.join(uiDir, 'cmdline.js'), 'utf8');
     for (const w of ['CMD.parse', 'CMD.runLauncher', 'CMD.complete', "'#cmdForm'", "'#cmdHelp'", "'#cmdClear'"]) assert.ok(csrc2.includes(w), 'cmdline.js does not use ' + w);
     assert.ok(/initCmdline\(\)/.test(fs.readFileSync(path.join(uiDir, 'launcher.js'), 'utf8')), 'launcher.js never starts the command line');
     assert.ok(!/adminToken|x-eem-admin/.test(csrc2), 'the browser command line never handles the admin token');
+  }
+
+  // Fresh pages: build id in the page and on every asset URL, a ping that needs no upstream, a version the UI can compare.
+  {
+    const page = (await req(lch2Port, 'GET', '/')).body;
+    const m = /name="eem-ui-build" content="([^"]+)"/.exec(page);
+    assert.ok(m && m[1].indexOf('__') < 0, 'the page carries the build id');
+    assert.ok(page.includes('/launcher.js?v=' + (m ? m[1] : '?')), 'assets are versioned with the build id');
+    const pg = JSON.parse((await req(lch2Port, 'GET', '/api/ping')).body) as { ok: boolean; ui: string; launcher: string };
+    assert.deepStrictEqual([pg.ok, pg.ui], [true, m ? m[1] : ''], 'ping answers with the same build as the page');
+    const vv = JSON.parse((await req(lch2Port, 'GET', '/api/version')).body) as { ui: string };
+    assert.strictEqual(vv.ui, pg.ui, 'version reports the build the page compares with');
   }
 
   for (const s of [lch2.httpServer, lch3.httpServer, eem2.httpServer]) await close(s);

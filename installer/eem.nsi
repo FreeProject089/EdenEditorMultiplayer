@@ -18,12 +18,12 @@
 ;      SHA-256 checked), desktop shortcut;
 ;   5. Start menu shortcuts, Add/Remove Programs entry, uninstaller. Upgrading over 0.3.x removes stale files.
 ;
-; Silent install:  setup.exe /S /ACCEPT=1 /ARMA="D:\Games\Arma 3" [/FIREWALL=1] [/CLOUDFLARED=1] [/DESKTOP=1] /D=C:\Where\EEM
+; Silent install:  setup.exe /S /ACCEPT=1 /ARMA="D:\Games\Arma 3" [/FIREWALL=1] [/CLOUDFLARED=1] [/DESKTOP=0] /D=C:\Where\EEM
 ;   /ACCEPT=1       you accept docs\legal\TERMS.md and PRIVACY.md. REQUIRED with /S: exit code 11 without it.
 ;   /ARMA=<dir>     explicit Arma 3 folder, skips detection.
 ;   /FIREWALL=1     add the Windows Firewall rule (inbound TCP 8090, private and domain networks).
 ;   /CLOUDFLARED=1  download cloudflared into <install>\tools (needs internet).
-;   /DESKTOP=1      desktop shortcut.      /D= must be the LAST argument.
+;   /DESKTOP=0      no desktop shortcut (default: created).      /D= must be the LAST argument.
 ;   Without a usable Arma 3 folder a silent install skips the mod and says so in the log.
 ;   Uninstall silently: "Uninstall EEM.exe" /S
 ; Unsigned: SmartScreen will warn. Nothing here is signed.
@@ -284,6 +284,8 @@ Section "EEM app and server" SecApp
   SetRegView 64
   SetShellVarContext all
 
+  ; upgrade: a running EEM.exe would keep serving its old pages and lock the file
+  nsExec::Exec 'taskkill /im EEM.exe /f'
   ; upgrade over 0.3.x / older: files that no longer exist in this version
   Delete "$INSTDIR\eem-launcher.exe"
   Delete "$INSTDIR\eem-launcher-win-x64.exe"
@@ -365,14 +367,15 @@ Section /o "cloudflared tunnel client (downloads about 53 MB)" SecCf
   ${EndIf}
 SectionEnd
 
-Section /o "Desktop shortcut" SecDesk
+Section "Desktop shortcut (EEM)" SecDesk
   SetShellVarContext all
-  CreateShortcut "$DESKTOP\EEM Launcher.lnk" "$INSTDIR\EEM.exe" "" "$INSTDIR\EEM.exe" 0
+  Delete "$DESKTOP\EEM Launcher.lnk"
+  CreateShortcut "$DESKTOP\EEM.lnk" "$INSTDIR\EEM.exe" "" "$INSTDIR\EEM.exe" 0
 SectionEnd
 
 ; (defined after the sections: it needs their ids)
 Function ApplyOptionalFlags
-  ; optional components are OFF unless asked for on the command line
+  ; the desktop shortcut is ON by default (/DESKTOP=0 turns it off); the other extras are OFF unless asked for
   ${GetParameters} $R0
   ClearErrors
   ${GetOptions} $R0 "/FIREWALL=" $R1
@@ -386,8 +389,8 @@ Function ApplyOptionalFlags
   ${EndIf}
   ClearErrors
   ${GetOptions} $R0 "/DESKTOP=" $R1
-  ${If} $R1 == "1"
-    !insertmacro SelectSection ${SecDesk}
+  ${If} $R1 == "0"
+    !insertmacro UnselectSection ${SecDesk}
   ${EndIf}
 FunctionEnd
 
@@ -441,6 +444,7 @@ Section "Uninstall"
   Delete "$SMPROGRAMS\EEM\Uninstall EEM.lnk"
   RMDir "$SMPROGRAMS\EEM"
   Delete "$DESKTOP\EEM Launcher.lnk"
+  Delete "$DESKTOP\EEM.lnk"
 
   ; only what we installed, never a recursive delete of a folder the user picked
   RMDir /r "$INSTDIR\launcher"

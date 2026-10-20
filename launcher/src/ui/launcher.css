@@ -823,6 +823,13 @@ input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--signal);
   --ecp-radius: var(--r-sm); --ecp-shadow: none; max-width: 100%;
 }
 .folderform { margin-top: var(--sp-3); padding-top: var(--sp-3); border-top: 1px dashed var(--grid); }
+.armalist { margin-top: var(--sp-3); }
+.armalist__rows { list-style: none; margin: var(--sp-2) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
+.armarow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); padding: var(--sp-2) var(--sp-3); border: 1px solid var(--grid); }
+.armarow__path { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; }
+.armarow__meta { color: var(--pp-2); font-size: var(--type-micro); }
+.armaprompt { color: var(--pp-1); max-width: min(640px, calc(100vw - 32px)); }
+.armaprompt::backdrop { background: var(--table); opacity: 0.7; }
 .kv .btn { margin-left: 0; }
 .kv dd { min-width: 0; }
 
@@ -1149,9 +1156,9 @@ td.rowacts .btn { margin-bottom: 0; }
 .cmd__termlines { display: flex; flex-direction: column; align-items: flex-start; gap: .2rem; margin-top: .3rem; }
 
 /* Mods: load order and the session badge */
-.mod__pos { min-width: 2ch; color: var(--pp-2, #8b949e); text-align: right; margin-right: 8px; }
-.mod__mv { padding: 0 6px; line-height: 1.4; font-size: 10px; }
-.mod__tag--req { background: var(--accent, #f0a500); color: #111; }
+.mod__pos { min-width: 2ch; color: var(--pp-2); text-align: right; margin-right: 8px; }
+.mod__mv { padding: 0 6px; line-height: 1.4; font-size: var(--type-micro); }
+.mod__tag--req { background: var(--signal); color: var(--table); }
 .reqbox { margin: 12px 0; }
 
 /* Server page: status hero, session cards, log panel */
@@ -1189,7 +1196,7 @@ td.rowacts .btn { margin-bottom: 0; }
 .sv-sess__none { color: var(--pp-2); font-size: var(--type-small); }
 .sv-players { display: flex; flex-direction: column; gap: var(--sp-1); margin-top: var(--sp-1); padding-top: var(--sp-3); border-top: 1px dashed var(--grid); }
 .sv-player { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
-.sv-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; box-shadow: 0 0 0 1px rgba(0,0,0,.35); }
+.sv-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; box-shadow: 0 0 0 1px var(--grid); }
 .sv-player__n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sv-player__b { flex: none; }
 

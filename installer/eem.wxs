@@ -37,6 +37,8 @@
     <Property Id="ARPCOMMENTS" Value="EEM launcher, server and Arma 3 mod (unsigned test build)" />
     <Property Id="INSTALLMOD" Secure="yes" />
     <Property Id="ACCEPTTERMS" Secure="yes" />
+    <!-- desktop shortcut "EEM": ON by default; untick on the Arma 3 page or pass DESKTOPSHORTCUT=0 -->
+    <Property Id="DESKTOPSHORTCUT" Value="1" Secure="yes" />
     <!-- licence page text (English, then French) and branding -->
     <WixVariable Id="WixUILicenseRtf" Value="$(Stage)\license.rtf" />
     <WixVariable Id="WixUIBannerBmp" Value="$(Art)\banner.bmp" />
@@ -47,6 +49,7 @@
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="INSTALLFOLDER" Name="EEM" />
     </StandardDirectory>
+    <StandardDirectory Id="DesktopFolder" />
     <StandardDirectory Id="ProgramMenuFolder">
       <Directory Id="AppMenuDir" Name="EEM" />
     </StandardDirectory>
@@ -60,6 +63,10 @@
              Description="The launcher (browser UI), the session server and the documentation.">
       <ComponentGroupRef Id="AppFiles" />
       <ComponentRef Id="Shortcuts" />
+    </Feature>
+    <Feature Id="DesktopFeature" Title="Desktop shortcut (EEM)" Level="1" Description="A shortcut named EEM, with the EEM icon, on the desktop.">
+      <Level Value="0" Condition="NOT DESKTOPSHORTCUT OR DESKTOPSHORTCUT = &quot;0&quot;" />
+      <ComponentRef Id="DesktopShortcutComp" />
     </Feature>
     <Feature Id="ModFeature" Title="EEM mod for Arma 3 (@EEM)" Level="1"
              Description="Copied to [Arma 3 folder]\@EEM.">
@@ -86,6 +93,16 @@
       <RemoveFolder Id="RemoveAppMenuDir" On="uninstall" />
       <RegistryValue Root="HKLM" Key="Software\EEM" Name="Version" Type="string" Value="$(Version)" KeyPath="yes" />
     </Component>
+    <Component Id="DesktopShortcutComp" Directory="DesktopFolder" Guid="*">
+      <Shortcut Id="DesktopLauncherShortcut" Name="EEM" Target="[INSTALLFOLDER]EEM.exe"
+                Arguments="[LAUNCHERARGS]" WorkingDirectory="INSTALLFOLDER" Icon="EemIcon.ico" />
+      <RegistryValue Root="HKLM" Key="Software\EEM" Name="DesktopShortcut" Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+    <!-- a running EEM.exe keeps serving its old pages and locks its file: stop it before files are replaced -->
+    <CustomAction Id="StopEem" Directory="SystemFolder" ExeCommand="[SystemFolder]taskkill.exe /im EEM.exe /f" Execute="immediate" Return="ignore" />
+    <InstallExecuteSequence>
+      <Custom Action="StopEem" Before="InstallValidate" Condition="NOT (REMOVE~=&quot;ALL&quot;)" />
+    </InstallExecuteSequence>
     <!-- the launcher gets the Arma 3 location on its command line when the folder is known -->
     <Property Id="LAUNCHERARGS" Value=" " />
     <SetProperty Id="LAUNCHERARGS" Value="--arma &quot;[ARMADIR]arma3_x64.exe&quot;" Condition="INSTALLMOD" After="CostFinalize" Sequence="both" />
@@ -114,7 +131,9 @@
         <Control Id="InstallModBox" Type="CheckBox" X="20" Y="108" Width="330" Height="18" Property="INSTALLMOD" CheckBoxValue="1"
                  Text="Install the @EEM mod in this folder (untick to install only the launcher and server)" />
         <Control Id="Change" Type="PushButton" X="285" Y="79" Width="66" Height="20" Text="Browse..." />
-        <Control Id="Hint" Type="Text" X="20" Y="135" Width="330" Height="40" NoPrefix="yes"
+        <Control Id="DeskBox" Type="CheckBox" X="20" Y="132" Width="330" Height="18" Property="DESKTOPSHORTCUT" CheckBoxValue="1"
+                 Text="Create a desktop shortcut (EEM)" />
+        <Control Id="Hint" Type="Text" X="20" Y="160" Width="330" Height="40" NoPrefix="yes"
                  Text="Typical: C:\Program Files (x86)\Steam\steamapps\common\Arma 3" />
         <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
         <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="!(loc.WixUIBack)" />

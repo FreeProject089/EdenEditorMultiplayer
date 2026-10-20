@@ -9,6 +9,7 @@
 // dist/EEM-<v>-installer.exe          BetterInstaller setup (primary Windows installer, per-user; tools/build_installer.cjs)
 // dist/eem-server-win-x64.exe         standalone server (Node SEA, no Node needed)
 // dist/eem-server-linux-x64           standalone server for Linux x64 (Node SEA, injected from Windows)
+// dist/eem-linux-x64                  the EEM app for Linux x64 (launcher UI + server in one file; install-app.sh adds the .desktop entry)
 // dist/eem-server-<v>-linux.tar.gz    plain JS bundle + start.sh + systemd unit (needs Node >= 22.18)
 // dist/SHA256SUMS
 //
@@ -96,16 +97,21 @@ const CRLF = (s) => s.replace(/\r?\n/g, '\r\n');
   fs.writeFileSync(multiJs, multi.code);
   say('bundled launcher+server: ' + multi.modules.length + ' modules, ' + multi.code.length + ' bytes');
 
+  // The UI is embedded in the app binary (node:sea assets), so the app is ONE file that works anywhere.
+  function uiAssets() {
+    const uiRoot = path.join(root, 'launcher', 'src', 'ui');
+    const assets = { 'i18n.js': path.join(root, 'launcher', 'src', 'i18n.js') };
+    (function walk(d) { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, e.name); if (e.isDirectory()) walk(f); else assets['ui/' + path.relative(uiRoot, f).split(path.sep).join('/')] = f; } })(uiRoot);
+    return assets;
+  }
+
   // ---- 3. Windows executables
   let haveWinExes = false;
   if (!skip.has('win')) {
     try {
       const blobS = path.join(stage, 'server.blob'), blobL = path.join(stage, 'launcher.blob');
       sea.makeBlob(serverJs, blobS);
-      // The UI is embedded in EEM.exe (node:sea assets), so the app is ONE file that works anywhere.
-      const uiRoot = path.join(root, 'launcher', 'src', 'ui');
-      const assets = { 'i18n.js': path.join(root, 'launcher', 'src', 'i18n.js') };
-      (function walk(d) { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, e.name); if (e.isDirectory()) walk(f); else assets['ui/' + path.relative(uiRoot, f).split(path.sep).join('/')] = f; } })(uiRoot);
+      const assets = uiAssets();
       sea.makeBlob(multiJs, blobL, assets);
       const sExe = path.join(dist, 'eem-server-win-x64.exe');
       sea.inject(process.execPath, blobS, sExe, { icon }); ok('server exe (Windows)', sExe);
@@ -130,6 +136,12 @@ const CRLF = (s) => s.replace(/\r?\n/g, '\r\n');
       if (!fs.existsSync(blob)) sea.makeBlob(serverJs, blob);
       const out = path.join(dist, 'eem-server-linux-x64');
       sea.inject(linuxNode, blob, out); ok('server binary (Linux x64)', out);
+      // The app itself (launcher UI + server dashboard + server in one file): opens its window with a
+      // Chromium-family browser in --app mode, else xdg-open.
+      const blobApp = path.join(stage, 'launcher-linux.blob');
+      sea.makeBlob(multiJs, blobApp, uiAssets());
+      const appOut = path.join(dist, 'eem-linux-x64');
+      sea.inject(linuxNode, blobApp, appOut); ok('EEM app (Linux x64, also holds the server)', appOut);
     } catch (e) { miss('Linux SEA binary', e.message); }
     try {
       const top = 'eem-server-' + ver.server + '-linux/';
