@@ -817,22 +817,55 @@
         <header class="view__head view__head--row">
           <div>
             <h1 class="display" data-i18n="launcher.server.title">Serveur</h1>
+            <p class="note" data-i18n="launcher.server.note">Le serveur EEM utilisé par cette appli.</p>
           </div>
           <div class="tools">
-            <span class="chip" id="srvChip" data-state="unknown">—</span>
-            <button class="btn btn--primary btn--sm" id="btnSrvToggle" type="button" data-i18n="launcher.server.start">Démarrer le serveur</button>
             <button class="btn btn--ghost btn--sm" id="btnSrvRefresh" type="button" data-i18n="launcher.server.refresh">Actualiser</button>
           </div>
         </header>
-        <p class="note" data-i18n="launcher.server.note">Le serveur EEM utilisé par cette appli.</p>
-        <article class="sheet">
-          <dl id="srvFacts" class="mono"></dl>
-          <div id="srvShare"></div>
+
+        <article class="sheet sv-hero" id="srvHero" data-state="unknown">
+          <div class="sv-hero__main">
+            <span class="chip sv-pill" id="srvChip" data-state="unknown">—</span>
+            <div class="sv-addr">
+              <small class="sv-label" data-i18n="launcher.server.address">Adresse</small>
+              <div class="sv-copy">
+                <code class="mono sv-copy__v" id="srvAddr">—</code>
+                <button class="btn btn--ghost btn--sm" id="btnSrvCopy" type="button" data-i18n="launcher.server.copy">Copier</button>
+              </div>
+            </div>
+            <div class="sv-share" id="srvShare" hidden>
+              <small class="sv-label" data-i18n="launcher.server.share">À donner aux autres joueurs</small>
+              <ul class="sv-lan" id="srvLan"></ul>
+            </div>
+          </div>
+          <dl class="sv-stats" id="srvFacts"></dl>
+          <div class="sv-hero__act">
+            <button class="btn btn--primary sv-power" id="btnSrvPower" type="button" data-i18n="launcher.server.start">Démarrer le serveur</button>
+          </div>
         </article>
-        <h2 class="display display--sm" data-i18n="launcher.server.sessions">Sessions</h2>
-        <article class="sheet" id="srvSessions"></article>
-        <h2 class="display display--sm" data-i18n="launcher.server.log">Sortie du serveur</h2>
-        <article class="sheet"><pre class="notes__body mono" id="srvLog"></pre></article>
+
+        <div class="sv-sechead">
+          <h2 class="display display--sm" data-i18n="launcher.server.sessions">Sessions</h2>
+          <span class="chip" id="srvSessCount" data-state="idle">0</span>
+        </div>
+        <div class="sv-sessions" id="srvSessions"></div>
+
+        <div class="sv-sechead">
+          <h2 class="display display--sm" data-i18n="launcher.server.log">Sortie du serveur</h2>
+        </div>
+        <article class="sheet sv-log">
+          <div class="sv-log__bar">
+            <input class="input sv-log__q" id="srvLogQ" type="search" autocomplete="off" spellcheck="false" maxlength="80" data-i18n-ph="launcher.server.logFilter" data-i18n-aria="launcher.server.logFilter" placeholder="Filtrer" aria-label="Filtrer" />
+            <div class="seg" role="group" id="srvLogLv" data-i18n-aria="launcher.server.logLevel" aria-label="Niveau">
+              <button class="seg__b" type="button" data-lv="all" aria-pressed="true" data-i18n="launcher.server.lvAll">Tout</button>
+              <button class="seg__b" type="button" data-lv="warn" aria-pressed="false" data-i18n="launcher.server.lvWarn">Alertes</button>
+              <button class="seg__b" type="button" data-lv="error" aria-pressed="false" data-i18n="launcher.server.lvErr">Erreurs</button>
+            </div>
+            <label class="sv-log__auto"><input type="checkbox" id="srvLogAuto" checked /> <span data-i18n="launcher.server.autoScroll">Défilement auto</span></label>
+          </div>
+          <div class="sv-log__body mono" id="srvLog" role="log" tabindex="0" aria-live="off"></div>
+        </article>
       </section>
 
       <!-- ═══════════════ LOGS: field notes ═══════════════ -->

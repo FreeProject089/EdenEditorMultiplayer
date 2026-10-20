@@ -24,7 +24,7 @@ import {
 import { initConsole, enterConsole, focusSession, consoleRevision } from './console.js';
 import { initCmdline } from './cmdline.js';
 import { initIdentity } from './identity.js';
-import { enterServerView, refreshServer, toggleServer } from './serverview.js';
+import { enterServerView, refreshServer, toggleServer, copyServerAddr } from './serverview.js';
 
 /* ── language ──────────────────────────────────────────────────────── */
 function detectLang() {
@@ -2704,7 +2704,9 @@ function init() {
   $('#btnAdminRefresh').addEventListener('click', (e) => busy(e.currentTarget, loadAdmin));
   $('#btnAdminOpen').addEventListener('click', (e) => { if (e.currentTarget.getAttribute('aria-disabled') === 'true') e.preventDefault(); });
   $('#btnSrvRefresh').addEventListener('click', (e) => busy(e.currentTarget, refreshServer));
-  $('#btnSrvToggle').addEventListener('click', (e) => busy(e.currentTarget, toggleServer));
+  $('#btnSrvPower').addEventListener('click', (e) => busy(e.currentTarget, toggleServer));
+  const srvCopy = $('#btnSrvCopy');
+  srvCopy.addEventListener('click', copyServerAddr);
   $('#btnLogsRefresh').addEventListener('click', (e) => busy(e.currentTarget, loadLogs));
   $('#btnLogView').addEventListener('click', (e) => busy(e.currentTarget, async () => { if (state.logSel) await showLogTail(state.logSel); }));
   $('#btnOpenDataDir').addEventListener('click', () => openFolder('data'));
