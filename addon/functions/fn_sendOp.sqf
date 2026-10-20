@@ -1,4 +1,9 @@
     params ["_op"];
+    // D1: detached: the server would refuse it (op.rejected "detached"); it is not even sent.
+    if ((missionNamespace getVariable ["EEM_detached", false]) isEqualTo true) exitWith {
+        diag_log "[EEM] sendOp: detached (different map), the op is not sent";
+        false
+    };
     // Stash the undo preimage (maker-attached "_pre", [] = none) OUTSIDE the
     // op so it never goes on the wire, then strip it before encoding.
     // (deleteAt is only called when the key exists — missing-key behavior

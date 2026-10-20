@@ -98,6 +98,10 @@ interface LauncherOpts {
   adminToken?: string;
   /** Where the launcher keeps its state (mods, settings). Defaults to the EEM data dir. */
   dataDir?: string;
+  /** The per-user EEM folder that holds admin.token and .env (default %LOCALAPPDATA%/EEM, ~/.config/eem). */
+  adminTokenDir?: string;
+  /** Puts text on the clipboard. Tests inject a recorder; production uses clip / pbcopy / xclip. */
+  copyText?: (text: string) => boolean;
   /** Process spawner. Tests inject a recorder; production uses child_process. */
   spawn?: SpawnFn;
   /** Opens a URL in the default browser. Tests inject a recorder. */
@@ -192,7 +196,7 @@ type NetMode = 'local' | 'lan' | 'remote';
 /** A saved server (Servers list in settings). `url` keeps the scheme the user typed: ws, wss, http or https. */
 interface ServerFav { id: string; name: string; url: string }
 const MAX_FAVS = 50;
-interface LauncherSettings { armaDir?: string; autoEden: boolean; windowed: boolean; netMode: NetMode; remoteUrl: string; lanPort: number; servers: ServerFav[]; activeServer: string }
+interface LauncherSettings { armaDir?: string; autoEden: boolean; edenDirect: boolean; edenWorld: string; windowed: boolean; netMode: NetMode; remoteUrl: string; lanPort: number; servers: ServerFav[]; activeServer: string }
 
 /** A favourite's URL: ws/wss/http/https (scheme optional = http), no credentials. '' when refused. */
 function cleanFavUrl(raw: unknown): string {
@@ -316,6 +320,23 @@ function createLauncher(opts?: LauncherOpts): {
     adminToken: o.adminToken !== undefined ? o.adminToken : (arg('--admin-token', process.env.EEM_ADMIN_TOKEN) || ''),
     dataDir: o.dataDir || inst.serverDataDir()
   };
+  // The admin token. Order: option / --admin-token / EEM_ADMIN_TOKEN, then a .env file, then the
+  // per-user admin.token (read here, created only when the launcher starts its own server).
+  // The page never sees the full token: copying is done here, by the launcher.
+  const envfile = require('../../server/src/envfile.ts');
+  let tokenSource = config.adminToken ? 'env' : '';
+  const userEnv = (): Record<string, string | undefined> => Object.assign({}, process.env, o.adminTokenDir ? { EEM_HOME: o.adminTokenDir } : {});
+  const tokenDirActive = (): boolean => o.adminTokenDir !== undefined || process.env.EEM_MOD_SOURCES !== 'none';
+  if (!config.adminToken && o.adminToken === undefined && tokenDirActive()) {
+    const e = userEnv();
+    const rootEnv = path.resolve(__dirname, '..', '..', '.env');
+    envfile.loadEnvFiles(e, [rootEnv, path.join(envfile.appDir(e, os.homedir()), '.env')]);
+    if (e.EEM_ADMIN_TOKEN && String(e.EEM_ADMIN_TOKEN).length >= envfile.MIN_TOKEN) { config.adminToken = String(e.EEM_ADMIN_TOKEN); tokenSource = 'dotenv'; }
+    else {
+      const t = envfile.readTokenFile(e, os.homedir());
+      if (t) { config.adminToken = t; tokenSource = 'file'; }
+    }
+  }
   // An Arma path the operator (or a test) named explicitly is never second
   // guessed by autodetection: a bogus explicit path must stay bogus, not quietly
   // become whatever Steam knows about.
@@ -338,11 +359,14 @@ function createLauncher(opts?: LauncherOpts): {
   // ---- persisted settings --------------------------------------------------
   const settingsFile = (): string => path.join(config.dataDir, 'launcher-settings.json');
   function readSettings(): LauncherSettings {
-    const out: LauncherSettings = { autoEden: true, windowed: false, netMode: 'local', remoteUrl: '', lanPort: DEFAULT_LAN_PORT, servers: [], activeServer: '' };
+    const out: LauncherSettings = { autoEden: true, edenDirect: false, edenWorld: '', windowed: false, netMode: 'local', remoteUrl: '', lanPort: DEFAULT_LAN_PORT, servers: [], activeServer: '' };
     try {
       const j = JSON.parse(fs.readFileSync(settingsFile(), 'utf8')) as Record<string, unknown>;
       if (typeof j.armaDir === 'string') out.armaDir = j.armaDir;
       if (j.autoEden === false) out.autoEden = false;
+      // "Start directly in Eden": solo Play goes straight into the editor. OFF unless the person asked.
+      if (j.edenDirect === true) out.edenDirect = true;
+      if (typeof j.edenWorld === 'string' && /^[A-Za-z0-9_]{1,40}$/.test(j.edenWorld)) out.edenWorld = j.edenWorld;
       if (j.windowed === true) out.windowed = true;
       if (j.netMode === 'lan' || j.netMode === 'remote') out.netMode = j.netMode;
       if (typeof j.remoteUrl === 'string') out.remoteUrl = j.remoteUrl;
@@ -366,7 +390,7 @@ function createLauncher(opts?: LauncherOpts): {
       const next = Object.assign(readSettings(), patch);
       fs.mkdirSync(config.dataDir, { recursive: true });
       const tmp = settingsFile() + '.tmp';
-      fs.writeFileSync(tmp, JSON.stringify({ v: 1, armaDir: next.armaDir, autoEden: next.autoEden, windowed: next.windowed, netMode: next.netMode, remoteUrl: next.remoteUrl, lanPort: next.lanPort, servers: next.servers, activeServer: next.activeServer }, null, 2));
+      fs.writeFileSync(tmp, JSON.stringify({ v: 1, armaDir: next.armaDir, autoEden: next.autoEden, edenDirect: next.edenDirect, edenWorld: next.edenWorld, windowed: next.windowed, netMode: next.netMode, remoteUrl: next.remoteUrl, lanPort: next.lanPort, servers: next.servers, activeServer: next.activeServer }, null, 2));
       fs.renameSync(tmp, settingsFile());
       return { ok: true };
     } catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
@@ -466,6 +490,11 @@ function createLauncher(opts?: LauncherOpts): {
     // URL is also built here from a validated view name, never from a request.
     if (process.platform === 'win32') run('rundll32.exe', ['url.dll,FileProtocolHandler', url], false);
     else run(process.platform === 'darwin' ? 'open' : 'xdg-open', [url], false);
+  });
+  const copyText: (text: string) => boolean = o.copyText || ((text) => {
+    const cmd = process.platform === 'win32' ? ['clip', []] : process.platform === 'darwin' ? ['pbcopy', []] : ['xclip', ['-selection', 'clipboard']];
+    const r = require('child_process').spawnSync(cmd[0] as string, cmd[1] as string[], { input: text, windowsHide: true, timeout: 4000 });
+    return r.status === 0;
   });
   const openPath: (target: string) => void = o.openPath || ((target) => {
     if (process.platform === 'win32') run('explorer.exe', [target], false);
@@ -776,7 +805,7 @@ function createLauncher(opts?: LauncherOpts): {
       mode: s.netMode, running, port, url: 'http://127.0.0.1:' + port,
       share: lanChild ? lanAddresses(port) : [],
       firewall: 'netsh advfirewall firewall add rule name="EEM server" dir=in action=allow protocol=TCP localport=' + port,
-      remoteUrl: s.remoteUrl, serverUrl: config.serverUrl, autoEden: s.autoEden, windowed: s.windowed, activeServer: s.activeServer
+      remoteUrl: s.remoteUrl, serverUrl: config.serverUrl, autoEden: s.autoEden, edenDirect: s.edenDirect, edenWorld: s.edenWorld, windowed: s.windowed, activeServer: s.activeServer
     };
   }
 
@@ -829,6 +858,10 @@ function createLauncher(opts?: LauncherOpts): {
     if (lanChild) return { ok: true };
     const port = readSettings().lanPort;
     const entry = path.join(repoRoot, 'server', 'src', 'index.ts');
+    if (!config.adminToken && tokenDirActive()) {
+      // Same file the standalone server uses, so both agree on one token.
+      try { const t = envfile.ensureTokenFile(userEnv(), os.homedir()); config.adminToken = t.token; tokenSource = 'file'; } catch (_) { /* fall back to a random one for this run */ }
+    }
     lanToken = config.adminToken || crypto.randomBytes(18).toString('hex');
     let c: ChildLike;
     try {
@@ -1259,7 +1292,10 @@ function createLauncher(opts?: LauncherOpts): {
     const isHost = !wantsSession && (body.role === 'host' || body.host === true);
     const role: 'join' | 'host' | 'solo' = wantsSession ? 'join' : (isHost ? 'host' : 'solo');
     const settings = readSettings();
-    const autoEden = settings.autoEden && body.autoEden !== false && body.editor !== false;
+    // A session launch opens Eden when `autoEden` is on. A solo Play opens it only when the person
+    // turned on "Start directly in Eden" (edenDirect, off by default) or asked for it in this request.
+    const soloEden = role === 'solo' && (settings.edenDirect === true || body.editor === true);
+    const autoEden = body.autoEden !== false && body.editor !== false && (role === 'solo' ? soloEden : settings.autoEden);
 
     // A host chooses a concrete terrain: nobody can join a session whose terrain is "whatever".
     const hostSettings = isHost ? lobbySettings(body as Record<string, unknown>) : {};
@@ -1356,7 +1392,7 @@ function createLauncher(opts?: LauncherOpts): {
 
     // Terrain: a joiner opens the session's terrain (the server's word wins over the
     // caller's), a host the one chosen, a solo launch the caller's or the empty world.
-    const world = role === 'join' ? (sessionWorld || cleanWorld(body.world)) : (role === 'host' ? hostWorld : cleanWorld(body.world));
+    const world = role === 'join' ? (sessionWorld || cleanWorld(body.world)) : (role === 'host' ? hostWorld : (cleanWorld(body.world) || (role === 'solo' && soloEden ? settings.edenWorld : '')));
     const worldOk = /^[A-Za-z0-9_]{1,40}$/.test(world) ? world : '';
     if (world && !worldOk) steps.push({ name: 'world', ok: true, detail: 'ignored: ' + world.slice(0, 40) + ' is not a valid terrain name' });
     if (role === 'join' && autoEden && !worldOk && body.anyTerrain !== true) {
@@ -1632,21 +1668,65 @@ function createLauncher(opts?: LauncherOpts): {
       return;
     }
 
+    // The admin token: state (first 4 characters only), generate, copy to the clipboard.
+    // The full token never travels to the page.
+    const tokenState = (): Record<string, unknown> => {
+      const e = userEnv();
+      return {
+        set: !!config.adminToken,
+        preview: config.adminToken ? envfile.maskToken(config.adminToken) : '',
+        source: tokenSource,
+        file: envfile.tokenFilePath(e, os.homedir()),
+        dir: envfile.appDir(e, os.homedir()),
+        serverRunning: !!lanChild
+      };
+    };
+    if (p === '/api/admin-token' && method === 'GET') { json(res, 200, tokenState()); return; }
+    if (p === '/api/admin-token/generate' && method === 'POST') {
+      if (!tokenDirActive()) { json(res, 409, { error: 'token-dir-disabled' }); return; }
+      try {
+        const t = envfile.regenerateTokenFile(userEnv(), os.homedir());
+        config.adminToken = t.token;
+        tokenSource = 'file';
+        log.info('launcher.admin_token_generated', { token: envfile.maskToken(t.token), file: t.file });
+        json(res, 200, Object.assign(tokenState(), { generated: true, restartNeeded: !!lanChild }));
+      } catch (e) {
+        json(res, 500, { error: 'token-write-failed', detail: e instanceof Error ? e.message : String(e) });
+      }
+      return;
+    }
+    if (p === '/api/admin-token/copy' && method === 'POST') {
+      if (!config.adminToken) { json(res, 404, { error: 'no-token' }); return; }
+      let ok = false;
+      try { ok = copyText(config.adminToken); } catch (_) { ok = false; }
+      if (!ok) { json(res, 500, { error: 'copy-failed' }); return; }
+      json(res, 200, { ok: true, copied: envfile.maskToken(config.adminToken) });
+      return;
+    }
+
     // The Arma folder: read here, set here, persisted, effective immediately.
     if (p === '/api/settings' && method === 'GET') {
       const a = resolveArma();
       const st = readSettings();
-      json(res, 200, { armaDir: a ? a.dir : '', armaExe: a ? a.exe : '', armaExists: !!a, configured: armaExplicit, autoEden: st.autoEden, windowed: st.windowed, netMode: st.netMode, remoteUrl: st.remoteUrl, lanPort: st.lanPort });
+      json(res, 200, { armaDir: a ? a.dir : '', armaExe: a ? a.exe : '', armaExists: !!a, configured: armaExplicit, autoEden: st.autoEden, edenDirect: st.edenDirect, edenWorld: st.edenWorld, windowed: st.windowed, netMode: st.netMode, remoteUrl: st.remoteUrl, lanPort: st.lanPort });
       return;
     }
     if (p === '/api/settings' && method === 'POST') {
-      const body = (await readBody(req)) as { armaDir?: unknown; autoEden?: unknown; windowed?: unknown; netMode?: unknown; remoteUrl?: unknown; lanPort?: unknown };
+      const body = (await readBody(req)) as { armaDir?: unknown; autoEden?: unknown; edenDirect?: unknown; edenWorld?: unknown; windowed?: unknown; netMode?: unknown; remoteUrl?: unknown; lanPort?: unknown };
       // Launch / network preferences: each field is optional and validated alone.
-      if (body.armaDir === undefined && (body.autoEden !== undefined || body.windowed !== undefined || body.netMode !== undefined || body.remoteUrl !== undefined || body.lanPort !== undefined)) {
+      if (body.armaDir === undefined && (body.autoEden !== undefined || body.edenDirect !== undefined || body.edenWorld !== undefined || body.windowed !== undefined || body.netMode !== undefined || body.remoteUrl !== undefined || body.lanPort !== undefined)) {
         const patch: Partial<LauncherSettings> = {};
         if (body.autoEden !== undefined) {
           if (typeof body.autoEden !== 'boolean') { json(res, 400, { error: 'bad-auto-eden' }); return; }
           patch.autoEden = body.autoEden;
+        }
+        if (body.edenDirect !== undefined) {
+          if (typeof body.edenDirect !== 'boolean') { json(res, 400, { error: 'bad-eden-direct' }); return; }
+          patch.edenDirect = body.edenDirect;
+        }
+        if (body.edenWorld !== undefined) {
+          if (typeof body.edenWorld !== 'string' || (body.edenWorld !== '' && !/^[A-Za-z0-9_]{1,40}$/.test(body.edenWorld))) { json(res, 400, { error: 'bad-eden-world', detail: 'a terrain class name, or empty to let the editor choose' }); return; }
+          patch.edenWorld = body.edenWorld;
         }
         if (body.windowed !== undefined) {
           if (typeof body.windowed !== 'boolean') { json(res, 400, { error: 'bad-windowed' }); return; }
@@ -2283,6 +2363,7 @@ function createLauncher(opts?: LauncherOpts): {
       }
       else if (which === 'rpt') dir = String((di.armaRpt() || {}).dir || '');
       else if (which === 'data') dir = config.dataDir;
+      else if (which === 'admin') { dir = envfile.appDir(userEnv(), os.homedir()); try { fs.mkdirSync(dir, { recursive: true }); } catch (_) { /* reported below */ } }
       else if (p === '/api/diagnostics/open') dir = config.dataDir;
       else { json(res, 400, { error: 'unknown-target', detail: which.slice(0, 20) }); return; }
       if (!dir || !fs.existsSync(dir)) {

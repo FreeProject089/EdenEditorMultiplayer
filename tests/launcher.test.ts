@@ -405,8 +405,17 @@ async function test(): Promise<string> {
     assert.strictEqual(pj.via, 'direct', 'a game not under steamapps is started directly');
     for (const n of ['arma', 'install', 'mods', 'launch']) assert.ok(pj.steps.some((s) => s.name === n || s.name.indexOf(n + '.') === 0), 'play reports step ' + n);
     assert.ok(pj.argv.indexOf('-mod=@EEM;@CBA_A3') >= 0, 'argv carries the enabled set: ' + JSON.stringify(pj.argv));
-    assert.ok(pj.argv.indexOf('-editor') >= 0, 'play goes straight to Eden');
+    assert.ok(pj.argv.indexOf('-editor') < 0 && !pj.argv.some((x) => /^-world=/.test(x)), 'a solo Play opens on the main menu by default (Start directly in Eden is OFF): ' + JSON.stringify(pj.argv));
     assert.strictEqual(spawned.length, spawnedBefore + 1, 'play spawned exactly once');
+    const st0 = JSON.parse((await req(port, 'GET', '/api/settings')).body) as { edenDirect: boolean; edenWorld: string };
+    assert.deepStrictEqual([st0.edenDirect, st0.edenWorld], [false, ''], 'the setting is off by default');
+    assert.strictEqual((await req(port, 'POST', '/api/settings', { edenDirect: 'yes' })).status, 400, 'a non-boolean edenDirect is refused');
+    assert.strictEqual((await req(port, 'POST', '/api/settings', { edenWorld: 'Bad World!' })).status, 400, 'a bad terrain name is refused');
+    assert.strictEqual((await req(port, 'POST', '/api/settings', { edenDirect: true, edenWorld: 'Stratis' })).status, 200, 'Start directly in Eden can be turned on');
+    const st1 = JSON.parse((await req(port, 'GET', '/api/settings')).body) as { edenDirect: boolean; edenWorld: string };
+    assert.deepStrictEqual([st1.edenDirect, st1.edenWorld], [true, 'Stratis'], 'and it is persisted with its terrain');
+    assert.strictEqual((await req(port, 'POST', '/api/settings', { edenWorld: '' })).status, 200, 'the terrain can be cleared');
+    assert.strictEqual((await req(port, 'POST', '/api/settings', { edenDirect: false })).status, 200, 'and off again');
 
     // BattlEye: the game is started DIRECTLY and never with -beservice/-noLauncher;
     // an unsigned extension cannot load under BattlEye.
@@ -847,13 +856,14 @@ async function test(): Promise<string> {
       fs.unlinkSync(intentFile);
 
       // 1.4 solo: a minimal order carries Eden past the Welcome screen
+      await req(lp, 'POST', '/api/settings', { edenDirect: true, edenWorld: 'Stratis' });
       const s1 = await play({});
       assert.strictEqual(s1.status, 200, 'solo launches: ' + JSON.stringify(s1.j));
       const so = readIntent();
       assert.deepStrictEqual([so.role, so.autoEden, so.edenOnly, so.serverUrl], ['solo', true, true, undefined], '1.4: solo writes an eden-only order: ' + JSON.stringify(so));
-      assert.ok((s1.j.argv as string[]).indexOf('-editor') >= 0, 'and opens Eden');
+      assert.ok((s1.j.argv as string[]).indexOf('-editor') >= 0 && (s1.j.argv as string[]).indexOf('-world=Stratis') >= 0, 'and opens Eden on the chosen terrain: ' + JSON.stringify(s1.j.argv));
       fs.unlinkSync(intentFile);
-      await req(lp, 'POST', '/api/settings', { autoEden: false });
+      await req(lp, 'POST', '/api/settings', { edenDirect: false, edenWorld: '' });
       const s2 = await play({});
       assert.strictEqual(s2.status, 200, 'solo with the setting off launches');
       assert.ok(!fs.existsSync(intentFile), '1.4: setting off and no session: no order');

@@ -41,14 +41,19 @@ Silencieux : `EEM-<version>-setup.exe /S /ARMA="D:\Games\Arma 3"` ou
 
 Serveur seul, sans installateur :
 
-- Windows : `eem-server-win-x64.exe --host` (ecoute sur le reseau, affiche l'adresse et un jeton admin
-  genere). Serveur dedie : copiez `eem-server.example.json` en `eem-server.json`, creez `admin.token`,
+- Windows : `eem-server-win-x64.exe --host` (ecoute sur le reseau, affiche l'adresse ; le jeton admin est
+  cree dans `%LOCALAPPDATA%\EEM\admin.token`). Serveur dedie : copiez `eem-server.example.json` en `eem-server.json`, creez `admin.token`,
   puis `eem-server-win-x64.exe --config eem-server.json`.
 - Linux (binaire) : `chmod +x eem-server-linux-x64 && ./eem-server-linux-x64 --host`.
 - Linux (tar.gz, Node >= 22.18) : `tar xzf eem-server-<version>-linux.tar.gz && cd eem-server-*-linux && ./start.sh`
   (cree `eem-server.json` et `admin.token` au premier lancement). Service systemd : voir l'en-tete de
   `eem-server.service`. Docker : voir ci-dessous.
 - Test : `curl http://127.0.0.1:8090/v1/health` repond `{"ok":true,...}`.
+- **Jeton admin, ou le mettre** : vous n'avez rien a faire. Au premier lancement le serveur en cree un
+  et l'enregistre dans `%LOCALAPPDATA%\EEM\admin.token` (Linux : `~/.config/eem/admin.token`) ; il n'affiche que
+  ses 4 premiers caracteres. Le launcher le trouve et le transmet au serveur qu'il lance (Reglages >
+  Avance : Generer, Copier, Ouvrir le dossier). Pour choisir le votre : copiez `.env.example` en `.env`
+  (ou `tools\setup_env.bat`) et remplissez `EEM_ADMIN_TOKEN=` ; Docker lit `deploy/.env`. Details : `docs/SERVER.md`.
 
 ### Avant de commencer
 
@@ -148,8 +153,8 @@ takes about 15 minutes.
    the folder that contains `arma3_x64.exe`.
 3. It copies the mod to `<Arma 3>\@EEM` and the launcher + server to `C:\Program Files\EEM`.
 4. Start menu > EEM: **EEM Launcher** (browse to http://127.0.0.1:8181 if nothing opens);
-   **EEM Server (host a session)** to host (the address to share and the generated admin token are
-   printed in the window; open TCP 8090 in the firewall).
+   **EEM Server (host a session)** to host (the address to share is printed in the window and the admin
+   token is kept in `%LOCALAPPDATA%\EEM\admin.token`; open TCP 8090 in the firewall).
 5. Start Arma without BattlEye. Uninstall: Settings > Apps > EEM (also removes `@EEM`).
 
 Silent: `EEM-<version>-setup.exe /S /ARMA="D:\Games\Arma 3"` or
@@ -157,14 +162,19 @@ Silent: `EEM-<version>-setup.exe /S /ARMA="D:\Games\Arma 3"` or
 
 Server only, no installer:
 
-- Windows: `eem-server-win-x64.exe --host` (listens on the network, prints the address and a generated
-  admin token). Dedicated server: copy `eem-server.example.json` to `eem-server.json`, create
+- Windows: `eem-server-win-x64.exe --host` (listens on the network, prints the address; the admin token is
+  made in `%LOCALAPPDATA%\EEM\admin.token`). Dedicated server: copy `eem-server.example.json` to `eem-server.json`, create
   `admin.token`, then `eem-server-win-x64.exe --config eem-server.json`.
 - Linux (binary): `chmod +x eem-server-linux-x64 && ./eem-server-linux-x64 --host`.
 - Linux (tar.gz, Node >= 22.18): `tar xzf eem-server-<version>-linux.tar.gz && cd eem-server-*-linux && ./start.sh`
   (creates `eem-server.json` and `admin.token` on first run). systemd service: see the header of
   `eem-server.service`. Docker: see below.
 - Check: `curl http://127.0.0.1:8090/v1/health` answers `{"ok":true,...}`.
+- **Admin token, where to put it**: nothing to do. On first start the server makes one and saves it to
+  `%LOCALAPPDATA%\EEM\admin.token` (Linux: `~/.config/eem/admin.token`); it prints only the first 4
+  characters. The launcher finds it and hands it to the server it starts (Settings > Advanced:
+  Generate, Copy, Open folder). To choose your own: copy `.env.example` to `.env` (or run
+  `tools\setup_env.bat`) and fill `EEM_ADMIN_TOKEN=`; Docker reads `deploy/.env`. Details: `docs/SERVER.md`.
 
 ### Before you start
 

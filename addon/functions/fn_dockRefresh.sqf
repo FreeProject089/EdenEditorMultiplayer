@@ -22,6 +22,8 @@
     private _rows = [];
     private _col = [];
     private _k = 0;
+    private _nl = "";
+    _nl = toString [10];
 
     if (_on) then {
         _word = "CONNECTED";
@@ -53,8 +55,9 @@
     if (!isNull _c) then { _c ctrlSetText _t; };
 
     // session page
-    _t = format ["Server: %1  Session: %2  You: %3  Branch: %4", missionNamespace getVariable ["EEM_menuUrl", "-"], _sid, call EEM_fnc_myName, _cur];
-    if (_sid == "") then { _t = format ["Server: %1  Not in a session. You: %2", missionNamespace getVariable ["EEM_menuUrl", "-"], call EEM_fnc_myName]; };
+    // compact info block, one fact per line
+    _t = format ["Server: %1%5Session: %2   Branch: %4%5You: %3", missionNamespace getVariable ["EEM_menuUrl", "-"], _sid, call EEM_fnc_myName, _cur, _nl];
+    if (_sid == "") then { _t = format ["Server: %1%3Not in a session%3You: %2", missionNamespace getVariable ["EEM_menuUrl", "-"], call EEM_fnc_myName, _nl]; };
     _c = [313880] call EEM_fnc_dockCtrl;
     if (!isNull _c) then { _c ctrlSetText _t; };
     _c = [313881] call EEM_fnc_dockCtrl;
@@ -69,7 +72,9 @@
     if (!isNull _c) then { _c ctrlEnable ((_sid != "") && {_cur != "main"}); };
 
     // branch page header and the buttons that depend on it
-    _t = format ["You are on branch: %1    (came from: %2)", _cur, _from];
+    private _snaps = missionNamespace getVariable ["EEM_snapshots", []];
+    private _nv = count _snaps;
+    _t = format ["Copy: %1 (from %2)   Versions: %3", _cur, _from, _nv];
     _c = [313893] call EEM_fnc_dockCtrl;
     if (!isNull _c) then { _c ctrlSetText _t; };
     private _pend = missionNamespace getVariable ["EEM_dockPending", []];
@@ -85,20 +90,45 @@
 
     // settings labels: the state is in the label, so a click is never ambiguous
     _t = "[ ] Show the other users";
-    if (missionNamespace getVariable ["EEM_showPeers", true]) then { _t = "[X] Show the other users (names, cameras, selections)"; };
+    if (missionNamespace getVariable ["EEM_showPeers", true]) then { _t = "[X] Show the other users"; };
     _c = [313912] call EEM_fnc_dockCtrl;
     if (!isNull _c) then { _c ctrlSetText _t; };
     _t = "[ ] Show others only while they edit";
     if (missionNamespace getVariable ["EEM_presenceActiveOnly", false]) then { _t = "[X] Show others only while they edit"; };
     _c = [313913] call EEM_fnc_dockCtrl;
     if (!isNull _c) then { _c ctrlSetText _t; };
-    _t = "[ ] Notifications (Alice moved 3 objects)";
-    if (missionNamespace getVariable ["EEM_toasts", true]) then { _t = "[X] Notifications (Alice moved 3 objects)"; };
+    _t = "[ ] Notifications";
+    if (missionNamespace getVariable ["EEM_toasts", true]) then { _t = "[X] Notifications"; };
     _c = [313914] call EEM_fnc_dockCtrl;
     if (!isNull _c) then { _c ctrlSetText _t; };
-    _t = format ["Panel side: %1 (click to switch)", missionNamespace getVariable ["EEM_dockSide", "left"]];
+    _t = format ["Panel side: %1", missionNamespace getVariable ["EEM_dockSide", "left"]];
     _c = [313915] call EEM_fnc_dockCtrl;
     if (!isNull _c) then { _c ctrlSetText _t; };
+    _t = "[ ] Open Eden at game start";
+    if ((profileNamespace getVariable ["EEM_openEdenAtStart", false]) isEqualTo true) then { _t = "[X] Open Eden at game start"; };
+    _c = [313968] call EEM_fnc_dockCtrl;
+    if (!isNull _c) then { _c ctrlSetText _t; };
+
+    // D1: "Not synced: different map" banner, and the two ways out
+    private _det = (missionNamespace getVariable ["EEM_detached", false]) isEqualTo true;
+    private _ref = missionNamespace getVariable ["EEM_worldRefusal", createHashMap];
+    private _hasRef = false;
+    if (_ref isEqualType createHashMap) then { _hasRef = (count _ref) > 0; };
+    private _wl = "";
+    if (_hasRef) then { _wl = _ref getOrDefault ["world", ""]; };
+    if (_det) then { _wl = missionNamespace getVariable ["EEM_detachedWorld", ""]; };
+    private _showSw = _det || _hasRef;
+    _c = [313964] call EEM_fnc_dockCtrl;
+    if (!isNull _c) then { _c ctrlShow _det; };
+    _c = [313965] call EEM_fnc_dockCtrl;
+    if (!isNull _c) then { _c ctrlShow _det; };
+    _t = format ["Switch to %1", _wl];
+    if ((count _t) > 15) then { _t = "Switch map"; };
+    _c = [313966] call EEM_fnc_dockCtrl;
+    if (!isNull _c) then { _c ctrlShow _showSw; };
+    if (!isNull _c) then { _c ctrlSetText _t; };
+    _c = [313967] call EEM_fnc_dockCtrl;
+    if (!isNull _c) then { _c ctrlShow _hasRef; };
 
     // the list of the page that is showing
     if (_tab == 0) then {
@@ -139,11 +169,20 @@
         {
             if (_x isEqualType []) then {
                 private _bn = _x select 0;
+                private _bc = _x select 2;
                 private _mk = "   ";
                 if (_bn isEqualTo _cur) then { _mk = " * "; };
                 private _md = "";
-                if ((_x select 3) isEqualTo true) then { _md = "  (merged)"; };
-                _t = format ["%1%2   base %3, %4 change(s)%5", _mk, _bn, _x select 1, _x select 2, _md];
+                if ((_x select 3) isEqualTo true) then { _md = " (merged)"; };
+                // who is on this copy (the presence frame lists everybody, me included)
+                private _who = "";
+                {
+                    if (_x isEqualType createHashMap) then {
+                        if ((_x getOrDefault ["branch", "main"]) isEqualTo _bn) then { _who = _who + " " + (_x getOrDefault ["name", ""]); };
+                    };
+                } forEach _cache;
+                if (_who != "") then { _who = "  -" + _who; };
+                _t = format ["%1%2 [%3]%4%5", _mk, _bn, _bc, _md, _who];
                 _rows pushBack [_t, [], _bn, 0];
             };
         } forEach (missionNamespace getVariable ["EEM_branches", []]);

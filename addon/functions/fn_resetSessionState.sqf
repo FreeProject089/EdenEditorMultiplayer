@@ -33,6 +33,8 @@
     missionNamespace setVariable ["EEM_rebaselinePending", true];
     missionNamespace setVariable ["EEM_captureTimer", -1];
     if (_mode == "mission") exitWith { true };
+    missionNamespace setVariable ["EEM_detached", false];
+    missionNamespace setVariable ["EEM_worldRefusal", createHashMap];
     // Parked missing-content records belong to the session they came from. A
     // restore re-parks what it still cannot create, so clearing here is correct
     // for both modes; the "mission" mode above keeps them (they are not Eden ids).

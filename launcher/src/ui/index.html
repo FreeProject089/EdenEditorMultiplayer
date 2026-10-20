@@ -411,6 +411,18 @@
             <h2 class="sheet__title" data-i18n="launcher.cmd.title">Ligne de commande</h2>
             <span class="note note--tight" data-i18n="launcher.cmd.note">Les mêmes commandes que dans le jeu et dans le terminal.</span>
           </header>
+          <details class="cmd__ref" id="cmdRef" open>
+            <summary data-i18n="launcher.cmd.refTitle">Commandes</summary>
+            <p class="note note--tight" data-i18n="launcher.cmd.refHint">Cliquez sur un exemple pour remplir la ligne, puis Entrée.</p>
+            <div class="cmd__groups" id="cmdGroups"></div>
+          </details>
+          <div class="cmd__bar">
+            <span class="cmd__barl mono" aria-hidden="true">&gt;_</span>
+            <button class="btn btn--ghost btn--sm" id="cmdHistBtn" type="button" aria-expanded="false" aria-controls="cmdHistory" data-i18n="launcher.cmd.history">Historique</button>
+            <button class="btn btn--ghost btn--sm" id="cmdCopy" type="button" data-i18n="launcher.cmd.copy">Copier</button>
+            <button class="btn btn--ghost btn--sm" id="cmdClear" type="button" data-i18n="launcher.cmd.clear">Effacer</button>
+          </div>
+          <div class="cmd__history" id="cmdHistory" hidden></div>
           <div class="cmd__log mono" id="cmdLog" role="log" aria-live="polite" tabindex="0"></div>
           <div class="cmd__hints" id="cmdHints"></div>
           <form class="cmd__row" id="cmdForm" autocomplete="off">
@@ -418,8 +430,12 @@
             <input class="input mono" id="cmdIn" type="text" maxlength="400" spellcheck="false" data-i18n-ph="launcher.cmd.ph" placeholder="branch switch roads" data-i18n-aria="launcher.cmd.title" aria-label="Ligne de commande" />
             <button class="btn btn--primary btn--sm" id="cmdRun" type="button" data-i18n="launcher.cmd.run">Exécuter</button>
             <button class="btn btn--ghost btn--sm" id="cmdHelp" type="button" data-i18n="launcher.cmd.help">Aide</button>
-            <button class="btn btn--ghost btn--sm" id="cmdClear" type="button" data-i18n="launcher.cmd.clear">Effacer</button>
           </form>
+          <details class="cmd__term" id="cmdTerm">
+            <summary data-i18n="launcher.cmd.termTitle">Dans un terminal</summary>
+            <p class="note note--tight" data-i18n="launcher.cmd.termNote">Les mêmes commandes marchent dans un terminal.</p>
+            <div class="cmd__termlines" id="cmdTermLines"></div>
+          </details>
         </article>
 
         <div class="emptybox emptybox--wide" id="conIdle">
@@ -760,6 +776,9 @@
               <input type="checkbox" id="netAutoEden" checked /> <span data-i18n="launcher.net.autoEden">Ouvrir Eden automatiquement en rejoignant ou en hébergeant</span>
             </label>
             <label class="check-line">
+              <input type="checkbox" id="netEdenDirect" /> <span data-i18n="launcher.net.edenDirect">Ouvrir Eden directement en lançant une partie solo (Jouer sans session)</span>
+            </label>
+            <label class="check-line">
               <input type="checkbox" id="netWindowed" /> <span data-i18n="launcher.net.windowed">Lancer Arma en fenêtre</span>
             </label>
             <p class="status" id="netStatus" role="status" hidden></p>
@@ -778,6 +797,26 @@
                 <button class="btn btn--ghost btn--sm" id="btnInitData" type="button" data-i18n="launcher.install.initData">Préparer les données</button>
                 <button class="btn btn--danger btn--sm" id="btnUninstall" type="button" data-i18n="launcher.install.uninstall">Désinstaller</button>
               </div>
+            </article>
+
+            <!-- ADMIN TOKEN: where it is, make one, copy it. Always visible. -->
+            <article class="sheet sheet--form" id="panel-token">
+              <header class="sheet__head">
+                <h2 class="sheet__title" data-i18n="launcher.admin.tok.title">Jeton d'administration</h2>
+                <span class="chip" id="tokChip" data-state="unknown">—</span>
+              </header>
+              <p class="note note--tight" data-i18n="launcher.admin.tok.note">Le jeton d'administration permet au launcher de gérer vos sessions.</p>
+              <dl class="kv" id="tokBox">
+                <dt data-i18n="launcher.admin.tok.state">État</dt><dd id="tokState">—</dd>
+                <dt data-i18n="launcher.admin.tok.source">Provenance</dt><dd id="tokSource">—</dd>
+                <dt data-i18n="launcher.admin.tok.where">Enregistré dans</dt><dd class="mono" id="tokFile">—</dd>
+              </dl>
+              <div class="btnrow">
+                <button class="btn btn--primary btn--sm" id="tokGenerate" type="button" data-i18n="launcher.admin.tok.generate">Générer</button>
+                <button class="btn btn--ghost btn--sm" id="tokCopy" type="button" data-i18n="launcher.admin.tok.copy">Copier</button>
+                <button class="btn btn--ghost btn--sm" id="tokFolder" type="button" data-i18n="launcher.admin.tok.folder">Ouvrir le dossier</button>
+              </div>
+              <p class="status" id="tokStatus" role="status" hidden></p>
             </article>
 
             <!-- ADMIN: for whoever runs the sessions. Hidden without a token. -->
@@ -966,6 +1005,7 @@
 <div class="railtip" id="railTip" role="tooltip" hidden></div>
 
 <script src="/components/commands.js"></script>
+<script src="/components/cmdref.js"></script>
 <script type="module" src="/launcher.js"></script>
 </body>
 </html>

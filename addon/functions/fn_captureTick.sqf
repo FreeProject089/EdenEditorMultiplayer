@@ -17,6 +17,10 @@
     if (!(missionNamespace getVariable ["EEM_joined", false])) exitWith {
         missionNamespace setVariable ["EEM_captureTimer", -1];
     };
+    // D1: detached (this Eden is on another terrain than the session): nothing is diffed or sent.
+    if ((missionNamespace getVariable ["EEM_detached", false]) isEqualTo true) exitWith {
+        missionNamespace setVariable ["EEM_captureTimer", -1];
+    };
     // A baseline rebuild is queued (mission change / first join): diffing now
     // would run against an emptied baseline and announce every entity as a
     // create. Keep the trigger armed; drainInbox rebuilds the baseline first.

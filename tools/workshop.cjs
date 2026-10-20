@@ -40,7 +40,7 @@ function assemble(opts) {
   const out = path.resolve(o.out || path.join(root, 'build', o.full ? '@EEM-workshop-full' : '@EEM-workshop'));
   const src = path.join(root, 'build', '@EEM');
   const warnings = [];
-  for (const f of ['mod.cpp', 'addons/eem.pbo', 'EEM_x64.dll', 'logo.paa']) {
+  for (const f of ['mod.cpp', 'addons/eem.pbo', 'EEM_x64.dll', 'logo.paa', 'logo_over.paa', 'logo_small.paa']) {
     if (!fs.existsSync(path.join(src, f))) throw new Error('build/@EEM/' + f + ' is missing: run python tools/pack_pbo.py first');
   }
   const app = path.join(dist, 'EEM-win-x64.exe');

@@ -128,6 +128,9 @@ export interface ClientRecord {
   tokenHash?: string;
   /** K6: identity colour, '#rrggbb' or '#rrggbbaa'. */
   color?: string;
+  /** D1: joined on a different terrain, "detached": presence and lobby only. The server
+   *  refuses its ops (op.rejected code 'detached') and never sends it op broadcasts. */
+  detached?: boolean;
 }
 
 /** Ephemeral presence entry (camera/selection), never persisted. */

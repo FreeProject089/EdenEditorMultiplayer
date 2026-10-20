@@ -219,6 +219,9 @@
         case "prefPeers": { ["peers"] call EEM_fnc_dockPref; };
         case "prefActive": { ["active"] call EEM_fnc_dockPref; };
         case "prefToasts": { ["toasts"] call EEM_fnc_dockPref; };
+        case "prefEdenStart": { [] call EEM_fnc_edenStartToggle; ["Open Eden at start: takes effect at the next game start", 0] call EEM_fnc_dockNote; };
+        case "worldSwitch": { [] call EEM_fnc_worldSwitch; };
+        case "worldStay": { [] call EEM_fnc_worldStay; };
         case "dockSide": {
             _t = "left";
             if ((missionNamespace getVariable ["EEM_dockSide", "left"]) == "left") then { _t = "right"; };

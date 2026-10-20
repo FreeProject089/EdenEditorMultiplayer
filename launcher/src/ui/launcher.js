@@ -1881,8 +1881,42 @@ function openFolder(kind) {
     .catch((e) => toast(t('launcher.openFailed', e.message), 'err'));
 }
 
+/* ── admin token: state, generate, copy (the page never holds the full token) ── */
+async function loadToken() {
+  try {
+    const s = await api('/api/admin-token');
+    const chip = $('#tokChip');
+    chip.textContent = s.set ? t('launcher.admin.tok.set', s.preview) : t('launcher.admin.tok.unset');
+    chip.dataset.state = s.set ? 'ok' : 'warn';
+    $('#tokState').textContent = s.set ? t('launcher.yes') : t('launcher.no');
+    $('#tokSource').textContent = t('launcher.admin.tok.src.' + (s.source || 'none'));
+    $('#tokFile').textContent = s.file || '—';
+    state.tokenDir = s.dir || '';
+    $('#tokGenerate').textContent = t(s.set ? 'launcher.admin.tok.regenerate' : 'launcher.admin.tok.generate');
+    $('#tokGenerate').title = s.set ? t('launcher.admin.tok.confirm') : '';
+    $('#tokCopy').disabled = !s.set;
+    state.tokenSet = !!s.set;
+  } catch (e) {
+    $('#tokChip').textContent = t('launcher.logs.unavailable');
+    $('#tokChip').dataset.state = 'err';
+  }
+}
+async function generateToken() {
+  try {
+    const r = await post('/api/admin-token/generate', {});
+    toast(t('launcher.admin.tok.generated') + (r.restartNeeded ? ' ' + t('launcher.admin.tok.restart') : ''), 'ok');
+  } catch (e) { toast(e.message, 'err'); }
+  await loadToken();
+  loadAdmin();
+}
+async function copyToken() {
+  try { await post('/api/admin-token/copy', {}); toast(t('launcher.admin.tok.copied'), 'ok'); }
+  catch (e) { toast(t('launcher.admin.tok.copyFail'), 'err'); }
+}
+
 /* ── admin ─────────────────────────────────────────────────────────── */
 async function loadAdmin() {
+  loadToken();
   const chip = $('#adminChip');
   const hint = $('#adminHint');
   try {
@@ -2068,6 +2102,7 @@ function renderNet() {
   if (!n) return;
   if (n.mode === 'local' && n.serverUrl) state.localUrl = n.serverUrl;
   $('#netAutoEden').checked = n.autoEden !== false;
+  $('#netEdenDirect').checked = n.edenDirect === true;
   $('#netWindowed').checked = n.windowed === true;
   if (document.activeElement !== $('#netPort')) $('#netPort').value = String(n.port);
   const share = $('#netShare');
@@ -2399,6 +2434,7 @@ function wireServers() {
 
 function wireNet() {
   $('#netAutoEden').addEventListener('change', (e) => setNet({ autoEden: !!e.target.checked }, $('#netAutoEden')));
+  $('#netEdenDirect').addEventListener('change', (e) => setNet({ edenDirect: !!e.target.checked }, $('#netEdenDirect')));
   $('#netWindowed').addEventListener('change', (e) => setNet({ windowed: !!e.target.checked }, $('#netWindowed')));
   $('#btnLanStart').addEventListener('click', async () => {
     const port = parseInt($('#netPort').value, 10);
@@ -2701,6 +2737,13 @@ function init() {
   $('#btnRecentGo').addEventListener('click', () => showView('sessions'));
   $('#btnSetSave').addEventListener('click', (e) => busy(e.currentTarget, saveSet));
   $('#setName').addEventListener('keydown', (e) => { if (e.key === 'Enter') saveSet(); });
+  $('#tokGenerate').addEventListener('click', (e) => {
+    const b = e.currentTarget;
+    // Replacing a token that exists asks twice, on the button (no modal).
+    if (state.tokenSet) confirmClick(b, () => busy(b, generateToken)); else busy(b, generateToken);
+  });
+  $('#tokCopy').addEventListener('click', (e) => busy(e.currentTarget, copyToken));
+  $('#tokFolder').addEventListener('click', () => post('/api/open', { target: 'admin' }).then(() => toast(t('launcher.opened', state.tokenDir || ''), 'ok')).catch((e) => toast(t('launcher.openFailed', e.message), 'err')));
   $('#btnAdminRefresh').addEventListener('click', (e) => busy(e.currentTarget, loadAdmin));
   $('#btnAdminOpen').addEventListener('click', (e) => { if (e.currentTarget.getAttribute('aria-disabled') === 'true') e.preventDefault(); });
   $('#btnSrvRefresh').addEventListener('click', (e) => busy(e.currentTarget, refreshServer));

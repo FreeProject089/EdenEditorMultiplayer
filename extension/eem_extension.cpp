@@ -1306,7 +1306,9 @@ __declspec(dllexport) int __stdcall RVExtensionArgs(char *output, int outputSize
             std::string inner = frame.substr(1, frame.size() - 2);
             for (size_t i = 0; i < inner.size(); i++) {
                 if (inner[i] == '"' && i + 1 < inner.size() && inner[i+1] == '"') { un += '"'; i++; }
-                else if (inner[i] == '\\' && i + 1 < inner.size() && inner[i+1] == '"') { un += '"'; i++; }
+                // Only a doubled quote collapses. A JSON \" arrives as \"" and must come out
+                // as \" : the old branch that ate the backslash broke every frame with a
+                // quote inside a string (bad-json, 2026-10-20).
                 else un += inner[i];
             }
             frame = un;

@@ -192,6 +192,7 @@ class CfgFunctions {
             class resyncStep {};
             class attrAudit {};
             class atSync {};
+            class atAction {};
         };
         // Live view of the other Eden users, missing content, terrain check and
         // the SQF entry points behind the in-game panel (K1-K6).
@@ -213,6 +214,15 @@ class CfgFunctions {
             class missingMaterialize {};
             class worldCheck {};
             class worldRefuse {};
+            class detachPlan {};
+            class detachedEnter {};
+            class worldStay {};
+            class worldSwitch {};
+            class edenStartPlan {};
+            class edenStartLabel {};
+            class edenStartToggle {};
+            class edenStartApply {};
+            class atDetach {};
             class joinMsg {};
             class activityNote {};
             class activityFlush {};
@@ -493,71 +503,93 @@ class display3DEN {
                 class EEM_ToolbarOpen : ctrlButtonToolbar {
                     idc = 313840;
                     action = "['toggle'] call EEM_fnc_dockAct;";
-                    text = "\eem\data\logo_ca.paa";
+                    text = "\eem\data\tb_eem_ca.paa";
                     tooltip = "Show or hide the EEM panel (Ctrl+Shift+E)";
-                    x = "34.5 * (pixelW * pixelGrid * 0.50)";
+                    x = "170 * (pixelW * pixelGrid * 0.50)";
                     y = "1 * (pixelH * pixelGrid * 0.50)";
                     w = "5 * (pixelW * pixelGrid * 0.50)";
                     h = "5 * (pixelH * pixelGrid * 0.50)";
                 };
-                class EEM_ToolbarMine : ctrlButton {
+                class EEM_ToolbarMine : ctrlButtonToolbar {
                     idc = 313841;
-                    text = "MY COPY";
+                    text = "\eem\data\tb_copy_ca.paa";
                     tooltip = "Work on my own copy (branch named after me)";
                     action = "['mine'] call EEM_fnc_dockAct;";
-                    x = "40.5 * (pixelW * pixelGrid * 0.50)";
+                    x = "175 * (pixelW * pixelGrid * 0.50)";
                     y = "1 * (pixelH * pixelGrid * 0.50)";
-                    w = "9 * (pixelW * pixelGrid * 0.50)";
+                    w = "5 * (pixelW * pixelGrid * 0.50)";
                     h = "5 * (pixelH * pixelGrid * 0.50)";
+                    sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                 };
-                class EEM_ToolbarMerge : ctrlButton {
+                class EEM_ToolbarMerge : ctrlButtonToolbar {
                     idc = 313842;
-                    text = "MERGE";
+                    text = "\eem\data\tb_merge_ca.paa";
                     tooltip = "Merge my copy back";
                     action = "['mergeMine'] call EEM_fnc_dockAct;";
-                    x = "50 * (pixelW * pixelGrid * 0.50)";
+                    x = "180 * (pixelW * pixelGrid * 0.50)";
                     y = "1 * (pixelH * pixelGrid * 0.50)";
-                    w = "8 * (pixelW * pixelGrid * 0.50)";
+                    w = "5 * (pixelW * pixelGrid * 0.50)";
                     h = "5 * (pixelH * pixelGrid * 0.50)";
+                    sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                 };
-                class EEM_ToolbarApp : ctrlButton {
+                class EEM_ToolbarApp : ctrlButtonToolbar {
                     idc = 313843;
-                    text = "APP";
+                    text = "\eem\data\tb_app_ca.paa";
                     tooltip = "Open the EEM desktop app";
                     action = "['openApp'] call EEM_fnc_dockAct;";
-                    x = "58.5 * (pixelW * pixelGrid * 0.50)";
+                    x = "185 * (pixelW * pixelGrid * 0.50)";
                     y = "1 * (pixelH * pixelGrid * 0.50)";
-                    w = "8 * (pixelW * pixelGrid * 0.50)";
+                    w = "5 * (pixelW * pixelGrid * 0.50)";
                     h = "5 * (pixelH * pixelGrid * 0.50)";
+                    sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                 };
             };
         };
         class EEM_Dock : ctrlControlsGroupNoScrollbars {
             idc = 313850;
-            x = "safezoneX + 1 * (pixelW * pixelGrid * 0.50)";
-            y = "safezoneY + 14 * (pixelH * pixelGrid * 0.50)";
-            w = "62 * (pixelW * pixelGrid * 0.50)";
-            h = "95 * (pixelH * pixelGrid * 0.50)";
+            x = "safezoneX + 6 * (pixelW * pixelGrid * 0.50)";
+            y = "safezoneY + 12.5 * (pixelH * pixelGrid * 0.50)";
+            w = "60 * (pixelW * pixelGrid * 0.50)";
+            h = "91 * (pixelH * pixelGrid * 0.50)";
             class Controls {
                 class EEM_Bg : ctrlStaticBackground {
                     idc = 313851;
                     x = "0 * (pixelW * pixelGrid * 0.50)";
                     y = "0 * (pixelH * pixelGrid * 0.50)";
-                    w = "62 * (pixelW * pixelGrid * 0.50)";
-                    h = "95 * (pixelH * pixelGrid * 0.50)";
+                    w = "60 * (pixelW * pixelGrid * 0.50)";
+                    h = "91 * (pixelH * pixelGrid * 0.50)";
                 };
                 class EEM_TitleBar : ctrlStaticTitle {
                     idc = 313852;
-                    text = "EEM";
+                    text = "";
                     x = "0 * (pixelW * pixelGrid * 0.50)";
                     y = "0 * (pixelH * pixelGrid * 0.50)";
-                    w = "62 * (pixelW * pixelGrid * 0.50)";
+                    w = "60 * (pixelW * pixelGrid * 0.50)";
                     h = "5 * (pixelH * pixelGrid * 0.50)";
                     moving = 0;
                 };
+                class EEM_TitleIcon : ctrlStatic {
+                    idc = 313969;
+                    text = "\eem\data\tb_eem_ca.paa";
+                    x = "1 * (pixelW * pixelGrid * 0.50)";
+                    y = "0.5 * (pixelH * pixelGrid * 0.50)";
+                    w = "4 * (pixelW * pixelGrid * 0.50)";
+                    h = "4 * (pixelH * pixelGrid * 0.50)";
+                    style = 48;
+                };
+                class EEM_TitleText : ctrlStatic {
+                    idc = 313970;
+                    text = "EEM";
+                    x = "6 * (pixelW * pixelGrid * 0.50)";
+                    y = "0 * (pixelH * pixelGrid * 0.50)";
+                    w = "9 * (pixelW * pixelGrid * 0.50)";
+                    h = "5 * (pixelH * pixelGrid * 0.50)";
+                    style = 0;
+                    sizeEx = "3.8 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                };
                 class EEM_Led : ctrlStatic {
                     idc = 313853;
-                    x = "2 * (pixelW * pixelGrid * 0.50)";
+                    x = "15 * (pixelW * pixelGrid * 0.50)";
                     y = "1.5 * (pixelH * pixelGrid * 0.50)";
                     w = "2 * (pixelW * pixelGrid * 0.50)";
                     h = "2 * (pixelH * pixelGrid * 0.50)";
@@ -566,157 +598,195 @@ class display3DEN {
                 class EEM_StatusWord : ctrlStatic {
                     idc = 313854;
                     text = "OFFLINE";
-                    x = "5 * (pixelW * pixelGrid * 0.50)";
+                    x = "18 * (pixelW * pixelGrid * 0.50)";
                     y = "0 * (pixelH * pixelGrid * 0.50)";
-                    w = "26 * (pixelW * pixelGrid * 0.50)";
+                    w = "19 * (pixelW * pixelGrid * 0.50)";
                     h = "5 * (pixelH * pixelGrid * 0.50)";
                     style = 0;
+                    sizeEx = "2.8 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                 };
                 class EEM_PeopleCount : ctrlStatic {
                     idc = 313855;
                     text = "";
-                    x = "30 * (pixelW * pixelGrid * 0.50)";
+                    x = "37 * (pixelW * pixelGrid * 0.50)";
                     y = "0 * (pixelH * pixelGrid * 0.50)";
-                    w = "18 * (pixelW * pixelGrid * 0.50)";
+                    w = "12 * (pixelW * pixelGrid * 0.50)";
                     h = "5 * (pixelH * pixelGrid * 0.50)";
                     style = 1;
+                    sizeEx = "2.8 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                 };
                 class EEM_Collapse : ctrlButton {
                     idc = 313856;
                     text = "-";
                     tooltip = "Fold or unfold the panel";
                     action = "['collapse'] call EEM_fnc_dockAct;";
-                    x = "50 * (pixelW * pixelGrid * 0.50)";
+                    x = "49.5 * (pixelW * pixelGrid * 0.50)";
                     y = "0 * (pixelH * pixelGrid * 0.50)";
-                    w = "5.5 * (pixelW * pixelGrid * 0.50)";
+                    w = "5 * (pixelW * pixelGrid * 0.50)";
                     h = "5 * (pixelH * pixelGrid * 0.50)";
+                    sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                 };
                 class EEM_Close : ctrlButton {
                     idc = 313857;
                     text = "x";
                     tooltip = "Hide the panel (Ctrl+Shift+E shows it again)";
                     action = "['hide'] call EEM_fnc_dockAct;";
-                    x = "56 * (pixelW * pixelGrid * 0.50)";
+                    x = "55 * (pixelW * pixelGrid * 0.50)";
                     y = "0 * (pixelH * pixelGrid * 0.50)";
-                    w = "5.5 * (pixelW * pixelGrid * 0.50)";
+                    w = "5 * (pixelW * pixelGrid * 0.50)";
                     h = "5 * (pixelH * pixelGrid * 0.50)";
+                    sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                };
+                class EEM_Banner : ctrlStatic {
+                    idc = 313964;
+                    text = "Not synced: different map";
+                    show = 0;
+                    x = "1 * (pixelW * pixelGrid * 0.50)";
+                    y = "5.5 * (pixelH * pixelGrid * 0.50)";
+                    w = "44 * (pixelW * pixelGrid * 0.50)";
+                    h = "4 * (pixelH * pixelGrid * 0.50)";
+                    style = 2;
+                    sizeEx = "2.8 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                    colorBackground[] = {0.55, 0.32, 0.05, 1};
+                };
+                class EEM_BannerSwitch : ctrlButton {
+                    idc = 313965;
+                    text = "Switch";
+                    tooltip = "Switch to the terrain of the session";
+                    action = "['worldSwitch'] call EEM_fnc_dockAct;";
+                    show = 0;
+                    x = "46.5 * (pixelW * pixelGrid * 0.50)";
+                    y = "5.5 * (pixelH * pixelGrid * 0.50)";
+                    w = "12.5 * (pixelW * pixelGrid * 0.50)";
+                    h = "4 * (pixelH * pixelGrid * 0.50)";
+                    sizeEx = "2.8 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                 };
                 class EEM_QMine : ctrlButton {
                     idc = 313860;
-                    text = "My copy";
+                    text = "Copy";
                     tooltip = "Work on my own copy: a branch named after you, switched to in one click";
                     action = "['mine'] call EEM_fnc_dockAct;";
                     x = "1 * (pixelW * pixelGrid * 0.50)";
-                    y = "5.5 * (pixelH * pixelGrid * 0.50)";
-                    w = "11.6 * (pixelW * pixelGrid * 0.50)";
+                    y = "10 * (pixelH * pixelGrid * 0.50)";
+                    w = "11 * (pixelW * pixelGrid * 0.50)";
                     h = "5 * (pixelH * pixelGrid * 0.50)";
+                    sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                 };
                 class EEM_QMerge : ctrlButton {
                     idc = 313861;
                     text = "Merge";
                     tooltip = "Merge my copy back into the branch I came from (main), with a conflict summary";
                     action = "['mergeMine'] call EEM_fnc_dockAct;";
-                    x = "13.1 * (pixelW * pixelGrid * 0.50)";
-                    y = "5.5 * (pixelH * pixelGrid * 0.50)";
-                    w = "11.6 * (pixelW * pixelGrid * 0.50)";
+                    x = "12.6 * (pixelW * pixelGrid * 0.50)";
+                    y = "10 * (pixelH * pixelGrid * 0.50)";
+                    w = "11 * (pixelW * pixelGrid * 0.50)";
                     h = "5 * (pixelH * pixelGrid * 0.50)";
+                    sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                 };
                 class EEM_QUndo : ctrlButton {
                     idc = 313862;
                     text = "Undo";
                     tooltip = "Undo my last change (everybody sees it)";
                     action = "['undo'] call EEM_fnc_dockAct;";
-                    x = "25.2 * (pixelW * pixelGrid * 0.50)";
-                    y = "5.5 * (pixelH * pixelGrid * 0.50)";
-                    w = "11.6 * (pixelW * pixelGrid * 0.50)";
+                    x = "24.2 * (pixelW * pixelGrid * 0.50)";
+                    y = "10 * (pixelH * pixelGrid * 0.50)";
+                    w = "11 * (pixelW * pixelGrid * 0.50)";
                     h = "5 * (pixelH * pixelGrid * 0.50)";
+                    sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                 };
                 class EEM_QRedo : ctrlButton {
                     idc = 313863;
                     text = "Redo";
                     tooltip = "Redo the change I just undid";
                     action = "['redo'] call EEM_fnc_dockAct;";
-                    x = "37.3 * (pixelW * pixelGrid * 0.50)";
-                    y = "5.5 * (pixelH * pixelGrid * 0.50)";
-                    w = "11.6 * (pixelW * pixelGrid * 0.50)";
+                    x = "35.8 * (pixelW * pixelGrid * 0.50)";
+                    y = "10 * (pixelH * pixelGrid * 0.50)";
+                    w = "11 * (pixelW * pixelGrid * 0.50)";
                     h = "5 * (pixelH * pixelGrid * 0.50)";
+                    sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                 };
                 class EEM_QSave : ctrlButton {
                     idc = 313864;
-                    text = "Save ver.";
+                    text = "Save";
                     tooltip = "Save a version (snapshot) on the server for the whole session";
                     action = "['saveVersion'] call EEM_fnc_dockAct;";
-                    x = "49.4 * (pixelW * pixelGrid * 0.50)";
-                    y = "5.5 * (pixelH * pixelGrid * 0.50)";
-                    w = "11.6 * (pixelW * pixelGrid * 0.50)";
+                    x = "47.4 * (pixelW * pixelGrid * 0.50)";
+                    y = "10 * (pixelH * pixelGrid * 0.50)";
+                    w = "11 * (pixelW * pixelGrid * 0.50)";
                     h = "5 * (pixelH * pixelGrid * 0.50)";
+                    sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                 };
                 class EEM_Tab0 : ctrlButton {
                     idc = 313865;
-                    text = "Session";
-                    tooltip = "Show the Session page";
+                    text = "Join";
+                    tooltip = "Session: connect, host, join";
                     action = "['tab0'] call EEM_fnc_dockAct;";
                     x = "1 * (pixelW * pixelGrid * 0.50)";
-                    y = "11.5 * (pixelH * pixelGrid * 0.50)";
-                    w = "11.6 * (pixelW * pixelGrid * 0.50)";
+                    y = "15.5 * (pixelH * pixelGrid * 0.50)";
+                    w = "11.4 * (pixelW * pixelGrid * 0.50)";
                     h = "5 * (pixelH * pixelGrid * 0.50)";
+                    sizeEx = "2.8 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                 };
                 class EEM_Tab1 : ctrlButton {
                     idc = 313866;
                     text = "People";
-                    tooltip = "Show the People page";
+                    tooltip = "Who is here";
                     action = "['tab1'] call EEM_fnc_dockAct;";
-                    x = "13.1 * (pixelW * pixelGrid * 0.50)";
-                    y = "11.5 * (pixelH * pixelGrid * 0.50)";
-                    w = "11.6 * (pixelW * pixelGrid * 0.50)";
+                    x = "12.6 * (pixelW * pixelGrid * 0.50)";
+                    y = "15.5 * (pixelH * pixelGrid * 0.50)";
+                    w = "11.4 * (pixelW * pixelGrid * 0.50)";
                     h = "5 * (pixelH * pixelGrid * 0.50)";
+                    sizeEx = "2.8 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                 };
                 class EEM_Tab2 : ctrlButton {
                     idc = 313867;
-                    text = "Branch";
-                    tooltip = "Show the Branch page";
+                    text = "Copies";
+                    tooltip = "Branches: work on a copy, merge it back";
                     action = "['tab2'] call EEM_fnc_dockAct;";
-                    x = "25.2 * (pixelW * pixelGrid * 0.50)";
-                    y = "11.5 * (pixelH * pixelGrid * 0.50)";
-                    w = "11.6 * (pixelW * pixelGrid * 0.50)";
+                    x = "24.2 * (pixelW * pixelGrid * 0.50)";
+                    y = "15.5 * (pixelH * pixelGrid * 0.50)";
+                    w = "11.4 * (pixelW * pixelGrid * 0.50)";
                     h = "5 * (pixelH * pixelGrid * 0.50)";
+                    sizeEx = "2.8 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                 };
                 class EEM_Tab3 : ctrlButton {
                     idc = 313868;
                     text = "Saves";
-                    tooltip = "Show the Saves page";
+                    tooltip = "Saved versions";
                     action = "['tab3'] call EEM_fnc_dockAct;";
-                    x = "37.3 * (pixelW * pixelGrid * 0.50)";
-                    y = "11.5 * (pixelH * pixelGrid * 0.50)";
-                    w = "11.6 * (pixelW * pixelGrid * 0.50)";
+                    x = "35.8 * (pixelW * pixelGrid * 0.50)";
+                    y = "15.5 * (pixelH * pixelGrid * 0.50)";
+                    w = "11.4 * (pixelW * pixelGrid * 0.50)";
                     h = "5 * (pixelH * pixelGrid * 0.50)";
+                    sizeEx = "2.8 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                 };
                 class EEM_Tab4 : ctrlButton {
                     idc = 313869;
-                    text = "Settings";
-                    tooltip = "Show the Settings page";
+                    text = "Setup";
+                    tooltip = "Settings";
                     action = "['tab4'] call EEM_fnc_dockAct;";
-                    x = "49.4 * (pixelW * pixelGrid * 0.50)";
-                    y = "11.5 * (pixelH * pixelGrid * 0.50)";
-                    w = "11.6 * (pixelW * pixelGrid * 0.50)";
+                    x = "47.4 * (pixelW * pixelGrid * 0.50)";
+                    y = "15.5 * (pixelH * pixelGrid * 0.50)";
+                    w = "11.4 * (pixelW * pixelGrid * 0.50)";
                     h = "5 * (pixelH * pixelGrid * 0.50)";
+                    sizeEx = "2.8 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                 };
                 class EEM_T0 : ctrlControlsGroupNoScrollbars {
                     idc = 313870;
                     x = "0 * (pixelW * pixelGrid * 0.50)";
-                    y = "17.5 * (pixelH * pixelGrid * 0.50)";
-                    w = "62 * (pixelW * pixelGrid * 0.50)";
-                    h = "62 * (pixelH * pixelGrid * 0.50)";
+                    y = "21 * (pixelH * pixelGrid * 0.50)";
+                    w = "60 * (pixelW * pixelGrid * 0.50)";
+                    h = "56 * (pixelH * pixelGrid * 0.50)";
                     class Controls {
                         class EEM_SessInfo : ctrlStatic {
                             idc = 313880;
                             text = "";
                             x = "1 * (pixelW * pixelGrid * 0.50)";
                             y = "0 * (pixelH * pixelGrid * 0.50)";
-                            w = "60 * (pixelW * pixelGrid * 0.50)";
-                            h = "12 * (pixelH * pixelGrid * 0.50)";
+                            w = "58 * (pixelW * pixelGrid * 0.50)";
+                            h = "11 * (pixelH * pixelGrid * 0.50)";
                             style = "0x10 + 0x200";
-                            sizeEx = "3.6 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                         };
                         class EEM_SessConnect : ctrlButton {
                             idc = 313881;
@@ -724,9 +794,10 @@ class display3DEN {
                             tooltip = "Connect to the EEM server (listen mode)";
                             action = "['connect'] call EEM_fnc_dockAct;";
                             x = "1 * (pixelW * pixelGrid * 0.50)";
-                            y = "13 * (pixelH * pixelGrid * 0.50)";
-                            w = "29.5 * (pixelW * pixelGrid * 0.50)";
+                            y = "12 * (pixelH * pixelGrid * 0.50)";
+                            w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
+                            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                         };
                         class EEM_SessDisconnect : ctrlButton {
                             idc = 313882;
@@ -734,57 +805,62 @@ class display3DEN {
                             tooltip = "Leave the server. Local objects stay; remote changes stop";
                             action = "['disconnect'] call EEM_fnc_dockAct;";
                             x = "31.5 * (pixelW * pixelGrid * 0.50)";
-                            y = "13 * (pixelH * pixelGrid * 0.50)";
-                            w = "29.5 * (pixelW * pixelGrid * 0.50)";
+                            y = "12 * (pixelH * pixelGrid * 0.50)";
+                            w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
+                            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                         };
                         class EEM_SessHost : ctrlButton {
                             idc = 313883;
-                            text = "Host session...";
+                            text = "Host session";
                             tooltip = "Create a session from this mission and get an invite code";
                             action = "['host'] call EEM_fnc_dockAct;";
                             x = "1 * (pixelW * pixelGrid * 0.50)";
-                            y = "19 * (pixelH * pixelGrid * 0.50)";
-                            w = "29.5 * (pixelW * pixelGrid * 0.50)";
+                            y = "18 * (pixelH * pixelGrid * 0.50)";
+                            w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
+                            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                         };
                         class EEM_SessJoinCode : ctrlButton {
                             idc = 313884;
-                            text = "Join by code...";
+                            text = "Join by code";
                             tooltip = "Join a session with the code its host gave you";
                             action = "['joinCode'] call EEM_fnc_dockAct;";
                             x = "31.5 * (pixelW * pixelGrid * 0.50)";
-                            y = "19 * (pixelH * pixelGrid * 0.50)";
-                            w = "29.5 * (pixelW * pixelGrid * 0.50)";
+                            y = "18 * (pixelH * pixelGrid * 0.50)";
+                            w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
+                            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                         };
                         class EEM_SessList : ctrlButton {
                             idc = 313885;
-                            text = "Refresh sessions";
+                            text = "Refresh list";
                             tooltip = "Ask the server for the public sessions";
                             action = "['sessions'] call EEM_fnc_dockAct;";
                             x = "1 * (pixelW * pixelGrid * 0.50)";
-                            y = "25 * (pixelH * pixelGrid * 0.50)";
-                            w = "29.5 * (pixelW * pixelGrid * 0.50)";
+                            y = "24 * (pixelH * pixelGrid * 0.50)";
+                            w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
+                            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                         };
                         class EEM_SessInvite : ctrlButton {
                             idc = 313886;
-                            text = "Copy invite code";
+                            text = "Copy invite";
                             tooltip = "Copy the join code of the session you host to the clipboard";
                             action = "['copyInvite'] call EEM_fnc_dockAct;";
                             x = "31.5 * (pixelW * pixelGrid * 0.50)";
-                            y = "25 * (pixelH * pixelGrid * 0.50)";
-                            w = "29.5 * (pixelW * pixelGrid * 0.50)";
+                            y = "24 * (pixelH * pixelGrid * 0.50)";
+                            w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
+                            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                         };
                         class EEM_SessLb : ctrlListbox {
                             idc = 313887;
                             x = "1 * (pixelW * pixelGrid * 0.50)";
-                            y = "31 * (pixelH * pixelGrid * 0.50)";
-                            w = "60 * (pixelW * pixelGrid * 0.50)";
-                            h = "24 * (pixelH * pixelGrid * 0.50)";
-                            sizeEx = "3.6 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            y = "30 * (pixelH * pixelGrid * 0.50)";
+                            w = "58 * (pixelW * pixelGrid * 0.50)";
+                            h = "14 * (pixelH * pixelGrid * 0.50)";
+                            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                         };
                         class EEM_SessJoinSel : ctrlButton {
                             idc = 313888;
@@ -792,9 +868,10 @@ class display3DEN {
                             tooltip = "Join the session highlighted in the list";
                             action = "['joinSel'] call EEM_fnc_dockAct;";
                             x = "1 * (pixelW * pixelGrid * 0.50)";
-                            y = "56 * (pixelH * pixelGrid * 0.50)";
-                            w = "29.5 * (pixelW * pixelGrid * 0.50)";
+                            y = "45 * (pixelH * pixelGrid * 0.50)";
+                            w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
+                            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                         };
                         class EEM_SessLeave : ctrlButton {
                             idc = 313889;
@@ -802,9 +879,34 @@ class display3DEN {
                             tooltip = "Leave the current session (a local backup is kept)";
                             action = "['leave'] call EEM_fnc_dockAct;";
                             x = "31.5 * (pixelW * pixelGrid * 0.50)";
-                            y = "56 * (pixelH * pixelGrid * 0.50)";
-                            w = "29.5 * (pixelW * pixelGrid * 0.50)";
+                            y = "45 * (pixelH * pixelGrid * 0.50)";
+                            w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
+                            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                        };
+                        class EEM_SessSwitch : ctrlButton {
+                            idc = 313966;
+                            text = "Switch map";
+                            tooltip = "Close Eden and reopen it on the terrain of the session";
+                            action = "['worldSwitch'] call EEM_fnc_dockAct;";
+                            show = 0;
+                            x = "1 * (pixelW * pixelGrid * 0.50)";
+                            y = "51 * (pixelH * pixelGrid * 0.50)";
+                            w = "28.5 * (pixelW * pixelGrid * 0.50)";
+                            h = "5 * (pixelH * pixelGrid * 0.50)";
+                            sizeEx = "2.8 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                        };
+                        class EEM_SessStay : ctrlButton {
+                            idc = 313967;
+                            text = "Stay here";
+                            tooltip = "Stay here, work locally: you see the session (people, presence) but nothing is sent or applied";
+                            action = "['worldStay'] call EEM_fnc_dockAct;";
+                            show = 0;
+                            x = "31.5 * (pixelW * pixelGrid * 0.50)";
+                            y = "51 * (pixelH * pixelGrid * 0.50)";
+                            w = "28.5 * (pixelW * pixelGrid * 0.50)";
+                            h = "5 * (pixelH * pixelGrid * 0.50)";
+                            sizeEx = "2.8 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                         };
                     };
                 };
@@ -812,26 +914,26 @@ class display3DEN {
                     idc = 313871;
                     show = 0;
                     x = "0 * (pixelW * pixelGrid * 0.50)";
-                    y = "17.5 * (pixelH * pixelGrid * 0.50)";
-                    w = "62 * (pixelW * pixelGrid * 0.50)";
-                    h = "62 * (pixelH * pixelGrid * 0.50)";
+                    y = "21 * (pixelH * pixelGrid * 0.50)";
+                    w = "60 * (pixelW * pixelGrid * 0.50)";
+                    h = "56 * (pixelH * pixelGrid * 0.50)";
                     class Controls {
                         class EEM_PeopleLb : ctrlListbox {
                             idc = 313890;
                             x = "1 * (pixelW * pixelGrid * 0.50)";
                             y = "0 * (pixelH * pixelGrid * 0.50)";
-                            w = "60 * (pixelW * pixelGrid * 0.50)";
+                            w = "58 * (pixelW * pixelGrid * 0.50)";
                             h = "44 * (pixelH * pixelGrid * 0.50)";
-                            sizeEx = "3.6 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                         };
                         class EEM_PeopleSum : ctrlStatic {
                             idc = 313892;
                             text = "";
                             x = "1 * (pixelW * pixelGrid * 0.50)";
                             y = "45 * (pixelH * pixelGrid * 0.50)";
-                            w = "60 * (pixelW * pixelGrid * 0.50)";
+                            w = "58 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
-                            sizeEx = "3.6 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                         };
                         class EEM_PeopleGoto : ctrlButton {
                             idc = 313891;
@@ -839,9 +941,10 @@ class display3DEN {
                             tooltip = "Move the Eden camera to where the highlighted person is looking";
                             action = "['gotoSel'] call EEM_fnc_dockAct;";
                             x = "1 * (pixelW * pixelGrid * 0.50)";
-                            y = "51 * (pixelH * pixelGrid * 0.50)";
-                            w = "60 * (pixelW * pixelGrid * 0.50)";
+                            y = "50.5 * (pixelH * pixelGrid * 0.50)";
+                            w = "58 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
+                            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                         };
                     };
                 };
@@ -849,18 +952,18 @@ class display3DEN {
                     idc = 313872;
                     show = 0;
                     x = "0 * (pixelW * pixelGrid * 0.50)";
-                    y = "17.5 * (pixelH * pixelGrid * 0.50)";
-                    w = "62 * (pixelW * pixelGrid * 0.50)";
-                    h = "62 * (pixelH * pixelGrid * 0.50)";
+                    y = "21 * (pixelH * pixelGrid * 0.50)";
+                    w = "60 * (pixelW * pixelGrid * 0.50)";
+                    h = "56 * (pixelH * pixelGrid * 0.50)";
                     class Controls {
                         class EEM_BrCur : ctrlStatic {
                             idc = 313893;
                             text = "";
                             x = "1 * (pixelW * pixelGrid * 0.50)";
                             y = "0 * (pixelH * pixelGrid * 0.50)";
-                            w = "60 * (pixelW * pixelGrid * 0.50)";
+                            w = "58 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
-                            sizeEx = "3.6 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                         };
                         class EEM_BrMine : ctrlButton {
                             idc = 313894;
@@ -868,9 +971,10 @@ class display3DEN {
                             tooltip = "Create a branch named after you and switch to it. Nothing you do there touches main until you merge";
                             action = "['mine'] call EEM_fnc_dockAct;";
                             x = "1 * (pixelW * pixelGrid * 0.50)";
-                            y = "6 * (pixelH * pixelGrid * 0.50)";
-                            w = "60 * (pixelW * pixelGrid * 0.50)";
-                            h = "6 * (pixelH * pixelGrid * 0.50)";
+                            y = "5.5 * (pixelH * pixelGrid * 0.50)";
+                            w = "58 * (pixelW * pixelGrid * 0.50)";
+                            h = "5.5 * (pixelH * pixelGrid * 0.50)";
+                            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                         };
                         class EEM_BrMerge : ctrlButton {
                             idc = 313895;
@@ -878,19 +982,21 @@ class display3DEN {
                             tooltip = "Merge this branch into the one you came from. Conflicts are listed, nothing is overwritten silently";
                             action = "['mergeMine'] call EEM_fnc_dockAct;";
                             x = "1 * (pixelW * pixelGrid * 0.50)";
-                            y = "13 * (pixelH * pixelGrid * 0.50)";
-                            w = "60 * (pixelW * pixelGrid * 0.50)";
-                            h = "6 * (pixelH * pixelGrid * 0.50)";
+                            y = "12 * (pixelH * pixelGrid * 0.50)";
+                            w = "58 * (pixelW * pixelGrid * 0.50)";
+                            h = "5.5 * (pixelH * pixelGrid * 0.50)";
+                            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                         };
                         class EEM_BrKeepMain : ctrlButton {
                             idc = 313896;
-                            text = "Keep the target";
+                            text = "Keep target";
                             tooltip = "After a conflict: the target branch wins every conflicting object";
                             action = "['resolveMain'] call EEM_fnc_dockAct;";
                             x = "1 * (pixelW * pixelGrid * 0.50)";
-                            y = "20 * (pixelH * pixelGrid * 0.50)";
-                            w = "29.5 * (pixelW * pixelGrid * 0.50)";
+                            y = "18.5 * (pixelH * pixelGrid * 0.50)";
+                            w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
+                            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                         };
                         class EEM_BrKeepMine : ctrlButton {
                             idc = 313897;
@@ -898,67 +1004,72 @@ class display3DEN {
                             tooltip = "After a conflict: my copy wins every conflicting object";
                             action = "['resolveMine'] call EEM_fnc_dockAct;";
                             x = "31.5 * (pixelW * pixelGrid * 0.50)";
-                            y = "20 * (pixelH * pixelGrid * 0.50)";
-                            w = "29.5 * (pixelW * pixelGrid * 0.50)";
+                            y = "18.5 * (pixelH * pixelGrid * 0.50)";
+                            w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
+                            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                         };
                         class EEM_BrLb : ctrlListbox {
                             idc = 313898;
                             x = "1 * (pixelW * pixelGrid * 0.50)";
-                            y = "26 * (pixelH * pixelGrid * 0.50)";
-                            w = "60 * (pixelW * pixelGrid * 0.50)";
-                            h = "17 * (pixelH * pixelGrid * 0.50)";
-                            sizeEx = "3.6 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            y = "24.5 * (pixelH * pixelGrid * 0.50)";
+                            w = "58 * (pixelW * pixelGrid * 0.50)";
+                            h = "14 * (pixelH * pixelGrid * 0.50)";
+                            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                         };
                         class EEM_BrSwitch : ctrlButton {
                             idc = 313899;
                             text = "Switch";
-                            tooltip = "Rebuild the mission from the highlighted branch";
+                            tooltip = "Rebuild the mission from the highlighted copy";
                             action = "['branchSwitch'] call EEM_fnc_dockAct;";
                             x = "1 * (pixelW * pixelGrid * 0.50)";
-                            y = "44 * (pixelH * pixelGrid * 0.50)";
-                            w = "14.5 * (pixelW * pixelGrid * 0.50)";
+                            y = "39 * (pixelH * pixelGrid * 0.50)";
+                            w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
+                            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                         };
                         class EEM_BrNew : ctrlButton {
                             idc = 313900;
                             text = "New...";
-                            tooltip = "Fork a new branch from main under a name you type";
+                            tooltip = "Fork a new copy from main under a name you type";
                             action = "['branchNew'] call EEM_fnc_dockAct;";
-                            x = "16.5 * (pixelW * pixelGrid * 0.50)";
-                            y = "44 * (pixelH * pixelGrid * 0.50)";
-                            w = "14.5 * (pixelW * pixelGrid * 0.50)";
+                            x = "31.5 * (pixelW * pixelGrid * 0.50)";
+                            y = "39 * (pixelH * pixelGrid * 0.50)";
+                            w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
+                            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                         };
                         class EEM_BrMergeInto : ctrlButton {
                             idc = 313901;
                             text = "Merge into...";
-                            tooltip = "Merge the highlighted branch into another one you name";
+                            tooltip = "Merge the highlighted copy into another one you name";
                             action = "['branchMergeInto'] call EEM_fnc_dockAct;";
-                            x = "32 * (pixelW * pixelGrid * 0.50)";
-                            y = "44 * (pixelH * pixelGrid * 0.50)";
-                            w = "14.5 * (pixelW * pixelGrid * 0.50)";
+                            x = "1 * (pixelW * pixelGrid * 0.50)";
+                            y = "45 * (pixelH * pixelGrid * 0.50)";
+                            w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
+                            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                         };
                         class EEM_BrDelete : ctrlButton {
                             idc = 313902;
                             text = "Delete";
-                            tooltip = "Delete the highlighted branch (not main)";
+                            tooltip = "Delete the highlighted copy (not main)";
                             action = "['branchDelete'] call EEM_fnc_dockAct;";
-                            x = "47.5 * (pixelW * pixelGrid * 0.50)";
-                            y = "44 * (pixelH * pixelGrid * 0.50)";
-                            w = "13.5 * (pixelW * pixelGrid * 0.50)";
+                            x = "31.5 * (pixelW * pixelGrid * 0.50)";
+                            y = "45 * (pixelH * pixelGrid * 0.50)";
+                            w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
+                            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                         };
                         class EEM_BrResult : ctrlStatic {
                             idc = 313903;
                             text = "";
                             x = "1 * (pixelW * pixelGrid * 0.50)";
-                            y = "50 * (pixelH * pixelGrid * 0.50)";
-                            w = "60 * (pixelW * pixelGrid * 0.50)";
-                            h = "12 * (pixelH * pixelGrid * 0.50)";
+                            y = "50.5 * (pixelH * pixelGrid * 0.50)";
+                            w = "58 * (pixelW * pixelGrid * 0.50)";
+                            h = "5.5 * (pixelH * pixelGrid * 0.50)";
                             style = "0x10 + 0x200";
-                            sizeEx = "3.6 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                         };
                     };
                 };
@@ -966,47 +1077,50 @@ class display3DEN {
                     idc = 313873;
                     show = 0;
                     x = "0 * (pixelW * pixelGrid * 0.50)";
-                    y = "17.5 * (pixelH * pixelGrid * 0.50)";
-                    w = "62 * (pixelW * pixelGrid * 0.50)";
-                    h = "62 * (pixelH * pixelGrid * 0.50)";
+                    y = "21 * (pixelH * pixelGrid * 0.50)";
+                    w = "60 * (pixelW * pixelGrid * 0.50)";
+                    h = "56 * (pixelH * pixelGrid * 0.50)";
                     class Controls {
                         class EEM_SaveLb : ctrlListbox {
                             idc = 313904;
                             x = "1 * (pixelW * pixelGrid * 0.50)";
                             y = "0 * (pixelH * pixelGrid * 0.50)";
-                            w = "60 * (pixelW * pixelGrid * 0.50)";
+                            w = "58 * (pixelW * pixelGrid * 0.50)";
                             h = "30 * (pixelH * pixelGrid * 0.50)";
-                            sizeEx = "3.6 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                         };
                         class EEM_SaveNew : ctrlButton {
                             idc = 313905;
-                            text = "Save version...";
+                            text = "Save version";
                             tooltip = "Name and save a version on the server";
                             action = "['saveVersion'] call EEM_fnc_dockAct;";
                             x = "1 * (pixelW * pixelGrid * 0.50)";
                             y = "31 * (pixelH * pixelGrid * 0.50)";
-                            w = "29.5 * (pixelW * pixelGrid * 0.50)";
+                            w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
+                            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                         };
                         class EEM_SaveRestore : ctrlButton {
                             idc = 313906;
-                            text = "Restore selected";
+                            text = "Restore";
                             tooltip = "Replace this mission with the highlighted version (asks first)";
                             action = "['restoreSel'] call EEM_fnc_dockAct;";
                             x = "31.5 * (pixelW * pixelGrid * 0.50)";
                             y = "31 * (pixelH * pixelGrid * 0.50)";
-                            w = "29.5 * (pixelW * pixelGrid * 0.50)";
+                            w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
+                            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                         };
                         class EEM_SaveRefresh : ctrlButton {
                             idc = 313907;
-                            text = "Refresh history";
+                            text = "Refresh";
                             tooltip = "Ask the server for the list of versions";
                             action = "['versionsRefresh'] call EEM_fnc_dockAct;";
                             x = "1 * (pixelW * pixelGrid * 0.50)";
                             y = "37 * (pixelH * pixelGrid * 0.50)";
-                            w = "29.5 * (pixelW * pixelGrid * 0.50)";
+                            w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
+                            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                         };
                         class EEM_SaveSqm : ctrlButton {
                             idc = 313908;
@@ -1015,18 +1129,20 @@ class display3DEN {
                             action = "['saveSqm'] call EEM_fnc_dockAct;";
                             x = "31.5 * (pixelW * pixelGrid * 0.50)";
                             y = "37 * (pixelH * pixelGrid * 0.50)";
-                            w = "29.5 * (pixelW * pixelGrid * 0.50)";
+                            w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
+                            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                         };
                         class EEM_SaveBackup : ctrlButton {
                             idc = 313909;
-                            text = "Local backup now";
+                            text = "Backup now";
                             tooltip = "Keep a local copy of the session (last 5 are kept)";
                             action = "['backup'] call EEM_fnc_dockAct;";
                             x = "1 * (pixelW * pixelGrid * 0.50)";
                             y = "43 * (pixelH * pixelGrid * 0.50)";
-                            w = "29.5 * (pixelW * pixelGrid * 0.50)";
+                            w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
+                            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                         };
                         class EEM_SaveVerify : ctrlButton {
                             idc = 313910;
@@ -1035,8 +1151,9 @@ class display3DEN {
                             action = "['verify'] call EEM_fnc_dockAct;";
                             x = "31.5 * (pixelW * pixelGrid * 0.50)";
                             y = "43 * (pixelH * pixelGrid * 0.50)";
-                            w = "29.5 * (pixelW * pixelGrid * 0.50)";
+                            w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
+                            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                         };
                         class EEM_SaveResync : ctrlButton {
                             idc = 313911;
@@ -1045,8 +1162,9 @@ class display3DEN {
                             action = "['resync'] call EEM_fnc_dockAct;";
                             x = "1 * (pixelW * pixelGrid * 0.50)";
                             y = "49 * (pixelH * pixelGrid * 0.50)";
-                            w = "60 * (pixelW * pixelGrid * 0.50)";
+                            w = "58 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
+                            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                         };
                     };
                 };
@@ -1054,9 +1172,9 @@ class display3DEN {
                     idc = 313874;
                     show = 0;
                     x = "0 * (pixelW * pixelGrid * 0.50)";
-                    y = "17.5 * (pixelH * pixelGrid * 0.50)";
-                    w = "62 * (pixelW * pixelGrid * 0.50)";
-                    h = "62 * (pixelH * pixelGrid * 0.50)";
+                    y = "21 * (pixelH * pixelGrid * 0.50)";
+                    w = "60 * (pixelW * pixelGrid * 0.50)";
+                    h = "56 * (pixelH * pixelGrid * 0.50)";
                     class Controls {
                         class EEM_SetPeers : ctrlButton {
                             idc = 313912;
@@ -1065,8 +1183,9 @@ class display3DEN {
                             action = "['prefPeers'] call EEM_fnc_dockAct;";
                             x = "1 * (pixelW * pixelGrid * 0.50)";
                             y = "0 * (pixelH * pixelGrid * 0.50)";
-                            w = "60 * (pixelW * pixelGrid * 0.50)";
+                            w = "58 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
+                            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                         };
                         class EEM_SetActive : ctrlButton {
                             idc = 313913;
@@ -1075,8 +1194,9 @@ class display3DEN {
                             action = "['prefActive'] call EEM_fnc_dockAct;";
                             x = "1 * (pixelW * pixelGrid * 0.50)";
                             y = "6 * (pixelH * pixelGrid * 0.50)";
-                            w = "60 * (pixelW * pixelGrid * 0.50)";
+                            w = "58 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
+                            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                         };
                         class EEM_SetToasts : ctrlButton {
                             idc = 313914;
@@ -1085,8 +1205,9 @@ class display3DEN {
                             action = "['prefToasts'] call EEM_fnc_dockAct;";
                             x = "1 * (pixelW * pixelGrid * 0.50)";
                             y = "12 * (pixelH * pixelGrid * 0.50)";
-                            w = "60 * (pixelW * pixelGrid * 0.50)";
+                            w = "58 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
+                            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                         };
                         class EEM_SetSide : ctrlButton {
                             idc = 313915;
@@ -1095,8 +1216,9 @@ class display3DEN {
                             action = "['dockSide'] call EEM_fnc_dockAct;";
                             x = "1 * (pixelW * pixelGrid * 0.50)";
                             y = "18 * (pixelH * pixelGrid * 0.50)";
-                            w = "60 * (pixelW * pixelGrid * 0.50)";
+                            w = "58 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
+                            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                         };
                         class EEM_SetName : ctrlButton {
                             idc = 313916;
@@ -1105,8 +1227,9 @@ class display3DEN {
                             action = "['setName'] call EEM_fnc_dockAct;";
                             x = "1 * (pixelW * pixelGrid * 0.50)";
                             y = "24 * (pixelH * pixelGrid * 0.50)";
-                            w = "29.5 * (pixelW * pixelGrid * 0.50)";
+                            w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
+                            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                         };
                         class EEM_SetServer : ctrlButton {
                             idc = 313917;
@@ -1115,8 +1238,9 @@ class display3DEN {
                             action = "['setServer'] call EEM_fnc_dockAct;";
                             x = "31.5 * (pixelW * pixelGrid * 0.50)";
                             y = "24 * (pixelH * pixelGrid * 0.50)";
-                            w = "29.5 * (pixelW * pixelGrid * 0.50)";
+                            w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
+                            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                         };
                         class EEM_SetConsole : ctrlButton {
                             idc = 313918;
@@ -1125,18 +1249,20 @@ class display3DEN {
                             action = "['console'] call EEM_fnc_dockAct;";
                             x = "1 * (pixelW * pixelGrid * 0.50)";
                             y = "30 * (pixelH * pixelGrid * 0.50)";
-                            w = "29.5 * (pixelW * pixelGrid * 0.50)";
+                            w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
+                            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                         };
                         class EEM_SetCopy : ctrlButton {
                             idc = 313919;
-                            text = "Copy diagnostics";
+                            text = "Diagnostics";
                             tooltip = "Put the version line on the clipboard";
                             action = "['copyInfo'] call EEM_fnc_dockAct;";
                             x = "31.5 * (pixelW * pixelGrid * 0.50)";
                             y = "30 * (pixelH * pixelGrid * 0.50)";
-                            w = "29.5 * (pixelW * pixelGrid * 0.50)";
+                            w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
+                            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                         };
                         class EEM_SetApp : ctrlButton {
                             idc = 313920;
@@ -1145,18 +1271,20 @@ class display3DEN {
                             action = "['openApp'] call EEM_fnc_dockAct;";
                             x = "1 * (pixelW * pixelGrid * 0.50)";
                             y = "36 * (pixelH * pixelGrid * 0.50)";
-                            w = "29.5 * (pixelW * pixelGrid * 0.50)";
+                            w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
+                            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                         };
                         class EEM_SetLocal : ctrlButton {
                             idc = 313921;
-                            text = "Host on this PC";
+                            text = "Local server";
                             tooltip = "Start or stop the local EEM server";
                             action = "['localServer'] call EEM_fnc_dockAct;";
                             x = "31.5 * (pixelW * pixelGrid * 0.50)";
                             y = "36 * (pixelH * pixelGrid * 0.50)";
-                            w = "29.5 * (pixelW * pixelGrid * 0.50)";
+                            w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
+                            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                         };
                         class EEM_SetAbout : ctrlButton {
                             idc = 313922;
@@ -1165,8 +1293,20 @@ class display3DEN {
                             action = "['about'] call EEM_fnc_dockAct;";
                             x = "1 * (pixelW * pixelGrid * 0.50)";
                             y = "42 * (pixelH * pixelGrid * 0.50)";
-                            w = "60 * (pixelW * pixelGrid * 0.50)";
+                            w = "58 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
+                            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                        };
+                        class EEM_SetEdenStart : ctrlButton {
+                            idc = 313968;
+                            text = "";
+                            tooltip = "When the game starts, open the Eden editor by itself (also switchable on the main menu). Takes effect once per game start";
+                            action = "['prefEdenStart'] call EEM_fnc_dockAct;";
+                            x = "1 * (pixelW * pixelGrid * 0.50)";
+                            y = "48 * (pixelH * pixelGrid * 0.50)";
+                            w = "58 * (pixelW * pixelGrid * 0.50)";
+                            h = "5 * (pixelH * pixelGrid * 0.50)";
+                            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                         };
                     };
                 };
@@ -1174,30 +1314,31 @@ class display3DEN {
                     idc = 313930;
                     tooltip = "Command line. Type help, or: connect, host, join <code>, who, mine, merge, branch new <name>, save, undo ...";
                     x = "1 * (pixelW * pixelGrid * 0.50)";
-                    y = "80 * (pixelH * pixelGrid * 0.50)";
-                    w = "51 * (pixelW * pixelGrid * 0.50)";
+                    y = "78 * (pixelH * pixelGrid * 0.50)";
+                    w = "49 * (pixelW * pixelGrid * 0.50)";
                     h = "5 * (pixelH * pixelGrid * 0.50)";
-                    sizeEx = "3.6 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                    sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                 };
                 class EEM_CmdRun : ctrlButton {
                     idc = 313931;
                     text = "Run";
                     tooltip = "Run the command";
                     action = "['run'] call EEM_fnc_dockAct;";
-                    x = "52.5 * (pixelW * pixelGrid * 0.50)";
-                    y = "80 * (pixelH * pixelGrid * 0.50)";
-                    w = "8.5 * (pixelW * pixelGrid * 0.50)";
+                    x = "51 * (pixelW * pixelGrid * 0.50)";
+                    y = "78 * (pixelH * pixelGrid * 0.50)";
+                    w = "8 * (pixelW * pixelGrid * 0.50)";
                     h = "5 * (pixelH * pixelGrid * 0.50)";
+                    sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                 };
                 class EEM_Footer : ctrlStatic {
                     idc = 313932;
                     text = "";
                     x = "1 * (pixelW * pixelGrid * 0.50)";
-                    y = "85.5 * (pixelH * pixelGrid * 0.50)";
-                    w = "60 * (pixelW * pixelGrid * 0.50)";
-                    h = "9 * (pixelH * pixelGrid * 0.50)";
+                    y = "84 * (pixelH * pixelGrid * 0.50)";
+                    w = "58 * (pixelW * pixelGrid * 0.50)";
+                    h = "6.5 * (pixelH * pixelGrid * 0.50)";
                     style = "0x10 + 0x200";
-                    sizeEx = "3.6 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                    sizeEx = "2.8 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                 };
             };
         };

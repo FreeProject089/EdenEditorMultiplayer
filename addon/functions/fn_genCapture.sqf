@@ -54,20 +54,33 @@
     } forEach _base;
     private _keys = keys _base;
     private _n = count _keys;
+    // SWEEP. An Eden history event (OnHistoryChange, OnUndo, OnRedo: an Attributes
+    // dialog OK, an Arsenal / garage close, a paste, Ctrl+Z) arms EEM_genSweepLeft with the
+    // number of entities. While it is above zero the slice is wide (EEM_genSweepSlice,
+    // 40) and the pass re-arms the capture timer, so within a few frames EVERY entity has
+    // been re-read, not only the selected ones. Measured 2026-10-20: an undo changes an
+    // entity that is no longer selected, and the 12-entity rotating slice needed many
+    // passes (each only after another history event) to reach it.
+    private _sweepLeft = missionNamespace getVariable ["EEM_genSweepLeft", 0];
+    private _sl = _slice;
+    if (_sweepLeft > 0) then { _sl = (missionNamespace getVariable ["EEM_genSweepSlice", 40]) max _slice; };
+    private _sliceKeys = [];
+    private _cur0 = missionNamespace getVariable ["EEM_genCursor", 0];
     if (_n > 0) then {
-        private _cur0 = missionNamespace getVariable ["EEM_genCursor", 0];
-        for "_i" from 0 to ((_slice min _n) - 1) do {
+        for "_i" from 0 to ((_sl min _n) - 1) do {
             private _k2 = _keys select ((_cur0 + _i) mod _n);
-            if (!(_k2 in _seenKeys)) then { _seenKeys set [_k2, true]; _rest pushBack _k2; };
+            if (!(_k2 in _seenKeys)) then { _seenKeys set [_k2, true]; _rest pushBack _k2; _sliceKeys pushBack _k2; };
         };
-        missionNamespace setVariable ["EEM_genCursor", (_cur0 + _slice) mod _n];
     };
 
     private _visited = 0;
+    private _doneKeys = createHashMap;
+    if (_sweepLeft > 0) then { _budget = _budget max 0.05; };
     {
         private _edenKey = _x;
         private _isSel = (_forEachIndex < (count _first));
         if (_isSel || {((diag_tickTime - _t0) < _budget)}) then {
+            _doneKeys set [_edenKey, true];
             private _rec = _base getOrDefault [_edenKey, nil];
             if (!isNil "_rec") then {
                 private _uuid = _rec select 0;
@@ -87,7 +100,13 @@
                             private _same = false;
                             if (!isNil "_ov") then { _same = (_ov isEqualTo _pv); };
                             if (!_same) then {
-                                _ops pushBack ([_uuid, ("a." + _pk), _pv] call EEM_fnc_makeAttrOp);
+                                // The previous value rides along as the undo preimage; a
+                                // property that had none cannot be inverted (fn_invertOp).
+                                if (isNil "_ov") then {
+                                    _ops pushBack ([_uuid, ("a." + _pk), _pv] call EEM_fnc_makeAttrOp);
+                                } else {
+                                    _ops pushBack ([_uuid, ("a." + _pk), _pv, _ov] call EEM_fnc_makeAttrOp);
+                                };
                             };
                         } forEach _cur;
                     };
@@ -98,6 +117,21 @@
         };
         if ((count _ops) >= _maxOps) then { break; };
     } forEach (_first + _rest);
+    // The cursor moves only past the slice entries that were really read, so a pass cut
+    // short by the budget does not skip the rest of its slice.
+    if (_n > 0) then {
+        private _skipped = 0;
+        { if (!(_x in _doneKeys)) then { _skipped = _skipped + 1; }; } forEach _sliceKeys;
+        private _adv = ((_sl min _n) - _skipped) max 0;
+        missionNamespace setVariable ["EEM_genCursor", (_cur0 + _adv) mod _n];
+        if (_sweepLeft > 0) then {
+            _sweepLeft = _sweepLeft - (_adv max 1);
+            if (_sweepLeft < 0) then { _sweepLeft = 0; };
+            missionNamespace setVariable ["EEM_genSweepLeft", _sweepLeft];
+            // More to read: keep the capture trigger armed (consumed by captureTick).
+            if (_sweepLeft > 0) then { missionNamespace setVariable ["EEM_captureTimer", diag_tickTime]; };
+        };
+    };
     if ((count _ops) > 0) then {
         diag_log text format ["[EEM] genCapture: %1 attribute op(s) from %2 entities in %3 ms", count _ops, _visited, round ((diag_tickTime - _t0) * 1000)];
     };

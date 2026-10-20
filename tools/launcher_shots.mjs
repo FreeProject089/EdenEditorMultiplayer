@@ -42,6 +42,18 @@ try {
       await sleep(500);
       const file = path.join(ROOT, 'docs', 'img', `launcher-${v}-${w}x${h}.png`);
       await page.screenshot(file);
+      if (v === 'console') {
+        // The command line after a command ran: coloured output, history, the examples block.
+        await page.eval(`(() => { const i = document.querySelector('#cmdIn'); i.value = 'status'; document.querySelector('#cmdRun').click(); i.value = 'wrongcmd'; document.querySelector('#cmdRun').click(); })()`);
+        await sleep(700);
+        await page.screenshot(path.join(ROOT, 'docs', 'img', `launcher-console-cmd-${w}x${h}.png`));
+      }
+      if (v === 'setup') {
+        // Settings > Advanced: the admin token block.
+        await page.eval(`(() => { const t = document.querySelector('#settab-advanced'); if (t) t.click(); })()`);
+        await sleep(600);
+        await page.screenshot(path.join(ROOT, 'docs', 'img', `launcher-setup-advanced-${w}x${h}.png`));
+      }
       if (audit) for (const f of await page.eval(AUDIT)) { n += 1; console.log(`${w}x${h} ${v}: ${f}`); }
     }
     page.close();

@@ -35,12 +35,15 @@ Donner l'adresse aux testeurs
   Ports : TCP 8090 = serveur EEM (HTTP + WebSocket). TCP 8181 = launcher, local a la machine (ne pas ouvrir).
 
 Jeton admin (EEM_ADMIN_TOKEN)
-  Obligatoire des que le serveur ecoute sur le reseau. 12 caracteres minimum.
-  Windows (cmd) : set EEM_ADMIN_TOKEN=votre_jeton_long & windows\eem-server.exe --host
-  Windows (PowerShell) : $env:EEM_ADMIN_TOKEN="votre_jeton_long"; .\windows\eem-server.exe --host
-  Linux : EEM_ADMIN_TOKEN=$(openssl rand -hex 24) linux/start.sh  (sinon start.sh cree admin.token)
-  Docker : mettez-le dans docker/.env (copie de docker/.env.example).
-  Ne le partagez jamais, ne le committez jamais.
+  Rien a faire : au premier lancement le serveur en cree un, l'enregistre dans
+    Windows  %LOCALAPPDATA%\EEM\admin.token      Linux  ~/.config/eem/admin.token
+  et n'affiche que ses 4 premiers caracteres. Le launcher le trouve tout seul
+  (Reglages > Avance : Generer, Copier, Ouvrir le dossier).
+  Pour choisir le votre : copiez .env.example en .env (ou tools\setup_env.bat) et remplissez
+  EEM_ADMIN_TOKEN= . Le serveur lit .env a cote de eem-server.exe, dans le dossier EEM ci-dessus,
+  ou une vraie variable d'environnement (qui l'emporte). 12 caracteres minimum.
+  Docker : docker/.env (copie de docker/.env.example), lu par docker compose.
+  Ne le partagez jamais, ne le committez jamais. Details : docs/SERVER.md.
 
 Verifier les fichiers : SHA256SUMS (certutil -hashfile <fichier> SHA256, ou sha256sum -c SHA256SUMS).
 Rien n'est signe : SmartScreen avertit ("Informations complementaires" puis "Executer quand meme").
@@ -81,12 +84,15 @@ Giving testers the server address
   Ports: TCP 8090 = EEM server (HTTP + WebSocket). TCP 8181 = launcher, local only (do not open).
 
 Admin token (EEM_ADMIN_TOKEN)
-  Required as soon as the server listens on the network. At least 12 characters.
-  Windows (cmd): set EEM_ADMIN_TOKEN=your_long_token & windows\eem-server.exe --host
-  Windows (PowerShell): $env:EEM_ADMIN_TOKEN="your_long_token"; .\windows\eem-server.exe --host
-  Linux: EEM_ADMIN_TOKEN=$(openssl rand -hex 24) linux/start.sh  (otherwise start.sh creates admin.token)
-  Docker: put it in docker/.env (copy of docker/.env.example).
-  Never share it, never commit it.
+  Nothing to do: on first start the server makes one and saves it to
+    Windows  %LOCALAPPDATA%\EEM\admin.token      Linux  ~/.config/eem/admin.token
+  and prints only its first 4 characters. The launcher finds it by itself
+  (Settings > Advanced: Generate, Copy, Open folder).
+  To choose your own: copy .env.example to .env (or tools\setup_env.bat) and fill
+  EEM_ADMIN_TOKEN= . The server reads .env next to eem-server.exe, in the EEM folder above, or a real
+  environment variable (which wins). At least 12 characters.
+  Docker: docker/.env (copy of docker/.env.example), read by docker compose.
+  Never share it, never commit it. Details: docs/SERVER.md.
 
 Check the files: SHA256SUMS (certutil -hashfile <file> SHA256, or sha256sum -c SHA256SUMS).
 Nothing is signed: SmartScreen warns ("More info", then "Run anyway").

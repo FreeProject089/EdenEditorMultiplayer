@@ -2,9 +2,14 @@
     //
     //   [uuid, key, value] call EEM_fnc_makeAttrOp  ->  op HashMap (revision 0)
     //
-    // No undo preimage: the inverse of a generic attribute is not computed (fn_invertOp
-    // refuses it honestly), so _pre is [].
+    //   [uuid, key, value, oldValue] call EEM_fnc_makeAttrOp   (oldValue optional)
+    //
+    // Undo preimage: ["a", oldValue] when the previous value is known (fn_invertOp turns
+    // it back into the inverse), [] when there was none.
     params ["_uuid", "_key", "_value"];
+    private _hasOld = ((count _this) > 3);
+    private _old = [];
+    if (_hasOld) then { _old = _this select 3; };
     private _op = createHashMap;
     _op set ["operationId", call EEM_fnc_newOpId];
     _op set ["clientId", missionNamespace getVariable ["EEM_clientId", ""]];
@@ -16,4 +21,5 @@
     _op set ["timestamp", floor diag_tickTime * 1000];
     _op set ["payload", createHashMapFromArray [["key", _key], ["value", _value]]];
     _op set ["_pre", []];
+    if (_hasOld) then { _op set ["_pre", ["a", _old]]; };
     _op

@@ -89,11 +89,12 @@ missionNamespace setVariable ["EEM_ehSelection", add3DENEventHandler ["OnSelecti
     call EEM_fnc_drainInbox;
 }]];
 missionNamespace setVariable ["EEM_ehUndo", add3DENEventHandler ["OnUndo", {
-    // Re-diff after the engine reverts; publish as own inverse op (see CONFLICTS.md)
-    missionNamespace setVariable ["EEM_captureTimer", diag_tickTime];
+    // Eden's own Ctrl+Z: whatever the engine reverted is a local edit like any other and
+    // is captured (diff + attribute sweep) and sent. Nothing here swallows it.
+    call EEM_fnc_captureOnHistory;
 }]];
 missionNamespace setVariable ["EEM_ehRedo", add3DENEventHandler ["OnRedo", {
-    missionNamespace setVariable ["EEM_captureTimer", diag_tickTime];
+    call EEM_fnc_captureOnHistory;
 }]];
 // A new or loaded mission: Eden numeric ids are reused, so the identity maps,
 // undo stacks and touched-set of the old mission would resolve to the wrong
@@ -179,9 +180,11 @@ addMissionEventHandler ["Draw3D", {
 uiNamespace setVariable ["EEM_notifySession", false];
 [_name, _sessionId] spawn {
     params ["_n", "_s"];
+    // "Open Eden at start" reopens the terrain Eden was last on.
+    profileNamespace setVariable ["EEM_edenStartWorld", worldName];
     sleep 4;
     if (_s != "") exitWith { diag_log "[EEM] init3DEN: mission carries a session id, no listening line"; };
-    if (uiNamespace getVariable ["EEM_intentPending", false]) exitWith { diag_log "[EEM] init3DEN: intent pending, no listening line"; };
+if (uiNamespace getVariable ["EEM_intentPending", false]) exitWith { diag_log "[EEM] init3DEN: intent pending, no listening line"; };
     if (missionNamespace getVariable ["EEM_joined", false]) exitWith { diag_log "[EEM] init3DEN: already in session, no listening line"; };
     private _lt = ["msg.listening", _n] call EEM_fnc_tr;
     ["listening", _lt, _n] call EEM_fnc_stateNotify;

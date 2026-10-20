@@ -257,7 +257,8 @@
             313870, 313871, 313872, 313873, 313874, 313880, 313881, 313882, 313883, 313884, 313887, 313888,
             313890, 313891, 313894, 313895, 313896, 313897, 313898, 313899, 313904, 313905, 313906,
             313912, 313913, 313914, 313915, 313930, 313931, 313932,
-            313840, 313841, 313842, 313843];
+            313840, 313841, 313842, 313843,
+            313964, 313965, 313966, 313967, 313968, 313969, 313970];
         private _missing = [];
         private _c = controlNull;
         {
@@ -1991,7 +1992,12 @@
     missionNamespace setVariable ["EEM_sentRing", _sv65r];
 
     // AT70-AT76: generic attribute sync, code gate, paste, resync (fn_atSync).
+    [] call EEM_fnc_atDetach;
     [] call EEM_fnc_atSync;
+
+    // AT77-AT84: the user's path (Eden actions and engine events, then the pump), scheduled.
+    missionNamespace setVariable ["EEM_atActionDone", false];
+    [] spawn EEM_fnc_atAction;
 
     // Summary
     //
@@ -2007,6 +2013,14 @@
     };
     if (!(missionNamespace getVariable ["EEM_atDialogDone", false])) then {
         ["AT12.dock", false, "dock test did not finish within 60s"] call EEM_fnc_atCheck;
+    };
+    // The action-path cases (fn_atAction) sleep between steps; wait for them as well.
+    private _t2 = diag_tickTime;
+    waitUntil {
+        diag_tickTime - _t2 > 120 || {(missionNamespace getVariable ["EEM_atActionDone", false])};
+    };
+    if (!(missionNamespace getVariable ["EEM_atActionDone", false])) then {
+        ["AT77.actionPath", false, "the action-path cases did not finish within 120s"] call EEM_fnc_atCheck;
     };
     private _p = missionNamespace getVariable ["EEM_atPass", 0];
     private _f = missionNamespace getVariable ["EEM_atFail", 0];

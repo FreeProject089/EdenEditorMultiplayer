@@ -32,81 +32,104 @@ const uy = (n) => `"${n} * ${GY}"`;
 const col = (r, g, b, a) => `{${r}, ${g}, ${b}, ${a}}`;
 
 // ---------------------------------------------------------------- the dock
-const W = 62;          // dock width, grid units
-const H = 95;          // expanded height
-const BODY_Y = 17.5;
-const BODY_H = 62;
+// Geometry follows Eden's own panel grid: 60 units wide like PanelLeft, starting under the
+// toolbar (y = 12.5, the toolbar is 5 + 7), at most 91 high. Fonts are explicit (Eden's
+// default ctrlButton font is as tall as the 5-unit button and clipped every label): 3.0 for
+// buttons, 2.8 for tabs and the status line, 3.8 for the title. tools/dock_geometry.cjs
+// measures every literal label against its control width and fails on a clipped one.
+const W = 60;          // dock width, grid units (= Eden PanelLeft)
+const H = 91;          // expanded height
+const BODY_Y = 21;
+const BODY_H = 56;
+const FONT = (s) => `sizeEx = "${s} * (1 / (getResolution select 3)) * pixelGrid * 0.5";`;
+const BF = FONT(3.0);  // buttons
+const TF = FONT(2.8);  // tabs, status
 
 /** One node: { cls, base, idc, x, y, w, h, text, tip, act, props: [...lines], kids: [...] } */
 const n = (cls, base, idc, x, y, w, h, o) => Object.assign({ cls, base, idc, x, y, w, h }, o || {});
-const btn = (cls, idc, x, y, w, h, text, tip, act, o) => n(cls, 'ctrlButton', idc, x, y, w, h, Object.assign({ text, tip, act }, o || {}));
+const btn = (cls, idc, x, y, w, h, text, tip, act, o) => {
+  const node = n(cls, (o && o.base) || 'ctrlButton', idc, x, y, w, h, Object.assign({ text, tip, act }, o || {}));
+  if (!node.props) node.props = [BF];
+  return node;
+};
 const txt = (cls, idc, x, y, w, h, text, o) => n(cls, 'ctrlStatic', idc, x, y, w, h, Object.assign({ text }, o || {}));
 
-const multi = ['style = "0x10 + 0x200";', 'sizeEx = "3.6 * (1 / (getResolution select 3)) * pixelGrid * 0.5";'];
-const small = ['sizeEx = "3.6 * (1 / (getResolution select 3)) * pixelGrid * 0.5";'];
+const multi = ['style = "0x10 + 0x200";', FONT(3.0)];
+const small = [FONT(3.0)];
 
+// Quick row: five short labels (the tooltip carries the full name).
+const QW = 11, QS = 11.6;
+const qb = (cls, idc, i, text, tip, act) => btn(cls, idc, 1 + QS * i, 10, QW, 5, text, tip, act);
 const quick = [
-  btn('EEM_QMine', 313860, 1, 5.5, 11.6, 5, 'My copy', 'Work on my own copy: a branch named after you, switched to in one click', 'mine'),
-  btn('EEM_QMerge', 313861, 13.1, 5.5, 11.6, 5, 'Merge', 'Merge my copy back into the branch I came from (main), with a conflict summary', 'mergeMine'),
-  btn('EEM_QUndo', 313862, 25.2, 5.5, 11.6, 5, 'Undo', 'Undo my last change (everybody sees it)', 'undo'),
-  btn('EEM_QRedo', 313863, 37.3, 5.5, 11.6, 5, 'Redo', 'Redo the change I just undid', 'redo'),
-  btn('EEM_QSave', 313864, 49.4, 5.5, 11.6, 5, 'Save ver.', 'Save a version (snapshot) on the server for the whole session', 'saveVersion')
+  qb('EEM_QMine', 313860, 0, 'Copy', 'Work on my own copy: a branch named after you, switched to in one click', 'mine'),
+  qb('EEM_QMerge', 313861, 1, 'Merge', 'Merge my copy back into the branch I came from (main), with a conflict summary', 'mergeMine'),
+  qb('EEM_QUndo', 313862, 2, 'Undo', 'Undo my last change (everybody sees it)', 'undo'),
+  qb('EEM_QRedo', 313863, 3, 'Redo', 'Redo the change I just undid', 'redo'),
+  qb('EEM_QSave', 313864, 4, 'Save', 'Save a version (snapshot) on the server for the whole session', 'saveVersion')
 ];
-const TABS = ['Session', 'People', 'Branch', 'Saves', 'Settings'];
-const tabs = TABS.map((t, i) => btn('EEM_Tab' + i, 313865 + i, 1 + i * 12.1, 11.5, 11.6, 5, t, 'Show the ' + t + ' page', 'tab' + i));
+const TABS = ['Join', 'People', 'Copies', 'Saves', 'Setup'];
+const TAB_TIPS = ['Session: connect, host, join', 'Who is here', 'Branches: work on a copy, merge it back', 'Saved versions', 'Settings'];
+const tabs = TABS.map((t, i) => btn('EEM_Tab' + i, 313865 + i, 1 + i * 11.6, 15.5, 11.4, 5, t, TAB_TIPS[i], 'tab' + i, { props: [TF] }));
 
+// Two columns of 28.5, gutter 1.5. Rows are 6 apart (button 5 + gap 1).
+const C1 = 1, C2 = 31.5, CW = 28.5;
 const t0 = [
-  txt('EEM_SessInfo', 313880, 1, 0, 60, 12, '', { props: multi }),
-  btn('EEM_SessConnect', 313881, 1, 13, 29.5, 5, 'Connect', 'Connect to the EEM server (listen mode)', 'connect'),
-  btn('EEM_SessDisconnect', 313882, 31.5, 13, 29.5, 5, 'Disconnect', 'Leave the server. Local objects stay; remote changes stop', 'disconnect'),
-  btn('EEM_SessHost', 313883, 1, 19, 29.5, 5, 'Host session...', 'Create a session from this mission and get an invite code', 'host'),
-  btn('EEM_SessJoinCode', 313884, 31.5, 19, 29.5, 5, 'Join by code...', 'Join a session with the code its host gave you', 'joinCode'),
-  btn('EEM_SessList', 313885, 1, 25, 29.5, 5, 'Refresh sessions', 'Ask the server for the public sessions', 'sessions'),
-  btn('EEM_SessInvite', 313886, 31.5, 25, 29.5, 5, 'Copy invite code', 'Copy the join code of the session you host to the clipboard', 'copyInvite'),
-  n('EEM_SessLb', 'ctrlListbox', 313887, 1, 31, 60, 24, { props: small }),
-  btn('EEM_SessJoinSel', 313888, 1, 56, 29.5, 5, 'Join selected', 'Join the session highlighted in the list', 'joinSel'),
-  btn('EEM_SessLeave', 313889, 31.5, 56, 29.5, 5, 'Leave session', 'Leave the current session (a local backup is kept)', 'leave')
+  txt('EEM_SessInfo', 313880, 1, 0, 58, 11, '', { props: multi }),
+  btn('EEM_SessConnect', 313881, C1, 12, CW, 5, 'Connect', 'Connect to the EEM server (listen mode)', 'connect'),
+  btn('EEM_SessDisconnect', 313882, C2, 12, CW, 5, 'Disconnect', 'Leave the server. Local objects stay; remote changes stop', 'disconnect'),
+  btn('EEM_SessHost', 313883, C1, 18, CW, 5, 'Host session', 'Create a session from this mission and get an invite code', 'host'),
+  btn('EEM_SessJoinCode', 313884, C2, 18, CW, 5, 'Join by code', 'Join a session with the code its host gave you', 'joinCode'),
+  btn('EEM_SessList', 313885, C1, 24, CW, 5, 'Refresh list', 'Ask the server for the public sessions', 'sessions'),
+  btn('EEM_SessInvite', 313886, C2, 24, CW, 5, 'Copy invite', 'Copy the join code of the session you host to the clipboard', 'copyInvite'),
+  n('EEM_SessLb', 'ctrlListbox', 313887, 1, 30, 58, 14, { props: small }),
+  btn('EEM_SessJoinSel', 313888, C1, 45, CW, 5, 'Join selected', 'Join the session highlighted in the list', 'joinSel'),
+  btn('EEM_SessLeave', 313889, C2, 45, CW, 5, 'Leave session', 'Leave the current session (a local backup is kept)', 'leave'),
+  // D1: shown only while a join was refused for another terrain, or while detached.
+  btn('EEM_SessSwitch', 313966, C1, 51, CW, 5, 'Switch map', 'Close Eden and reopen it on the terrain of the session', 'worldSwitch', { show: 0, props: [TF] }),
+  btn('EEM_SessStay', 313967, C2, 51, CW, 5, 'Stay here', 'Stay here, work locally: you see the session (people, presence) but nothing is sent or applied', 'worldStay', { show: 0, props: [TF] })
 ];
 const t1 = [
-  n('EEM_PeopleLb', 'ctrlListbox', 313890, 1, 0, 60, 44, { props: small }),
-  txt('EEM_PeopleSum', 313892, 1, 45, 60, 5, '', { props: small }),
-  btn('EEM_PeopleGoto', 313891, 1, 51, 60, 5, 'Go to selected person', 'Move the Eden camera to where the highlighted person is looking', 'gotoSel')
+  n('EEM_PeopleLb', 'ctrlListbox', 313890, 1, 0, 58, 44, { props: small }),
+  txt('EEM_PeopleSum', 313892, 1, 45, 58, 5, '', { props: small }),
+  btn('EEM_PeopleGoto', 313891, 1, 50.5, 58, 5, 'Go to selected person', 'Move the Eden camera to where the highlighted person is looking', 'gotoSel')
 ];
+// Branch page: where I am, the two primary buttons, who is on which copy, then the rest.
 const t2 = [
-  txt('EEM_BrCur', 313893, 1, 0, 60, 5, '', { props: small }),
-  btn('EEM_BrMine', 313894, 1, 6, 60, 6, 'WORK ON MY OWN COPY', 'Create a branch named after you and switch to it. Nothing you do there touches main until you merge', 'mine'),
-  btn('EEM_BrMerge', 313895, 1, 13, 60, 6, 'MERGE MY COPY BACK', 'Merge this branch into the one you came from. Conflicts are listed, nothing is overwritten silently', 'mergeMine'),
-  btn('EEM_BrKeepMain', 313896, 1, 20, 29.5, 5, 'Keep the target', 'After a conflict: the target branch wins every conflicting object', 'resolveMain'),
-  btn('EEM_BrKeepMine', 313897, 31.5, 20, 29.5, 5, 'Keep my copy', 'After a conflict: my copy wins every conflicting object', 'resolveMine'),
-  n('EEM_BrLb', 'ctrlListbox', 313898, 1, 26, 60, 17, { props: small }),
-  btn('EEM_BrSwitch', 313899, 1, 44, 14.5, 5, 'Switch', 'Rebuild the mission from the highlighted branch', 'branchSwitch'),
-  btn('EEM_BrNew', 313900, 16.5, 44, 14.5, 5, 'New...', 'Fork a new branch from main under a name you type', 'branchNew'),
-  btn('EEM_BrMergeInto', 313901, 32, 44, 14.5, 5, 'Merge into...', 'Merge the highlighted branch into another one you name', 'branchMergeInto'),
-  btn('EEM_BrDelete', 313902, 47.5, 44, 13.5, 5, 'Delete', 'Delete the highlighted branch (not main)', 'branchDelete'),
-  txt('EEM_BrResult', 313903, 1, 50, 60, 12, '', { props: multi })
+  txt('EEM_BrCur', 313893, 1, 0, 58, 5, '', { props: small }),
+  btn('EEM_BrMine', 313894, 1, 5.5, 58, 5.5, 'WORK ON MY OWN COPY', 'Create a branch named after you and switch to it. Nothing you do there touches main until you merge', 'mine'),
+  btn('EEM_BrMerge', 313895, 1, 12, 58, 5.5, 'MERGE MY COPY BACK', 'Merge this branch into the one you came from. Conflicts are listed, nothing is overwritten silently', 'mergeMine'),
+  btn('EEM_BrKeepMain', 313896, C1, 18.5, CW, 5, 'Keep target', 'After a conflict: the target branch wins every conflicting object', 'resolveMain'),
+  btn('EEM_BrKeepMine', 313897, C2, 18.5, CW, 5, 'Keep my copy', 'After a conflict: my copy wins every conflicting object', 'resolveMine'),
+  n('EEM_BrLb', 'ctrlListbox', 313898, 1, 24.5, 58, 14, { props: small }),
+  btn('EEM_BrSwitch', 313899, C1, 39, CW, 5, 'Switch', 'Rebuild the mission from the highlighted copy', 'branchSwitch'),
+  btn('EEM_BrNew', 313900, C2, 39, CW, 5, 'New...', 'Fork a new copy from main under a name you type', 'branchNew'),
+  btn('EEM_BrMergeInto', 313901, C1, 45, CW, 5, 'Merge into...', 'Merge the highlighted copy into another one you name', 'branchMergeInto'),
+  btn('EEM_BrDelete', 313902, C2, 45, CW, 5, 'Delete', 'Delete the highlighted copy (not main)', 'branchDelete'),
+  txt('EEM_BrResult', 313903, 1, 50.5, 58, 5.5, '', { props: multi })
 ];
 const t3 = [
-  n('EEM_SaveLb', 'ctrlListbox', 313904, 1, 0, 60, 30, { props: small }),
-  btn('EEM_SaveNew', 313905, 1, 31, 29.5, 5, 'Save version...', 'Name and save a version on the server', 'saveVersion'),
-  btn('EEM_SaveRestore', 313906, 31.5, 31, 29.5, 5, 'Restore selected', 'Replace this mission with the highlighted version (asks first)', 'restoreSel'),
-  btn('EEM_SaveRefresh', 313907, 1, 37, 29.5, 5, 'Refresh history', 'Ask the server for the list of versions', 'versionsRefresh'),
-  btn('EEM_SaveSqm', 313908, 31.5, 37, 29.5, 5, 'Save as .sqm', 'Open Eden Save As with a suggested name on the clipboard', 'saveSqm'),
-  btn('EEM_SaveBackup', 313909, 1, 43, 29.5, 5, 'Local backup now', 'Keep a local copy of the session (last 5 are kept)', 'backup'),
-  btn('EEM_SaveVerify', 313910, 31.5, 43, 29.5, 5, 'Verify sync', 'Compare my state digest with the server. Reports drift, changes nothing', 'verify'),
-  btn('EEM_SaveResync', 313911, 1, 49, 60, 5, 'Resync from server', 'Repair what differs from the server state', 'resync')
+  n('EEM_SaveLb', 'ctrlListbox', 313904, 1, 0, 58, 30, { props: small }),
+  btn('EEM_SaveNew', 313905, C1, 31, CW, 5, 'Save version', 'Name and save a version on the server', 'saveVersion'),
+  btn('EEM_SaveRestore', 313906, C2, 31, CW, 5, 'Restore', 'Replace this mission with the highlighted version (asks first)', 'restoreSel'),
+  btn('EEM_SaveRefresh', 313907, C1, 37, CW, 5, 'Refresh', 'Ask the server for the list of versions', 'versionsRefresh'),
+  btn('EEM_SaveSqm', 313908, C2, 37, CW, 5, 'Save as .sqm', 'Open Eden Save As with a suggested name on the clipboard', 'saveSqm'),
+  btn('EEM_SaveBackup', 313909, C1, 43, CW, 5, 'Backup now', 'Keep a local copy of the session (last 5 are kept)', 'backup'),
+  btn('EEM_SaveVerify', 313910, C2, 43, CW, 5, 'Verify sync', 'Compare my state digest with the server. Reports drift, changes nothing', 'verify'),
+  btn('EEM_SaveResync', 313911, 1, 49, 58, 5, 'Resync from server', 'Repair what differs from the server state', 'resync')
 ];
 const t4 = [
-  btn('EEM_SetPeers', 313912, 1, 0, 60, 5, '', 'Draw the other users (name, camera, selection) in the 3D view', 'prefPeers'),
-  btn('EEM_SetActive', 313913, 1, 6, 60, 5, '', 'ON: others are drawn only while they edit or move. OFF (default): always visible', 'prefActive'),
-  btn('EEM_SetToasts', 313914, 1, 12, 60, 5, '', 'Notifications such as: Alice moved 3 objects', 'prefToasts'),
-  btn('EEM_SetSide', 313915, 1, 18, 60, 5, '', 'Dock the panel on the left or on the right of the 3D view', 'dockSide'),
-  btn('EEM_SetName', 313916, 1, 24, 29.5, 5, 'My name...', 'The name other people see', 'setName'),
-  btn('EEM_SetServer', 313917, 31.5, 24, 29.5, 5, 'Server...', 'Address of the EEM server', 'setServer'),
-  btn('EEM_SetConsole', 313918, 1, 30, 29.5, 5, 'Web console', 'Open the EEM web console in a browser', 'console'),
-  btn('EEM_SetCopy', 313919, 31.5, 30, 29.5, 5, 'Copy diagnostics', 'Put the version line on the clipboard', 'copyInfo'),
-  btn('EEM_SetApp', 313920, 1, 36, 29.5, 5, 'Open EEM app', 'Open the EEM desktop app (launcher)', 'openApp'),
-  btn('EEM_SetLocal', 313921, 31.5, 36, 29.5, 5, 'Host on this PC', 'Start or stop the local EEM server', 'localServer'),
-  btn('EEM_SetAbout', 313922, 1, 42, 60, 5, 'About / Credits', 'Version and credits', 'about')
+  btn('EEM_SetPeers', 313912, 1, 0, 58, 5, '', 'Draw the other users (name, camera, selection) in the 3D view', 'prefPeers'),
+  btn('EEM_SetActive', 313913, 1, 6, 58, 5, '', 'ON: others are drawn only while they edit or move. OFF (default): always visible', 'prefActive'),
+  btn('EEM_SetToasts', 313914, 1, 12, 58, 5, '', 'Notifications such as: Alice moved 3 objects', 'prefToasts'),
+  btn('EEM_SetSide', 313915, 1, 18, 58, 5, '', 'Dock the panel on the left or on the right of the 3D view', 'dockSide'),
+  btn('EEM_SetName', 313916, C1, 24, CW, 5, 'My name...', 'The name other people see', 'setName'),
+  btn('EEM_SetServer', 313917, C2, 24, CW, 5, 'Server...', 'Address of the EEM server', 'setServer'),
+  btn('EEM_SetConsole', 313918, C1, 30, CW, 5, 'Web console', 'Open the EEM web console in a browser', 'console'),
+  btn('EEM_SetCopy', 313919, C2, 30, CW, 5, 'Diagnostics', 'Put the version line on the clipboard', 'copyInfo'),
+  btn('EEM_SetApp', 313920, C1, 36, CW, 5, 'Open EEM app', 'Open the EEM desktop app (launcher)', 'openApp'),
+  btn('EEM_SetLocal', 313921, C2, 36, CW, 5, 'Local server', 'Start or stop the local EEM server', 'localServer'),
+  btn('EEM_SetAbout', 313922, 1, 42, 58, 5, 'About / Credits', 'Version and credits', 'about'),
+  btn('EEM_SetEdenStart', 313968, 1, 48, 58, 5, '', 'When the game starts, open the Eden editor by itself (also switchable on the main menu). Takes effect once per game start', 'prefEdenStart')
 ];
 const grp = (cls, idc, kids, show) => n(cls, 'ctrlControlsGroupNoScrollbars', idc, 0, BODY_Y, W, BODY_H, { show, kids });
 
@@ -114,30 +137,43 @@ const dock = n('EEM_Dock', 'ctrlControlsGroupNoScrollbars', 313850, 0, 0, W, H, 
   special: 'dock',
   kids: [
     n('EEM_Bg', 'ctrlStaticBackground', 313851, 0, 0, W, H, {}),
-    n('EEM_TitleBar', 'ctrlStaticTitle', 313852, 0, 0, W, 5, { text: 'EEM', props: ['moving = 0;'] }),
-    n('EEM_Led', 'ctrlStatic', 313853, 2, 1.5, 2, 2, { props: ['colorBackground[] = ' + col(0.4, 0.4, 0.4, 1) + ';'] }),
-    txt('EEM_StatusWord', 313854, 5, 0, 26, 5, 'OFFLINE', { props: ['style = 0;'] }),
-    txt('EEM_PeopleCount', 313855, 30, 0, 18, 5, '', { props: ['style = 1;'] }),
-    btn('EEM_Collapse', 313856, 50, 0, 5.5, 5, '-', 'Fold or unfold the panel', 'collapse'),
-    btn('EEM_Close', 313857, 56, 0, 5.5, 5, 'x', 'Hide the panel (Ctrl+Shift+E shows it again)', 'hide')
+    n('EEM_TitleBar', 'ctrlStaticTitle', 313852, 0, 0, W, 5, { text: '', props: ['moving = 0;'] }),
+    n('EEM_TitleIcon', 'ctrlStatic', 313969, 1, 0.5, 4, 4, { text: '\\eem\\data\\tb_eem_ca.paa', props: ['style = 48;'] }),
+    n('EEM_TitleText', 'ctrlStatic', 313970, 6, 0, 9, 5, { text: 'EEM', props: ['style = 0;', FONT(3.8)] }),
+    n('EEM_Led', 'ctrlStatic', 313853, 15, 1.5, 2, 2, { props: ['colorBackground[] = ' + col(0.4, 0.4, 0.4, 1) + ';'] }),
+    txt('EEM_StatusWord', 313854, 18, 0, 19, 5, 'OFFLINE', { props: ['style = 0;', TF] }),
+    txt('EEM_PeopleCount', 313855, 37, 0, 12, 5, '', { props: ['style = 1;', TF] }),
+    btn('EEM_Collapse', 313856, 49.5, 0, 5, 5, '-', 'Fold or unfold the panel', 'collapse'),
+    btn('EEM_Close', 313857, 55, 0, 5, 5, 'x', 'Hide the panel (Ctrl+Shift+E shows it again)', 'hide'),
+    // D1: persistent "not synced" banner, under the title; hidden while attached.
+    n('EEM_Banner', 'ctrlStatic', 313964, 1, 5.5, 44, 4, { text: 'Not synced: different map', show: 0, props: ['style = 2;', TF, 'colorBackground[] = ' + col(0.55, 0.32, 0.05, 1) + ';'] }),
+    btn('EEM_BannerSwitch', 313965, 46.5, 5.5, 12.5, 4, 'Switch', 'Switch to the terrain of the session', 'worldSwitch', { show: 0, props: [TF] })
   ].concat(quick, tabs, [
     grp('EEM_T0', 313870, t0, 1),
     grp('EEM_T1', 313871, t1, 0),
     grp('EEM_T2', 313872, t2, 0),
     grp('EEM_T3', 313873, t3, 0),
     grp('EEM_T4', 313874, t4, 0),
-    n('EEM_CmdEdit', 'ctrlEdit', 313930, 1, 80, 51, 5, { props: small, tip: 'Command line. Type help, or: connect, host, join <code>, who, mine, merge, branch new <name>, save, undo ...' }),
-    btn('EEM_CmdRun', 313931, 52.5, 80, 8.5, 5, 'Run', 'Run the command', 'run'),
-    txt('EEM_Footer', 313932, 1, 85.5, 60, 9, '', { props: multi })
+    n('EEM_CmdEdit', 'ctrlEdit', 313930, 1, 78, 49, 5, { props: small, tip: 'Command line. Type help, or: connect, host, join <code>, who, mine, merge, branch new <name>, save, undo ...' }),
+    btn('EEM_CmdRun', 313931, 51, 78, 8, 5, 'Run', 'Run the command', 'run'),
+    txt('EEM_Footer', 313932, 1, 84, 58, 6.5, '', { props: ['style = "0x10 + 0x200";', FONT(2.8)] })
   ])
 });
 
 // ---------------------------------------------------------------- toolbar
-const tb = (cls, idc, x, w, text, tip, act) => btn(cls, idc, x, 1, w, 5, text, tip, act);
+// Vanilla Eden toolbar cells are 5 grid units wide and its groups end at 167.5 (Mission);
+// the Help group sits at the right edge. The EEM buttons start at 170 so they never
+// overlap a vanilla button (they used to sit at 34.5..66, ON TOP of History / Widget /
+// Interaction, which is why the eye / pie / Arma "A" icons showed through).
+// They derive from ctrlButtonToolbar (picture button) and carry their own white-on-
+// transparent icon from addon/data (tools/gen_icons.py).
+const ICON = '\\eem\\data\\';
+const TB_X = 170;
+const tb = (cls, idc, i, icon, tip, act) => btn(cls, idc, TB_X + 5 * i, 1, 5, 5, ICON + icon, tip, act, { base: 'ctrlButtonToolbar' });
 const toolbarBtns = [
-  tb('EEM_ToolbarMine', 313841, 40.5, 9, 'MY COPY', 'Work on my own copy (branch named after me)', 'mine'),
-  tb('EEM_ToolbarMerge', 313842, 50, 8, 'MERGE', 'Merge my copy back', 'mergeMine'),
-  tb('EEM_ToolbarApp', 313843, 58.5, 8, 'APP', 'Open the EEM desktop app', 'openApp')
+  tb('EEM_ToolbarMine', 313841, 1, 'tb_copy_ca.paa', 'Work on my own copy (branch named after me)', 'mine'),
+  tb('EEM_ToolbarMerge', 313842, 2, 'tb_merge_ca.paa', 'Merge my copy back', 'mergeMine'),
+  tb('EEM_ToolbarApp', 313843, 3, 'tb_app_ca.paa', 'Open the EEM desktop app', 'openApp')
 ];
 
 // ---------------------------------------------------------------- menu
@@ -206,8 +242,8 @@ function renderNode(node, ind) {
   if (node.act) out.push(`${p}    action = ${q(`['${node.act}'] call EEM_fnc_dockAct;`)};`);
   if (node.show === 0) out.push(`${p}    show = 0;`);
   if (node.special === 'dock') {
-    out.push(`${p}    x = "safezoneX + 1 * ${GX}";`);
-    out.push(`${p}    y = "safezoneY + 14 * ${GY}";`);
+    out.push(`${p}    x = "safezoneX + 6 * ${GX}";`);
+    out.push(`${p}    y = "safezoneY + 12.5 * ${GY}";`);
   } else {
     out.push(`${p}    x = ${ux(node.x)};`);
     out.push(`${p}    y = ${uy(node.y)};`);
@@ -354,9 +390,9 @@ function generate() {
   out.push('                class EEM_ToolbarOpen : ctrlButtonToolbar {');
   out.push('                    idc = 313840;');
   out.push('                    action = "[\'toggle\'] call EEM_fnc_dockAct;";');
-  out.push('                    text = "\\eem\\data\\logo_ca.paa";');
+  out.push('                    text = "\\eem\\data\\tb_eem_ca.paa";');
   out.push('                    tooltip = "Show or hide the EEM panel (Ctrl+Shift+E)";');
-  out.push(`                    x = ${ux(34.5)};`);
+  out.push(`                    x = ${ux(TB_X)};`);
   out.push(`                    y = ${uy(1)};`);
   out.push(`                    w = ${ux(5)};`);
   out.push(`                    h = ${uy(5)};`);

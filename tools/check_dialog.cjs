@@ -216,7 +216,7 @@ function check(src) {
   if (!dock || dock.base !== 'ctrlControlsGroupNoScrollbars') problems.push('EEM_Dock must be a ctrlControlsGroupNoScrollbars (a group of Eden display 313, not a modal display)');
   const bg = classes.find((c) => c.name === 'EEM_Bg');
   if (!bg || bg.base !== 'ctrlStaticBackground') problems.push('the dock has no ctrlStaticBackground behind its controls -> clicks between buttons fall through to Eden');
-  else if (!/\bw\s*=\s*"62 \*/.test(bg.direct) || !/\bh\s*=\s*"95 \*/.test(bg.direct)) problems.push('the dock background does not cover the whole group (62 x 95 units)');
+  else if (!/\bw\s*=\s*"60 \*/.test(bg.direct) || !/\bh\s*=\s*"91 \*/.test(bg.direct)) problems.push('the dock background does not cover the whole group (60 x 91 units)');
   if (!/class\s+display3DEN\s*\{\s*class\s+Controls\s*\{/.test(ui)) problems.push('the dock is not declared in display3DEN >> Controls');
   for (const c of classes) {
     if (!c.base.startsWith('ctrl')) continue;

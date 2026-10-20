@@ -328,6 +328,32 @@ world and the two differ the join is refused with
 must tell the user which terrain (and mods) to load. An absent `world` on the
 joiner (older client) is not checked.
 
+### D1 - detached members (joining on a different terrain)
+`session.join` accepts an additive boolean `detached`. It is how a client that
+has another terrain loaded stays in the session instead of being refused
+(`world-mismatch`): the user chose "Stay here, work locally".
+
+- A join with `detached: true` skips the terrain check and the mod enforcement
+  (nothing of the mission is applied on that client). Password and capacity
+  still apply. It is honoured only for an EXISTING session: a join that creates
+  the session is never detached. The flag is per join: re-joining without it
+  puts the terrain check back, re-joining on the right terrain attaches.
+- The `session.state` answer carries NO snapshot and NO ops, plus
+  `detached: true` and `you.detached: true`; `world` still names the session's
+  terrain so the client can offer "Switch to <terrain>". `clients[]` entries of
+  `session.state` and `lobby.state` carry `detached: true` for those members.
+- The server refuses what would change or describe the mission for a detached
+  member: `op.submit` is answered `op.rejected { operationId, entityId, code:
+  "detached" }`; `live.update`, `lock.*`, `sync.*`, `snapshot.request/create/restore`,
+  `branch.create/switch/delete/merge`, `session.revert` and `test.*` are answered
+  `error { code: "detached" }`.
+- It is never sent `op.broadcast`, `live.state`, `branch.state`, `snapshot.state`,
+  `resync.required`, `lock.state` or `test.started`. It keeps `presence.state`,
+  `lobby.state`, `session.closed`, `kicked` and the chat/activity feed.
+- The flag is server state (the client record), not the client's word on every
+  frame: a client cannot un-detach itself except by a fresh `session.join`, which
+  is checked like any join.
+
 ### K2 - missing content
 `entity.create` payload may carry `mod` (configSourceMod of the class, `''` for
 vanilla; at most 64 printable chars, else `op-bad-payload`). The server relays

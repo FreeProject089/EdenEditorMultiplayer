@@ -6,12 +6,14 @@
     private _fold = missionNamespace getVariable ["EEM_dockCollapsed", false];
     private _gx = pixelW * pixelGrid * 0.5;
     private _gy = pixelH * pixelGrid * 0.5;
-    private _w = 62 * _gx;
-    private _h = 95 * _gy;
-    if (_fold isEqualTo true) then { _h = 11 * _gy; };
-    private _x = safezoneX + 1 * _gx;
+    // Eden's PanelLeft is 60 wide and starts under the toolbar (5 + 7); the dock sits right of its
+    // collapse tab (6 wide) and 0.5 below the toolbar.
+    private _w = 60 * _gx;
+    private _h = 91 * _gy;
+    if (_fold isEqualTo true) then { _h = 5.5 * _gy; };
+    private _x = safezoneX + 6 * _gx;
     if (_side == "right") then { _x = safezoneX + safezoneW - _w - 142 * _gx; };
-    private _y = safezoneY + 14 * _gy;
+    private _y = safezoneY + 12.5 * _gy;
     _g ctrlSetPosition [_x, _y, _w, _h];
     _g ctrlCommit 0;
     private _b = [313856] call EEM_fnc_dockCtrl;

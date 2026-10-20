@@ -497,6 +497,16 @@ function createServer(opts?: ServerOpts): {
     };
   }
 
+  /** D1: a detached member's local mission is a different map: it never receives frames that
+   *  describe or move the mission, and everything it sends that would change it is refused. */
+  const DETACHED_NO_FRAMES = new Set(['op.broadcast', 'live.state', 'branch.state', 'snapshot.state', 'resync.required', 'lock.state', 'test.started']);
+  const DETACHED_DENY = new Set(['op.submit', 'live.update', 'lock.request', 'lock.release', 'sync.request', 'snapshot.request', 'snapshot.create', 'snapshot.restore',
+    'sync.verify', 'sync.digests', 'sync.entities', 'sync.full', 'branch.create', 'branch.switch', 'branch.delete', 'branch.merge', 'session.revert', 'test.propose', 'test.vote', 'test.start', 'test.return']);
+  function isDetachedPeer(session: SessionState, peer: Peer): boolean {
+    const rec = peer.clientId ? session.clients.get(peer.clientId) : null;
+    return !!(rec && rec.detached && rec.ws === peer);
+  }
+
   function broadcastPresence(session: SessionState): void {
     session.presenceFanoutAt = Date.now();
     broadcast(session, { v: 1, kind: 'presence.state', clients: presenceList(session) }, null);
@@ -526,7 +536,7 @@ function createServer(opts?: ServerOpts): {
       snapshot: session.snapshot, ops,
       clients: Array.from(session.clients.entries()).map(([id, c]) => ({
         clientId: id, name: c.name, role: c.role, ready: !!c.ready, connected: !!c.connected,
-        color: clientColor(session, id)
+        color: clientColor(session, id), detached: c.detached ? true : undefined
       })),
       hostId: session.hostId,
       // K1: what a joiner needs to know about the mission's content.
@@ -544,7 +554,7 @@ function createServer(opts?: ServerOpts): {
       armaVersions,
       // resumeToken is a per-client secret: it is in THIS frame only, never in
       // any broadcast. It is required to re-adopt this clientId later.
-      you: { clientId, role: roleOf(session, clientId), resumeToken: resumeToken || undefined }
+      you: { clientId, role: roleOf(session, clientId), resumeToken: resumeToken || undefined, detached: (session.clients.get(clientId) || {} as any).detached ? true : undefined }
     };
   }
 
@@ -557,6 +567,7 @@ function createServer(opts?: ServerOpts): {
     let cache: EncodeCache | null = null;
     for (const peer of Array.from(set)) {
       if (peer === exceptPeer || !peer.alive) continue;
+      if (isDetachedPeer(session, peer) && DETACHED_NO_FRAMES.has(String(obj.kind))) continue;
       if (!cache) cache = { text: JSON.stringify(obj), plain: null, frag: null };
       peer.sendText(cache.text, cache);
     }
@@ -573,6 +584,7 @@ function createServer(opts?: ServerOpts): {
       const rec = peer.clientId ? session.clients.get(peer.clientId) : null;
       const pb = (rec && rec.branch) || MAIN;
       if (pb !== branch) continue;
+      if (rec && rec.detached && DETACHED_NO_FRAMES.has(String(obj.kind))) continue;
       if (!cache) cache = { text: JSON.stringify(obj), plain: null, frag: null };
       peer.sendText(cache.text, cache);
     }
@@ -872,11 +884,25 @@ function createServer(opts?: ServerOpts): {
       }
     } catch (_) {}
 
+    if (DETACHED_DENY.has(String(msg.kind)) && peer.clientId && peer.sessionId) {
+      const ds = sessionsMap.get(peer.sessionId);
+      if (ds && isDetachedPeer(ds, peer)) {
+        if (msg.kind === 'op.submit') {
+          const o: any = isObject(msg.op) ? msg.op : {};
+          peer.send({ v: 1, kind: 'op.rejected', sessionId: ds.sessionId, operationId: o.operationId, entityId: o.entityId, code: 'detached' });
+        } else {
+          peer.send({ v: 1, kind: 'error', code: 'detached', detail: 'you joined on a different terrain: re-join without detached to edit' });
+        }
+        logEvent('op-rejected', 'detached member: ' + String(msg.kind), ds.sessionId, peer.clientId);
+        return;
+      }
+    }
     switch (msg.kind) {
       case 'ping': peer.send({ v: 1, kind: 'pong' }); break;
 
       case 'session.create':
       case 'session.join': {
+        const ticketIn = typeof msg.password === 'string' ? msg.password : '';
         resolveTickets(msg);
         const clientId = String(msg.clientId || '');
         log.info('session.request', { kind: msg.kind, by: msg.code ? 'code' : 'id', session: msg.code ? '' : String(msg.sessionId || '').slice(0, 64), client: clientId.slice(0, 64), world: typeof msg.world === 'string' ? msg.world.slice(0, 48) : '' });
@@ -902,6 +928,9 @@ function createServer(opts?: ServerOpts): {
         ensureLoaded(msg);
         const chk = checkJoin(sessionsMap, msg);
         if (!chk.ok) {
+          // D1: a terrain refusal is followed by a detached re-join with the same credentials,
+          // so a one-shot ticket that was spent on it is given back (same password, fresh 15 minutes).
+          if (chk.code === 'world-mismatch' && /^tkt_[0-9a-f]{24}$/.test(ticketIn) && typeof msg.password === 'string') tickets.set(ticketIn, { pw: msg.password, exp: Date.now() + TICKET_TTL_MS });
           if (chk.code === 'wrong-password') pwLimiter.fail(pwKey);
           else if (chk.code === 'bad-code') codeLimiter.fail(peer.addr);
           const err: WsMessage = { v: 1, kind: 'error', code: chk.code, detail: chk.detail || '' };
@@ -1009,7 +1038,9 @@ function createServer(opts?: ServerOpts): {
           eemVersion: typeof msg.eemVersion === 'string' ? msg.eemVersion.slice(0, 16) : (prev ? prev.eemVersion : ''),
           armaVersion: typeof msg.armaVersion === 'string' ? msg.armaVersion.slice(0, 32) : (prev ? prev.armaVersion : ''),
           mods: chk.mods,
-          tokenHash
+          tokenHash,
+          // D1: only an existing session can be joined detached; a new one has no mission to be apart from.
+          detached: msg.kind === 'session.join' && !chk.isNew && chk.detached === true
         });
         peer.clientId = clientId; setPeerSession(peer, sess.sessionId);
         sess.lastActive = Date.now();
@@ -1029,6 +1060,18 @@ function createServer(opts?: ServerOpts): {
         // Incremental tail starts after both the client's watermark AND the
         // snapshot (ops at/under the snapshot are already folded into it).
         const floor = sess.snapshot ? Math.max(since, sess.snapshot.revision) : since;
+        const joinedDetached = !!(sess.clients.get(clientId) || {} as any).detached;
+        if (joinedDetached) {
+          // D1: state frame without the mission (no snapshot, no ops); lobby and presence only.
+          const st: any = extendedSessionState(sess, clientId, [], [], resumeToken);
+          st.snapshot = null;
+          st.detached = true;
+          peer.send(st);
+          logEvent('join-detached', `${name} stays out of the mission (terrain "${String(msg.world || '')}")`, sess.sessionId, clientId);
+          broadcastLobby(sess);
+          if (sess.presence.size) broadcastPresence(sess);
+          break;
+        }
         const { ops, needsResync } = sessionStateFor(sess, floor, MAIN);
         if (needsResync) {
           peer.send({ v: 1, kind: 'resync.required', sessionId: sess.sessionId, head: sess.revision });
