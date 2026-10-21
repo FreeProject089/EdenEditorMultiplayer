@@ -14,7 +14,7 @@
     // Own presence is skipped (nobody draws themselves). A peer that vanishes from
     // the frame vanishes here too, so a disconnect removes its markers at once.
     //
-    // FADE: `seen` is the local time this peer's presence last CHANGED, judged by
+    // FADE (only with EEM_presenceActiveOnly, see below): `seen` is the local time this peer's presence last CHANGED, judged by
     // the server's updatedAt when the frame carries it (a frame lists every peer,
     // so its arrival proves nothing about a peer who has gone quiet). The sender
     // heartbeats every 2 s (fn_presenceTick), so 5 s without change means it stopped.
@@ -64,6 +64,11 @@
                     _rec set ["upd", _upd];
                 };
                 if (_changed || {!("seen" in _rec)}) then { _rec set ["seen", _now]; };
+                // DEFAULT: everybody listed in the frame is visible ALL THE TIME (name, camera
+                // cone, selection). The fade above applies only when the setting "Show others
+                // only while they edit" (EEM_presenceActiveOnly, Settings page) is on. A peer
+                // that left the frame is gone from _next either way.
+                if (!(missionNamespace getVariable ["EEM_presenceActiveOnly", false])) then { _rec set ["seen", _now]; };
                 // Camera: apex + four far corners, or [] when there is none.
                 private _cam = _c getOrDefault ["camera", []];
                 private _cone = [];

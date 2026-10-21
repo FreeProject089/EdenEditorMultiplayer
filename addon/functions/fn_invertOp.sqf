@@ -47,10 +47,23 @@
                 case "description": { _di = 4; };
                 case "init": { _di = 5; };
             };
-            // An extension attribute ("x." + name) is restored from the pre-edit
-            // ext list (dump element 6); one that had no value cannot be unset.
+            // A generic attribute ("a." + name) carries its previous value in the
+            // preimage as ["a", oldValue] (fn_makeAttrOp). One that had NO previous value
+            // (never set, or unreadable) has no preimage and cannot be inverted.
+            // MEASURED 2026-10-20: the dock Undo said "cannot be inverted, skipped" for the
+            // vehicle appearance edit, because this branch did not exist.
             private _xv = [];
             private _xHas = false;
+            if ((_key select [0, 2]) == "a.") then {
+                if (((count _pre) == 2) && {((_pre select 0) isEqualTo "a")}) then {
+                    _inner set ["type", "entity.attribute"];
+                    _inner set ["payload", createHashMapFromArray [["key", _key], ["value", (_pre select 1)]]];
+                } else {
+                    _ok = false;
+                };
+            } else {
+            // An extension attribute ("x." + name) is restored from the pre-edit
+            // ext list (dump element 6); one that had no value cannot be unset.
             if ((_key select [0, 2]) == "x.") then {
                 if (((count _pre) >= 7) && {((_pre select 6) isEqualType [])}) then {
                     {
@@ -68,6 +81,7 @@
                     _inner set ["type", "entity.attribute"];
                     _inner set ["payload", createHashMapFromArray [["key", _key], ["value", _pre select _di]]];
                 };
+            };
             };
         };
         case "connection.add": {

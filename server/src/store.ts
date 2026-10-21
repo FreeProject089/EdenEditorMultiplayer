@@ -19,10 +19,33 @@ class FileLogStore {
   dir: string;
   /** Number of lines skipped as unreadable by the last load() (test hook). */
   lastSkipped: number;
+  /** Op lines waiting for the end of the current event-loop turn, per session. */
+  private queued: Map<string, string[]>;
+  private flushScheduled: boolean;
+  private dirReady: boolean;
+  /** Open append descriptors, one per session: open+close per flush was the next cost. */
+  private fds: Map<string, number>;
 
   constructor(dir?: string) {
     this.dir = dir || path.join(__dirname, '..', 'data');
     this.lastSkipped = 0;
+    this.queued = new Map();
+    this.flushScheduled = false;
+    this.dirReady = false;
+    this.fds = new Map();
+  }
+
+  /** Flush, then release every descriptor (server shutdown). */
+  close(): void {
+    this.flush();
+    for (const k of Array.from(this.fds.keys())) this.closeFd(k);
+  }
+
+  private closeFd(sessionId: string): void {
+    const fd = this.fds.get(sessionId);
+    if (fd === undefined) return;
+    this.fds.delete(sessionId);
+    try { fs.closeSync(fd); } catch (_) { /* already gone */ }
   }
 
   fileFor(sessionId: string): string {
@@ -33,11 +56,47 @@ class FileLogStore {
     return path.join(this.dir, `session-${safeName(sessionId)}.meta.json`);
   }
 
+  /**
+   * Queue one op line. Written at the end of the current event-loop turn (setImmediate),
+   * one appendFileSync per session per turn instead of one mkdir + one append per op.
+   * Measured (bench/capacity.mjs): the per-op sync mkdir+append was ~58% of the server's
+   * CPU at 192 editors. The loss window on a hard crash is the rest of one turn; load(),
+   * remove(), server close and process exit all flush first.
+   */
   append(sessionId: string, op: Op): void {
     try {
-      fs.mkdirSync(this.dir, { recursive: true });
-      fs.appendFileSync(this.fileFor(sessionId), JSON.stringify(op) + '\n', 'utf8');
+      const line = JSON.stringify(op) + '\n';
+      const q = this.queued.get(sessionId);
+      if (q) q.push(line); else this.queued.set(sessionId, [line]);
+      if (!this.flushScheduled) { this.flushScheduled = true; setImmediate(() => this.flush()); }
     } catch (_) { /* persistence is best-effort in M1 */ }
+  }
+
+  /** Write every queued op line now (or just one session's). Safe to call at any time. */
+  flush(sessionId?: string): void {
+    if (sessionId === undefined) this.flushScheduled = false;
+    const ids = sessionId === undefined ? Array.from(this.queued.keys()) : (this.queued.has(sessionId) ? [sessionId] : []);
+    for (const id of ids) {
+      const text = (this.queued.get(id) as string[]).join('');
+      this.queued.delete(id);
+      try {
+        if (!this.dirReady) { fs.mkdirSync(this.dir, { recursive: true }); this.dirReady = true; }
+        try {
+          let fd = this.fds.get(id);
+          if (fd === undefined) {
+            if (this.fds.size >= 256) for (const k of Array.from(this.fds.keys())) this.closeFd(k);
+            const opened: number = fs.openSync(this.fileFor(id), 'a');
+            this.fds.set(id, opened); fd = opened;
+          }
+          fs.writeSync(fd as number, text);
+        } catch (_) {
+          // stale descriptor or directory removed under us: reopen once through the path
+          this.closeFd(id);
+          fs.mkdirSync(this.dir, { recursive: true });
+          fs.appendFileSync(this.fileFor(id), text, 'utf8');
+        }
+      } catch (_) { /* best-effort */ }
+    }
   }
 
   /** Atomic file write: a crash leaves either the old or the new content. */
@@ -53,6 +112,8 @@ class FileLogStore {
    *  had to be skipped (or the last line was unterminated) the file is repaired. */
   load(sessionId: string): Op[] {
     this.lastSkipped = 0;
+    this.flush(sessionId);
+    this.closeFd(sessionId); // the repair below may replace the file
     let raw: string;
     try { raw = fs.readFileSync(this.fileFor(sessionId), 'utf8'); } catch (_) { return []; }
     const good: Op[] = [];
@@ -138,6 +199,8 @@ class FileLogStore {
   /** Forget a session on disk (host closed it): a reused sessionId must not
    *  resurrect the old mission for a stranger. */
   remove(sessionId: string): void {
+    this.queued.delete(sessionId);
+    this.closeFd(sessionId);
     for (const f of [this.fileFor(sessionId), this.snapFileFor(sessionId), this.metaFileFor(sessionId)]) {
       try { fs.unlinkSync(f); } catch (_) {}
     }

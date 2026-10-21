@@ -22,9 +22,11 @@ interface LauncherOpts {
   openUrl?: (url: string) => void; openPath?: (target: string) => void; uiPollMs?: number;
   modSources?: { steamRoots?: string[]; launcherDir?: string | null }; rptDir?: string | null; lanReadyMs?: number; lanSettleMs?: number;
   launchTimeoutMs?: number; focusArma?: (pid: number) => void;
+  armaInstalls?: () => { path: string; drive: string; version: string | null; steamMain: boolean; source: string }[];
+  firewallCheck?: (port: number) => Promise<'present' | 'absent' | 'unknown'>; firewallAllow?: (port: number) => Promise<{ ok: boolean; detail: string }>; startupMs?: number; desktopDir?: string;
   isArmaRunning?: () => boolean; netInterfaces?: () => Record<string, { address: string; family: string | number; internal: boolean }[] | undefined>;
 }
-const { createLauncher }: { createLauncher(opts?: LauncherOpts): { httpServer: import('http').Server; config: { serverUrl: string; port: number; armaPath: string }; uiPoll: UiPoller; csrfToken: string } } = require('../launcher/src/index.ts');
+const { createLauncher }: { createLauncher(opts?: LauncherOpts): { httpServer: import('http').Server; config: { serverUrl: string; port: number; armaPath: string }; uiPoll: UiPoller; csrfToken: string; startup: { run(): Promise<{ phase: string; steps: { id: string; state: string; detail: string }[]; forced: boolean }> } } } = require('../launcher/src/index.ts');
 
 type Reply = { status: number; body: string; type: string; headers: Record<string, string | string[] | undefined> };
 
@@ -334,6 +336,13 @@ async function test(): Promise<string> {
     assert.ok(after.modArg.split(';').indexOf('@Local One') >= 0, 'the local mod goes on the -mod= line by its folder: ' + after.modArg);
     assert.strictEqual(after.onCommandLine, 2, 'both counted on the command line');
     assert.strictEqual(after.needsPreset, 0, 'none needs the preset');
+    // Load order: move reorders the -mod= line; the first enabled mod cannot go up, an unknown key is a 404.
+    const before = after.modArg.split(';').filter((x) => x !== '@EEM');
+    const mvDown = await req(port, 'POST', '/api/mods', { move: { key: before[0] === ws ? '5551' : '@Local One', dir: 'down' } });
+    assert.strictEqual(mvDown.status, 200, 'move down answers 200, got ' + mvDown.status + ' ' + mvDown.body);
+    const moved = (JSON.parse((await req(port, 'GET', '/api/mods')).body) as { modArg: string }).modArg.split(';').filter((x) => x !== '@EEM');
+    assert.deepStrictEqual(moved, before.slice().reverse(), 'the load order changed: ' + before.join(',') + ' -> ' + moved.join(','));
+    assert.strictEqual((await req(port, 'POST', '/api/mods', { move: { key: 'nope', dir: 'up' } })).status, 404, 'moving an unknown mod is a 404');
     // A path can never be injected by a request: an unknown key is a 404, not a command line.
     const inj = await req(port, 'POST', '/api/mods', { key: 'C:\\evil;..\\x', enable: true });
     assert.strictEqual(inj.status, 404, 'an unknown key is refused, got ' + inj.status);
@@ -341,6 +350,115 @@ async function test(): Promise<string> {
     void base;
     await close(l.httpServer);
     fs.rmSync(a.root, { recursive: true, force: true });
+  }
+
+  // =====================================================================
+  // Start-up gate: the window opens only when the server answers and the firewall is handled
+  // =====================================================================
+  {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'eem-boot-'));
+    let fw: 'present' | 'absent' = 'absent';
+    let allowed = 0;
+    const mk = (url: string): ReturnType<typeof createLauncher> => createLauncher({
+      serverUrl: url, armaPath: '', dataDir: root, startupMs: 600, modSources: { launcherDir: null },
+      firewallCheck: async () => fw, firewallAllow: async () => { allowed++; fw = 'present'; return { ok: true, detail: 'Rule added.' }; }
+    });
+    // an EEM server that answers /health
+    const eem = createServer({ dataDir: path.join(root, 'srv') });
+    const eemPort = await listen(eem.httpServer);
+    let l = mk('http://127.0.0.1:' + eemPort);
+    let port = await listen(l.httpServer);
+    const gate = (): Promise<{ phase: string; steps: { id: string; state: string; detail: string }[] }> => req(port, 'GET', '/api/startup').then((r) => JSON.parse(r.body));
+    let st = await l.startup.run();
+    assert.strictEqual(st.phase, 'blocked', 'no firewall rule on a first run: the window waits for the person');
+    assert.strictEqual(st.steps.find((x) => x.id === 'server')!.state, 'ok', 'the server answered /health');
+    assert.strictEqual(st.steps.find((x) => x.id === 'firewall')!.state, 'action', 'the firewall step asks for an action');
+    assert.strictEqual((await req(port, 'POST', '/api/startup/firewall', { action: 'nope' })).status, 400, 'unknown firewall action refused');
+    const dead = await rawReq(port, 'POST', '/api/startup/firewall', JSON.stringify({ action: 'allow' }), { 'Content-Type': 'application/json' });
+    assert.strictEqual(dead.status, 403, 'the firewall route needs the CSRF token');
+    const done = JSON.parse((await req(port, 'POST', '/api/startup/firewall', { action: 'allow' })).body) as { phase: string };
+    assert.strictEqual(allowed, 1, 'Allow ran the elevated rule once');
+    assert.strictEqual(done.phase, 'ready', 'rule present and server up: ready');
+    assert.strictEqual((await gate()).phase, 'ready', 'GET /api/startup reports ready');
+    await close(l.httpServer);
+    // a dead server: blocked with the reason, Retry works, Continue anyway opens the app
+    fw = 'present';
+    l = mk('http://127.0.0.1:9');
+    port = await listen(l.httpServer);
+    st = await l.startup.run();
+    assert.strictEqual(st.phase, 'blocked', 'an unreachable server blocks the window');
+    const sv = st.steps.find((x) => x.id === 'server')!;
+    assert.ok(sv.state === 'fail' && /127\.0\.0\.1:9/.test(sv.detail), 'the reason names the address, got ' + sv.detail);
+    assert.strictEqual(JSON.parse((await req(port, 'POST', '/api/startup/retry', {})).body).phase, 'blocked', 'Retry re-checks (still down)');
+    assert.strictEqual(JSON.parse((await req(port, 'POST', '/api/startup/continue', {})).body).phase, 'ready', 'Continue anyway lets the window open');
+    // the splash page is served, with a CSRF token and no inline script
+    const bp = await req(port, 'GET', '/boot.html');
+    assert.ok(bp.status === 200 && /name="eem-csrf" content="[0-9a-f]{32,}"/.test(bp.body) && !/<script>/.test(bp.body), 'boot.html is served with its token');
+    assert.strictEqual((await req(port, 'GET', '/boot.js')).status, 200, 'boot.js is served');
+    // the Settings button: GET says whether it can be made, POST makes it
+    const dk = path.join(root, 'desk');
+    const l2 = createLauncher({ serverUrl: 'http://127.0.0.1:9', armaPath: '', dataDir: root, desktopDir: dk, modSources: { launcherDir: null } });
+    const p2 = await listen(l2.httpServer);
+    assert.deepStrictEqual(JSON.parse((await req(p2, 'GET', '/api/desktop-shortcut')).body), { supported: true, exists: false }, 'no shortcut yet');
+    assert.strictEqual((await req(p2, 'POST', '/api/desktop-shortcut', {})).status, 200, 'the shortcut is created');
+    assert.strictEqual(JSON.parse((await req(p2, 'GET', '/api/desktop-shortcut')).body).exists, true, 'and is reported');
+    assert.strictEqual((await rawReq(p2, 'POST', '/api/desktop-shortcut', '{}', { 'Content-Type': 'application/json' })).status, 403, 'creating needs the CSRF token');
+    await close(l2.httpServer);
+    await close(l.httpServer);
+    await close(eem.httpServer);
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+
+  // =====================================================================
+  // Several Arma installs: list, first-run prompt, choose, persist, Play uses it
+  // =====================================================================
+  {
+    const a1 = fakeArma('inst1');
+    const a2 = fakeArma('inst2');
+    fs.mkdirSync(path.join(a2.dir, '@EEM', 'addons'), { recursive: true });
+    fs.writeFileSync(path.join(a2.dir, '@EEM', 'addons', 'eem.pbo'), 'PBO');
+    const data = path.join(a1.root, 'data');
+    const spawned2: { cmd: string; args: string[] }[] = [];
+    const found = [
+      { path: a1.dir, drive: 'C:', version: 'build 1', steamMain: true, source: 'steam' },
+      { path: a2.dir, drive: 'D:', version: null, steamMain: false, source: 'drive-scan' }
+    ];
+    const mk = (): ReturnType<typeof createLauncher> => createLauncher({
+      serverUrl: 'http://127.0.0.1:9', armaPath: '', dataDir: data, armaInstalls: () => found, modSources: { launcherDir: null },
+      spawn: (cmd, args) => { spawned2.push({ cmd, args }); return { pid: 4243, unref() { /* recorder */ } }; }
+    });
+    let l = mk();
+    let port = await listen(l.httpServer);
+    const r0 = JSON.parse((await req(port, 'GET', '/api/arma/installs')).body) as { installs: { path: string; drive: string; version: string | null; steamMain: boolean; chosen: boolean }[]; chosen: string; needsChoice: boolean };
+    assert.strictEqual(r0.installs.length, 2, 'the endpoint lists every install');
+    assert.deepStrictEqual([r0.installs[0].drive, r0.installs[0].steamMain, r0.installs[1].version], ['C:', true, null], 'path, drive, build and Steam main come through');
+    assert.strictEqual(r0.needsChoice, true, 'several installs and none chosen: first-run prompt');
+    assert.ok(r0.installs.every((x) => !x.chosen), 'nothing is marked chosen yet');
+    // dismissing the prompt is remembered
+    assert.strictEqual((await req(port, 'POST', '/api/settings', { armaPrompted: 'no' })).status, 400, 'armaPrompted must be true');
+    assert.strictEqual((await req(port, 'POST', '/api/settings', { armaPrompted: true })).status, 200, 'the prompt can be dismissed');
+    assert.strictEqual(JSON.parse((await req(port, 'GET', '/api/arma/installs')).body).needsChoice, false, 'and is not asked again');
+    // choosing: persisted, effective at once, and Play launches THAT exe
+    const ch = await req(port, 'POST', '/api/settings', { armaDir: a2.dir });
+    assert.strictEqual(ch.status, 200, 'choosing an install is accepted, got ' + ch.status + ' ' + ch.body);
+    const r1 = JSON.parse((await req(port, 'GET', '/api/arma/installs')).body) as { installs: { chosen: boolean }[]; chosen: string };
+    assert.deepStrictEqual(r1.installs.map((x) => x.chosen), [false, true], 'the chosen install is marked');
+    const saved = JSON.parse(fs.readFileSync(path.join(data, 'launcher-settings.json'), 'utf8')) as { armaDir: string };
+    assert.strictEqual(saved.armaDir, a2.dir, 'the choice is persisted in the launcher settings');
+    const before2 = spawned2.length;
+    const pl = await req(port, 'POST', '/api/play', {});
+    assert.strictEqual(pl.status, 200, 'Play works after choosing, got ' + pl.status + ' ' + pl.body);
+    assert.strictEqual(spawned2.length, before2 + 1, 'Play spawned once');
+    assert.strictEqual(spawned2[spawned2.length - 1].cmd, a2.exe, 'Play uses the chosen install without a restart');
+    await close(l.httpServer);
+    // a restart keeps the choice
+    l = mk();
+    port = await listen(l.httpServer);
+    assert.strictEqual(l.config.armaPath, a2.exe, 'a new launcher starts on the chosen install');
+    assert.strictEqual(JSON.parse((await req(port, 'GET', '/api/arma/installs')).body).needsChoice, false, 'no prompt once chosen');
+    await close(l.httpServer);
+    fs.rmSync(a1.root, { recursive: true, force: true });
+    fs.rmSync(a2.root, { recursive: true, force: true });
   }
 
   // =====================================================================
@@ -398,8 +516,17 @@ async function test(): Promise<string> {
     assert.strictEqual(pj.via, 'direct', 'a game not under steamapps is started directly');
     for (const n of ['arma', 'install', 'mods', 'launch']) assert.ok(pj.steps.some((s) => s.name === n || s.name.indexOf(n + '.') === 0), 'play reports step ' + n);
     assert.ok(pj.argv.indexOf('-mod=@EEM;@CBA_A3') >= 0, 'argv carries the enabled set: ' + JSON.stringify(pj.argv));
-    assert.ok(pj.argv.indexOf('-editor') >= 0, 'play goes straight to Eden');
+    assert.ok(pj.argv.indexOf('-editor') < 0 && !pj.argv.some((x) => /^-world=/.test(x)), 'a solo Play opens on the main menu by default (Start directly in Eden is OFF): ' + JSON.stringify(pj.argv));
     assert.strictEqual(spawned.length, spawnedBefore + 1, 'play spawned exactly once');
+    const st0 = JSON.parse((await req(port, 'GET', '/api/settings')).body) as { edenDirect: boolean; edenWorld: string };
+    assert.deepStrictEqual([st0.edenDirect, st0.edenWorld], [false, ''], 'the setting is off by default');
+    assert.strictEqual((await req(port, 'POST', '/api/settings', { edenDirect: 'yes' })).status, 400, 'a non-boolean edenDirect is refused');
+    assert.strictEqual((await req(port, 'POST', '/api/settings', { edenWorld: 'Bad World!' })).status, 400, 'a bad terrain name is refused');
+    assert.strictEqual((await req(port, 'POST', '/api/settings', { edenDirect: true, edenWorld: 'Stratis' })).status, 200, 'Start directly in Eden can be turned on');
+    const st1 = JSON.parse((await req(port, 'GET', '/api/settings')).body) as { edenDirect: boolean; edenWorld: string };
+    assert.deepStrictEqual([st1.edenDirect, st1.edenWorld], [true, 'Stratis'], 'and it is persisted with its terrain');
+    assert.strictEqual((await req(port, 'POST', '/api/settings', { edenWorld: '' })).status, 200, 'the terrain can be cleared');
+    assert.strictEqual((await req(port, 'POST', '/api/settings', { edenDirect: false })).status, 200, 'and off again');
 
     // BattlEye: the game is started DIRECTLY and never with -beservice/-noLauncher;
     // an unsigned extension cannot load under BattlEye.
@@ -653,6 +780,7 @@ async function test(): Promise<string> {
       [1, 'ws://127.0.0.1:' + fakePort, 's1', 'ABC123', 'tkt_0123456789abcdef01234567', 'Alice', '#aabbcc', true, 'Stratis', 'join'], 'the intent has the agreed shape: ' + JSON.stringify(intent));
     assert.ok(intent.password === undefined && fs.readFileSync(intentFile, 'utf8').indexOf('"pw"') < 0, '1.5: no cleartext password in the order file, only a one-shot ticket');
     assert.ok(jj.argv.indexOf('-noPause') >= 0, '1.3: Play passes -noPause, got ' + JSON.stringify(jj.argv));
+    assert.ok(!jj.argv.some((x) => /^-(window|posX|posY|resX|resY|x=|y=)/i.test(x)), 'Play passes no window or resolution flag: Arma uses the players own display settings, got ' + JSON.stringify(jj.argv));
     assert.strictEqual((intent.expiresAt as number) - (intent.createdAt as number), 15 * 60 * 1000, '1.1: the order lives as long as the extension reads it (15 min)');
     assert.ok(typeof intent.createdAt === 'number', 'the intent is dated');
     assert.ok(typeof intent.expiresAt === 'number' && (intent.expiresAt as number) > (intent.createdAt as number), 'and expires, so a stale order is ignorable');
@@ -822,6 +950,46 @@ async function test(): Promise<string> {
       assert.ok(String(r5.j.message).length > 20, 'with a reason the person can read');
       assert.strictEqual(spawnedBefore(), nS, 'and nothing was spawned');
       assert.ok(!fs.existsSync(intentFile), 'nor written');
+      // Terrain spelling: the session's world is normalised to the CfgWorlds class name, so
+      // -world= and the intent carry "Altis"/"VR", never "altis"/"vr".
+      for (const [given, want] of [['altis', 'Altis'], ['vr', 'VR'], ['STRATIS', 'Stratis']]) {
+        fakeJoin = () => ({ sessionId: 'sp_' + given, code: 'SPL123', world: given });
+        const rn = await play({ code: 'SPL123' });
+        assert.strictEqual(rn.status, 200, 'join on ' + given + ': ' + JSON.stringify(rn.j));
+        const argvN = rn.j.argv as string[];
+        assert.ok(argvN.indexOf('-world=' + want) >= 0 && argvN.indexOf('-editor') >= 0, given + ' -> -world=' + want + ' -editor, got ' + JSON.stringify(argvN));
+        assert.ok(argvN.indexOf('-noPause') >= 0, 'and -noPause: ' + JSON.stringify(argvN));
+        const inN = readIntent();
+        assert.deepStrictEqual([inN.world, inN.role, inN.autoEden], [want, 'join', true], 'the intent carries the exact spelling: ' + JSON.stringify(inN));
+        fs.unlinkSync(intentFile);
+      }
+      // A terrain this PC lacks, with no required mod to provide it: refused with the reason, nothing spawned.
+      fakeJoin = () => ({ sessionId: 'far', code: 'FAR123', world: 'Chernarus', requiredMods: [] });
+      const nM = spawnedBefore();
+      const rm0 = await play({ code: 'FAR123' });
+      assert.deepStrictEqual([rm0.status, rm0.j.error], [409, 'world-missing'], 'unknown terrain, no mod: ' + JSON.stringify(rm0.j));
+      assert.ok(/Chernarus/.test(String(rm0.j.message)), 'the message names the terrain');
+      assert.strictEqual(spawnedBefore(), nM, 'nothing spawned');
+      assert.ok(!fs.existsSync(intentFile), 'no intent written');
+      // The same terrain with its map mod installed and listed in requiredMods: the mod is added to -mod=.
+      fs.mkdirSync(path.join(a.dir, '@Chernarus_Map', 'addons'), { recursive: true });
+      fs.writeFileSync(path.join(a.dir, '@Chernarus_Map', 'addons', 'map.pbo'), 'PBO');
+      fakeJoin = () => ({ sessionId: 'far', code: 'FAR123', world: 'Chernarus', requiredMods: [{ mod: '@Chernarus_Map', classes: 1 }] });
+      const rm1 = await play({ code: 'FAR123' });
+      assert.strictEqual(rm1.status, 200, 'map mod installed: ' + JSON.stringify(rm1.j));
+      const modArgv = (rm1.j.argv as string[]).find((x) => /^-mod=/.test(x)) || '';
+      assert.ok(/@Chernarus_Map/.test(modArgv) && /@EEM/.test(modArgv), 'the map mod is added to -mod=: ' + modArgv);
+      assert.ok((rm1.j.argv as string[]).indexOf('-world=Chernarus') >= 0, 'on its terrain');
+      fs.unlinkSync(intentFile);
+      // "Open Eden directly" is per launch: off means the menu, on means Eden, whatever the saved default.
+      fakeJoin = () => ({ sessionId: 's1', code: 'ABC123', world: 'Stratis' });
+      const eOff = await play({ sessionId: 's1', autoEden: false });
+      assert.ok((eOff.j.argv as string[]).indexOf('-editor') < 0 && !(eOff.j.argv as string[]).some((x) => /^-world=/.test(x)), 'autoEden:false -> main menu: ' + JSON.stringify(eOff.j.argv));
+      assert.strictEqual(readIntent().autoEden, false, 'and the intent says so');
+      fs.unlinkSync(intentFile);
+      const eOn = await play({ sessionId: 's1', autoEden: true });
+      assert.ok((eOn.j.argv as string[]).indexOf('-editor') >= 0 && (eOn.j.argv as string[]).indexOf('-world=Stratis') >= 0, 'autoEden:true -> Eden on Stratis: ' + JSON.stringify(eOn.j.argv));
+      fs.unlinkSync(intentFile);
       fakeJoin = () => ({ sessionId: 's1', code: 'ABC123' });
 
       // 1.2 / 1.5 host: a concrete terrain, role:host with its fields, no cleartext password
@@ -839,13 +1007,14 @@ async function test(): Promise<string> {
       fs.unlinkSync(intentFile);
 
       // 1.4 solo: a minimal order carries Eden past the Welcome screen
+      await req(lp, 'POST', '/api/settings', { edenDirect: true, edenWorld: 'Stratis' });
       const s1 = await play({});
       assert.strictEqual(s1.status, 200, 'solo launches: ' + JSON.stringify(s1.j));
       const so = readIntent();
       assert.deepStrictEqual([so.role, so.autoEden, so.edenOnly, so.serverUrl], ['solo', true, true, undefined], '1.4: solo writes an eden-only order: ' + JSON.stringify(so));
-      assert.ok((s1.j.argv as string[]).indexOf('-editor') >= 0, 'and opens Eden');
+      assert.ok((s1.j.argv as string[]).indexOf('-editor') >= 0 && (s1.j.argv as string[]).indexOf('-world=Stratis') >= 0, 'and opens Eden on the chosen terrain: ' + JSON.stringify(s1.j.argv));
       fs.unlinkSync(intentFile);
-      await req(lp, 'POST', '/api/settings', { autoEden: false });
+      await req(lp, 'POST', '/api/settings', { edenDirect: false, edenWorld: '' });
       const s2 = await play({});
       assert.strictEqual(s2.status, 200, 'solo with the setting off launches');
       assert.ok(!fs.existsSync(intentFile), '1.4: setting off and no session: no order');
@@ -1181,7 +1350,7 @@ async function test(): Promise<string> {
     // --- structure: four primary tabs, a Help group, one server selector -------
     const navs = [...html2.matchAll(/<nav class="tabs[^"]*"[\s\S]*?<\/nav>/g)].map((m) => [...m[0].matchAll(/data-view="([a-z]+)"/g)].map((x) => x[1]));
     assert.deepStrictEqual(navs[0], ['play', 'sessions', 'mods', 'setup'], 'the rail has four primary tabs: Play, Sessions, Mods, Settings');
-    assert.deepStrictEqual(navs[1], ['logs', 'docs', 'about', 'console'], 'and a Help group: Logs, Docs, About, Console');
+    assert.deepStrictEqual(navs[1], ['server', 'logs', 'docs', 'about', 'console'], 'and a Help group: Server, Logs, Docs, About, Console');
     for (const gone of ['id="netUrl"', 'id="srvUrl"', 'id="btnHostCreate"', 'class="modes"', 'data-netmode']) {
       assert.ok(html2.indexOf(gone) < 0, 'the old ' + gone + ' is gone (one selector, one big button)');
     }
@@ -1218,7 +1387,7 @@ async function test(): Promise<string> {
     const docIdx = /const DOC_INDEX = \[([\s\S]*?)\];/.exec(js2);
     assert.ok(docIdx, 'DOC_INDEX is declared');
     const docNames = [...(docIdx ? docIdx[1] : '').matchAll(/'([A-Z_]+)'/g)].map((m) => m[1]);
-    assert.deepStrictEqual(docNames, ['GUIDE', 'TESTERS', 'TROUBLESHOOTING', 'LAUNCHER'], 'the in-launcher docs are the user guides');
+    assert.deepStrictEqual(docNames, ['GUIDE', 'TESTERS', 'TROUBLESHOOTING', 'LAUNCHER', 'TERMS', 'PRIVACY', 'TERMS_FR', 'PRIVACY_FR'], 'the in-launcher docs are the user guides plus the legal texts (docs/legal)');
     for (const dev of ['PROTOCOL', 'ARCHITECTURE', '3DEN_API_AUDIT', 'REFERENCE', 'CONTRIBUTING_GUIDE']) assert.ok(docNames.indexOf(dev) < 0, dev + ' is not shown to testers');
 
     // --- the active server, in one sentence --------------------------------------
@@ -1658,13 +1827,25 @@ async function test(): Promise<string> {
     const uiDir = path.join(__dirname, '..', 'launcher', 'src', 'ui');
     const page = (await req(lch2Port, "GET", "/")).body;
     for (const id of ['cmdCard', 'cmdLog', 'cmdForm', 'cmdIn', 'cmdRun', 'cmdHelp', 'cmdClear', 'cmdHints']) assert.ok(page.includes('id="' + id + '"'), 'the console view lacks #' + id);
-    assert.ok(/<script src="\/components\/commands\.js"><\/script>/.test(page), 'the shared parser is loaded before the module');
+    assert.ok(/<script src="\/components\/commands\.js(\?v=[^"]+)?"><\/script>/.test(page), 'the shared parser is loaded before the module');
     const cj = await req(lch2Port, "GET", "/components/commands.js");
     assert.strictEqual(cj.status, 200); assert.ok(/javascript/.test(cj.type)); assert.ok(/runLauncher/.test(cj.body), 'commands.js is the shared file');
     const csrc2 = fs.readFileSync(path.join(uiDir, 'cmdline.js'), 'utf8');
     for (const w of ['CMD.parse', 'CMD.runLauncher', 'CMD.complete', "'#cmdForm'", "'#cmdHelp'", "'#cmdClear'"]) assert.ok(csrc2.includes(w), 'cmdline.js does not use ' + w);
     assert.ok(/initCmdline\(\)/.test(fs.readFileSync(path.join(uiDir, 'launcher.js'), 'utf8')), 'launcher.js never starts the command line');
     assert.ok(!/adminToken|x-eem-admin/.test(csrc2), 'the browser command line never handles the admin token');
+  }
+
+  // Fresh pages: build id in the page and on every asset URL, a ping that needs no upstream, a version the UI can compare.
+  {
+    const page = (await req(lch2Port, 'GET', '/')).body;
+    const m = /name="eem-ui-build" content="([^"]+)"/.exec(page);
+    assert.ok(m && m[1].indexOf('__') < 0, 'the page carries the build id');
+    assert.ok(page.includes('/launcher.js?v=' + (m ? m[1] : '?')), 'assets are versioned with the build id');
+    const pg = JSON.parse((await req(lch2Port, 'GET', '/api/ping')).body) as { ok: boolean; ui: string; launcher: string };
+    assert.deepStrictEqual([pg.ok, pg.ui], [true, m ? m[1] : ''], 'ping answers with the same build as the page');
+    const vv = JSON.parse((await req(lch2Port, 'GET', '/api/version')).body) as { ui: string };
+    assert.strictEqual(vv.ui, pg.ui, 'version reports the build the page compares with');
   }
 
   for (const s of [lch2.httpServer, lch3.httpServer, eem2.httpServer]) await close(s);

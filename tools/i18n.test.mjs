@@ -210,35 +210,26 @@ t('no key in the table is dead', () => {
     // disagreeing about a key is a hole in both, so the consumer is named here
     // instead of the key being deleted to satisfy the cheaper one.
     const BY_TESTS = new Set(['tools.addon']);
+    // Strings of the retired HTML window and its native fallback card. The table is generated
+    // from i18n/strings.json (shared with the launcher), so they are listed here instead of
+    // being deleted from under the launcher; drop them from strings.json at the next regeneration.
+    const RETIRED = (k) => k === 'action.close' || k === 'ui.title' || k === 'ui.tooltip' || k.startsWith('panel.fb.');
     const blob = haystack.join('\n');
     // Keys built at runtime, `t('launcher.doc.' + n)`: the literal prefix is the
     // reference. Derived from the sources, not listed, so a removed call site
     // makes its keys dead again.
     const prefixes = [...blob.matchAll(/t\(\s*'([a-z]+(?:\.[A-Za-z]+)*\.)'\s*\+/g)].map((m) => m[1]);
-    const dead = Object.keys(tables.en).filter((k) => !k.startsWith('$') && !BY_TESTS.has(k) && !blob.includes(k)
+    const dead = Object.keys(tables.en).filter((k) => !k.startsWith('$') && !BY_TESTS.has(k) && !RETIRED(k) && !blob.includes(k)
       && !prefixes.some((p) => k.startsWith(p)));
     assert(dead.length === 0, `${dead.length} key(s) defined but never referenced: ${dead.slice(0, 10).join(', ')}`);
 });
 
-t('every idc in fn_menuLocalize exists in the config', () => {
-  // Same shape as the dead-key check, for the other direction. fn_menuLocalize
-  // listed 14 ids whose controls had been removed during the redesign; each one
-  // resolved to null and each one wrote a line to the log on every dialog open.
-  const loc = fs.readFileSync(path.join(root, 'addon', 'functions', 'fn_menuLocalize.sqf'), 'utf8');
+t('the retired HTML window left no localisation helper behind', () => {
+  // fn_menuLocalize wrote labels into the old window's controls by idc. The native UI has
+  // plain English labels in config.cpp, so the helper must be gone, not dangling.
+  assert(!fs.existsSync(path.join(root, 'addon', 'functions', 'fn_menuLocalize.sqf')), 'fn_menuLocalize.sqf is back');
   const cfg = fs.readFileSync(path.join(addonDir, 'config.cpp'), 'utf8');
-  const defined = new Set([...cfg.matchAll(/idc\s*=\s*(\d+);/g)].map((m) => m[1]));
-  const refs = [...loc.matchAll(/\[\s*(\d+)\s*,\s*"/g)].map((m) => m[1]);
-  // The floor was `> 20`, written when the dialog had five panels and the table
-  // held 74 entries. The dialog is now one screen, so three is the correct
-  // number and a floor of 21 fails a correct file - a stale assertion is as
-  // wrong as a stale idc, and it is the same kind of thing: a number somebody
-  // typed rather than a fact somebody derived.
-  //
-  // The meaningful floor is one, and the real check is the one below: every idc
-  // in the table must exist, and every key it names must be in strings.json.
-  assert(refs.length >= 1, `the label table is empty - the dialog would render in English only: ${refs.length} entries`);
-  const missing = [...new Set(refs)].filter((r) => !defined.has(r));
-  assert(missing.length === 0, `fn_menuLocalize targets idc(s) config.cpp does not define: ${missing.join(', ')}`);
+  assert(!/class\s+menuLocalize\b/.test(cfg), 'config.cpp still declares menuLocalize');
 });
 
 t('fn_tr is registered so the engine can resolve it', () => {

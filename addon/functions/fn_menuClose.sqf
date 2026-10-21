@@ -1,10 +1,5 @@
-    // Close the dialog and clear the one-shot initialisation guard.
-    //
-    // The guard in fn_menuOnLoad is what makes a manual open work at all, and it
-    // has to be cleared here or the SECOND open of the dialog in a session does
-    // nothing: no localisation, no wiring, no tab. That is a bug that would look
-    // exactly like the one it replaces, and only on the second try, which is the
-    // worst way to find it.
-    closeDialog 0;
-    missionNamespace setVariable ["EEM_menuInitialised", false];
-    diag_log "[EEM] menuClose: dialog closed, initialisation guard cleared";
+    // Hide the EEM dock (and any EEM prompt that is open). The old HTML window is gone.
+    [false] call EEM_fnc_dockShow;
+    if (!isNull (findDisplay 313832)) then { closeDialog 2; };
+    diag_log "[EEM] menuClose: dock hidden";
+    true

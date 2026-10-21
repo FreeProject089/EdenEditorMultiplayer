@@ -1,0 +1,158 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  EEM - Windows Installer package (WiX v4+ syntax, built with the `wix` dotnet tool).
+  Built by tools/build_all.cjs:
+
+    wix build installer\eem.wxs -ext WixToolset.UI.wixext -arch x64
+        -d Version=0.3.0 -d IconFile=installer\eem.ico -d Stage=<dist\.stage> -d Art=installer\art -o dist\EEM-0.3.0.msi
+
+  Same layout as the NSIS setup:
+    [ProgramFiles64]\EEM            EEM.exe (launcher + server), launcher\src\ui, build\@EEM, docs
+    [Arma 3 folder]\@EEM            the mod (mod.cpp, addons\eem.pbo, EEM_x64.dll, logos)
+    Start menu\EEM                  launcher, server, documentation
+
+  Finding Arma 3: a JScript custom action reads the Bohemia key, the Steam registry keys and
+  every library listed in steamapps\libraryfolders.vdf, and sets ARMADIR and INSTALLMOD=1. If nothing is found,
+  the "Arma 3 folder" dialog (after the install-folder dialog) asks for it. Command line:
+
+    msiexec /i EEM-0.3.0.msi /qn ACCEPTTERMS=1 ARMADIR="D:\Games\Arma 3" INSTALLMOD=1 INSTALLFOLDER="C:\Tools\EEM"
+
+  ACCEPTTERMS=1 says you accept docs\legal\TERMS.md and PRIVACY.md; a silent install (/qn) without it is refused
+  (error 1603, message in the log). With the wizard the licence page asks. The optional extras (firewall rule,
+  cloudflared) are in the BetterInstaller and NSIS setups; with the MSI run setup\open-firewall.cmd or
+  setup\get-cloudflared.cmd afterwards.
+
+  Without INSTALLMOD=1 the mod feature is switched off (level 0) and only the launcher is
+  installed; the launcher can install the mod later. Unsigned.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+  <Package Name="EEM - Eden Editor Multiplayer" Manufacturer="EEM" Version="$(Version)"
+           UpgradeCode="6B1F2C0E-5D3A-4E7B-9C21-3E8D4A5F7B10" Scope="perMachine" Compressed="yes">
+    <SummaryInformation Description="EEM - real-time collaborative editing for the Arma 3 Eden editor (unsigned test build)" />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of EEM is already installed." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <Icon Id="EemIcon.ico" SourceFile="$(IconFile)" />
+    <Property Id="ARPPRODUCTICON" Value="EemIcon.ico" />
+    <Property Id="ARPCOMMENTS" Value="EEM launcher, server and Arma 3 mod (unsigned test build)" />
+    <Property Id="INSTALLMOD" Secure="yes" />
+    <Property Id="ACCEPTTERMS" Secure="yes" />
+    <!-- desktop shortcut "EEM": ON by default; untick on the Arma 3 page or pass DESKTOPSHORTCUT=0 -->
+    <Property Id="DESKTOPSHORTCUT" Value="1" Secure="yes" />
+    <!-- licence page text (English, then French) and branding -->
+    <WixVariable Id="WixUILicenseRtf" Value="$(Stage)\license.rtf" />
+    <WixVariable Id="WixUIBannerBmp" Value="$(Art)\banner.bmp" />
+    <WixVariable Id="WixUIDialogBmp" Value="$(Art)\dialog.bmp" />
+    <!-- consent is never assumed: UILevel above 3 means a wizard (it shows the licence page) -->
+    <Launch Condition="Installed OR UILevel &gt; 3 OR ACCEPTTERMS = &quot;1&quot;" Message="Silent install needs ACCEPTTERMS=1 (you accept the Terms of Use and Privacy Policy in docs\legal)." />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="EEM" />
+    </StandardDirectory>
+    <StandardDirectory Id="DesktopFolder" />
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="AppMenuDir" Name="EEM" />
+    </StandardDirectory>
+    <!-- The Arma 3 folder: a root directory, public property ARMADIR (set by FindArma, the dialog or the command line). -->
+    <Directory Id="ARMADIR">
+      <Directory Id="MODDIR" Name="@EEM" />
+    </Directory>
+
+    <!-- features -->
+    <Feature Id="AppFeature" Title="EEM launcher and server" Level="1" AllowAbsent="no"
+             Description="The launcher (browser UI), the session server and the documentation.">
+      <ComponentGroupRef Id="AppFiles" />
+      <ComponentRef Id="Shortcuts" />
+    </Feature>
+    <Feature Id="DesktopFeature" Title="Desktop shortcut (EEM)" Level="1" Description="A shortcut named EEM, with the EEM icon, on the desktop.">
+      <Level Value="0" Condition="NOT DESKTOPSHORTCUT OR DESKTOPSHORTCUT = &quot;0&quot;" />
+      <ComponentRef Id="DesktopShortcutComp" />
+    </Feature>
+    <Feature Id="ModFeature" Title="EEM mod for Arma 3 (@EEM)" Level="1"
+             Description="Copied to [Arma 3 folder]\@EEM.">
+      <Level Value="0" Condition="NOT INSTALLMOD" />
+      <ComponentGroupRef Id="ModFiles" />
+    </Feature>
+
+    <!-- files -->
+    <ComponentGroup Id="AppFiles" Directory="INSTALLFOLDER">
+      <Files Include="$(Stage)\app\**" />
+    </ComponentGroup>
+    <ComponentGroup Id="ModFiles" Directory="MODDIR">
+      <Files Include="$(Stage)\mod\**" />
+    </ComponentGroup>
+
+    <!-- shortcuts -->
+    <Component Id="Shortcuts" Directory="AppMenuDir" Guid="*">
+      <Shortcut Id="LauncherShortcut" Name="EEM Launcher" Target="[INSTALLFOLDER]EEM.exe"
+                Arguments="[LAUNCHERARGS]" WorkingDirectory="INSTALLFOLDER" Icon="EemIcon.ico" />
+      <Shortcut Id="ServerShortcut" Name="EEM Server (host a session)" Target="[INSTALLFOLDER]EEM.exe"
+                Arguments="--eem-server --host" WorkingDirectory="INSTALLFOLDER" Icon="EemIcon.ico" />
+      <Shortcut Id="DocsShortcut" Name="EEM Documentation" Target="[INSTALLFOLDER]docs" />
+      <Shortcut Id="LegalShortcut" Name="Terms and Privacy" Target="[INSTALLFOLDER]legal" />
+      <RemoveFolder Id="RemoveAppMenuDir" On="uninstall" />
+      <RegistryValue Root="HKLM" Key="Software\EEM" Name="Version" Type="string" Value="$(Version)" KeyPath="yes" />
+    </Component>
+    <Component Id="DesktopShortcutComp" Directory="DesktopFolder" Guid="*">
+      <Shortcut Id="DesktopLauncherShortcut" Name="EEM" Target="[INSTALLFOLDER]EEM.exe"
+                Arguments="[LAUNCHERARGS]" WorkingDirectory="INSTALLFOLDER" Icon="EemIcon.ico" />
+      <RegistryValue Root="HKLM" Key="Software\EEM" Name="DesktopShortcut" Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+    <!-- a running EEM.exe keeps serving its old pages and locks its file: stop it before files are replaced -->
+    <CustomAction Id="StopEem" Directory="SystemFolder" ExeCommand="[SystemFolder]taskkill.exe /im EEM.exe /f" Execute="immediate" Return="ignore" />
+    <InstallExecuteSequence>
+      <Custom Action="StopEem" Before="InstallValidate" Condition="NOT (REMOVE~=&quot;ALL&quot;)" />
+    </InstallExecuteSequence>
+    <!-- the launcher gets the Arma 3 location on its command line when the folder is known -->
+    <Property Id="LAUNCHERARGS" Value=" " />
+    <SetProperty Id="LAUNCHERARGS" Value="--arma &quot;[ARMADIR]arma3_x64.exe&quot;" Condition="INSTALLMOD" After="CostFinalize" Sequence="both" />
+
+    <!-- finding Arma 3 -->
+    <CustomAction Id="FindArma" Script="jscript" ScriptSourceFile="$(sys.SOURCEFILEDIR)find_arma.js" Execute="immediate" Return="ignore" />
+    <InstallUISequence>
+      <Custom Action="FindArma" Before="CostInitialize" Condition="NOT Installed" />
+    </InstallUISequence>
+    <InstallExecuteSequence>
+      <Custom Action="FindArma" Before="CostInitialize" Condition="NOT Installed" />
+    </InstallExecuteSequence>
+
+    <!-- UI -->
+    <UI Id="EemUI">
+      <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
+
+      <!-- Extra page: the Arma 3 folder, between the install folder and the "ready" page. -->
+      <Dialog Id="ArmaDirDlg" Width="370" Height="270" Title="[ProductName] Setup">
+        <Control Id="Title" Type="Text" X="15" Y="6" Width="340" Height="15" Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Title}Arma 3 folder" />
+        <Control Id="Description" Type="Text" X="25" Y="23" Width="340" Height="15" Transparent="yes" NoPrefix="yes"
+                 Text="The @EEM mod goes to [ARMADIR]@EEM. The folder must contain arma3_x64.exe." />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
+        <Control Id="FolderLabel" Type="Text" X="20" Y="60" Width="290" Height="15" NoPrefix="yes" Text="Arma 3 folder:" />
+        <Control Id="Folder" Type="PathEdit" X="20" Y="80" Width="260" Height="18" Property="ARMADIR" Indirect="no" />
+        <Control Id="InstallModBox" Type="CheckBox" X="20" Y="108" Width="330" Height="18" Property="INSTALLMOD" CheckBoxValue="1"
+                 Text="Install the @EEM mod in this folder (untick to install only the launcher and server)" />
+        <Control Id="Change" Type="PushButton" X="285" Y="79" Width="66" Height="20" Text="Browse..." />
+        <Control Id="DeskBox" Type="CheckBox" X="20" Y="132" Width="330" Height="18" Property="DESKTOPSHORTCUT" CheckBoxValue="1"
+                 Text="Create a desktop shortcut (EEM)" />
+        <Control Id="Hint" Type="Text" X="20" Y="160" Width="330" Height="40" NoPrefix="yes"
+                 Text="Typical: C:\Program Files (x86)\Steam\steamapps\common\Arma 3" />
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="!(loc.WixUIBack)" />
+        <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="!(loc.WixUINext)" />
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="!(loc.WixUICancel)">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+      </Dialog>
+
+      <Publish Dialog="ArmaDirDlg" Control="Back" Event="NewDialog" Value="InstallDirDlg" />
+      <Publish Dialog="ArmaDirDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" />
+      <Publish Dialog="ArmaDirDlg" Control="Change" Event="SpawnDialog" Value="BrowseDlg" Order="2" />
+      <Publish Dialog="ArmaDirDlg" Control="Change" Property="_BrowseProperty" Value="ARMADIR" Order="1" />
+
+      <!-- override the stock hops: InstallDirDlg -> ArmaDirDlg -> VerifyReadyDlg (and back) -->
+      <Publish Dialog="InstallDirDlg" Control="Next" Event="NewDialog" Value="ArmaDirDlg" Order="9"
+               Condition="NOT Installed AND (WIXUI_DONTVALIDATEPATH OR WIXUI_INSTALLDIR_VALID=&quot;1&quot;)" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="ArmaDirDlg" Order="9"
+               Condition="NOT Installed" />
+    </UI>
+  </Package>
+</Wix>

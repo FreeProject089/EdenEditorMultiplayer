@@ -6,6 +6,7 @@
 <!-- Per-process CSRF token, substituted by the launcher when it serves this
      page. Every mutating request must send it back in x-eem-csrf. -->
 <meta name="eem-csrf" content="__EEM_CSRF__" />
+<meta name="eem-ui-build" content="__EEM_UI_BUILD__" />
 <title>EEM — Eden Editor Multiplayer</title>
 <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg" />
 <link rel="icon" type="image/png" sizes="512x512" href="/assets/favicon.png" />
@@ -78,7 +79,10 @@
     <div class="rail__help">
       <span class="rail__label" id="railHelpLabel" data-i18n="launcher.nav.help">Aide</span>
       <nav class="tabs tabs--help" role="tablist" aria-orientation="vertical" aria-labelledby="railHelpLabel">
-        <button class="tab" role="tab" type="button" data-view="logs" id="tab-logs" aria-selected="false" aria-controls="view-logs">
+        <button class="tab" role="tab" type="button" data-view="server" id="tab-server" aria-selected="false" aria-controls="view-server">
+        <svg class="tab__ico" aria-hidden="true"><use href="#i-console" /></svg><span class="tab__txt" data-i18n="launcher.server.title">Serveur</span>
+      </button>
+      <button class="tab" role="tab" type="button" data-view="logs" id="tab-logs" aria-selected="false" aria-controls="view-logs">
           <svg class="tab__ico" aria-hidden="true"><use href="#i-logs" /></svg><span class="tab__txt" data-i18n="launcher.logs.title">Journaux</span>
         </button>
         <button class="tab" role="tab" type="button" data-view="docs" id="tab-docs" aria-selected="false" aria-controls="view-docs">
@@ -203,6 +207,9 @@
         </article>
 
         <!-- step 2: what do you want to do? Three choices, one big button. -->
+        <label class="check-line" id="edenDirectLine">
+          <input type="checkbox" data-eden-direct checked /> <span data-i18n="launcher.play.edenDirect">Ouvrir Eden directement dans la session, sur son terrain</span>
+        </label>
         <div class="cols cols--play" id="playCols" role="radiogroup" data-i18n-aria="launcher.play.choose" aria-label="Que voulez-vous faire ?">
 
           <article class="sheet sheet--form pcard" id="cardJoin" data-mode="join">
@@ -367,6 +374,9 @@
                 <span data-i18n="launcher.sessions.password">Mot de passe</span>
                 <input class="input" id="joinPassword" type="password" placeholder="••••" autocomplete="off" />
               </label>
+              <label class="check-line">
+                <input type="checkbox" data-eden-direct checked /> <span data-i18n="launcher.play.edenDirect">Ouvrir Eden directement dans la session, sur son terrain</span>
+              </label>
               <button class="btn btn--primary btn--wide" id="btnJoinCode" type="button" data-i18n="launcher.sessions.join">Rejoindre</button>
               <p class="status" id="joinStatus" role="status" hidden></p>
               <button class="btn btn--ghost btn--sm btn--wide" id="btnSessCode" type="button" data-i18n="launcher.sessions.codeBtn">Rejoindre avec un code</button>
@@ -408,6 +418,18 @@
             <h2 class="sheet__title" data-i18n="launcher.cmd.title">Ligne de commande</h2>
             <span class="note note--tight" data-i18n="launcher.cmd.note">Les mêmes commandes que dans le jeu et dans le terminal.</span>
           </header>
+          <details class="cmd__ref" id="cmdRef" open>
+            <summary data-i18n="launcher.cmd.refTitle">Commandes</summary>
+            <p class="note note--tight" data-i18n="launcher.cmd.refHint">Cliquez sur un exemple pour remplir la ligne, puis Entrée.</p>
+            <div class="cmd__groups" id="cmdGroups"></div>
+          </details>
+          <div class="cmd__bar">
+            <span class="cmd__barl mono" aria-hidden="true">&gt;_</span>
+            <button class="btn btn--ghost btn--sm" id="cmdHistBtn" type="button" aria-expanded="false" aria-controls="cmdHistory" data-i18n="launcher.cmd.history">Historique</button>
+            <button class="btn btn--ghost btn--sm" id="cmdCopy" type="button" data-i18n="launcher.cmd.copy">Copier</button>
+            <button class="btn btn--ghost btn--sm" id="cmdClear" type="button" data-i18n="launcher.cmd.clear">Effacer</button>
+          </div>
+          <div class="cmd__history" id="cmdHistory" hidden></div>
           <div class="cmd__log mono" id="cmdLog" role="log" aria-live="polite" tabindex="0"></div>
           <div class="cmd__hints" id="cmdHints"></div>
           <form class="cmd__row" id="cmdForm" autocomplete="off">
@@ -415,8 +437,12 @@
             <input class="input mono" id="cmdIn" type="text" maxlength="400" spellcheck="false" data-i18n-ph="launcher.cmd.ph" placeholder="branch switch roads" data-i18n-aria="launcher.cmd.title" aria-label="Ligne de commande" />
             <button class="btn btn--primary btn--sm" id="cmdRun" type="button" data-i18n="launcher.cmd.run">Exécuter</button>
             <button class="btn btn--ghost btn--sm" id="cmdHelp" type="button" data-i18n="launcher.cmd.help">Aide</button>
-            <button class="btn btn--ghost btn--sm" id="cmdClear" type="button" data-i18n="launcher.cmd.clear">Effacer</button>
           </form>
+          <details class="cmd__term" id="cmdTerm">
+            <summary data-i18n="launcher.cmd.termTitle">Dans un terminal</summary>
+            <p class="note note--tight" data-i18n="launcher.cmd.termNote">Les mêmes commandes marchent dans un terminal.</p>
+            <div class="cmd__termlines" id="cmdTermLines"></div>
+          </details>
         </article>
 
         <div class="emptybox emptybox--wide" id="conIdle">
@@ -592,6 +618,8 @@
           <span class="warn" id="modPresetWrap" hidden><b id="modNeedsPreset">0</b> <span data-i18n="launcher.mods.needsPreset">nécessitent le preset</span></span>
         </div>
 
+        <article class="sheet reqbox" id="modReq" hidden></article>
+
         <div class="board">
           <article class="sheet sheet--map board__col">
             <header class="sheet__head">
@@ -713,6 +741,20 @@
                 <dt data-i18n="launcher.foot.client">CLIENT</dt><dd id="footClient" class="mono">—</dd>
                 <dt data-i18n="launcher.foot.server">SERVEUR</dt><dd id="footServer" class="mono">—</dd>
               </dl>
+              <div class="btnrow btnrow--tight" id="shortcutRow" hidden>
+                <h3 class="sheet__sub" data-i18n="launcher.shortcut.title">Desktop shortcut</h3>
+                <button class="btn btn--ghost btn--sm" id="btnShortcut" type="button" data-i18n="launcher.shortcut.create">Create desktop shortcut</button>
+                <span class="hint" id="shortcutState" role="status"></span>
+              </div>
+              <div class="armalist" id="armaInstalls">
+                <div class="btnrow btnrow--tight">
+                  <h3 class="sheet__sub" data-i18n="launcher.arma.found">Arma 3 installs found</h3>
+                  <button class="btn btn--ghost btn--sm" id="btnArmaRescan" type="button" data-i18n="launcher.arma.rescan">Rescan</button>
+                  <button class="btn btn--ghost btn--sm" id="btnArmaBrowse" type="button" data-i18n="launcher.arma.browse">Browse…</button>
+                </div>
+                <ul class="armalist__rows" id="armaRows"></ul>
+                <p class="status" id="armaListStatus" role="status" hidden></p>
+              </div>
               <div class="folderform" id="gameFolderForm" hidden>
                 <label class="field">
                   <span data-i18n="launcher.foot.folderLabel">Dossier d'Arma 3</span>
@@ -754,6 +796,12 @@
             <label class="check-line">
               <input type="checkbox" id="netAutoEden" checked /> <span data-i18n="launcher.net.autoEden">Ouvrir Eden automatiquement en rejoignant ou en hébergeant</span>
             </label>
+            <label class="check-line">
+              <input type="checkbox" id="netEdenDirect" /> <span data-i18n="launcher.net.edenDirect">Ouvrir Eden directement en lançant une partie solo (Jouer sans session)</span>
+            </label>
+            <label class="check-line">
+              <input type="checkbox" id="netWindowed" /> <span data-i18n="launcher.net.windowed">Lancer Arma en fenêtre</span>
+            </label>
             <p class="status" id="netStatus" role="status" hidden></p>
           </article>
         </div>
@@ -770,6 +818,26 @@
                 <button class="btn btn--ghost btn--sm" id="btnInitData" type="button" data-i18n="launcher.install.initData">Préparer les données</button>
                 <button class="btn btn--danger btn--sm" id="btnUninstall" type="button" data-i18n="launcher.install.uninstall">Désinstaller</button>
               </div>
+            </article>
+
+            <!-- ADMIN TOKEN: where it is, make one, copy it. Always visible. -->
+            <article class="sheet sheet--form" id="panel-token">
+              <header class="sheet__head">
+                <h2 class="sheet__title" data-i18n="launcher.admin.tok.title">Jeton d'administration</h2>
+                <span class="chip" id="tokChip" data-state="unknown">—</span>
+              </header>
+              <p class="note note--tight" data-i18n="launcher.admin.tok.note">Le jeton d'administration permet au launcher de gérer vos sessions.</p>
+              <dl class="kv" id="tokBox">
+                <dt data-i18n="launcher.admin.tok.state">État</dt><dd id="tokState">—</dd>
+                <dt data-i18n="launcher.admin.tok.source">Provenance</dt><dd id="tokSource">—</dd>
+                <dt data-i18n="launcher.admin.tok.where">Enregistré dans</dt><dd class="mono" id="tokFile">—</dd>
+              </dl>
+              <div class="btnrow">
+                <button class="btn btn--primary btn--sm" id="tokGenerate" type="button" data-i18n="launcher.admin.tok.generate">Générer</button>
+                <button class="btn btn--ghost btn--sm" id="tokCopy" type="button" data-i18n="launcher.admin.tok.copy">Copier</button>
+                <button class="btn btn--ghost btn--sm" id="tokFolder" type="button" data-i18n="launcher.admin.tok.folder">Ouvrir le dossier</button>
+              </div>
+              <p class="status" id="tokStatus" role="status" hidden></p>
             </article>
 
             <!-- ADMIN: for whoever runs the sessions. Hidden without a token. -->
@@ -802,6 +870,62 @@
             </article>
           </div>
         </div>
+      </section>
+
+      <!-- ═══════════════ SERVER: dashboard ═══════════════ -->
+      <section class="view" id="view-server" data-view="server" role="tabpanel" aria-labelledby="tab-server" hidden>
+        <header class="view__head view__head--row">
+          <div>
+            <h1 class="display" data-i18n="launcher.server.title">Serveur</h1>
+            <p class="note" data-i18n="launcher.server.note">Le serveur EEM utilisé par cette appli.</p>
+          </div>
+          <div class="tools">
+            <button class="btn btn--ghost btn--sm" id="btnSrvRefresh" type="button" data-i18n="launcher.server.refresh">Actualiser</button>
+          </div>
+        </header>
+
+        <article class="sheet sv-hero" id="srvHero" data-state="unknown">
+          <div class="sv-hero__main">
+            <span class="chip sv-pill" id="srvChip" data-state="unknown">—</span>
+            <div class="sv-addr">
+              <small class="sv-label" data-i18n="launcher.server.address">Adresse</small>
+              <div class="sv-copy">
+                <code class="mono sv-copy__v" id="srvAddr">—</code>
+                <button class="btn btn--ghost btn--sm" id="btnSrvCopy" type="button" data-i18n="launcher.server.copy">Copier</button>
+              </div>
+            </div>
+            <div class="sv-share" id="srvShare" hidden>
+              <small class="sv-label" data-i18n="launcher.server.share">À donner aux autres joueurs</small>
+              <ul class="sv-lan" id="srvLan"></ul>
+            </div>
+          </div>
+          <dl class="sv-stats" id="srvFacts"></dl>
+          <div class="sv-hero__act">
+            <button class="btn btn--primary sv-power" id="btnSrvPower" type="button" data-i18n="launcher.server.start">Démarrer le serveur</button>
+          </div>
+        </article>
+
+        <div class="sv-sechead">
+          <h2 class="display display--sm" data-i18n="launcher.server.sessions">Sessions</h2>
+          <span class="chip" id="srvSessCount" data-state="idle">0</span>
+        </div>
+        <div class="sv-sessions" id="srvSessions"></div>
+
+        <div class="sv-sechead">
+          <h2 class="display display--sm" data-i18n="launcher.server.log">Sortie du serveur</h2>
+        </div>
+        <article class="sheet sv-log">
+          <div class="sv-log__bar">
+            <input class="input sv-log__q" id="srvLogQ" type="search" autocomplete="off" spellcheck="false" maxlength="80" data-i18n-ph="launcher.server.logFilter" data-i18n-aria="launcher.server.logFilter" placeholder="Filtrer" aria-label="Filtrer" />
+            <div class="seg" role="group" id="srvLogLv" data-i18n-aria="launcher.server.logLevel" aria-label="Niveau">
+              <button class="seg__b" type="button" data-lv="all" aria-pressed="true" data-i18n="launcher.server.lvAll">Tout</button>
+              <button class="seg__b" type="button" data-lv="warn" aria-pressed="false" data-i18n="launcher.server.lvWarn">Alertes</button>
+              <button class="seg__b" type="button" data-lv="error" aria-pressed="false" data-i18n="launcher.server.lvErr">Erreurs</button>
+            </div>
+            <label class="sv-log__auto"><input type="checkbox" id="srvLogAuto" checked /> <span data-i18n="launcher.server.autoScroll">Défilement auto</span></label>
+          </div>
+          <div class="sv-log__body mono" id="srvLog" role="log" tabindex="0" aria-live="off"></div>
+        </article>
       </section>
 
       <!-- ═══════════════ LOGS: field notes ═══════════════ -->
@@ -898,10 +1022,17 @@
   </div>
 </div>
 
+<dialog class="sheet armaprompt" id="armaPrompt" aria-labelledby="armaPromptTitle">
+  <h2 class="sheet__title" id="armaPromptTitle" data-i18n="launcher.arma.promptTitle">Several Arma 3 installs found</h2>
+  <p class="hint" data-i18n="launcher.arma.promptBody">Pick the one EEM should use. You can change it later in Settings.</p>
+  <ul class="armalist__rows" id="armaPromptRows"></ul>
+  <div class="btnrow btnrow--tight"><button class="btn btn--ghost btn--sm" id="btnArmaPromptLater" type="button" data-i18n="launcher.arma.later">Decide later</button></div>
+</dialog>
 <div class="toasts" id="toasts" aria-live="polite"></div>
 <div class="railtip" id="railTip" role="tooltip" hidden></div>
 
 <script src="/components/commands.js"></script>
+<script src="/components/cmdref.js"></script>
 <script type="module" src="/launcher.js"></script>
 </body>
 </html>

@@ -31,12 +31,15 @@
 # WHAT FAILS THE BENCH JOB
 #   - a scenario that did not converge, lost an operation or applied one twice
 #     (correctness: no noise, no threshold), and
-#   - a metric that got more than 2x slower AND moved by more than the noise band
-#     (3 x MAD of either side) - the `fail` threshold of bench/compare.mjs.
-#   A 35-100 % slowdown is reported as a warning annotation and in the job summary
-#   table, not as a red X: a shared runner wobbles by that much, and a gate that
-#   cries wolf gets disabled. Set the repository variable BENCH_STRICT=true to make
-#   warnings fail too.
+#   - a DETERMINISTIC metric (bytes on the wire) that grew past the noise band.
+#   Latency and throughput (applyP50/P95/P99, opsPerSec, converge...) are ADVISORY:
+#   a warning annotation and a row in the job summary, never a red X. Measured: the
+#   same server code gives applyP50 6 ms on one shared runner and 51 ms on another
+#   (run 38530704341), and locally 6fca9ec vs its parent differ by less than the
+#   run-to-run spread. A gate that cries wolf gets disabled. The reference is the
+#   base commit measured in the SAME job (pull_request: base sha; push: previous
+#   sha); cache/artifact only as fallback (schedule, dispatch).
+#   Set the repository variable BENCH_STRICT=true to make timing regressions fail.
 #
 # No container, no service, no deploy: EEM is a local Arma 3 mod plus two local
 # Node processes. Everything starts on an ephemeral port inside the runner.
@@ -200,6 +203,39 @@ jobs:
             echo "no successful run on main yet"
           fi
 
+      # 3. Same-job reference (preferred over the cache). A cached measurement was
+      #    taken on ANOTHER runner, hours or days earlier; shared 2-vCPU runners
+      #    differ from each other by 2-8x on latency (run 38530704341: applyP50
+      #    6 -> 51 ms on a commit with identical server code). So when there is a
+      #    base commit, it is measured HERE, right before the head.
+      - name: base commit for the same-job reference
+        id: base
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          sha="$PR_BASE"
+          if [ -z "$sha" ]; then sha="$PUSH_BEFORE"; fi
+          case "$sha" in ''|0000000000000000000000000000000000000000) sha='' ;; esac
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - name: checkout the base commit
+        if: steps.base.outputs.sha != ''
+        continue-on-error: true
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.base.outputs.sha }}
+          path: base-src
+
+      - name: measure the base commit (same runner, same minute)
+        if: steps.base.outputs.sha != ''
+        continue-on-error: true
+        run: |
+          if [ -f base-src/bench/scenarios.mjs ] && [ -f base-src/bench/load.mjs ]; then
+            mkdir -p bench/prev-ab
+            (cd base-src && node bench/scenarios.mjs --samples 5 --out "$GITHUB_WORKSPACE/bench/prev-ab/scenarios.json" && node bench/load.mjs --samples 5 --out "$GITHUB_WORKSPACE/bench/prev-ab/load.json") || { echo "base measurement failed, falling back to the cache"; rm -r -f bench/prev-ab; }
+          fi
+
       - name: scenarios (many-users-good, bad-link, mixed, flappy), 5 samples
         run: node bench/scenarios.mjs --samples 5 --out bench/results/scenarios.json
 
@@ -212,7 +248,9 @@ jobs:
         run: |
           strict=""
           if [ "$BENCH_STRICT" = "true" ]; then strict="--strict"; fi
-          node bench/compare.mjs --prev bench/prev --cur bench/results --summary "$GITHUB_STEP_SUMMARY" $strict
+          prev=bench/prev
+          if [ -d bench/prev-ab ] && [ -n "$(ls bench/prev-ab)" ]; then prev=bench/prev-ab; echo "reference: base commit measured in this job"; fi
+          node bench/compare.mjs --prev "$prev" --cur bench/results --summary "$GITHUB_STEP_SUMMARY" $strict
 
       - name: keep this measurement
         if: always()

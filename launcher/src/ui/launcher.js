@@ -24,6 +24,7 @@ import {
 import { initConsole, enterConsole, focusSession, consoleRevision } from './console.js';
 import { initCmdline } from './cmdline.js';
 import { initIdentity } from './identity.js';
+import { enterServerView, refreshServer, toggleServer, copyServerAddr } from './serverview.js';
 
 /* ── language ──────────────────────────────────────────────────────── */
 function detectLang() {
@@ -108,12 +109,12 @@ const state = {
   sig: {}
 };
 
-const VIEWS = ['play', 'sessions', 'console', 'mods', 'setup', 'logs', 'docs', 'about'];
+const VIEWS = ['play', 'sessions', 'server', 'console', 'mods', 'setup', 'logs', 'docs', 'about'];
 const SET_TABS = ['profile', 'game', 'network', 'advanced'];
 
 /* URL hash (from the Eden button) -> view. The old names still work. */
 const HASH_VIEW = {
-  play: 'play', sessions: 'sessions', join: 'sessions', console: 'console', git: 'console', activity: 'console',
+  play: 'play', server: 'server', dashboard: 'server', sessions: 'sessions', join: 'sessions', console: 'console', git: 'console', activity: 'console',
   mods: 'mods', setup: 'setup', settings: 'setup', install: 'setup', admin: 'setup', network: 'setup', profile: 'setup',
   logs: 'logs', docs: 'docs', about: 'about', credits: 'about'
 };
@@ -137,7 +138,8 @@ const DLC = {
 /* The in-launcher Docs show the user guides only. Protocol, architecture and
  * the engine audit stay in the repository: a tester has no use for them. */
 const DOC_INDEX = [
-  ['start', ['GUIDE', 'TESTERS', 'TROUBLESHOOTING', 'LAUNCHER']]
+  ['start', ['GUIDE', 'TESTERS', 'TROUBLESHOOTING', 'LAUNCHER']],
+  ['legal', ['TERMS', 'PRIVACY', 'TERMS_FR', 'PRIVACY_FR']]
 ];
 
 const MAX_SEATS = 32;
@@ -198,6 +200,7 @@ function onEnter(name) {
   else if (name === 'about') renderAbout();
   else if (name === 'console') { syncConsoleAdmin(); enterConsole(); }
   else if (name === 'sessions') { loadLobbies(); loadTerrains(); }
+  else if (name === 'server') enterServerView();
   else if (name === 'mods') reloadMods();
   else if (name === 'logs') loadLogs();
   else if (name === 'setup') setSettingsTab(state.setTab);
@@ -271,7 +274,7 @@ function setSettingsTab(name) {
   try { localStorage.setItem(SETTAB_KEY, tab); } catch (_) { /* not persisted */ }
   if (tab === 'network') loadNet();
   else if (tab === 'advanced') loadAdmin();
-  else if (tab === 'game') loadInstall();
+  else if (tab === 'game') { loadInstall(); loadArmaInstalls(); loadShortcut(); }
 }
 
 /** Check marks inside the pre-flight rows. */
@@ -454,12 +457,25 @@ function setServerState(up) {
   }
 }
 
+/** This page was served by an older process or came from a cache: reload once to get the current pages. */
+function checkUiBuild(v) {
+  try {
+    const m = document.querySelector('meta[name="eem-ui-build"]');
+    const mine = m ? m.content : '';
+    if (!v || !v.ui || !mine || mine === v.ui || mine.indexOf('__') === 0) return;
+    if (sessionStorage.getItem('eem-ui-reload') === v.ui) return; // once per build, never a loop
+    sessionStorage.setItem('eem-ui-reload', v.ui);
+    location.reload();
+  } catch (_) { /* no storage: leave the page as it is */ }
+}
+
 async function loadVersions() {
   const t0 = performance.now();
   try {
     const v = await api('/api/version');
     const ms = Math.round(performance.now() - t0);
     state.client = v;
+    checkUiBuild(v);
     $('#footClient').textContent = t('launcher.foot.launcherV', v.launcher);
     $('#heroVersion').textContent = 'v' + v.launcher;
     if (v.reachable && v.server) {
@@ -802,8 +818,8 @@ function playOutcome(r) {
 }
 
 const JOIN_ERRORS = ['wrong-password', 'bad-code', 'session-full', 'unknown-session', 'missing-mods', 'world-mismatch',
-  'incompatible-eem', 'rate-limited', 'arma-running', 'intent-pending', 'lan-exited', 'lan-not-ready', 'timeout', 'arma-not-found', 'admin-denied', 'eem-server-unreachable', 'mod-not-installed', 'spawn-failed',
-  'world-required', 'world-unknown', 'bad-game-url', 'certificate-rejected', 'install-failed', 'server-unavailable', 'no-launch'];
+  'incompatible-eem', 'rate-limited', 'arma-running', 'intent-pending', 'lan-exited', 'lan-not-ready', 'lan-firewall', 'timeout', 'arma-not-found', 'admin-denied', 'eem-server-unreachable', 'mod-not-installed', 'spawn-failed',
+  'world-required', 'world-unknown', 'world-missing', 'bad-game-url', 'certificate-rejected', 'install-failed', 'server-unavailable', 'no-launch'];
 
 /** A refused join, in words: the reason for the code, then what the server (or
  *  the failing step) said about it. The raw code stays behind "Details". */
@@ -867,7 +883,27 @@ async function doJoin(payload, meta, ui) {
 
 /** Every launch goes through here: the payload is kept (in memory only) so
  *  "Retry" can send exactly the same thing, and the launch card starts. */
+function edenDirectChecked() {
+  const b = document.querySelector('[data-eden-direct]');
+  return b ? b.checked : true;
+}
+function wireEdenDirect() {
+  const boxes = Array.prototype.slice.call(document.querySelectorAll('[data-eden-direct]'));
+  let v = true;
+  try { v = localStorage.getItem('eem.edenDirect') !== '0'; } catch (_) { /* default on */ }
+  boxes.forEach((b) => {
+    b.checked = v;
+    b.addEventListener('change', () => {
+      boxes.forEach((o) => { o.checked = b.checked; });
+      try { localStorage.setItem('eem.edenDirect', b.checked ? '1' : '0'); } catch (_) { /* per-viewer convenience */ }
+    });
+  });
+}
 async function sendPlay(payload) {
+  // "Open Eden directly" (per launch, default on) rides on every session launch.
+  if (payload && (payload.sessionId || payload.code || payload.role === 'host' || payload.host === true) && payload.autoEden === undefined) {
+    payload = Object.assign({}, payload, { autoEden: edenDirectChecked() });
+  }
   state.lastPlay = { payload: Object.assign({}, payload) };
   const r = await post('/api/play', payload, 90000);
   noteLaunch(r);
@@ -1441,6 +1477,29 @@ function modRow(m, index) {
   const chip = el('span', 'mod__tag', m.onDisk === false ? t('launcher.mods.notFound') : tag);
   chip.title = (m.origin ? m.origin + ' - ' : '') + (m.path || '');
   li.appendChild(chip);
+  if (m.enabled && index !== undefined && index >= 0) {
+    // Load order: the position in -mod=, with buttons (a <label> row cannot be dragged reliably).
+    const pos = el('span', 'mod__pos mono', String(index + 1));
+    pos.title = t('launcher.mods.order');
+    li.insertBefore(pos, name);
+    for (const dir of ['up', 'down']) {
+      const b = el('button', 'btn btn--ghost btn--icon btn--sm mod__mv', dir === 'up' ? '\u25B2' : '\u25BC');
+      b.type = 'button';
+      b.title = t(dir === 'up' ? 'launcher.mods.up' : 'launcher.mods.down');
+      b.setAttribute('aria-label', b.title);
+      b.addEventListener('click', async (ev) => {
+        ev.preventDefault(); ev.stopPropagation();
+        state.modFocusKey = String(key);
+        try { await post('/api/mods', { move: { key, dir } }); await reloadMods(); }
+        catch (e) { toast(t('launcher.mods.saveFailed', e.message), 'err'); }
+      });
+      li.appendChild(b);
+    }
+  }
+  if (sessionNeeds(m)) {
+    const bd = el('span', 'mod__tag mod__tag--req', t('launcher.mods.required'));
+    li.insertBefore(bd, chip);
+  }
   cb.addEventListener('change', async () => {
     const want = cb.checked;
     // The server's answer wins: if the write fails the checkbox is put back.
@@ -1454,6 +1513,57 @@ function modRow(m, index) {
     }
   });
   return li;
+}
+
+/** The mods the picked session needs: [{name, workshopId, state, local}] (state: ok | off | missing). */
+function sessionReqs() {
+  const l = state.selected;
+  if (!l || !state.modsLoaded) return null;
+  return (l.requiredMods || []).map((r) => {
+    const local = localModFor(r);
+    return { name: reqName(r), workshopId: r.workshopId ? String(r.workshopId) : '', local, state: !local ? 'missing' : (local.enabled ? 'ok' : 'off') };
+  }).filter((r) => r.name);
+}
+function sessionNeeds(m) {
+  const reqs = sessionReqs();
+  return !!reqs && reqs.some((r) => r.local && modKey(r.local) === modKey(m));
+}
+const workshopUrl = (r) => r.workshopId && /^\d{5,12}$/.test(r.workshopId)
+  ? 'https://steamcommunity.com/sharedfiles/filedetails/?id=' + r.workshopId
+  : 'https://steamcommunity.com/workshop/browse/?appid=107410&searchtext=' + encodeURIComponent(r.name);
+
+/** "Required by session": what the picked session needs, what is missing (with a Workshop link), one-click enable. */
+function renderReqBox() {
+  const box = $('#modReq');
+  if (!box) return;
+  box.replaceChildren();
+  const reqs = sessionReqs();
+  if (!reqs) { box.hidden = false; box.appendChild(el('p', 'note', t('launcher.mods.noSession'))); return; }
+  if (!reqs.length) { box.hidden = true; return; }
+  box.hidden = false;
+  box.appendChild(el('p', 'note', t('launcher.mods.requiredNote', state.selected.title || state.selected.sessionId, reqs.length)));
+  const off = reqs.filter((r) => r.state === 'off').map((r) => r.local);
+  const missing = reqs.filter((r) => r.state === 'missing');
+  if (off.length) {
+    box.appendChild(button(t('launcher.mods.selectRequired') + ' (' + off.length + ')', 'btn--secondary btn--sm', async (ev) => {
+      await busy(ev.currentTarget, async () => { try { await activateLocal(off); await reloadMods(); } catch (e) { toast(t('launcher.failed', errText(e)), 'err'); } });
+    }));
+  }
+  if (missing.length) {
+    const warn = el('div', 'pick__warn');
+    warn.dataset.state = 'err';
+    warn.appendChild(el('b', null, t('launcher.mods.missingTitle')));
+    const ul = el('ul', 'reqs');
+    for (const r of missing) {
+      const li = el('li', 'req', r.name + ' ');
+      const a = el('a', 'link', t('launcher.mods.workshopLink'));
+      a.href = workshopUrl(r); a.target = '_blank'; a.rel = 'noopener noreferrer';
+      li.appendChild(a);
+      ul.appendChild(li);
+    }
+    warn.appendChild(ul);
+    box.appendChild(warn);
+  } else if (!off.length) box.appendChild(el('p', 'pick__ready', t('launcher.mods.requiredOk')));
 }
 
 function modVisible(m) {
@@ -1474,10 +1584,11 @@ function renderMods() {
   $('#modCountOff').textContent = String(off.length);
   $('#modEmptyOn').hidden = on.length > 0;
   $('#modEmptyOff').hidden = off.length > 0;
-  if (!changed('mods', [state.modFilter, state.modSearch, minorityIsSteam(), on.map((m) => m.name), off.map((m) => m.name)])) return;
+  renderReqBox();
+  if (!changed('mods', [state.modFilter, state.modSearch, minorityIsSteam(), on.map((m) => m.name), off.map((m) => m.name), (sessionReqs() || []).map((r) => r.name + r.state)])) return;
   const fill = (list, rows) => {
     list.replaceChildren();
-    rows.forEach((m, i) => list.appendChild(modRow(m, i)));
+    rows.forEach((m, i) => list.appendChild(modRow(m, m.enabled ? (state.mods.filter((x) => x.enabled).indexOf(m)) : -1)));
   };
   fill($('#modList'), on);
   fill($('#modListOff'), off);
@@ -1804,8 +1915,42 @@ function openFolder(kind) {
     .catch((e) => toast(t('launcher.openFailed', e.message), 'err'));
 }
 
+/* ── admin token: state, generate, copy (the page never holds the full token) ── */
+async function loadToken() {
+  try {
+    const s = await api('/api/admin-token');
+    const chip = $('#tokChip');
+    chip.textContent = s.set ? t('launcher.admin.tok.set', s.preview) : t('launcher.admin.tok.unset');
+    chip.dataset.state = s.set ? 'ok' : 'warn';
+    $('#tokState').textContent = s.set ? t('launcher.yes') : t('launcher.no');
+    $('#tokSource').textContent = t('launcher.admin.tok.src.' + (s.source || 'none'));
+    $('#tokFile').textContent = s.file || '—';
+    state.tokenDir = s.dir || '';
+    $('#tokGenerate').textContent = t(s.set ? 'launcher.admin.tok.regenerate' : 'launcher.admin.tok.generate');
+    $('#tokGenerate').title = s.set ? t('launcher.admin.tok.confirm') : '';
+    $('#tokCopy').disabled = !s.set;
+    state.tokenSet = !!s.set;
+  } catch (e) {
+    $('#tokChip').textContent = t('launcher.logs.unavailable');
+    $('#tokChip').dataset.state = 'err';
+  }
+}
+async function generateToken() {
+  try {
+    const r = await post('/api/admin-token/generate', {});
+    toast(t('launcher.admin.tok.generated') + (r.restartNeeded ? ' ' + t('launcher.admin.tok.restart') : ''), 'ok');
+  } catch (e) { toast(e.message, 'err'); }
+  await loadToken();
+  loadAdmin();
+}
+async function copyToken() {
+  try { await post('/api/admin-token/copy', {}); toast(t('launcher.admin.tok.copied'), 'ok'); }
+  catch (e) { toast(t('launcher.admin.tok.copyFail'), 'err'); }
+}
+
 /* ── admin ─────────────────────────────────────────────────────────── */
 async function loadAdmin() {
+  loadToken();
   const chip = $('#adminChip');
   const hint = $('#adminHint');
   try {
@@ -1975,6 +2120,104 @@ async function saveGameFolder() {
   });
 }
 
+/* ── Desktop shortcut (Settings > Game) ── */
+async function loadShortcut() {
+  const row = $('#shortcutRow');
+  if (!row) return;
+  try {
+    const r = await api('/api/desktop-shortcut');
+    row.hidden = !r.supported;
+    $('#shortcutState').textContent = r.exists ? t('launcher.shortcut.exists') : '';
+    $('#btnShortcut').disabled = !r.supported;
+  } catch (_) { row.hidden = true; }
+}
+
+async function createShortcut() {
+  await busy($('#btnShortcut'), async () => {
+    try {
+      await post('/api/desktop-shortcut', {});
+      toast(t('launcher.shortcut.done'), 'ok');
+    } catch (e) {
+      toast(t('launcher.failed', errText(e)), 'err');
+    }
+    await loadShortcut();
+  });
+}
+
+/* ── Arma 3 installs found (Settings > Game, and a one-time prompt on first run) ── */
+/** One row per install: path, drive, build, a Steam main badge, "Use this one". */
+function armaRow(x, onUse) {
+  const li = el('li', 'armarow');
+  li.appendChild(el('span', 'mono armarow__path', x.path));
+  const bits = [x.drive || '', x.version || ''].filter(Boolean).join(' · ');
+  if (bits) li.appendChild(el('span', 'armarow__meta', bits));
+  if (x.steamMain) { const b = el('span', 'chip', t('launcher.arma.steamMain')); b.dataset.state = 'info'; li.appendChild(b); }
+  if (x.chosen) { const b = el('span', 'chip', t('launcher.arma.inUse')); b.dataset.state = 'up'; li.appendChild(b); }
+  else {
+    const btn = el('button', 'btn btn--primary btn--sm', t('launcher.arma.use'));
+    btn.type = 'button';
+    btn.addEventListener('click', () => onUse(x.path, btn));
+    li.appendChild(btn);
+  }
+  return li;
+}
+
+async function loadArmaInstalls() {
+  const rows = $('#armaRows');
+  const st = $('#armaListStatus');
+  if (!rows) return null;
+  setStatus(st, 'busy', t('launcher.arma.scanning'));
+  try {
+    const r = await api('/api/arma/installs');
+    state.armaInstalls = r;
+    rows.replaceChildren();
+    if (!r.installs.length) rows.appendChild(el('li', 'hint', t('launcher.arma.none')));
+    for (const x of r.installs) rows.appendChild(armaRow(x, chooseArma));
+    setStatus(st, '', '');
+    return r;
+  } catch (e) {
+    setStatus(st, 'err', t('launcher.failed', errText(e)));
+    return null;
+  }
+}
+
+/** Persist the choice. The launcher applies it from the next request: no restart. */
+async function chooseArma(dir, btn) {
+  const st = $('#armaListStatus');
+  await busy(btn, async () => {
+    try {
+      const r = await post('/api/settings', { armaDir: dir });
+      toast(t('launcher.foot.folderSet', r.armaDir), 'ok');
+      closeArmaPrompt();
+      await Promise.all([loadInstall(), reloadMods(), loadLogs(), loadTerrains(), loadArmaInstalls()]);
+      state.config = await api('/api/config');
+    } catch (e) {
+      setStatus(st, 'err', t('launcher.failed', errText(e)));
+    }
+  });
+}
+
+function closeArmaPrompt() {
+  const d = $('#armaPrompt');
+  if (d && d.open) d.close();
+}
+
+/** First run: several installs and none chosen -> ask once. */
+async function maybeArmaPrompt() {
+  const r = await loadArmaInstalls();
+  const d = $('#armaPrompt');
+  if (!r || !r.needsChoice || !d) return;
+  const rows = $('#armaPromptRows');
+  rows.replaceChildren();
+  for (const x of r.installs) rows.appendChild(armaRow(x, chooseArma));
+  d.showModal();
+}
+
+async function dismissArmaPrompt() {
+  closeArmaPrompt();
+  try { await post('/api/settings', { armaPrompted: true }); } catch (_) { /* asked again next time */ }
+}
+
 /* ── server: ONE selector, on Play. Network settings: serving from this PC ── */
 async function loadNet() {
   try {
@@ -1991,6 +2234,8 @@ function renderNet() {
   if (!n) return;
   if (n.mode === 'local' && n.serverUrl) state.localUrl = n.serverUrl;
   $('#netAutoEden').checked = n.autoEden !== false;
+  $('#netEdenDirect').checked = n.edenDirect === true;
+  $('#netWindowed').checked = n.windowed === true;
   if (document.activeElement !== $('#netPort')) $('#netPort').value = String(n.port);
   const share = $('#netShare');
   share.textContent = '';
@@ -2012,13 +2257,23 @@ async function setNet(patch, btn) {
   await busy(btn || $('#btnLanStart'), async () => {
     setStatus(st, 'busy', t('launcher.working'));
     try {
-      const r = await post('/api/settings', patch, 40000);
+      let r;
+      // First LAN start on Windows: the firewall asks. The launcher keeps the server alive and answers
+      // 'lan-firewall'; ask again for about a minute instead of showing an error.
+      for (let tries = 0; ; tries++) {
+        try { r = await post('/api/settings', patch, 40000); break; }
+        catch (e) {
+          if (!(e.body && e.body.error === 'lan-firewall') || tries >= 5) throw e;
+          setStatus(st, 'busy', t('launcher.net.firewallWait'));
+        }
+      }
       if (r.net) state.net = r.net;
       renderNet();
       setStatus(st, 'ok', t('launcher.net.saved'));
       serverChanged();
     } catch (e) {
-      setStatus(st, 'err', t('launcher.net.failed', (e.body && e.body.detail) || humanError(e).text));
+      if (e.body && e.body.error === 'lan-firewall') setStatus(st, 'err', t('launcher.net.firewallRetry'));
+      else setStatus(st, 'err', t('launcher.net.failed', (e.body && e.body.detail) || humanError(e).text));
       await loadNet();
     }
   });
@@ -2321,6 +2576,8 @@ function wireServers() {
 
 function wireNet() {
   $('#netAutoEden').addEventListener('change', (e) => setNet({ autoEden: !!e.target.checked }, $('#netAutoEden')));
+  $('#netEdenDirect').addEventListener('change', (e) => setNet({ edenDirect: !!e.target.checked }, $('#netEdenDirect')));
+  $('#netWindowed').addEventListener('change', (e) => setNet({ windowed: !!e.target.checked }, $('#netWindowed')));
   $('#btnLanStart').addEventListener('click', async () => {
     const port = parseInt($('#netPort').value, 10);
     await setNet({ lanPort: port, netMode: 'lan' }, $('#btnLanStart'));
@@ -2561,6 +2818,20 @@ function renderAbout() {
   sec(t('launcher.credits.design'), [t('launcher.credits.design1'), t('launcher.credits.design2')]);
   sec('Mods', [t('launcher.credits.mods1'), t('launcher.credits.mods2')]);
   sec(t('launcher.credits.license'), [t('launcher.credits.license1')]);
+
+  // About > Legal: the Terms of Use and Privacy Policy open in the Docs view (served from docs/legal).
+  const lg = el('section', 'credits__sec');
+  lg.appendChild(el('h3', null, t('launcher.credits.legal')));
+  lg.appendChild(el('p', null, t('launcher.credits.legal1')));
+  const row = el('p', 'credits__legal');
+  for (const n of ['TERMS', 'PRIVACY', 'TERMS_FR', 'PRIVACY_FR']) {
+    const b = el('button', 'btn btn--ghost btn--sm', n.replace('_FR', ' (FR)'));
+    b.type = 'button';
+    b.addEventListener('click', async () => { showView('docs'); await loadDocs(); openDoc(n); });
+    row.appendChild(b);
+  }
+  lg.appendChild(row);
+  more.appendChild(lg);
 }
 
 /* ── wiring ────────────────────────────────────────────────────────── */
@@ -2622,8 +2893,19 @@ function init() {
   $('#btnRecentGo').addEventListener('click', () => showView('sessions'));
   $('#btnSetSave').addEventListener('click', (e) => busy(e.currentTarget, saveSet));
   $('#setName').addEventListener('keydown', (e) => { if (e.key === 'Enter') saveSet(); });
+  $('#tokGenerate').addEventListener('click', (e) => {
+    const b = e.currentTarget;
+    // Replacing a token that exists asks twice, on the button (no modal).
+    if (state.tokenSet) confirmClick(b, () => busy(b, generateToken)); else busy(b, generateToken);
+  });
+  $('#tokCopy').addEventListener('click', (e) => busy(e.currentTarget, copyToken));
+  $('#tokFolder').addEventListener('click', () => post('/api/open', { target: 'admin' }).then(() => toast(t('launcher.opened', state.tokenDir || ''), 'ok')).catch((e) => toast(t('launcher.openFailed', e.message), 'err')));
   $('#btnAdminRefresh').addEventListener('click', (e) => busy(e.currentTarget, loadAdmin));
   $('#btnAdminOpen').addEventListener('click', (e) => { if (e.currentTarget.getAttribute('aria-disabled') === 'true') e.preventDefault(); });
+  $('#btnSrvRefresh').addEventListener('click', (e) => busy(e.currentTarget, refreshServer));
+  $('#btnSrvPower').addEventListener('click', (e) => busy(e.currentTarget, toggleServer));
+  const srvCopy = $('#btnSrvCopy');
+  srvCopy.addEventListener('click', copyServerAddr);
   $('#btnLogsRefresh').addEventListener('click', (e) => busy(e.currentTarget, loadLogs));
   $('#btnLogView').addEventListener('click', (e) => busy(e.currentTarget, async () => { if (state.logSel) await showLogTail(state.logSel); }));
   $('#btnOpenDataDir').addEventListener('click', () => openFolder('data'));
@@ -2667,8 +2949,14 @@ function init() {
   $('#btnUninstall').addEventListener('click', (e) => confirmClick(e.currentTarget, () => busy(e.currentTarget, doUninstall)));
   $('#btnOpenFolder').addEventListener('click', (e) => busy(e.currentTarget, openGameFolder));
   wireNet();
+  wireEdenDirect();
   wireServers();
   $('#btnGameFolder').addEventListener('click', () => toggleGameFolder(!state.gameFolderOpen));
+  $('#btnShortcut').addEventListener('click', createShortcut);
+  $('#btnArmaRescan').addEventListener('click', loadArmaInstalls);
+  $('#btnArmaBrowse').addEventListener('click', () => toggleGameFolder(true));
+  $('#btnArmaPromptLater').addEventListener('click', dismissArmaPrompt);
+  $('#armaPrompt').addEventListener('cancel', dismissArmaPrompt);
   $('#btnGameFolderSave').addEventListener('click', saveGameFolder);
   $('#btnGameFolderCancel').addEventListener('click', () => toggleGameFolder(false));
   $('#gameFolderInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') saveGameFolder(); if (e.key === 'Escape') toggleGameFolder(false); });
@@ -2681,6 +2969,7 @@ function init() {
   loadTerrains();
   reloadMods();
   loadInstall();
+  maybeArmaPrompt();
   renderRecent();
   loadLaunch();
   every(loadLobbies, 8000, () => state.view === 'play' || state.view === 'sessions');

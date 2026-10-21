@@ -20,3 +20,13 @@
 #   - Documentation showing a fake token shape, e.g.
 #       docs/REFERENCE.md:AKIAIOSFODNN7EXAMPLE: AWS's own documentation key
 #   - security/gate.test.mjs fixtures: a synthetic finding, not a credential
+
+# --- false positives, reviewed 2026-10-14 (run 38504543210) ---------------
+# Test fixture: a synthetic bearer value for the local test server; not a credential.
+tests/dedicated.test.ts:generic-api-key:23
+# Autotest AT27 builds a fake session.state frame; "abcdef0123456789" is a literal fixture.
+addon/functions/fn_autotest.sqf:generic-api-key:717
+# The same fixture, compiled into the tracked test/release PBOs (binary build output).
+# NOTE: line number is of the packed file; re-check the fingerprint after a repack.
+build/@EEM-TEST/addons/eem.pbo:generic-api-key:3040
+build/@EEM/addons/eem.pbo:generic-api-key:3040

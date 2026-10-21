@@ -1,0 +1,19 @@
+/* Start-up page: shown while EEM.exe checks its server and the firewall, and when a check fails. */
+html { color-scheme: dark; }
+body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--table); color: var(--tx-1); font: 400 16px/1.45 var(--font); }
+.boot { width: min(560px, calc(100vw - 32px)); padding: 24px 0; }
+.boot__title { margin: 0 0 4px; font-size: 28px; letter-spacing: 0.12em; color: var(--tx-1); }
+.boot__lead { margin: 0 0 16px; color: var(--tx-2, var(--tx-1)); }
+.boot__steps { list-style: none; margin: 0 0 16px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.boot__steps li { display: flex; gap: 10px; align-items: baseline; padding: 6px 10px; border: 1px solid var(--grid); }
+.boot__steps li[data-state="ok"] .boot__mark { color: var(--ok, #6ec06e); }
+.boot__steps li[data-state="fail"] .boot__mark, .boot__steps li[data-state="action"] .boot__mark { color: var(--signal); }
+.boot__mark { width: 1.2em; text-align: center; font-weight: 700; }
+.boot__why { margin: 0 0 16px; padding: 10px; border: 1px solid var(--signal); overflow-wrap: anywhere; }
+.boot__row { display: flex; flex-wrap: wrap; gap: 10px; }
+.boot__row button { font: inherit; padding: 8px 14px; color: var(--tx-1); background: transparent; border: 1px solid var(--grid); cursor: pointer; }
+.boot__row button:hover { border-color: var(--signal); }
+.boot__row button:disabled { opacity: 0.5; cursor: default; }
+.boot__spin { animation: bootspin 1s steps(8) infinite; display: inline-block; }
+@keyframes bootspin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .boot__spin { animation: none; } }

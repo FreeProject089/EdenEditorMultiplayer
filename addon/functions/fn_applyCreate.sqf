@@ -57,11 +57,15 @@
                 if ((_ak select [0, 2]) == "x.") then {
                     [_ent, _kind, _ak, _av] call EEM_fnc_extWrite;
                 } else {
+                  if ((_ak select [0, 2]) == "a.") then {
+                    [_uuid, _ent, _kind, (_ak select [2]), _av] call EEM_fnc_genWrite;
+                  } else {
                     if (_ent isEqualType objNull) then {
                         [_ent, _ak, _av] call EEM_fnc_setAttrSafe;
                     } else {
                         diag_log text format ["[EEM] applyCreate: attribute %1 ignored for kind=%2", _ak, _kind];
                     };
+                  };
                 };
             } forEach _attrs;
         };

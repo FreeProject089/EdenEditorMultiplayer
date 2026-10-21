@@ -229,7 +229,12 @@ if (want('budget')) {
   // The page inlines the docs, the colour picker, the logo and the contour
   // texture: 330 KB measured on 2026-10-06. It is loaded once per open from the
   // PBO, never sent over the network.
-  budget('panel.html: generated size (bytes)', panelBytes, 400000, ' B');
+  // 2026-10-14: 465 KB measured (363 KB at 0039a75, before the versions view,
+  // the quick actions and the command console landed). Mostly inlined data and
+  // the shared markdown renderer, not a font or an image. The limit is 500 KB: it
+  // still trips on an accidental inline of a font or a second string table, and
+  // it is a size budget, not a CI-runner timing, so it is the same on every machine.
+  budget('panel.html: generated size (bytes)', panelBytes, 500000, ' B');
   // A file that is missing or empty must not pass as "0 bytes, within budget".
   budget('panel.html: exists and is not empty', panelBytes > 1000 ? 1 : 0, 1, '');
   // 9. Frame-time safety of the Eden-side pipeline (read out of the source, not

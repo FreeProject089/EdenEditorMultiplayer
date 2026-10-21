@@ -10,18 +10,26 @@
     // the session-id bookkeeping in them. A session on another terrain must leave
     // no trace here: not a session id, not a baseline, not a single applied op.
     private _refused = false;
+    private _detSt = false;
     if (_kind == "session.state") then {
         private _wc = [_m] call EEM_fnc_worldCheck;
-        if (!(_wc getOrDefault ["ok", true])) then {
+        // D1: the server accepted us DETACHED (we asked, on another terrain): no refusal, and
+        // nothing of the mission is applied (detachedEnter).
+        _detSt = ((_m getOrDefault ["detached", false]) isEqualTo true);
+        if ((!(_wc getOrDefault ["ok", true])) && {!_detSt}) then {
             _refused = true;
             [_m, _wc] call EEM_fnc_worldRefuse;
         } else {
             missionNamespace setVariable ["EEM_refusedSid", ""];
+            if (!_detSt) then { missionNamespace setVariable ["EEM_detached", false]; };
         };
     };
     if (_refused) exitWith { false };
     if ((_kind == "session.state") || {_kind == "session.created"}) then { [_m] call EEM_fnc_resumeStore; };
     if (!isNil "EEM_fnc_panelTap") then { [_m] call EEM_fnc_panelTap; };
+    // The session settings carry the code gate (allowInit): applied on every frame that
+    // announces them, before any op of the same frame is looked at.
+    if (_kind in ["session.state", "session.created", "lobby.state"]) then { [_m] call EEM_fnc_applySessionSettings; };
     switch (_kind) do {
         case "op.broadcast": {
             private _op = _m getOrDefault ["op", nil];
@@ -114,7 +122,9 @@
             diag_log text format ["[EEM] join refused: %1", _code2];
         };
         case "session.state";
-        case "snapshot.state": { [_m] call EEM_fnc_onSessionState; };
+        case "snapshot.state": {
+            if (_detSt) then { [_m] call EEM_fnc_detachedEnter; } else { [_m] call EEM_fnc_onSessionState; };
+        };
         case "presence.state": { [_m getOrDefault ["clients", []]] call EEM_fnc_onPresenceState; };
         case "live.state": { [_m] call EEM_fnc_onLiveState; };
         case "lock.state": { [_m getOrDefault ["locks", []]] call EEM_fnc_onLockState; };
@@ -134,6 +144,7 @@
         };
         case "sync.digests.page": { [_m] call EEM_fnc_healOnDigests; };
         case "sync.entities.page": { [_m] call EEM_fnc_healOnEntities; };
+        case "sync.full.state": { [_m] call EEM_fnc_resyncRecv; };
         case "lock.warning";
         case "op.rejected": { [_m] call EEM_fnc_lockWarn; };
         case "op.overridden": { [_m] call EEM_fnc_onOverridden; };
@@ -260,6 +271,16 @@
                 missionNamespace setVariable ["EEM_joined", false];
                 missionNamespace setVariable ["EEM_sessionId", ""];
                 missionNamespace setVariable ["EEM_listening", true];
+                // D1: keep what is needed to answer "Stay here" (join again detached) or
+                // "Switch to <terrain>"; the dock shows both (EEM_SessSwitch / EEM_SessStay).
+                private _lj = missionNamespace getVariable ["EEM_lastJoin", createHashMap];
+                private _wr = createHashMapFromArray [["world", _m getOrDefault ["world", ""]], ["have", worldName], ["message", _wtxt]];
+                if (_lj isEqualType createHashMap) then {
+                    _wr set ["sid", _lj getOrDefault ["sid", ""]];
+                    _wr set ["code", _lj getOrDefault ["code", ""]];
+                    _wr set ["password", _lj getOrDefault ["password", ""]];
+                };
+                missionNamespace setVariable ["EEM_worldRefusal", _wr];
                 if (is3DEN) then { [_wtxt, 2] call BIS_fnc_3DENNotification; };
             };
         };

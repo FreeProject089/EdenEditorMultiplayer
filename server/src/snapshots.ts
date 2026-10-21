@@ -196,7 +196,7 @@ function entityLine(id: string, e: MissionEntity, onlyAttrs?: string[]): string 
   // digest, for the same reason as init: a peer may legitimately hold a different
   // value (code refused by policy, an attribute this build cannot write), so the
   // digest only covers what every peer is guaranteed to hold.
-  const ak = Object.keys(attrs).filter((k) => k !== 'init' && !k.startsWith('x.') && (!onlyAttrs || onlyAttrs.includes(k))).sort().map((k) => `${k}=${JSON.stringify(attrs[k])}`).join(';');
+  const ak = Object.keys(attrs).filter((k) => k !== 'init' && !k.startsWith('x.') && !k.startsWith('a.') && (!onlyAttrs || onlyAttrs.includes(k))).sort().map((k) => `${k}=${JSON.stringify(attrs[k])}`).join(';');
   return [id, e.kind || '', e.class || '', q(e.position), q(e.rotation), ak].join('|');
 }
 

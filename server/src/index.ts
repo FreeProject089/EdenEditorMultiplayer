@@ -30,6 +30,20 @@ import type { ServerOpts } from './server.ts';
 import type { LaunchConfig } from './types.ts';
 import type { DedicatedConfig } from './config.ts';
 
+const envfile: {
+  prepareServerEnv(argv: string[], env: Record<string, string | undefined>, home: string, exeDir: string, serverDir: string): {
+    files: string[]; given: boolean; token?: { token: string; source: string; file: string };
+  };
+  maskToken(t: string): string;
+} = require('./envfile.ts');
+
+// `.env` files and the per-user admin.token (see docs/SERVER.md): before anything reads the environment.
+function exeFolder(): string {
+  // Next to EEM.exe only for a single executable; from source it would be the folder of node itself.
+  try { if (require('node:sea').isSea() === true) return require('node:path').dirname(process.execPath); } catch (_) { /* not a single executable */ }
+  return __dirname;
+}
+const prep = envfile.prepareServerEnv(process.argv.slice(2), process.env, require('node:os').homedir(), exeFolder(), __dirname);
 let cfg: DedicatedConfig;
 try {
   cfg = dedicated.resolveDedicated(process.argv.slice(2), process.env, require('node:os').homedir());
@@ -95,7 +109,13 @@ httpServer.listen(cfg.port, cfg.bind, () => {
   if (cfg.mode !== 'local') {
     for (const a of lan.shareAddresses(cfg, lan.lanAddresses())) console.log(`[EEM] share: ${a}`);
     console.log('[EEM] open the firewall for TCP ' + cfg.port + ' if players cannot connect');
-    if (cfg.generatedToken) console.log(`[EEM] admin token (generated): ${cfg.adminToken}`);
+    if (cfg.generatedToken) console.log(`[EEM] admin token (generated for this run only): ${envfile.maskToken(cfg.adminToken)}`);
+  }
+  for (const f of prep.files) console.log('[EEM] settings read from ' + f);
+  if (prep.token) {
+    console.log(`[EEM] admin token ${prep.token.source === 'created' ? 'created' : 'read'}: ${envfile.maskToken(prep.token.token)} in ${prep.token.file}`);
+  } else if (cfg.adminToken) {
+    console.log('[EEM] admin token: ' + envfile.maskToken(cfg.adminToken) + ' (environment, .env file or config)');
   }
   readServerVersion();
   prune();

@@ -1,0 +1,37 @@
+# Installateur EEM : textes en francais (copie dans le paquet par tools/build_installer.cjs).
+[meta]
+name = "Français"
+
+[groups.terms]
+label = "Conditions et confidentialité"
+description = "EEM est une version de test sous licence modèle. Lisez et acceptez les deux textes pour continuer."
+
+[options.legal]
+label = "Conditions d'utilisation et politique de confidentialité"
+description = ""
+
+[components.core]
+name = "Application et serveur EEM"
+description = "EEM.exe (lanceur, tableau de bord et serveur de sessions en un seul fichier), documentation et textes légaux."
+
+[components.mod]
+name = "Mod EEM pour Arma 3 (@EEM)"
+description = "L'addon Arma 3 et sa DLL d'extension. Copié dans votre dossier Arma 3 à la dernière page."
+
+[launch.app]
+label = "Lancer EEM"
+
+[launch.finish]
+label = "Terminer l'installation : trouver Arma 3, installer @EEM, supprimer les anciens fichiers 0.3.0"
+
+[launch.firewall]
+label = "Autoriser EEM dans le pare-feu Windows, TCP 8090 (demande les droits administrateur)"
+
+[launch.cloudflared]
+label = "Télécharger cloudflared pour les tunnels internet (version officielle, vérifiée)"
+
+[prereqs.arma3]
+name = "Arma 3 (clé de registre Bohemia)"
+
+[prereqs.edge]
+name = "Microsoft Edge (fenêtre de l'application)"
