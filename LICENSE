@@ -1,0 +1,65 @@
+EEM - Eden Editor Multiplayer
+Copyright (c) 2026 FreeProject089 and EEM contributors. All rights reserved.
+
+TEMPLATE / PLACEHOLDER LICENCE - NOT LEGAL ADVICE.
+The repository had no LICENSE file before this one. The project owner has not chosen an
+open-source licence yet; this text is a conservative placeholder ("source available, free to
+use, not free to redistribute"). Replace it with the licence you actually want (MIT, GPL-3.0,
+...) before publishing the source or the Workshop item. Text in French follows the English.
+
+-------------------------------------------------------------------------------
+ENGLISH
+-------------------------------------------------------------------------------
+
+1. Permission. You may install and run EEM (the Arma 3 mod @EEM, the launcher, and the
+   session server) on your own computers, for your own personal, non-commercial use with
+   Arma 3, including hosting sessions for other people for free.
+
+2. Restrictions. Without written permission from the copyright holder you may not: sell or
+   charge for EEM; redistribute EEM or a modified version of it other than as the
+   unmodified official release files; remove this notice; or present EEM as your own work.
+
+3. Third-party content. Arma 3, Eden Editor and their names are trademarks of Bohemia
+   Interactive a.s.; EEM is not affiliated with or endorsed by Bohemia Interactive. EEM does
+   not contain Arma 3 game content. Your use of Arma 3 remains governed by its own EULA and
+   Bohemia Interactive's rules. Optional components that the installer can download
+   (for example cloudflared) are under their own licences.
+
+4. No warranty. EEM IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
+   INCLUDING THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+   NON-INFRINGEMENT. IN NO EVENT SHALL THE AUTHORS BE LIABLE FOR ANY CLAIM, DAMAGES (INCLUDING
+   LOST MISSIONS OR DATA) OR OTHER LIABILITY ARISING FROM THE USE OF EEM.
+
+5. See also docs/legal/TERMS.md (Terms of Use) and docs/legal/PRIVACY.md (Privacy Policy).
+
+-------------------------------------------------------------------------------
+FRANCAIS
+-------------------------------------------------------------------------------
+
+Modele / licence provisoire - pas un avis juridique. Le depot n'avait aucun fichier LICENSE.
+Le proprietaire n'a pas encore choisi de licence libre ; ce texte est un espace reserve
+prudent (« code visible, usage gratuit, redistribution interdite »). Remplacez-le par la
+licence voulue (MIT, GPL-3.0, ...) avant de publier le code ou l'element Workshop. En cas de
+doute, la version anglaise fait foi.
+
+1. Autorisation. Vous pouvez installer et executer EEM (le mod Arma 3 @EEM, le lanceur et le
+   serveur de sessions) sur vos ordinateurs, pour votre usage personnel et non commercial
+   avec Arma 3, y compris heberger gratuitement des sessions pour d'autres personnes.
+
+2. Restrictions. Sans autorisation ecrite du titulaire des droits, vous ne pouvez pas :
+   vendre EEM ou le faire payer ; redistribuer EEM ou une version modifiee autrement que les
+   fichiers officiels non modifies ; retirer cette mention ; presenter EEM comme votre oeuvre.
+
+3. Contenus tiers. Arma 3, Eden Editor et leurs noms sont des marques de Bohemia Interactive
+   a.s. ; EEM n'est ni affilie ni approuve par Bohemia Interactive et ne contient aucun
+   contenu du jeu. Votre usage d'Arma 3 reste regi par son contrat de licence et les regles de
+   Bohemia Interactive. Les composants facultatifs que l'installateur peut telecharger (par
+   exemple cloudflared) ont leurs propres licences.
+
+4. Aucune garantie. EEM EST FOURNI « EN L'ETAT », SANS GARANTIE D'AUCUNE SORTE, EXPRESSE OU
+   IMPLICITE, Y COMPRIS DE QUALITE MARCHANDE, D'ADEQUATION A UN USAGE PARTICULIER ET D'ABSENCE
+   DE CONTREFACON. LES AUTEURS NE SAURAIENT ETRE TENUS RESPONSABLES D'AUCUNE RECLAMATION OU
+   DOMMAGE (Y COMPRIS LA PERTE DE MISSIONS OU DE DONNEES) LIE A L'UTILISATION D'EEM.
+
+5. Voir aussi docs/legal/TERMS_FR.md (Conditions d'utilisation) et docs/legal/PRIVACY_FR.md
+   (Politique de confidentialite).

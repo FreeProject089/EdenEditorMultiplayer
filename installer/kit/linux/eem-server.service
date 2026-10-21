@@ -1,0 +1,26 @@
+# Reference unit (system mode, standalone binary). install.sh writes its own copy with the right paths:
+#   sudo ./install.sh        or        ./install.sh --user      (no sudo)
+# Manual use: copy to /etc/systemd/system/, adjust ExecStart, then
+#   sudo systemctl daemon-reload && sudo systemctl enable --now eem-server
+[Unit]
+Description=EEM dedicated server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=eem
+Group=eem
+Environment=EEM_DATA=/var/lib/eem
+ExecStart=/opt/eem/eem-server --config /etc/eem/eem-server.json
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=15
+KillSignal=SIGTERM
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/eem
+
+[Install]
+WantedBy=multi-user.target

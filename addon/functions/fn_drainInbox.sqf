@@ -26,6 +26,17 @@
         missionNamespace setVariable ["EEM_missingRetry", false];
         call EEM_fnc_missingMaterialize;
     };
+    // RESYNC (sync.full.state, fn_resync): the diff against the server state is planned
+    // once, then applied in time-sliced pieces. The inbox waits until the queue is done, so
+    // a live remote op can never be overwritten by an older queued patch.
+    private _rsy = missionNamespace getVariable ["EEM_resyncPending", nil];
+    if (!isNil "_rsy") then {
+        missionNamespace setVariable ["EEM_resyncPending", nil];
+        [_rsy] call EEM_fnc_resyncApply;
+    };
+    if ((count (missionNamespace getVariable ["EEM_resyncQueue", []])) > 0) exitWith {
+        [] call EEM_fnc_resyncStep;
+    };
     private _box = missionNamespace getVariable ["EEM_inbox", []];
     if (_box isEqualTo []) exitWith {};
     // One op at a time, with a time budget: a join replay of hundreds of ops used

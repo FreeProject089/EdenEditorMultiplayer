@@ -201,7 +201,7 @@ class SimEden {
   }
   async connect(port: number, since?: number): Promise<WsMessage> {
     await this.ws.connect(port);
-    const join: WsMessage = { v: 1, kind: 'session.join', sessionId: this.sessionId, clientId: this.clientId, name: this.clientId, since: since === undefined ? this.lastApplied : since };
+    const join: WsMessage = { v: 1, kind: 'session.join', sessionId: this.sessionId, clientId: this.clientId, name: this.clientId, since: since === undefined ? this.lastApplied : since, allowInit: true };
     if (this.resumeToken) join.resumeToken = this.resumeToken;
     if (this.caps) join.caps = this.caps;
     this.ws.send(join);

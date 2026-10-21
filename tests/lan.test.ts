@@ -5,21 +5,23 @@ import type { WsClientLike, WsMessage } from '../server/src/types.ts';
 const { WsClient }: { WsClient: new () => WsClientLike } = require('./helpers.ts');
 const lan = require('../server/src/lan.ts');
 
+// Timeouts are ceilings, not waits: a passing run returns at once. 3 s was hit once on a loaded
+// windows-latest runner (performance run 38496483771) while the same test passed on Linux.
 async function test(port: number): Promise<string> {
   // a listening client (no session) creates: reply must carry ok:true, then session.state
   const a = new WsClient();
   await a.connect(port);
   a.send({ v: 1, kind: 'session.create', clientId: 'cli_twinA', name: 'Same', since: 0 } as WsMessage);
-  const created = await a.nextKind('session.created', 3000);
+  const created = await a.nextKind('session.created', 10000);
   assert.strictEqual(created.ok, true, 'session.created carries ok:true');
   assert.ok(created.sessionId && created.code, 'sessionId and code present');
-  await a.nextKind('session.state', 3000);
+  await a.nextKind('session.state', 10000);
 
   // second instance, same IP, same display name, distinct clientId: both live
   const b = new WsClient();
   await b.connect(port);
   b.send({ v: 1, kind: 'session.join', sessionId: created.sessionId, clientId: 'cli_twinB', name: 'Same', since: 0 } as WsMessage);
-  const st = await b.nextKind('session.state', 3000);
+  const st = await b.nextKind('session.state', 10000);
   assert.strictEqual((st.you as { clientId: string }).clientId, 'cli_twinB');
   a.close(); b.close();
 

@@ -40,6 +40,7 @@
     private _lastMade = -100;
     private _nullLogged = false;
     private _btn2 = controlNull;
+    private _btn3 = controlNull;
     private _pic = controlNull;
     private _picH = 0.03;
     private _picW = 0.03;
@@ -58,6 +59,8 @@
     private _i0 = createHashMap;
     while { true } do {
         uiNamespace setVariable ["EEM_mainBeat", diag_tickTime];
+        // "Open Eden at start" (profile option): decided by edenStartPlan, once per game process.
+        [] call EEM_fnc_edenStartApply;
         // Waiting state, every 5 s, so an idle hook is never silent in the RPT.
         if ((diag_tickTime - _lastWait) > 5) then {
             _lastWait = diag_tickTime;
@@ -123,6 +126,7 @@
                     if (!isNull _btn) then { ctrlDelete _btn; };
                     if (!isNull _btn2) then { ctrlDelete _btn2; };
                     if (!isNull _pic) then { ctrlDelete _pic; };
+                    if (!isNull _btn3) then { ctrlDelete _btn3; };
                     _hintShown = _hint;
                     _last = _m;
                     _nullLogged = false;
@@ -152,6 +156,15 @@
                     _pic ctrlSetText "\eem\data\logo_ca.paa";
                     _pic ctrlEnable false;
                     _pic ctrlCommit 0;
+                    // The "Open Eden at start" switch, right under the EEM button. Off by default.
+                    _btn3 = _m ctrlCreate ["RscButtonMenu", -1];
+                    _btn3 ctrlSetPosition [safeZoneX + safeZoneW - 0.33, safeZoneY + pixelH + _btnH + (2 * pixelH), 0.31, _btnH * 0.8];
+                    _btn3 ctrlSetText ([] call EEM_fnc_edenStartLabel);
+                    _btn3 ctrlSetBackgroundColor [0.063, 0.075, 0.082, 0.92];
+                    _btn3 ctrlSetTextColor [0.76, 0.79, 0.8, 1];
+                    _btn3 ctrlSetTooltip "Open the Eden editor by itself the next time the game starts (click again to turn it off)";
+                    _btn3 ctrlAddEventHandler ["ButtonClick", { (_this select 0) ctrlSetText ([] call EEM_fnc_edenStartToggle); }];
+                    _btn3 ctrlCommit 0;
                     if (_hint != "") then {
                         _btn2 = _m ctrlCreate ["RscButtonMenu", -1];
                         // Hint: bottom centre, just above the BI "All missions" button (idc 104,

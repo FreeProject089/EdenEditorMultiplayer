@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="eem-csrf" content="__EEM_CSRF__" />
+<meta name="eem-ui-build" content="__EEM_UI_BUILD__" />
+<title>EEM</title>
+<link rel="icon" type="image/png" sizes="512x512" href="/assets/favicon.png" />
+<link rel="stylesheet" href="/theme.css" />
+<link rel="stylesheet" href="/boot.css" />
+</head>
+<body>
+<main class="boot" aria-live="polite">
+  <h1 class="boot__title">EEM</h1>
+  <p class="boot__lead" id="bootLead">Starting…</p>
+  <ul class="boot__steps" id="bootSteps"></ul>
+  <p class="boot__why" id="bootWhy" hidden></p>
+  <div class="boot__row">
+    <button type="button" id="bootRetry" hidden>Retry</button>
+    <button type="button" id="bootAllow" hidden>Allow EEM through the firewall</button>
+    <button type="button" id="bootSkip" hidden>Not now</button>
+    <button type="button" id="bootGo" hidden>Continue anyway</button>
+  </div>
+</main>
+<script src="/boot.js"></script>
+</body>
+</html>

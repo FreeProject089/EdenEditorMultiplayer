@@ -37,6 +37,18 @@
             if ((count _dc) >= 1) then { _pre = _dc select 0; };
         };
         if (_rt == "entity.delete") then { _pre = _dc; };
+        // A generic attribute ("a." key): the preimage is the CURRENT value of that
+        // property, read from the entity, in the ["a", value] shape invertOp expects.
+        if (_rt == "entity.attribute") then {
+            private _rk = (_orig get "payload") getOrDefault ["key", ""];
+            if ((_rk isEqualType "") && {((_rk select [0, 2]) == "a.")}) then {
+                private _re = [_orig get "entityId"] call EEM_fnc_edenAny;
+                private _rv = [];
+                if ([_re] call EEM_fnc_entAlive) then { _rv = [_re, (_rk select [2]), []] call EEM_fnc_attrOr; };
+                _pre = [];
+                if (!(_rv isEqualTo [])) then { _pre = ["a", _rv]; };
+            };
+        };
         _op set ["_pre", _pre];
         private _eff = missionNamespace getVariable ["EEM_effectOps", createHashMap];
         _eff set [(_op get "operationId"), true];

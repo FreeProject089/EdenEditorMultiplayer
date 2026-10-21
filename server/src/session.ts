@@ -43,7 +43,8 @@ function defaultSettings(): SessionSettings {
     topic: '',
     map: '',
     world: '',
-    strictLocks: false
+    strictLocks: false,
+    allowInit: false
   };
 }
 
@@ -55,6 +56,7 @@ function publicSettings(session: SessionState): {
   requiredMods: SessionSettings['requiredMods'];
   enforceMods: boolean;
     strictLocks: boolean;
+    allowInit: boolean;
     visibility: SessionSettings['visibility'];
     title: string;
     topic: string;
@@ -69,6 +71,7 @@ function publicSettings(session: SessionState): {
     requiredMods: (s.requiredMods || []).map((m) => Object.assign({}, m)),
     enforceMods: !!s.enforceMods,
     strictLocks: !!s.strictLocks,
+    allowInit: !!s.allowInit,
     visibility: s.visibility,
       title: s.title || '',
       topic: s.topic || '',
@@ -212,6 +215,7 @@ function applySettings(session: SessionState, s: SettingsInput): void {
   if (s.requiredMods) session.settings.requiredMods = s.requiredMods;
   if (s.enforceMods !== undefined) session.settings.enforceMods = s.enforceMods;
   if (s.strictLocks !== undefined) session.settings.strictLocks = s.strictLocks;
+  if (s.allowInit !== undefined) session.settings.allowInit = s.allowInit;
   if (s.visibility !== undefined) session.settings.visibility = s.visibility;
   if (s.title !== undefined) session.settings.title = s.title;
     if (s.topic !== undefined) session.settings.topic = s.topic;
@@ -257,6 +261,7 @@ function applyMeta(session: SessionState, meta: unknown, byCode?: Map<string, st
     if (Array.isArray(st.requiredMods)) d.requiredMods = st.requiredMods.filter((x: any) => x && typeof x.name === 'string').slice(0, 128);
     if (typeof st.enforceMods === 'boolean') d.enforceMods = st.enforceMods;
     if (typeof st.strictLocks === 'boolean') d.strictLocks = st.strictLocks;
+    if (typeof st.allowInit === 'boolean') d.allowInit = st.allowInit;
     if (st.visibility === 'public' || st.visibility === 'private') d.visibility = st.visibility;
     if (typeof st.title === 'string') d.title = st.title.slice(0, 64);
     if (typeof st.topic === 'string') d.topic = st.topic.slice(0, 96);

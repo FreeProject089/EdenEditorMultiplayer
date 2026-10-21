@@ -4,10 +4,56 @@ FR d'abord, EN plus bas. / French first, English below.
 
 ---
 
+## Quel fichier donner / Which file to give
+
+| Vous etes... / You are... | Fichier / File |
+|---|---|
+| Testeur Windows (le plus simple) / Windows tester (easiest) | `EEM-<version>-setup.exe` (ou / or `EEM-<version>.msi`) |
+| Heberge sur Windows, sans Node / Host on Windows, no Node | `eem-server-win-x64.exe` |
+| Heberge sur Linux, sans Node / Host on Linux, no Node | `eem-server-linux-x64` |
+| Heberge sur Linux avec Node / Host on Linux with Node | `eem-server-<version>-linux.tar.gz` |
+| Pas d'installateur (copie manuelle, Node requis) / No installer (manual copy, Node needed) | `EEM-<version>.zip` |
+
+Verifiez avec `SHA256SUMS` (`certutil -hashfile <fichier> SHA256` sous Windows, `sha256sum -c SHA256SUMS`
+sous Linux) / Check with `SHA256SUMS`. Rien n'est signe : SmartScreen avertit ("Informations
+complementaires" puis "Executer quand meme") / nothing is signed: SmartScreen warns ("More info", then "Run anyway").
+
+---
+
 ## Francais
 
 Vous testez une version non signee d'EEM : plusieurs personnes editent la meme mission dans
 Eden, en direct. Cela prend environ 15 minutes.
+
+### Installation rapide (installateur, sans Node.js)
+
+1. Lancez `EEM-<version>-setup.exe` (ou double-cliquez le `.msi`). Droits administrateur demandes.
+2. L'installateur cherche Arma 3 tout seul (registre Steam et toutes vos bibliotheques Steam). S'il ne
+   le trouve pas, choisissez le dossier qui contient `arma3_x64.exe`.
+3. Il copie le mod dans `<Arma 3>\@EEM`, et le launcher + le serveur dans `C:\Program Files\EEM`.
+4. Menu Demarrer > EEM : **EEM Launcher** (ouvrez http://127.0.0.1:8181 si rien ne s'ouvre) ;
+   **EEM Server (host a session)** pour heberger (l'adresse a partager et le jeton admin genere
+   s'affichent dans la fenetre ; ouvrez le port TCP 8090 au pare-feu).
+5. Lancez Arma sans BattlEye. Desinstaller : Parametres > Applications > EEM (retire aussi `@EEM`).
+
+Silencieux : `EEM-<version>-setup.exe /S /ARMA="D:\Games\Arma 3"` ou
+`msiexec /i EEM-<version>.msi /qn ARMADIR="D:\Games\Arma 3" INSTALLMOD=1`.
+
+Serveur seul, sans installateur :
+
+- Windows : `eem-server-win-x64.exe --host` (ecoute sur le reseau, affiche l'adresse ; le jeton admin est
+  cree dans `%LOCALAPPDATA%\EEM\admin.token`). Serveur dedie : copiez `eem-server.example.json` en `eem-server.json`, creez `admin.token`,
+  puis `eem-server-win-x64.exe --config eem-server.json`.
+- Linux (binaire) : `chmod +x eem-server-linux-x64 && ./eem-server-linux-x64 --host`.
+- Linux (tar.gz, Node >= 22.18) : `tar xzf eem-server-<version>-linux.tar.gz && cd eem-server-*-linux && ./start.sh`
+  (cree `eem-server.json` et `admin.token` au premier lancement). Service systemd : voir l'en-tete de
+  `eem-server.service`. Docker : voir ci-dessous.
+- Test : `curl http://127.0.0.1:8090/v1/health` repond `{"ok":true,...}`.
+- **Jeton admin, ou le mettre** : vous n'avez rien a faire. Au premier lancement le serveur en cree un
+  et l'enregistre dans `%LOCALAPPDATA%\EEM\admin.token` (Linux : `~/.config/eem/admin.token`) ; il n'affiche que
+  ses 4 premiers caracteres. Le launcher le trouve et le transmet au serveur qu'il lance (Reglages >
+  Avance : Generer, Copier, Ouvrir le dossier). Pour choisir le votre : copiez `.env.example` en `.env`
+  (ou `tools\setup_env.bat`) et remplissez `EEM_ADMIN_TOKEN=` ; Docker lit `deploy/.env`. Details : `docs/SERVER.md`.
 
 ### Avant de commencer
 
@@ -99,6 +145,36 @@ Quand quelque chose ne va pas, envoyez dans cet ordre :
 
 You are testing an unsigned build of EEM: several people edit the same mission in Eden, live. It
 takes about 15 minutes.
+
+### Quick install (installer, no Node.js)
+
+1. Run `EEM-<version>-setup.exe` (or double-click the `.msi`). Administrator rights are requested.
+2. The installer finds Arma 3 by itself (Steam registry and every Steam library). If it cannot, pick
+   the folder that contains `arma3_x64.exe`.
+3. It copies the mod to `<Arma 3>\@EEM` and the launcher + server to `C:\Program Files\EEM`.
+4. Start menu > EEM: **EEM Launcher** (browse to http://127.0.0.1:8181 if nothing opens);
+   **EEM Server (host a session)** to host (the address to share is printed in the window and the admin
+   token is kept in `%LOCALAPPDATA%\EEM\admin.token`; open TCP 8090 in the firewall).
+5. Start Arma without BattlEye. Uninstall: Settings > Apps > EEM (also removes `@EEM`).
+
+Silent: `EEM-<version>-setup.exe /S /ARMA="D:\Games\Arma 3"` or
+`msiexec /i EEM-<version>.msi /qn ARMADIR="D:\Games\Arma 3" INSTALLMOD=1`.
+
+Server only, no installer:
+
+- Windows: `eem-server-win-x64.exe --host` (listens on the network, prints the address; the admin token is
+  made in `%LOCALAPPDATA%\EEM\admin.token`). Dedicated server: copy `eem-server.example.json` to `eem-server.json`, create
+  `admin.token`, then `eem-server-win-x64.exe --config eem-server.json`.
+- Linux (binary): `chmod +x eem-server-linux-x64 && ./eem-server-linux-x64 --host`.
+- Linux (tar.gz, Node >= 22.18): `tar xzf eem-server-<version>-linux.tar.gz && cd eem-server-*-linux && ./start.sh`
+  (creates `eem-server.json` and `admin.token` on first run). systemd service: see the header of
+  `eem-server.service`. Docker: see below.
+- Check: `curl http://127.0.0.1:8090/v1/health` answers `{"ok":true,...}`.
+- **Admin token, where to put it**: nothing to do. On first start the server makes one and saves it to
+  `%LOCALAPPDATA%\EEM\admin.token` (Linux: `~/.config/eem/admin.token`); it prints only the first 4
+  characters. The launcher finds it and hands it to the server it starts (Settings > Advanced:
+  Generate, Copy, Open folder). To choose your own: copy `.env.example` to `.env` (or run
+  `tools\setup_env.bat`) and fill `EEM_ADMIN_TOKEN=`; Docker reads `deploy/.env`. Details: `docs/SERVER.md`.
 
 ### Before you start
 
@@ -201,3 +277,18 @@ Non vérifié dans le moteur : l'étiquette `[copie]` et le masquage des sélect
 `branch merge trial into main`, the one on `main` receives the objects; (3) in a terminal: `eem status`, `eem who`, `eem branch list` (game
 connected, launcher started with `EEM_ADMIN_TOKEN`); (4) browser: launcher > Console > Command line. Not verified in the engine: the
 `[copy]` label and hiding the selections of people on another copy (`fn_presenceBuild.sqf`).
+
+## Open Eden directly: the RPT lines that prove each step
+
+Tick "Open Eden directly in the session, on its terrain" (on by default) in the launcher before Join or Host. Then read the newest `%LOCALAPPDATA%\Arma 3\arma3_x64_*.rpt`. Each step leaves one line; the first missing line is where it broke.
+
+| Step | RPT line | If missing |
+|---|---|---|
+| Command line | `arma3_x64.exe -noSplash -skipIntro -noPause -editor -world=<Terrain> -mod=@EEM...` (the terrain is spelled as CfgWorlds spells it, e.g. `Altis`, `VR`) | The launcher refused or the box was unticked (menu start). `world-missing` = the map mod is not installed here. |
+| Order read | `[EEM] intent: role=join ... world=<Terrain> autoEden=true` | The order file was not found: wrong `-name` profile, older than 15 min, or a new profile stuck on the Welcome screen. |
+| Eden open | `[EEM] launch: eden-open` | The window had no focus and the load stalled: click the Arma window. |
+| Terrain decision | `[EEM] intentApply: world plan=proceed want=<T> have=<T>` | `plan=switch` then `switching terrain A -> B`: Eden restarts on B by itself and applies the order again. `ask` = the scenario holds work, press Retry. `missing`/`giveup` = a `[EEM] launch: failed world-...` line follows. |
+| Request sent | `[EEM] intentApply: start role=join server=ws://...` | After a `switch` this line appears only after the restart (a second `launch: eden-open`). |
+| In session | `[EEM] launch: in-session <sessionId>` | `launch: failed server-unreachable / refused / no-answer` names the cause. |
+
+What only a real launch confirms: that `-world=<Terrain> -editor` skips the menus on a modded terrain, and that the switch path (`plan=switch`) restarts Eden and then joins.

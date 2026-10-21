@@ -1,4 +1,4 @@
-# EEM - end-to-end click tests (launcher UI + in-game panel page).
+﻿# EEM - end-to-end click tests (launcher UI + in-game panel page).
 #
 # Drives the real launcher and addon/ui/panel.html in headless Edge (preinstalled
 # on windows-latest) through the DevTools protocol, against a real EEM server on
@@ -6,6 +6,14 @@
 # effect fails the run. Zero npm dependencies: node + Edge only.
 # It cannot say anything about the in-game rendering (CT_WEBBROWSER): only the
 # page logic, with a fake A3API answered by a Node shim playing the SQF side.
+#
+# ONE BROWSER PER JOB. The previous version ran 7 children (launcher + 6 panel
+# shards) inside ONE 4-vCPU runner: 7 Edge instances starting together starved it
+# and shards 1/6 and 6/6 died with "devtools http timeout" (run 38530704455).
+# Every control costs ~2.5 s of settle time, so the run is time-bound, not
+# CPU-bound, and the shards parallelise perfectly across runners: a matrix gives
+# each shard its own machine. The browser launcher also retries (3 attempts, 45 s
+# each) so a slow start on a busy runner is not a verdict.
 name: e2e
 on:
   pull_request:
@@ -15,24 +23,46 @@ on:
 
 jobs:
   ui-e2e:
+    name: ui-e2e (${{ matrix.name }})
     runs-on: windows-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: launcher, args: '--launcher' }
+          - { name: panel 1/6, args: '--panel --shard=0/6' }
+          - { name: panel 2/6, args: '--panel --shard=1/6' }
+          - { name: panel 3/6, args: '--panel --shard=2/6' }
+          - { name: panel 4/6, args: '--panel --shard=3/6' }
+          - { name: panel 5/6, args: '--panel --shard=4/6' }
+          - { name: panel 6/6, args: '--panel --shard=5/6' }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Click tests (launcher + panel)
+      - name: Click tests (${{ matrix.name }})
         shell: bash
-        run: node tests/e2e/ui.e2e.mjs --json=e2e-report.json
+        run: node tests/e2e/ui.e2e.mjs ${{ matrix.args }} --json=e2e-report.json
         env:
           EEM_E2E_BROWSER: 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
-      - name: Live-test peer against a stand-in game (no Arma)
-        shell: cmd
-        run: tools\test_live.bat --dry-run
+          EEM_E2E_TIMEOUT_MS: '1500000'   # 25 min hard cap, under timeout-minutes
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: e2e-report
+          name: e2e-report-${{ strategy.job-index }}
           path: e2e-report.json
           if-no-files-found: ignore
+
+  live-peer:
+    name: live-test peer (stand-in game, no Arma)
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - shell: cmd
+        run: tools\test_live.bat --dry-run

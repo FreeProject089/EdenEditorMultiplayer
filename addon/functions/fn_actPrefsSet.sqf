@@ -11,12 +11,16 @@
     params [["_a", createHashMap, [createHashMap]]];
     private _hasP = ("showPeers" in _a);
     private _hasT = ("toasts" in _a);
-    if (!_hasP && {!_hasT}) exitWith {
+    // activeOnly: ON = the others are drawn only while they edit or move (the old
+    // behaviour, they fade after 5 s of silence); OFF (default) = always visible.
+    private _hasA = ("activeOnly" in _a);
+    if (!_hasP && {!_hasT} && {!_hasA}) exitWith {
         ["bad-request", (["act.prefsEmpty"] call EEM_fnc_tr)] call EEM_fnc_actErr
     };
     private _vp = _a getOrDefault ["showPeers", true];
     private _vt = _a getOrDefault ["toasts", true];
-    if ((_hasP && {!(_vp isEqualType true)}) || {_hasT && {!(_vt isEqualType true)}}) exitWith {
+    private _va = _a getOrDefault ["activeOnly", false];
+    if ((_hasP && {!(_vp isEqualType true)}) || {_hasT && {!(_vt isEqualType true)}} || {_hasA && {!(_va isEqualType true)}}) exitWith {
         ["bad-value", (["act.prefsBadValue"] call EEM_fnc_tr)] call EEM_fnc_actErr
     };
     if (_hasP) then {
@@ -27,8 +31,13 @@
         missionNamespace setVariable ["EEM_toasts", _vt];
         profileNamespace setVariable ["EEM_toasts", _vt];
     };
+    if (_hasA) then {
+        missionNamespace setVariable ["EEM_presenceActiveOnly", _va];
+        profileNamespace setVariable ["EEM_presenceActiveOnly", _va];
+    };
     saveProfileNamespace;
     private _curP = missionNamespace getVariable ["EEM_showPeers", true];
     private _curT = missionNamespace getVariable ["EEM_toasts", true];
     diag_log text format ["[EEM] actPrefsSet: showPeers=%1 toasts=%2", _curP, _curT];
-    [createHashMapFromArray [["showPeers", _curP], ["toasts", _curT]]] call EEM_fnc_actOk
+    private _curA = missionNamespace getVariable ["EEM_presenceActiveOnly", false];
+    [createHashMapFromArray [["showPeers", _curP], ["toasts", _curT], ["activeOnly", _curA]]] call EEM_fnc_actOk

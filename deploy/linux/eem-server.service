@@ -1,0 +1,32 @@
+# EEM dedicated server as a systemd service (tar.gz layout).
+#   sudo useradd --system --home /var/lib/eem eem
+#   sudo mkdir -p /opt/eem /etc/eem
+#   sudo tar -xzf eem-server-<version>-linux.tar.gz --strip-components=1 -C /opt/eem
+#   sudo cp /opt/eem/eem-server.example.json /etc/eem/eem-server.json      # edit it
+#   head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n' | sudo tee /etc/eem/admin.token
+#   sudo chown root:eem /etc/eem/admin.token && sudo chmod 640 /etc/eem/admin.token
+#   sudo cp /opt/eem/eem-server.service /etc/systemd/system/ && sudo systemctl enable --now eem-server
+# With the standalone binary instead of node, change ExecStart to /opt/eem/eem-server-linux-x64 --config ...
+[Unit]
+Description=EEM dedicated server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=eem
+Group=eem
+# the data directory is /var/lib/eem (StateDirectory), whatever "dataDir" says in the config
+Environment=EEM_DATA=/var/lib/eem
+ExecStart=/usr/bin/node /opt/eem/eem-server.js --config /etc/eem/eem-server.json
+StateDirectory=eem
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=15
+KillSignal=SIGTERM
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

@@ -363,6 +363,7 @@ async function test(port: number): Promise<string> {
   const st = new FileLogStore(dir);
   const mk = (rev: number): Op => Object.assign(op('s1', 'c', 'e' + rev, 'entity.create', { position: [0, 0, 0] }), { revision: rev });
   st.append('s1', mk(1)); st.append('s1', mk(2));
+  st.flush(); // appends are batched per event-loop turn; this test writes the file by hand next
   fs.appendFileSync(st.fileFor('s1'), '{"operationId":"op_torn","clientId":"c","sess', 'utf8');
   const loaded: Op[] = st.load('s1');
   assert.strictEqual(loaded.length, 2, 'a torn last line drops only that line, got ' + loaded.length);
@@ -524,7 +525,7 @@ async function testIsolated(): Promise<string> {
   // -- frag capability, locks, idle GC --
   ({ srv, port } = await start({ dataDir: mkDir('frag'), lockTtlMs: 200, idleSessionMs: 400 }));
   const fs1 = 'sess_sec_frag';
-  const fa = await join(port, fs1, 'cli_fa');
+  const fa = await join(port, fs1, 'cli_fa', { allowInit: true });
   const fe = newEntId();
   for (let i = 0; i < 40; i++) {
     await submit(fa, op(fs1, 'cli_fa', fe + '_' + i, 'entity.create', { kind: 'Object', class: 'B_Soldier_F', position: [i, i, i], attrs: { name: 'unit number ' + i, init: 'x'.repeat(80) } }));

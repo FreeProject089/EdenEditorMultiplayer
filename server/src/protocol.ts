@@ -12,7 +12,7 @@ import type { ModEntry, Permissions, Role, SettingsInput, Visibility } from './t
 const PROTOCOL_VERSION = 1;
 
 // Must match addon CfgPatches EEM versionStr (see docs/COMPAT.md).
-const EEM_VERSION = '0.3.0';
+const EEM_VERSION = '0.4.0';
 function eemMajor(v: unknown): number | null {
   const m = String(v || '').match(/^(\d+)\./);
   return m ? parseInt(m[1], 10) : null;
@@ -26,6 +26,9 @@ const CLIENT_KINDS: Set<string> = new Set([
   // Desync auto-heal (additive): per-entity digest pages, then the authoritative
   // state of just the entities that differ.
   'sync.digests', 'sync.entities',
+  // Resync (additive): the whole folded state at the head, for a client that wants to
+  // reconcile its Eden against the server (create missing, delete extra, patch attributes).
+  'sync.full',
   'lobby.update', 'lobby.settings', 'lobby.role', 'lobby.kick',
   // Opens the web control surface in the OS browser. The Eden dialog does not
   // render it - there is no webview control in RscDisplayEEM - so the client
@@ -52,7 +55,7 @@ const MAX_HTTP_BODY_BYTES = 256 * 1024;
 const MAX_OP_JSON = 32 * 1024;
 const MAX_ID_LEN = 64;
 const MAX_KEY_LEN = 128;
-const MAX_ATTRS = 64;
+const MAX_ATTRS = 160;
 /** Server->client frames longer than this are fragmented for clients that
  *  advertised the `frag` capability (contract C2). */
 const FRAG_THRESHOLD = 7000;
@@ -210,6 +213,7 @@ function sanitizeSettings(input: unknown): SettingsInput {
   }
   if (typeof input.enforceMods === 'boolean') out.enforceMods = input.enforceMods;
   if (typeof input.strictLocks === 'boolean') out.strictLocks = input.strictLocks;
+  if (typeof input.allowInit === 'boolean') out.allowInit = input.allowInit;
   if (validVisibility(input.visibility)) out.visibility = input.visibility;
   const title = cleanText(input.title, 64);
   if (title !== undefined) out.title = title;
@@ -284,6 +288,82 @@ function extValueOk(v: unknown): boolean {
   return extScalar(v);
 }
 
+
+// Generic Eden attributes (additive): ANY attribute Eden knows for an entity, vanilla
+// or modded (inventory, loadout, vehicle appearance, module arguments, ...), travels
+// as an entity attribute keyed "a." + the Eden attribute name. The value is plain
+// data only: boolean, finite number, string, or an array of those nested at most 7
+// deep with at most 3000 values in all. An object, null or anything else is refused
+// with `op-bad-attrs`. They are folded, snapshotted and relayed, and kept out of the
+// convergence digest like "x." keys. `a._layer` carries the layer path of an entity.
+const GEN_KEY_RE = /^a\.[A-Za-z0-9_]{1,64}$/;
+function genValueOk(v: unknown): boolean {
+  let nodes = 0;
+  const walk = (x: unknown, depth: number): boolean => {
+    nodes += 1;
+    if (nodes > 3000 || depth > 7) return false;
+    if (typeof x === 'boolean') return true;
+    if (typeof x === 'number') return Number.isFinite(x) && Math.abs(x) < 1e12;
+    if (typeof x === 'string') return x.length <= 20000;
+    if (Array.isArray(x)) return x.every((e) => walk(e, depth + 1));
+    return false;
+  };
+  return walk(v, 0);
+}
+function attrKeyOk(k: string): boolean {
+  if (k.startsWith('x.')) return EXT_KEY_RE.test(k);
+  if (k.startsWith('a.')) return GEN_KEY_RE.test(k);
+  return true;
+}
+function attrValueOk(k: string, v: unknown): boolean {
+  if (k.startsWith('x.')) return extValueOk(v);
+  if (k.startsWith('a.')) return genValueOk(v);
+  return true;
+}
+
+// Code gate. Attributes whose value is SQF (init, condition, onActivation, statements,
+// scripts, ...) are only accepted while the session setting `allowInit` is on. The
+// clients enforce the same rule (EEM_allowInit); this is the server's own check so a
+// modified client cannot push code into a session that forbids it. Only a non-empty
+// STRING value can carry code, so a number or a boolean under a code-like name passes.
+const CODE_TOKENS = new Set(['init', 'condition', 'statement', 'statements', 'script', 'scripts', 'expression', 'code', 'onplace', 'oncreate', 'onload', 'ontimer', 'oneach']);
+const CODE_NAMES = new Set(['onactivation', 'ondeactivation']);
+function isCodeKey(key: string): boolean {
+  let name = key;
+  if (name.startsWith('x.') || name.startsWith('a.')) name = name.slice(2);
+  if (CODE_NAMES.has(name.toLowerCase())) return true;
+  // Split on camelCase and underscores so "unitInit" and "Module_Code" match while
+  // "description" (which merely contains "script") and "activationType" do not.
+  const tokens = name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase().split('_').filter((t) => t.length > 0);
+  return tokens.some((t) => CODE_TOKENS.has(t));
+}
+function codeValue(v: unknown): boolean {
+  if (typeof v === 'string') return v.length > 0;
+  if (Array.isArray(v)) return v.some((e) => codeValue(e));
+  return false;
+}
+/** True when the op writes SQF text into the mission (see the code gate above). */
+function opCarriesCode(op: { type?: unknown; payload?: unknown }): boolean {
+  const p = op.payload;
+  if (!isObject(p)) return false;
+  const q = p as Record<string, unknown>;
+  switch (op.type) {
+    case 'entity.create': {
+      if (!isObject(q.attrs)) return false;
+      const a = q.attrs as Record<string, unknown>;
+      return Object.keys(a).some((k) => isCodeKey(k) && codeValue(a[k]));
+    }
+    case 'entity.attribute':
+      return typeof q.key === 'string' && q.remove !== true && isCodeKey(q.key) && codeValue(q.value);
+    case 'mission.attribute':
+      return typeof q.key === 'string' && isCodeKey(q.key) && codeValue(q.value);
+    case 'undo.inverse':
+      return isObject(q.inverse) ? opCarriesCode(q.inverse as { type?: unknown; payload?: unknown }) : false;
+    default:
+      return false;
+  }
+}
+
 /** Per-type payload validation. `inner` is true for the op wrapped by an
  *  undo.inverse: that inner op may not itself be an undo.inverse, which is
  *  what bounds the recursion. Returns an error code or null. */
@@ -294,7 +374,7 @@ function validatePayload(type: string, payload: unknown, inner?: boolean): strin
   }
   if (!isObject(payload)) return 'op-bad-payload';
   const p = payload as Record<string, unknown>;
-  if (!depthOk(p, 6)) return 'op-bad-payload';
+  if (!depthOk(p, 12)) return 'op-bad-payload';
   switch (type) {
     case 'entity.create': {
       if (!optString(p, 'kind', 32) || !optString(p, 'class', MAX_KEY_LEN)) return 'op-bad-payload';
@@ -310,7 +390,7 @@ function validatePayload(type: string, payload: unknown, inner?: boolean): strin
         if (keys.length > MAX_ATTRS) return 'op-bad-attrs';
         for (const k of keys) {
           if (k.length === 0 || k.length > MAX_KEY_LEN || FORBIDDEN_KEYS.has(k)) return 'op-bad-attrs';
-          if (k.startsWith('x.') && (!EXT_KEY_RE.test(k) || !extValueOk((p.attrs as Record<string, unknown>)[k]))) return 'op-bad-attrs';
+          if (!attrKeyOk(k) || !attrValueOk(k, (p.attrs as Record<string, unknown>)[k])) return 'op-bad-attrs';
         }
       }
       return null;
@@ -324,10 +404,8 @@ function validatePayload(type: string, payload: unknown, inner?: boolean): strin
     case 'entity.attribute': {
       if (!boundedString(p.key, MAX_KEY_LEN) || p.key.length === 0 || FORBIDDEN_KEYS.has(p.key)) return 'op-bad-attrs';
       if (p.remove !== undefined && typeof p.remove !== 'boolean') return 'op-bad-payload';
-      if (p.key.startsWith('x.')) {
-        if (!EXT_KEY_RE.test(p.key)) return 'op-bad-attrs';
-        if (p.remove !== true && !extValueOk(p.value)) return 'op-bad-attrs';
-      }
+      if (!attrKeyOk(p.key)) return 'op-bad-attrs';
+      if (p.remove !== true && !attrValueOk(p.key, p.value)) return 'op-bad-attrs';
       return null;
     }
     case 'entity.type': {
@@ -417,7 +495,7 @@ function errorFrame(code: string, detail?: string): string {
 module.exports = {
   PROTOCOL_VERSION, EEM_VERSION, eemMajor, CLIENT_KINDS, OP_TYPES,
   MAX_FRAME_BYTES, MAX_HTTP_BODY_BYTES, MAX_OP_JSON, MAX_ID_LEN, FRAG_THRESHOLD, MAX_SESSION_ID_LEN, SESSION_ID_RE,
-  validatePayload, FORBIDDEN_KEYS,
+  validatePayload, FORBIDDEN_KEYS, opCarriesCode, isCodeKey, GEN_KEY_RE,
   ROLES, DEFAULT_PERMISSIONS, OP_PERMISSION,
   CODE_ALPHABET, CODE_RE, BRANCH_RE, MAX_PLAYERS_PER_SESSION,
   validateEnvelope, validateOp, errorFrame, isObject, cleanText,

@@ -21,7 +21,7 @@ exports.writeZip = function (entries, when) {
   for (const e of entries) {
     const name = Buffer.from(e.name, 'utf8');
     const raw = e.data;
-    const comp = zlib.deflateRawSync(raw, { level: 9 });
+    const comp = zlib.deflateRawSync(raw, { level: e.level || 9 });
     const useDeflate = comp.length < raw.length;
     const body = useDeflate ? comp : raw;
     const crc = zlib.crc32(raw) >>> 0;
@@ -32,10 +32,10 @@ exports.writeZip = function (entries, when) {
     lh.writeUInt16LE(name.length, 26); lh.writeUInt16LE(0, 28);
     parts.push(lh, name, body);
     const ch = Buffer.alloc(46);
-    ch.writeUInt32LE(0x02014b50, 0); ch.writeUInt16LE(20, 4); ch.writeUInt16LE(20, 6); ch.writeUInt16LE(0x0800, 8);
+    ch.writeUInt32LE(0x02014b50, 0); ch.writeUInt16LE(e.mode ? (3 << 8) | 20 : 20, 4); ch.writeUInt16LE(20, 6); ch.writeUInt16LE(0x0800, 8);
     ch.writeUInt16LE(useDeflate ? 8 : 0, 10); ch.writeUInt16LE(time, 12); ch.writeUInt16LE(date, 14);
     ch.writeUInt32LE(crc, 16); ch.writeUInt32LE(body.length, 20); ch.writeUInt32LE(raw.length, 24);
-    ch.writeUInt16LE(name.length, 28); ch.writeUInt32LE(offset, 42);
+    ch.writeUInt16LE(name.length, 28); if (e.mode) ch.writeUInt32LE(((0o100000 | e.mode) << 16) >>> 0, 38); ch.writeUInt32LE(offset, 42);
     central.push(ch, name);
     offset += lh.length + name.length + body.length;
   }
@@ -46,7 +46,7 @@ exports.writeZip = function (entries, when) {
   return Buffer.concat(parts.concat([cd, end]));
 };
 
-/** Returns [{ name, size, csize, data() }]; data() inflates and checks the CRC. */
+/** Entries may carry mode (unix permission bits, kept in the external attributes) and level (deflate level). Returns [{ name, size, csize, mode, data() }]; data() inflates and checks the CRC. */
 exports.readZip = function (buf) {
   let eocd = -1;
   for (let i = buf.length - 22; i >= 0 && i > buf.length - 70000; i--) {
@@ -64,9 +64,10 @@ exports.readZip = function (buf) {
     const size = buf.readUInt32LE(p + 24);
     const nl = buf.readUInt16LE(p + 28), xl = buf.readUInt16LE(p + 30), cl = buf.readUInt16LE(p + 32);
     const lho = buf.readUInt32LE(p + 42);
+    const host = buf.readUInt16LE(p + 4) >> 8, mode = host === 3 ? (buf.readUInt32LE(p + 38) >>> 16) & 0o7777 : null;
     const name = buf.toString('utf8', p + 46, p + 46 + nl);
     out.push({
-      name, size, csize,
+      name, size, csize, mode,
       data() {
         const lnl = buf.readUInt16LE(lho + 26), lxl = buf.readUInt16LE(lho + 28);
         const start = lho + 30 + lnl + lxl;

@@ -68,8 +68,10 @@ async function openBranches(page) {
   for (let i = 0; i < 60 && !(await page.eval("!!document.querySelector('#f-bname')")); i += 1) await sleep(100);
 }
 
+// The quick-action bar (#qa) repeats some data-act values (call:lobby.create opens a dialog,
+// call:snapshot.save saves with no label). A flow means the control of the VIEW, so #qa is skipped.
 async function clickSel(page, sel) {
-  const p = await page.eval(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null; e.scrollIntoView({ block: 'center' }); const b = e.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()`);
+  const p = await page.eval(`(() => { const e = Array.from(document.querySelectorAll(${JSON.stringify(sel)})).find((x) => !x.closest('#qa')) || null; if (!e) return null; e.scrollIntoView({ block: 'center' }); const b = e.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()`);
   need(p, 'no element for ' + sel);
   await page.clickAt(p.x, p.y);
 }
@@ -201,7 +203,7 @@ const noReconnect = (shim, n, what) => {
 /** No busy button and no "Loading..." anywhere in the page. */
 const idle = (page) => page.eval(`(() => !document.querySelector('[aria-busy="true"]') && !/${LOADING}/.test(document.body.innerText))()`);
 const rowOf = (text) => `Array.from(document.querySelectorAll('table tr, #hist-list li')).find((r) => r.textContent.includes(${JSON.stringify(text)}))`;
-const have = (page, sel) => until('the view shows ' + sel, () => page.eval(`!!document.querySelector(${JSON.stringify(sel)})`), END_MS);
+const have = (page, sel) => until('the view shows ' + sel, () => page.eval(`Array.from(document.querySelectorAll(${JSON.stringify(sel)})).some((x) => !x.closest('#qa'))`), END_MS);
 const rid = () => Math.random().toString(16).slice(2, 6);
 /** Records every text the page ever shows (messages, toasts), so a success that flashes and goes is still seen. */
 const watch = (page) => page.eval(`(() => { window.__seen = []; if (window.__mo) window.__mo.disconnect(); const inBox = (n) => { const e = n && (n.nodeType === 1 ? n : n.parentElement); return !!(e && e.closest && e.closest('#toasts, .msg')); }; window.__mo = new MutationObserver((ms) => { ms.forEach((m) => { if (!inBox(m.target)) return; if (m.type === 'characterData') window.__seen.push(m.target.textContent || ''); else m.addedNodes.forEach((n) => window.__seen.push(n.textContent || '')); }); }); window.__mo.observe(document.body, { childList: true, subtree: true, characterData: true }); return 0; })()`);
@@ -299,7 +301,7 @@ function lagFlows() {
       await clickSel(page, '[data-e2e-x]');
       await clickSel(page, '[data-act="local:dlg-ok"]');
       await until('the row of ' + name + ' is the current one', () => isHere(name), END_MS);
-      await sawYes(page, /Now on branch/, 'the switch confirmation');
+      await sawYes(page, /You are now working on/, 'the switch confirmation');
       await until('idle', () => idle(page), END_MS);
       await until('Switch button on main', () => tag('main', 'confirm:branch.switch'), END_MS);
       await clickSel(page, '[data-e2e-x]');
@@ -309,15 +311,15 @@ function lagFlows() {
       await clickSel(page, '[data-e2e-x]');
       await clickSel(page, '[data-act="local:dlg-ok"]');
       await until('the branch row is gone', () => page.eval(`!(${rowOf(name)})`), END_MS);
-      await sawYes(page, new RegExp('Branch ' + name + ' deleted'), 'the delete confirmation');
+      await sawYes(page, new RegExp('Copy ' + name + ' deleted'), 'the delete confirmation');
       await until('idle', () => idle(page), END_MS);
     }),
     t('Lag: a created branch shows success only on the server confirmation', async ({ page, shim }) => {
       await loadPanel(page, 'git'); await openBranches(page); await watch(page);
       const name = 'lag-c-' + rid();
       await createVia(page, name);
-      await sawYes(page, new RegExp('Branch ' + name + ' created'), 'the success message');
-      await sawYes(page, /Creating branch/, 'the pending message');
+      await sawYes(page, new RegExp('Copy ' + name + ' made'), 'the success message');
+      await sawYes(page, /Making the copy/, 'the pending message');
     }),
     t('Lag: creating an existing branch is refused and never says created', async ({ page }) => {
       await loadPanel(page, 'git'); await openBranches(page);
@@ -328,7 +330,7 @@ function lagFlows() {
       await clickSel(page, '[data-act="call:branch.create"]');
       await sawYes(page, /branch-exists/, 'the server refusal');
       await until('nothing is busy', () => idle(page), END_MS);
-      await sawNot(page, new RegExp('Branch ' + name + ' created'), 'Branch created');
+      await sawNot(page, new RegExp('Copy ' + name + ' made'), 'Copy made');
     }),
     t('Lag: a silent server ends creation with "no answer", not success', async ({ page, shim }) => {
       await loadPanel(page, 'git'); await openBranches(page);
@@ -341,7 +343,7 @@ function lagFlows() {
         await clickSel(page, '[data-act="call:branch.create"]');
         await sawYes(page, /No answer from the server/, 'the page says the server did not answer', 17000);
         await until('nothing is busy', () => idle(page), END_MS);
-        await sawNot(page, new RegExp('Branch ' + name + ' created'), 'Branch created');
+        await sawNot(page, new RegExp('Copy ' + name + ' made'), 'Copy made');
       } finally { shim.mute = null; }
     }),
     t('Lag: a saved snapshot shows success only on the server confirmation', async ({ page }) => {
@@ -350,7 +352,7 @@ function lagFlows() {
       const label = 'lag-ss-' + rid();
       await setField(page, '#f-slabel', label);
       await clickSel(page, '[data-act="call:snapshot.save"]');
-      await sawYes(page, new RegExp('Snapshot saved: ' + label), 'the success message');
+      await sawYes(page, new RegExp('Version saved: ' + label), 'the success message');
       await until('the snapshot row', () => page.eval(`!!(${rowOf(label)})`), END_MS);
     }),
     t('Lag: a refused snapshot save never says saved', async ({ page, shim }) => {
@@ -362,7 +364,7 @@ function lagFlows() {
         await clickSel(page, '[data-act="call:snapshot.save"]');
         await sawYes(page, /unknown-session/, 'the server refusal');
         await until('nothing is busy', () => idle(page), END_MS);
-        await sawNot(page, /Snapshot saved/, 'Snapshot saved');
+        await sawNot(page, /Version saved/, 'Version saved');
       } finally { shim.rewrite = null; }
     }),
     t('Lag: restoring a snapshot shows success on confirmation, a refusal shows none', async ({ page, shim, seeded }) => {
@@ -378,7 +380,7 @@ function lagFlows() {
       await rowAct(page, lab0, 'confirm:snapshot.restore');
       await sawYes(page, /op-denied/, 'the op-denied refusal for an editor');
       await until('idle', () => idle(page), END_MS);
-      await sawNot(page, /Snapshot r\d+ restored/, 'Snapshot restored');
+      await sawNot(page, /Back at version/, 'Back at version');
       // Now allowed: the host makes the client an admin.
       seeded.host.send({ kind: 'lobby.role', sessionId: seeded.sid, clientId: shim.clientId, role: 'admin' });
       await sleep(400);
@@ -394,7 +396,7 @@ function lagFlows() {
       await until('idle', () => idle(page), END_MS);
       await watch(page);
       await rowAct(page, label, 'confirm:snapshot.restore');
-      await sawYes(page, /Snapshot r\d+ restored/, 'the restore success (or a refusal: ' + shim.serverErrors.slice(-2).join('|') + ')');
+      await sawYes(page, /Back at version/, 'the restore success (or a refusal: ' + shim.serverErrors.slice(-2).join('|') + ')');
       await until('idle', () => idle(page), END_MS);
       shim.rewrite = (m) => (m.kind === 'snapshot.restore' ? Object.assign({}, m, { revision: 987654 }) : m);
       try {
@@ -402,7 +404,7 @@ function lagFlows() {
         await rowAct(page, label, 'confirm:snapshot.restore');
         await sawYes(page, /no-snapshot/, 'the server refusal');
         await until('idle', () => idle(page), END_MS);
-        await sawNot(page, /Snapshot r\d+ restored/, 'Snapshot restored');
+        await sawNot(page, /Back at version/, 'Back at version');
       } finally { shim.rewrite = null; }
       }
     }),
@@ -416,7 +418,7 @@ function lagFlows() {
         await rowAct(page, name, 'confirm:branch.switch');
         await sawYes(page, /unknown-branch/, 'the server refusal');
         await until('idle', () => idle(page), END_MS);
-        await sawNot(page, /Now on branch/, 'Now on branch');
+        await sawNot(page, /You are now working on/, 'You are now working on');
       } finally { shim.rewrite = null; }
     }),
     t('Lag: a refused delete (branch with children) never says deleted', async ({ page, shim }) => {
@@ -430,7 +432,7 @@ function lagFlows() {
       await rowAct(page, parent, 'confirm:branch.delete');
       await sawYes(page, /branch-has-children/, 'the server refusal');
       await until('idle', () => idle(page), END_MS);
-      await sawNot(page, new RegExp('Branch ' + parent + ' deleted'), 'Branch deleted');
+      await sawNot(page, new RegExp('Copy ' + parent + ' deleted'), 'Copy deleted');
       need(await page.eval(`!!(${rowOf(parent)})`), 'the refused branch vanished from the table');
     }),
     t('Lag: two actions in flight, only one refused -> the other still ends with success', async ({ page, shim }) => {
@@ -447,9 +449,9 @@ function lagFlows() {
         await clickSel(page, '[data-act="call:branch.create"]');
         await rowAct(page, other, 'confirm:branch.switch');
         await sawYes(page, /unknown-branch/, 'the refusal of the switch');
-        await sawYes(page, new RegExp('Branch ' + name + ' created'), 'the create ends with success although another action was refused');
+        await sawYes(page, new RegExp('Copy ' + name + ' made'), 'the create ends with success although another action was refused');
         await until('idle', () => idle(page), END_MS);
-        await sawNot(page, /Now on branch/, 'Now on branch');
+        await sawNot(page, /You are now working on/, 'You are now working on');
         need(shim.sent.some((m) => m.kind === 'branch.create' && typeof m.reqId === 'string'), 'the create carried no reqId');
       } finally { shim.rewrite = null; }
     }),
@@ -482,7 +484,7 @@ function historyFlows() {
     await have(page, '#hist-list li');
     await until('nothing is busy or loading', () => idle(page), END_MS);
   };
-  const rowsText = (page) => page.eval(`Array.from(document.querySelectorAll('#hist-list li:not(.snapm)')).map((li) => li.textContent.replace(/\\s+/g, ' ').trim())`);
+  const rowsText = (page) => page.eval(`Array.from(document.querySelectorAll('#hist-list li:not(.snapm):not(.nowm):not(.empty)')).map((li) => li.textContent.replace(/\\s+/g, ' ').trim())`);
   return [
     t('Lag: History lists the real authors and ops, filters by author and kind, and ends', async ({ page, shim, stack, seeded }) => {
       seeded.bravo.submit(seeded.ents[1], 'entity.transform', { position: [130, 100, 0] });
@@ -508,7 +510,7 @@ function historyFlows() {
       await clickSel(page, '[data-act="local:hist-kind-create"]');
       const made = await rowsText(page);
       need(made.length === ops.filter((o) => o.type === 'entity.create').length, 'the Created filter shows ' + made.length + ' rows');
-      need(made.every((r) => /Created/.test(r)), 'the Created filter kept a row that is not a creation');
+      need(made.every((r) => /Added/.test(r)), 'the Added filter kept a row that is not a creation');
       await until('idle', () => idle(page), END_MS);
       need(await kept(page), 'the page was reloaded');
       noReconnect(shim, n0, 'history');
@@ -533,7 +535,7 @@ function historyFlows() {
       await until('idle', () => idle(page), END_MS);
       const rows = await page.eval(`Array.from(document.querySelectorAll('#hist-entity li')).map((li) => li.textContent.replace(/\\s+/g, ' ').trim())`);
       need(rows.length === expect.length, 'the object history has ' + rows.length + ' rows, the log ' + expect.length);
-      need(rows[0].includes('r' + expect[expect.length - 1].revision), 'the newest change is not first: ' + rows[0]);
+      need(rows[0].includes('#' + expect[expect.length - 1].revision), 'the newest change is not first: ' + rows[0]);
       need(/Bravo/.test(rows[0]) && /Moved/.test(rows[0]), 'the last change of the object was Bravo moving it: ' + rows[0]);
       need(shim.log.some((c) => c.name === 'selection'), 'no selection CALL');
       // an id the server never saw is an empty history, not an error

@@ -2,6 +2,8 @@
 # Or let the helper create deploy/.env (random admin token) and start it:
 #   tools/docker_up.sh   |   tools\docker_up.bat
 # Settings live in deploy/.env (copy deploy/.env.example). It is never committed.
+# Compose reads deploy/.env by itself because it sits next to this file; from another folder
+# add:  --env-file deploy/.env
 services:
   eem:
     build:

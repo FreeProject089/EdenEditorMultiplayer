@@ -3,7 +3,7 @@
     python tools/gen_logo.py
 
 The artwork is cropped to its bounding box, padded to a square with a small margin,
-and written as uncompressed ARGB8888 PAA (tools/png_to_paa.py):
+and written as DXT5 PAA (tools/png_to_paa.py; ARGB8888 was not accepted by the mod list):
     addon/data/logo_ca.paa        128  toolbar button, main-menu button picture
     tools/mod/logo.paa            256  mod list picture
     tools/mod/logo_over.paa       256  mod list picture (hover)

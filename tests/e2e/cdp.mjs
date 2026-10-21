@@ -29,7 +29,7 @@ export function findBrowser() {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-function getJson(port, route) {
+function getJson(port, route, timeoutMs = 4000) {
   return new Promise((resolve, reject) => {
     const r = http.get({ host: '127.0.0.1', port, path: route }, (res) => {
       let raw = '';
@@ -37,7 +37,7 @@ function getJson(port, route) {
       res.on('end', () => { try { resolve(JSON.parse(raw)); } catch (e) { reject(e); } });
     });
     r.on('error', reject);
-    r.setTimeout(4000, () => r.destroy(new Error('devtools http timeout')));
+    r.setTimeout(timeoutMs, () => r.destroy(new Error('devtools http timeout')));
   });
 }
 
@@ -123,6 +123,7 @@ export class Browser {
         res.on('end', () => { try { resolve(JSON.parse(raw)); } catch (e) { reject(e); } });
       });
       r.on('error', reject);
+      r.setTimeout(30000, () => r.destroy(new Error('devtools new-tab timeout')));
       r.end();
     });
     const ws = new WebSocket(t.webSocketDebuggerUrl);
@@ -147,9 +148,12 @@ export class Browser {
   }
 }
 
-export async function launchBrowser() {
-  const exe = findBrowser();
-  if (!exe) throw new Error('no Edge/Chrome found (set EEM_E2E_BROWSER=<path to msedge.exe or chrome.exe>)');
+/**
+ * One start attempt. On a loaded runner (several browsers starting at once on 4 vCPU)
+ * Edge can take well over the 4 s a steady-state DevTools call gets, so startup has its
+ * own long timeouts; launchBrowser retries the whole attempt with a fresh profile.
+ */
+async function launchOnce(exe, startMs) {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'eem-e2e-browser-'));
   const child = spawn(exe, [
     '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
@@ -159,16 +163,38 @@ export async function launchBrowser() {
   ], { stdio: 'ignore', windowsHide: true });
   let dead = false;
   child.on('exit', () => { dead = true; });
+  const fail = (msg) => {
+    try { child.kill(); } catch (_) { /* gone */ }
+    if (process.platform === 'win32' && child.pid) { try { spawnSync('taskkill', ['/T', '/F', '/PID', String(child.pid)], { stdio: 'ignore' }); } catch (_) { /* gone */ } }
+    try { fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch (_) { /* best effort */ }
+    return new Error(msg);
+  };
   // With port 0 the browser writes the port it chose to DevToolsActivePort.
   const portFile = path.join(profile, 'DevToolsActivePort');
   const t0 = Date.now();
   let port = 0;
   while (!port) {
-    if (dead) throw new Error('browser exited before opening DevTools');
-    if (Date.now() - t0 > 20000) { try { child.kill(); } catch (_) { /* gone */ } throw new Error('browser did not open DevTools within 20 s'); }
+    if (dead) throw fail('browser exited before opening DevTools');
+    if (Date.now() - t0 > startMs) throw fail(`browser did not open DevTools within ${Math.round(startMs / 1000)} s`);
     try { port = parseInt(fs.readFileSync(portFile, 'utf8').split(/\r?\n/)[0], 10) || 0; } catch (_) { /* not yet */ }
     if (!port) await sleep(100);
   }
-  await getJson(port, '/json/version');
+  try { await getJson(port, '/json/version', startMs); } catch (e) { throw fail('devtools did not answer: ' + e.message); }
   return new Browser(child, port, profile);
+}
+
+export async function launchBrowser() {
+  const exe = findBrowser();
+  if (!exe) throw new Error('no Edge/Chrome found (set EEM_E2E_BROWSER=<path to msedge.exe or chrome.exe>)');
+  const attempts = Math.max(1, Number(process.env.EEM_E2E_BROWSER_ATTEMPTS) || 3);
+  const startMs = Number(process.env.EEM_E2E_BROWSER_START_MS) || 45000;
+  let last = null;
+  for (let i = 1; i <= attempts; i += 1) {
+    try { return await launchOnce(exe, startMs); } catch (e) {
+      last = e;
+      console.error(`browser start attempt ${i}/${attempts} failed: ${e.message}`);
+      await sleep(1000 * i);
+    }
+  }
+  throw last;
 }

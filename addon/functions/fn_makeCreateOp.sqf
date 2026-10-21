@@ -40,6 +40,13 @@
             _attrs set [("x." + (_x select 0)), (_x select 1)];
         } forEach (_dump select 6);
     };
+    // Generic attributes (inventory, loadout, vehicle appearance, module settings, layer):
+    // every syncable Eden attribute of the entity, "a." + name, so a paste or a
+    // duplicate reaches the others complete. Bounded in genForCreate; what does not fit
+    // follows as attribute ops (fn_genCapture).
+    {
+        _attrs set [_x, _y];
+    } forEach ([_entity, _edenKind, (_dump select 2), _uuid] call EEM_fnc_genForCreate);
     // A waypoint is created inside its group: carry the group uuid so a receiver
     // can create it there (applyCreateWaypoint) without waiting for the Group link.
     if (_edenKind == "Waypoint") then {

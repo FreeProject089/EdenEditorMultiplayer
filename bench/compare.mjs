@@ -8,6 +8,8 @@
 //   --min-samples <5>  repeats per side before a metric is compared at all
 //   --strict           regressions (not only failures) give exit code 1
 //   --ignore-env       compare even when platform/cpu count differ
+//   --strict-timing    a latency/throughput 'fail' fails the run (default: warning only;
+//                      bytes, correctness and lost/duplicated ops always fail)
 //
 // WHAT COUNTS
 // A metric only regresses when its median moved by more than the noise band
@@ -64,6 +66,8 @@ const fail = parseFloat(arg('--fail', '1.0'));
 const minSamples = parseInt(arg('--min-samples', String(stats.MIN_SAMPLES)), 10);
 const strict = has('--strict');
 const ignoreEnv = has('--ignore-env');
+// Timing metrics are advisory by default (see stats.cjs METRICS): a shared runner is too noisy to fail on.
+const strictTiming = has('--strict-timing') || has('--strict');
 const summaryPath = arg('--summary', '');
 
 const lines = [];
@@ -120,6 +124,7 @@ for (const [key, c] of cur) {
     const r = stats.compareMetric(pm, cm, { better: def.better, absFloor: def.absFloor, warn, fail, minSamples });
     if (r.status === 'insufficient') { rows.push(`| ${key} | ${name} | ${pm.median} | ${cm.median} | - | ${r.note} |`); continue; }
     let verdict = r.status;
+    if (r.status === 'fail' && !def.deterministic && !strictTiming) { r.status = 'regression'; r.note = 'timing: advisory'; }
     if (!enforce && (r.status === 'fail' || r.status === 'regression')) verdict = r.status + ' (not enforced)';
     else if (r.status === 'fail') { failures += 1; verdict = '**FAIL**'; }
     else if (r.status === 'regression') { regressions += 1; verdict = '**REGRESSION**'; }

@@ -28,6 +28,9 @@ const { installMod, uninstallMod, modStatus, initServerData, serverDataDir, modA
   modArg(root: string, modName?: string): string;
   findArma(extra?: string): { ok: boolean; found: string | null; exe: string | null; candidates: string[] };
 } = require('../launcher/src/install.ts');
+const { findArmaAll }: {
+  findArmaAll(o?: { drives?: string[]; steamRoots?: string[]; bohemia?: string[]; deadlineMs?: number }): { path: string; drive: string; version: string | null; steamMain: boolean; source: string }[];
+} = require('../launcher/src/install.ts');
 
 /** Fake game root: an arma3_x64.exe so findArma can accept it, plus build/. */
 function makeRoot(tag: string): string {
@@ -309,6 +312,36 @@ async function test(): Promise<string> {
     fs.rmSync(path.dirname(game), { recursive: true, force: true });
     const none = findArma(path.join(os.tmpdir(), 'eem-nope-here'));
     assert.ok(Array.isArray(none.candidates), 'a failed detection still returns candidates');
+  }
+
+  // ---- several installs: every one is found, Steam main first, no duplicates -------
+  {
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'eem-multi-'));
+    const mk = (p: string): string => { fs.mkdirSync(p, { recursive: true }); fs.writeFileSync(path.join(p, 'arma3_x64.exe'), ''); return p; };
+    const steam = path.join(base, 'Steam');
+    const main = mk(path.join(steam, 'steamapps', 'common', 'Arma 3'));
+    const lib2 = path.join(base, 'lib2');
+    const viaLib = mk(path.join(lib2, 'steamapps', 'common', 'Arma 3'));
+    const vdf = ['"libraryfolders"', '{', '\t"1"', '\t{', '\t\t"path"\t\t"' + lib2.split('\\').join('\\\\') + '"', '\t}', '}', ''].join('\n');
+    fs.writeFileSync(path.join(steam, 'steamapps', 'libraryfolders.vdf'), vdf);
+    fs.writeFileSync(path.join(steam, 'steamapps', 'appmanifest_107410.acf'), ['"AppState"', '{', '\t"buildid"\t\t"12345"', '}', ''].join('\n'));
+    const drive = path.join(base, 'X');
+    const scanned = mk(path.join(drive, 'SteamLibrary', 'steamapps', 'common', 'Arma 3'));
+    const games = mk(path.join(drive, 'Games', 'Arma 3'));
+    const boh = mk(path.join(base, 'Bohemia', 'Arma 3'));
+    fs.mkdirSync(path.join(drive, 'Steam', 'steamapps', 'common', 'Arma 3'), { recursive: true }); // folder without the exe: not an install
+    const all = findArmaAll({ drives: [drive], steamRoots: [steam], bohemia: [boh, boh] });
+    const paths = all.map((x) => x.path.toLowerCase());
+    for (const want of [main, viaLib, scanned, games, boh]) assert.ok(paths.includes(path.normalize(want).toLowerCase()), 'found ' + want);
+    assert.strictEqual(all.length, 5, 'exactly the five real installs, the exe-less folder and the duplicate are not listed');
+    assert.strictEqual(all[0].path.toLowerCase(), path.normalize(main).toLowerCase(), 'the Steam main install comes first');
+    assert.strictEqual(all[0].steamMain, true, 'and is flagged as the Steam main install');
+    assert.strictEqual(all[0].version, 'build 12345', 'the Steam build id is the version when readable');
+    assert.strictEqual(all.filter((x) => x.steamMain).length, 1, 'only one is the Steam main install');
+    assert.strictEqual(all.find((x) => x.path === path.normalize(games))?.source, 'drive-scan', 'drive scan results say so');
+    assert.deepStrictEqual(findArmaAll({ drives: [], steamRoots: [], bohemia: [] }), [], 'nothing found is an empty list');
+    assert.deepStrictEqual(findArmaAll({ drives: [drive], steamRoots: [], bohemia: [], deadlineMs: -1 }), [], 'a spent time budget stops the drive scan');
+    fs.rmSync(base, { recursive: true, force: true });
   }
 
   // ---- Workshop readiness of the repo itself ---------------------------

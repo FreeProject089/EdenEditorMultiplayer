@@ -26,6 +26,8 @@ export interface JoinOk {
   sessionId: string;
   mods: ModEntry[];
   missing: ModEntry[];
+  /** D1: the joiner asked to be detached (different terrain, no op traffic). */
+  detached?: boolean;
 }
 /** Result of checkJoin when the join is denied. */
 export interface JoinFail {
@@ -87,7 +89,8 @@ function publicLobbyState(session: SessionState): WsMessage {
     clients: Array.from(session.clients.entries()).map(([id, c]) => ({
       clientId: id, name: c.name, role: c.role, ready: !!c.ready,
       connected: !!c.connected, lastSeen: c.lastSeen || 0,
-      color: clientColor(session, id)
+      color: clientColor(session, id),
+      detached: c.detached ? true : undefined
     })),
     testProposal: session.testProposal ? {
       id: session.testProposal.id, mode: session.testProposal.mode,
@@ -150,7 +153,10 @@ function checkJoin(store: { get(id: string): SessionState | undefined; getByCode
     // the client can tell the user what to load.
     const wantWorld = typeof msg.world === 'string' ? msg.world.trim() : '';
     const haveWorld = session.settings.world || session.settings.map || '';
-    if (wantWorld && haveWorld && wantWorld.toLowerCase() !== haveWorld.toLowerCase()) {
+    // D1: a joiner that says `detached: true` accepts to stay out of the mission (no ops in
+    // either direction), so neither the terrain nor the mods can matter to it.
+    const detached = msg.detached === true;
+    if (!detached && wantWorld && haveWorld && wantWorld.toLowerCase() !== haveWorld.toLowerCase()) {
       return {
         ok: false, code: 'world-mismatch',
         detail: `this session is on terrain "${haveWorld}", you have "${wantWorld}"`,
@@ -160,14 +166,14 @@ function checkJoin(store: { get(id: string): SessionState | undefined; getByCode
     }
     // Mod enforcement.
     const missing = missingMods(session.settings.requiredMods, mods);
-    if (session.settings.enforceMods && missing.length > 0) {
+    if (!detached && session.settings.enforceMods && missing.length > 0) {
       return {
         ok: false, code: 'missing-mods',
         detail: missing.map((m) => m.name).join(', '),
         missing: missing.map((m) => ({ name: m.name, version: m.version || '', workshopId: m.workshopId || '' }))
       };
     }
-    return { ok: true, session, isNew: false, sessionId, mods, missing };
+    return { ok: true, session, isNew: false, sessionId, mods, missing, detached };
   }
 
   // Implicit create via join (back-compat): brand-new session.

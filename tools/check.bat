@@ -91,6 +91,7 @@ REM and fails when the committed file is stale (it would otherwise be packed
 REM into the PBO unnoticed). The bridge test runs the panel's JS-to-SQF contract.
 node tools\gen_panel.cjs --check || set FAILED=1
 node tools\panel_bridge.test.mjs || set FAILED=1
+node tools\cmdref.test.mjs || set FAILED=1
 REM Dialog geometry (overlap, overflow, EN+FR text fit). Python is optional for
 REM check.bat, so it is skipped with a notice when there is no working python
 REM (the Windows Store stub answers `python` but runs nothing).

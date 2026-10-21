@@ -66,6 +66,7 @@ export async function startStack({ launcher = true } = {}) {
       armaPath: stack.arma.exe,
       modPath: '@EEM',
       dataDir: path.join(tmp, 'launcher'),
+      adminTokenDir: path.join(tmp, 'eem-home'), // never the real %LOCALAPPDATA%\EEM
       spawn: (cmd, args) => { stack.spawned.push({ cmd, args }); return { pid: 0, unref() {} }; },
       openUrl: (u) => { stack.opened.push(u); },
       openPath: (p) => { stack.openedPaths.push(p); },

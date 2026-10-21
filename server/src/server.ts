@@ -21,7 +21,7 @@ const { listLobbies, versionInfo }: {
 /** Server build version. Distinct from EEM_VERSION, which is the ADDON version
  *  the wire protocol expects: the two move independently, and the launcher
  *  shows both so a mismatch is diagnosable without a RPT. */
-const SERVER_VERSION = '0.3.0';
+const SERVER_VERSION = '0.4.0';
 
 const { SessionStore, publicSettings, applySettings, sessionMeta, applyMeta, rebuildBranchRefs }: {
   SessionStore: new () => SessionStoreLike;
@@ -37,7 +37,7 @@ const { SessionStore, publicSettings, applySettings, sessionMeta, applyMeta, reb
 } = require('./session.ts');
 const {
   PROTOCOL_VERSION, EEM_VERSION, validateEnvelope, validateOp, OP_PERMISSION,
-  sanitizeSettings, normalizeCode, cleanText, isObject,
+  sanitizeSettings, normalizeCode, cleanText, isObject, opCarriesCode,
   MAX_FRAME_BYTES, MAX_HTTP_BODY_BYTES, FRAG_THRESHOLD, SESSION_ID_RE
 }: {
   PROTOCOL_VERSION: number;
@@ -49,6 +49,7 @@ const {
   normalizeCode(code: unknown): string;
   cleanText(v: unknown, max: number): string | undefined;
   isObject(x: unknown): x is Record<string, unknown>;
+  opCarriesCode(op: { type?: unknown; payload?: unknown }): boolean;
   MAX_FRAME_BYTES: number;
   MAX_HTTP_BODY_BYTES: number;
   FRAG_THRESHOLD: number;
@@ -152,6 +153,8 @@ interface FileLogStoreLike {
   loadMeta(sessionId: string): Record<string, unknown> | null;
   listMetas(): { sessionId: string; code: string }[];
   remove(sessionId: string): void;
+  flush(sessionId?: string): void;
+  close(): void;
 }
 
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
@@ -359,6 +362,8 @@ function createServer(opts?: ServerOpts): {
   const port = opts.port || 0;
   const sessions = new SessionStore();
   const fileLog = new FileLogStore(opts.dataDir);
+  // Queued op lines must reach the disk even when the process is told to stop.
+  process.once('exit', () => { try { fileLog.flush(); } catch (_) {} });
   const peers = new Set<Peer>();
   let shuttingDown = false;
 
@@ -476,10 +481,13 @@ function createServer(opts?: ServerOpts): {
     // `settings`; `settings` wins on conflict. Only this whitelist is read from
     // the top level, so an unrelated frame key can never become a setting.
     const top: Record<string, unknown> = {};
-    for (const k of ['password', 'maxPlayers', 'title', 'topic', 'visibility', 'world', 'map', 'requiredMods', 'enforceMods', 'strictLocks']) {
+    for (const k of ['password', 'maxPlayers', 'title', 'topic', 'visibility', 'world', 'map', 'requiredMods', 'enforceMods', 'strictLocks', 'allowInit']) {
       if (msg[k] !== undefined) top[k] = msg[k];
     }
     const s = sanitizeSettings(Object.assign({}, top, isObject(msg.settings) ? msg.settings : {}));
+    // Code sync default: ON for a private session (the host chose who may join),
+    // OFF for a public one (any stranger could push SQF into every member's Eden).
+    if (s.allowInit === undefined) s.allowInit = (s.visibility === 'private');
     applySettings(session, s);
   }
 
@@ -491,6 +499,16 @@ function createServer(opts?: ServerOpts): {
       v: 1, kind: 'op.broadcast', op,
       by: { clientId: op.clientId, name: c ? c.name : (op.clientId || 'server'), color: clientColor(session, op.clientId) }
     };
+  }
+
+  /** D1: a detached member's local mission is a different map: it never receives frames that
+   *  describe or move the mission, and everything it sends that would change it is refused. */
+  const DETACHED_NO_FRAMES = new Set(['op.broadcast', 'live.state', 'branch.state', 'snapshot.state', 'resync.required', 'lock.state', 'test.started']);
+  const DETACHED_DENY = new Set(['op.submit', 'live.update', 'lock.request', 'lock.release', 'sync.request', 'snapshot.request', 'snapshot.create', 'snapshot.restore',
+    'sync.verify', 'sync.digests', 'sync.entities', 'sync.full', 'branch.create', 'branch.switch', 'branch.delete', 'branch.merge', 'session.revert', 'test.propose', 'test.vote', 'test.start', 'test.return']);
+  function isDetachedPeer(session: SessionState, peer: Peer): boolean {
+    const rec = peer.clientId ? session.clients.get(peer.clientId) : null;
+    return !!(rec && rec.detached && rec.ws === peer);
   }
 
   function broadcastPresence(session: SessionState): void {
@@ -522,7 +540,7 @@ function createServer(opts?: ServerOpts): {
       snapshot: session.snapshot, ops,
       clients: Array.from(session.clients.entries()).map(([id, c]) => ({
         clientId: id, name: c.name, role: c.role, ready: !!c.ready, connected: !!c.connected,
-        color: clientColor(session, id)
+        color: clientColor(session, id), detached: c.detached ? true : undefined
       })),
       hostId: session.hostId,
       // K1: what a joiner needs to know about the mission's content.
@@ -540,7 +558,7 @@ function createServer(opts?: ServerOpts): {
       armaVersions,
       // resumeToken is a per-client secret: it is in THIS frame only, never in
       // any broadcast. It is required to re-adopt this clientId later.
-      you: { clientId, role: roleOf(session, clientId), resumeToken: resumeToken || undefined }
+      you: { clientId, role: roleOf(session, clientId), resumeToken: resumeToken || undefined, detached: (session.clients.get(clientId) || {} as any).detached ? true : undefined }
     };
   }
 
@@ -553,6 +571,7 @@ function createServer(opts?: ServerOpts): {
     let cache: EncodeCache | null = null;
     for (const peer of Array.from(set)) {
       if (peer === exceptPeer || !peer.alive) continue;
+      if (isDetachedPeer(session, peer) && DETACHED_NO_FRAMES.has(String(obj.kind))) continue;
       if (!cache) cache = { text: JSON.stringify(obj), plain: null, frag: null };
       peer.sendText(cache.text, cache);
     }
@@ -569,6 +588,7 @@ function createServer(opts?: ServerOpts): {
       const rec = peer.clientId ? session.clients.get(peer.clientId) : null;
       const pb = (rec && rec.branch) || MAIN;
       if (pb !== branch) continue;
+      if (rec && rec.detached && DETACHED_NO_FRAMES.has(String(obj.kind))) continue;
       if (!cache) cache = { text: JSON.stringify(obj), plain: null, frag: null };
       peer.sendText(cache.text, cache);
     }
@@ -627,6 +647,21 @@ function createServer(opts?: ServerOpts): {
   }
   function broadcastLocks(session: SessionState): void {
     broadcast(session, { v: 1, kind: 'lock.state', locks: lockList(session) }, null);
+  }
+  // An automatic soft lock is taken by the first accepted edit of each free
+  // entity. The frame carries the WHOLE lock list (name, colour per entry), so
+  // sending it per edit costs O(members x locks) bytes per edit: with 25 clients
+  // editing distinct entities that was +49 % bytes in, and 3-4x the apply time
+  // on a 2-CPU runner (bench/scenarios many-users-good, 97b00b9 -> aac2bf5).
+  // Coalesce: at most one lock.state per session per LOCK_COALESCE_MS, always
+  // carrying the final list. Explicit lock/unlock stay immediate.
+  const LOCK_COALESCE_MS = 250;
+  const lockFlush = new Map<string, ReturnType<typeof setTimeout>>();
+  function broadcastLocksSoon(session: SessionState): void {
+    if (lockFlush.has(session.sessionId)) return;
+    const t = setTimeout(() => { lockFlush.delete(session.sessionId); broadcastLocks(session); }, LOCK_COALESCE_MS);
+    if (typeof t.unref === 'function') t.unref();
+    lockFlush.set(session.sessionId, t);
   }
   /** Send a push frame to a member by clientId (no-op when not connected). */
   function sendToClient(session: SessionState, clientId: string, obj: WsMessage): void {
@@ -853,11 +888,25 @@ function createServer(opts?: ServerOpts): {
       }
     } catch (_) {}
 
+    if (DETACHED_DENY.has(String(msg.kind)) && peer.clientId && peer.sessionId) {
+      const ds = sessionsMap.get(peer.sessionId);
+      if (ds && isDetachedPeer(ds, peer)) {
+        if (msg.kind === 'op.submit') {
+          const o: any = isObject(msg.op) ? msg.op : {};
+          peer.send({ v: 1, kind: 'op.rejected', sessionId: ds.sessionId, operationId: o.operationId, entityId: o.entityId, code: 'detached' });
+        } else {
+          peer.send({ v: 1, kind: 'error', code: 'detached', detail: 'you joined on a different terrain: re-join without detached to edit' });
+        }
+        logEvent('op-rejected', 'detached member: ' + String(msg.kind), ds.sessionId, peer.clientId);
+        return;
+      }
+    }
     switch (msg.kind) {
       case 'ping': peer.send({ v: 1, kind: 'pong' }); break;
 
       case 'session.create':
       case 'session.join': {
+        const ticketIn = typeof msg.password === 'string' ? msg.password : '';
         resolveTickets(msg);
         const clientId = String(msg.clientId || '');
         log.info('session.request', { kind: msg.kind, by: msg.code ? 'code' : 'id', session: msg.code ? '' : String(msg.sessionId || '').slice(0, 64), client: clientId.slice(0, 64), world: typeof msg.world === 'string' ? msg.world.slice(0, 48) : '' });
@@ -883,6 +932,9 @@ function createServer(opts?: ServerOpts): {
         ensureLoaded(msg);
         const chk = checkJoin(sessionsMap, msg);
         if (!chk.ok) {
+          // D1: a terrain refusal is followed by a detached re-join with the same credentials,
+          // so a one-shot ticket that was spent on it is given back (same password, fresh 15 minutes).
+          if (chk.code === 'world-mismatch' && /^tkt_[0-9a-f]{24}$/.test(ticketIn) && typeof msg.password === 'string') tickets.set(ticketIn, { pw: msg.password, exp: Date.now() + TICKET_TTL_MS });
           if (chk.code === 'wrong-password') pwLimiter.fail(pwKey);
           else if (chk.code === 'bad-code') codeLimiter.fail(peer.addr);
           const err: WsMessage = { v: 1, kind: 'error', code: chk.code, detail: chk.detail || '' };
@@ -990,7 +1042,9 @@ function createServer(opts?: ServerOpts): {
           eemVersion: typeof msg.eemVersion === 'string' ? msg.eemVersion.slice(0, 16) : (prev ? prev.eemVersion : ''),
           armaVersion: typeof msg.armaVersion === 'string' ? msg.armaVersion.slice(0, 32) : (prev ? prev.armaVersion : ''),
           mods: chk.mods,
-          tokenHash
+          tokenHash,
+          // D1: only an existing session can be joined detached; a new one has no mission to be apart from.
+          detached: msg.kind === 'session.join' && !chk.isNew && chk.detached === true
         });
         peer.clientId = clientId; setPeerSession(peer, sess.sessionId);
         sess.lastActive = Date.now();
@@ -1010,6 +1064,18 @@ function createServer(opts?: ServerOpts): {
         // Incremental tail starts after both the client's watermark AND the
         // snapshot (ops at/under the snapshot are already folded into it).
         const floor = sess.snapshot ? Math.max(since, sess.snapshot.revision) : since;
+        const joinedDetached = !!(sess.clients.get(clientId) || {} as any).detached;
+        if (joinedDetached) {
+          // D1: state frame without the mission (no snapshot, no ops); lobby and presence only.
+          const st: any = extendedSessionState(sess, clientId, [], [], resumeToken);
+          st.snapshot = null;
+          st.detached = true;
+          peer.send(st);
+          logEvent('join-detached', `${name} stays out of the mission (terrain "${String(msg.world || '')}")`, sess.sessionId, clientId);
+          broadcastLobby(sess);
+          if (sess.presence.size) broadcastPresence(sess);
+          break;
+        }
         const { ops, needsResync } = sessionStateFor(sess, floor, MAIN);
         if (needsResync) {
           peer.send({ v: 1, kind: 'resync.required', sessionId: sess.sessionId, head: sess.revision });
@@ -1121,6 +1187,12 @@ function createServer(opts?: ServerOpts): {
             break;
           }
         }
+        // Code gate (additive): SQF-bearing attributes need the session setting allowInit.
+        if (!session.settings.allowInit && opCarriesCode(op)) {
+          peer.send({ v: 1, kind: 'op.rejected', sessionId: session.sessionId, operationId: op.operationId, entityId: op.entityId, code: 'code-disabled' });
+          logEvent('op-rejected', 'code attribute while allowInit is off', session.sessionId, me);
+          break;
+        }
         // Locks (additive). Advisory by default: an edit to an entity someone
         // else holds goes through and the editor gets a `lock.warning`. With the
         // session setting strictLocks it is REJECTED (`op.rejected`) instead.
@@ -1163,7 +1235,7 @@ function createServer(opts?: ServerOpts): {
           else if (!cur) {
             let mine = 0;
             for (const l of session.locks.values()) if (l.clientId === me) mine += 1;
-            if (mine < MAX_LOCKS_PER_CLIENT) { session.locks.set(stamped.entityId, { clientId: me, since: Date.now(), soft: true }); broadcastLocks(session); }
+            if (mine < MAX_LOCKS_PER_CLIENT) { session.locks.set(stamped.entityId, { clientId: me, since: Date.now(), soft: true }); broadcastLocksSoon(session); }
           }
         }
         // Lost-conflict notice: this op arrived after a concurrent one on the same
@@ -1786,6 +1858,20 @@ function createServer(opts?: ServerOpts): {
         break;
       }
 
+      case 'sync.full': {
+        // Resync (additive): the folded state at the HEAD of the caller's branch. Unlike
+        // snapshot.request it is never an older snapshot, so a client reconciling against it
+        // cannot be pushed backwards. Rate limited: it is the heaviest reply there is.
+        const sc = scoped(peer, msg, sessionsMap); if (!sc) break;
+        const { session, me } = sc;
+        if (throttled('f|' + session.sessionId + '|' + me, 2000)) { peer.send({ v: 1, kind: 'error', code: 'resync-rate-limited', detail: 'sync.full min 2000 ms' }); break; }
+        const onBranch = branchOfClient(session, me);
+        const st = foldCached(session, session.revision, onBranch);
+        if (!st) { peer.send({ v: 1, kind: 'resync.required', sessionId: session.sessionId, head: session.revision }); break; }
+        peer.send({ v: 1, kind: 'sync.full.state', sessionId: session.sessionId, revision: session.revision, branch: onBranch, state: st });
+        break;
+      }
+
       case 'lobby.update': {
         const sc = scoped(peer, msg, sessionsMap);
         if (!sc) break;
@@ -1812,6 +1898,8 @@ function createServer(opts?: ServerOpts): {
         const s = sanitizeSettings(msg.settings || msg);
         // strictLocks changes what other people may do: host only.
         if (s.strictLocks !== undefined && roleOf(session, me) !== 'host') { delete s.strictLocks; peer.send({ v: 1, kind: 'error', code: 'lobby-denied', detail: 'strictLocks is host only' }); }
+        // allowInit decides whether SQF written by one member runs on every machine: host only.
+        if (s.allowInit !== undefined && roleOf(session, me) !== 'host') { delete s.allowInit; peer.send({ v: 1, kind: 'error', code: 'lobby-denied', detail: 'allowInit is host only' }); }
         applySettings(session, s);
         persistMeta(session);
         logEvent('lobby-settings', `by ${me}`, session.sessionId, me);
@@ -2767,6 +2855,7 @@ function createServer(opts?: ServerOpts): {
     try { clearInterval(sweepTimer); } catch (_) {}
     for (const t of presenceTimers.values()) { try { clearTimeout(t); } catch (_) {} }
     presenceTimers.clear();
+    try { fileLog.close(); } catch (_) {}
     for (const p of peers) { try { p.close(); } catch (_) {} }
     peers.clear();
     lockTouch.clear();

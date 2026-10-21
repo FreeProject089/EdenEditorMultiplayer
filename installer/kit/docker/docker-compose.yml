@@ -1,0 +1,25 @@
+# From the root of the release folder:
+#   cp docker/.env.example docker/.env     (then put a token in it: openssl rand -hex 24)
+#   docker compose -f docker/docker-compose.yml up -d --build
+services:
+  eem:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: eem-server
+    restart: unless-stopped
+    ports:
+      - "${EEM_PORT:-8090}:8090"
+    environment:
+      EEM_ADMIN_TOKEN: ${EEM_ADMIN_TOKEN:?set EEM_ADMIN_TOKEN in docker/.env (see docker/.env.example)}
+      EEM_LOG_LEVEL: ${EEM_LOG_LEVEL:-info}
+      EEM_RETENTION_DAYS: ${EEM_RETENTION_DAYS:-90}
+    volumes:
+      - eem-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+volumes:
+  eem-data:

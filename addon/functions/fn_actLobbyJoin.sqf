@@ -32,6 +32,10 @@
     _m set ["reqId", (call EEM_fnc_actReqId)];
     [_m, _sid] call EEM_fnc_identityAttach;
     missionNamespace setVariable ["EEM_joined", false];
+    // D1: kept (memory only) so a terrain refusal can be answered with "Stay here" or "Switch".
+    missionNamespace setVariable ["EEM_lastJoin", createHashMapFromArray [["sid", _sid], ["code", _code], ["password", _pass]]];
+    missionNamespace setVariable ["EEM_worldRefusal", createHashMap];
+    missionNamespace setVariable ["EEM_detached", false];
     uiNamespace setVariable ["EEM_panelJoinedSid", ""];
     ["EEM", "send", [([_m] call EEM_fnc_msgToJson)]] call EEM_fnc_extCall;
     diag_log text format ["[EEM] actLobbyJoin: requested (id=%1, by code=%2, password=%3)", _sid, _code != "", _pass != ""];
