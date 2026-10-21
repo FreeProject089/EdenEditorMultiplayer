@@ -1,4 +1,4 @@
-(function () {
+﻿(function () {
 'use strict';
 /* Set this to the real invite once it exists. While it is the placeholder, Discord links open a notice instead. */
 var DISCORD_URL = 'https://discord.gg/xxxx';
@@ -9,63 +9,63 @@ var RM = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').mat
 
 /* ---------- i18n ---------- */
 var FR = {
-skip:'Aller au contenu',nav_what:'Le projet',nav_features:'Fonctions',nav_how:'Fonctionnement',nav_shots:'Captures',nav_dl:'Télécharger',
-kicker:'ARMA 3 · ÉDITEUR EDEN',tagline:'Construisez une mission, ensemble, en temps réel.',
-lead:"Plusieurs personnes dans la même session Eden : voyez-vous, déplacez des objets, éditez les attributs, créez des branches et fusionnez, restaurez n'importe quelle version. Un serveur tranche, tout le monde reste synchronisé.",
-dl:'Télécharger',src:'GitHub',f1:'Gratuit',f2:'Open source',f3:'Serveur Windows et Linux',
-what_h:'Eden, mais pas seul',what_p1:"Eden est un outil pour un seul auteur. EEM en fait un espace partagé : chaque collaborateur ouvre la même mission et voit les changements arriver en direct, avec un marqueur de présence coloré par personne.",
-what_p2:"Le serveur fait autorité. Un client ne propose qu'une intention ; le serveur l'ordonne, la vérifie et la diffuse. Deux personnes qui éditent le même objet ne finissent donc jamais avec deux missions différentes.",
-n_players:'éditeurs dans une session',n_users:'éditeurs actifs sur un serveur',n_dep:'dépendance npm à l’exécution',
-feat_h:"Tout ce qu'il faut à une équipe",
-c1h:'Présence en direct',c1p:'Voyez qui est là, où est sa caméra et ce qu’il a sélectionné.',
-c2h:'Sync complète des attributs',c2p:'Création, déplacement, suppression, propriétés, inventaires, groupes et skins, arsenal vanilla et ACE.',
-c3h:'Branches et fusion',c3p:'Testez une idée sur une copie, puis ramenez les changements, avec une gestion claire des conflits.',
-c4h:'Versions et restauration',c4p:'Enregistrez des versions nommées, voyez ce qui a changé et revenez à n’importe laquelle.',
-c5h:'Resynchronisation',c5p:'Décalé après un plantage ou un lag ? Un clic reconstruit votre scène depuis le serveur.',
-c6h:'Dock Eden natif',c6p:"L'interface vit dans Eden lui-même, pas dans une fenêtre à part.",
-c7h:'Ligne de commande',c7p:'Pilotez les sessions, vérifiez l’état et administrez le serveur depuis un terminal.',
-c8h:'Application et tableau de bord',c8p:'Une appli pour héberger, rejoindre, gérer les mods et suivre sessions, clients et activité.',
-c9h:'Prêt pour le Workshop',c9p:'Packagé comme un mod Arma 3 standard, prêt pour le Steam Workshop.',
-c10h:'Auto-hébergé',c10p:'Serveur sous Windows, Linux ou Docker. Vos missions restent à vous.',
+skip:'Aller au contenu',nav_what:'Le projet',nav_features:'Fonctions',nav_how:'Fonctionnement',nav_shots:'Captures',nav_dl:'TÃ©lÃ©charger',
+kicker:'ARMA 3 Â· Ã‰DITEUR EDEN',tagline:'Construisez une mission, ensemble, en temps rÃ©el.',
+lead:"Plusieurs personnes dans la mÃªme session Eden : voyez-vous, dÃ©placez des objets, Ã©ditez les attributs, crÃ©ez des branches et fusionnez, restaurez n'importe quelle version. Un serveur tranche, tout le monde reste synchronisÃ©.",
+dl:'TÃ©lÃ©charger',src:'GitHub',f1:'Gratuit',f2:'Open source',f3:'Serveur Windows et Linux',
+what_h:'Eden, mais pas seul',what_p1:"Eden est un outil pour un seul auteur. EEM en fait un espace partagÃ© : chaque collaborateur ouvre la mÃªme mission et voit les changements arriver en direct, avec un marqueur de prÃ©sence colorÃ© par personne.",
+what_p2:"Le serveur fait autoritÃ©. Un client ne propose qu'une intention ; le serveur l'ordonne, la vÃ©rifie et la diffuse. Deux personnes qui Ã©ditent le mÃªme objet ne finissent donc jamais avec deux missions diffÃ©rentes.",
+n_players:'Ã©diteurs dans une session',n_users:'Ã©diteurs actifs sur un serveur',n_dep:'dÃ©pendance npm Ã  lâ€™exÃ©cution',
+feat_h:"Tout ce qu'il faut Ã  une Ã©quipe",
+c1h:'PrÃ©sence en direct',c1p:'Voyez qui est lÃ , oÃ¹ est sa camÃ©ra et ce quâ€™il a sÃ©lectionnÃ©.',
+c2h:'Sync complÃ¨te des attributs',c2p:'CrÃ©ation, dÃ©placement, suppression, propriÃ©tÃ©s, inventaires, groupes et skins, arsenal vanilla et ACE.',
+c3h:'Branches et fusion',c3p:'Testez une idÃ©e sur une copie, puis ramenez les changements, avec une gestion claire des conflits.',
+c4h:'Versions et restauration',c4p:'Enregistrez des versions nommÃ©es, voyez ce qui a changÃ© et revenez Ã  nâ€™importe laquelle.',
+c5h:'Resynchronisation',c5p:'DÃ©calÃ© aprÃ¨s un plantage ou un lag ? Un clic reconstruit votre scÃ¨ne depuis le serveur.',
+c6h:'Dock Eden natif',c6p:"L'interface vit dans Eden lui-mÃªme, pas dans une fenÃªtre Ã  part.",
+c7h:'Ligne de commande',c7p:'Pilotez les sessions, vÃ©rifiez lâ€™Ã©tat et administrez le serveur depuis un terminal.',
+c8h:'Application et tableau de bord',c8p:'Une appli pour hÃ©berger, rejoindre, gÃ©rer les mods et suivre sessions, clients et activitÃ©.',
+c9h:'PrÃªt pour le Workshop',c9p:'PackagÃ© comme un mod Arma 3 standard, prÃªt pour le Steam Workshop.',
+c10h:'Auto-hÃ©bergÃ©',c10p:'Serveur sous Windows, Linux ou Docker. Vos missions restent Ã  vous.',
 how_h:'Comment un changement atteint tout le monde',
-s1h:'Vous éditez dans Eden',s1p:"Déplacez une unité, changez un attribut. L'addon en fait une intention.",
-s2h:'Le serveur décide',s2p:"Il valide, ordonne et stocke l'opération. Rien n'est cru sur parole du client.",
-s3h:'Chacun l’applique',s3p:'Chaque Eden reçoit la même opération dans le même ordre et affiche la même mission.',
-shots_h:'En images',sh1:'Historique et versions dans le dock Eden',sh2:'Liste des sessions dans le dock Eden',sh3:"L'appli : rejoindre, héberger ou jouer seul",sh4:'Tableau de bord du serveur',
-cap_h:'Combien de personnes ?',cap_p:'Mesuré avec de vraies WebSockets sur un seul thread d’un i7-13700F. La latence de diffusion reste sous 250 ms (p95).',
-t1:'Cas',t2:'Limite conseillée',t_a:'Une session',t_a2:'très fluide, 64 est le plafond du protocole',t_b:'Sessions de 6 éditeurs',t_b2:'utilisateurs, ~40 sessions',t_c:'Beaucoup de spectateurs',t_c2:'utilisateurs, 16 sessions de 32',
-cap_n:'Serveur seul, sans rendu Eden. Sur un petit VPS monocœur, divisez par 2 à 4.',
-dl_h:'Télécharger',d1h:'Installeur (recommandé)',d1p:"<code>EEM-x.y.z-installer.exe</code> : installe l'appli, le mod et le serveur, avec réparation et désinstallation.",
-d2h:'Zip',d2p:"Archive portable. Copiez <code>@EEM</code> dans Arma 3 et lancez l'appli où vous voulez.",
-d3p:"Abonnez-vous au mod une fois publié. Les autres joueurs ont toujours besoin de l'appli ou d'un serveur joignable.",
+s1h:'Vous Ã©ditez dans Eden',s1p:"DÃ©placez une unitÃ©, changez un attribut. L'addon en fait une intention.",
+s2h:'Le serveur dÃ©cide',s2p:"Il valide, ordonne et stocke l'opÃ©ration. Rien n'est cru sur parole du client.",
+s3h:'Chacun lâ€™applique',s3p:'Chaque Eden reÃ§oit la mÃªme opÃ©ration dans le mÃªme ordre et affiche la mÃªme mission.',
+shots_h:'En images',sh1:'Historique et versions dans le dock Eden',sh2:'Liste des sessions dans le dock Eden',sh3:"L'appli : rejoindre, hÃ©berger ou jouer seul",sh4:'Tableau de bord du serveur',
+cap_h:'Combien de personnes ?',cap_p:'MesurÃ© avec de vraies WebSockets sur un seul thread dâ€™un i7-13700F. La latence de diffusion reste sous 250 ms (p95).',
+t1:'Cas',t2:'Limite conseillÃ©e',t_a:'Une session',t_a2:'trÃ¨s fluide, 64 est le plafond du protocole',t_b:'Sessions de 6 Ã©diteurs',t_b2:'utilisateurs, ~40 sessions',t_c:'Beaucoup de spectateurs',t_c2:'utilisateurs, 16 sessions de 32',
+cap_n:'Serveur seul, sans rendu Eden. Sur un petit VPS monocÅ“ur, divisez par 2 Ã  4.',
+dl_h:'TÃ©lÃ©charger',d1h:'Installeur (recommandÃ©)',d1p:"<code>EEM-x.y.z-installer.exe</code> : installe l'appli, le mod et le serveur, avec rÃ©paration et dÃ©sinstallation.",
+d2h:'Zip',d2p:"Archive portable. Copiez <code>@EEM</code> dans Arma 3 et lancez l'appli oÃ¹ vous voulez.",
+d3p:"Abonnez-vous au mod une fois publiÃ©. Les autres joueurs ont toujours besoin de l'appli ou d'un serveur joignable.",
 dl_btn:'Ouvrir la page des versions',
 faq_h:'FAQ',
-q1:'Faut-il désactiver BattlEye ?',a1:"Oui. EEM utilise une extension native que BattlEye bloque. Lancez Arma 3 sans BattlEye pour éditer. Éditer dans Eden ne touche pas les serveurs publics.",
-q2:'Pare-feu et port ?',a2:"Le serveur écoute sur le port 8090 par défaut (TCP). Ouvrez-le dans le pare-feu et redirigez-le sur votre box si des amis rejoignent par Internet. L'installeur peut ajouter la règle du pare-feu Windows.",
-q3:'Quels mods pour tout le monde ?',a3:"La même liste de mods dans chaque Eden, plus le mod EEM. Si quelqu'un n'a pas un mod utilisé par la mission, ses objets ne peuvent pas être créés chez lui.",
-q4:'Est-ce gratuit ?',a4:"Oui. Gratuit, open source et auto-hébergé. Pas de compte, pas d'abonnement.",
-q5:'Linux ou Docker ?',a5:"Oui. Le serveur est un simple programme Node sans dépendance à l'exécution, et une config Docker est fournie.",
-disc:"EEM est un projet communautaire indépendant. Il n'est ni affilié, ni approuvé, ni sponsorisé par Bohemia Interactive. Arma et Eden sont des marques de Bohemia Interactive a.s.",
-n_players:'éditeurs par session (plafond du protocole)',n_players_s:'Source : docs/CAPACITY.md, limite du protocole.',n_users:'éditeurs actifs sur un serveur, en sessions de 6',n_users_s:'Mesuré sur un i7-13700F, docs/CAPACITY.md, arrondi vers le bas.',n_at:'autotests en jeu réussis, 0 échec, 10 ignorés',n_at_s:'Vrai run Eden, RPT d’Arma 3 du 2026-10-20.',n_dep:'dépendance npm à l’exécution dans le serveur',n_dep_s:'Source : server/package.json n’en liste aucune.',
-nav_tech:'Technique',how_sub:'Le serveur est l’unique point d’ordre. Eden lui parle par une extension qui ne fait que du transport.',
-fl1:'Votre Eden + addon',fl1c:'Adaptateur SQF. OnHistoryChange, diff, une opération par édition.',fl2:'DLL d’extension',fl2c:'Transport seul : pas d’accès mémoire, pas de hooks. Envoie et lit les trames.',
-fl3:'Serveur faisant autorité',fl3c:'Valide, écarte les operationId en double, estampille la révision suivante.',
-fl3a:'<b>Branches</b> : chaque membre sur la sienne ; une fusion rejoue en nouvelles révisions.',fl3b:'<b>Versions</b> : snapshots enregistrés (10 max), restauration à la demande.',fl3d:'<b>Journal d’ops</b> : JSONL sur disque, rejoindre = dernier snapshot + ops suivantes.',
-fl4:'Les autres membres',fl4c:'Même opération, même ordre, appliquée dans leur Eden. Seuls les membres de cette branche la reçoivent.',
-how_n:'Sources : docs/ARCHITECTURE.md, docs/PROTOCOL.md, docs/BRANCHES.md.',how_l:'Détails techniques',
-sh1:'Jouer : rejoindre par code, héberger depuis ce PC, ou ouvrir Eden seul.',sh2:'Mods : la liste de mods à charger, vérifiée avant le lancement.',sh3:'Console : la ligne de commande eem et ses exemples.',sh4:'Serveur : état, sessions et sortie du serveur.',
-sh_n:'Captures de l’appli v0.4.1, prises sur un vrai launcher avec un serveur de test (tools/launcher_shots.mjs).',
-cap_p:'Vraies WebSockets et protocole v:1, serveur dans son propre processus (bench/capacity.mjs). Réussite = p95 de diffusion sous 250 ms, aucune erreur.',
-t3:'Diffusion p95',t4:'Limite conseillée',t_ed:'éditeurs',t_a2:'(64 = plafond du protocole)',t_b1:'éditeurs, 22 sessions',t_c1:'utilisateurs, 16 sessions',t2:'Testé',
-cap_n:'Mesuré sur : Intel Core i7-13700F, 32 Go, Windows 11, Node 24.14, un thread serveur (docs/CAPACITY.md, bench/results/capacity*.json). Un autotest Arma tournait sur la même machine : près de la limite, les points varient d’un run à l’autre. Le serveur seul : pas de rendu Eden. Sur un petit VPS monocœur, divisez par 2 à 4 et relancez le bench.',
-v1p:'Autotest en jeu, réussis / échecs / ignorés, dans un vrai Eden. Mesuré le 2026-10-20, ligne RPT d’Arma 3 <code>DONE pass=108 fail=0 skip=10</code>.',v2p:'Fichiers de test protocole et serveur exécutés, aucun en échec (<code>node tests/run.ts</code>, niveau rapide, 2026-10-21).',
-d1p:'<code>EEM-0.4.1-installer.exe</code>, 41,5 Mo. Installe l’appli, le mod et le serveur, avec réparation et désinstallation.',
-d2p:'<code>EEM-0.4.1.zip</code>, 2,1 Mo. Copiez <code>@EEM</code> dans Arma 3 et lancez l’appli où vous voulez. Aussi : <code>.msi</code> 28,3 Mo, <code>-setup.exe</code> 23,8 Mo, serveur Linux <code>tar.gz</code> 0,14 Mo.',
-d3p:'Le packaging est prêt, mais le mod n’est pas encore publié. Les autres joueurs ont toujours besoin de l’appli ou d’un serveur joignable.',
+q1:'Faut-il dÃ©sactiver BattlEye ?',a1:"Oui. EEM utilise une extension native que BattlEye bloque. Lancez Arma 3 sans BattlEye pour Ã©diter. Ã‰diter dans Eden ne touche pas les serveurs publics.",
+q2:'Pare-feu et port ?',a2:"Le serveur Ã©coute sur le port 8090 par dÃ©faut (TCP). Ouvrez-le dans le pare-feu et redirigez-le sur votre box si des amis rejoignent par Internet. L'installeur peut ajouter la rÃ¨gle du pare-feu Windows.",
+q3:'Quels mods pour tout le monde ?',a3:"La mÃªme liste de mods dans chaque Eden, plus le mod EEM. Si quelqu'un n'a pas un mod utilisÃ© par la mission, ses objets ne peuvent pas Ãªtre crÃ©Ã©s chez lui.",
+q4:'Est-ce gratuit ?',a4:"Oui. Gratuit, open source et auto-hÃ©bergÃ©. Pas de compte, pas d'abonnement.",
+q5:'Linux ou Docker ?',a5:"Oui. Le serveur est un simple programme Node sans dÃ©pendance Ã  l'exÃ©cution, et une config Docker est fournie.",
+disc:"EEM est un projet communautaire indÃ©pendant. Il n'est ni affiliÃ©, ni approuvÃ©, ni sponsorisÃ© par Bohemia Interactive. Arma et Eden sont des marques de Bohemia Interactive a.s.",
+n_players:'Ã©diteurs par session (plafond du protocole)',n_players_s:'Source : docs/CAPACITY.md, limite du protocole.',n_users:'Ã©diteurs actifs sur un serveur, en sessions de 6',n_users_s:'MesurÃ© sur un i7-13700F, docs/CAPACITY.md, arrondi vers le bas.',n_at:'autotests en jeu rÃ©ussis, 0 Ã©chec, 10 ignorÃ©s',n_at_s:'Vrai run Eden, RPT dâ€™Arma 3 du 2026-10-20.',n_dep:'dÃ©pendance npm Ã  lâ€™exÃ©cution dans le serveur',n_dep_s:'Source : server/package.json nâ€™en liste aucune.',
+nav_tech:'Technique',how_sub:'Le serveur est lâ€™unique point dâ€™ordre. Eden lui parle par une extension qui ne fait que du transport.',
+fl1:'Votre Eden + addon',fl1c:'Adaptateur SQF. OnHistoryChange, diff, une opÃ©ration par Ã©dition.',fl2:'DLL dâ€™extension',fl2c:'Transport seul : pas dâ€™accÃ¨s mÃ©moire, pas de hooks. Envoie et lit les trames.',
+fl3:'Serveur faisant autoritÃ©',fl3c:'Valide, Ã©carte les operationId en double, estampille la rÃ©vision suivante.',
+fl3a:'<b>Branches</b> : chaque membre sur la sienne ; une fusion rejoue en nouvelles rÃ©visions.',fl3b:'<b>Versions</b> : snapshots enregistrÃ©s (10 max), restauration Ã  la demande.',fl3d:'<b>Journal dâ€™ops</b> : JSONL sur disque, rejoindre = dernier snapshot + ops suivantes.',
+fl4:'Les autres membres',fl4c:'MÃªme opÃ©ration, mÃªme ordre, appliquÃ©e dans leur Eden. Seuls les membres de cette branche la reÃ§oivent.',
+how_n:'Sources : docs/ARCHITECTURE.md, docs/PROTOCOL.md, docs/BRANCHES.md.',how_l:'DÃ©tails techniques',
+sh1:'Jouer : rejoindre par code, hÃ©berger depuis ce PC, ou ouvrir Eden seul.',sh2:'Mods : la liste de mods Ã  charger, vÃ©rifiÃ©e avant le lancement.',sh3:'Console : la ligne de commande eem et ses exemples.',sh4:'Serveur : Ã©tat, sessions et sortie du serveur.',
+sh_n:'Captures de lâ€™appli v0.4.1, prises sur un vrai launcher avec un serveur de test (tools/launcher_shots.mjs).',
+cap_p:'Vraies WebSockets et protocole v:1, serveur dans son propre processus (bench/capacity.mjs). RÃ©ussite = p95 de diffusion sous 250 ms, aucune erreur.',
+t3:'Diffusion p95',t4:'Limite conseillÃ©e',t_ed:'Ã©diteurs',t_a2:'(64 = plafond du protocole)',t_b1:'Ã©diteurs, 22 sessions',t_c1:'utilisateurs, 16 sessions',t2:'TestÃ©',
+cap_n:'MesurÃ© sur : Intel Core i7-13700F, 32 Go, Windows 11, Node 24.14, un thread serveur (docs/CAPACITY.md, bench/results/capacity*.json). Un autotest Arma tournait sur la mÃªme machine : prÃ¨s de la limite, les points varient dâ€™un run Ã  lâ€™autre. Le serveur seul : pas de rendu Eden. Sur un petit VPS monocÅ“ur, divisez par 2 Ã  4 et relancez le bench.',
+v1p:'Autotest en jeu, rÃ©ussis / Ã©checs / ignorÃ©s, dans un vrai Eden. MesurÃ© le 2026-10-20, ligne RPT dâ€™Arma 3 <code>DONE pass=108 fail=0 skip=10</code>.',v2p:'Fichiers de test protocole et serveur exÃ©cutÃ©s, aucun en Ã©chec (<code>node tests/run.ts</code>, niveau rapide, 2026-10-21).',
+d1p:'<code>EEM-0.4.1-installer.exe</code>, 41,5 Mo. Installe lâ€™appli, le mod et le serveur, avec rÃ©paration et dÃ©sinstallation.',
+d2p:'<code>EEM-0.4.1.zip</code>, 2,1 Mo. Copiez <code>@EEM</code> dans Arma 3 et lancez lâ€™appli oÃ¹ vous voulez. Aussi : <code>.msi</code> 28,3 Mo, <code>-setup.exe</code> 23,8 Mo, serveur Linux <code>tar.gz</code> 0,14 Mo.',
+d3p:'Le packaging est prÃªt, mais le mod nâ€™est pas encore publiÃ©. Les autres joueurs ont toujours besoin de lâ€™appli ou dâ€™un serveur joignable.',
 dl_n:'Tailles des fichiers v0.4.1 de dist/, construits le 2026-10-21. Les sommes SHA-256 sont dans dist/SHA256SUMS et sur la page de la version.',
-q6:'Où trouver de l’aide ?',a6:'Ouvrez une issue sur GitHub, ou demandez sur Discord une fois le serveur ouvert. Indiquez votre version et le journal EEM de l’appli.',
-dc_t:'Pas de Discord pour le moment',dc_p:'Il n’y a pas encore de serveur Discord. Pour une question ou de l’aide, ouvrez une issue sur GitHub.',dc_x:'Fermer',
-terms:'Conditions',priv:'Confidentialité'};
+q6:'OÃ¹ trouver de lâ€™aide ?',a6:'Ouvrez une issue sur GitHub, ou demandez sur Discord une fois le serveur ouvert. Indiquez votre version et le journal EEM de lâ€™appli.',
+dc_t:'Pas de Discord pour le moment',dc_p:'Il nâ€™y a pas encore de serveur Discord. Pour une question ou de lâ€™aide, ouvrez une issue sur GitHub.',dc_x:'Fermer',
+terms:'Conditions',priv:'ConfidentialitÃ©'};
 if (window.EEM_FR_EXTRA) for (var kk in window.EEM_FR_EXTRA) FR[kk] = window.EEM_FR_EXTRA[kk];
 var EN = {};
 D.querySelectorAll('[data-i18n]').forEach(function (e) { EN[e.getAttribute('data-i18n')] = e.innerHTML; });
@@ -180,10 +180,18 @@ function terrain(seed, pal) {
 if (!D.getElementById('topo')) return;
 var slidesEl = D.getElementById('slides'), slideEls = [], cur = 0, timer;
 function addSlide(url) { var d = D.createElement('div'); d.className = 'slide'; d.style.backgroundImage = 'url("' + url + '")'; slidesEl.appendChild(d); slideEls.push(d); }
-function show(i) { slideEls.forEach(function (s, k) { s.classList.remove('on'); if (k === i) { void s.offsetWidth; s.classList.add('on'); } }); }
+// Smooth crossfade: the incoming slide fades in ON TOP of the current one, which stays
+// fully visible underneath until the fade is over, so there is never a dark gap.
+var zTop = 1, prev = -1;
+function show(i) {
+  var s = slideEls[i]; if (!s) return;
+  s.style.zIndex = ++zTop; s.classList.remove('on'); void s.offsetWidth; s.classList.add('on');
+  var old = prev; prev = i;
+  if (old >= 0 && old !== i) setTimeout(function () { if (prev !== old) slideEls[old].classList.remove('on'); }, 4200);
+}
 function startShow() {
   show(0); if (RM || slideEls.length < 2) return;
-  timer = setInterval(function () { cur = (cur + 1) % slideEls.length; show(cur); }, 8000);
+  timer = setInterval(function () { cur = (cur + 1) % slideEls.length; show(cur); }, 9000);
 }
 // Real screenshots first. The list is also inlined so the page works opened from disk
 // (file:// blocks fetch); slides.json overrides it when served. Generated terrain is
