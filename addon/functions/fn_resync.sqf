@@ -45,5 +45,5 @@
     private _m = createHashMapFromArray [["v", 1], ["kind", "sync.full"], ["sessionId", _sid], ["clientId", missionNamespace getVariable ["EEM_clientId", ""]], ["reqId", "resync"]];
     ["EEM", "send", [([_m] call EEM_fnc_msgToJson)]] call EEM_fnc_extCall;
     diag_log text format ["[EEM] resync: requested (%1) rev=%2", _why, missionNamespace getVariable ["EEM_lastApplied", 0]];
-    systemChat "[EEM] Resync requested: this mission will be rebuilt from the server state.";
+    systemChat (["msg.resyncRequested"] call EEM_fnc_tr);
     true

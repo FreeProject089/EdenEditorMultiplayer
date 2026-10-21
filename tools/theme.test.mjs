@@ -514,7 +514,7 @@ t('launcher.css hardcodes no font size', () => {
   const found = [...css.matchAll(/font-size:\s*([^;]+)/g)]
     .map((m) => m[1].trim())
     // .92em is a ratio applied on top of an inherited size, not a size itself.
-    .filter((v) => !v.startsWith('var(') && /^\d/.test(v));
+    .filter((v) => !v.startsWith('var(') && /^[\d.]/.test(v));
   assert(
     found.length === 0,
     `launcher.css sets ${found.length} literal font-size(s), e.g. ${[...new Set(found)].slice(0, 3).join(', ')}; add them to typeCssPx`

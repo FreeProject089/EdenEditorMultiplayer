@@ -135,6 +135,21 @@ Le piège est asymétrique et c'est ce qui le rend vicieux :
 échouait sans erreur, l'attribut restait à sa défaut. Trouvé en
 `fn_restoreSnapshot.sqf` et manifesté par AT16b.
 
+> **Etat 0.4.1 : l'UI dans Eden n'est plus ni le dialogue a 95 controles ni le
+> panneau HTML.** C'est un **dock natif** (classes derivees des `ctrl*` d'Eden,
+> chaque bouton porte son `action` -> `EEM_fnc_dockAct`), **genere** par
+> `tools/gen_dock.cjs` entre les marqueurs `EEM-UI-BEGIN` / `EEM-UI-END` de
+> `addon/config.cpp`. **On edite le generateur, jamais le bloc** (`node
+> tools/gen_dock.cjs`, puis `--check` pour verifier). Gardes : `node
+> tools/dock_geometry.cjs` (libelles EN+FR contre la largeur des controles) et
+> `node tools/check_dialog.cjs` (cablage : un `case` dans `fn_dockAct.sqf` par
+> bouton ; `--selftest` prouve que le checker sait echouer). Les §4.11 a 4.15
+> ci-dessous decrivent les anciens ecrans : **leurs lecons restent valables**
+> (`findDisplay` dans `onLoad`, `createDialog` rend un booleen, balisage
+> `RscStructuredText` refuse, preprocesseur SQF, « affiche » n'est pas « cable »),
+> pas leurs numeros d'idc ni leurs controles. Le panneau web du §4.23 et
+> `CT_WEBBROWSER` (§4.18) ne sont plus l'interface d'Eden.
+
 ### 4.11 Le dialogue ne s'activait pas du tout (cause racine du "rien ne marche")
 
 Trois fautes empilees, chacune invisible sans une capture ou un log RPT. Ce
@@ -531,6 +546,12 @@ par un outil et lu par un autre est un contrat : le tester des deux cotes.
 log et incrémente `pass`/`fail`/`skip`. Le compte final est ce qu'on regarde en
 premier.
 
+> Mise a jour 0.4.1 : les comptes ci-dessous sont ceux du **dernier run reel
+> consigne** (2026-10-06, avant le dock natif). Ils n'ont pas ete remesures pour
+> 0.4.0/0.4.1 : ne pas les citer comme l'etat de 0.4.1. Les controles
+> structurels (tests, tsc, linters, i18n, theme, `check_dialog`) sont verts ;
+> seul un run Arma (`tools	est_game.bat`) donne un `DONE`.
+
 État au 2026-10-06, **dernier run réel** (Eden, `-editor`, `test_game.bat`) :
 
 ```
@@ -571,39 +592,40 @@ AT15c PASS) → 65/0/3 (avec le hook preStart, AT41a/AT41b PASS) → 67/0/3.
 
 ## 6b. Ce qui reste, dans l'ordre
 
-État au 2026-10-06. Coûts et détail dans `docs/TODO.md`.
+Etat a la version **0.4.1**. Couts et detail dans `docs/TODO.md`.
 
-1. Vérifier le fantôme live et le multijoueur réel sur **deux PC**
-   (drag, sélection, join par intention).
-2. Vérifier dans le moteur les étapes menu principal → Eden (3 essais, 90 s,
-   un log par étape) et l'ouverture sur le terrain de l'intention.
-3. Terminer la corrélation par id de requête (une action = une réponse, sans
-   appariement par nom).
-4. Brancher `t()` dans le launcher ; le choix du dossier Arma demande encore un
-   redémarrage (Play, lui, lance bien `arma3_x64.exe`).
-5. « Qui a bougé quoi » : historique par auteur, sélection colorée par auteur.
-6. Langues au-delà de EN/FR ; logs client structurés ; bornes du dessin de présence.
-7. Bloqué de l'extérieur : Workshop (aucune paire `.bikey`, **ne pas en créer**),
-   push/PR (aucun remote), `AT16b`/`AT17` (moteur, §4.9).
+1. Remesurer l'autotest dans Eden avec le dock natif (`tools	est_game.bat`) :
+   le dernier `DONE pass=67 fail=0 skip=3` date du 2026-10-06.
+2. Verifier le fantome live et le multijoueur reel sur **deux PC** (drag,
+   selection, join par intention, sync inventaire/groupe/skin sur arsenal vanilla
+   et ACE : teste cote serveur et par pair scripte, jamais entre deux Arma).
+3. Verifier dans le moteur les etapes menu principal -> Eden et l'ouverture sur le
+   terrain de l'intention.
+4. Terminer la correlation par id de requete.
+5. « Qui a bouge quoi » : historique par auteur, selection coloree par auteur.
+6. Langues au-dela de EN/FR ; logs client structures.
+7. Bloque de l'exterieur : Workshop (aucune paire `.bikey`, **ne pas en creer**),
+   push/PR (aucun remote), `AT16b`/`AT17` (moteur, §4.9). Reconstruire le moteur
+   BetterInstaller demande de la memoire : voir `tools/lib/bi_env.cjs`.
 
-### Ce qui a été fait récemment (pour ne pas le refaire)
+### Ce qui a ete fait recemment (pour ne pas le refaire)
 
-- **Panneau HTML dans Eden** (`CT_WEBBROWSER`), noyau de sync corrigé dessous
-  (ca35b4d). `config_lint` vérifie le fichier entier (§4.19).
-- **Serveur durci** : identité liée à la connexion, ops validées par type, bornes
-  partout (1752643) ; launcher verrouillé sur son origine, jeton CSRF (a9d9ab7) ;
-  caméras de présence hors monde refusées (9c20957).
-- **Vocabulaire `session.*`** unique, plus de `lobby.*` (a3bc41a).
-- **Lancement** : Play démarre `arma3_x64.exe` sans BattlEye, DLL livrée dans
-  `@EEM` (ea19f90) ; intention par profil (§4.25) ; hook `preStart` (§4.22).
-- **Live** : `live.update` relayé aux autres membres seulement, jamais stocké,
-  débit limité (97b00b9).
-- **Panneau** : une requête en vol par vue, actions confirmées par le serveur,
-  toasts visibles (§4.23). Balayage e2e : 139 contrôles launcher, 369 panneau,
-  aucun mort.
-- **i18n** (100 clés × 2 langues, `tools/gen_i18n.cjs`), **picker** 40 cellules,
-  **typo**, **thème** : inchangés, imposés par `theme.test.mjs`.
-
+- **0.4.1** : menu EEM reorganise, sauvegardes et auto-save, export/import de
+  l'historique, console admin en un clic, correctifs de sync inventaire / groupe /
+  skin (arsenal vanilla et ACE). Protocole : tableaux `a.*` jusqu'a 6000 valeurs,
+  `MAX_OP_JSON` = 96 Ko, `x.leader` (docs/PROTOCOL.md).
+- **0.4.0** : ecran de demarrage avant la fenetre, raccourcis bureau, choix du
+  dossier Arma, entrees Linux, changelog ; installeur BetterInstaller
+  (`tools/build_installer.cjs`, environnement a faible memoire teste par
+  `tools/bi_env.test.cjs`) ; notes de version via `tools/build_release.cjs`
+  (`git fetch --tags` d'abord).
+- **UI native dans Eden** : dock genere (`tools/gen_dock.cjs`), voir la note du §4.11.
+- **i18n / theme dans `check.bat`** : `i18n.test.mjs`, `theme.test.mjs` et
+  `bi_env.test.cjs` tournent a chaque `check.bat` ; plus aucun `systemChat` en dur.
+- Avant : serveur durci (identite liee a la connexion, ops validees, bornes),
+  launcher verrouille sur son origine + jeton CSRF, vocabulaire `session.*`,
+  `live.update` relaye sans stockage, hook `preStart`, intention de lancement par
+  profil (§4.25), `connect()` qui rapporte l'etat reel (§4.21).
 
 ## 6c. Pourquoi un run Arma peut finir avant l'éditeur
 

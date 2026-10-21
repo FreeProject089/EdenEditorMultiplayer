@@ -204,6 +204,9 @@ function mdSafe(s) {
   return s.split('`').map((part, i) => (i % 2 ? part : part.replace(/(^|[^\w`])@([\w-]+)/g, '$1`@$2`'))).join('`');
 }
   await step('Generate the changelog', null, () => {
+    // A fresh clone has no tags, so "since last tag" would silently fall back to the last 200 commits.
+    // Best effort: offline, no remote or a slow network must not fail the release.
+    sh('git', ['fetch', '--tags', '--quiet']);
     const last = git(['describe', '--tags', '--abbrev=0']);
     const range = last ? [last + '..HEAD'] : ['-n', '200'];
     const log = git(['log', '--no-merges', '--pretty=format:%h\t%s', ...range]);

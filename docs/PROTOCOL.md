@@ -457,8 +457,15 @@ Nothing was removed or renamed.
 - **`a.` attributes.** Any Eden attribute, vanilla or modded (inventory `a.unitLoadout`/`a.ammoBox`, vehicle
   appearance, module settings...), travels as an entity attribute keyed `a.` + Eden name, in `entity.create.attrs`
   and `entity.attribute`. Key `^a\.[A-Za-z0-9_]{1,64}$`; value plain data only: boolean, finite number < 1e12,
-  string <= 20000, or arrays of those nested <= 7 deep with <= 3000 values. Else `op-bad-attrs`. Not part of the
+  string <= 20000, or arrays of those nested <= 7 deep with <= 6000 values in all (3000 before 2026-10-21). Else `op-bad-attrs`. Not part of the
   digest. `a._layer` is the layer name. Limits raised: <= 160 attrs per create, payload depth 12.
+- **Op size.** A whole op (its JSON text) may not exceed `MAX_OP_JSON` = 96 KB (98304 bytes); larger is refused with
+  `op-too-large`. The 6000-value cap on `a.*` arrays is therefore a ceiling, not a promise: a big array of long strings
+  hits the byte limit first.
+- **`x.leader`.** Group attribute (additive): the value is the entity uuid of the unit that leads the group. Leader is
+  not an Eden attribute, so it travels as `x.leader` through `entity.attribute` like any other `x.` key (string, same
+  limits). A receiver parks the wish until the unit is a member of the group (the leader change can arrive before the
+  Group link) and retries for up to 60 s. Not part of the digest.
 - **Code gate.** Session setting `allowInit` (boolean, in `settings` of `session.created`, `session.state.session`
   and `lobby.state`), set by the host only via `lobby.settings` (others: `lobby-denied`). Default on for a private
   session, off for a public one (an explicit value wins). While off the server answers an op carrying SQF text

@@ -86,6 +86,8 @@ echo.
 echo [7/11] theme, translations, generated files, panel
 node tools\theme.test.mjs || set FAILED=1
 node tools\i18n.test.mjs || set FAILED=1
+REM The BetterInstaller rebuild environment (low-memory cargo env, toolchain pick, OOM hint).
+node tools\bi_env.test.cjs || set FAILED=1
 REM addon\ui\panel.html is GENERATED from addon\ui-src. --check writes nothing
 REM and fails when the committed file is stale (it would otherwise be packed
 REM into the PBO unnoticed). The bridge test runs the panel's JS-to-SQF contract.
