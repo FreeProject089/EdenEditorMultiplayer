@@ -6,17 +6,20 @@
     // attribute name (a repeat would flood the RPT at capture rate).
     //   [entity, name, default] call EEM_fnc_attrOr  ->  value, or default
     params ["_ent", "_name", "_def"];
-    private _t = [_ent, _name] call EEM_fnc_getAttr;
-    // A unit whose unitLoadout attribute reads back nothing (measured 2026-10-20: the
-    // read of a freshly placed B_medic_F returned nothing, so an Arsenal edit was never
-    // seen) is read from the object itself: getUnitLoadout is the very array the
-    // Arsenal stores in that attribute, and set3DENAttribute accepts it back.
-    private _fb = [];
-    if (isNil "_t" && {(_name == "unitLoadout")} && {(_ent isEqualType objNull)}) then {
-        if (!isNull _ent) then { if (_ent isKindOf "CAManBase") then { _fb = getUnitLoadout _ent; }; };
+    // Eden has NO attribute called unitLoadout: the name is absent from the executable attribute
+    // table and from every Cfg3DEN class (3den.pbo, ui_f, functions_f_bootcamp, read 2026-10-21).
+    // A unit placed in Eden is a real man whose inventory is live engine state; Eden persists it
+    // with save3DENInventory (the Arsenal OK button does exactly that) and its own SQF export
+    // reads it with getUnitLoadout (3den.pbo fn_3DENExportSQF). So a man is read from the object,
+    // never through get3DENAttribute (which returned nothing or [], depending on the build).
+    if ((_name == "unitLoadout") && {(_ent isEqualType objNull)}) exitWith {
+        private _ld = [];
+        if (!isNull _ent) then { if (_ent isKindOf "CAManBase") then { _ld = getUnitLoadout _ent; }; };
+        if ((count _ld) == 0) exitWith { _def };
+        _ld
     };
+    private _t = [_ent, _name] call EEM_fnc_getAttr;
     if (isNil "_t") exitWith {
-        if ((count _fb) > 0) exitWith { _fb };
         private _seen = missionNamespace getVariable ["EEM_nilReads", createHashMap];
         if (!(_name in _seen)) then {
             _seen set [_name, true];

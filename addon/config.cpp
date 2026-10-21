@@ -6,7 +6,7 @@
         // (server/src/protocol.ts): the join handshake reports this string and
         // the server rejects a mismatched MAJOR (docs/COMPAT.md). Bump both
         // together, or every client gets incompatible-eem.
-        versionStr = "0.4.0";
+        versionStr = "0.4.1";
         requiredVersion = 2.22;
         requiredAddons[] = {"3DEN"}; // per Eden Editor: Modding guide â€” load after the 3DEN addon
         is3DENmod = 1; // marks missions saved with this editor mod (warns on unmodded Eden)
@@ -69,6 +69,8 @@ class CfgFunctions {
         class Capture {
             file = "\eem\functions";
             class captureOnHistory {};
+            class captureNow {};
+            class hookEvents {};
             class captureTick {};
             class captureDiff {};
             class makeCreateOp {};
@@ -96,6 +98,8 @@ class CfgFunctions {
             class groupAdopt {};
             class groupMaterialize {};
             class groupSweep {};
+            class groupLeader {};
+            class groupLeaderSweep {};
             class createWaypoint {};
             class swapPairs {};
             class coalesceSwaps {};
@@ -366,6 +370,17 @@ class CfgFunctions {
             class dockCall {};
             class dockQuery {};
             class dockGoto {};
+        };
+        // Saves and history export (auto-save setting, save to disk, export through the extension).
+        class SavesExport {
+            file = "\eem\functions";
+            class autoSaveSet {};
+            class autoSaveStart {};
+            class autoSaveTick {};
+            class saveDisk {};
+            class exportHistory {};
+            class exportOpen {};
+            class atSaves {};
         };
         // Implemented by the launcher/extension and sync work (fn_openApp, fn_localServer,
         // fn_resync). Declared here so the dock buttons and the EEM menu can call them;
@@ -708,8 +723,8 @@ class display3DEN {
                 class EEM_QSave : ctrlButton {
                     idc = 313864;
                     text = "Save";
-                    tooltip = "Save a version (snapshot) on the server for the whole session";
-                    action = "['saveVersion'] call EEM_fnc_dockAct;";
+                    tooltip = "Save a version of the mission now, for the whole session (Ctrl+Shift+B). Name it from the Saves page";
+                    action = "['saveNow'] call EEM_fnc_dockAct;";
                     x = "47.4 * (pixelW * pixelGrid * 0.50)";
                     y = "10 * (pixelH * pixelGrid * 0.50)";
                     w = "11 * (pixelW * pixelGrid * 0.50)";
@@ -1086,16 +1101,27 @@ class display3DEN {
                             x = "1 * (pixelW * pixelGrid * 0.50)";
                             y = "0 * (pixelH * pixelGrid * 0.50)";
                             w = "58 * (pixelW * pixelGrid * 0.50)";
-                            h = "30 * (pixelH * pixelGrid * 0.50)";
+                            h = "24 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                         };
                         class EEM_SaveNew : ctrlButton {
                             idc = 313905;
-                            text = "Save version";
-                            tooltip = "Name and save a version on the server";
-                            action = "['saveVersion'] call EEM_fnc_dockAct;";
+                            text = "Save now";
+                            tooltip = "Save a version of the mission now (Ctrl+Shift+B)";
+                            action = "['saveNow'] call EEM_fnc_dockAct;";
                             x = "1 * (pixelW * pixelGrid * 0.50)";
-                            y = "31 * (pixelH * pixelGrid * 0.50)";
+                            y = "25 * (pixelH * pixelGrid * 0.50)";
+                            w = "28.5 * (pixelW * pixelGrid * 0.50)";
+                            h = "5 * (pixelH * pixelGrid * 0.50)";
+                            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                        };
+                        class EEM_SaveNamed : ctrlButton {
+                            idc = 313910;
+                            text = "Save as...";
+                            tooltip = "Save a version and give it a name";
+                            action = "['saveVersion'] call EEM_fnc_dockAct;";
+                            x = "31.5 * (pixelW * pixelGrid * 0.50)";
+                            y = "25 * (pixelH * pixelGrid * 0.50)";
                             w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
@@ -1105,64 +1131,86 @@ class display3DEN {
                             text = "Restore";
                             tooltip = "Replace this mission with the highlighted version (asks first)";
                             action = "['restoreSel'] call EEM_fnc_dockAct;";
+                            x = "1 * (pixelW * pixelGrid * 0.50)";
+                            y = "31 * (pixelH * pixelGrid * 0.50)";
+                            w = "28.5 * (pixelW * pixelGrid * 0.50)";
+                            h = "5 * (pixelH * pixelGrid * 0.50)";
+                            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                        };
+                        class EEM_SavePreview : ctrlButton {
+                            idc = 313907;
+                            text = "Preview";
+                            tooltip = "Show what Restore would change, without changing anything";
+                            action = "['previewSel'] call EEM_fnc_dockAct;";
                             x = "31.5 * (pixelW * pixelGrid * 0.50)";
                             y = "31 * (pixelH * pixelGrid * 0.50)";
                             w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                         };
-                        class EEM_SaveRefresh : ctrlButton {
-                            idc = 313907;
-                            text = "Refresh";
-                            tooltip = "Ask the server for the list of versions";
-                            action = "['versionsRefresh'] call EEM_fnc_dockAct;";
+                        class EEM_SaveAuto : ctrlButton {
+                            idc = 313908;
+                            text = "";
+                            tooltip = "Auto-save a version every N minutes while you host (off, 5, 10, 30). Click to change";
+                            action = "['autoCycle'] call EEM_fnc_dockAct;";
                             x = "1 * (pixelW * pixelGrid * 0.50)";
                             y = "37 * (pixelH * pixelGrid * 0.50)";
                             w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                         };
-                        class EEM_SaveSqm : ctrlButton {
-                            idc = 313908;
-                            text = "Save as .sqm";
-                            tooltip = "Open Eden Save As with a suggested name on the clipboard";
-                            action = "['saveSqm'] call EEM_fnc_dockAct;";
+                        class EEM_SaveRefresh : ctrlButton {
+                            idc = 313909;
+                            text = "Refresh";
+                            tooltip = "Ask the server for the list of versions";
+                            action = "['versionsRefresh'] call EEM_fnc_dockAct;";
                             x = "31.5 * (pixelW * pixelGrid * 0.50)";
                             y = "37 * (pixelH * pixelGrid * 0.50)";
+                            w = "28.5 * (pixelW * pixelGrid * 0.50)";
+                            h = "5 * (pixelH * pixelGrid * 0.50)";
+                            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                        };
+                        class EEM_SaveDisk : ctrlButton {
+                            idc = 313911;
+                            text = "Save to disk";
+                            tooltip = "Eden Save As with the name EEM_<session>_r<version> on the clipboard: a real mission folder with an .sqm";
+                            action = "['saveDisk'] call EEM_fnc_dockAct;";
+                            x = "1 * (pixelW * pixelGrid * 0.50)";
+                            y = "43 * (pixelH * pixelGrid * 0.50)";
                             w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                         };
                         class EEM_SaveBackup : ctrlButton {
-                            idc = 313909;
-                            text = "Backup now";
-                            tooltip = "Keep a local copy of the session (last 5 are kept)";
+                            idc = 313971;
+                            text = "Backup";
+                            tooltip = "Keep a local copy of the session in your profile (last 5 are kept)";
                             action = "['backup'] call EEM_fnc_dockAct;";
-                            x = "1 * (pixelW * pixelGrid * 0.50)";
-                            y = "43 * (pixelH * pixelGrid * 0.50)";
-                            w = "28.5 * (pixelW * pixelGrid * 0.50)";
-                            h = "5 * (pixelH * pixelGrid * 0.50)";
-                            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
-                        };
-                        class EEM_SaveVerify : ctrlButton {
-                            idc = 313910;
-                            text = "Verify sync";
-                            tooltip = "Compare my state digest with the server. Reports drift, changes nothing";
-                            action = "['verify'] call EEM_fnc_dockAct;";
                             x = "31.5 * (pixelW * pixelGrid * 0.50)";
                             y = "43 * (pixelH * pixelGrid * 0.50)";
                             w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                         };
-                        class EEM_SaveResync : ctrlButton {
-                            idc = 313911;
-                            text = "Resync from server";
-                            tooltip = "Repair what differs from the server state";
-                            action = "['resync'] call EEM_fnc_dockAct;";
+                        class EEM_SaveExport : ctrlButton {
+                            idc = 313972;
+                            text = "Export";
+                            tooltip = "Export the history (copies, versions, who changed what) to a file (Ctrl+Shift+X)";
+                            action = "['exportHistory'] call EEM_fnc_dockAct;";
                             x = "1 * (pixelW * pixelGrid * 0.50)";
                             y = "49 * (pixelH * pixelGrid * 0.50)";
-                            w = "58 * (pixelW * pixelGrid * 0.50)";
+                            w = "28.5 * (pixelW * pixelGrid * 0.50)";
+                            h = "5 * (pixelH * pixelGrid * 0.50)";
+                            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                        };
+                        class EEM_SaveFolder : ctrlButton {
+                            idc = 313973;
+                            text = "Open folder";
+                            tooltip = "Open the folder the exports are saved in";
+                            action = "['exportOpen'] call EEM_fnc_dockAct;";
+                            x = "31.5 * (pixelW * pixelGrid * 0.50)";
+                            y = "49 * (pixelH * pixelGrid * 0.50)";
+                            w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                         };
@@ -1348,18 +1396,12 @@ class display3DEN {
                 class EEM_Top {
                     text = "EEM";
                     tooltip = "Eden Multiplayer";
-                    items[] = { "EEM_MToggle", "EEM_MSession", "EEM_MPeople", "EEM_MBranch", "EEM_MVersions", "EEM_MEdit", "EEM_MSettings", "EEM_MCmd", "EEM_MApp", "EEM_MConsole", "EEM_MAbout" };
-                };
-                class EEM_MToggle {
-                    text = "Show / hide EEM panel";
-                    tooltip = "Show or hide the compact EEM panel (Ctrl+Shift+E)";
-                    action = "['toggle'] call EEM_fnc_dockAct;";
-                    shortcuts[] = { 1554 };
+                    items[] = { "EEM_MSession", "EEM_MPeople", "EEM_MBranch", "EEM_MSaves", "EEM_MExport", "EEM_MEdit", "EEM_MView", "EEM_MHelp" };
                 };
                 class EEM_MSession {
                     text = "Session";
                     tooltip = "Connect, host, join, invite";
-                    items[] = { "EEM_MConnect", "EEM_MDisconnect", "EEM_MHost", "EEM_MJoinCode", "EEM_MSessions", "EEM_MInvite", "EEM_MLeave", "EEM_MLocal" };
+                    items[] = { "EEM_MConnect", "EEM_MDisconnect", "Separator", "EEM_MHost", "EEM_MJoinCode", "EEM_MSessions", "EEM_MInvite", "Separator", "EEM_MLeave", "EEM_MLocal" };
                 };
                 class EEM_MConnect {
                     text = "Connect";
@@ -1373,12 +1415,12 @@ class display3DEN {
                 };
                 class EEM_MHost {
                     text = "Host session...";
-                    tooltip = "Create a session and get an invite code";
+                    tooltip = "Create a session from this mission and get an invite code";
                     action = "['host'] call EEM_fnc_dockAct;";
                 };
                 class EEM_MJoinCode {
                     text = "Join by code...";
-                    tooltip = "Join with a code";
+                    tooltip = "Join a session with the code its host gave you";
                     action = "['joinCode'] call EEM_fnc_dockAct;";
                 };
                 class EEM_MSessions {
@@ -1388,7 +1430,7 @@ class display3DEN {
                 };
                 class EEM_MInvite {
                     text = "Copy invite code";
-                    tooltip = "Copy the join code of your session";
+                    tooltip = "Copy the join code of the session you host";
                     action = "['copyInvite'] call EEM_fnc_dockAct;";
                 };
                 class EEM_MLeave {
@@ -1404,12 +1446,17 @@ class display3DEN {
                 class EEM_MPeople {
                     text = "People";
                     tooltip = "Who is here";
-                    items[] = { "EEM_MWho", "EEM_MPeers", "EEM_MActive" };
+                    items[] = { "EEM_MWho", "EEM_MGoto", "Separator", "EEM_MPeers", "EEM_MActive" };
                 };
                 class EEM_MWho {
                     text = "Who is here";
-                    tooltip = "List the people in the session with their colours and branches";
+                    tooltip = "List the people in the session with their colours and copies";
                     action = "['tab1'] call EEM_fnc_dockAct;";
+                };
+                class EEM_MGoto {
+                    text = "Go to selected person";
+                    tooltip = "Move the camera to the person highlighted in the People page";
+                    action = "['gotoSel'] call EEM_fnc_dockAct;";
                 };
                 class EEM_MPeers {
                     text = "Show / hide other users";
@@ -1422,89 +1469,151 @@ class display3DEN {
                     action = "['prefActive'] call EEM_fnc_dockAct;";
                 };
                 class EEM_MBranch {
-                    text = "Branches";
-                    tooltip = "Work on a copy, merge it back";
-                    items[] = { "EEM_MMine", "EEM_MMergeMine", "EEM_MBrList", "EEM_MBrNew", "EEM_MBrSwitch", "EEM_MBrMerge", "EEM_MBrDelete" };
+                    text = "Copies";
+                    tooltip = "Work on a copy (branch), merge it back";
+                    items[] = { "EEM_MMine", "EEM_MMergeMine", "Separator", "EEM_MBrList", "EEM_MBrNew", "EEM_MBrSwitch", "EEM_MBrMerge", "EEM_MBrDelete" };
                 };
                 class EEM_MMine {
                     text = "Work on my own copy";
-                    tooltip = "Create a branch named after you and switch to it";
+                    tooltip = "Create a copy named after you and switch to it (Ctrl+Shift+C)";
                     action = "['mine'] call EEM_fnc_dockAct;";
+                    shortcuts[] = { 1582 };
+                    picture = "\eem\data\tb_copy_ca.paa";
                 };
                 class EEM_MMergeMine {
                     text = "Merge my copy back";
-                    tooltip = "Merge into the branch you came from";
+                    tooltip = "Merge into the copy you came from (Ctrl+Shift+M)";
                     action = "['mergeMine'] call EEM_fnc_dockAct;";
+                    shortcuts[] = { 1586 };
+                    picture = "\eem\data\tb_merge_ca.paa";
                 };
                 class EEM_MBrList {
-                    text = "Branches list";
-                    tooltip = "Open the Branch page";
+                    text = "Copies list";
+                    tooltip = "Open the Copies page";
                     action = "['tab2'] call EEM_fnc_dockAct;";
                 };
                 class EEM_MBrNew {
-                    text = "New branch...";
-                    tooltip = "Fork a named branch from main";
+                    text = "New copy...";
+                    tooltip = "Fork a named copy from main";
                     action = "['branchNew'] call EEM_fnc_dockAct;";
                 };
                 class EEM_MBrSwitch {
-                    text = "Switch branch";
-                    tooltip = "Switch to the branch highlighted in the Branch page";
+                    text = "Switch to selected copy";
+                    tooltip = "Rebuild the mission from the copy highlighted in the Copies page";
                     action = "['branchSwitch'] call EEM_fnc_dockAct;";
                 };
                 class EEM_MBrMerge {
-                    text = "Merge branch into...";
-                    tooltip = "Merge the highlighted branch into another";
+                    text = "Merge selected copy into...";
+                    tooltip = "Merge the highlighted copy into another";
                     action = "['branchMergeInto'] call EEM_fnc_dockAct;";
                 };
                 class EEM_MBrDelete {
-                    text = "Delete branch";
-                    tooltip = "Delete the highlighted branch";
+                    text = "Delete selected copy";
+                    tooltip = "Delete the highlighted copy (not main)";
                     action = "['branchDelete'] call EEM_fnc_dockAct;";
                 };
-                class EEM_MVersions {
-                    text = "Versions";
-                    tooltip = "Save, restore, history";
-                    items[] = { "EEM_MSaveVer", "EEM_MHistory", "EEM_MRestore", "EEM_MSqm", "EEM_MBackup" };
+                class EEM_MSaves {
+                    text = "Saves";
+                    tooltip = "Versions, auto-save, save to disk";
+                    items[] = { "EEM_MSaveNow", "EEM_MSaveVer", "EEM_MHistory", "EEM_MRestore", "EEM_MPreview", "Separator", "EEM_MAuto", "Separator", "EEM_MDisk", "EEM_MBackup" };
+                };
+                class EEM_MSaveNow {
+                    text = "Save a version now";
+                    tooltip = "Save a version of the mission on the server (Ctrl+Shift+B)";
+                    action = "['saveNow'] call EEM_fnc_dockAct;";
+                    shortcuts[] = { 1584 };
+                    picture = "\a3\3DEN\Data\Displays\Display3DEN\ToolBar\save_ca.paa";
                 };
                 class EEM_MSaveVer {
-                    text = "Save version...";
-                    tooltip = "Save a named version on the server";
+                    text = "Save a version with a name...";
+                    tooltip = "Save a version and give it a name";
                     action = "['saveVersion'] call EEM_fnc_dockAct;";
                 };
                 class EEM_MHistory {
-                    text = "History / restore";
-                    tooltip = "Open the Saves page";
+                    text = "Versions list";
+                    tooltip = "Open the Saves page: version, author and time (Ctrl+Shift+H)";
                     action = "['tab3'] call EEM_fnc_dockAct;";
+                    shortcuts[] = { 1571 };
                 };
                 class EEM_MRestore {
                     text = "Restore selected version";
                     tooltip = "Replace this mission with the highlighted version";
                     action = "['restoreSel'] call EEM_fnc_dockAct;";
                 };
-                class EEM_MSqm {
-                    text = "Save as .sqm";
-                    tooltip = "Eden Save As with a suggested name";
-                    action = "['saveSqm'] call EEM_fnc_dockAct;";
+                class EEM_MPreview {
+                    text = "Preview selected version";
+                    tooltip = "Show what restoring the highlighted version would change";
+                    action = "['previewSel'] call EEM_fnc_dockAct;";
+                };
+                class EEM_MAuto {
+                    text = "Auto-save";
+                    tooltip = "Save a version by itself every N minutes while you host";
+                    items[] = { "EEM_MAutoOff", "EEM_MAuto5", "EEM_MAuto10", "EEM_MAuto30" };
+                };
+                class EEM_MAutoOff {
+                    text = "Off";
+                    tooltip = "No automatic versions";
+                    action = "['autoOff'] call EEM_fnc_dockAct;";
+                };
+                class EEM_MAuto5 {
+                    text = "Every 5 minutes";
+                    tooltip = "A version every 5 minutes if something changed";
+                    action = "['auto5'] call EEM_fnc_dockAct;";
+                };
+                class EEM_MAuto10 {
+                    text = "Every 10 minutes";
+                    tooltip = "A version every 10 minutes if something changed";
+                    action = "['auto10'] call EEM_fnc_dockAct;";
+                };
+                class EEM_MAuto30 {
+                    text = "Every 30 minutes";
+                    tooltip = "A version every 30 minutes if something changed";
+                    action = "['auto30'] call EEM_fnc_dockAct;";
+                };
+                class EEM_MDisk {
+                    text = "Save mission to disk...";
+                    tooltip = "Eden Save As with the name EEM_<session>_r<version> on the clipboard";
+                    action = "['saveDisk'] call EEM_fnc_dockAct;";
+                    picture = "\a3\3DEN\Data\Displays\Display3DEN\ToolBar\saveas_ca.paa";
                 };
                 class EEM_MBackup {
                     text = "Local backup now";
-                    tooltip = "Keep a local copy";
+                    tooltip = "Keep a local copy in your profile";
                     action = "['backup'] call EEM_fnc_dockAct;";
+                };
+                class EEM_MExport {
+                    text = "Export";
+                    tooltip = "History as a file";
+                    items[] = { "EEM_MExportHist", "EEM_MExportOpen" };
+                };
+                class EEM_MExportHist {
+                    text = "Export history...";
+                    tooltip = "Save copies, versions and who changed what to a file (Ctrl+Shift+X)";
+                    action = "['exportHistory'] call EEM_fnc_dockAct;";
+                    shortcuts[] = { 1581 };
+                };
+                class EEM_MExportOpen {
+                    text = "Open exports folder";
+                    tooltip = "Open the folder the exports are saved in";
+                    action = "['exportOpen'] call EEM_fnc_dockAct;";
+                    picture = "\a3\3DEN\Data\Displays\Display3DEN\ToolBar\open_ca.paa";
                 };
                 class EEM_MEdit {
                     text = "Edit";
                     tooltip = "Undo, redo, resync";
-                    items[] = { "EEM_MUndo", "EEM_MRedo", "EEM_MResync", "EEM_MVerify", "EEM_MSaveMission" };
+                    items[] = { "EEM_MUndo", "EEM_MRedo", "Separator", "EEM_MResync", "EEM_MVerify" };
                 };
                 class EEM_MUndo {
                     text = "Undo my last change";
                     tooltip = "Submit the inverse of your last change";
                     action = "['undo'] call EEM_fnc_dockAct;";
+                    picture = "\a3\3DEN\Data\Displays\Display3DEN\ToolBar\undo_ca.paa";
                 };
                 class EEM_MRedo {
                     text = "Redo my last change";
                     tooltip = "Re-submit a change you undid";
                     action = "['redo'] call EEM_fnc_dockAct;";
+                    picture = "\a3\3DEN\Data\Displays\Display3DEN\ToolBar\redo_ca.paa";
                 };
                 class EEM_MResync {
                     text = "Resync from server";
@@ -1516,20 +1625,32 @@ class display3DEN {
                     tooltip = "Compare digests with the server";
                     action = "['verify'] call EEM_fnc_dockAct;";
                 };
-                class EEM_MSaveMission {
-                    text = "Save mission (Eden)";
-                    tooltip = "Save the mission with Eden";
-                    action = "['saveMission'] call EEM_fnc_dockAct;";
+                class EEM_MView {
+                    text = "View";
+                    tooltip = "Panel and settings";
+                    items[] = { "EEM_MToggle", "EEM_MCmd", "Separator", "EEM_MSetPage", "EEM_MToasts", "EEM_MName", "EEM_MServer" };
                 };
-                class EEM_MSettings {
-                    text = "Settings";
-                    tooltip = "Presence, name, server";
-                    items[] = { "EEM_MSetPage", "EEM_MName", "EEM_MServer" };
+                class EEM_MToggle {
+                    text = "Show / hide EEM panel";
+                    tooltip = "Show or hide the compact EEM panel (Ctrl+Shift+E)";
+                    action = "['toggle'] call EEM_fnc_dockAct;";
+                    shortcuts[] = { 1554 };
+                    picture = "\eem\data\tb_eem_ca.paa";
+                };
+                class EEM_MCmd {
+                    text = "Command line";
+                    tooltip = "Put the cursor in the command line of the panel";
+                    action = "['cmdFocus'] call EEM_fnc_dockAct;";
                 };
                 class EEM_MSetPage {
                     text = "Settings page";
-                    tooltip = "Open the Settings page";
+                    tooltip = "Open the Setup page";
                     action = "['tab4'] call EEM_fnc_dockAct;";
+                };
+                class EEM_MToasts {
+                    text = "Notifications on / off";
+                    tooltip = "Toggle the ""Alice moved 3 objects"" notifications";
+                    action = "['prefToasts'] call EEM_fnc_dockAct;";
                 };
                 class EEM_MName {
                     text = "My name...";
@@ -1541,20 +1662,31 @@ class display3DEN {
                     tooltip = "Change the server address";
                     action = "['setServer'] call EEM_fnc_dockAct;";
                 };
-                class EEM_MCmd {
-                    text = "Command line";
-                    tooltip = "Put the cursor in the command line of the panel";
-                    action = "['cmdFocus'] call EEM_fnc_dockAct;";
+                class EEM_MHelp {
+                    text = "Help";
+                    tooltip = "App, console, about";
+                    items[] = { "EEM_MApp", "EEM_MAdmin", "EEM_MConsole", "EEM_MInfo", "Separator", "EEM_MAbout" };
                 };
                 class EEM_MApp {
                     text = "Open EEM app";
                     tooltip = "Open the EEM desktop app";
                     action = "['openApp'] call EEM_fnc_dockAct;";
+                    picture = "\eem\data\tb_app_ca.paa";
+                };
+                class EEM_MAdmin {
+                    text = "Admin console";
+                    tooltip = "Open the EEM app on its admin console (the app has no start-up argument for a page yet, so it opens normally)";
+                    action = "['adminConsole'] call EEM_fnc_dockAct;";
                 };
                 class EEM_MConsole {
                     text = "Web console";
                     tooltip = "Open the web console in a browser";
                     action = "['console'] call EEM_fnc_dockAct;";
+                };
+                class EEM_MInfo {
+                    text = "Copy diagnostics";
+                    tooltip = "Put the version line on the clipboard";
+                    action = "['copyInfo'] call EEM_fnc_dockAct;";
                 };
                 class EEM_MAbout {
                     text = "About / Credits";

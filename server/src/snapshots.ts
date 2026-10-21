@@ -246,11 +246,17 @@ function entityDigests(state: MissionState, offset: number, limit: number, onlyA
 // branchList is: an `export` keyword is a SyntaxError in a file this loader
 // requires. The web view and the Eden dialog must read the identical list, and
 // one function is the only way to guarantee it.
-function snapshotList(session: SessionState): { id: string; revision: number; createdAt: number; label: string; digest: string; by: string; byName: string }[] {
+function snapshotList(session: SessionState): { id: string; revision: number; createdAt: number; at: string; label: string; digest: string; by: string; byName: string }[] {
   return (session.snapshots || []).map((s) => ({
-    id: s.id || '', revision: s.revision, createdAt: s.createdAt, label: s.label, digest: s.digest,
+    id: s.id || '', revision: s.revision, createdAt: s.createdAt, at: snapshotAt(s.createdAt), label: s.label, digest: s.digest,
     by: s.by || '', byName: s.byName || ''
   }));
+}
+
+/** '2026-10-21 14:32' (UTC). Additive field `at` of snapshot.list / snapshot.saved: the game
+ *  reads numbers as 32-bit floats, so a millisecond `createdAt` cannot be shown as a time there. */
+function snapshotAt(ms: number): string {
+  return new Date(Number.isFinite(ms) ? ms : 0).toISOString().slice(0, 16).replace('T', ' ');
 }
 
 /** The ops that make up a branch's line, in revision order, no later than
@@ -318,5 +324,5 @@ function compact(session: SessionState, keepTail?: number): { compacted: number;
 module.exports = {
   emptyMissionState, nullMap, asState, applyOpToState, foldOps,
   buildSnapshot, validateSnapshot, compact,
-  canonicalState, entityLine, entityDigests, djb2, digestState, snapshotList, foldToRevision, lineageOps, newSnapshotId
+  canonicalState, entityLine, entityDigests, djb2, digestState, snapshotList, snapshotAt, foldToRevision, lineageOps, newSnapshotId
 };
