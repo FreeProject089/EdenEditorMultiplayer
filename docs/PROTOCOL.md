@@ -467,3 +467,20 @@ Nothing was removed or renamed.
   Tradeoff: ON means any member's SQF runs on every machine that previews the mission. Keep it for trusted groups.
 - **`sync.full`** (client -> server) -> `sync.full.state { revision, branch, state:{entities,connections,mission} }`:
   the folded state at the head of the caller's branch. Min 2 s between requests (`resync-rate-limited`).
+
+## History archive (additive, still `v:1`)
+
+The "git" of a session as one file: branches, saved versions and the op log with authors and times.
+Nothing here changes an existing message; a reader ignores fields it does not know.
+
+**Archive** `{ v:1, kind:"eem.history", format:1, exportedAt, generator, session:{id,title,topic,world,map,visibility,createdAt,revision,compactedBefore}, authors:[{key,name,color,role,ops}], branches:[{name,parent,base,head,merged,createdAt,by,label,ops}], snapshots:[{id,revision,createdAt,at,label,digest,author,authorName,state?}], ops:[{operationId,revision,seq?,branch?,type,entityId,author,timestamp,baseRevision?,batch?,payload?}], stats:{ops,entities,branches,snapshots,headDigest,headRevision}, statesOmitted? }`
+
+- Authors are keys (`a1`, `a2`...) with a display name; **no client id, resume token, token hash, join code, password or address** is exported.
+- Bounded: 200000 ops, 24 MB (refused with `too-large`, never cut; the snapshot states are dropped first and `statesOmitted` set), 256 authors, 32 branches, 10 versions.
+
+**Export**
+- `GET /v1/session/<id>/export?format=json|md|html[&states=0]` with `x-eem-admin`, or as a member with `x-eem-client` + `x-eem-token`. 403 for anything else (an unknown session included), 429 over one per second per session.
+- WS request `session.export {sessionId, reqId?, format?:"json"|"md", states?:false}` (members, one per 3 s) answers `session.exported {ok, format, filename, bytes, archive|text}`; over 900 KB it answers `{ok:false, error:"too-large-for-ws", httpPath}` and the client uses HTTP.
+- Additive field `at` ("YYYY-MM-DD HH:MM", UTC) on `snapshot.saved` and on each `snapshot.list` entry: a game client reads numbers as 32-bit floats, so `createdAt` cannot be shown as a time there.
+
+**Import** `POST /admin/api/import` (admin token only; body = the archive, or `{archive, sessionId?, title?}`, up to 32 MB) answers `{ok:true, sessionId, code, title, revision, ops, branches, snapshots, authors}` or `{ok:false, error, message}` (`bad-json`, `bad-archive`, `bad-version`, `bad-author`, `bad-branch`, `bad-op`, `bad-snapshot`, `digest-mismatch`, `needs-base`, `too-large` 413, `session-exists` 409, `bad-session-id`, `server-full` 503). The new session is private, has no host and no password; its authors become disconnected members `imp_a1`... that cannot be resumed or taken over (`clientid-reserved`). The op log must fold to `stats.headDigest`.

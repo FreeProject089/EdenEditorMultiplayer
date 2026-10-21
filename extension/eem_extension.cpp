@@ -22,6 +22,9 @@
 //   app.open()                              -> "app" | "download" | "error:rate-limited"
 //                                              starts EEM.exe (mod bin\\, registry InstallDir, %LOCALAPPDATA%\\Programs\\EEM)
 //                                              or opens the download page (one constant, kEemDownloadUrl)
+//   export.start(sessionId)                 -> "ok|started" | "error:<reason>"   history archive -> %LOCALAPPDATA%\EEM\exports
+//   export.status()                         -> "idle" | "running" | "done|<json>|<bytes>|<md>" | "error:<reason>"
+//   export.open() / export.dir()            -> opens / returns that folder
 //   disconnect()                            -> "ok"
 //   state()                                 -> "<up|down|stopped>|<queued frames>|<last reason>"
 //                                              (truth about the SOCKET: connect() only starts the
@@ -1170,6 +1173,157 @@ static std::string appOpen() {
 
 using namespace eem;
 
+// ---------------- history export ---------------------------------------------
+// export.start(sessionId)  downloads the history archive of a session from the server this
+//                          game is connected to and writes it, with a readable summary, to
+//                          %LOCALAPPDATA%\EEM\exports\<sessionId>-<YYYYMMDD-HHMMSS>.json / .md
+// export.status()          idle | running | done|<json path>|<bytes>|<md path> | error:<reason>
+// export.open()            opens that folder in the file explorer
+// export.dir()             the folder (created if missing)
+//
+// WHY THE EXTENSION FETCHES. The archive is megabytes; a callExtension argument is a few KB and
+// an SQF string that size is slow to build. So SQF only says WHICH session, and this code does
+// GET /v1/session/<id>/export with the ids it already holds for the socket (the server it
+// connected to, the client id of connect, the resume token of resume): it cannot be pointed at
+// another host or another identity.
+//
+// WHAT IT WILL WRITE, AND WHERE. One folder, fixed. Names are built here, never taken from the
+// caller: <sessionId>-<stamp>.json|md, checked against ^[A-Za-z0-9_-]{1,64}-\d{8}-\d{6}\.(json|md)$
+// before a file is created. The session id itself must match ^[A-Za-z0-9_-]{1,64}$ (no dot, no
+// slash, no backslash, no colon), so there is no way to climb out of the folder. The body is
+// capped (kExportMax) and written to a .part file, renamed when complete.
+static const size_t kExportMax = 32u * 1024u * 1024u;
+static std::mutex g_exMu;
+static std::string g_exState = "idle";
+static std::atomic<bool> g_exBusy{false};
+
+static bool idOk(const std::string &s) {
+    if (s.empty() || s.size() > 64) return false;
+    for (char c : s) if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-')) return false;
+    return true;
+}
+// <id>-<8 digits>-<6 digits>.(json|md): the whole name, checked as a pattern.
+static bool exportNameOk(const std::string &n) {
+    size_t dot = n.rfind('.');
+    if (dot == std::string::npos) return false;
+    std::string ext = n.substr(dot + 1);
+    if (ext != "json" && ext != "md") return false;
+    std::string stem = n.substr(0, dot);
+    if (stem.size() < 17) return false;
+    std::string tail = stem.substr(stem.size() - 16);     // -YYYYMMDD-HHMMSS
+    if (tail[0] != '-' || tail[9] != '-') return false;
+    for (int i = 1; i < 16; i++) { if (i == 9) continue; if (tail[i] < '0' || tail[i] > '9') return false; }
+    return idOk(stem.substr(0, stem.size() - 16));
+}
+static std::string exportsDir(bool create) {
+    std::string la = envVar("LOCALAPPDATA");
+    if (la.empty()) return "";
+    std::string a = la + "\\EEM";
+    std::string b = a + "\\exports";
+    if (create) { CreateDirectoryA(a.c_str(), nullptr); CreateDirectoryA(b.c_str(), nullptr); }
+    return b;
+}
+static void exSet(const std::string &v) { std::lock_guard<std::mutex> lk(g_exMu); g_exState = v; }
+
+/** GET `path` from the connected server into `file` (written as .part, renamed). "" on success, else the reason. */
+static std::string exportGet(const Config &cfg, const std::string &token, const std::string &path, const std::string &file, size_t &bytes) {
+    HINTERNET ses = WinHttpOpen(L"EEM/1", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    if (!ses) return "http-open";
+    WinHttpSetTimeouts(ses, 10000, 10000, 15000, 30000);
+    HINTERNET con = WinHttpConnect(ses, widen(cfg.host).c_str(), (INTERNET_PORT)atoi(cfg.port.c_str()), 0);
+    if (!con) { WinHttpCloseHandle(ses); return "http-connect"; }
+    HINTERNET rq = WinHttpOpenRequest(con, L"GET", widen(path).c_str(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, cfg.tls ? WINHTTP_FLAG_SECURE : 0);
+    std::string err;
+    FILE *f = nullptr;
+    std::string part = file + ".part";
+    if (!rq) err = "http-request";
+    if (err.empty()) {
+        std::string h = "x-eem-client: " + cfg.clientId + "\r\nx-eem-token: " + token + "\r\n";
+        std::wstring wh = widen(h);
+        if (!WinHttpSendRequest(rq, wh.c_str(), (DWORD)-1L, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) || !WinHttpReceiveResponse(rq, nullptr)) err = "server-unreachable";
+    }
+    if (err.empty()) {
+        DWORD status = 0, sl = sizeof(status);
+        WinHttpQueryHeaders(rq, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status, &sl, WINHTTP_NO_HEADER_INDEX);
+        if (status == 403) err = "not-allowed";
+        else if (status == 404) err = "unknown-session";
+        else if (status == 413) err = "too-large";
+        else if (status == 429) err = "rate-limited";
+        else if (status != 200) err = "http-" + std::to_string(status);
+    }
+    if (err.empty()) {
+        f = fopen(part.c_str(), "wb");
+        if (!f) err = "cannot-write";
+    }
+    bytes = 0;
+    while (err.empty()) {
+        DWORD avail = 0;
+        if (!WinHttpQueryDataAvailable(rq, &avail)) { err = "read-failed"; break; }
+        if (avail == 0) break;
+        std::vector<char> buf(avail);
+        DWORD got = 0;
+        if (!WinHttpReadData(rq, buf.data(), avail, &got)) { err = "read-failed"; break; }
+        if (bytes + got > kExportMax) { err = "too-large"; break; }
+        if (got && fwrite(buf.data(), 1, got, f) != got) { err = "cannot-write"; break; }
+        bytes += got;
+    }
+    if (f) fclose(f);
+    if (rq) WinHttpCloseHandle(rq);
+    WinHttpCloseHandle(con);
+    WinHttpCloseHandle(ses);
+    if (err.empty()) {
+        if (!MoveFileExA(part.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING)) err = "cannot-write";
+    }
+    if (!err.empty()) DeleteFileA(part.c_str());
+    return err;
+}
+
+static void exportWorker(std::string sid, Config cfg, std::string token) {
+    std::string dir = exportsDir(true);
+    if (dir.empty()) { exSet("error:no-localappdata"); g_exBusy.store(false); return; }
+    SYSTEMTIME st; GetLocalTime(&st);
+    char stamp[32];
+    sprintf_s(stamp, "%04d%02d%02d-%02d%02d%02d", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
+    std::string base = sid + "-" + stamp;
+    std::string jn = base + ".json", mn = base + ".md";
+    if (!exportNameOk(jn) || !exportNameOk(mn)) { exSet("error:bad-name"); g_exBusy.store(false); return; }
+    std::string jp = dir + "\\" + jn, mp = dir + "\\" + mn;
+    size_t jb = 0, mb = 0;
+    std::string e = exportGet(cfg, token, "/v1/session/" + sid + "/export?format=json", jp, jb);
+    if (e.empty()) {
+        // The server allows one export per second per session; the summary follows the archive.
+        Sleep(1100);
+        e = exportGet(cfg, token, "/v1/session/" + sid + "/export?format=md", mp, mb);
+    }
+    if (!e.empty()) { logLine("INFO", "export failed: " + e); exSet("error:" + e); }
+    else { logLine("INFO", "export done " + jp + " bytes=" + std::to_string(jb)); exSet("done|" + jp + "|" + std::to_string(jb) + "|" + mp); }
+    g_exBusy.store(false);
+}
+
+static std::string exportStart(const std::string &sidIn) {
+    std::string sid = sidIn;
+    while (!sid.empty() && (sid.front() == '"' || sid.front() == ' ')) sid.erase(sid.begin());
+    while (!sid.empty() && (sid.back() == '"' || sid.back() == ' ')) sid.pop_back();
+    if (!idOk(sid)) return "error:bad-session-id";
+    Config cfg; std::string tok;
+    { std::lock_guard<std::mutex> lk(g_mu); cfg = g_cfg; tok = g_resumeToken; }
+    if (cfg.host.empty()) return "error:not-connected";
+    if (!idOk(cfg.clientId)) return "error:no-client-id";
+    if (tok.empty()) return "error:no-token";
+    bool expected = false;
+    if (!g_exBusy.compare_exchange_strong(expected, true)) return "error:busy";
+    exSet("running");
+    std::thread(exportWorker, sid, cfg, tok).detach();
+    return "ok|started";
+}
+static std::string exportStatus() { std::lock_guard<std::mutex> lk(g_exMu); return g_exState; }
+static std::string exportOpen() {
+    std::string dir = exportsDir(true);
+    if (dir.empty()) return "error:no-localappdata";
+    HINSTANCE r = ShellExecuteA(nullptr, "open", dir.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    return ((INT_PTR)r > 32) ? "ok" : "error:shell";
+}
+
 extern "C" {
 
 __declspec(dllexport) void __stdcall RVExtensionVersion(char *output, int outputSize) {
@@ -1357,6 +1511,11 @@ __declspec(dllexport) int __stdcall RVExtensionArgs(char *output, int outputSize
         return 0;
     }
     if (fn == "app.open") { copyOut(output, outputSize, appOpen()); return 0; }
+    if (fn == "export.start") { copyOut(output, outputSize, exportStart(arg(0))); return 0; }
+    if (fn == "export.status") { copyOut(output, outputSize, exportStatus()); return 0; }
+    if (fn == "export.open") { copyOut(output, outputSize, exportOpen()); return 0; }
+    if (fn == "export.dir") { copyOut(output, outputSize, exportsDir(true)); return 0; }
+    if (fn == "export.nameok") { copyOut(output, outputSize, exportNameOk(arg(0)) ? "yes" : "no"); return 0; }
     if (fn == "server.start") { copyOut(output, outputSize, srvStart(arg(0))); return 0; }
     if (fn == "server.stop") { copyOut(output, outputSize, srvStop()); return 0; }
     if (fn == "server.status") { copyOut(output, outputSize, srvStatus()); return 0; }
@@ -1368,7 +1527,7 @@ __declspec(dllexport) int __stdcall RVExtensionArgs(char *output, int outputSize
         copyOut(output, outputSize, "ok");
         return 0;
     }
-    copyOut(output, outputSize, "EEM v1: connect|poll|send|resume|state|instance|intent|openConsole|server.start|server.stop|server.status|server.token|server.addrs|app.open|disconnect");
+    copyOut(output, outputSize, "EEM v1: connect|poll|send|resume|state|instance|intent|openConsole|server.start|server.stop|server.status|server.token|server.addrs|app.open|export.start|export.status|export.open|export.dir|disconnect");
     return 3;
 }
 

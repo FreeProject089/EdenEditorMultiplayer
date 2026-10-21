@@ -145,6 +145,7 @@ function check(src) {
   const reach = new Set();
   const walk = (name, depth) => {
     if (depth > 4) return;
+    if (name === 'Separator') return; // Eden's own item, inherited from its menu strip
     const c = menuByName.get(name);
     if (!c) { problems.push(`the menu lists "${name}" but no such class exists under Items -> the whole config fails to load`); return; }
     reach.add(name);

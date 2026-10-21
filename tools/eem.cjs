@@ -29,6 +29,11 @@
 //       URL, never printed. `host` needs the launcher (nothing else can start a session
 //       from an open Eden); `join` places a listening client through /v1/client/join.
 //
+// History as a file (these two read and write FILES, so they live here, not in the shared command table):
+//   eem export <session> [file] [--format json|md|html] [--yes]   the whole history of a session
+//   eem import <file> [--id NAME] [--title T]                      a new session from such a file
+// Both need the admin token (the launcher has it; with --server it is EEM_ADMIN_TOKEN).
+//
 // Not available from a terminal, on purpose: connect, disconnect, leave, undo, redo. They act on
 // the client's own state inside Arma, and the only channel into the game is the order file,
 // which carries host / join / solo. A new channel would need new SQF that cannot be tested
@@ -53,6 +58,8 @@ const OPTION_HELP = [
   '  --lang en|fr      language of the messages (default: from LANG, else en)',
   '  --timeout MS      per request, default 8000',
   '  -i                interactive prompt (also when there are no words and stdin is a terminal)',
+  '  --format json|md|html   for export: the archive (default), a Markdown or an HTML summary',
+  '  --id NAME, --title T    for import: the id and the title of the session that is created',
   '  --help, --version'
 ];
 
@@ -112,7 +119,7 @@ function request(base, method, p, body, headers, timeout) {
     const rq = lib.request({ protocol: base.protocol, hostname: base.hostname.replace(/^\[|\]$/g, ''), port: base.port || (base.protocol === 'https:' ? 443 : 80), path: p, method, headers: h }, (res) => {
       const chunks = [];
       let size = 0;
-      res.on('data', (c) => { size += c.length; if (size <= 2 * 1024 * 1024) chunks.push(c); });
+      res.on('data', (c) => { size += c.length; if (size <= 40 * 1024 * 1024) chunks.push(c); });
       res.on('end', () => {
         const text = Buffer.concat(chunks).toString('utf8');
         let json = null;
@@ -152,6 +159,10 @@ function serverIo(base, adminToken, timeout) {
   const ok = (body) => ({ status: 200, body });
   return {
     async get(p) {
+      if (p.startsWith('/api/export?')) {
+        const q = new URLSearchParams(p.split('?')[1]);
+        return get('/v1/session/' + encodeURIComponent(q.get('sessionId') || '') + '/export?format=' + encodeURIComponent(q.get('format') || 'json'));
+      }
       if (p === '/api/health') { const r = await request(base, 'GET', '/health', undefined, {}, timeout); return ok({ ok: r.status === 200, eem: r.body }); }
       if (p === '/api/config') return ok({ serverUrl: base.origin, adminTokenSet: !!adminToken });
       if (p === '/api/launch/state') return ok({ message: 'no launcher: the state of the game is not known from here' });
@@ -190,6 +201,7 @@ function serverIo(base, adminToken, timeout) {
         if (a === 'snapshot.diff') return post('/admin/api/snapshot/diff', Object.assign(base1, { rev: b.rev }));
         return ok({ ok: false, error: 'unknown-action', message: 'Unknown action.' });
       }
+      if (p === '/api/import') return post('/admin/api/import', b);
       if (p === '/api/play') {
         if (b.role === 'host') return ok({ ok: false, error: 'needs-launcher', message: 'host needs the launcher: only it can start a session from the Eden that is open. Run this command without --server.' });
         const cl = await get('/admin/api/clients');
@@ -263,6 +275,63 @@ function ask(readline, prompt, input, out) {
   });
 }
 
+/** `export` and `import`: they move files, which the shared command table (also used in a browser and in the game) cannot do. */
+async function fileCommand(verb, words, opt, io, lang, out, err, asJson) {
+  const fr = lang === 'fr';
+  const say = (ok, code, text, data) => {
+    if (asJson) out.write(JSON.stringify({ ok, code: code || null, lines: [{ k: ok ? 'ok' : 'err', t: text }], data: data === undefined ? null : data }) + '\n');
+    else (ok ? out : err).write(text + '\n');
+    return ok ? 0 : (code === 'unreachable' ? 3 : (code === 'usage' ? 2 : 1));
+  };
+  const pos = [];
+  const f = { format: 'json', id: '', title: '', yes: false };
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i];
+    const m = /^--(format|id|title)(?:=(.*))?$/.exec(w);
+    if (m) { let v = m[2]; if (v === undefined) { v = words[i + 1]; i += 1; } if (v === undefined) return say(false, 'usage', 'Option --' + m[1] + (fr ? ' attend une valeur.' : ' needs a value.')); f[m[1]] = v; }
+    else if (w === '--yes' || w === '-y') f.yes = true;
+    else pos.push(w);
+  }
+  const ctxSession = (() => { const i = opt.ctx.indexOf('--session'); return i >= 0 ? opt.ctx[i + 1] : ''; })();
+  try {
+    if (verb === 'export') {
+      const sid = pos[0] || ctxSession;
+      if (!sid) return say(false, 'usage', 'usage: eem export <session> [file] [--format json|md|html]');
+      if (!/^[A-Za-z0-9_-]{1,64}$/.test(sid)) return say(false, 'usage', (fr ? 'Identifiant de session invalide : ' : 'Not a session id: ') + String(sid).slice(0, 40));
+      if (!['json', 'md', 'html'].includes(f.format)) return say(false, 'usage', fr ? '--format vaut json, md ou html.' : '--format is json, md or html.');
+      const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
+      const file = pos[1] || ('EEM_' + sid + '_' + stamp + '.' + f.format);
+      const fs = require('node:fs');
+      if (file !== '-' && fs.existsSync(file) && !f.yes) return say(false, 'exists', (fr ? 'Le fichier existe déjà : ' : 'The file already exists: ') + file + (fr ? ' (ajoutez --yes pour l’écraser)' : ' (add --yes to overwrite)'));
+      const r = await io.get('/api/export?sessionId=' + encodeURIComponent(sid) + '&format=' + f.format);
+      if (r.status !== 200) {
+        const why = (r.body && (r.body.message || r.body.error)) || ('HTTP ' + r.status);
+        return say(false, r.status === 403 ? 'forbidden' : 'refused', (fr ? 'Export refusé : ' : 'Export refused: ') + why + (r.status === 403 ? (fr ? ' (il faut le jeton admin)' : ' (this needs the admin token)') : ''));
+      }
+      if (file === '-') { out.write(r.text); return 0; }
+      fs.writeFileSync(file, r.text);
+      return say(true, null, (fr ? 'Historique enregistré : ' : 'History saved: ') + file + ' (' + Buffer.byteLength(r.text) + ' bytes)', { file, bytes: Buffer.byteLength(r.text), format: f.format });
+    }
+    const file = pos[0];
+    if (!file) return say(false, 'usage', 'usage: eem import <file> [--id NAME] [--title T]');
+    const fs = require('node:fs');
+    let text;
+    try { text = fs.readFileSync(file, 'utf8'); } catch (e) { return say(false, 'refused', (fr ? 'Lecture impossible : ' : 'Cannot read ') + file); }
+    if (Buffer.byteLength(text) > 33 * 1024 * 1024) return say(false, 'refused', fr ? 'Fichier trop gros (33 Mo au plus).' : 'The file is too large (33 MB at most).');
+    let archive;
+    try { archive = JSON.parse(text); } catch (_) { return say(false, 'refused', fr ? 'Ce fichier n’est pas du JSON.' : 'That file is not JSON.'); }
+    const body = { archive };
+    if (f.id) body.sessionId = f.id;
+    if (f.title) body.title = f.title;
+    const r = await io.post('/api/import', body);
+    const b = r.body || {};
+    if (r.status === 200 && b.ok) return say(true, null, (fr ? 'Session créée : ' : 'Session created: ') + b.sessionId + (fr ? '. Code d’invitation : ' : '. Join code: ') + b.code + ' (' + b.ops + ' ops, ' + b.snapshots + (fr ? ' versions)' : ' versions)'), b);
+    return say(false, r.status === 403 ? 'forbidden' : 'refused', (fr ? 'Import refusé : ' : 'Import refused: ') + (b.message || b.error || ('HTTP ' + r.status)) + (r.status === 403 ? (fr ? ' (il faut le jeton admin)' : ' (this needs the admin token)') : ''));
+  } catch (e) {
+    return say(false, 'unreachable', String((e && e.message) || e));
+  }
+}
+
 async function main(argv, env, out, err, stdin, opts) {
   opts = opts || {};
   env = env || {};
@@ -286,6 +355,7 @@ async function main(argv, env, out, err, stdin, opts) {
   const ctxBase = { lang, surface: 'cli' };
 
   async function exec(words) {
+    if (words[0] === 'export' || words[0] === 'import') return fileCommand(words[0], words.slice(1).concat([]), opt, tp.io, lang, out, err, asJson);
     const parsed = CMD.parse(lineOf(words.concat(opt.ctx)));
     if (!parsed.ok) {
       printResult({ ok: false, lines: CMD.errorLines(parsed.error, lang), code: parsed.error.code }, out, err, asJson, noColor);
@@ -338,4 +408,4 @@ if (require.main === module) {
   main(process.argv.slice(2), process.env, process.stdout, process.stderr, process.stdin).then((c) => { process.exitCode = c; }, (e) => { process.stderr.write(String((e && e.message) || e) + '\n'); process.exitCode = 3; });
 }
 
-module.exports = { main, splitArgv, lineOf, launcherIo, serverIo, transport, OPTION_HELP };
+module.exports = { main, fileCommand, splitArgv, lineOf, launcherIo, serverIo, transport, OPTION_HELP };

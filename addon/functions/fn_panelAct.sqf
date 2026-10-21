@@ -34,6 +34,8 @@
         case "save.sqm": { _fn = "EEM_fnc_saveSqm"; };
         case "save.backup": { _fn = "EEM_fnc_saveBackup"; };
         case "save.list": { _fn = "EEM_fnc_saveList"; };
+        case "save.disk": { _fn = "EEM_fnc_saveDisk"; };
+        case "export.history": { _fn = "EEM_fnc_exportHistory"; };
         case "save.restore": { _fn = "EEM_fnc_saveRestore"; };
         case "identity.set": { _fn = "EEM_fnc_actIdentitySet"; };
         case "content.missing": { _fn = "EEM_fnc_actContentMissing"; };

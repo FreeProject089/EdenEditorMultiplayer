@@ -96,6 +96,8 @@ missionNamespace setVariable ["EEM_ehUndo", add3DENEventHandler ["OnUndo", {
 missionNamespace setVariable ["EEM_ehRedo", add3DENEventHandler ["OnRedo", {
     call EEM_fnc_captureOnHistory;
 }]];
+// Close events of Arsenal / garage / ACE Arsenal and a display watcher: immediate capture.
+call EEM_fnc_hookEvents;
 // A new or loaded mission: Eden numeric ids are reused, so the identity maps,
 // undo stacks and touched-set of the old mission would resolve to the wrong
 // entities. The baseline is rebuilt by the next drain (unscheduled), not here:

@@ -34,6 +34,7 @@
     if (_attrs isEqualType createHashMap) then {
         {
             if ((_x select [0, 2]) == "x.") then { [_g, "Group", _x, _y] call EEM_fnc_extWrite; };
+            if ((_x select [0, 2]) == "a.") then { [_gUuid, _g, "Group", (_x select [2]), _y] call EEM_fnc_genWrite; };
         } forEach _attrs;
     };
     [_gUuid, "Group"] call EEM_fnc_baselineSet;

@@ -42,7 +42,7 @@
                 };
             } forEach _sel;
         };
-    } forEach ["Object", "Trigger", "Logic", "Waypoint", "Marker"];
+    } forEach ["Object", "Trigger", "Logic", "Waypoint", "Marker", "Group"];
 
     // 2. Never read yet, then 3. a rotating slice. Both are budgeted.
     private _rest = [];

@@ -208,6 +208,56 @@ async function test(): Promise<string> {
     r = await run(['--server', 'http://user:secret@127.0.0.1:' + eemPort, 'status'], { EEM_ADMIN_TOKEN: ADMIN });
     assert.strictEqual(r.code, 2); assert.ok(!/secret/.test(r.err + r.out));
 
+    // ---- history as a file: export and import, through the launcher and straight to the server ------------------
+    {
+      const tmp = fs.mkdtempSync(path.join(root, 'files-'));
+      const f1 = path.join(tmp, 'hist.json');
+      await sleep(1100);
+      r = await run([...L, 'export', 'sess_cli_a', f1]);
+      assert.strictEqual(r.code, 0, r.out + r.err); assert.match(r.out, /History saved/);
+      const arch = JSON.parse(fs.readFileSync(f1, 'utf8'));
+      assert.strictEqual(arch.kind, 'eem.history'); assert.strictEqual(arch.session.id, 'sess_cli_a');
+      assert.ok(!fs.readFileSync(f1, 'utf8').includes(ADMIN), 'the archive carries no admin token');
+      r = await run([...L, 'export', 'sess_cli_a', f1]);
+      assert.strictEqual(r.code, 1); assert.match(r.err, /already exists/);
+      await sleep(1100);
+      r = await run([...L, 'export', 'sess_cli_a', f1, '--yes', '--format', 'md']);
+      assert.strictEqual(r.code, 0, r.out + r.err);
+      assert.match(fs.readFileSync(f1, 'utf8'), /^# /);
+      r = await run([...L, 'export', '../etc']);
+      assert.strictEqual(r.code, 2);
+      r = await run([...L, 'export']);
+      assert.strictEqual(r.code, 2); assert.match(r.err, /usage/);
+      r = await run([...L, 'export', 'sess_cli_a', '--format', 'pdf']);
+      assert.strictEqual(r.code, 2);
+      await sleep(1100);
+      r = await run([...S, 'export', 'sess_cli_a', path.join(tmp, 'direct.json')], { EEM_ADMIN_TOKEN: ADMIN });
+      assert.strictEqual(r.code, 0, r.out + r.err);
+      await sleep(1100);
+      r = await run([...S, 'export', 'sess_cli_a', path.join(tmp, 'denied.json')], { EEM_ADMIN_TOKEN: 'wrong' });
+      assert.strictEqual(r.code, 1); assert.match(r.err, /admin token/); assert.ok(!fs.existsSync(path.join(tmp, 'denied.json')));
+      // import: a new session from the file
+      const f2 = path.join(tmp, 'direct.json');
+      r = await run([...L, 'import', f2, '--id', 'sess_cli_copy', '--title', 'Copy']);
+      assert.strictEqual(r.code, 0, r.out + r.err); assert.match(r.out, /Session created: sess_cli_copy\. Join code: [A-Z2-9]{4,8}/);
+      r = await run([...L, 'import', f2, '--id', 'sess_cli_copy']);
+      assert.strictEqual(r.code, 1); assert.match(r.err, /already exists/);
+      r = await run([...S, 'import', f2, '--id', 'sess_cli_copy2'], { EEM_ADMIN_TOKEN: ADMIN });
+      assert.strictEqual(r.code, 0, r.out + r.err);
+      fs.writeFileSync(path.join(tmp, 'junk.json'), '{"kind":"nope"}');
+      r = await run([...L, 'import', path.join(tmp, 'junk.json')]);
+      assert.strictEqual(r.code, 1); assert.match(r.err, /refused/);
+      fs.writeFileSync(path.join(tmp, 'text.json'), 'not json');
+      r = await run([...L, 'import', path.join(tmp, 'text.json')]);
+      assert.strictEqual(r.code, 1);
+      r = await run([...L, 'import']);
+      assert.strictEqual(r.code, 2);
+      r = await run([...L, 'import', path.join(tmp, 'missing.json')]);
+      assert.strictEqual(r.code, 1);
+      r = await run([...L, '--json', 'import', f2, '--id', 'sess_cli_copy3']);
+      assert.strictEqual(r.code, 0); assert.strictEqual(JSON.parse(r.out).ok, true);
+    }
+
     // ---- at a terminal a destructive command asks, and only a typed "yes" counts -------------------------------------
     const { Readable: Rd } = require('stream');
     const tty = async (answer: string, argv: string[]): Promise<{ code: number; text: string }> => {
@@ -245,7 +295,7 @@ async function test(): Promise<string> {
     await closeSrv(eem.httpServer);
     try { fs.rmSync(root, { recursive: true, force: true }); } catch (_) { /* tmp */ }
   }
-  return 'eem.cjs: launcher and --server transports, branch/save/restore/merge/who, confirmations, game-only refusals, host/join orders, no secret printed';
+  return 'eem.cjs: launcher and --server transports, branch/save/restore/merge/who, confirmations, game-only refusals, host/join orders, export/import files, no secret printed';
 }
 
 module.exports = { test };

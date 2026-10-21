@@ -324,6 +324,72 @@
     private _noPair84 = !(_bad84 in _inner84);
     ["AT84.jsonQuoteRoundTrip", (_back84 isEqualTo _s84) && _noPair84, format ["roundTrip=%1 noBackslashQuotePair=%2 length=%3", _back84 isEqualTo _s84, _noPair84, count _j84]] call EEM_fnc_atCheck;
 
+    // AT85 - Arsenal path: loadout set + save3DENInventory (what buttonOK does), then the
+    // arsenalClosed scripted event; the hook must fire and the op must follow.
+    private _hooks85 = missionNamespace getVariable ["EEM_hooks", []];
+    call _arm;
+    private _n85 = missionNamespace getVariable ["EEM_hookFired", 0];
+    private _ld85 = getUnitLoadout _src;
+    if ((count _ld85) > 6) then { _ld85 set [6, "H_HelmetSpecB"]; };
+    _src setUnitLoadout _ld85;
+    save3DENInventory [_src];
+    [missionNamespace, "arsenalClosed", [displayNull, false]] call BIS_fnc_callScriptedEventHandler;
+    sleep 1.5;
+    private _op85 = ["entity.attribute", "a.unitLoadout", _usrc] call _opFor;
+    private _v85 = [_op85] call _valOf;
+    ["AT85a.arsenalHookFires", ("arsenalClosed" in _hooks85) && {((missionNamespace getVariable ["EEM_hookFired", 0]) > _n85)}, format ["hooks=%1 fired=%2", _hooks85, (missionNamespace getVariable ["EEM_hookFired", 0]) - _n85]] call EEM_fnc_atCheck;
+    ["AT85b.arsenalEmitsLoadout", ((count _op85) > 0) && {(_v85 isEqualType [])} && {((count _v85) > 6)} && {((_v85 select 6) isEqualTo "H_HelmetSpecB")}, format ["op=%1", (count _op85) > 0]] call EEM_fnc_atCheck;
+    // A full-size loadout (ACE-like: 150 stacks) is valid and fits the op limit.
+    private _big85 = +_ld85;
+    private _items85 = [];
+    for "_i" from 1 to 150 do { _items85 pushBack [format ["ACE_item_%1", _i], 3]; };
+    _big85 set [3, ["U_B_CombatUniform_mcam", _items85]];
+    private _bj85 = [_big85] call EEM_fnc_valToJson;
+    ["AT85c.bigLoadoutFits", ([_big85] call EEM_fnc_genValid) && {((count _bj85) < 90000)}, format ["jsonChars=%1", count _bj85]] call EEM_fnc_atCheck;
+
+    // AT86 - ACE Arsenal event (SKIP without CBA / ACE).
+    if (!(isClass (configFile >> "CfgPatches" >> "ace_arsenal")) || {isNil "CBA_fnc_localEvent"}) then {
+        ["AT86.aceArsenalEvent", false, "ACE / CBA not loaded", "no ACE"] call EEM_fnc_atCheck;
+    } else {
+        private _n86 = missionNamespace getVariable ["EEM_hookFired", 0];
+        ["ace_arsenal_displayClosed", []] call CBA_fnc_localEvent;
+        sleep 0.3;
+        ["AT86.aceArsenalEvent", ("ace_arsenal_displayClosed" in (missionNamespace getVariable ["EEM_hooks", []])) && {((missionNamespace getVariable ["EEM_hookFired", 0]) > _n86)}, format ["hooks=%1", missionNamespace getVariable ["EEM_hooks", []]]] call EEM_fnc_atCheck;
+    };
+
+    // AT87 - identity: a face change is captured.
+    call _arm;
+    private _face87 = [_src, "face", ""] call EEM_fnc_attrOr;
+    private _faces87 = (configProperties [configFile >> "CfgFaces" >> "Man_A3", "isClass _x && {getNumber (_x >> 'disabled') == 0}", true]) apply { configName _x };
+    private _newFace87 = "";
+    { if ((_newFace87 == "") && {(_x != _face87)}) then { _newFace87 = _x; }; } forEach _faces87;
+    if ((_newFace87 == "") || {!(_face87 isEqualType "")}) then {
+        ["AT87.identityEmits", false, format ["face reads %1", _face87], "no readable face attribute here"] call EEM_fnc_atCheck;
+    } else {
+        _src set3DENAttribute ["face", _newFace87];
+        sleep 1.5;
+        private _op87 = ["entity.attribute", "a.face", _usrc] call _opFor;
+        ["AT87.identityEmits", ((count _op87) > 0) && {(([_op87] call _valOf) isEqualTo _newFace87)}, format ["op=%1 face=%2", (count _op87) > 0, _newFace87]] call EEM_fnc_atCheck;
+    };
+
+    // AT88 - garage event + group membership through the link, applied on a peer.
+    private _n88 = missionNamespace getVariable ["EEM_hookFired", 0];
+    [missionNamespace, "garageClosed", [displayNull, false]] call BIS_fnc_callScriptedEventHandler;
+    ["AT88a.garageHookFires", ("garageClosed" in (missionNamespace getVariable ["EEM_hooks", []])) && {((missionNamespace getVariable ["EEM_hookFired", 0]) > _n88)}, "garageClosed handler"] call EEM_fnc_atCheck;
+    private _g1 = group _src;
+    private _g2 = group _twin;
+    if ((isNull _g1) || {isNull _g2} || {(_g1 isEqualTo _g2)}) then {
+        ["AT88b.groupMembershipEmits", false, "units share or lack a group", "no distinct Eden groups"] call EEM_fnc_atCheck;
+    } else {
+        private _ug1 = [get3DENEntityID _g1] call EEM_fnc_uuidOfEden;
+        call _arm;
+        add3DENConnection ["Group", [_twin], _g1];
+        sleep 1.5;
+        private _op88 = ["connection.add", "", ""] call _opFor;
+        private _pl88 = _op88 getOrDefault ["payload", createHashMap];
+        ["AT88b.groupMembershipEmits", ((count _op88) > 0) && {((_pl88 getOrDefault ["connection", ""]) isEqualTo "Group")} && {((_pl88 getOrDefault ["to", ""]) isEqualTo _ug1)}, format ["op=%1 to=%2 want=%3", (count _op88) > 0, _pl88 getOrDefault ["to", "?"], _ug1]] call EEM_fnc_atCheck;
+    };
+
     // Cleanup, then restore the session flags the other tests left.
     private _del = _made select { [_x] call EEM_fnc_entAlive };
     if ((count _del) > 0) then { isNil { delete3DENEntities _del; }; };

@@ -185,13 +185,11 @@
         case "verify": {
             if (is3DEN) then { [] call EEM_fnc_menuVerify; };
         };
-        case "saveMission": {
-            if (is3DEN) then {
-                do3DENAction "MissionSave";
-                ["Eden save requested"] call EEM_fnc_dockNote;
-            };
-        };
         // ---- versions
+        case "saveNow": {
+            _a = createHashMapFromArray [["label", ""]];
+            [ "snapshot.save", _a, "Saving the version..." ] call EEM_fnc_dockCall;
+        };
         case "saveVersion": { ["Save a version", "Name (optional)", "", "saveVerGo"] call EEM_fnc_dockPrompt; };
         case "saveVerGo": {
             _a = createHashMapFromArray [["label", _arg]];
@@ -213,7 +211,39 @@
         case "versionsRefresh": {
             [ "snapshot.list", createHashMap, "Asking the server for the versions..." ] call EEM_fnc_dockCall;
         };
-        case "saveSqm": { [ "save.sqm", createHashMap, "Eden Save As opened: paste the name (on the clipboard) and press Save" ] call EEM_fnc_dockCall; };
+        case "previewSel": {
+            _k = [313904] call EEM_fnc_dockSel;
+            if (_k == "") then {
+                ["Select a version in the list first", 1] call EEM_fnc_dockNote;
+            } else {
+                _a = createHashMapFromArray [["revision", parseNumber _k]];
+                ["snapshot.diff", _a] call EEM_fnc_actSend;
+                ["Asking the server what restoring that version would change..."] call EEM_fnc_dockNote;
+            };
+        };
+        case "autoCycle": {
+            _b = profileNamespace getVariable ["EEM_autoSaveMin", 0];
+            _k = 0;
+            if (_b == 0) then { _k = 5; };
+            if (_b == 5) then { _k = 10; };
+            if (_b == 10) then { _k = 30; };
+            [_k] call EEM_fnc_autoSaveSet;
+            _t = format ["Auto-save: every %1 minutes (while you host)", _k];
+            if (_k == 0) then { _t = "Auto-save: off"; };
+            [_t] call EEM_fnc_dockNote;
+        };
+        case "autoOff": { [0] call EEM_fnc_autoSaveSet; ["Auto-save: off"] call EEM_fnc_dockNote; };
+        case "auto5": { [5] call EEM_fnc_autoSaveSet; ["Auto-save: every 5 minutes (while you host)"] call EEM_fnc_dockNote; };
+        case "auto10": { [10] call EEM_fnc_autoSaveSet; ["Auto-save: every 10 minutes (while you host)"] call EEM_fnc_dockNote; };
+        case "auto30": { [30] call EEM_fnc_autoSaveSet; ["Auto-save: every 30 minutes (while you host)"] call EEM_fnc_dockNote; };
+        case "saveDisk": { [ "save.disk", createHashMap, "Eden Save As opened: paste the name (on the clipboard) and press Save" ] call EEM_fnc_dockCall; };
+        case "exportHistory": { [ "export.history", createHashMap, "Exporting the history..." ] call EEM_fnc_dockCall; };
+        case "exportOpen": {
+            if (!([] call EEM_fnc_exportOpen)) then { ["Could not open the exports folder (is the EEM extension loaded?)", 1] call EEM_fnc_dockNote; };
+        };
+        case "exportOpenGo": {
+            if ((toLower _arg) in ["yes", "y", "open", "ok"]) then { [] call EEM_fnc_exportOpen; };
+        };
         case "backup": { [ "save.backup", createHashMap, "Local backup done" ] call EEM_fnc_dockCall; };
         // ---- settings
         case "prefPeers": { ["peers"] call EEM_fnc_dockPref; };
@@ -251,6 +281,15 @@
                 ["The EEM app opener is not installed in this build", 1] call EEM_fnc_dockNote;
             } else {
                 [] call EEM_fnc_openApp;
+            };
+        };
+        case "adminConsole": {
+            // Same path as "Open EEM app", no argument: the extension passes none to EEM.exe.
+            if (isNil "EEM_fnc_openApp") then {
+                ["The EEM app opener is not installed in this build", 1] call EEM_fnc_dockNote;
+            } else {
+                [] call EEM_fnc_openApp;
+                ["EEM app opened: its Admin console page is in the app menu"] call EEM_fnc_dockNote;
             };
         };
         case "localServer": {

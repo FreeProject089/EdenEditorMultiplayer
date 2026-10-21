@@ -101,6 +101,13 @@
     if (missionNamespace getVariable ["EEM_toasts", true]) then { _t = "[X] Notifications"; };
     _c = [313914] call EEM_fnc_dockCtrl;
     if (!isNull _c) then { _c ctrlSetText _t; };
+    _k = profileNamespace getVariable ["EEM_autoSaveMin", 0];
+    _t = "Auto-save: off";
+    if (_k isEqualTo 5) then { _t = "Auto-save: 5 min"; };
+    if (_k isEqualTo 10) then { _t = "Auto-save: 10 min"; };
+    if (_k isEqualTo 30) then { _t = "Auto-save: 30 min"; };
+    _c = [313908] call EEM_fnc_dockCtrl;
+    if (!isNull _c) then { _c ctrlSetText _t; };
     _t = format ["Panel side: %1", missionNamespace getVariable ["EEM_dockSide", "left"]];
     _c = [313915] call EEM_fnc_dockCtrl;
     if (!isNull _c) then { _c ctrlSetText _t; };
@@ -193,6 +200,9 @@
         {
             if ((_x isEqualType []) && {(count _x) >= 3}) then {
                 _t = format ["#%1   %2", _x select 0, _x select 1];
+                if ((count _x) >= 5) then {
+                    _t = format ["#%1   %2   -   %3   %4", _x select 0, _x select 1, _x select 3, _x select 4];
+                };
                 _rows pushBack [_t, [], (str (_x select 0)), 0];
             };
         } forEach (missionNamespace getVariable ["EEM_snapshots", []]);

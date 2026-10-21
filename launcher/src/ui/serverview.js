@@ -74,6 +74,16 @@ function sessionCard(s) {
   meta.appendChild(el('span', '', s.maxPlayers ? t('launcher.server.playersOf', users.length, s.maxPlayers) : t('launcher.server.playersN', users.length)));
   meta.appendChild(el('span', 'mono', t('launcher.server.rev', s.revision)));
   card.appendChild(meta);
+  // The history of the session as a file: the whole archive, and a readable summary.
+  const dl = el('div', 'sv-sess__dl');
+  for (const [fmt, key] of [['json', 'launcher.server.exportJson'], ['md', 'launcher.server.exportMd']]) {
+    const link = el('a', 'btn btn--ghost btn--sm', t(key));
+    link.href = '/api/export?sessionId=' + encodeURIComponent(s.sessionId) + '&format=' + fmt;
+    link.setAttribute('download', '');
+    link.title = t('launcher.server.exportTip');
+    dl.appendChild(link);
+  }
+  card.appendChild(dl);
   if (!users.length) { card.appendChild(el('p', 'sv-sess__none', t('launcher.server.nobody'))); return card; }
   const ul = el('ul', 'sv-players');
   for (const u of users) {
@@ -172,9 +182,38 @@ async function toggle() {
   await load();
 }
 
+/* Admin console: one click. The launcher proxies it and adds the token itself; a remote server without a known token asks once. */
+async function openAdminConsole() {
+  try {
+    const st = await api('/api/admin-console');
+    if (!st.tokenSet && !st.local) {
+      const tk = window.prompt('Jeton admin de ' + st.server + ' (enregistré sur cet ordinateur)');
+      if (!tk) return;
+      const r = await post('/api/admin-console/token', { token: tk });
+      if (!r || r.ok !== true) { toast('Jeton refusé par le serveur', 'err'); return; }
+    }
+    const w = window.open(st.url, '_blank');
+    if (!w) await post('/api/admin-console/open', {});
+  } catch (e) { toast(errText(e), 'err'); }
+}
+
 function wire() {
   if (wired) return;
   wired = true;
+  $('#srvImportFile').addEventListener('change', async (e) => {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!f) return;
+    try {
+      const archive = JSON.parse(await f.text());
+      const r = await post('/api/import', archive, 60000);
+      toast(t('launcher.server.imported', r.sessionId, r.code), 'ok');
+      void load();
+    } catch (err) {
+      const b = err && err.body;
+      toast(t('launcher.server.importFailed', (b && (b.message || b.error)) || errText(err)), 'err');
+    }
+  });
   $('#srvLogQ').addEventListener('input', (e) => { query = e.target.value; drawLog(); });
   $('#srvLogAuto').addEventListener('change', drawLog);
   $('#srvLogLv').addEventListener('click', (e) => {
@@ -187,7 +226,8 @@ function wire() {
 }
 
 function copyAddr() { return copyText($('#srvAddr').textContent); }
-export { load as refreshServer, toggle as toggleServer, copyAddr as copyServerAddr };
+function pickImport() { $('#srvImportFile').click(); }
+export { openAdminConsole, pickImport as pickServerImport, load as refreshServer, toggle as toggleServer, copyAddr as copyServerAddr };
 
 export function enterServerView() {
   wire();

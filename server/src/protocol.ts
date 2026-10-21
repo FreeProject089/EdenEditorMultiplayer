@@ -12,7 +12,7 @@ import type { ModEntry, Permissions, Role, SettingsInput, Visibility } from './t
 const PROTOCOL_VERSION = 1;
 
 // Must match addon CfgPatches EEM versionStr (see docs/COMPAT.md).
-const EEM_VERSION = '0.4.0';
+const EEM_VERSION = '0.4.1';
 function eemMajor(v: unknown): number | null {
   const m = String(v || '').match(/^(\d+)\./);
   return m ? parseInt(m[1], 10) : null;
@@ -20,7 +20,7 @@ function eemMajor(v: unknown): number | null {
 
 const CLIENT_KINDS: Set<string> = new Set([
   'session.create', 'session.join', 'session.leave', 'session.list', 'session.close',
-  'op.submit', 'sync.request', 'snapshot.request',
+  'op.submit', 'sync.request', 'snapshot.request', 'session.export',
   'snapshot.create', 'snapshot.list', 'snapshot.restore', 'sync.verify',
   'presence.update', 'live.update', 'lock.request', 'lock.release', 'ping',
   // Desync auto-heal (additive): per-entity digest pages, then the authoritative
@@ -51,8 +51,9 @@ const CLIENT_KINDS: Set<string> = new Set([
 const MAX_FRAME_BYTES = 1024 * 1024;
 /** Largest HTTP request body (bytes). Ops are capped far below this. */
 const MAX_HTTP_BODY_BYTES = 256 * 1024;
-/** A single op, serialised, may not exceed this many characters. */
-const MAX_OP_JSON = 32 * 1024;
+/** A single op, serialised, may not exceed this many characters. 32 KB until 2026-10-21; raised so a full
+ *  modded loadout (ACE items, several thousand values) and an arsenal box list fit in one `a.` op. */
+const MAX_OP_JSON = 96 * 1024;
 const MAX_ID_LEN = 64;
 const MAX_KEY_LEN = 128;
 const MAX_ATTRS = 160;
@@ -293,15 +294,16 @@ function extValueOk(v: unknown): boolean {
 // or modded (inventory, loadout, vehicle appearance, module arguments, ...), travels
 // as an entity attribute keyed "a." + the Eden attribute name. The value is plain
 // data only: boolean, finite number, string, or an array of those nested at most 7
-// deep with at most 3000 values in all. An object, null or anything else is refused
+// deep with at most 6000 values in all (3000 before 2026-10-21; the op as a whole stays under MAX_OP_JSON). An object, null or anything else is refused
 // with `op-bad-attrs`. They are folded, snapshotted and relayed, and kept out of the
 // convergence digest like "x." keys. `a._layer` carries the layer path of an entity.
 const GEN_KEY_RE = /^a\.[A-Za-z0-9_]{1,64}$/;
+const GEN_MAX_NODES = 6000;
 function genValueOk(v: unknown): boolean {
   let nodes = 0;
   const walk = (x: unknown, depth: number): boolean => {
     nodes += 1;
-    if (nodes > 3000 || depth > 7) return false;
+    if (nodes > GEN_MAX_NODES || depth > 7) return false;
     if (typeof x === 'boolean') return true;
     if (typeof x === 'number') return Number.isFinite(x) && Math.abs(x) < 1e12;
     if (typeof x === 'string') return x.length <= 20000;

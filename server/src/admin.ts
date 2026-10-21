@@ -51,6 +51,26 @@ function readBody(req: import('http').IncomingMessage): Promise<string> {
   });
 }
 
+/** Like readBody, with the cap chosen by the caller; null when the body is over it. */
+function readBodyMax(req: import('http').IncomingMessage, max: number): Promise<string | null> {
+  return new Promise((resolve) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    let over = false;
+    let done = false;
+    req.on('data', (c: Buffer) => {
+      if (done) return;
+      size += c.length;
+      // Over the cap: stop buffering but keep reading, so the 413 can be delivered; a sender that
+      // keeps going far past the cap is cut off.
+      if (size > max) { over = true; chunks.length = 0; if (size > max + 64 * 1024 * 1024) { done = true; try { req.destroy(); } catch (_) {} resolve(null); } return; }
+      chunks.push(c);
+    });
+    req.on('end', () => { if (!done) { done = true; resolve(over ? null : Buffer.concat(chunks).toString('utf8')); } });
+    req.on('error', () => { if (!done) { done = true; resolve(null); } });
+  });
+}
+
 import type { EventLogEntry, PeerLike, SessionState, SessionStoreLike, Snapshot, WsMessage } from './types.ts';
 
 export interface AdminSessionJson {
@@ -100,6 +120,10 @@ export interface AdminDeps {
   adminActor(session: SessionState, want: unknown): string | null;
   /** The member named by clientId when `token` is its resume token, else null. */
   memberActor(session: SessionState, clientId: unknown, token: unknown): string | null;
+  /** Create a new session from a history archive (server.ts importArchive). */
+  importArchive?(raw: unknown, want: { sessionId?: unknown; title?: unknown }): Record<string, unknown>;
+  /** Largest import body accepted, bytes. */
+  maxImportBytes?: number;
 }
 
 function createAdmin(deps: AdminDeps): {
@@ -286,6 +310,28 @@ function createAdmin(deps: AdminDeps): {
       });
       res.end(out.body);
       return true;
+    }
+    // Create a NEW session from a history archive (the file `GET /v1/session/<id>/export` or the
+    // Eden "Export history" produced). ADMIN ONLY: it makes a session out of a file. The body is
+    // the archive itself, or { archive, sessionId?, title? }. Validated field by field in
+    // archive.ts; refused with { ok:false, error, message } and nothing created otherwise.
+    if (req.method === 'POST' && path === '/admin/api/import') {
+      if (!tokenOk(req, url)) { res.writeHead(403, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'admin-denied' })); return true; }
+      const send = (code: number, obj: unknown): boolean => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); return true; };
+      if (!deps.importArchive) return send(501, { ok: false, error: 'not-supported', message: 'this server cannot import' });
+      const text = await readBodyMax(req, deps.maxImportBytes || 32 * 1024 * 1024);
+      if (text === null) return send(413, { ok: false, error: 'too-large', message: 'the archive is larger than the server accepts' });
+      let doc: unknown;
+      try { doc = JSON.parse(text); } catch (_) { return send(400, { ok: false, error: 'bad-json', message: 'the file is not JSON' }); }
+      let archive: unknown = doc;
+      let want: { sessionId?: unknown; title?: unknown } = {};
+      if (doc && typeof doc === 'object' && !Array.isArray(doc) && (doc as Record<string, unknown>).kind !== 'eem.history' && (doc as Record<string, unknown>).archive) {
+        const w = doc as Record<string, unknown>;
+        archive = w.archive;
+        want = { sessionId: w.sessionId, title: w.title };
+      }
+      const r = deps.importArchive(archive, want);
+      return send(r.ok ? 200 : (r.error === 'session-exists' ? 409 : (r.error === 'server-full' ? 503 : 400)), r);
     }
     // Every connected peer, and whether it is placed.
     //

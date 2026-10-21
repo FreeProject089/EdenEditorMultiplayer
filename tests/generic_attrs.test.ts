@@ -92,6 +92,13 @@ async function test(port: number): Promise<string> {
   r = await submit(priv, sid, { entityId: newEntId(), type: 'entity.create', payload: { kind: 'Object', class: 'B_Soldier_F', attrs: { 'a.fine': 1, 'a.bad': { x: 1 } } } });
   assert.strictEqual(r.code, 'op-bad-attrs', 'a bad generic value inside a create is refused');
 
+  // ---- bounds raised 2026-10-21: a full modded loadout fits, a hostile one does not ----
+  const stacks = (n: number): unknown[] => Array.from({ length: n }, (_, i) => ['ACE_item_' + i, 3]);
+  r = await submit(priv, sid, { entityId: unit, type: 'entity.attribute', payload: { key: 'a.unitLoadout', value: [[], [], [], ['U_B', stacks(900)], ['V_B', stacks(400)], ['B_Bag', stacks(500)]] } });
+  assert.strictEqual(r.kind, 'op.ack', 'an ACE-sized loadout (about 5400 values, 60 KB) is accepted: ' + JSON.stringify(r));
+  r = await submit(priv, sid, { entityId: unit, type: 'entity.attribute', payload: { key: 'a.unitLoadout', value: stacks(2100) } });
+  assert.strictEqual(r.code, 'op-bad-attrs', 'more than 6000 values is still refused');
+
   // ---- digest excludes generic attributes (a peer that skipped one still agrees) ----
   const base = makeOp({ sessionId: 's', entityId: 'ent_d', type: 'entity.create', payload: { kind: 'Object', class: 'B_Soldier_F', position: [1, 1, 1], rotation: [0, 0, 0] } });
   const withA = makeOp({ sessionId: 's', entityId: 'ent_d', type: 'entity.create', payload: { kind: 'Object', class: 'B_Soldier_F', position: [1, 1, 1], rotation: [0, 0, 0], attrs: { 'a.unitLoadout': loadout } } });

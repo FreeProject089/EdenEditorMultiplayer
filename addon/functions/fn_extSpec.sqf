@@ -12,7 +12,7 @@
     params ["_kind"];
     private _r = [];
     if (_kind == "Group") then {
-        _r = [["groupID", false], ["combatMode", false], ["behaviour", false], ["formation", false], ["speedMode", false]];
+        _r = [["groupID", false], ["combatMode", false], ["behaviour", false], ["formation", false], ["speedMode", false], ["leader", false]];
     };
     if (_kind == "Trigger") then {
         _r = [["text", false], ["size2", false], ["IsRectangle", false], ["TriggerType", false], ["ActivationBy", false], ["activationByOwner", false], ["activationType", false], ["repeatable", false], ["triggerInterval", false], ["interuptable", false], ["timeout", false], ["condition", true], ["onActivation", true], ["onDeactivation", true]];
