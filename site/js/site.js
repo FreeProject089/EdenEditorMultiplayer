@@ -185,10 +185,17 @@ function startShow() {
   show(0); if (RM || slideEls.length < 2) return;
   timer = setInterval(function () { cur = (cur + 1) % slideEls.length; show(cur); }, 8000);
 }
-[[3, 0], [17, 1], [41, 2]].forEach(function (a) { addSlide(terrain(a[0], a[1])); });
-fetch('img/bg/slides.json').then(function (r) { return r.json(); }).then(function (j) {
-  (j.images || []).forEach(function (f) { if (/^[\w.\-]+$/.test(f)) addSlide('img/bg/' + f); });
-}).catch(function () { }).then(startShow);
+// Real screenshots first. The list is also inlined so the page works opened from disk
+// (file:// blocks fetch); slides.json overrides it when served. Generated terrain is
+// only the fallback when there is no screenshot at all.
+var BG_FALLBACK = ['arma-smoke.webp', 'arma-swim.webp', 'arma-night.webp'];
+function useList(list) {
+  list.forEach(function (f) { if (/^[\w.\-]+$/.test(f)) addSlide('img/bg/' + f); });
+  if (!slideEls.length) [[3, 0], [17, 1], [41, 2]].forEach(function (a) { addSlide(terrain(a[0], a[1])); });
+  startShow();
+}
+fetch('img/bg/slides.json').then(function (r) { return r.json(); })
+  .then(function (j) { useList(j.images || []); }, function () { useList(BG_FALLBACK); });
 
 /* ---------- animated topographic contours (marching squares) ---------- */
 var cv = D.getElementById('topo'), cx = cv.getContext('2d'), CELL = 12, cols, rows, vis = true, t0 = 0, last = 0;
