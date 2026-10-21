@@ -1,0 +1,4 @@
+{
+  "$comment": "Drop your own Arma screenshots in this folder and list them here, e.g. [\"altis.jpg\", \"eden.jpg\"]. They are crossfaded in the hero together with the generated terrain slides. Leave the list empty to use the generated terrain only.",
+  "images": []
+}

@@ -1,0 +1,26 @@
+{
+  "$comment": [
+    "The ONE file where every EEM version is written. Edit here, then:",
+    "    node tools/gen_version.cjs",
+    "It rewrites the four generated constants, and tools/version.test.mjs fails",
+    "if any of them drifts back.",
+    "",
+    "Why a file and not one constant: the addon, the server and the launcher are",
+    "three separate artefacts, they version separately on purpose, and the",
+    "dialog has to print all of them. Four hand-maintained literals is four",
+    "chances to bump three and forget the fourth, and the symptom is a user",
+    "reading 'addon v0.2.0' next to a server that says 0.3.0 with no way to tell",
+    "which is stale.",
+    "",
+    "protocol is NOT here. It is a compatibility promise, not a release: it only",
+    "changes when the wire format does, and a patch release does not touch it."
+  ],
+  "addon": "0.4.1",
+  "server": "0.4.1",
+  "launcher": "0.4.1",
+  "protocol": 1,
+  "label": {
+    "$comment": "How the dialog prints the addon version. 'EEM Addon', not 'addon v'.",
+    "addon": "EEM Addon"
+  }
+}

@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EEM - Eden Editor Multiplayer</title>
+<meta name="description" content="Edit Arma 3 missions together in the Eden editor, in real time. Live presence, attribute sync, branches and merge. Free and self-hosted.">
+<meta name="theme-color" content="#08090a">
+<link rel="icon" type="image/svg+xml" href="img/eem-mark.svg">
+<link rel="stylesheet" href="css/site.css">
+</head>
+<body>
+<a class="skip" href="#main" data-i18n="skip">Skip to content</a>
+<header class="nav" id="nav">
+  <a class="brand" href="#top"><img class="mark" src="img/eem-mark.svg" alt="" width="26" height="23"><span>EEM</span></a>
+  <nav aria-label="Main">
+    <a href="#what" data-i18n="nav_what">What it is</a>
+    <a href="#features" data-i18n="nav_features">Features</a>
+    <a href="#how" data-i18n="nav_how">How it works</a>
+    <a href="#shots" data-i18n="nav_shots">Screenshots</a>
+    <a href="#download" data-i18n="nav_dl">Download</a>
+    <a href="#faq">FAQ</a>
+  </nav>
+  <div class="navr">
+    <button class="lang" id="lang" type="button" aria-label="Language">FR</button>
+    <a class="btn small" href="https://github.com/FreeProject089/EdenEditorMultiplayer">GitHub</a>
+  </div>
+</header>
+
+<section class="hero" id="top">
+  <div class="slides" id="slides" aria-hidden="true"></div>
+  <canvas class="topo" id="topo" aria-hidden="true"></canvas>
+  <div class="shade" aria-hidden="true"></div>
+  <div class="wrap hero-in">
+    <p class="kicker" data-i18n="kicker">ARMA 3 &middot; EDEN EDITOR</p>
+    <h1>Eden Editor <span class="hl">Multiplayer</span></h1>
+    <p class="tag" data-i18n="tagline">Build one mission, together, in real time.</p>
+    <p class="lead" data-i18n="lead">Several people in the same Eden session: see each other, move objects, edit attributes, branch and merge, restore any version. One server decides, everyone stays in sync.</p>
+    <div class="cta">
+      <a class="btn primary" href="https://github.com/FreeProject089/EdenEditorMultiplayer/releases/latest" data-i18n="dl">Download</a>
+      <a class="btn" href="https://github.com/FreeProject089/EdenEditorMultiplayer" data-i18n="src">GitHub</a>
+    </div>
+    <p class="facts"><span data-i18n="f1">Free</span><i></i><span data-i18n="f2">Open source</span><i></i><span data-i18n="f3">Windows and Linux server</span><i></i><span>v<b class="ver">0.4.1</b></span></p>
+  </div>
+</section>
+
+<main id="main">
+<section id="what" class="sec"><div class="wrap split">
+  <div class="rv">
+    <h2 data-i18n="what_h">Eden, but not alone</h2>
+    <p data-i18n="what_p1">Eden is a single-author tool. EEM turns it into a shared workspace: every collaborator opens the same mission and sees changes land live, with a colored presence marker for each person.</p>
+    <p data-i18n="what_p2">The server is the authority. A client only proposes an intention; the server orders it, checks it and sends it to everyone. That is why two people editing the same object never end up with different missions.</p>
+  </div>
+  <ul class="big rv">
+    <li><b>64</b><span data-i18n="n_players">editors in one session</span></li>
+    <li><b>~250</b><span data-i18n="n_users">active editors on one server</span></li>
+    <li><b>0</b><span data-i18n="n_dep">runtime npm dependencies</span></li>
+  </ul>
+</div></section>
+
+<section id="features" class="sec alt"><div class="wrap">
+  <h2 class="rv" data-i18n="feat_h">Everything a team needs</h2>
+  <div class="grid">
+    <article class="card rv"><h3 data-i18n="c1h">Live presence</h3><p data-i18n="c1p">See who is here, where their camera is and what they have selected.</p></article>
+    <article class="card rv"><h3 data-i18n="c2h">Full attribute sync</h3><p data-i18n="c2p">Create, move, delete and edit properties, inventories, groups and skins, vanilla and ACE arsenals.</p></article>
+    <article class="card rv"><h3 data-i18n="c3h">Branches and merge</h3><p data-i18n="c3p">Try an idea on a copy, then bring the changes back, with clear conflict handling.</p></article>
+    <article class="card rv"><h3 data-i18n="c4h">Versions and restore</h3><p data-i18n="c4p">Save named versions, see what changed and go back to any of them.</p></article>
+    <article class="card rv"><h3 data-i18n="c5h">Resync</h3><p data-i18n="c5p">Out of step after a crash or a lag spike? One click rebuilds your scene from the server.</p></article>
+    <article class="card rv"><h3 data-i18n="c6h">Native Eden dock</h3><p data-i18n="c6p">The interface lives inside Eden itself, not in a separate window.</p></article>
+    <article class="card rv"><h3 data-i18n="c7h">Command line</h3><p data-i18n="c7p">Script sessions, check status and administer the server from a terminal.</p></article>
+    <article class="card rv"><h3 data-i18n="c8h">App with server dashboard</h3><p data-i18n="c8p">One app to host, join, manage mods and watch sessions, clients and activity.</p></article>
+    <article class="card rv"><h3 data-i18n="c9h">Workshop-ready</h3><p data-i18n="c9p">Packaged as a standard Arma 3 mod, ready for the Steam Workshop.</p></article>
+    <article class="card rv"><h3 data-i18n="c10h">Self-hosted</h3><p data-i18n="c10p">Run your own server on Windows, Linux or Docker. Your missions stay yours.</p></article>
+  </div>
+</div></section>
+
+<section id="how" class="sec"><div class="wrap">
+  <h2 class="rv" data-i18n="how_h">How a change reaches everyone</h2>
+  <div class="steps">
+    <div class="step rv"><span class="num">1</span><h3 data-i18n="s1h">You edit in Eden</h3><p data-i18n="s1p">Move a unit, change an attribute. The addon turns it into an intention.</p></div>
+    <svg class="arrow" viewBox="0 0 40 20" aria-hidden="true"><path d="M2 10h32m-8-7l8 7-8 7" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+    <div class="step rv"><span class="num">2</span><h3 data-i18n="s2h">The server decides</h3><p data-i18n="s2p">It validates, orders and stores the operation. Nothing is trusted from the client.</p></div>
+    <svg class="arrow" viewBox="0 0 40 20" aria-hidden="true"><path d="M2 10h32m-8-7l8 7-8 7" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+    <div class="step rv"><span class="num">3</span><h3 data-i18n="s3h">Everyone applies it</h3><p data-i18n="s3p">Every Eden gets the same operation in the same order and shows the same mission.</p></div>
+  </div>
+</div></section>
+
+<section id="shots" class="sec alt"><div class="wrap">
+  <h2 class="rv" data-i18n="shots_h">See it</h2>
+  <div class="gallery">
+    <button class="shot rv" type="button" data-src="img/shots/dock-versions.png"><img loading="lazy" src="img/shots/dock-versions.png" alt="EEM dock in Eden: versions and history"><span data-i18n="sh1">History and versions in the Eden dock</span></button>
+    <button class="shot rv" type="button" data-src="img/shots/dock-sessions.png"><img loading="lazy" src="img/shots/dock-sessions.png" alt="EEM dock in Eden: sessions"><span data-i18n="sh2">Sessions list in the Eden dock</span></button>
+    <button class="shot rv" type="button" data-src="img/shots/launcher-play.png"><img loading="lazy" src="img/shots/launcher-play.png" alt="EEM app: play screen"><span data-i18n="sh3">The app: join, host or play solo</span></button>
+    <button class="shot rv" type="button" data-src="img/shots/launcher-console.png"><img loading="lazy" src="img/shots/launcher-console.png" alt="EEM app: server console"><span data-i18n="sh4">Server dashboard</span></button>
+  </div>
+</div></section>
+
+<section id="capacity" class="sec"><div class="wrap">
+  <h2 class="rv" data-i18n="cap_h">How many people can it carry?</h2>
+  <p class="rv sub" data-i18n="cap_p">Measured with real WebSockets on one thread of an i7-13700F. Broadcast latency stays under 250 ms (p95).</p>
+  <div class="table rv"><table>
+    <thead><tr><th data-i18n="t1">Shape</th><th data-i18n="t2">Advised limit</th></tr></thead>
+    <tbody>
+      <tr><td data-i18n="t_a">One session</td><td>48 <small data-i18n="t_a2">very smooth, 64 is the protocol cap</small></td></tr>
+      <tr><td data-i18n="t_b">Sessions of 6 editors</td><td>~250 <small data-i18n="t_b2">users, ~40 sessions</small></td></tr>
+      <tr><td data-i18n="t_c">Many spectators</td><td>~500 <small data-i18n="t_c2">users, 16 sessions of 32</small></td></tr>
+    </tbody></table></div>
+  <p class="note rv" data-i18n="cap_n">Server only, no Eden rendering. On a small single-core VPS, divide by 2 to 4.</p>
+</div></section>
+
+<section id="download" class="sec alt"><div class="wrap">
+  <h2 class="rv" data-i18n="dl_h">Download</h2>
+  <div class="grid three">
+    <article class="card rv hot"><h3 data-i18n="d1h">Installer (recommended)</h3><p data-i18n="d1p"><code>EEM-x.y.z-installer.exe</code>: installs the app, the mod and the server, with repair and uninstall.</p></article>
+    <article class="card rv"><h3 data-i18n="d2h">Zip</h3><p data-i18n="d2p">Portable archive. Copy <code>@EEM</code> into Arma 3 and run the app where you like.</p></article>
+    <article class="card rv"><h3>Workshop</h3><p data-i18n="d3p">Subscribe to the mod once it is published. Other players still need the app or a reachable server.</p></article>
+  </div>
+  <p class="center rv"><a class="btn primary big" href="https://github.com/FreeProject089/EdenEditorMultiplayer/releases/latest" data-i18n="dl_btn">Open the releases page</a></p>
+</div></section>
+
+<section id="faq" class="sec"><div class="wrap narrow">
+  <h2 class="rv" data-i18n="faq_h">FAQ</h2>
+  <details class="rv"><summary data-i18n="q1">Do I need to turn BattlEye off?</summary><p data-i18n="a1">Yes. EEM uses a native extension, which BattlEye blocks. Launch Arma 3 without BattlEye when you edit. Editing in Eden does not touch public servers.</p></details>
+  <details class="rv"><summary data-i18n="q2">Firewall and port?</summary><p data-i18n="a2">The server listens on port 8090 by default (TCP). Open it in your firewall and forward it on your router if friends join over the internet. The installer can add the Windows firewall rule.</p></details>
+  <details class="rv"><summary data-i18n="q3">Which mods does everyone need?</summary><p data-i18n="a3">The same mod list in every Eden, plus the EEM mod. If someone lacks a mod used by the mission, its objects cannot be created for them.</p></details>
+  <details class="rv"><summary data-i18n="q4">Is it free?</summary><p data-i18n="a4">Yes. Free, open source and self-hosted. No account, no subscription.</p></details>
+  <details class="rv"><summary data-i18n="q5">Can I host on Linux or Docker?</summary><p data-i18n="a5">Yes. The server is a plain Node program with no runtime dependency, and a Docker setup is provided.</p></details>
+</div></section>
+</main>
+
+<footer class="foot"><div class="wrap">
+  <div class="fl"><b>EEM</b> v<span class="ver">0.4.1</span></div>
+  <p data-i18n="disc">EEM is an independent community project. It is not affiliated with, endorsed by or sponsored by Bohemia Interactive. Arma and Eden are trademarks of Bohemia Interactive a.s.</p>
+  <p class="links"><a id="terms" href="https://github.com/FreeProject089/EdenEditorMultiplayer/blob/main/docs/legal/TERMS.md" data-i18n="terms">Terms</a> <a id="priv" href="https://github.com/FreeProject089/EdenEditorMultiplayer/blob/main/docs/legal/PRIVACY.md" data-i18n="priv">Privacy</a> <a href="https://github.com/FreeProject089/EdenEditorMultiplayer">GitHub</a></p>
+</div></footer>
+
+<div class="lb" id="lb" hidden role="dialog" aria-modal="true" aria-label="Screenshot"><button class="x" type="button" aria-label="Close">&times;</button><img alt=""></div>
+<script src="js/site.js"></script>
+</body>
+</html>
