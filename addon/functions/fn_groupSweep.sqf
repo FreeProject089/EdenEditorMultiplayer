@@ -1,6 +1,10 @@
     // Pump hook: a wanted group that no unit adopted within 3 s is created
     // explicitly (groupMaterialize); stale pending marks (> 60 s) are dropped.
     // Returns at once when nothing is waiting, which is the normal case.
+    // Parked leader changes (fn_groupLeader) are retried first.
+    if ((count (missionNamespace getVariable ["EEM_leaderWants", createHashMap])) > 0) then {
+        if (!(call EEM_fnc_applyBusy)) then { call EEM_fnc_groupLeaderSweep; };
+    };
     private _wants = missionNamespace getVariable ["EEM_groupWants", createHashMap];
     private _rg = missionNamespace getVariable ["EEM_remoteGroups", createHashMap];
     if (((count _wants) == 0) && {((count _rg) == 0)}) exitWith {};

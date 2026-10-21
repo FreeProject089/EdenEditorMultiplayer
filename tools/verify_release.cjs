@@ -178,10 +178,12 @@ async function installTest(entries) {
 
   // the installed server answers
   const port = await freePort(), data = path.join(t, 'sdata');
-  const child = spawn(path.join(env.EEM_DEST, 'eem-server.exe'), ['--port', String(port), '--data', data], { stdio: 'ignore', windowsHide: true });
-  child.on('error', () => {});
+  let childOut = '';
+  const child = spawn(path.join(env.EEM_DEST, 'eem-server.exe'), ['--port', String(port), '--data', data], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+  child.stdout.on('data', (d) => { childOut += d; }); child.stderr.on('data', (d) => { childOut += d; });
+  child.on('error', (e) => { childOut += String(e); });
   let h = null; for (let i = 0; i < 40 && !h; i++) { h = await get(port, '/v1/health'); if (!h) await sleep(250); }
-  check(h && h.status === 200 && /"ok":true/.test(h.body), 'installed eem-server.exe answers /v1/health');
+  check(h && h.status === 200 && /"ok":true/.test(h.body), 'installed eem-server.exe answers /v1/health' + (h && h.status === 200 ? '' : ' ' + childOut.slice(-600)));
   spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F']); await sleep(500);
 
   const u = sh('"' + path.join(env.EEM_DEST, 'uninstall.bat') + '"', env, t);

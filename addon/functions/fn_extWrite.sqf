@@ -32,6 +32,10 @@
         diag_log text format ["[EEM] extWrite SKIP group key=%1 (empty value)", _key];
         false
     };
+    // The leader is the uuid of a unit, not an Eden attribute (fn_groupLeader).
+    if ((_kind == "Group") && {(_name == "leader")}) exitWith {
+        [_ent, _val] call EEM_fnc_groupLeader
+    };
     _ent set3DENAttribute [_name, _val];
     if (missionNamespace getVariable ["EEM_debug", false]) then {
         diag_log text format ["[EEM] extWrite kind=%1 %2=%3", _kind, _name, _val];

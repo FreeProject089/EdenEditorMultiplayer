@@ -85,6 +85,23 @@
         missionNamespace setVariable ["EEM_dockMergeLast", createHashMapFromArray [["ok", _good], ["from", _from], ["into", _into], ["text", _text]]];
         diag_log text format ["[EEM] dockTap: merge %1 -> %2 ok=%3 %4", _from, _into, _good, _sum];
     };
+    if (_kind == "snapshot.diffState") then {
+        private _cn = _m getOrDefault ["counts", createHashMap];
+        private _pt = "";
+        if (_cn isEqualType createHashMap) then {
+            _pt = format ["Restoring #%1 (%2) would: create %3, delete %4, change %5 object(s), %6 link(s), %7 mission setting(s)", _m getOrDefault ["revision", "?"], _m getOrDefault ["label", ""], _cn getOrDefault ["created", 0], _cn getOrDefault ["deleted", 0], _cn getOrDefault ["modified", 0], _cn getOrDefault ["connections", 0], _cn getOrDefault ["mission", 0]];
+        };
+        if ((_m getOrDefault ["identical", false]) isEqualTo true) then { _pt = "That version is identical to the mission now: restoring changes nothing"; };
+        if (_pt != "") then { [_pt] call EEM_fnc_dockNote; };
+        diag_log text format ["[EEM] dockTap: preview %1", _pt];
+    };
+    if (_kind == "session.exported") then {
+        if ((_m getOrDefault ["ok", false]) isEqualTo true) then {
+            diag_log text format ["[EEM] dockTap: session.exported %1 bytes", _m getOrDefault ["bytes", 0]];
+        } else {
+            [format ["Export refused: %1", _m getOrDefault ["error", "?"]], 2] call EEM_fnc_dockNote;
+        };
+    };
     if (_kind == "error") then {
         if ((diag_tickTime - (missionNamespace getVariable ["EEM_dockActAt", -100])) < 15) then {
             private _e = format ["Refused by the server: %1 %2", _m getOrDefault ["code", "?"], _m getOrDefault ["detail", ""]];

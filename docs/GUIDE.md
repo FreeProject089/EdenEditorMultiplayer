@@ -268,3 +268,26 @@ serveur et lit le jeton dans `EEM_ADMIN_TOKEN` seulement. Codes de sortie : 0 fa
 Chaque membre a **sa** copie (branche). « Travailler sur cette copie » ne déplace que vous ; les autres restent où ils sont
 et ne reçoivent pas vos changements. Vous voyez toujours tout le monde, avec la copie de chacun. « Rapporter les changements »
 fusionne une copie dans une autre ; ceux qui travaillent sur la cible les reçoivent en direct.
+
+## Menu, saves and history export
+
+**The EEM menu** (Eden menu bar): Session, People, Copies, Saves, Export, Edit, View, Help.
+
+```
+EEM
++- Session  Connect / Disconnect | Host session... / Join by code... / Sessions list / Copy invite code | Leave session / Host on this PC
++- People   Who is here / Go to selected person | Show-hide others / Others only while they edit
++- Copies   Work on my own copy (Ctrl+Shift+C) / Merge my copy back (Ctrl+Shift+M) | Copies list / New copy... / Switch / Merge selected into... / Delete
++- Saves    Save a version now (Ctrl+Shift+B) / Save a version with a name... / Versions list (Ctrl+Shift+H) / Restore / Preview
+|           | Auto-save > Off, 5, 10, 30 min | Save mission to disk... / Local backup now
++- Export   Export history... (Ctrl+Shift+X) / Open exports folder
++- Edit     Undo / Redo | Resync from server / Verify sync
++- View     Show-hide panel (Ctrl+Shift+E) / Command line | Settings page / Notifications / My name... / Server...
++- Help     Open EEM app / Admin console / Web console / Copy diagnostics | About
+```
+
+**Saves.** *Save now* stores a version on the server (list shows number, name, author, UTC time). *Preview* asks the server what Restore would change and prints the counts; *Restore* asks twice. *Auto-save* (off, 5, 10, 30 min, kept in your profile) is done by the HOST game only, and only when the mission changed. *Save to disk* puts `EEM_<session>_r<revision>` on the clipboard, keeps a local backup and opens Eden Save As: paste and press Save.
+
+**Export history.** Writes `%LOCALAPPDATA%\EEM\exports\<session>-<date>.json` and `.md` (who changed what), shows the path and offers to open the folder. The launcher's Server page has Download buttons per session and "Import a history..."; the terminal has `eem export` / `eem import` (docs/COMMANDS.md).
+
+**Manual test steps (Eden, not run by the autotest).** 1. Host a session, add objects. 2. Saves > Save a version now: a row with your name and the time appears. 3. Make a change, select the row, Preview: the footer gives the counts; Restore twice: the mission goes back. 4. Auto-save > 5 min, edit, wait 5 min: a row named auto-save. 5. Save mission to disk: Eden Save As opens, paste the clipboard name. 6. Export history: path in the footer, answer yes to open the folder; check the .json and .md. 7. Launcher > Server > Import a history...: a new private session appears with a join code. 8. Check the shortcuts do not clash with Eden.

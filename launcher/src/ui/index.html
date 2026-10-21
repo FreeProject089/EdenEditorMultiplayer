@@ -351,6 +351,7 @@
           <div class="tools">
             <input class="input input--sm" id="lobbySearch" type="search" data-i18n-ph="launcher.sessions.filter" data-i18n-aria="launcher.sessions.filterAria" aria-label="Filtrer les sessions" placeholder="Filtrer…" autocomplete="off" />
             <button class="btn btn--icon" id="btnRefresh" type="button" data-i18n-title="launcher.sessions.refresh" data-i18n-aria="launcher.sessions.refresh" aria-label="Rafraîchir la liste" title="Rafraîchir la liste"><svg class="ico" aria-hidden="true"><use href="#i-refresh" /></svg></button>
+            <button class="btn btn--ghost btn--sm" id="btnSessAdmin" type="button" title="Ouvre la console d'administration, déjà connectée">Console admin</button>
             <button class="btn btn--secondary btn--sm" id="btnSessHost" type="button" data-i18n="launcher.sessions.hostBtn">Héberger une session</button>
           </div>
         </header>
@@ -880,6 +881,7 @@
             <p class="note" data-i18n="launcher.server.note">Le serveur EEM utilisé par cette appli.</p>
           </div>
           <div class="tools">
+            <button class="btn btn--secondary btn--sm" id="btnSrvAdmin" type="button" title="Ouvre la console d'administration, déjà connectée">Console admin</button>
             <button class="btn btn--ghost btn--sm" id="btnSrvRefresh" type="button" data-i18n="launcher.server.refresh">Actualiser</button>
           </div>
         </header>
@@ -908,6 +910,8 @@
         <div class="sv-sechead">
           <h2 class="display display--sm" data-i18n="launcher.server.sessions">Sessions</h2>
           <span class="chip" id="srvSessCount" data-state="idle">0</span>
+          <button class="btn btn--ghost btn--sm" id="btnSrvImport" type="button" data-i18n="launcher.server.import" data-i18n-title="launcher.server.importTip">Importer un historique...</button>
+          <input type="file" id="srvImportFile" accept=".json,application/json" hidden />
         </div>
         <div class="sv-sessions" id="srvSessions"></div>
 

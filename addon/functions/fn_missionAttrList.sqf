@@ -12,7 +12,7 @@
         ["Scenario", "OverviewPicture"], ["Scenario", "LoadScreen"], ["Scenario", "Saving"],
         ["Scenario", "ShowMap"], ["Scenario", "ShowCompass"], ["Scenario", "ShowWatch"],
         ["Scenario", "ShowGPS"], ["Scenario", "ShowHUD"], ["Scenario", "ShowUAVFeed"],
-        ["Scenario", "EnableDebugConsole"], ["Scenario", "IntelIndepAllegiance"],
+        ["Scenario", "EnableDebugConsole"], ["Scenario", "Init"], ["Scenario", "IntelIndepAllegiance"],
         ["Intel", "IntelWeatherStart"], ["Intel", "IntelFogStart"], ["Intel", "IntelRainIsForced"],
         ["Intel", "IntelLightningIsForced"], ["Intel", "IntelWavesIsForced"], ["Intel", "IntelWindIsForced"],
         ["Intel", "IntelTimeOfChanges"],

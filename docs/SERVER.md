@@ -38,6 +38,15 @@ nothing is generated. `EEM_HOME` moves the EEM folder.
 
 Logs and the console show only the first 4 characters. Never share it, never commit it.
 
+## Admin console
+
+Admin console: **Server tab → Admin console** (also in the Sessions header). One click opens the
+console already signed in, in an app window (or the default browser if the window is blocked).
+The launcher serves it at `/admin-console/` on its own loopback address and adds the admin token
+itself when it forwards `/admin/api/*` to the server: the token never reaches the page, the URL
+or the logs. It works for the local server and for a remote one chosen in Settings; for a remote
+server with no known token the app asks for it once and keeps it on this computer.
+
 ## Config file
 
 `eem-server.json` (keys optional; flags and `EEM_*` variables win): `port`, `bind`, `adminTokenFile`,

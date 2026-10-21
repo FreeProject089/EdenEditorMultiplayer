@@ -158,6 +158,14 @@ async function test(): Promise<string> {
   const stillThere = JSON.parse((await req(lchPort, 'GET', '/api/sessions')).body) as { sessions: unknown[] };
   assert.strictEqual(stillThere.sessions.length, 1, 'session survived the refused close');
 
+  // History export / import go through the launcher only with the admin token; without one they are refused.
+  const exNoTok = await req(lchPort, 'GET', '/api/export?sessionId=sess_launcher&format=json');
+  assert.strictEqual(exNoTok.status, 403, 'token-less export is refused, got ' + exNoTok.status);
+  assert.strictEqual(JSON.parse(exNoTok.body).error, 'admin-token-required');
+  assert.strictEqual((await req(lchPort, 'GET', '/api/export?sessionId=../x&format=json')).status, 400, 'a bad session id is refused');
+  assert.strictEqual((await req(lchPort, 'GET', '/api/export?sessionId=sess_launcher&format=pdf')).status, 400, 'a bad format is refused');
+  assert.strictEqual((await req(lchPort, 'POST', '/api/import', { kind: 'eem.history' })).status, 403, 'token-less import is refused');
+
   // Launching a non-existent Arma is an honest 400, not a fake success.
   const noArma = await req(lchPort, 'POST', '/api/launch', { args: ['-mod=@EEM'] });
   assert.strictEqual(noArma.status, 400, 'launch with missing Arma is 400, got ' + noArma.status);
@@ -1848,6 +1856,54 @@ async function test(): Promise<string> {
     assert.strictEqual(vv.ui, pg.ui, 'version reports the build the page compares with');
   }
 
+
+  // Admin console proxy: the token is added by the launcher and never reaches the page, the URL or a response.
+  {
+    const SECRET = 'sekrit';
+    const seen: { path: string; admin: string | undefined; method: string }[] = [];
+    const up = http.createServer((rq: import('node:http').IncomingMessage, rs: import('node:http').ServerResponse) => {
+      seen.push({ path: String(rq.url), admin: rq.headers['x-eem-admin'] as string | undefined, method: String(rq.method) });
+      if (rq.url === '/admin/') { rs.writeHead(200, { 'Content-Type': 'text/html' }); rs.end('<html><body>console</body></html>'); return; }
+      rs.writeHead(200, { 'Content-Type': 'application/json' }); rs.end('{"ok":true}');
+    });
+    const upPort = await listen(up);
+    const ac = createLauncher({ serverUrl: 'http://127.0.0.1:' + upPort, adminToken: SECRET, armaPath: 'C:/x.exe', dataDir: path.join(dataDir, 'ac') });
+    const acPort = await listen(ac.httpServer);
+    const pg = await req(acPort, 'GET', '/admin-console/');
+    assert.ok(pg.status === 200 && pg.body.includes('console'), 'the admin page is proxied');
+    assert.ok(!pg.body.includes(SECRET), 'the token is not in the page');
+    assert.strictEqual(seen[0].admin, undefined, 'the page fetch carries no token');
+    const same = 'http://127.0.0.1:' + acPort;
+    const g = await req(acPort, 'GET', '/admin/api/overview?token=leak&x=1');
+    assert.strictEqual(g.status, 200);
+    const last = seen[seen.length - 1];
+    assert.strictEqual(last.admin, SECRET, 'the proxy adds x-eem-admin');
+    assert.ok(!last.path.includes('token='), 'a token in the URL is not forwarded');
+    assert.ok(!g.body.includes(SECRET) && !JSON.stringify(g.headers).includes(SECRET), 'the token is not in the response');
+    const po = await rawReq(acPort, 'POST', '/admin/api/close', '{"sessionId":"a"}', { 'Content-Type': 'application/json', Origin: same });
+    assert.strictEqual(po.status, 200, 'a same-origin POST goes through without the CSRF token, got ' + po.status);
+    assert.strictEqual(seen[seen.length - 1].admin, SECRET);
+    const evil = await rawReq(acPort, 'POST', '/admin/api/close', '{"sessionId":"a"}', { 'Content-Type': 'application/json', Origin: 'http://evil.example' });
+    assert.strictEqual(evil.status, 403, 'a foreign origin is refused');
+    const noOrigin = await rawReq(acPort, 'POST', '/admin/api/close', '{"sessionId":"a"}', { 'Content-Type': 'application/json' });
+    assert.strictEqual(noOrigin.status, 403, 'a POST with no Origin and no CSRF is refused');
+    const badHost = await rawReq(acPort, 'GET', '/admin-console/', undefined, { Host: 'evil.example' });
+    assert.strictEqual(badHost.status, 403, 'a non-loopback Host is refused');
+    const cross = await rawReq(acPort, 'GET', '/admin/api/overview', undefined, { 'Sec-Fetch-Site': 'cross-site' });
+    assert.strictEqual(cross.status, 403, 'a cross-site fetch is refused');
+    const st = JSON.parse((await req(acPort, 'GET', '/api/admin-console')).body) as { local: boolean; tokenSet: boolean };
+    assert.deepStrictEqual([st.local, st.tokenSet], [true, true], 'state: local server, token known');
+    assert.ok(!JSON.stringify(st).includes(SECRET), 'state never carries the token');
+    // the buttons are wired
+    const html = fs.readFileSync(path.join(__dirname, '..', 'launcher', 'src', 'ui', 'index.html'), 'utf8');
+    const sv = fs.readFileSync(path.join(__dirname, '..', 'launcher', 'src', 'ui', 'serverview.js'), 'utf8');
+    const lj = fs.readFileSync(path.join(__dirname, '..', 'launcher', 'src', 'ui', 'launcher.js'), 'utf8');
+    assert.ok(html.includes('id="btnSrvAdmin"') && html.includes('id="btnSessAdmin"'), 'both Admin console buttons exist');
+    assert.ok(lj.includes("$('#btnSrvAdmin').addEventListener('click', openAdminConsole)") && sv.includes('/api/admin-console'), 'Server tab button is wired');
+    assert.ok(lj.includes("$('#btnSessAdmin').addEventListener('click', openAdminConsole)"), 'Sessions button is wired');
+    assert.ok(!/x-eem-admin|adminToken/.test(sv), 'the page code never handles the token');
+    await close(ac.httpServer); await close(up);
+  }
   for (const s of [lch2.httpServer, lch3.httpServer, eem2.httpServer]) await close(s);
   fs.rmSync(dataDir, { recursive: true, force: true });
 

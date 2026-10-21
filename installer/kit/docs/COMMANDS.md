@@ -77,3 +77,14 @@ It needs Node.js >= 22.18. Without the launcher, talk straight to a server with 
 Options: `--launcher URL`, `--server URL`, `--client ID`, `--session ID`, `--yes` (confirm a
 destructive command), `--json`, `--lang en|fr`, `--timeout MS`. Exit codes: 0 done, 1 refused or
 failed, 2 bad command line, 3 nothing to talk to.
+
+## History files: `export` and `import` (terminal only)
+
+These two move files, so they live in `tools/eem.cjs`, not in the shared command table.
+
+```
+eem export <session> [file] [--format json|md|html] [--yes]
+eem import <file> [--id NAME] [--title T]
+```
+
+`export` writes the whole history of a session (copies, saved versions, who changed what); the default file is `EEM_<session>_<date>.json` in the current folder, `-` prints to the terminal, an existing file is only replaced with `--yes`. `import` creates a NEW session from such a file and prints its id and join code. Both need the admin token (the launcher has it; with `--server` it is `EEM_ADMIN_TOKEN`). Exit codes: 0 done, 1 refused, 2 bad command line, 3 unreachable. In the Eden command line, `export` runs "Export history" and `sqm` runs "Save to disk".

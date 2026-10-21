@@ -150,7 +150,7 @@
         case "op.overridden": { [_m] call EEM_fnc_onOverridden; };
         case "snapshot.saved": {
             private _cache = missionNamespace getVariable ["EEM_snapshots", []];
-            _cache pushBack [_m getOrDefault ["revision", 0], _m getOrDefault ["label", ""], _m getOrDefault ["digest", ""]];
+            _cache pushBack [_m getOrDefault ["revision", 0], _m getOrDefault ["label", ""], _m getOrDefault ["digest", ""], _m getOrDefault ["byName", ""], _m getOrDefault ["at", ""], _m getOrDefault ["id", ""]];
             if ((count _cache) > 10) then { _cache = _cache select [(count _cache) - 10, 10]; };
             missionNamespace setVariable ["EEM_snapshots", _cache];
             systemChat (["msg.snapshotSaved", _m getOrDefault ["revision", 0], _m getOrDefault ["label", ""]] call EEM_fnc_tr);
@@ -160,7 +160,7 @@
             private _norm = [];
             {
                 if (_x isEqualType createHashMap) then {
-                    _norm pushBack [_x getOrDefault ["revision", 0], _x getOrDefault ["label", ""], _x getOrDefault ["digest", ""]];
+                    _norm pushBack [_x getOrDefault ["revision", 0], _x getOrDefault ["label", ""], _x getOrDefault ["digest", ""], _x getOrDefault ["byName", ""], _x getOrDefault ["at", ""], _x getOrDefault ["id", ""]];
                 };
             } forEach (_m getOrDefault ["snapshots", []]);
             missionNamespace setVariable ["EEM_snapshots", _norm];

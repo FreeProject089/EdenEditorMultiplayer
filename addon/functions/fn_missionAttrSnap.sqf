@@ -8,6 +8,9 @@
         private _sec = _x select 0;
         private _key = _x select 1;
         private _v = _sec get3DENMissionAttribute _key;
+        // Mission code (Scenario / Init) is read only while code sync is on, so turning it on
+        // later makes it look new and it is sent (like the x. / a. code attributes).
+        if (!isNil "_v") then { if ([_key] call EEM_fnc_isCodeKey) then { if (!(missionNamespace getVariable ["EEM_allowInit", false])) then { _v = nil; }; }; };
         if (!isNil "_v") then {
             private _ok = (_v isEqualType "") || {(_v isEqualType 0)} || {(_v isEqualType true)};
             if (_ok) then {

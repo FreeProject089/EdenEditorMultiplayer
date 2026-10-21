@@ -330,6 +330,53 @@ time.sleep(4.0)
 rc, st = call('state')
 check('wss unreachable: state is down with a wss reason', st.startswith('down|') and 'wss' in st, st)
 
+# ---- history export (2026-10-21): export.start fetches the archive and writes it to one folder
+import http.server, tempfile, re as _re
+seen_hdr = []
+class ExH(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def do_GET(self):
+        m = _re.match(r'^/v1/session/([A-Za-z0-9_-]+)/export\?format=(json|md)$', self.path)
+        if not m:
+            self.send_response(404); self.end_headers(); return
+        seen_hdr.append((self.headers.get('x-eem-client'), self.headers.get('x-eem-token'), self.path))
+        if self.headers.get('x-eem-token') != 'abc123':
+            self.send_response(403); self.end_headers(); return
+        body = (b'{"kind":"eem.history"}' if m.group(2) == 'json' else b'# history\n')
+        self.send_response(200); self.send_header('Content-Length', str(len(body))); self.end_headers(); self.wfile.write(body)
+hs = http.server.ThreadingHTTPServer(('127.0.0.1', 18091), ExH)
+threading.Thread(target=hs.serve_forever, daemon=True).start()
+la2 = tempfile.mkdtemp(prefix='eem-ext-exp-')
+la_prev = os.environ.get('LOCALAPPDATA', '')
+kernel.SetEnvironmentVariableW('LOCALAPPDATA', la2)
+call('connect', 'ws://127.0.0.1:18091', 'sess_exp', 'client1', 'Tester'); time.sleep(0.5)
+check('export.start without a token is refused', call('export.start', 'sess_exp')[1] == 'error:no-token', '')
+call('resume', 'abc123')
+for bad in ['../x', 'a.b', 'a/b', 'a\b', '', 'x' * 65, 'C:evil']:
+    check('export.start refuses session id %r' % bad[:12], call('export.start', bad)[1] == 'error:bad-session-id', call('export.start', bad)[1])
+rc, out = call('export.start', 'sess_exp')
+check('export.start accepts a plain session id', out == 'ok|started', out)
+st = ''
+for _ in range(60):
+    time.sleep(0.25)
+    st = call('export.status')[1]
+    if st.startswith('done') or st.startswith('error'): break
+check('export finishes', st.startswith('done|'), st)
+parts = st.split('|')
+if len(parts) >= 4:
+    jp, mp = parts[1], parts[3]
+    d = os.path.join(la2, 'EEM', 'exports')
+    check('files are in the exports folder only', os.path.dirname(jp) == d and os.path.dirname(mp) == d, jp)
+    check('archive written', open(jp, 'rb').read() == b'{"kind":"eem.history"}' and open(mp, 'rb').read() == b'# history\n', '')
+    check('names match the allowlist', _re.match(r'^sess_exp-\d{8}-\d{6}\.json$', os.path.basename(jp)) and _re.match(r'^sess_exp-\d{8}-\d{6}\.md$', os.path.basename(mp)), jp)
+    check('no .part file left', not [f for f in os.listdir(d) if f.endswith('.part')], str(os.listdir(d)))
+check('the extension sent the client id and the token', seen_hdr and seen_hdr[0][0] == 'client1' and seen_hdr[0][1] == 'abc123', str(seen_hdr))
+for n, want in [('sess_exp-20261021-143200.json', 'yes'), ('a-20261021-143200.md', 'yes'), ('..' + chr(92) + 'x-20261021-143200.json', 'no'), ('a-2026102-143200.json', 'no'), ('a-20261021-143200.exe', 'no'), ('a.b-20261021-143200.md', 'no'), ('-20261021-143200.md', 'no')]:
+    check('export name %r -> %s' % (n, want), call('export.nameok', n)[1] == want, call('export.nameok', n)[1])
+check('export.dir is under LOCALAPPDATA/EEM/exports', call('export.dir')[1] == os.path.join(la2, 'EEM', 'exports'), call('export.dir')[1])
+hs.shutdown()
+kernel.SetEnvironmentVariableW('LOCALAPPDATA', la_prev)
+
 call('disconnect')
 stop.set()
 print('RESULT', 'OK' if ok else 'FAILED')

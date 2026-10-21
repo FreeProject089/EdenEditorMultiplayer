@@ -19,7 +19,17 @@
     //
     // Names handled by their own path are left out: position, rotation, itemClass, name,
     // description, init, objectType, logicType, layer, and the "x." extension attributes of
-    // the kind (fn_extSpec). Bounded to 200. Cached per kind|class.
+    // the kind (fn_extSpec). A Group keeps name and init (its dump has none). Bounded to 200.
+    // Cached per kind|class.
+    //
+    // Engine facts (read from the game files 2026-10-21, see docs/SYNC.md):
+    //   * unitLoadout is NOT an Eden attribute: it is listed here as a pseudo-attribute and is
+    //     read with getUnitLoadout, written with setUnitLoadout + save3DENInventory
+    //     (fn_attrOr, fn_genWrite);
+    //   * ammoBox and VehicleCustomization ARE (Cfg3DEN >> Object >> AttributeCategories >>
+    //     Inventory / System); ObjectTexture is hardcoded in the executable attribute table;
+    //   * ObjectTextureCustom<N> / ObjectMaterialCustom<N> are per class: they come from
+    //     CfgVehicles >> <class> >> Attributes, read just below.
     // UNVERIFIED without an Arma run: the exact property names of a given Eden version;
     // EEM_fnc_attrAudit logs them (and what each one reads) for the selected entity.
     params [["_kind", "Object", [""]], ["_class", "", [""]]];
@@ -29,6 +39,9 @@
     private _hit = _cache getOrDefault [_ck, nil];
     if (!isNil "_hit") exitWith { _hit };
     private _skip = ["position", "rotation", "itemclass", "name", "description", "init", "objecttype", "logictype", "layer", "id"];
+    // A group has no name / init in its dump (fn_hashAny keeps them empty for every kind but an
+    // object), so its variable name and its init text travel as generic attributes.
+    if (_kind == "Group") then { _skip = ["position", "rotation", "itemclass", "description", "objecttype", "logictype", "layer", "id"]; };
     private _extNames = [];
     {
         _extNames pushBack (toLower (_x select 0));
@@ -92,7 +105,7 @@
                 _seen set [_el, true];
                 _out pushBack [_en, false];
             };
-        } forEach (missionNamespace getVariable ["EEM_attrExtra", ["ammoBox", "unitLoadout", "VehicleCustomization", "ObjectTextureCustom", "pylons"]]);
+        } forEach (missionNamespace getVariable ["EEM_attrExtra", ["ammoBox", "unitLoadout", "VehicleCustomization", "ObjectTexture", "pylons"]]);
     };
     _cache set [_ck, _out];
     diag_log text format ["[EEM] attrSpec %1 %2: %3 attributes", _kind, _class, count _out];

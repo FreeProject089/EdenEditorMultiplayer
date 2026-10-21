@@ -258,7 +258,8 @@
             313890, 313891, 313894, 313895, 313896, 313897, 313898, 313899, 313904, 313905, 313906,
             313912, 313913, 313914, 313915, 313930, 313931, 313932,
             313840, 313841, 313842, 313843,
-            313964, 313965, 313966, 313967, 313968, 313969, 313970];
+            313964, 313965, 313966, 313967, 313968, 313969, 313970,
+            313907, 313908, 313909, 313910, 313911, 313971, 313972, 313973];
         private _missing = [];
         private _c = controlNull;
         {
@@ -2002,6 +2003,9 @@
     // AT77-AT84: the user's path (Eden actions and engine events, then the pump), scheduled.
     missionNamespace setVariable ["EEM_atActionDone", false];
     [] spawn EEM_fnc_atAction;
+
+    // AT90-AT93: versions, auto-save setting, export calls (fn_atSaves).
+    [] call EEM_fnc_atSaves;
 
     // Summary
     //

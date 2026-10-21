@@ -95,7 +95,8 @@
         case "resync": { ["resync"] call EEM_fnc_dockAct; };
         case "verify": { ["verify"] call EEM_fnc_dockAct; };
         case "backup": { ["backup"] call EEM_fnc_dockAct; };
-        case "sqm": { ["saveSqm"] call EEM_fnc_dockAct; };
+        case "sqm": { ["saveDisk"] call EEM_fnc_dockAct; };
+        case "export": { ["exportHistory"] call EEM_fnc_dockAct; };
         case "name": { ["setNameGo", _arg] call EEM_fnc_dockAct; };
         case "server": { ["setServerGo", _arg] call EEM_fnc_dockAct; };
         case "peers": { ["prefPeers"] call EEM_fnc_dockAct; };

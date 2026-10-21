@@ -15,4 +15,12 @@
     };
     if (_n == "formation") then { _r = formation _g; };
     if (_n == "speedMode") then { _r = speedMode _g; };
+    // The leader travels as the uuid of its unit; [] while it has none or is not registered.
+    if (_n == "leader") then {
+        private _lu = leader _g;
+        if (!isNull _lu) then {
+            private _lid = [(get3DENEntityID _lu)] call EEM_fnc_uuidOfEden;
+            if (_lid != "") then { _r = _lid; };
+        };
+    };
     _r

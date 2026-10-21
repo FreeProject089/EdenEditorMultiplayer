@@ -21,7 +21,7 @@ const { listLobbies, versionInfo }: {
 /** Server build version. Distinct from EEM_VERSION, which is the ADDON version
  *  the wire protocol expects: the two move independently, and the launcher
  *  shows both so a mismatch is diagnosable without a RPT. */
-const SERVER_VERSION = '0.4.0';
+const SERVER_VERSION = '0.4.1';
 
 const { SessionStore, publicSettings, applySettings, sessionMeta, applyMeta, rebuildBranchRefs }: {
   SessionStore: new () => SessionStoreLike;
@@ -61,11 +61,12 @@ const { submitOp, opsAfter, indexOp, firstAfter }: {
   indexOp(session: SessionState, op: Op): void;
   firstAfter(ops: Op[], since: number): number;
 } = require('./operations.ts');
-const { buildSnapshot, validateSnapshot, snapshotList, foldToRevision, foldOps, digestState, asState, lineageOps, newSnapshotId, entityDigests }: {
+const { buildSnapshot, validateSnapshot, snapshotList, snapshotAt, foldToRevision, foldOps, digestState, asState, lineageOps, newSnapshotId, entityDigests }: {
   entityDigests(state: MissionState, offset: number, limit: number, onlyAttrs?: string[]): { total: number; entries: { id: string; d: string }[] };
   buildSnapshot(session: SessionState, label?: string, by?: { id: string; name: string }): Snapshot;
   validateSnapshot(snap: unknown, head: number): string | null;
-  snapshotList(session: SessionState): { id: string; revision: number; createdAt: number; label: string; digest: string; by: string; byName: string }[];
+  snapshotList(session: SessionState): { id: string; revision: number; createdAt: number; at: string; label: string; digest: string; by: string; byName: string }[];
+  snapshotAt(ms: number): string;
   asState(s: MissionState | null | undefined): MissionState;
   lineageOps(session: SessionState, name: string, upTo?: number): Op[];
   newSnapshotId(): string;
@@ -73,6 +74,15 @@ const { buildSnapshot, validateSnapshot, snapshotList, foldToRevision, foldOps, 
   foldOps(ops: Op[], fromRevision?: number): MissionState;
   digestState(state: MissionState): string;
 } = require('./snapshots.ts');
+const { buildArchive, validateArchive, archiveToMarkdown, archiveToHtml, archiveStem, MAX_WS_BYTES, MAX_IMPORT_BYTES }: {
+  buildArchive(session: SessionState, nameOf: (clientId: string) => { name: string; role?: string; color?: string }, opts?: { states?: boolean }): { ok: true; archive: Record<string, any> } | { ok: false; error: string; message: string };
+  validateArchive(raw: unknown): { ok: true; parsed: Record<string, any> } | { ok: false; error: string; message: string };
+  archiveToMarkdown(a: any): string;
+  archiveToHtml(a: any): string;
+  archiveStem(sessionId: string, now?: number): string;
+  MAX_WS_BYTES: number;
+  MAX_IMPORT_BYTES: number;
+} = require('./archive.ts');
 const { sanitizeLiveItems }: { sanitizeLiveItems(v: unknown): { entityId: string; pos: number[]; rot: number[] }[] } = require('./presence.ts');
 const { updatePresence, presenceList, FANOUT_INTERVAL_MS, sanitizeHexColor, clientColor, presenceName }: {
   updatePresence(session: SessionState, clientId: string, presence: WsMessage, now?: number): { status: string; changed: boolean; identity: boolean };
@@ -463,7 +473,7 @@ function createServer(opts?: ServerOpts): {
     saveSnapshots(session);
     broadcast(session, {
       v: 1, kind: 'snapshot.saved', sessionId: session.sessionId, revision: snap.revision, label: snap.label, digest: snap.digest,
-      id: snap.id, by: snap.by || '', byName: snap.byName || '', createdAt: snap.createdAt
+      id: snap.id, by: snap.by || '', byName: snap.byName || '', createdAt: snap.createdAt, at: snapshotAt(snap.createdAt)
     }, null);
     logEvent('snapshot', `rev ${snap.revision} (${snap.label}) digest ${snap.digest}`, session.sessionId, '');
     return snap;
@@ -749,6 +759,76 @@ function createServer(opts?: ServerOpts): {
     return s;
   }
 
+  /** Who an exported op belongs to: the display name, role and colour of the member. Nothing
+   *  else about a member goes into an archive. */
+  function archiveNameOf(session: SessionState): (clientId: string) => { name: string; role: string; color: string } {
+    return (cid: string) => {
+      const c = cid ? session.clients.get(cid) : undefined;
+      return { name: (c && c.name) || '', role: (c && c.role) || 'editor', color: clientColor(session, cid) };
+    };
+  }
+
+  /** Create a NEW session from a history archive (POST /admin/api/import). The archive is
+   *  untrusted: validateArchive re-checks every field and the op log must fold to the digest the
+   *  file claims. The new session is private, has no host and no password, and its authors are
+   *  disconnected members nobody can resume (imp_a1, ...). Nothing is half-created: on any
+   *  failure the memory and the disk are cleaned. */
+  function importArchive(raw: unknown, want: { sessionId?: unknown; title?: unknown }): Record<string, unknown> {
+    const v = validateArchive(raw);
+    if (!v.ok) return { ok: false, error: v.error, message: v.message };
+    const p = v.parsed;
+    let id = typeof want.sessionId === 'string' && want.sessionId ? want.sessionId : '';
+    if (id && !SESSION_ID_RE.test(id)) return { ok: false, error: 'bad-session-id', message: 'session id: 1 to 64 letters, digits, - or _' };
+    if (!id) id = 'imp_' + crypto.randomBytes(4).toString('hex');
+    if (sessions.get(id) || loadSession(id)) return { ok: false, error: 'session-exists', message: 'a session with that id already exists' };
+    if (sessions.sessions.size >= MAX_SESSIONS) return { ok: false, error: 'server-full', message: 'the server holds as many sessions as it allows' };
+    const s = sessions.getOrCreate(id);
+    try {
+      const title = cleanText(want.title, 64) || ((p.title || id) + ' (imported)').slice(0, 64);
+      s.settings.title = title;
+      s.settings.topic = p.topic;
+      s.settings.map = p.map;
+      s.settings.world = p.world || p.map;
+      s.settings.visibility = 'private';
+      s.settings.allowInit = false;
+      s.createdAt = Date.now();
+      s.lastActive = Date.now();
+      s.compactedBefore = p.compactedBefore;
+      for (const a of p.authors) {
+        s.clients.set('imp_' + a.key, {
+          ws: null, name: a.name, role: 'editor', ready: false, connected: false, lastAck: 0, lastSeen: 0, connectedAt: 0,
+          eemVersion: '', armaVersion: '', mods: [], branch: 'main', color: a.color || undefined,
+          // The hash of a token nobody ever sees: the id can never be resumed or taken over.
+          tokenHash: hashToken(newToken())
+        } as ClientRecord);
+      }
+      for (const b of p.branches) {
+        s.branches.set(b.name, { name: b.name, base: b.base, head: b.base, seq: 0, parent: b.parent, merged: b.merged, createdAt: b.createdAt, by: b.by ? 'imp_' + b.by : '', label: b.label });
+      }
+      for (const op of p.ops as Op[]) {
+        op.sessionId = id;
+        s.ops.push(op);
+        indexOp(s, op);
+        s.revision = Math.max(s.revision, op.revision);
+        fileLog.append(id, op);
+      }
+      rebuildBranchRefs(s);
+      for (const sn of p.snapshots as Snapshot[]) sn.sessionId = id;
+      s.snapshots = p.snapshots as Snapshot[];
+      s.snapshot = s.snapshots.length ? s.snapshots[s.snapshots.length - 1] : null;
+      saveSnapshots(s);
+      if (!s.code) sessions.assignCode(s);
+      persistMeta(s);
+      fileLog.flush(id);
+      logEvent('session-import', `${p.ops.length} ops, ${p.branches.length} branches, ${p.snapshots.length} versions`, id, '');
+      return { ok: true, sessionId: id, code: s.code, title, revision: s.revision, ops: p.ops.length, branches: p.branches.length + 1, snapshots: p.snapshots.length, authors: p.authors.length };
+    } catch (e) {
+      try { if (s.code) diskCodes.delete(s.code); sessions.close(id); fileLog.remove(id); } catch (_) { /* best effort */ }
+      log.warn('session.import_failed', { detail: e instanceof Error ? e.message : String(e) });
+      return { ok: false, error: 'import-failed', message: 'the archive could not be loaded' };
+    }
+  }
+
   /** Make sure a session named by (sessionId | code) is in memory if it exists
    *  on disk, BEFORE the admission check: otherwise a restart forgot the
    *  password and a join sailed through as an implicit create. */
@@ -1006,6 +1086,8 @@ function createServer(opts?: ServerOpts): {
               logEvent('join-denied', 'resume-token-required', sess.sessionId, clientId);
               break;
             }
+            // The authors of an imported archive are history, not seats: never taken by a bare id.
+            if (/^imp_/.test(clientId) && !prev.connectedAt) { peer.send({ v: 1, kind: 'error', code: 'clientid-reserved', detail: 'that id belongs to an imported author' }); logEvent('join-denied', 'clientid-reserved', sess.sessionId, clientId); break; }
             // Legacy client (no token) re-joining a slot nobody holds: allowed,
             // and it is issued a fresh token so it is protected from now on.
             resumeToken = newToken(); tokenHash = hashToken(resumeToken);
@@ -1117,6 +1199,32 @@ function createServer(opts?: ServerOpts): {
               requiredMods: (s.settings.requiredMods || []).map((m) => Object.assign({}, m))
             }))
         });
+        break;
+      }
+
+      case 'session.export': {
+        // Additive. A member asks for the history of its session: branches, saved versions and
+        // the op log with authors and times (server/src/archive.ts). Read-only; no token, no
+        // code, no client id leaves the server in it. Over MAX_WS_BYTES the answer carries no
+        // archive, only the size and the HTTP path to fetch it from (a game client reads a
+        // frame into SQF memory; a multi-megabyte frame is the wrong carrier).
+        const sc = scoped(peer, msg, sessionsMap); if (!sc) break;
+        const { session, me } = sc;
+        const rq = cleanReqId(msg.reqId);
+        const reply = (o: Record<string, unknown>): void => { peer.send(Object.assign({ v: 1, kind: 'session.exported', sessionId: session.sessionId }, rq === null ? {} : { reqId: rq }, o) as WsMessage); };
+        if (throttled('x|' + session.sessionId + '|' + me, 3000)) { reply({ ok: false, error: 'export-rate-limited', message: 'one export every 3 seconds' }); break; }
+        const fmt = msg.format === 'md' ? 'md' : 'json';
+        const built = buildArchive(session, archiveNameOf(session), { states: msg.states !== false });
+        if (!built.ok) { reply({ ok: false, error: built.error, message: built.message }); break; }
+        const stem = archiveStem(session.sessionId);
+        const text = fmt === 'md' ? archiveToMarkdown(built.archive) : JSON.stringify(built.archive);
+        const bytes = Buffer.byteLength(text, 'utf8');
+        const httpPath = '/v1/session/' + session.sessionId + '/export';
+        if (bytes > MAX_WS_BYTES) { reply({ ok: false, error: 'too-large-for-ws', message: 'fetch it over HTTP', bytes, httpPath }); break; }
+        logEvent('session-export', `${fmt} ${bytes} bytes`, session.sessionId, me);
+        reply(fmt === 'md'
+          ? { ok: true, format: 'md', filename: stem + '.md', bytes, text }
+          : { ok: true, format: 'json', filename: stem + '.json', bytes, stats: built.archive.stats, archive: built.archive });
         break;
       }
 
@@ -2237,7 +2345,8 @@ function createServer(opts?: ServerOpts): {
     // presence list is the same projection the Eden clients receive, so a browser
     // and a client cannot disagree about who is in the session.
     feed: activityFeed, authors: authorStats, presenceOf: presenceList,
-    dropSession: (s: SessionState) => dropSession(s, 'closed by admin')
+    dropSession: (s: SessionState) => dropSession(s, 'closed by admin'),
+    importArchive, maxImportBytes: MAX_IMPORT_BYTES
   });
 
   // ---- HTTP helpers -------------------------------------------------------------
@@ -2480,6 +2589,43 @@ function createServer(opts?: ServerOpts): {
         if (typeof msg.password !== 'string' || msg.password === '' || msg.password.length > 128) { json(res, 400, { error: 'bad-password' }); return; }
         json(res, 200, { ok: true, ticket: issueTicket(msg.password), ttlMs: TICKET_TTL_MS });
       });
+      return;
+    }
+
+    // History archive of a session: GET /v1/session/<id>/export?format=json|md|html[&states=0]
+    // Allowed for the admin token (x-eem-admin) or for a MEMBER of that session (x-eem-client +
+    // x-eem-token, the resume token it was issued). Anything else is 403, an unknown session
+    // included, so the route cannot be used to probe ids. Bounded and secret-free: archive.ts.
+    const mExp = /^\/v1\/session\/([A-Za-z0-9_-]{1,64})\/export$/.exec(url.pathname);
+    if (mExp && req.method === 'GET') {
+      const addr = remoteOf(req);
+      if (!codeLimiter.allowed(addr)) { json(res, 429, { error: 'rate-limited' }); return; }
+      const sid = mExp[1];
+      const hc = req.headers['x-eem-client'];
+      const ht = req.headers['x-eem-token'];
+      const cid = String((Array.isArray(hc) ? hc[0] : hc) || '');
+      const tok = (Array.isArray(ht) ? ht[0] : ht) || '';
+      const known = sessions.get(sid) || loadSession(sid);
+      const rec = known && cid ? known.clients.get(cid) : undefined;
+      const member = !!(rec && tokenMatches(tok, rec.tokenHash));
+      if (!member && !isAdmin(req)) { codeLimiter.fail(addr); json(res, 403, { error: 'forbidden' }); return; }
+      if (!known) { json(res, 404, { error: 'unknown-session' }); return; }
+      if (throttled('xh|' + sid, 1000)) { json(res, 429, { error: 'rate-limited' }); return; }
+      const f = url.searchParams.get('format') || 'json';
+      if (f !== 'json' && f !== 'md' && f !== 'html') { json(res, 400, { error: 'bad-format', message: 'json, md or html' }); return; }
+      const built = buildArchive(known, archiveNameOf(known), { states: url.searchParams.get('states') !== '0' });
+      if (!built.ok) { json(res, built.error === 'too-large' ? 413 : 400, { error: built.error, message: built.message }); return; }
+      const stem = archiveStem(sid);
+      const body = f === 'md' ? archiveToMarkdown(built.archive) : (f === 'html' ? archiveToHtml(built.archive) : JSON.stringify(built.archive, null, 1));
+      const ctype = f === 'md' ? 'text/markdown; charset=utf-8' : (f === 'html' ? 'text/html; charset=utf-8' : 'application/json; charset=utf-8');
+      logEvent('session-export', `${f} ${Buffer.byteLength(body)} bytes over HTTP`, sid, member ? cid : '');
+      res.writeHead(200, {
+        'Content-Type': ctype, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
+        'Content-Disposition': 'attachment; filename="' + stem + '.' + f + '"',
+        // The HTML summary is a document made of escaped text: it needs no script and gets none.
+        'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'"
+      });
+      res.end(body);
       return;
     }
 

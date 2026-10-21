@@ -65,7 +65,7 @@ const quick = [
   qb('EEM_QMerge', 313861, 1, 'Merge', 'Merge my copy back into the branch I came from (main), with a conflict summary', 'mergeMine'),
   qb('EEM_QUndo', 313862, 2, 'Undo', 'Undo my last change (everybody sees it)', 'undo'),
   qb('EEM_QRedo', 313863, 3, 'Redo', 'Redo the change I just undid', 'redo'),
-  qb('EEM_QSave', 313864, 4, 'Save', 'Save a version (snapshot) on the server for the whole session', 'saveVersion')
+  qb('EEM_QSave', 313864, 4, 'Save', 'Save a version of the mission now, for the whole session (Ctrl+Shift+B). Name it from the Saves page', 'saveNow')
 ];
 const TABS = ['Join', 'People', 'Copies', 'Saves', 'Setup'];
 const TAB_TIPS = ['Session: connect, host, join', 'Who is here', 'Branches: work on a copy, merge it back', 'Saved versions', 'Settings'];
@@ -108,14 +108,17 @@ const t2 = [
   txt('EEM_BrResult', 313903, 1, 50.5, 58, 5.5, '', { props: multi })
 ];
 const t3 = [
-  n('EEM_SaveLb', 'ctrlListbox', 313904, 1, 0, 58, 30, { props: small }),
-  btn('EEM_SaveNew', 313905, C1, 31, CW, 5, 'Save version', 'Name and save a version on the server', 'saveVersion'),
-  btn('EEM_SaveRestore', 313906, C2, 31, CW, 5, 'Restore', 'Replace this mission with the highlighted version (asks first)', 'restoreSel'),
-  btn('EEM_SaveRefresh', 313907, C1, 37, CW, 5, 'Refresh', 'Ask the server for the list of versions', 'versionsRefresh'),
-  btn('EEM_SaveSqm', 313908, C2, 37, CW, 5, 'Save as .sqm', 'Open Eden Save As with a suggested name on the clipboard', 'saveSqm'),
-  btn('EEM_SaveBackup', 313909, C1, 43, CW, 5, 'Backup now', 'Keep a local copy of the session (last 5 are kept)', 'backup'),
-  btn('EEM_SaveVerify', 313910, C2, 43, CW, 5, 'Verify sync', 'Compare my state digest with the server. Reports drift, changes nothing', 'verify'),
-  btn('EEM_SaveResync', 313911, 1, 49, 58, 5, 'Resync from server', 'Repair what differs from the server state', 'resync')
+  n('EEM_SaveLb', 'ctrlListbox', 313904, 1, 0, 58, 24, { props: small }),
+  btn('EEM_SaveNew', 313905, C1, 25, CW, 5, 'Save now', 'Save a version of the mission now (Ctrl+Shift+B)', 'saveNow'),
+  btn('EEM_SaveNamed', 313910, C2, 25, CW, 5, 'Save as...', 'Save a version and give it a name', 'saveVersion'),
+  btn('EEM_SaveRestore', 313906, C1, 31, CW, 5, 'Restore', 'Replace this mission with the highlighted version (asks first)', 'restoreSel'),
+  btn('EEM_SavePreview', 313907, C2, 31, CW, 5, 'Preview', 'Show what Restore would change, without changing anything', 'previewSel'),
+  btn('EEM_SaveAuto', 313908, C1, 37, CW, 5, '', 'Auto-save a version every N minutes while you host (off, 5, 10, 30). Click to change', 'autoCycle'),
+  btn('EEM_SaveRefresh', 313909, C2, 37, CW, 5, 'Refresh', 'Ask the server for the list of versions', 'versionsRefresh'),
+  btn('EEM_SaveDisk', 313911, C1, 43, CW, 5, 'Save to disk', 'Eden Save As with the name EEM_<session>_r<version> on the clipboard: a real mission folder with an .sqm', 'saveDisk'),
+  btn('EEM_SaveBackup', 313971, C2, 43, CW, 5, 'Backup', 'Keep a local copy of the session in your profile (last 5 are kept)', 'backup'),
+  btn('EEM_SaveExport', 313972, C1, 49, CW, 5, 'Export', 'Export the history (copies, versions, who changed what) to a file (Ctrl+Shift+X)', 'exportHistory'),
+  btn('EEM_SaveFolder', 313973, C2, 49, CW, 5, 'Open folder', 'Open the folder the exports are saved in', 'exportOpen')
 ];
 const t4 = [
   btn('EEM_SetPeers', 313912, 1, 0, 58, 5, '', 'Draw the other users (name, camera, selection) in the 3D view', 'prefPeers'),
@@ -177,61 +180,96 @@ const toolbarBtns = [
 ];
 
 // ---------------------------------------------------------------- menu
+const q = (s) => '"' + s.replace(/"/g, '""') + '"';
 const I = (cls, text, tip, act, extra) => ({ cls, text, tip, act, extra });
 const S = (cls, text, tip, items) => ({ cls, text, tip, items });
+const SEP = { cls: 'Separator', sep: true };
+// Shortcuts: Eden writes Ctrl as 512 and Shift as 1024 plus a DIK code (3den.pbo MenuStrip:
+// Save = 512 + 0x1F, Save As = 512 + 1024 + 0x1F). Ctrl+Shift + one of E B C M H X is used by no
+// Eden menu entry (config dump of 3den.pbo, 2026-10-21; S, V, F, Z and Enter are taken).
+const CS = 512 + 1024;
+const key = (dik) => [`shortcuts[] = { ${CS + dik} };`];
+const pic = (path) => [`picture = ${q(path)};`];
+const VAN = '\\a3\\3DEN\\Data\\Displays\\Display3DEN\\ToolBar\\';
+const EEMI = '\\eem\\data\\';
 const menu = [
-  I('EEM_MToggle', 'Show / hide EEM panel', 'Show or hide the compact EEM panel (Ctrl+Shift+E)', 'toggle', ['shortcuts[] = { 1554 };']),
   S('EEM_MSession', 'Session', 'Connect, host, join, invite', [
     I('EEM_MConnect', 'Connect', 'Connect to the EEM server', 'connect'),
     I('EEM_MDisconnect', 'Disconnect', 'Leave the server; local objects are kept', 'disconnect'),
-    I('EEM_MHost', 'Host session...', 'Create a session and get an invite code', 'host'),
-    I('EEM_MJoinCode', 'Join by code...', 'Join with a code', 'joinCode'),
+    SEP,
+    I('EEM_MHost', 'Host session...', 'Create a session from this mission and get an invite code', 'host'),
+    I('EEM_MJoinCode', 'Join by code...', 'Join a session with the code its host gave you', 'joinCode'),
     I('EEM_MSessions', 'Sessions list', 'Show the public sessions', 'tab0Sessions'),
-    I('EEM_MInvite', 'Copy invite code', 'Copy the join code of your session', 'copyInvite'),
+    I('EEM_MInvite', 'Copy invite code', 'Copy the join code of the session you host', 'copyInvite'),
+    SEP,
     I('EEM_MLeave', 'Leave session', 'Leave the current session', 'leave'),
     I('EEM_MLocal', 'Host on this PC (start / stop server)', 'Start or stop the local EEM server', 'localServer')
   ]),
   S('EEM_MPeople', 'People', 'Who is here', [
-    I('EEM_MWho', 'Who is here', 'List the people in the session with their colours and branches', 'tab1'),
+    I('EEM_MWho', 'Who is here', 'List the people in the session with their colours and copies', 'tab1'),
+    I('EEM_MGoto', 'Go to selected person', 'Move the camera to the person highlighted in the People page', 'gotoSel'),
+    SEP,
     I('EEM_MPeers', 'Show / hide other users', 'Toggle drawing the others in the 3D view', 'prefPeers'),
     I('EEM_MActive', 'Show others only while they edit', 'Toggle: others fade when idle', 'prefActive')
   ]),
-  S('EEM_MBranch', 'Branches', 'Work on a copy, merge it back', [
-    I('EEM_MMine', 'Work on my own copy', 'Create a branch named after you and switch to it', 'mine'),
-    I('EEM_MMergeMine', 'Merge my copy back', 'Merge into the branch you came from', 'mergeMine'),
-    I('EEM_MBrList', 'Branches list', 'Open the Branch page', 'tab2'),
-    I('EEM_MBrNew', 'New branch...', 'Fork a named branch from main', 'branchNew'),
-    I('EEM_MBrSwitch', 'Switch branch', 'Switch to the branch highlighted in the Branch page', 'branchSwitch'),
-    I('EEM_MBrMerge', 'Merge branch into...', 'Merge the highlighted branch into another', 'branchMergeInto'),
-    I('EEM_MBrDelete', 'Delete branch', 'Delete the highlighted branch', 'branchDelete')
+  S('EEM_MBranch', 'Copies', 'Work on a copy (branch), merge it back', [
+    I('EEM_MMine', 'Work on my own copy', 'Create a copy named after you and switch to it (Ctrl+Shift+C)', 'mine', key(0x2E).concat(pic(EEMI + 'tb_copy_ca.paa'))),
+    I('EEM_MMergeMine', 'Merge my copy back', 'Merge into the copy you came from (Ctrl+Shift+M)', 'mergeMine', key(0x32).concat(pic(EEMI + 'tb_merge_ca.paa'))),
+    SEP,
+    I('EEM_MBrList', 'Copies list', 'Open the Copies page', 'tab2'),
+    I('EEM_MBrNew', 'New copy...', 'Fork a named copy from main', 'branchNew'),
+    I('EEM_MBrSwitch', 'Switch to selected copy', 'Rebuild the mission from the copy highlighted in the Copies page', 'branchSwitch'),
+    I('EEM_MBrMerge', 'Merge selected copy into...', 'Merge the highlighted copy into another', 'branchMergeInto'),
+    I('EEM_MBrDelete', 'Delete selected copy', 'Delete the highlighted copy (not main)', 'branchDelete')
   ]),
-  S('EEM_MVersions', 'Versions', 'Save, restore, history', [
-    I('EEM_MSaveVer', 'Save version...', 'Save a named version on the server', 'saveVersion'),
-    I('EEM_MHistory', 'History / restore', 'Open the Saves page', 'tab3'),
+  S('EEM_MSaves', 'Saves', 'Versions, auto-save, save to disk', [
+    I('EEM_MSaveNow', 'Save a version now', 'Save a version of the mission on the server (Ctrl+Shift+B)', 'saveNow', key(0x30).concat(pic(VAN + 'save_ca.paa'))),
+    I('EEM_MSaveVer', 'Save a version with a name...', 'Save a version and give it a name', 'saveVersion'),
+    I('EEM_MHistory', 'Versions list', 'Open the Saves page: version, author and time (Ctrl+Shift+H)', 'tab3', key(0x23)),
     I('EEM_MRestore', 'Restore selected version', 'Replace this mission with the highlighted version', 'restoreSel'),
-    I('EEM_MSqm', 'Save as .sqm', 'Eden Save As with a suggested name', 'saveSqm'),
-    I('EEM_MBackup', 'Local backup now', 'Keep a local copy', 'backup')
+    I('EEM_MPreview', 'Preview selected version', 'Show what restoring the highlighted version would change', 'previewSel'),
+    SEP,
+    S('EEM_MAuto', 'Auto-save', 'Save a version by itself every N minutes while you host', [
+      I('EEM_MAutoOff', 'Off', 'No automatic versions', 'autoOff'),
+      I('EEM_MAuto5', 'Every 5 minutes', 'A version every 5 minutes if something changed', 'auto5'),
+      I('EEM_MAuto10', 'Every 10 minutes', 'A version every 10 minutes if something changed', 'auto10'),
+      I('EEM_MAuto30', 'Every 30 minutes', 'A version every 30 minutes if something changed', 'auto30')
+    ]),
+    SEP,
+    I('EEM_MDisk', 'Save mission to disk...', 'Eden Save As with the name EEM_<session>_r<version> on the clipboard', 'saveDisk', pic(VAN + 'saveas_ca.paa')),
+    I('EEM_MBackup', 'Local backup now', 'Keep a local copy in your profile', 'backup')
+  ]),
+  S('EEM_MExport', 'Export', 'History as a file', [
+    I('EEM_MExportHist', 'Export history...', 'Save copies, versions and who changed what to a file (Ctrl+Shift+X)', 'exportHistory', key(0x2D)),
+    I('EEM_MExportOpen', 'Open exports folder', 'Open the folder the exports are saved in', 'exportOpen', pic(VAN + 'open_ca.paa'))
   ]),
   S('EEM_MEdit', 'Edit', 'Undo, redo, resync', [
-    I('EEM_MUndo', 'Undo my last change', 'Submit the inverse of your last change', 'undo'),
-    I('EEM_MRedo', 'Redo my last change', 'Re-submit a change you undid', 'redo'),
+    I('EEM_MUndo', 'Undo my last change', 'Submit the inverse of your last change', 'undo', pic(VAN + 'undo_ca.paa')),
+    I('EEM_MRedo', 'Redo my last change', 'Re-submit a change you undid', 'redo', pic(VAN + 'redo_ca.paa')),
+    SEP,
     I('EEM_MResync', 'Resync from server', 'Repair what differs from the server', 'resync'),
-    I('EEM_MVerify', 'Verify sync', 'Compare digests with the server', 'verify'),
-    I('EEM_MSaveMission', 'Save mission (Eden)', 'Save the mission with Eden', 'saveMission')
+    I('EEM_MVerify', 'Verify sync', 'Compare digests with the server', 'verify')
   ]),
-  S('EEM_MSettings', 'Settings', 'Presence, name, server', [
-    I('EEM_MSetPage', 'Settings page', 'Open the Settings page', 'tab4'),
+  S('EEM_MView', 'View', 'Panel and settings', [
+    I('EEM_MToggle', 'Show / hide EEM panel', 'Show or hide the compact EEM panel (Ctrl+Shift+E)', 'toggle', ['shortcuts[] = { 1554 };'].concat(pic(EEMI + 'tb_eem_ca.paa'))),
+    I('EEM_MCmd', 'Command line', 'Put the cursor in the command line of the panel', 'cmdFocus'),
+    SEP,
+    I('EEM_MSetPage', 'Settings page', 'Open the Setup page', 'tab4'),
+    I('EEM_MToasts', 'Notifications on / off', 'Toggle the "Alice moved 3 objects" notifications', 'prefToasts'),
     I('EEM_MName', 'My name...', 'Change the name others see', 'setName'),
     I('EEM_MServer', 'Server...', 'Change the server address', 'setServer')
   ]),
-  I('EEM_MCmd', 'Command line', 'Put the cursor in the command line of the panel', 'cmdFocus'),
-  I('EEM_MApp', 'Open EEM app', 'Open the EEM desktop app', 'openApp'),
-  I('EEM_MConsole', 'Web console', 'Open the web console in a browser', 'console'),
-  I('EEM_MAbout', 'About / Credits', 'Version and credits', 'about')
+  S('EEM_MHelp', 'Help', 'App, console, about', [
+    I('EEM_MApp', 'Open EEM app', 'Open the EEM desktop app', 'openApp', pic(EEMI + 'tb_app_ca.paa')),
+    I('EEM_MAdmin', 'Admin console', 'Open the EEM app on its admin console (the app has no start-up argument for a page yet, so it opens normally)', 'adminConsole'),
+    I('EEM_MConsole', 'Web console', 'Open the web console in a browser', 'console'),
+    I('EEM_MInfo', 'Copy diagnostics', 'Put the version line on the clipboard', 'copyInfo'),
+    SEP,
+    I('EEM_MAbout', 'About / Credits', 'Version and credits', 'about')
+  ])
 ];
 
 // ---------------------------------------------------------------- rendering
-const q = (s) => '"' + s.replace(/"/g, '""') + '"';
 function renderNode(node, ind) {
   const p = ' '.repeat(ind);
   const out = [];
@@ -262,8 +300,10 @@ function renderNode(node, ind) {
 
 function renderMenu() {
   const out = [];
-  const top = menu.map((m) => m.cls);
+  const top = ['EEM_Top'];
+  void top;
   const walk = (m, ind) => {
+    if (m.sep) return;
     const p = ' '.repeat(ind);
     out.push(`${p}class ${m.cls} {`);
     out.push(`${p}    text = ${q(m.text)};`);
@@ -281,10 +321,10 @@ function renderMenu() {
   out.push('                class EEM_Top {');
   out.push('                    text = "EEM";');
   out.push('                    tooltip = "Eden Multiplayer";');
-  out.push(`                    items[] = { ${top.map(q).join(', ')} };`);
+  out.push(`                    items[] = { ${menu.map((m) => q(m.cls)).join(', ')} };`);
   out.push('                };');
   const flat = [];
-  const collect = (m) => { flat.push(m); (m.items || []).forEach(collect); };
+  const collect = (m) => { if (m.sep) return; flat.push(m); (m.items || []).forEach(collect); };
   menu.forEach(collect);
   for (const m of flat) walk(m, 16);
   out.push('            };');

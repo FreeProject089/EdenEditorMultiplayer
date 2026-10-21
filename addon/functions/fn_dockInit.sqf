@@ -18,6 +18,7 @@
     if !(_tab isEqualType 0) then { _tab = 0; };
     missionNamespace setVariable ["EEM_dockTab", _tab];
     diag_log text format ["[EEM] dockInit: activeOnly=%1 side=%2 tab=%3", _a, _side, _tab];
+    [] call EEM_fnc_autoSaveStart;
     [] spawn {
         waitUntil { !isNull (findDisplay 313) };
         sleep 0.5;

@@ -24,7 +24,7 @@ import {
 import { initConsole, enterConsole, focusSession, consoleRevision } from './console.js';
 import { initCmdline } from './cmdline.js';
 import { initIdentity } from './identity.js';
-import { enterServerView, refreshServer, toggleServer, copyServerAddr } from './serverview.js';
+import { openAdminConsole, enterServerView, refreshServer, toggleServer, copyServerAddr, pickServerImport } from './serverview.js';
 
 /* ── language ──────────────────────────────────────────────────────── */
 function detectLang() {
@@ -2861,6 +2861,8 @@ function init() {
   $('#lobbySearch').addEventListener('input', renderLobbies);
   $('#btnJoinCode').addEventListener('click', joinNow);
   $('#joinPassword').addEventListener('keydown', (e) => { if (e.key === 'Enter') joinNow(); });
+  $('#btnSrvAdmin').addEventListener('click', openAdminConsole);
+  $('#btnSessAdmin').addEventListener('click', openAdminConsole);
   $('#btnSessHost').addEventListener('click', () => { showView('play'); setMode('host'); $('#hostTitle').focus(); });
   $('#btnSessCode').addEventListener('click', () => { showView('play'); setMode('join'); $('#joinCode').focus(); });
   for (const b of document.querySelectorAll('.seg__b[data-visibility]')) b.addEventListener('click', () => setVisibility(b.dataset.visibility));
@@ -2904,6 +2906,7 @@ function init() {
   $('#btnAdminOpen').addEventListener('click', (e) => { if (e.currentTarget.getAttribute('aria-disabled') === 'true') e.preventDefault(); });
   $('#btnSrvRefresh').addEventListener('click', (e) => busy(e.currentTarget, refreshServer));
   $('#btnSrvPower').addEventListener('click', (e) => busy(e.currentTarget, toggleServer));
+  $('#btnSrvImport').addEventListener('click', pickServerImport);
   const srvCopy = $('#btnSrvCopy');
   srvCopy.addEventListener('click', copyServerAddr);
   $('#btnLogsRefresh').addEventListener('click', (e) => busy(e.currentTarget, loadLogs));

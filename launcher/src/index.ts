@@ -77,7 +77,7 @@ interface LauncherModState {
 }
 
 /** Launcher build version, independent from the addon and the server versions. */
-const LAUNCHER_VERSION = '0.4.0';
+const LAUNCHER_VERSION = '0.4.1';
 /** Changes on every process start: a page whose build differs from the process serving it reloads. */
 const UI_BUILD = LAUNCHER_VERSION + '-' + Date.now().toString(36);
 
@@ -189,6 +189,54 @@ function callServer(base: string, method: string, route: string, body?: unknown,
     req.on('error', reject);
     req.setTimeout(8000, () => { req.destroy(new Error('eem-server-unreachable')); });
     if (payload) req.write(payload);
+    req.end();
+  });
+}
+
+/** GET a file from the server as bytes (the history export): not JSON, not capped at 4 MB. */
+function fetchServerRaw(base: string, route: string, token?: string): Promise<{ status: number; body: Buffer; type: string }> {
+  return new Promise((resolve, reject) => {
+    const u = new URL(route, base.endsWith('/') ? base : base + '/');
+    const headers: Record<string, string> = {};
+    if (token) headers['x-eem-admin'] = token;
+    const tls = u.protocol === 'https:';
+    const req = (tls ? https : http).request({ hostname: u.hostname, port: u.port || (tls ? 443 : 80), path: u.pathname + u.search, method: 'GET', headers }, (res: IncomingMessage) => {
+      const chunks: Buffer[] = [];
+      let size = 0;
+      res.on('data', (c: Buffer) => {
+        size += c.length;
+        if (size > 40 * 1024 * 1024) { req.destroy(new Error('eem-server-reply-too-large')); return; }
+        chunks.push(c);
+      });
+      res.on('end', () => resolve({ status: res.statusCode || 0, body: Buffer.concat(chunks), type: String(res.headers['content-type'] || 'application/octet-stream') }));
+    });
+    req.on('error', reject);
+    req.setTimeout(30000, () => { req.destroy(new Error('eem-server-unreachable')); });
+    req.end();
+  });
+}
+
+/** Forward one admin-console request to the EEM server with the admin token added here, so the page never holds it. */
+function forwardAdmin(base: string, method: string, route: string, body: Buffer | null, token: string, pass: Record<string, string>): Promise<{ status: number; body: Buffer; type: string; disposition: string }> {
+  return new Promise((resolve, reject) => {
+    const u = new URL(route, base.endsWith('/') ? base : base + '/');
+    const headers: Record<string, string> = Object.assign({}, pass);
+    if (body) headers['Content-Length'] = String(body.length);
+    if (token) headers['x-eem-admin'] = token;
+    const tls = u.protocol === 'https:';
+    const req = (tls ? https : http).request({ hostname: u.hostname, port: u.port || (tls ? 443 : 80), path: u.pathname + u.search, method, headers }, (res: IncomingMessage) => {
+      const chunks: Buffer[] = [];
+      let size = 0;
+      res.on('data', (c: Buffer) => {
+        size += c.length;
+        if (size > 40 * 1024 * 1024) { req.destroy(new Error('eem-server-reply-too-large')); return; }
+        chunks.push(c);
+      });
+      res.on('end', () => resolve({ status: res.statusCode || 0, body: Buffer.concat(chunks), type: String(res.headers['content-type'] || 'application/octet-stream'), disposition: String(res.headers['content-disposition'] || '') }));
+    });
+    req.on('error', reject);
+    req.setTimeout(30000, () => { req.destroy(new Error('eem-server-unreachable')); });
+    if (body) req.write(body);
     req.end();
   });
 }
@@ -1703,7 +1751,7 @@ function createLauncher(opts?: LauncherOpts): {
     }
     // 2. Cross-site fetches never reach the API.
     const site = req.headers['sec-fetch-site'];
-    if (p.startsWith('/api/') && site === 'cross-site') {
+    if ((p.startsWith('/api/') || p.startsWith('/admin')) && site === 'cross-site') {
       json(res, 403, { error: 'cross-site-refused' });
       return;
     }
@@ -1722,7 +1770,8 @@ function createLauncher(opts?: LauncherOpts): {
         json(res, 415, { error: 'json-required' });
         return;
       }
-      if (!csrfOk(req)) {
+      // The proxied admin console cannot know the CSRF token; it must send a same-origin Origin (checked above).
+      if (!csrfOk(req) && !(p.startsWith('/admin/api/') && origin !== undefined)) {
         json(res, 403, { error: 'csrf-token-required' });
         return;
       }
@@ -2070,6 +2119,37 @@ function createLauncher(opts?: LauncherOpts): {
       const upstream = p === '/api/git' ? `/admin/api/git?sessionId=${encodeURIComponent(sid)}`
         : `${p === '/api/activity' ? '/admin/api/activity' : '/admin/api/presence'}?sessionId=${encodeURIComponent(sid)}&limit=${limit}`;
       await relay(res, callServer(config.serverUrl, 'GET', upstream, undefined, config.adminToken || undefined, code && !config.adminToken ? { 'x-eem-code': code } : undefined));
+      return;
+    }
+
+    // History export: the "git" of a session as a file (json archive, markdown or html summary).
+    // Needs the admin token: it is the server that decides, the launcher only relays the bytes and
+    // names the file. GET, so a page cannot be tricked into a download by another site
+    // (Sec-Fetch-Site: cross-site is refused above).
+    if (p === '/api/export' && method === 'GET') {
+      const sid = String(url.searchParams.get('sessionId') || '');
+      if (!/^[A-Za-z0-9_-]{1,64}$/.test(sid)) { json(res, 400, { error: 'bad-session-id' }); return; }
+      const fmt = String(url.searchParams.get('format') || 'json');
+      if (fmt !== 'json' && fmt !== 'md' && fmt !== 'html') { json(res, 400, { error: 'bad-format' }); return; }
+      if (!config.adminToken) { json(res, 403, { error: 'admin-token-required' }); return; }
+      try {
+        const r = await fetchServerRaw(config.serverUrl, `/v1/session/${sid}/export?format=${fmt}`, config.adminToken);
+        if (r.status !== 200) { json(res, r.status === 403 ? 403 : (r.status || 502), { error: 'export-refused', status: r.status }); return; }
+        const d = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
+        res.writeHead(200, {
+          'Content-Type': r.type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
+          'Content-Disposition': `attachment; filename="EEM_${sid}_${d}.${fmt}"`, 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'"
+        });
+        res.end(r.body);
+      } catch (e) { unreachable(res, e); }
+      return;
+    }
+    // History import: the archive is the body (up to 33 MB); the server validates it and answers
+    // with the new session id and its join code. Admin token only, relayed as is.
+    if (p === '/api/import' && method === 'POST') {
+      if (!config.adminToken) { json(res, 403, { error: 'admin-token-required' }); return; }
+      const body = await readBody(req, 33 * 1024 * 1024);
+      await relay(res, callServer(config.serverUrl, 'POST', '/admin/api/import', body, config.adminToken));
       return;
     }
 
@@ -2630,6 +2710,79 @@ function createLauncher(opts?: LauncherOpts): {
       } else { json(res, 400, { error: 'bad-action' }); return; }
       await runStartup();
       json(res, 200, startupState);
+      return;
+    }
+
+    // ---- admin console, proxied: the token is added here and never reaches the page, the URL or the logs ----
+    const adminTokenFile = (): string => path.join(config.dataDir, 'launcher-admin-tokens.json');
+    const serverKey = (): string => { try { return new URL(config.serverUrl).origin; } catch (_) { return config.serverUrl; } };
+    const serverIsLocal = (): boolean => { try { const h = new URL(config.serverUrl).hostname; return h === '127.0.0.1' || h === 'localhost' || h === '[::1]' || h === '::1'; } catch (_) { return false; } };
+    const readAdminTokens = (): Record<string, string> => {
+      try { const j = JSON.parse(fs.readFileSync(adminTokenFile(), 'utf8')) as Record<string, unknown>; const o: Record<string, string> = {}; for (const k of Object.keys(j)) if (typeof j[k] === 'string') o[k] = j[k] as string; return o; } catch (_) { return {}; }
+    };
+    const consoleToken = (): string => {
+      if (serverIsLocal()) return config.adminToken;
+      const st = readAdminTokens()[serverKey()];
+      return st || (tokenSource === 'env' ? config.adminToken : '');
+    };
+    if (p === '/api/admin-console' && method === 'GET') {
+      json(res, 200, { local: serverIsLocal(), server: serverKey(), tokenSet: !!consoleToken(), url: '/admin-console/' });
+      return;
+    }
+    if (p === '/api/admin-console/token' && method === 'POST') {
+      const body = (await readBody(req)) as { token?: unknown };
+      const tk = typeof body.token === 'string' ? body.token.trim() : '';
+      if (tk.length < 12 || tk.length > 256 || /[\u0000-\u001f\u007f\s]/.test(tk)) { json(res, 400, { error: 'bad-token', detail: 'at least 12 characters, no spaces' }); return; }
+      try {
+        const chk = await callServer(config.serverUrl, 'GET', '/admin/api/overview', undefined, tk);
+        if (chk.status === 401 || chk.status === 403) { json(res, 200, { ok: false, error: 'admin-denied' }); return; }
+      } catch (_) { json(res, 502, { error: 'server-unreachable' }); return; }
+      try {
+        const all = readAdminTokens(); all[serverKey()] = tk;
+        fs.mkdirSync(config.dataDir, { recursive: true });
+        fs.writeFileSync(adminTokenFile(), JSON.stringify(all), { mode: 0o600 });
+      } catch (e) { json(res, 500, { error: 'token-write-failed', detail: e instanceof Error ? e.message : String(e) }); return; }
+      json(res, 200, { ok: true });
+      return;
+    }
+    if (p === '/api/admin-console/open' && method === 'POST') {
+      openUrl(`http://127.0.0.1:${localPort}/admin-console/`);
+      json(res, 200, { ok: true });
+      return;
+    }
+    if (p === '/admin-console' && method === 'GET') { res.writeHead(302, { Location: '/admin-console/' }); res.end(); return; }
+    if (p === '/admin-console/' && method === 'GET') {
+      try {
+        const r = await fetchServerRaw(config.serverUrl, '/admin/');
+        if (r.status !== 200) { json(res, 502, { error: 'server-refused', status: r.status }); return; }
+        res.writeHead(200, {
+          'Content-Type': 'text/html; charset=utf-8', 'Content-Length': String(r.body.length), 'Cache-Control': 'no-store',
+          'Content-Security-Policy': "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+          'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer'
+        });
+        res.end(r.body);
+      } catch (_) { json(res, 502, { error: 'server-unreachable' }); }
+      return;
+    }
+    if (p.startsWith('/admin/api/')) {
+      const pass: Record<string, string> = {};
+      const ct = req.headers['content-type']; if (typeof ct === 'string') pass['Content-Type'] = ct;
+      const code = req.headers['x-eem-code']; if (typeof code === 'string') pass['x-eem-code'] = code;
+      let bodyBuf: Buffer | null = null;
+      if (method !== 'GET' && method !== 'HEAD') {
+        const chunks: Buffer[] = []; let n = 0;
+        for await (const c of req) { n += (c as Buffer).length; if (n > 256 * 1024) { json(res, 413, { error: 'body-too-large' }); return; } chunks.push(c as Buffer); }
+        bodyBuf = Buffer.concat(chunks);
+      }
+      const qs = new URLSearchParams(url.search); qs.delete('token'); // a token in the URL is never forwarded
+      const qstr = qs.toString();
+      try {
+        const r = await forwardAdmin(config.serverUrl, method, p + (qstr ? '?' + qstr : ''), bodyBuf, consoleToken(), pass);
+        const h: Record<string, string> = { 'Content-Type': r.type, 'Content-Length': String(r.body.length), 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
+        if (r.disposition) h['Content-Disposition'] = r.disposition;
+        res.writeHead(r.status, h);
+        res.end(r.body);
+      } catch (_) { json(res, 502, { error: 'server-unreachable' }); }
       return;
     }
 

@@ -214,8 +214,12 @@ async function test(port: number): Promise<string> {
   for (let i = 0; i < 4000; i++) deep = { n: deep };
   let m = await submit(pe, op(PS, 'cli_p1', e1, 'entity.attribute', { key: 'k', value: deep }));
   assert.strictEqual(m.kind, 'error', 'a deeply nested value is refused');
-  m = await submit(pe, op(PS, 'cli_p1', e1, 'entity.attribute', { key: 'k', value: 'v'.repeat(40000) }));
-  assert.strictEqual(m.code, 'op-too-large', 'an oversized op is refused, got ' + m.code);
+  { // the test socket cannot frame more than 64 KB, so the 96 KB op limit is checked on the validator itself
+    const { validateOp } = require('../server/src/protocol.ts');
+    const mk = (n: number) => op(PS, 'cli_p1', e1, 'entity.attribute', { key: 'k', value: 'v'.repeat(n) });
+    assert.strictEqual(validateOp(mk(120000)), 'op-too-large', 'an oversized op (over 96 KB) is refused');
+    assert.notStrictEqual(validateOp(mk(60000)), 'op-too-large', 'an op under 96 KB is not too large');
+  }
   m = await submit(pe, op(PS, 'cli_p1', 'e'.repeat(80), 'entity.create', {}));
   assert.strictEqual(m.kind, 'error', 'an overlong entityId is refused');
   m = await submit(pe, op(PS, 'cli_p1', '__proto__', 'entity.create', {}));

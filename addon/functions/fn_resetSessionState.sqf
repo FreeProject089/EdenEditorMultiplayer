@@ -30,6 +30,7 @@
     missionNamespace setVariable ["EEM_parkedConns", []];
     missionNamespace setVariable ["EEM_genBase", createHashMap];
     missionNamespace setVariable ["EEM_genCursor", 0];
+    missionNamespace setVariable ["EEM_leaderWants", createHashMap];
     missionNamespace setVariable ["EEM_rebaselinePending", true];
     missionNamespace setVariable ["EEM_captureTimer", -1];
     if (_mode == "mission") exitWith { true };

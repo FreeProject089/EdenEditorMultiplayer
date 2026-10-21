@@ -1193,6 +1193,7 @@ td.rowacts .btn { margin-bottom: 0; }
 .sv-sess__head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
 .sv-sess__id { font-size: var(--type-title); overflow-wrap: anywhere; }
 .sv-sess__meta { display: flex; gap: var(--sp-3); color: var(--pp-2); font-size: var(--type-small); }
+.sv-sess__dl { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin: var(--sp-2) 0; }
 .sv-sess__none { color: var(--pp-2); font-size: var(--type-small); }
 .sv-players { display: flex; flex-direction: column; gap: var(--sp-1); margin-top: var(--sp-1); padding-top: var(--sp-3); border-top: 1px dashed var(--grid); }
 .sv-player { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
