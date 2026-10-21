@@ -112,6 +112,42 @@ Procedure: `docs/PAIR_TEST.md`. The harness half is covered automatically by
 `tests/pair_harness.test.ts`; the engine half needs a human to launch Arma and
 is UNVERIFIED here.
 
+## Build from source / Compiler depuis les sources
+
+**EN.** One command builds everything (unsigned, nothing committed or published):
+
+```bat
+BUILD_RELEASE.bat [--version x.y.z] [--skip-dll] [--skip-pack] [--skip-installers] [--skip-nsis] [--skip-msi]
+                  [--skip-bi] [--skip-linux] [--skip-win] [--skip-zip] [--skip-workshop] [--skip-verify]
+                  [--no-wsl] [--fast] [--open] [--no-color]
+```
+
+`--version` bumps `version.json` (addon, server, launcher) first; `--fast` only re-assembles and verifies what is already in `dist\`.
+
+| Needed for | Prerequisite |
+|---|---|
+| everything | Node.js >= 22.18 (type stripping, single executables) |
+| addon (PBO) | Python 3 (`tools/pack_pbo.py`) |
+| `EEM_x64.dll` | MSVC build tools (Visual Studio Build Tools, C++ workload) |
+| BetterInstaller setup (`-installer.exe`) | git + Rust/cargo (rustup). Use toolchain **1.98.1** (`rustup toolchain install 1.98.1`): rustc 1.96 crashed on `i-slint-compiler` |
+| NSIS setup | NSIS 3 (`winget install NSIS.NSIS`, or unzip into `~/.eem-tools`) |
+| MSI | WiX 4+ (`dotnet tool install --global wix`, then `wix extension add -g WixToolset.UI.wixext`) |
+| Linux binaries | internet once: the Linux Node binary and `postject` are cached in `~/.eem-tools` |
+
+**BetterInstaller.** `tools/build_installer.cjs` clones https://github.com/FreeProject089/BetterInstaller into `~/.eem-tools/BetterInstaller` and builds `bpkg` and `installer` once; the engine is then cached (rebuilt only when the icon changes). Settings:
+`EEM_BI_TOOLCHAIN=+1.98.1` picks a toolchain (used automatically when rustup has 1.98.1). A from-scratch build needs about 4 GB of free RAM, so it runs with `CARGO_BUILD_JOBS=1`, no LTO and 16 codegen units; override each variable, or set `EEM_BI_FULL_BUILD=1` for cargo's defaults. On "out of memory", close other programs and retry. BetterInstaller supports Linux too, but it must be built on Linux (see `installer/kit/docs/INSTALL_LINUX.md`).
+
+**Linux.** `build_all` injects the server and the app into the official Linux Node binary from Windows: `dist/eem-server-linux-x64`, `dist/eem-linux-x64` (the app) and `dist/eem-server-<v>-linux.tar.gz`. `linux/install-app.sh` (menu entry + desktop shortcut) and `linux/install.sh` (systemd server) are in the release. Verify under WSL with `node tools/verify_release.cjs --install --wsl`. `--skip-linux` skips them.
+
+**Outputs.** `dist/` (executables and installers, `SHA256SUMS`), `dist/release/EEM-<v>/` and `dist/EEM-<v>-all.zip` (Windows + Linux + Docker), `dist/CHANGELOG-<v>.md`, `build/@EEM` (the addon), `build/@EEM-workshop` (upload this) and `build/@EEM-workshop-full`.
+
+**FR.** Une seule commande construit tout (non signe, rien n'est commite ni publie) : `BUILD_RELEASE.bat` avec les memes options (`--version x.y.z` change d'abord `version.json` ; `--fast` ne fait qu'assembler et verifier le contenu de `dist\`).
+
+- Prerequis : Node.js >= 22.18 ; Python 3 (PBO) ; outils MSVC (DLL) ; git + Rust/cargo avec la chaine **1.98.1** (rustc 1.96 plante sur `i-slint-compiler`) pour BetterInstaller ; NSIS 3 ; WiX 4+. Une connexion internet est utile une fois pour les binaires Linux (caches dans `~/.eem-tools`).
+- BetterInstaller : clone dans `~/.eem-tools/BetterInstaller`, construit une fois puis le moteur est garde en cache (reconstruit si l'icone change). `EEM_BI_TOOLCHAIN=+1.98.1` force la chaine. Environ 4 Go de RAM libres : par defaut `CARGO_BUILD_JOBS=1`, sans LTO, 16 codegen units (`EEM_BI_FULL_BUILD=1` pour les valeurs normales de cargo). En cas de manque de memoire, fermez les autres programmes.
+- Linux : serveur et application injectes dans le Node Linux officiel (`dist/eem-server-linux-x64`, `dist/eem-linux-x64`, tar.gz) ; `install-app.sh` (menu + raccourci Bureau) et `install.sh` (serveur systemd) sont dans la release ; test sous WSL : `node tools/verify_release.cjs --install --wsl`.
+- Sorties : `dist/`, `dist/release/EEM-<v>/`, `dist/EEM-<v>-all.zip`, `dist/CHANGELOG-<v>.md`, `build/@EEM`, `build/@EEM-workshop` (a publier).
+
 ## Milestone 1 scope
 
 Client A: create → move → rotate → attribute → delete. Client B reproduces all
