@@ -198,12 +198,17 @@ function summary(failed) {
 
   // ---- 7. changelog
   let changelogFile = '';
+// GitHub turns a bare "@name" in release notes into a user mention and lists that account as a
+// contributor ("@EEM" credited a stranger called eem). Code-quote every @word outside backticks.
+function mdSafe(s) {
+  return s.split('`').map((part, i) => (i % 2 ? part : part.replace(/(^|[^\w`])@([\w-]+)/g, '$1`@$2`'))).join('`');
+}
   await step('Generate the changelog', null, () => {
     const last = git(['describe', '--tags', '--abbrev=0']);
     const range = last ? [last + '..HEAD'] : ['-n', '200'];
     const log = git(['log', '--no-merges', '--pretty=format:%h\t%s', ...range]);
     if (log === null) return 'git not available: no changelog';
-    const lines = log.split('\n').filter(Boolean).map((l) => { const [h, ...s] = l.split('\t'); return '- ' + s.join('\t') + ' (`' + h + '`)'; });
+    const lines = log.split('\n').filter(Boolean).map((l) => { const [h, ...s] = l.split('\t'); return '- ' + mdSafe(s.join('\t')) + ' (`' + h + '`)'; });
     changelogFile = path.join(root, 'dist', 'CHANGELOG-' + V + '.md');
     fs.mkdirSync(path.dirname(changelogFile), { recursive: true });
     fs.writeFileSync(changelogFile, '# EEM ' + V + '\n\n' + (last ? 'Changes since `' + last + '`:' : 'Last ' + lines.length + ' commits (no tag yet):') + '\n\n' + (lines.join('\n') || '- no changes') + '\n');
