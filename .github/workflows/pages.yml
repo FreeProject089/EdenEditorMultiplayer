@@ -4,7 +4,7 @@ name: pages
 on:
   push:
     branches: [main]
-    paths: ['site/**', 'version.json', '.github/workflows/pages.yml']
+    paths: ['site/**', 'docs/**', 'version.json', 'tools/build_site_docs.cjs', 'launcher/src/ui/markdown.js', '.github/workflows/pages.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -23,6 +23,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Sync the version shown on the site
         run: cp version.json site/version.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Render the docs to site/docs (no dependency)
+        run: node tools/build_site_docs.cjs
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

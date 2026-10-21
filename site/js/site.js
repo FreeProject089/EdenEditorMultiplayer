@@ -1,5 +1,8 @@
 (function () {
 'use strict';
+/* Set this to the real invite once it exists. While it is the placeholder, Discord links open a notice instead. */
+var DISCORD_URL = 'https://discord.gg/xxxx';
+var DISCORD_PLACEHOLDER = 'https://discord.gg/xxxx';
 var D = document, root = D.documentElement;
 root.classList.add('js');
 var RM = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -43,7 +46,27 @@ q3:'Quels mods pour tout le monde ?',a3:"La même liste de mods dans chaque Eden
 q4:'Est-ce gratuit ?',a4:"Oui. Gratuit, open source et auto-hébergé. Pas de compte, pas d'abonnement.",
 q5:'Linux ou Docker ?',a5:"Oui. Le serveur est un simple programme Node sans dépendance à l'exécution, et une config Docker est fournie.",
 disc:"EEM est un projet communautaire indépendant. Il n'est ni affilié, ni approuvé, ni sponsorisé par Bohemia Interactive. Arma et Eden sont des marques de Bohemia Interactive a.s.",
+n_players:'éditeurs par session (plafond du protocole)',n_players_s:'Source : docs/CAPACITY.md, limite du protocole.',n_users:'éditeurs actifs sur un serveur, en sessions de 6',n_users_s:'Mesuré sur un i7-13700F, docs/CAPACITY.md, arrondi vers le bas.',n_at:'autotests en jeu réussis, 0 échec, 10 ignorés',n_at_s:'Vrai run Eden, RPT d’Arma 3 du 2026-10-20.',n_dep:'dépendance npm à l’exécution dans le serveur',n_dep_s:'Source : server/package.json n’en liste aucune.',
+nav_tech:'Technique',how_sub:'Le serveur est l’unique point d’ordre. Eden lui parle par une extension qui ne fait que du transport.',
+fl1:'Votre Eden + addon',fl1c:'Adaptateur SQF. OnHistoryChange, diff, une opération par édition.',fl2:'DLL d’extension',fl2c:'Transport seul : pas d’accès mémoire, pas de hooks. Envoie et lit les trames.',
+fl3:'Serveur faisant autorité',fl3c:'Valide, écarte les operationId en double, estampille la révision suivante.',
+fl3a:'<b>Branches</b> : chaque membre sur la sienne ; une fusion rejoue en nouvelles révisions.',fl3b:'<b>Versions</b> : snapshots enregistrés (10 max), restauration à la demande.',fl3d:'<b>Journal d’ops</b> : JSONL sur disque, rejoindre = dernier snapshot + ops suivantes.',
+fl4:'Les autres membres',fl4c:'Même opération, même ordre, appliquée dans leur Eden. Seuls les membres de cette branche la reçoivent.',
+how_n:'Sources : docs/ARCHITECTURE.md, docs/PROTOCOL.md, docs/BRANCHES.md.',how_l:'Détails techniques',
+sh1:'Jouer : rejoindre par code, héberger depuis ce PC, ou ouvrir Eden seul.',sh2:'Mods : la liste de mods à charger, vérifiée avant le lancement.',sh3:'Console : la ligne de commande eem et ses exemples.',sh4:'Serveur : état, sessions et sortie du serveur.',
+sh_n:'Captures de l’appli v0.4.1, prises sur un vrai launcher avec un serveur de test (tools/launcher_shots.mjs).',
+cap_p:'Vraies WebSockets et protocole v:1, serveur dans son propre processus (bench/capacity.mjs). Réussite = p95 de diffusion sous 250 ms, aucune erreur.',
+t3:'Diffusion p95',t4:'Limite conseillée',t_ed:'éditeurs',t_a2:'(64 = plafond du protocole)',t_b1:'éditeurs, 22 sessions',t_c1:'utilisateurs, 16 sessions',t2:'Testé',
+cap_n:'Mesuré sur : Intel Core i7-13700F, 32 Go, Windows 11, Node 24.14, un thread serveur (docs/CAPACITY.md, bench/results/capacity*.json). Un autotest Arma tournait sur la même machine : près de la limite, les points varient d’un run à l’autre. Le serveur seul : pas de rendu Eden. Sur un petit VPS monocœur, divisez par 2 à 4 et relancez le bench.',
+v1p:'Autotest en jeu, réussis / échecs / ignorés, dans un vrai Eden. Mesuré le 2026-10-20, ligne RPT d’Arma 3 <code>DONE pass=108 fail=0 skip=10</code>.',v2p:'Fichiers de test protocole et serveur exécutés, aucun en échec (<code>node tests/run.ts</code>, niveau rapide, 2026-10-21).',
+d1p:'<code>EEM-0.4.1-installer.exe</code>, 41,5 Mo. Installe l’appli, le mod et le serveur, avec réparation et désinstallation.',
+d2p:'<code>EEM-0.4.1.zip</code>, 2,1 Mo. Copiez <code>@EEM</code> dans Arma 3 et lancez l’appli où vous voulez. Aussi : <code>.msi</code> 28,3 Mo, <code>-setup.exe</code> 23,8 Mo, serveur Linux <code>tar.gz</code> 0,14 Mo.',
+d3p:'Le packaging est prêt, mais le mod n’est pas encore publié. Les autres joueurs ont toujours besoin de l’appli ou d’un serveur joignable.',
+dl_n:'Tailles des fichiers v0.4.1 de dist/, construits le 2026-10-21. Les sommes SHA-256 sont dans dist/SHA256SUMS et sur la page de la version.',
+q6:'Où trouver de l’aide ?',a6:'Ouvrez une issue sur GitHub, ou demandez sur Discord une fois le serveur ouvert. Indiquez votre version et le journal EEM de l’appli.',
+dc_t:'Pas de Discord pour le moment',dc_p:'Il n’y a pas encore de serveur Discord. Pour une question ou de l’aide, ouvrez une issue sur GitHub.',dc_x:'Fermer',
 terms:'Conditions',priv:'Confidentialité'};
+if (window.EEM_FR_EXTRA) for (var kk in window.EEM_FR_EXTRA) FR[kk] = window.EEM_FR_EXTRA[kk];
 var EN = {};
 D.querySelectorAll('[data-i18n]').forEach(function (e) { EN[e.getAttribute('data-i18n')] = e.innerHTML; });
 var LEGAL = 'https://github.com/FreeProject089/EdenEditorMultiplayer/blob/main/docs/legal/';
@@ -53,16 +76,18 @@ function setLang(l) {
     var k = e.getAttribute('data-i18n'); var v = l === 'fr' ? FR[k] : EN[k];
     if (v != null) e.innerHTML = v;
   });
-  D.getElementById('lang').textContent = l === 'fr' ? 'EN' : 'FR';
-  D.getElementById('terms').href = LEGAL + (l === 'fr' ? 'TERMS_FR.md' : 'TERMS.md');
-  D.getElementById('priv').href = LEGAL + (l === 'fr' ? 'PRIVACY_FR.md' : 'PRIVACY.md');
+  var lg = D.getElementById('lang'); if (lg) lg.textContent = l === 'fr' ? 'EN' : 'FR';
+  var tm = D.getElementById('terms'), pv = D.getElementById('priv');
+  if (tm) tm.href = LEGAL + (l === 'fr' ? 'TERMS_FR.md' : 'TERMS.md');
+  if (pv) pv.href = LEGAL + (l === 'fr' ? 'PRIVACY_FR.md' : 'PRIVACY.md');
+  document.dispatchEvent(new CustomEvent('eem-lang', { detail: l }));
   try { localStorage.setItem('eem-site-lang', l); } catch (e) { /* private mode */ }
 }
 var lang = 'en';
 try { lang = localStorage.getItem('eem-site-lang') || ''; } catch (e) { lang = ''; }
 if (lang !== 'en' && lang !== 'fr') lang = (navigator.language || '').slice(0, 2) === 'fr' ? 'fr' : 'en';
 if (lang === 'fr') setLang('fr'); else D.getElementById('terms');
-D.getElementById('lang').addEventListener('click', function () { setLang(root.lang === 'fr' ? 'en' : 'fr'); });
+var lgb = D.getElementById('lang'); if (lgb) lgb.addEventListener('click', function () { setLang(root.lang === 'fr' ? 'en' : 'fr'); });
 
 /* ---------- version (synced from version.json by the pages workflow) ---------- */
 fetch('version.json').then(function (r) { return r.json(); }).then(function (v) {
@@ -82,7 +107,7 @@ if ('IntersectionObserver' in window && !RM) {
 } else rv.forEach(function (e) { e.classList.add('in'); });
 
 /* ---------- lightbox ---------- */
-var lb = D.getElementById('lb'), lbi = lb.querySelector('img'), lastFocus = null;
+var lb = D.getElementById('lb'), lbi = lb && lb.querySelector('img'), lastFocus = null;
 function closeLb() { lb.hidden = true; if (lastFocus) lastFocus.focus(); }
 D.querySelectorAll('.shot').forEach(function (b) {
   b.addEventListener('click', function () {
@@ -90,8 +115,33 @@ D.querySelectorAll('.shot').forEach(function (b) {
     lb.querySelector('.x').focus();
   });
 });
-lb.addEventListener('click', closeLb);
-addEventListener('keydown', function (e) { if (e.key === 'Escape' && !lb.hidden) closeLb(); });
+if (lb) { lb.addEventListener('click', closeLb);
+addEventListener('keydown', function (e) { if (e.key === 'Escape' && !lb.hidden) closeLb(); }); }
+
+
+/* ---------- Discord links ---------- */
+var dlg = D.getElementById('dlg'), dlgFrom = null;
+function dlgOpen(from) { if (!dlg) return; dlgFrom = from; dlg.hidden = false; D.getElementById('dlgx').focus(); }
+function dlgClose() { dlg.hidden = true; if (dlgFrom) dlgFrom.focus(); dlgFrom = null; }
+D.querySelectorAll('.js-discord').forEach(function (a) {
+  a.href = DISCORD_URL;
+  if (DISCORD_URL !== DISCORD_PLACEHOLDER) { a.target = '_blank'; a.rel = 'noopener'; return; }
+  a.addEventListener('click', function (e) { e.preventDefault(); dlgOpen(a); });
+});
+if (dlg) {
+  D.getElementById('dlgx').addEventListener('click', dlgClose);
+  dlg.addEventListener('mousedown', function (e) { if (e.target === dlg) dlgClose(); });
+  addEventListener('keydown', function (e) {
+    if (dlg.hidden) return;
+    if (e.key === 'Escape') { e.preventDefault(); dlgClose(); return; }
+    if (e.key === 'Tab') {
+      var f = dlg.querySelectorAll('a[href],button'), first = f[0], last = f[f.length - 1];
+      if (!dlg.contains(D.activeElement)) { e.preventDefault(); first.focus(); }
+      else if (e.shiftKey && D.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && D.activeElement === last) { e.preventDefault(); first.focus(); }
+    }
+  });
+}
 
 /* ---------- procedural noise ---------- */
 function hash(x, y, s) { var h = (x * 374761393 + y * 668265263 + s * 2147483647) | 0; h = (h ^ (h >>> 13)) * 1274126177 | 0; return ((h ^ (h >>> 16)) >>> 0) / 4294967295; }
@@ -127,6 +177,7 @@ function terrain(seed, pal) {
   g.putImageData(im, 0, 0);
   return c.toDataURL('image/jpeg', 0.82);
 }
+if (!D.getElementById('topo')) return;
 var slidesEl = D.getElementById('slides'), slideEls = [], cur = 0, timer;
 function addSlide(url) { var d = D.createElement('div'); d.className = 'slide'; d.style.backgroundImage = 'url("' + url + '")'; slidesEl.appendChild(d); slideEls.push(d); }
 function show(i) { slideEls.forEach(function (s, k) { s.classList.remove('on'); if (k === i) { void s.offsetWidth; s.classList.add('on'); } }); }

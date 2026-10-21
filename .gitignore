@@ -42,3 +42,5 @@ eem-server.json
 
 # The Workshop folder assembled by tools/workshop.cjs (90 MB with the server exe)
 build/@EEM-workshop*/
+site/docs/*.html
+site/docs/search.json
