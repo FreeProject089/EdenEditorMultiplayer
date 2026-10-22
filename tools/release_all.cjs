@@ -75,6 +75,11 @@ if (fs.existsSync(biSetup)) put('windows/EEM-' + V + '-installer.exe', fs.readFi
 else console.log('[release_all] no EEM-' + V + '-installer.exe in dist: the BetterInstaller setup is not in this release');
 put('windows/eem-server.exe', fs.readFileSync(need(path.join(dist, 'eem-server-win-x64.exe'))));
 put('windows/EEM.exe', fs.readFileSync(need(path.join(dist, 'EEM-win-x64.exe'))));
+// The Tauri app: EEM.exe is only the shell. The runnable app folder (shell + runtime/node.exe + eem-launcher.js + UI) is the portable zip.
+const portableApp = path.join(dist, 'EEM-' + V + '-app-portable.zip');
+if (fs.existsSync(portableApp)) put('windows/EEM-' + V + '-app-portable.zip', fs.readFileSync(portableApp));
+const appSetup = path.join(dist, 'EEM-' + V + '-app-setup.exe');
+if (fs.existsSync(appSetup)) put('windows/EEM-' + V + '-app-setup.exe', fs.readFileSync(appSetup));
 put('windows/eem.ico', fs.readFileSync(need(path.join(root, 'installer', 'eem.ico'))));
 kitTree('windows', 'windows/');
 const modSrc = need(path.join(root, 'build', '@EEM', 'mod.cpp')) && path.join(root, 'build', '@EEM');

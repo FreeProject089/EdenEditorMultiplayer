@@ -9,6 +9,8 @@
 //   --skip-installers shorthand for --skip-nsis --skip-msi
 //   --skip-nsis  --skip-msi  --skip-bi  --skip-linux  --skip-win  --skip-zip     passed to tools/build_all.cjs
 //                     (bi = the BetterInstaller setup, dist/EEM-<v>-installer.exe; first build needs git + Rust/cargo)
+//   --skip-tauri      keep dist/tauri (do not rebuild the Tauri desktop app: first build needs Rust + cargo-tauri, see docs/LAUNCHER.md)
+//   --sea-app         ship the old Node single executable EEM.exe instead of the Tauri app (fallback; implies --skip-tauri)
 //   --skip-workshop   do not assemble build/@EEM-workshop (lean) and build/@EEM-workshop-full
 //   --skip-verify     do not run tools/verify_release.cjs (the install/uninstall + WSL checks)
 //   --no-wsl          verify without the Linux/WSL part
@@ -39,13 +41,13 @@ for (const a of args) { const m = /^--skip-(\w+)$/.exec(a); if (m) skip.add(m[1]
 if (has('--skip-installers')) { skip.add('nsis'); skip.add('msi'); skip.add('bi'); }
 if (has('--skip')) for (const x of String(argOf('--skip') || '').split(',').filter(Boolean)) skip.add(x); // old syntax
 if (has('--no-pack')) skip.add('pack');
-if (fast) for (const x of ['dll', 'pack', 'build', 'workshop']) skip.add(x);
+if (fast) for (const x of ['dll', 'pack', 'tauri', 'build', 'workshop']) skip.add(x);
 
 const steps = []; // { name, ms, status, note }
 const T0 = Date.now();
 const fmt = (ms) => (ms < 1000 ? ms + ' ms' : (ms / 1000).toFixed(1) + ' s');
 const hr = () => console.log(dim('-'.repeat(78)));
-const TOTAL = 10;
+const TOTAL = 11;
 let stepNo = 0;
 
 function fail(step, why, install) {
@@ -187,11 +189,20 @@ function summary(failed) {
     return human(fs.statSync(path.join(root, 'build', '@EEM', 'addons', 'eem.pbo')).size) + ' pbo';
   });
 
+  // ---- 4b. the Tauri desktop app (shell + official node.exe sidecar)
+  await step('Build the Tauri desktop app', 'tauri', () => {
+    if (has('--sea-app')) return 'skipped: --sea-app ships the Node single executable';
+    const r = sh(process.execPath, [path.join('tools', 'build_tauri.cjs')], { timeout: 3600000 });
+    if (!r.ok) throw err('tools/build_tauri.cjs failed:' + String.fromCharCode(10) + tail(r.out, 25), ['Rust (rustup.rs), cargo install tauri-cli --locked, and the low-memory settings are applied automatically', 'or --skip-tauri to reuse dist/tauri, or --sea-app for the old exe']);
+    return human(fs.statSync(path.join(root, 'dist', 'tauri', 'EEM.exe')).size) + ' shell';
+  });
+
   // ---- 5. executables + installers + zip
   await step('Build executables and installers', 'build', () => {
     const a = [path.join('tools', 'build_all.cjs'), '--no-pack'];
     const sk = ['nsis', 'msi', 'bi', 'linux', 'win', 'zip'].filter((k) => skip.has(k));
     if (sk.length) a.push('--skip', sk.join(','));
+    if (has('--sea-app')) a.push('--sea-app');
     const r = sh(process.execPath, a);
     if (!r.ok) {
       const miss = r.out.split(/\r?\n/).filter((l) => /MISSING|NOT BUILT|^\s+- /.test(l));
@@ -260,7 +271,9 @@ function mdSafe(s) {
   add('Windows installer (BetterInstaller)', path.join(dist, 'EEM-' + V + '-installer.exe'));
   add('Windows setup (NSIS)', path.join(dist, 'EEM-' + V + '-setup.exe'));
   add('Windows MSI', path.join(dist, 'EEM-' + V + '.msi'));
-  add('EEM app (all-in-one)', path.join(dist, 'EEM-win-x64.exe'));
+  add('EEM app installer (Tauri NSIS)', path.join(dist, 'EEM-' + V + '-app-setup.exe'));
+  add('EEM app portable (zip)', path.join(dist, 'EEM-' + V + '-app-portable.zip'));
+  add('EEM app shell (Tauri EEM.exe)', path.join(dist, 'EEM-win-x64.exe'));
   add('server (Windows)', path.join(dist, 'eem-server-win-x64.exe'));
   add('server (Linux)', path.join(dist, 'eem-server-linux-x64'));
   add('EEM app (Linux)', path.join(dist, 'eem-linux-x64'));

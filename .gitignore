@@ -46,3 +46,9 @@ site/docs/*.html
 site/docs/search.json
 site/releases.html
 site/credits.html
+
+# Tauri shell (app/): Rust build output, the staged sidecar/resources and the generated schemas
+app/target/
+app/stage/
+app/gen/
+app/Cargo.lock.bak
