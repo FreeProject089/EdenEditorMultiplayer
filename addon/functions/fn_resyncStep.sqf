@@ -32,7 +32,7 @@
     if ((count _q) > 0) exitWith { true };
     if ((count _st) > 0) then {
         diag_log text format ["[EEM] resync: done created=%1 patched=%2 links=%3 deleted=%4 rev=%5", _st getOrDefault ["created", 0], _st getOrDefault ["patched", 0], _st getOrDefault ["links", 0], _st getOrDefault ["deleted", 0], _st getOrDefault ["rev", 0]];
-        systemChat format ["[EEM] Resync done: %1 created, %2 patched, %3 links, %4 deleted.", _st getOrDefault ["created", 0], _st getOrDefault ["patched", 0], _st getOrDefault ["links", 0], _st getOrDefault ["deleted", 0]];
+        systemChat (["msg.resyncDone", _st getOrDefault ["created", 0], _st getOrDefault ["patched", 0], _st getOrDefault ["links", 0], _st getOrDefault ["deleted", 0]] call EEM_fnc_tr);
         missionNamespace setVariable ["EEM_resyncStats", createHashMap];
         missionNamespace setVariable ["EEM_captureSuspendUntil", diag_tickTime + 0.5];
         [] call EEM_fnc_sendVerify;

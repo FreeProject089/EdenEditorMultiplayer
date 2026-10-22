@@ -21,7 +21,7 @@ const { listLobbies, versionInfo }: {
 /** Server build version. Distinct from EEM_VERSION, which is the ADDON version
  *  the wire protocol expects: the two move independently, and the launcher
  *  shows both so a mismatch is diagnosable without a RPT. */
-const SERVER_VERSION = '0.4.1';
+const SERVER_VERSION = '0.4.2';
 
 const { SessionStore, publicSettings, applySettings, sessionMeta, applyMeta, rebuildBranchRefs }: {
   SessionStore: new () => SessionStoreLike;
@@ -243,7 +243,35 @@ function fragmentText(text: string): string[] {
 
 /** Per-message encoding cache: a broadcast serialises once for plain peers and
  *  at most once more for peers that advertised the `frag` capability. */
-interface EncodeCache { text: string; plain: Buffer | null; frag: Buffer[] | null }
+interface EncodeCache {
+  text: string; plain: Buffer | null; frag: Buffer[] | null;
+  /** Ephemeral frame (presence/live/ping): may be skipped for a slow socket. Ops never are. */
+  droppable?: boolean;
+  /** presence.state only: the delta twin for peers that advertised `presence-delta`. */
+  delta?: (EncodeCache & { seq: number; base: number; full: boolean; empty: boolean }) | null;
+}
+
+// ---- Write batching and slow-socket policy (module level, shared by all peers) ----
+// Every recipient costs one socket write per frame, and on a busy single-session
+// server that syscall (libuv writeBuffer) was ~40% of the CPU. cork()/uncork() on
+// setImmediate turns all frames queued for one socket in a loop turn into a single
+// writev, without reordering anything.
+const corkQueue = new Set<Peer>();
+let corkScheduled = false;
+function flushCorks(): void {
+  corkScheduled = false;
+  for (const p of corkQueue) {
+    p.corked = false;
+    try { (p.socket as { uncork?: () => void }).uncork?.(); } catch (_) {}
+  }
+  corkQueue.clear();
+}
+/** A socket whose outgoing queue is past this many bytes is "slow": ephemeral frames
+ *  (presence, live, ping) are skipped for it; op frames are never skipped. */
+const DEFAULT_SLOW_SOCKET_BYTES = 256 * 1024;
+/** EEM_WRITE_BATCH=0 turns cork batching off (A/B measurements only). */
+const WRITE_BATCH = process.env.EEM_WRITE_BATCH !== '0';
+const netStats = { droppedEphemeral: 0 };
 
 /** Optional client correlation id: string, <=32 chars, [A-Za-z0-9_-]. */
 const REQID_RE = /^[A-Za-z0-9_-]{1,32}$/;
@@ -273,6 +301,14 @@ class Peer {
   fragLen: number;
   /** HTTP peers: the resume token was verified for (clientId, sessionId). */
   httpVerified: boolean;
+  /** Socket currently corked (see flushCorks). */
+  corked = false;
+  /** Queue size past which ephemeral frames are skipped for this socket (set per server). */
+  slowBytes = DEFAULT_SLOW_SOCKET_BYTES;
+  /** Client advertised caps:["presence-delta"]. */
+  pdelta = false;
+  /** Presence sequence this peer is known to hold (-1: needs a full state). */
+  pdBase = -1;
 
   constructor(socket: SocketLike) {
     this.socket = socket;
@@ -308,17 +344,17 @@ class Peer {
           frames = fragmentText(text).map((t) => encodeServerFrame(t));
           if (cache) cache.frag = frames;
         }
-        for (const f of frames) this.sendFrame(f);
+        for (const f of frames) this.sendFrame(f, cache && cache.droppable);
         return;
       }
       if (cache) {
         if (!cache.plain) cache.plain = encodeServerFrame(text);
-        this.sendFrame(cache.plain);
+        this.sendFrame(cache.plain, cache.droppable);
       } else this.sendFrame(encodeServerFrame(text));
     } catch (_) {}
   }
   /** Write a pre-encoded frame (broadcast path encodes once for all peers). */
-  sendFrame(frame: Buffer): void {
+  sendFrame(frame: Buffer, droppable?: boolean): void {
     if (!this.alive) return;
     try {
       if (!this.isWs) return;
@@ -326,10 +362,20 @@ class Peer {
       // outgoing queue without bound. Past 4 MiB it is cut off.
       const queued = (this.socket as { writableLength?: number }).writableLength;
       if (typeof queued === 'number' && queued > 4 * 1024 * 1024) { this.close(); return; }
+      if (droppable && typeof queued === 'number' && queued > this.slowBytes) {
+        netStats.droppedEphemeral++;
+        this.pdBase = -1; // it missed a presence frame: next presence for it is a full state
+        return;
+      }
+      const sk = this.socket as { cork?: () => void };
+      if (WRITE_BATCH && !this.corked && typeof sk.cork === 'function') {
+        this.corked = true; sk.cork(); corkQueue.add(this);
+        if (!corkScheduled) { corkScheduled = true; setImmediate(flushCorks); }
+      }
       this.socket.write(frame);
     } catch (_) {}
   }
-  close(): void { this.alive = false; try { this.socket.destroy(); } catch (_) {} }
+  close(): void { this.alive = false; try { (this.socket as { uncork?: () => void }).uncork?.(); this.corked = false; } catch (_) {} try { this.socket.destroy(); } catch (_) {} }
 }
 
 export interface ServerOpts {
@@ -344,6 +390,10 @@ export interface ServerOpts {
   maxConnections?: number;
   maxConnectionsPerIp?: number;
   maxSessions?: number;
+  /** Members per session, default 128, hard ceiling 256 (also EEM_MAX_PLAYERS). */
+  maxPlayersPerSession?: number;
+  /** Outgoing-queue bytes past which presence/live/ping frames are skipped for a socket (default 262144). Ops are never skipped. */
+  slowSocketBytes?: number;
   msgPerSec?: number;
   msgBurst?: number;
   pingMs?: number;
@@ -353,6 +403,11 @@ export interface ServerOpts {
   lockIdleMs?: number;
   /** Minimum gap between two heal digest requests from one client. */
   healMinMs?: number;
+}
+
+function o0MaxPlayers(o?: ServerOpts): number {
+  const v = (o && o.maxPlayersPerSession) || Number(process.env.EEM_MAX_PLAYERS) || 128;
+  return Number.isFinite(v) && v >= 1 ? v : 128;
 }
 
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
@@ -371,6 +426,10 @@ function createServer(opts?: ServerOpts): {
   const o: ServerOpts = opts;
   const port = opts.port || 0;
   const sessions = new SessionStore();
+  const SLOW_BYTES = o.slowSocketBytes && o.slowSocketBytes > 0 ? o.slowSocketBytes : DEFAULT_SLOW_SOCKET_BYTES;
+  // Members per session: server-wide cap, default 128, hard ceiling 256 (protocol.MAX_PLAYERS_PER_SESSION).
+  const MAX_PLAYERS_CAP = Math.max(1, Math.min(256, Math.floor(o0MaxPlayers(opts))));
+  (sessions as unknown as { maxPlayersCap: number }).maxPlayersCap = MAX_PLAYERS_CAP;
   const fileLog = new FileLogStore(opts.dataDir);
   // Queued op lines must reach the disk even when the process is told to stop.
   process.once('exit', () => { try { fileLog.flush(); } catch (_) {} });
@@ -479,12 +538,65 @@ function createServer(opts?: ServerOpts): {
     return snap;
   }
 
+  // ---- Ephemeral-frame encoding and presence deltas ---------------------------------
+  // presence.state is the whole member list (O(n) per frame, O(n^2) per tick). A peer
+  // that advertised caps:["presence-delta"] gets `presence.delta` instead: only the
+  // entries that changed since the previous tick plus the ids that left, chained by
+  // `base` -> `seq`. A peer that is out of the chain (new, switched branch, skipped by
+  // backpressure) and every 20th tick get the full state, which carries `seq` too.
+  const EPHEMERAL_KINDS = new Set(['presence.state', 'live.state', 'ping.state']);
+  const PRESENCE_FULL_EVERY = 20;
+  let presSeq = 0;
+  const presBase = new Map<string, { seq: number; entries: Map<string, string> }>();
+  function newCache(session: SessionState, obj: WsMessage): EncodeCache {
+    const kind = String(obj.kind);
+    const droppable = EPHEMERAL_KINDS.has(kind);
+    if (kind !== 'presence.state' || !Array.isArray(obj.clients)) return { text: JSON.stringify(obj), plain: null, frag: null, droppable };
+    if (presBase.size > 4000) presBase.clear();
+    const key = session.sessionId + '|' + String(obj.branch || '');
+    let base = presBase.get(key);
+    if (!base) { base = { seq: 0, entries: new Map() }; presBase.set(key, base); }
+    const seq = ++presSeq;
+    const cur = new Map<string, string>();
+    const changed: unknown[] = [];
+    for (const c of obj.clients as { clientId: string }[]) {
+      const j = JSON.stringify(c);
+      cur.set(c.clientId, j);
+      if (base.entries.get(c.clientId) !== j) changed.push(c);
+    }
+    const gone: string[] = [];
+    for (const id of base.entries.keys()) if (!cur.has(id)) gone.push(id);
+    const prevSeq = base.seq;
+    base.seq = seq; base.entries = cur;
+    const dobj: WsMessage = { v: 1, kind: 'presence.delta', seq, base: prevSeq, clients: changed, gone };
+    if (obj.branch !== undefined) dobj.branch = obj.branch;
+    if (obj.sessionId !== undefined) dobj.sessionId = obj.sessionId;
+    const delta = { text: JSON.stringify(dobj), plain: null, frag: null, droppable, seq, base: prevSeq,
+      full: prevSeq === 0 || seq % PRESENCE_FULL_EVERY === 0, empty: changed.length === 0 && gone.length === 0 };
+    return { text: JSON.stringify(Object.assign({}, obj, { seq })), plain: null, frag: null, droppable, delta };
+  }
+  function sendPres(peer: Peer, cache: EncodeCache): void {
+    const d = cache.delta as NonNullable<EncodeCache['delta']>;
+    if (peer.pdelta && !d.full && peer.pdBase === d.base) {
+      peer.pdBase = d.seq; // a dropped frame resets this to -1 (Peer.sendFrame)
+      if (!d.empty) peer.sendText(d.text, d);
+    } else {
+      peer.pdBase = d.seq;
+      peer.sendText(cache.text, cache);
+    }
+  }
+
   function broadcastLobby(session: SessionState): void {
     broadcast(session, publicLobbyState(session), null);
   }
 
   // Apply creation settings (password/maxPlayers/permissions/mods) to a new
   // or still-empty session. Never touches a session that already has members.
+  /** Settings go through the server-wide members cap (default 128, ceiling 256). */
+  function applySettingsCapped(session: SessionState, s: SettingsInput): void {
+    if (s.maxPlayers !== undefined && s.maxPlayers > MAX_PLAYERS_CAP) s.maxPlayers = MAX_PLAYERS_CAP;
+    applySettings(session, s);
+  }
   function applyCreateSettings(session: SessionState, msg: any): void {
     // K1: the creation fields may sit at the top level of the frame (title,
     // visibility, password, maxPlayers, world, requiredMods, ...) or inside
@@ -498,6 +610,7 @@ function createServer(opts?: ServerOpts): {
     // Code sync default: ON for a private session (the host chose who may join),
     // OFF for a public one (any stranger could push SQF into every member's Eden).
     if (s.allowInit === undefined) s.allowInit = (s.visibility === 'private');
+    if (s.maxPlayers !== undefined && s.maxPlayers > MAX_PLAYERS_CAP) s.maxPlayers = MAX_PLAYERS_CAP;
     applySettings(session, s);
   }
 
@@ -513,8 +626,8 @@ function createServer(opts?: ServerOpts): {
 
   /** D1: a detached member's local mission is a different map: it never receives frames that
    *  describe or move the mission, and everything it sends that would change it is refused. */
-  const DETACHED_NO_FRAMES = new Set(['op.broadcast', 'live.state', 'branch.state', 'snapshot.state', 'resync.required', 'lock.state', 'test.started']);
-  const DETACHED_DENY = new Set(['op.submit', 'live.update', 'lock.request', 'lock.release', 'sync.request', 'snapshot.request', 'snapshot.create', 'snapshot.restore',
+  const DETACHED_NO_FRAMES = new Set(['op.broadcast', 'live.state', 'ping.state', 'branch.state', 'snapshot.state', 'resync.required', 'lock.state', 'test.started']);
+  const DETACHED_DENY = new Set(['op.submit', 'live.update', 'ping.add', 'lock.request', 'lock.release', 'sync.request', 'snapshot.request', 'snapshot.create', 'snapshot.restore',
     'sync.verify', 'sync.digests', 'sync.entities', 'sync.full', 'branch.create', 'branch.switch', 'branch.delete', 'branch.merge', 'session.revert', 'test.propose', 'test.vote', 'test.start', 'test.return']);
   function isDetachedPeer(session: SessionState, peer: Peer): boolean {
     const rec = peer.clientId ? session.clients.get(peer.clientId) : null;
@@ -582,8 +695,8 @@ function createServer(opts?: ServerOpts): {
     for (const peer of Array.from(set)) {
       if (peer === exceptPeer || !peer.alive) continue;
       if (isDetachedPeer(session, peer) && DETACHED_NO_FRAMES.has(String(obj.kind))) continue;
-      if (!cache) cache = { text: JSON.stringify(obj), plain: null, frag: null };
-      peer.sendText(cache.text, cache);
+      if (!cache) cache = newCache(session, obj);
+      if (cache.delta !== undefined) sendPres(peer, cache); else peer.sendText(cache.text, cache);
     }
   }
 
@@ -599,8 +712,8 @@ function createServer(opts?: ServerOpts): {
       const pb = (rec && rec.branch) || MAIN;
       if (pb !== branch) continue;
       if (rec && rec.detached && DETACHED_NO_FRAMES.has(String(obj.kind))) continue;
-      if (!cache) cache = { text: JSON.stringify(obj), plain: null, frag: null };
-      peer.sendText(cache.text, cache);
+      if (!cache) cache = newCache(session, obj);
+      if (cache.delta !== undefined) sendPres(peer, cache); else peer.sendText(cache.text, cache);
     }
   }
 
@@ -714,6 +827,7 @@ function createServer(opts?: ServerOpts): {
     if (s && memberId(peer, s)) {
       const hadPresence = s.presence.has(peer.clientId as string);
       liveAt.delete(s.sessionId + '|' + (peer.clientId as string));
+      pingAt.delete(s.sessionId + '|' + (peer.clientId as string));
       sessions.leave(s, peer.clientId as string);
       s.lastActive = Date.now();
       persistMeta(s);
@@ -857,6 +971,13 @@ function createServer(opts?: ServerOpts): {
   const presenceTimers = new Map<string, NodeJS.Timeout>();
   // K7: last accepted live.update per session|client. Ephemeral, never stored.
   const liveAt = new Map<string, { drag: number; end: number; open: boolean }>();
+  // Pings: timestamps (ms) of the pings a member placed in the last PING_TTL_MS.
+  // Ephemeral, never stored, never logged. Key `${sessionId}|${clientId}`.
+  const pingAt = new Map<string, number[]>();
+  const PING_MIN_GAP_MS = 1000;
+  const PING_TTL_MS = 8000;
+  const PING_MAX_ACTIVE = 5;
+  const PING_KINDS = new Set(['attention', 'here', 'danger', 'go', 'question']);
 
   function lobbyPeerRow(session: SessionState, id: string): Record<string, unknown> {
     const c = session.clients.get(id) as ClientRecord;
@@ -947,7 +1068,7 @@ function createServer(opts?: ServerOpts): {
     const bad = validateEnvelope(msg);
     if (bad) { peer.send({ v: 1, kind: 'error', code: bad }); return; }
     // Capability negotiation (contract C2): `caps` may ride any message.
-    if (Array.isArray(msg.caps)) peer.frag = msg.caps.includes('frag');
+    if (Array.isArray(msg.caps)) { peer.frag = msg.caps.includes('frag'); peer.pdelta = msg.caps.includes('presence-delta'); }
     // A listening client (connected, not in a session) is addressable by the
     // launcher so it can be placed. That identity carries no authority (see
     // memberId) and it never displaces an identity another live peer holds.
@@ -2008,7 +2129,7 @@ function createServer(opts?: ServerOpts): {
         if (s.strictLocks !== undefined && roleOf(session, me) !== 'host') { delete s.strictLocks; peer.send({ v: 1, kind: 'error', code: 'lobby-denied', detail: 'strictLocks is host only' }); }
         // allowInit decides whether SQF written by one member runs on every machine: host only.
         if (s.allowInit !== undefined && roleOf(session, me) !== 'host') { delete s.allowInit; peer.send({ v: 1, kind: 'error', code: 'lobby-denied', detail: 'allowInit is host only' }); }
-        applySettings(session, s);
+        applySettingsCapped(session, s);
         persistMeta(session);
         logEvent('lobby-settings', `by ${me}`, session.sessionId, me);
         broadcastLobby(session);
@@ -2178,6 +2299,31 @@ function createServer(opts?: ServerOpts): {
             presenceTimers.set(session.sessionId, t);
           }
         }
+        break;
+      }
+
+      case 'ping.add': {
+        // A temporary "look here" mark. Relayed to the members of the SENDER's branch
+        // (the sender included, so it sees exactly what the others see), never stored,
+        // never given a revision. Identity and colour come from the connection, never
+        // from the frame. Any member may ping; a detached one may not (DETACHED_DENY).
+        const sc = scoped(peer, msg, sessionsMap); if (!sc) break;
+        const { session, me } = sc;
+        const pp = msg.pos;
+        const okPos = Array.isArray(pp) && pp.length === 3 && pp.every((v: unknown) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 100000);
+        if (!okPos) { peer.send({ v: 1, kind: 'error', code: 'ping-bad-pos' }); break; }
+        const pk = msg.pingKind === undefined ? 'attention' : msg.pingKind;
+        if (typeof pk !== 'string' || !PING_KINDS.has(pk)) { peer.send({ v: 1, kind: 'error', code: 'ping-bad-kind' }); break; }
+        const nowP = Date.now();
+        const pkey = session.sessionId + '|' + me;
+        const live = (pingAt.get(pkey) || []).filter((t) => nowP - t < PING_TTL_MS);
+        if (live.length && nowP - live[live.length - 1] < PING_MIN_GAP_MS) { peer.send({ v: 1, kind: 'error', code: 'ping-rate-limited' }); break; }
+        if (live.length >= PING_MAX_ACTIVE) { peer.send({ v: 1, kind: 'error', code: 'ping-too-many', detail: `max ${PING_MAX_ACTIVE}` }); break; }
+        live.push(nowP);
+        pingAt.set(pkey, live);
+        const recP = session.clients.get(me);
+        const pBranch = branchOfClient(session, me);
+        broadcastBranch(session, { v: 1, kind: 'ping.state', sessionId: session.sessionId, clientId: me, name: recP ? recP.name : me, color: clientColor(session, me), pos: pp.slice(), pingKind: pk, ttl: PING_TTL_MS, branch: pBranch }, pBranch, null);
         break;
       }
 
@@ -2687,7 +2833,7 @@ function createServer(opts?: ServerOpts): {
         // needs no change here. `settings` still wins on conflict.
         resolveTickets(msg);
         const s = sanitizeSettings(Object.assign({}, msg, msg.settings || {}));
-        applySettings(session, s);
+        applySettingsCapped(session, s);
         if (!session.code) sessions.assignCode(session);
         session.lastActive = Date.now();
         const creatorToken = newToken();
@@ -2814,6 +2960,7 @@ function createServer(opts?: ServerOpts): {
       ].join('\r\n');
       socket.write(resp);
       const peer = new Peer(socket);
+      peer.slowBytes = SLOW_BYTES;
       peer.isWs = true;
       peer.addr = addr;
       peer.bucket = new TokenBucket(MSG_PER_SEC, MSG_BURST);

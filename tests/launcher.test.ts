@@ -24,6 +24,7 @@ interface LauncherOpts {
   launchTimeoutMs?: number; focusArma?: (pid: number) => void;
   armaInstalls?: () => { path: string; drive: string; version: string | null; steamMain: boolean; source: string }[];
   firewallCheck?: (port: number) => Promise<'present' | 'absent' | 'unknown'>; firewallAllow?: (port: number) => Promise<{ ok: boolean; detail: string }>; startupMs?: number; desktopDir?: string;
+  reportsDir?: string; eemHome?: string;
   isArmaRunning?: () => boolean; netInterfaces?: () => Record<string, { address: string; family: string | number; internal: boolean }[] | undefined>;
 }
 const { createLauncher }: { createLauncher(opts?: LauncherOpts): { httpServer: import('http').Server; config: { serverUrl: string; port: number; armaPath: string }; uiPoll: UiPoller; csrfToken: string; startup: { run(): Promise<{ phase: string; steps: { id: string; state: string; detail: string }[]; forced: boolean }> } } } = require('../launcher/src/index.ts');
@@ -1903,6 +1904,42 @@ async function test(): Promise<string> {
     assert.ok(lj.includes("$('#btnSessAdmin').addEventListener('click', openAdminConsole)"), 'Sessions button is wired');
     assert.ok(!/x-eem-admin|adminToken/.test(sv), 'the page code never handles the token');
     await close(ac.httpServer); await close(up);
+  }
+  // --- Report a problem + Discord placeholder ---
+  {
+    const rd = path.join(dataDir, 'report-case');
+    fs.rmSync(rd, { recursive: true, force: true });
+    fs.mkdirSync(path.join(rd, 'rpt'), { recursive: true });
+    fs.writeFileSync(path.join(rd, 'rpt', 'arma3_x64_2026-10-21_10-00-00.rpt'), 'Version 2.20.1\nadminToken: deadbeefdeadbeefdeadbeefdeadbeef\n');
+    const urls: string[] = [];
+    const rl = createLauncher({ serverUrl: 'http://127.0.0.1:' + eemPort, dataDir: path.join(rd, 'data'), reportsDir: path.join(rd, 'reports'), rptDir: path.join(rd, 'rpt'), eemHome: path.join(rd, 'home'), openUrl: (u) => { urls.push(u); }, openPath: () => { /* no explorer in tests */ } });
+    const rp = await listen(rl.httpServer);
+    const dc = await req(rp, 'POST', '/api/discord/open', {});
+    assert.strictEqual(dc.status, 200, 'discord answers');
+    assert.deepStrictEqual(JSON.parse(dc.body), { ok: false, placeholder: true }, 'the placeholder invite is reported as such');
+    assert.strictEqual(urls.length, 0, 'the placeholder Discord URL opens NO browser, got ' + JSON.stringify(urls));
+    const rep = require('../launcher/src/report.ts');
+    assert.strictEqual(rep.DISCORD_URL, 'https://discord.gg/xxxx', 'the invite is the one placeholder constant');
+    const ljs = fs.readFileSync(path.join(__dirname, '..', 'launcher', 'src', 'ui', 'launcher.js'), 'utf8');
+    assert.ok(!/discord\.gg/.test(ljs), 'the page never carries the invite URL');
+
+    const b = await req(rp, 'POST', '/api/report/build', {});
+    assert.strictEqual(b.status, 200, 'report builds, got ' + b.status + ' ' + b.body);
+    const rb = JSON.parse(b.body) as { path: string; entries: { name: string }[]; issueUrl: string };
+    assert.ok(fs.existsSync(rb.path) && rb.path.startsWith(path.join(rd, 'reports')), 'the zip is in the reports folder');
+    assert.ok(rb.entries.some((e) => e.name === 'REDACTION.txt') && rb.entries.some((e) => e.name.startsWith('logs/arma/')), 'the zip lists REDACTION.txt and the RPT');
+    assert.ok(/^https:\/\/github\.com\/[^/]+\/[^/]+\/issues\/new\?title=/.test(rb.issueUrl) && !rb.issueUrl.includes('deadbeef'), 'the issue link carries no log content');
+    assert.ok(rb.issueUrl.length < 1500, 'the issue link stays short');
+    const iss = await req(rp, 'POST', '/api/report/issue', {});
+    assert.strictEqual(iss.status, 200);
+    assert.strictEqual(urls.length, 1, 'the GitHub issue link opens one URL');
+    // A crash marker left by the extension is offered once, then acknowledged.
+    fs.mkdirSync(path.join(rd, 'home'), { recursive: true });
+    fs.writeFileSync(path.join(rd, 'home', 'crash-pending.txt'), 'pid=1\n');
+    assert.strictEqual(JSON.parse((await req(rp, 'GET', '/api/report/crash')).body).pending, true, 'a pending crash is reported');
+    await req(rp, 'POST', '/api/report/crash/ack', {});
+    assert.strictEqual(JSON.parse((await req(rp, 'GET', '/api/report/crash')).body).pending, false, 'the ack clears it');
+    await close(rl.httpServer);
   }
   for (const s of [lch2.httpServer, lch3.httpServer, eem2.httpServer]) await close(s);
   fs.rmSync(dataDir, { recursive: true, force: true });

@@ -144,8 +144,10 @@ function checkJoin(store: { get(id: string): SessionState | undefined; getByCode
     }
     // Capacity (rejoining clients don't consume a slot).
     const rejoin = typeof msg.clientId === 'string' && session.clients.has(msg.clientId);
-    if (!rejoin && connectedCount(session) >= session.settings.maxPlayers) {
-      return { ok: false, code: 'session-full', detail: `max ${session.settings.maxPlayers} players` };
+    const srvCap = Number((store as { maxPlayersCap?: number }).maxPlayersCap) || 256;
+    const effMax = Math.min(session.settings.maxPlayers, srvCap);
+    if (!rejoin && connectedCount(session) >= effMax) {
+      return { ok: false, code: 'session-full', detail: `max ${effMax} players` };
     }
     // K1: terrain check. Only when the joiner states its worldName (an older
     // client sends none and is let through, exactly as before), and only against
