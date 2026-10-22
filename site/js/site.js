@@ -90,7 +90,7 @@ if (lang === 'fr') setLang('fr'); else D.getElementById('terms');
 var lgb = D.getElementById('lang'); if (lgb) lgb.addEventListener('click', function () { setLang(root.lang === 'fr' ? 'en' : 'fr'); });
 
 /* ---------- version (synced from version.json by the pages workflow) ---------- */
-fetch('version.json').then(function (r) { return r.json(); }).then(function (v) {
+fetch(PFX + 'version.json').then(function (r) { return r.json(); }).then(function (v) {
   if (v && v.addon) D.querySelectorAll('.ver').forEach(function (e) { e.textContent = v.addon; });
 }).catch(function () { /* keep the hardcoded value */ });
 
@@ -98,15 +98,99 @@ fetch('version.json').then(function (r) { return r.json(); }).then(function (v) 
 function openRel() { var h = decodeURIComponent((location.hash || "").slice(1)); var e = h && D.getElementById(h); if (e && e.tagName === "DETAILS") { e.open = true; setTimeout(function () { e.scrollIntoView(); }, 30); } }
 openRel(); addEventListener("hashchange", openRel);
 
-/* ---------- mobile menu ---------- */
+/* ---------- phone menu sheet (built here so every page shares it) ---------- */
 var burger = D.getElementById('burger');
+var dlgEl = D.getElementById('dlg');
+var PFX = '';
 if (burger) {
-  var nv = D.getElementById('nav');
-  var setMenu = function (o) { nv.classList.toggle('open', o); burger.setAttribute('aria-expanded', o ? 'true' : 'false'); };
-  burger.addEventListener('click', function () { setMenu(!nv.classList.contains('open')); });
-  D.querySelectorAll('#mainnav a').forEach(function (a) { a.addEventListener('click', function () { setMenu(false); }); });
-  addEventListener('keydown', function (e) { if (e.key === 'Escape' && nv.classList.contains('open')) { setMenu(false); burger.focus(); } });
-  addEventListener('resize', function () { if (window.innerWidth > 820) setMenu(false); });
+  var brandA = D.querySelector('.brand'), bh = brandA ? brandA.getAttribute('href') : 'index.html#top';
+  PFX = bh.indexOf('../') === 0 ? '../' : '';
+  var onHome = !!D.getElementById('what');
+  var pg = function (p) { return PFX + p; };
+  var sec = function (id) { return onHome ? '#' + id : pg('index.html#' + id); };
+  var ic = function (d) { return '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>'; };
+  var L = function (en, fr) { return '<span class="l-en">' + en + '</span><span class="l-fr">' + fr + '</span>'; };
+  var GROUPS = [
+    [L('Discover', 'Découvrir'), [
+      ['what', sec('what'), L('The project', 'Le projet'), L('What EEM is', 'Ce qu’est EEM'), '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>'],
+      ['features', sec('features'), L('Features', 'Fonctions'), L('Sync, branches, undo', 'Synchro, branches, undo'), '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>'],
+      ['how', sec('how'), L('How it works', 'Fonctionnement'), L('Server, extension, Eden', 'Serveur, extension, Eden'), '<circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="12" r="2.5"/><circle cx="6" cy="18" r="2.5"/><path d="M8.3 7l7.4 4M8.3 17l7.4-4"/>'],
+      ['shots', sec('shots'), L('Screenshots', 'Captures'), L('The app, for real', 'L’appli en vrai'), '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M21 16l-5-5-8 8"/>']
+    ]],
+    [L('Resources', 'Ressources'), [
+      ['docs', pg('docs/index.html'), 'Docs', L('Guides and reference', 'Guides et référence'), '<path d="M4 4h12a3 3 0 013 3v13H7a3 3 0 01-3-3zM8 8h7"/>'],
+      ['tech', pg('tech.html'), L('Technical', 'Technique'), L('Protocol and capacity', 'Protocole et capacité'), '<path d="M8 8l-4 4 4 4M16 8l4 4-4 4M14 5l-4 14"/>'],
+      ['releases', pg('releases.html'), L('Releases', 'Versions'), L('Notes for every version', 'Notes de chaque version'), '<path d="M4 4h16v16H4zM8 9h8M8 13h8M8 17h5"/>'],
+      ['faq', sec('faq'), 'FAQ', L('Quick answers', 'Réponses rapides'), '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 115 0c0 1.7-2.5 2-2.5 4M12 17h.01"/>']
+    ]]
+  ];
+  var chev = '<svg class="chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
+  var h = '<div class="ms-bg" data-close></div><div class="ms-panel" role="dialog" aria-modal="true" aria-labelledby="ms-t" tabindex="-1">' +
+    '<svg class="ms-topo" viewBox="0 0 400 300" preserveAspectRatio="xMidYMax slice" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1"><path d="M-10 250C60 200 90 270 170 230S300 150 410 210"/><path d="M-10 215C60 165 95 235 170 197S300 115 410 175"/><path d="M-10 180C60 130 100 200 170 164S300 80 410 140"/><path d="M-10 145C60 95 105 165 170 131S300 45 410 105"/><path d="M20 110C80 70 120 120 180 98S300 20 410 70"/><ellipse cx="300" cy="230" rx="60" ry="26"/><ellipse cx="300" cy="230" rx="36" ry="14"/></svg>' +
+    '<div class="ms-grab" aria-hidden="true"></div>' +
+    '<div class="ms-head"><h2 id="ms-t">Menu</h2><button type="button" class="ms-x" data-close aria-label="Close"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>' +
+    '<div class="ms-scroll"><a class="ms-dl" href="' + sec('download') + '"><span class="ms-dli">' + ic('<path d="M12 3v12m-5-5l5 5 5-5M4 21h16"/>') + '</span><span class="ms-dlt"><b>' + L('Download', 'Télécharger') + '</b><small>' + L('Installer, zip and mod', 'Installeur, zip et mod') + ' · v<span class="ver">0.4.1</span></small></span>' + chev + '</a>';
+  GROUPS.forEach(function (g) {
+    h += '<p class="ms-lab">' + g[0] + '</p><ul class="ms-list">';
+    g[1].forEach(function (r) { h += '<li><a href="' + r[1] + '" data-k="' + r[0] + '"><span class="ms-ico">' + ic(r[4]) + '</span><span class="ms-txt"><b>' + r[2] + '</b><small>' + r[3] + '</small></span>' + chev + '</a></li>'; });
+    h += '</ul>';
+  });
+  h += '<p class="ms-lab">' + L('Community', 'Communauté') + '</p><div class="ms-tiles">' +
+    '<a href="https://github.com/FreeProject089/EdenEditorMultiplayer" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M12 2C6.5 2 2 6.5 2 12c0 4.4 2.9 8.2 6.800 9.500.5.1.7-.2.7-.5v-1.700c-2.800.6-3.400-1.300-3.400-1.300-.5-1.200-1.100-1.500-1.100-1.500-.9-.6.1-.6.1-.6 1 .1 1.500 1 1.500 1 .9 1.500 2.300 1.100 2.900.8.1-.7.4-1.100.6-1.400-2.200-.3-4.600-1.100-4.600-5 0-1.100.4-2 1-2.700-.1-.3-.4-1.300.1-2.700 0 0 .8-.3 2.700 1a9.400 9.400 0 015 0c1.900-1.300 2.700-1 2.700-1 .5 1.400.2 2.400.1 2.700.6.7 1 1.600 1 2.700 0 3.900-2.400 4.700-4.600 5 .4.3.7.9.7 1.900v2.800c0 .3.2.6.7.5A10 10 0 0022 12c0-5.500-4.500-10-10-10z"/></svg><span>GitHub</span></a>' +
+    '<a class="js-discord" href="https://discord.gg/xxxx"><svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M5 5.5C7 4.2 9 3.8 9 3.8l.5 1c1.6-.3 3.4-.3 5 0l.5-1s2 .4 4 1.7c2 3.5 2.8 7.2 2.5 11.3-1.6 1.2-3.1 1.8-3.1 1.8l-1-1.5c.6-.2 1-.5 1-.5l-.3-.3c-3.3 1.5-7.3 1.5-10.6 0l-.3.3s.4.3 1 .5l-1 1.5S4.1 18 2.5 16.8C2.2 12.7 3 9 5 5.5zM9 10.4a1.6 1.6 0 100 3.2 1.6 1.6 0 000-3.2zm6 0a1.6 1.6 0 100 3.2 1.6 1.6 0 000-3.2z"/></svg><span>Discord</span></a>' +
+    '<a href="' + pg('credits.html') + '" data-k="credits">' + ic('<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M16 5.5a3 3 0 010 5.5M18 14.5c1.8.8 3 2.600 3 5.500"/>') + '<span>' + L('Credits', 'Crédits') + '</span></a></div>' +
+    '<p class="ms-foot">EEM v<span class="ver">0.4.1</span> · ' + L('Independent project, not affiliated with Bohemia Interactive.', 'Projet indépendant, non affilié à Bohemia Interactive.') + '</p></div></div>';
+  var ms = D.createElement('div'); ms.id = 'msheet'; ms.className = 'msheet'; ms.hidden = true; ms.innerHTML = h; D.body.appendChild(ms);
+  burger.setAttribute('aria-controls', 'msheet'); burger.setAttribute('aria-haspopup', 'dialog');
+  var panel = ms.querySelector('.ms-panel'), msOpen = false, msTimer = 0;
+  var curKey = function () {
+    var p = location.pathname;
+    if (/releases\.html$/.test(p)) return 'releases';
+    if (/tech\.html$/.test(p)) return 'tech';
+    if (/credits\.html$/.test(p)) return 'credits';
+    if (/\/docs\//.test(p)) return 'docs';
+    var k = 'what';
+    ['what', 'features', 'how', 'shots', 'faq'].forEach(function (i) { var e = D.getElementById(i); if (e && e.getBoundingClientRect().top < innerHeight * 0.4) k = i; });
+    return k;
+  };
+  var setMenu = function (o, noFocus) {
+    if (o === msOpen) return; msOpen = o; clearTimeout(msTimer);
+    burger.setAttribute('aria-expanded', o ? 'true' : 'false');
+    if (o) {
+      var k = curKey();
+      ms.querySelectorAll('a[data-k]').forEach(function (a) { if (a.getAttribute('data-k') === k) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+      panel.style.transform = ''; ms.hidden = false; void ms.offsetWidth;
+      ms.classList.add('on'); root.classList.add('menu-open');
+      panel.focus();
+    } else {
+      ms.classList.remove('on'); root.classList.remove('menu-open');
+      msTimer = setTimeout(function () { ms.hidden = true; }, RM ? 0 : 300);
+      if (!noFocus) burger.focus();
+    }
+  };
+  burger.addEventListener('click', function () { setMenu(!msOpen); });
+  ms.addEventListener('click', function (e) {
+    var t = e.target;
+    if (t.closest && t.closest('[data-close]')) { setMenu(false); return; }
+    var a = t.closest && t.closest('a'); if (a) setMenu(false, true);
+  });
+  addEventListener('keydown', function (e) {
+    if (!msOpen) return;
+    if (e.key === 'Escape' && (!dlgEl || dlgEl.hidden)) { setMenu(false); return; }
+    if (e.key === 'Tab' && (!dlgEl || dlgEl.hidden)) {
+      var f = ms.querySelectorAll('a[href],button'), first = f[0], last = f[f.length - 1];
+      if (!ms.contains(D.activeElement) || D.activeElement === panel) { e.preventDefault(); (e.shiftKey ? last : first).focus(); }
+      else if (e.shiftKey && D.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && D.activeElement === last) { e.preventDefault(); first.focus(); }
+    }
+  });
+  addEventListener('resize', function () { if (window.innerWidth > 820) setMenu(false, true); });
+  /* swipe down from the grab handle or header closes it */
+  var sy = null, dy = 0;
+  var dragZone = function (t) { return t.closest && (t.closest('.ms-grab') || t.closest('.ms-head')) && !t.closest('.ms-x'); };
+  panel.addEventListener('touchstart', function (e) { sy = dragZone(e.target) ? e.touches[0].clientY : null; dy = 0; if (sy !== null) panel.style.transition = 'none'; }, { passive: true });
+  panel.addEventListener('touchmove', function (e) { if (sy === null) return; dy = Math.max(0, e.touches[0].clientY - sy); panel.style.transform = 'translateY(' + dy + 'px)'; }, { passive: true });
+  panel.addEventListener('touchend', function () { if (sy === null) return; panel.style.transition = ''; if (dy > 90) setMenu(false); else panel.style.transform = ''; sy = null; });
 }
 
 /* ---------- nav + reveal ---------- */
