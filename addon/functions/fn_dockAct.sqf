@@ -244,6 +244,16 @@
         case "exportOpenGo": {
             if ((toLower _arg) in ["yes", "y", "open", "ok"]) then { [] call EEM_fnc_exportOpen; };
         };
+        case "reportProblem": { [false] call EEM_fnc_reportProblem; };
+        case "reportProblemDumps": { [true] call EEM_fnc_reportProblem; };
+        case "reportCrashGo": {
+            if ((toLower _arg) in ["yes", "y", "ok", "collect"]) then {
+                [false] call EEM_fnc_reportProblem;
+            } else {
+                "EEM" callExtension ["crash.ack", []];
+                ["Crash note dismissed. Settings > Report a problem collects the logs any time."] call EEM_fnc_dockNote;
+            };
+        };
         case "backup": { [ "save.backup", createHashMap, "Local backup done" ] call EEM_fnc_dockCall; };
         // ---- settings
         case "prefPeers": { ["peers"] call EEM_fnc_dockPref; };

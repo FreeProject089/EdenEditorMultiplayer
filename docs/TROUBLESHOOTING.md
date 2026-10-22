@@ -210,6 +210,40 @@ la cause.
 
 ---
 
+## Quelque chose a plante : tout recuperer en un clic
+
+Cliquer sur **Signaler un probleme** puis envoyer le zip, au lieu de chercher les fichiers un par un.
+
+| Ou | Comment |
+|---|---|
+| Eden | panneau EEM > Reglages > **Report problem**, ou menu EEM > Aide > **Report a problem...** (la seconde entree ajoute les dumps de plantage) |
+| App | Journaux > **Signaler un probleme** > **Collecter les journaux** ; boutons **Copier le chemin**, **Ouvrir le dossier**, **Ticket GitHub** (titre et environnement seulement, jamais de journal dans l'URL) |
+
+Resultat : `%LOCALAPPDATA%\EEMeports\EEM-report-<date>.zip` (les 10 derniers sont gardes).
+
+```
+README.txt  REDACTION.txt  summary.txt  version.json  mods.txt  settings.json
+startup-checks.json  launch-intents.log  crash-marker.txt
+logs/arma/<3 derniers>.rpt          en entier
+logs/arma/crash-dumps.txt           .mdmp/.bidmp des 24 h, par nom
+logs/eem-extension.log  logs/eem-launcher.log  logs/eem-server.log.tail
+dumps/                              seulement si "inclure les dumps"
+```
+
+Toujours masques : jetons admin, jetons de reconnexion, mots de passe (`token`, `password`, `secret`,
+`ticket`, `Authorization`/`Bearer`, `user:pass@` dans une URL, toute suite de 32 chiffres hexadecimaux). Le nom
+d'utilisateur Windows dans `Users\<nom>` devient `%USER%`. Les URL de serveur sont gardees. `REDACTION.txt` donne le compte.
+
+**Marqueur de plantage.** L'extension ecrit `%LOCALAPPDATA%\EEM\sessions\<pid>.run` au demarrage et le supprime a la
+sortie propre. S'il reste au demarrage suivant, `crash-pending.txt` est cree et le dock (et l'app) proposent "EEM a detecte un
+plantage la derniere fois, collecter les journaux ?". Un arret force par le Gestionnaire des taches produit la meme proposition.
+Si la proposition revient a chaque fois : supprimer `%LOCALAPPDATA%\EEM\crash-pending.txt` et `...\sessions\*.run`.
+
+**Le bouton dit que l'extension n'est pas chargee** : voir "BattlEye a bloque l'extension" plus haut ; envoyer alors le `.rpt` le
+plus recent de `%LOCALAPPDATA%\Arma 3`. **`error:no-tar`** : le zip est fait par `tar.exe` de Windows (Windows 10 1803 ou plus).
+
+---
+
 ## Où est le journal
 
 | Journal | Chemin |

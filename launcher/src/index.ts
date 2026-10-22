@@ -104,6 +104,10 @@ interface LauncherOpts {
   adminTokenDir?: string;
   /** Puts text on the clipboard. Tests inject a recorder; production uses clip / pbcopy / xclip. */
   copyText?: (text: string) => boolean;
+  /** Where "Report a problem" writes its zip. Default %LOCALAPPDATA%\EEMeports. */
+  reportsDir?: string;
+  /** Where the crash marker lives. Default %LOCALAPPDATA%\EEM. */
+  eemHome?: string;
   /** Process spawner. Tests inject a recorder; production uses child_process. */
   spawn?: SpawnFn;
   /** Opens a URL in the default browser. Tests inject a recorder. */
@@ -568,6 +572,9 @@ function createLauncher(opts?: LauncherOpts): {
     if (process.platform === 'win32') run('explorer.exe', [target], false);
     else run(process.platform === 'darwin' ? 'open' : 'xdg-open', [target], false);
   });
+
+  let lastReport = '';
+  const eemHomeDir = (): string => o.eemHome || path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'EEM');
 
   // ---- response helpers ------------------------------------------------------
   function json(res: ServerResponse, status: number, obj: unknown): void {
@@ -1366,6 +1373,14 @@ function createLauncher(opts?: LauncherOpts): {
     }
     const w = writeIntent(profile, intent);
     if (!w.ok) return { ok: false, createdAt: 0, error: 'intent-failed', detail: String(w.error) };
+    // History for "Report a problem". The order file is deleted by the game when read,
+    // so without this line nobody can tell afterwards what the game was told to do.
+    // Secrets (ticket, join code) are not written.
+    try {
+      const keep: Record<string, unknown> = Object.assign({ at: new Date(now).toISOString(), profile }, intent);
+      delete keep.ticket; delete keep.code;
+      fs.appendFileSync(path.join(config.dataDir, 'launch-intents.log'), JSON.stringify(keep) + '\n');
+    } catch (_) { /* history is best effort */ }
     return { ok: true, createdAt: now };
   }
 
@@ -2558,6 +2573,79 @@ function createLauncher(opts?: LauncherOpts): {
       } catch (e) {
         json(res, 500, { error: 'open-failed', detail: e instanceof Error ? e.message : String(e) });
       }
+      return;
+    }
+
+    // ---- report a problem: one zip with the logs, secrets masked ---------------------
+    // The request never names a path: the zip goes to one folder, resolved here.
+    if (p === '/api/report/build' && method === 'POST') {
+      const body = (await readBody(req)) as { includeDumps?: unknown };
+      const rep = require('./report.ts');
+      const st = mods.readState(config.dataDir);
+      const modLines: string[] = [];
+      try {
+        for (const m of (st.mods || []) as { name?: string; folder?: string; workshopId?: string; enabled?: boolean }[]) modLines.push(`${m.enabled ? '[x]' : '[ ]'} ${m.name || m.folder || '?'} ${m.workshopId || ''}`.trim());
+      } catch (_) { /* no mod state */ }
+      const r = rep.build({
+        outDir: o.reportsDir, dataDir: config.dataDir, rptDir: rptDirectory() || (o.reportsDir ? path.join(o.reportsDir, 'no-arma') : undefined),
+        localAppData: o.eemHome ? path.dirname(o.eemHome) : undefined,
+        includeDumps: body.includeDumps === true, source: 'app', mods: modLines, startup: startupState
+      });
+      if (!r.ok) { json(res, 500, { error: 'report-failed', detail: String(r.error) }); return; }
+      lastReport = r.path;
+      log.info('launcher.report_built', { name: r.name, size: r.size });
+      let ver = '';
+      try { ver = JSON.parse(fs.readFileSync(path.join(repoRoot, 'version.json'), 'utf8')).addon; } catch (_) { /* not shipped */ }
+      json(res, 200, { ok: true, name: r.name, path: r.path, dir: path.dirname(r.path), size: r.size, entries: r.entries, redactions: r.redactions, issueUrl: rep.issueUrl(rep.REPO_URL, { version: ver, reportName: r.name }) });
+      return;
+    }
+    if (p === '/api/report/open' && method === 'POST') {
+      const body = (await readBody(req)) as { target?: unknown };
+      const rep = require('./report.ts');
+      const dir = o.reportsDir || rep.reportsDir();
+      if (!fs.existsSync(dir)) { json(res, 404, { error: 'no-such-folder' }); return; }
+      if (body.target === 'file' && lastReport && fs.existsSync(lastReport) && process.platform === 'win32') {
+        // Explorer with the zip selected. The path was produced by build() above.
+        run('explorer.exe', ['/select,' + lastReport], false);
+      } else openPath(dir);
+      json(res, 200, { ok: true, dir });
+      return;
+    }
+    if (p === '/api/report/copy' && method === 'POST') {
+      if (!lastReport) { json(res, 404, { error: 'no-report-yet' }); return; }
+      let ok = false;
+      try { ok = copyText(lastReport); } catch (_) { ok = false; }
+      json(res, ok ? 200 : 500, { ok, path: lastReport });
+      return;
+    }
+    if (p === '/api/report/issue' && method === 'POST') {
+      const rep = require('./report.ts');
+      let ver = '';
+      try { ver = JSON.parse(fs.readFileSync(path.join(repoRoot, 'version.json'), 'utf8')).addon; } catch (_) { /* not shipped */ }
+      const url = rep.issueUrl(rep.REPO_URL, { version: ver, reportName: lastReport ? path.basename(lastReport) : '' });
+      openUrl(url);
+      json(res, 200, { ok: true });
+      return;
+    }
+    // Discord. The invite is a placeholder until one exists: then NOTHING is opened and the
+    // page shows its own "no Discord for now" modal.
+    if (p === '/api/discord/open' && method === 'POST') {
+      const rep = require('./report.ts');
+      if (!rep.discordReady()) { json(res, 200, { ok: false, placeholder: true }); return; }
+      openUrl(rep.DISCORD_URL);
+      json(res, 200, { ok: true });
+      return;
+    }
+    // The extension leaves crash-pending.txt when the last game session did not end cleanly.
+    if (p === '/api/report/crash' && method === 'GET') {
+      let info = '';
+      try { info = String(fs.readFileSync(path.join(eemHomeDir(), 'crash-pending.txt'), 'utf8')).slice(0, 2000); } catch (_) { info = ''; }
+      json(res, 200, { pending: info !== '', info });
+      return;
+    }
+    if (p === '/api/report/crash/ack' && method === 'POST') {
+      try { fs.unlinkSync(path.join(eemHomeDir(), 'crash-pending.txt')); } catch (_) { /* already gone */ }
+      json(res, 200, { ok: true });
       return;
     }
 

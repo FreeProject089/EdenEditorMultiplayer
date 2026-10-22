@@ -25,6 +25,13 @@
 //   export.start(sessionId)                 -> "ok|started" | "error:<reason>"   history archive -> %LOCALAPPDATA%\EEM\exports
 //   export.status()                         -> "idle" | "running" | "done|<json>|<bytes>|<md>" | "error:<reason>"
 //   export.open() / export.dir()            -> opens / returns that folder
+//   report.bundle(dumps, settings, armaBuild, mods, versions) -> "ok|started" | "error:<reason>"
+//                                              "Report a problem": a redacted zip of the Arma reports and EEM
+//                                              logs in %LOCALAPPDATA%\EEM\reports (see the block "Report a problem")
+//   report.status()                         -> "idle" | "running" | "done|<zip>|<bytes>|<entries>" | "error:<reason>"
+//   report.open() / report.dir()            -> Explorer on the zip / the folder
+//   report.redact(text)                     -> the text with secrets masked (test hook)
+//   crash.pending() / crash.ack()           -> text of the "last session did not end cleanly" note / delete it
 //   disconnect()                            -> "ok"
 //   state()                                 -> "<up|down|stopped>|<queued frames>|<last reason>"
 //                                              (truth about the SOCKET: connect() only starts the
@@ -51,6 +58,7 @@
 #include <winhttp.h>
 #include <bcrypt.h>
 
+#include <algorithm>
 #include <atomic>
 #include <condition_variable>
 #include <chrono>
@@ -1324,14 +1332,557 @@ static std::string exportOpen() {
     return ((INT_PTR)r > 32) ? "ok" : "error:shell";
 }
 
+// ---------------- "Report a problem": one zip with the logs, secrets masked --------------------
+// report.bundle(includeDumps, settings, armaBuild, mods, versions)  -> "ok|started" | "error:<reason>"
+// report.status()   idle | running | done|<zip path>|<bytes>|<entries> | error:<reason>
+// report.open()     opens Explorer with the zip selected (or the folder)
+// report.dir()      %LOCALAPPDATA%\EEM\reports
+// report.redact(text)   the redaction of one text (test hook; same rules as the bundle)
+// crash.pending()   "" | the text of crash-pending.txt (a previous game session did not end cleanly)
+// crash.ack()       deletes crash-pending.txt
+//
+// The same bundle is built by the launcher (launcher/src/report.ts). Layout and redaction rules are
+// the same on purpose; tests/report_redaction.fixtures.json is run through both.
+//
+// WHAT IT WILL WRITE, AND WHERE. A staging folder under %TEMP% (removed afterwards) and ONE zip
+// named EEM-report-<YYYYMMDD-HHMMSS>.zip in %LOCALAPPDATA%\EEM\reports. Names are built here, never
+// taken from SQF; SQF supplies only text that ends up INSIDE files. The zip is made by the system
+// tar.exe (bsdtar, Windows 10 1803+): no compression code in this DLL.
+//
+// REDACTION (always on, every text file; crash dumps are never added unless includeDumps = 1, and
+// then they are copied raw and the bundle says so):
+//   secret-key   value after token / password / passwd / passphrase / secret / ticket / authorization
+//   bearer       value after "Bearer"
+//   url-userinfo user:password@ in a URL
+//   long-hex     32 or more hex digits
+//   user-name    the account name in Users\<name>
+static std::mutex g_rpMu;
+static std::string g_rpState = "idle";
+static std::atomic<bool> g_rpBusy{false};
+static void rpSet(const std::string &v) { std::lock_guard<std::mutex> lk(g_rpMu); g_rpState = v; }
+
+struct RpCounts { int secret = 0, bearer = 0, userinfo = 0, hex = 0, user = 0; };
+
+static bool rpWs(char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\f' || c == '\v'; }
+static bool rpWord(char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; }
+static bool rpHexC(char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'); }
+static char rpLow(char c) { return (c >= 'A' && c <= 'Z') ? (char)(c + 32) : c; }
+static bool rpIs(const std::string &s, size_t at, const char *w) {
+    size_t n = strlen(w);
+    if (at + n > s.size()) return false;
+    for (size_t i = 0; i < n; i++) if (rpLow(s[at + i]) != w[i]) return false;
+    return true;
+}
+static bool rpQuote(char c) { return c == '"' || c == '\''; }
+
+// value after a secret key. Mirrors RE_KV in launcher/src/report.ts.
+static std::string rpKeyValue(const std::string &l, RpCounts &c) {
+    static const char *keys[] = { "token", "password", "passwd", "passphrase", "secret", "ticket", "authorization" };
+    std::string out;
+    size_t i = 0;
+    while (i < l.size()) {
+        size_t klen = 0;
+        for (const char *k : keys) { if (rpIs(l, i, k)) { klen = strlen(k); break; } }
+        if (!klen) { out += l[i++]; continue; }
+        size_t p = i + klen;
+        if (p < l.size() && l[p] == '\\') p++;
+        if (p < l.size() && rpQuote(l[p])) p++;
+        size_t sepStart = p;
+        while (p < l.size() && rpWs(l[p])) p++;
+        if (!(p < l.size() && (l[p] == ':' || l[p] == '='))) { out += l[i++]; continue; }
+        p++;
+        while (p < l.size() && rpWs(l[p])) p++;
+        if (p < l.size() && l[p] == '\\') p++;
+        if (p < l.size() && rpQuote(l[p])) p++;
+        size_t headEnd = p;
+        auto isVal = [&](char ch) { return !(rpQuote(ch) || rpWs(ch) || ch == ',' || ch == '&' || ch == ';' || ch == '}' || ch == ']' || ch == ')' || ch == '\\'); };
+        size_t v = p;
+        // optional "Bearer<ws>+" before the value
+        if (rpIs(l, v, "bearer") && v + 6 < l.size() && rpWs(l[v + 6])) {
+            size_t b = v + 6;
+            while (b < l.size() && rpWs(l[b])) b++;
+            if (b < l.size() && isVal(l[b])) { headEnd = b; v = b; }
+        }
+        size_t e = v;
+        while (e < l.size() && isVal(l[e])) e++;
+        (void)sepStart;
+        if (e == v) { out += l[i++]; continue; }
+        out.append(l, i, headEnd - i);
+        out += "***";
+        c.secret++;
+        i = e;
+    }
+    return out;
+}
+static std::string rpBearer(const std::string &l, RpCounts &c) {
+    std::string out;
+    size_t i = 0;
+    while (i < l.size()) {
+        if ((i == 0 || !rpWord(l[i - 1])) && rpIs(l, i, "bearer") && i + 6 < l.size() && rpWs(l[i + 6])) {
+            size_t p = i + 6;
+            while (p < l.size() && rpWs(l[p])) p++;
+            size_t v = p;
+            while (p < l.size() && (rpWord(l[p]) || l[p] == '.' || l[p] == '~' || l[p] == '+' || l[p] == '/' || l[p] == '=' || l[p] == '-')) p++;
+            if (p - v >= 8) { out.append(l, i, v - i); out += "***"; c.bearer++; i = p; continue; }
+        }
+        out += l[i++];
+    }
+    return out;
+}
+static std::string rpUserinfo(const std::string &l, RpCounts &c) {
+    std::string out;
+    size_t i = 0;
+    while (i < l.size()) {
+        if (l.compare(i, 3, "://") == 0) {
+            size_t j = i + 3;
+            bool colon = false;
+            while (j < l.size() && l[j] != '/' && !rpWs(l[j]) && l[j] != '@' && !rpQuote(l[j])) { if (l[j] == ':') colon = true; j++; }
+            if (j < l.size() && l[j] == '@' && j > i + 3 && colon) { out += "://***@"; c.userinfo++; i = j + 1; continue; }
+        }
+        out += l[i++];
+    }
+    return out;
+}
+static std::string rpHex(const std::string &l, RpCounts &c) {
+    std::string out;
+    size_t i = 0;
+    while (i < l.size()) {
+        if (rpHexC(l[i])) {
+            size_t j = i;
+            while (j < l.size() && rpHexC(l[j])) j++;
+            if (j - i >= 32) { out += "<hex-masked>"; c.hex++; } else out.append(l, i, j - i);
+            i = j;
+            continue;
+        }
+        out += l[i++];
+    }
+    return out;
+}
+static std::string rpUsers(const std::string &l, RpCounts &c) {
+    std::string out;
+    size_t i = 0;
+    while (i < l.size()) {
+        if ((i == 0 || !rpWord(l[i - 1])) && rpIs(l, i, "users")) {
+            size_t p = i + 5;
+            size_t s0 = p;
+            while (p < l.size() && (l[p] == '\\' || l[p] == '/')) p++;
+            if (p > s0) {
+                size_t n0 = p;
+                while (p < l.size() && !(l[p] == '\\' || l[p] == '/' || rpQuote(l[p]) || rpWs(l[p]) || l[p] == ':' || l[p] == '*' || l[p] == '?' || l[p] == '<' || l[p] == '>' || l[p] == '|')) p++;
+                if (p > n0) { out.append(l, i, n0 - i); out += "%USER%"; c.user++; i = p; continue; }
+            }
+        }
+        out += l[i++];
+    }
+    return out;
+}
+static std::string rpLine(std::string l, RpCounts &c, const std::vector<std::string> &lits) {
+    for (const std::string &s : lits) {
+        size_t at = 0; bool hit = false;
+        while ((at = l.find(s, at)) != std::string::npos) { l.replace(at, s.size(), "***"); at += 3; hit = true; }
+        if (hit) c.secret++;
+    }
+    l = rpKeyValue(l, c);
+    l = rpBearer(l, c);
+    l = rpUserinfo(l, c);
+    l = rpHex(l, c);
+    l = rpUsers(l, c);
+    return l;
+}
+static std::string rpText(const std::string &t, RpCounts &c, const std::vector<std::string> &lits) {
+    std::string out;
+    out.reserve(t.size());
+    size_t i = 0;
+    while (i <= t.size()) {
+        size_t nl = t.find('\n', i);
+        size_t end = nl == std::string::npos ? t.size() : nl;
+        out += rpLine(t.substr(i, end - i), c, lits);
+        if (nl == std::string::npos) break;
+        out += '\n';
+        i = nl + 1;
+    }
+    return out;
+}
+
+static bool rpMkdirs(const std::string &p) {
+    if (p.empty()) return false;
+    if (GetFileAttributesA(p.c_str()) != INVALID_FILE_ATTRIBUTES) return true;
+    size_t k = p.find_last_of("\\/");
+    if (k != std::string::npos && k > 2) rpMkdirs(p.substr(0, k));
+    return CreateDirectoryA(p.c_str(), nullptr) != 0 || GetLastError() == ERROR_ALREADY_EXISTS;
+}
+static bool rpReadTail(const std::string &f, size_t cap, std::string &out, bool &trunc) {
+    HANDLE h = CreateFileA(f.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    LARGE_INTEGER sz; GetFileSizeEx(h, &sz);
+    uint64_t span = (uint64_t)sz.QuadPart > cap ? cap : (uint64_t)sz.QuadPart;
+    trunc = (uint64_t)sz.QuadPart > span;
+    LARGE_INTEGER off; off.QuadPart = sz.QuadPart - (long long)span;
+    SetFilePointerEx(h, off, nullptr, FILE_BEGIN);
+    out.assign((size_t)span, '\0');
+    size_t got = 0;
+    while (got < span) {
+        DWORD n = 0;
+        if (!ReadFile(h, &out[got], (DWORD)((span - got) > (1u << 24) ? (1u << 24) : (span - got)), &n, nullptr) || n == 0) break;
+        got += n;
+    }
+    out.resize(got);
+    CloseHandle(h);
+    return true;
+}
+static bool rpWrite(const std::string &f, const std::string &data) {
+    size_t k = f.find_last_of("\\/");
+    if (k != std::string::npos) rpMkdirs(f.substr(0, k));
+    HANDLE h = CreateFileA(f.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    size_t put = 0;
+    while (put < data.size()) {
+        DWORD n = 0;
+        if (!WriteFile(h, data.data() + put, (DWORD)((data.size() - put) > (1u << 24) ? (1u << 24) : (data.size() - put)), &n, nullptr) || n == 0) break;
+        put += n;
+    }
+    CloseHandle(h);
+    return put == data.size();
+}
+static std::string rpLastLines(const std::string &t, int n) {
+    size_t pos = t.size();
+    int seen = 0;
+    while (pos > 0 && seen < n) {
+        size_t k = t.rfind('\n', pos - 1);
+        if (k == std::string::npos) { pos = 0; break; }
+        pos = k;
+        seen++;
+        if (seen == n) { pos = k + 1; break; }
+    }
+    if (seen < n) pos = 0;
+    return t.substr(pos);
+}
+struct RpFile { std::string path, name; uint64_t mtime; uint64_t size; };
+static std::vector<RpFile> rpNewest(const std::string &dir, const char *ext1, const char *ext2, size_t limit) {
+    std::vector<RpFile> v;
+    WIN32_FIND_DATAA fd;
+    HANDLE h = FindFirstFileA((dir + "\\*").c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE) return v;
+    do {
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+        std::string n = fd.cFileName, low;
+        for (char ch : n) low += rpLow(ch);
+        auto ends = [&](const char *e) { size_t L = strlen(e); return e[0] && low.size() >= L && low.compare(low.size() - L, L, e) == 0; };
+        if (!(ends(ext1) || (ext2 && ends(ext2)))) continue;
+        RpFile f; f.path = dir + "\\" + n; f.name = n;
+        f.mtime = ((uint64_t)fd.ftLastWriteTime.dwHighDateTime << 32) | fd.ftLastWriteTime.dwLowDateTime;
+        f.size = ((uint64_t)fd.nFileSizeHigh << 32) | fd.nFileSizeLow;
+        v.push_back(f);
+    } while (FindNextFileA(h, &fd));
+    FindClose(h);
+    std::sort(v.begin(), v.end(), [](const RpFile &a, const RpFile &b) { return a.mtime > b.mtime; });
+    if (v.size() > limit) v.resize(limit);
+    return v;
+}
+static void rpRmTree(const std::string &dir) {
+    WIN32_FIND_DATAA fd;
+    HANDLE h = FindFirstFileA((dir + "\\*").c_str(), &fd);
+    if (h != INVALID_HANDLE_VALUE) {
+        do {
+            std::string n = fd.cFileName;
+            if (n == "." || n == "..") continue;
+            std::string p = dir + "\\" + n;
+            if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) { if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) rpRmTree(p); }
+            else { SetFileAttributesA(p.c_str(), FILE_ATTRIBUTE_NORMAL); DeleteFileA(p.c_str()); }
+        } while (FindNextFileA(h, &fd));
+        FindClose(h);
+    }
+    RemoveDirectoryA(dir.c_str());
+}
+static std::string rpStamp() {
+    SYSTEMTIME st; GetLocalTime(&st);
+    char b[32]; sprintf_s(b, "%04d%02d%02d-%02d%02d%02d", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
+    return b;
+}
+static std::string rpReportsDir(bool create) {
+    std::string la = envVar("LOCALAPPDATA");
+    if (la.empty()) return "";
+    std::string d = la + "\\EEM\\reports";
+    if (create) rpMkdirs(d);
+    return d;
+}
+// Arma marshals string args SQF-literal style: "..." with inner quotes doubled.
+static std::string rpUnwrap(const std::string &a) {
+    if (a.size() >= 2 && a.front() == '"' && a.back() == '"') {
+        std::string in = a.substr(1, a.size() - 2), un;
+        for (size_t i = 0; i < in.size(); i++) { if (in[i] == '"' && i + 1 < in.size() && in[i + 1] == '"') { un += '"'; i++; } else un += in[i]; }
+        return un;
+    }
+    return a;
+}
+// "key=value" lines -> a flat JSON object of strings.
+static std::string rpKvJson(const std::string &t) {
+    std::string o = "{";
+    bool first = true;
+    size_t i = 0;
+    while (i < t.size()) {
+        size_t nl = t.find('\n', i);
+        std::string ln = t.substr(i, (nl == std::string::npos ? t.size() : nl) - i);
+        i = nl == std::string::npos ? t.size() : nl + 1;
+        while (!ln.empty() && ln.back() == '\r') ln.pop_back();
+        size_t eq = ln.find('=');
+        if (eq == std::string::npos || eq == 0) continue;
+        if (!first) o += ",";
+        first = false;
+        o += "\"" + jsonEscape(ln.substr(0, eq)) + "\":\"" + jsonEscape(ln.substr(eq + 1)) + "\"";
+    }
+    return o + "}\n";
+}
+
+static const char *kRpRules[][2] = {
+    { "secret-key", "value after token / password / passwd / passphrase / secret / ticket / authorization" },
+    { "bearer", "value after \"Bearer\"" },
+    { "url-userinfo", "user:password@ part of a URL" },
+    { "long-hex", "runs of 32 or more hex digits (admin tokens, resume tokens, hashes)" },
+    { "user-name", "the account name in Users\\<name> paths" }
+};
+static const size_t kRpMax = 128u * 1024u * 1024u;
+
+static void reportWorker(bool dumps, std::string settings, std::string armaBuild, std::string mods, std::string versions) {
+    std::string la = envVar("LOCALAPPDATA");
+    std::string tmpd = envVar("TEMP");
+    if (la.empty() || tmpd.empty()) { rpSet("error:no-localappdata"); g_rpBusy.store(false); return; }
+    std::string stage = tmpd + "\\eem-report-" + std::to_string(GetCurrentProcessId()) + "-" + rpStamp();
+    rpRmTree(stage);
+    if (!rpMkdirs(stage)) { rpSet("error:stage"); g_rpBusy.store(false); return; }
+    RpCounts cnt;
+    std::vector<std::string> lits;
+    { std::string t; bool tr; if (rpReadTail(la + "\\EEM\\local-server.token", 256, t, tr)) { while (!t.empty() && rpWs(t.back())) t.pop_back(); if (t.size() >= 6) lits.push_back(t); } }
+    { std::lock_guard<std::mutex> lk(g_mu); if (g_resumeToken.size() >= 6) lits.push_back(g_resumeToken); }
+    std::vector<std::string> names;
+    std::vector<std::string> notes;
+    auto put = [&](const std::string &name, const std::string &body) {
+        std::string f = stage + "\\" + name;
+        for (char &ch : f) if (ch == '/') ch = '\\';
+        if (rpWrite(f, rpText(body, cnt, lits))) names.push_back(name);
+    };
+    auto putFile = [&](const std::string &name, const std::string &src, int tail) {
+        std::string t; bool tr = false;
+        if (!rpReadTail(src, kRpMax, t, tr)) return false;
+        if (tail > 0) t = rpLastLines(t, tail);
+        if (tr) { t = "[EEM report: only the last " + std::to_string(kRpMax) + " bytes were kept]\n" + t; notes.push_back(name + ": truncated to the last " + std::to_string(kRpMax) + " bytes"); }
+        put(name, t);
+        return true;
+    };
+
+    std::string armaDir = la + "\\Arma 3";
+    std::vector<RpFile> rpts = rpNewest(armaDir, ".rpt", nullptr, 3);
+    std::string rptNames;
+    for (size_t i = 0; i < rpts.size(); i++) {
+        putFile("logs/arma/" + rpts[i].name, rpts[i].path, 0);
+        rptNames += (i ? ", " : "") + rpts[i].name;
+        if (i == 0 && armaBuild.empty()) {
+            FILE *fp = nullptr;
+            if (fopen_s(&fp, rpts[i].path.c_str(), "rb") == 0 && fp) {
+                char b[8192]; size_t n = fread(b, 1, sizeof(b), fp); fclose(fp);
+                std::string h(b, n);
+                size_t v = h.find("Version ");
+                if (v != std::string::npos) { size_t e = v + 8; while (e < h.size() && !rpWs(h[e])) e++; armaBuild = h.substr(v + 8, e - v - 8); }
+            }
+        }
+    }
+    // Dumps of the last 24 h: names only, unless asked.
+    FILETIME nowFt; GetSystemTimeAsFileTime(&nowFt);
+    uint64_t now = ((uint64_t)nowFt.dwHighDateTime << 32) | nowFt.dwLowDateTime;
+    std::vector<RpFile> dl = rpNewest(armaDir, ".mdmp", ".bidmp", 50);
+    std::string dlist; int ndump = 0;
+    for (const RpFile &d : dl) {
+        if (now - d.mtime > 24ull * 3600ull * 10000000ull) continue;
+        ndump++;
+        dlist += d.name + "\t" + std::to_string(d.size) + " bytes\n";
+        if (dumps) {
+            std::string dst = stage + "\\dumps\\" + d.name;
+            rpMkdirs(stage + "\\dumps");
+            if (CopyFileA(d.path.c_str(), dst.c_str(), FALSE)) names.push_back("dumps/" + d.name);
+        }
+    }
+    put("logs/arma/crash-dumps.txt", ndump ? dlist + (dumps ? "(included under dumps/)\n" : "(not included: tick \"include crash dumps\" to add them)\n") : std::string("no .mdmp / .bidmp in the last 24 h\n"));
+
+    putFile("logs/eem-extension.log", tmpd + "\\EEM_traffic.log", 0);
+    std::string data = envVar("EEM_DATA");
+    if (data.empty()) { std::string up = envVar("USERPROFILE"); if (!up.empty()) data = up + "\\EEM\\data"; }
+    if (!data.empty()) {
+        putFile("logs/eem-launcher.log", data + "\\eem-launcher.log", 0);
+        putFile("logs/eem-launcher.log.1", data + "\\eem-launcher.log.1", 0);
+        putFile("launch-intents.log", data + "\\launch-intents.log", 0);
+        putFile("logs/eem-server.log.tail", data + "\\eem-server.log", 2000) || putFile("logs/eem-server.log.tail", la + "\\EEM\\local-server\\eem-server.log", 2000);
+    } else putFile("logs/eem-server.log.tail", la + "\\EEM\\local-server\\eem-server.log", 2000);
+
+    // What Eden told us: versions, mods, settings.
+    put("version.json", rpKvJson(versions));
+    put("settings.json", rpKvJson(settings));
+    put("mods.txt", mods.empty() ? std::string("(no mod list available)\n") : mods + "\n");
+    { std::string m; bool tr; if (rpReadTail(la + "\\EEM\\crash-pending.txt", 4096, m, tr)) put("crash-marker.txt", m); else put("crash-marker.txt", "no pending crash marker\n"); }
+    OSVERSIONINFOEXW ov; ZeroMemory(&ov, sizeof(ov));
+    std::string osv = "Windows";
+    {
+        typedef LONG (WINAPI *RtlGetVersionFn)(OSVERSIONINFOEXW *);
+        HMODULE nt = GetModuleHandleW(L"ntdll.dll");
+        RtlGetVersionFn fn = nt ? (RtlGetVersionFn)GetProcAddress(nt, "RtlGetVersion") : nullptr;
+        ov.dwOSVersionInfoSize = sizeof(ov);
+        if (fn && fn(&ov) == 0) osv = "Windows " + std::to_string(ov.dwMajorVersion) + "." + std::to_string(ov.dwMinorVersion) + " build " + std::to_string(ov.dwBuildNumber);
+    }
+    put("summary.txt", "EEM problem report\ncreated: " + rpStamp() + " (local time)\nbuilt by: eden\nos: " + osv + " x64\narma build: " + (armaBuild.empty() ? std::string("unknown") : armaBuild) +
+        "\nrpt files: " + rptNames + "\ncrash dumps (24 h): " + std::to_string(ndump) + (dumps ? " (included)" : " (listed by name only)") + "\n");
+    put("README.txt", "This archive was made by EEM \"Report a problem\".\nSend the whole .zip to the person who asked for it (a GitHub issue, Discord).\nNothing was uploaded: the file only exists on your disk.\nSecrets were masked before they were written here: see REDACTION.txt.\n");
+    {
+        std::string red = "EEM redaction report\n\nAlways masked in every text file of this archive:\n";
+        int counts[5] = { cnt.secret, cnt.bearer, cnt.userinfo, cnt.hex, cnt.user };
+        for (int i = 0; i < 5; i++) red += std::string(" - ") + kRpRules[i][0] + ": " + kRpRules[i][1] + "  (" + std::to_string(counts[i]) + " replaced)\n";
+        red += "Kept on purpose: server URLs (host, port, path).\n";
+        red += dumps ? "WARNING: dumps/ holds raw crash dumps. They are NOT redacted and can contain memory (paths, names, tokens).\n" : "Crash dumps are listed by name only; none are included.\n";
+        for (const std::string &n : notes) red += n + "\n";
+        rpWrite(stage + "\\REDACTION.txt", red);
+        names.push_back("REDACTION.txt");
+    }
+
+    std::string outDir = rpReportsDir(true);
+    std::string zip = outDir + "\\EEM-report-" + rpStamp() + ".zip";
+    DeleteFileA(zip.c_str());
+    // tar.exe from System32 only (never PATH): the system's own bsdtar writes the zip.
+    char sysd[MAX_PATH] = {0};
+    GetSystemDirectoryA(sysd, MAX_PATH);
+    std::string tar = std::string(sysd) + "\\tar.exe";
+    if (!fileExists(tar)) { rpRmTree(stage); rpSet("error:no-tar"); g_rpBusy.store(false); return; }
+    std::string cmd = "\"" + tar + "\" -a -c -f \"" + zip + "\" -C \"" + stage + "\"";
+    { // top-level entries by name, so the zip holds "logs/..." and not "./logs/..."
+      std::vector<std::string> tops;
+      for (const std::string &n : names) { size_t k = n.find('/'); std::string t = k == std::string::npos ? n : n.substr(0, k); if (std::find(tops.begin(), tops.end(), t) == tops.end()) tops.push_back(t); }
+      for (const std::string &t : tops) cmd += " \"" + t + "\"";
+    }
+    STARTUPINFOA si; ZeroMemory(&si, sizeof(si)); si.cb = sizeof(si); si.dwFlags = STARTF_USESHOWWINDOW; si.wShowWindow = SW_HIDE;
+    PROCESS_INFORMATION pi; ZeroMemory(&pi, sizeof(pi));
+    std::vector<char> cl(cmd.begin(), cmd.end()); cl.push_back('\0');
+    if (!CreateProcessA(nullptr, cl.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) { rpRmTree(stage); rpSet("error:tar-start"); g_rpBusy.store(false); return; }
+    DWORD w = WaitForSingleObject(pi.hProcess, 300000);
+    DWORD code = 1;
+    if (w == WAIT_OBJECT_0) GetExitCodeProcess(pi.hProcess, &code); else TerminateProcess(pi.hProcess, 1);
+    CloseHandle(pi.hProcess); CloseHandle(pi.hThread);
+    rpRmTree(stage);
+    if (code != 0 || !fileExists(zip)) { DeleteFileA(zip.c_str()); rpSet("error:tar-failed"); g_rpBusy.store(false); return; }
+    // keep the newest 10
+    std::vector<RpFile> old = rpNewest(outDir, ".zip", nullptr, 1000);
+    for (size_t i = 10; i < old.size(); i++) DeleteFileA(old[i].path.c_str());
+    WIN32_FILE_ATTRIBUTE_DATA ad; uint64_t zs = 0;
+    if (GetFileAttributesExA(zip.c_str(), GetFileExInfoStandard, &ad)) zs = ((uint64_t)ad.nFileSizeHigh << 32) | ad.nFileSizeLow;
+    std::string list;
+    for (size_t i = 0; i < names.size(); i++) list += (i ? "," : "") + names[i];
+    rpSet("done|" + zip + "|" + std::to_string(zs) + "|" + list);
+    logLine("INFO", "report built " + zip);
+    g_rpBusy.store(false);
+}
+
+static std::string reportStart(bool dumps, const std::string &settings, const std::string &armaBuild, const std::string &mods, const std::string &versions) {
+    bool expected = false;
+    if (!g_rpBusy.compare_exchange_strong(expected, true)) return "error:busy";
+    rpSet("running");
+    std::thread(reportWorker, dumps, settings, armaBuild, mods, versions).detach();
+    return "ok|started";
+}
+static std::string reportStatus() { std::lock_guard<std::mutex> lk(g_rpMu); return g_rpState; }
+static std::string reportOpen() {
+    std::string st = reportStatus();
+    std::string zip;
+    if (st.compare(0, 5, "done|") == 0) { size_t e = st.find('|', 5); zip = st.substr(5, e == std::string::npos ? std::string::npos : e - 5); }
+    HINSTANCE r;
+    if (!zip.empty() && fileExists(zip)) { std::string arg = "/select,\"" + zip + "\""; r = ShellExecuteA(nullptr, "open", "explorer.exe", arg.c_str(), nullptr, SW_SHOWNORMAL); }
+    else { std::string d = rpReportsDir(true); if (d.empty()) return "error:no-localappdata"; r = ShellExecuteA(nullptr, "open", d.c_str(), nullptr, nullptr, SW_SHOWNORMAL); }
+    return ((INT_PTR)r > 32) ? "ok" : "error:shell";
+}
+
+// ---------------- crash marker ---------------------------------------------------------------
+// At the first call the extension writes %LOCALAPPDATA%\EEM\sessions\<pid>.run ("pid", creation time).
+// A clean exit (DLL_PROCESS_DETACH) deletes it. At the next start every marker whose process is
+// gone (or is a different process reusing the pid) is a session that did not end cleanly: it is
+// folded into %LOCALAPPDATA%\EEM\crash-pending.txt, which the dock and the launcher offer and
+// `crash.ack` / the launcher delete. A crash and a "kill from Task Manager" look the same here.
+static std::string g_markerFile;
+static std::once_flag g_markerOnce;
+static uint64_t ftNum(const FILETIME &f) { return ((uint64_t)f.dwHighDateTime << 32) | f.dwLowDateTime; }
+static bool procAlive(DWORD pid, uint64_t ctime) {
+    HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!h) return false;
+    DWORD code = 0; bool alive = GetExitCodeProcess(h, &code) && code == STILL_ACTIVE;
+    FILETIME c, e, k, u;
+    if (alive && ctime && GetProcessTimes(h, &c, &e, &k, &u) && ftNum(c) != ctime) alive = false;
+    CloseHandle(h);
+    return alive;
+}
+static void markerStart() {
+    std::call_once(g_markerOnce, []() {
+        std::string home = eemHome();
+        if (home.empty()) return;
+        std::string dir = home + "\\sessions";
+        CreateDirectoryA(dir.c_str(), nullptr);
+        DWORD self = GetCurrentProcessId();
+        std::string crashed;
+        WIN32_FIND_DATAA fd;
+        HANDLE h = FindFirstFileA((dir + "\\*.run").c_str(), &fd);
+        if (h != INVALID_HANDLE_VALUE) {
+            do {
+                std::string p = dir + "\\" + fd.cFileName;
+                std::string body; bool tr;
+                if (!rpReadTail(p, 512, body, tr)) continue;
+                unsigned long pid = 0; unsigned long long ct = 0;
+                size_t a = body.find("pid="), b = body.find("ctime=");
+                if (a != std::string::npos) pid = strtoul(body.c_str() + a + 4, nullptr, 10);
+                if (b != std::string::npos) ct = strtoull(body.c_str() + b + 6, nullptr, 10);
+                if (pid == self) continue;
+                if (pid && procAlive((DWORD)pid, ct)) continue;
+                std::string started; { size_t s = body.find("started="); if (s != std::string::npos) { size_t e = body.find('\n', s); started = body.substr(s + 8, e == std::string::npos ? std::string::npos : e - s - 8); } }
+                crashed += "pid=" + std::to_string(pid) + " started=" + started + "\n";
+                DeleteFileA(p.c_str());
+            } while (FindNextFileA(h, &fd));
+            FindClose(h);
+        }
+        if (!crashed.empty()) {
+            std::string f = home + "\\crash-pending.txt";
+            std::string prev; bool tr; rpReadTail(f, 8192, prev, tr);
+            rpWrite(f, prev + crashed + "detected=" + rpStamp() + "\n");
+            logLine("INFO", "previous session did not end cleanly: " + crashed);
+        }
+        g_markerFile = dir + "\\" + std::to_string(self) + ".run";
+        FILETIME c, e, k, u; uint64_t ct = 0;
+        if (GetProcessTimes(GetCurrentProcess(), &c, &e, &k, &u)) ct = ftNum(c);
+        rpWrite(g_markerFile, "pid=" + std::to_string(self) + "\nctime=" + std::to_string(ct) + "\nstarted=" + rpStamp() + "\n");
+    });
+}
+static void markerClear() { if (!g_markerFile.empty()) { DeleteFileA(g_markerFile.c_str()); g_markerFile.clear(); } }
+static std::string crashPending() {
+    std::string home = eemHome();
+    if (home.empty()) return "";
+    std::string t; bool tr;
+    return rpReadTail(home + "\\crash-pending.txt", 4096, t, tr) ? t : std::string();
+}
+static std::string crashAck() {
+    std::string home = eemHome();
+    if (home.empty()) return "error:no-localappdata";
+    DeleteFileA((home + "\\crash-pending.txt").c_str());
+    return "ok";
+}
+
+BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID) {
+    // Clean exit: the process (or the loader) unloads the DLL and the marker goes. A crash
+    // never gets here, which is the whole signal.
+    if (reason == DLL_PROCESS_DETACH) markerClear();
+    return TRUE;
+}
+
 extern "C" {
 
 __declspec(dllexport) void __stdcall RVExtensionVersion(char *output, int outputSize) {
+    markerStart();
     copyOut(output, outputSize < 32 ? outputSize : 32, "1.4.0");
 }
 
 __declspec(dllexport) int __stdcall RVExtensionArgs(char *output, int outputSize,
         const char *function, const char **argv, int argc) {
+    markerStart();
     std::string fn = function ? function : "";
     auto arg = [&](int i) -> std::string { return (i < argc && argv[i]) ? argv[i] : ""; };
 
@@ -1516,6 +2067,17 @@ __declspec(dllexport) int __stdcall RVExtensionArgs(char *output, int outputSize
     if (fn == "export.open") { copyOut(output, outputSize, exportOpen()); return 0; }
     if (fn == "export.dir") { copyOut(output, outputSize, exportsDir(true)); return 0; }
     if (fn == "export.nameok") { copyOut(output, outputSize, exportNameOk(arg(0)) ? "yes" : "no"); return 0; }
+    if (fn == "report.bundle") {
+        std::string d = trimQ(arg(0));
+        copyOut(output, outputSize, reportStart(d == "1", rpUnwrap(arg(1)), trimQ(arg(2)), rpUnwrap(arg(3)), rpUnwrap(arg(4))));
+        return 0;
+    }
+    if (fn == "report.status") { copyOut(output, outputSize, reportStatus()); return 0; }
+    if (fn == "report.open") { copyOut(output, outputSize, reportOpen()); return 0; }
+    if (fn == "report.dir") { copyOut(output, outputSize, rpReportsDir(true)); return 0; }
+    if (fn == "report.redact") { RpCounts rc; std::vector<std::string> none; copyOut(output, outputSize, rpText(rpUnwrap(arg(0)), rc, none)); return 0; }
+    if (fn == "crash.pending") { copyOut(output, outputSize, crashPending()); return 0; }
+    if (fn == "crash.ack") { copyOut(output, outputSize, crashAck()); return 0; }
     if (fn == "server.start") { copyOut(output, outputSize, srvStart(arg(0))); return 0; }
     if (fn == "server.stop") { copyOut(output, outputSize, srvStop()); return 0; }
     if (fn == "server.status") { copyOut(output, outputSize, srvStatus()); return 0; }
@@ -1527,7 +2089,7 @@ __declspec(dllexport) int __stdcall RVExtensionArgs(char *output, int outputSize
         copyOut(output, outputSize, "ok");
         return 0;
     }
-    copyOut(output, outputSize, "EEM v1: connect|poll|send|resume|state|instance|intent|openConsole|server.start|server.stop|server.status|server.token|server.addrs|app.open|export.start|export.status|export.open|export.dir|disconnect");
+    copyOut(output, outputSize, "EEM v1: connect|poll|send|resume|state|instance|intent|openConsole|server.start|server.stop|server.status|server.token|server.addrs|app.open|export.start|export.status|export.open|export.dir|report.bundle|report.status|report.open|report.dir|crash.pending|crash.ack|disconnect");
     return 3;
 }
 

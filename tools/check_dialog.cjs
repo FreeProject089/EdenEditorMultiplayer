@@ -52,7 +52,8 @@ function loadSources() {
     sqf,
     files,
     autotest: read('addon/functions/fn_autotest.sqf'),
-    init: read('addon/scripts/init3DEN.sqf')
+    init: read('addon/scripts/init3DEN.sqf'),
+    ext: read('extension/eem_extension.cpp')
   };
 }
 
@@ -244,6 +245,21 @@ function check(src) {
   if (want.length === 0) problems.push('AT13 (fn_autotest.sqf) has no `private _want = [...]` idc contract');
   for (const id of want) if (!idcs.has(id)) problems.push(`AT13 (fn_autotest.sqf) expects idc ${id}, which config.cpp does not define`);
 
+  // ---- 9. "Report a problem": the three entry points, the extension commands, the crash offer
+  const rbtn = classes.find((c) => c.name === 'EEM_SetReport');
+  if (!rbtn || !/EEM_fnc_dockAct/.test(rbtn.direct) || !/'reportProblem'/.test(rbtn.direct)) problems.push("the Settings button EEM_SetReport is missing or does not call ['reportProblem'] -> no way to collect logs from the dock");
+  for (const m of ['EEM_MReport', 'EEM_MReportD']) if (!menuByName.has(m)) problems.push(`the EEM menu has no ${m} entry (Report a problem)`);
+  for (const id of ['reportProblem', 'reportProblemDumps', 'reportCrashGo']) if (!cases.has(id)) problems.push(`fn_dockAct.sqf has no case '${id}' (Report a problem)`);
+  const rp = stripComments(src.sqf['fn_reportProblem.sqf'] || '');
+  for (const c of ['report.bundle', 'report.status', 'report.open']) {
+    if (!rp.includes('"' + c + '"')) problems.push(`fn_reportProblem.sqf never calls the extension command ${c} -> the report is not built, polled or shown`);
+    if (!src.ext.includes('fn == "' + c + '"')) problems.push(`the extension has no ${c} command but fn_reportProblem.sqf uses it`);
+  }
+  const rco = stripComments(src.sqf['fn_reportCrashOffer.sqf'] || '');
+  if (!rco.includes('"crash.pending"') || !/"reportCrashGo"\s*\]\s*call\s+EEM_fnc_dockPrompt/.test(rco)) problems.push('fn_reportCrashOffer.sqf must read crash.pending and prompt with the answer id reportCrashGo');
+  if (!src.ext.includes('fn == "crash.pending"') || !src.ext.includes('fn == "crash.ack"')) problems.push('the extension lacks crash.pending / crash.ack (crash marker)');
+  if (!/EEM_fnc_reportCrashOffer/.test(stripComments(src.sqf['fn_dockInit.sqf'] || ''))) problems.push('fn_dockInit.sqf never calls EEM_fnc_reportCrashOffer -> the crash offer is never made');
+
   info.push(`ui: ${withIdc.length} controls, ${buttons.length} buttons, ${declared.size} functions declared`);
   return { problems, info };
 }
@@ -264,7 +280,7 @@ function selftest() {
     console.error('selftest: the repository itself is not clean, fix that first:\n  ' + clean.problems.join('\n  '));
     return 1;
   }
-  const clone = () => ({ cfg: base.cfg, sqf: Object.assign({}, base.sqf), files: base.files.slice(), autotest: base.autotest, init: base.init });
+  const clone = () => ({ cfg: base.cfg, sqf: Object.assign({}, base.sqf), files: base.files.slice(), autotest: base.autotest, init: base.init, ext: base.ext });
   const cases = [
     ['a button with no action', (s) => { s.cfg = s.cfg.replace(/(class EEM_QRedo : ctrlButton \{[\s\S]*?)action = [^\n]*\n/, '$1'); }, /EEM_QRedo.*no action/],
     ['a button whose id has no case', (s) => { s.sqf['fn_dockAct.sqf'] = s.sqf['fn_dockAct.sqf'].replace('case "redo":', 'case "redoo":'); }, /'redo' but fn_dockAct.sqf has no case/],
@@ -282,7 +298,11 @@ function selftest() {
     ['a presence setting that does nothing', (s) => { s.sqf['fn_presenceBuild.sqf'] = s.sqf['fn_presenceBuild.sqf'].replace(/EEM_presenceActiveOnly/g, 'EEM_other'); }, /does nothing/],
     ['an AT13 contract idc that vanished', (s) => { s.autotest = s.autotest.replace(/private _want = \[/, 'private _want = [319999, '); }, /expects idc 319999/],
     ['a dockInit that nobody calls', (s) => { s.init = s.init.replace('EEM_fnc_dockInit', 'EEM_fnc_nothing'); }, /never calls EEM_fnc_dockInit/],
-    ['a missing openApp isNil guard', (s) => { s.sqf['fn_dockAct.sqf'] = s.sqf['fn_dockAct.sqf'].replace('isNil "EEM_fnc_openApp"', 'false'); }, /tolerate a missing EEM_fnc_openApp/]
+    ['a Report a problem button with no case', (s) => { s.sqf['fn_dockAct.sqf'] = s.sqf['fn_dockAct.sqf'].replace('case "reportProblem":', 'case "reportProblemX":'); }, /'reportProblem' but fn_dockAct.sqf has no case/],
+    ['a report that is never polled', (s) => { s.sqf['fn_reportProblem.sqf'] = s.sqf['fn_reportProblem.sqf'].replace('"report.status"', '"report.stat"'); }, /never calls the extension command report.status/],
+    ['an extension without report.bundle', (s) => { s.ext = s.ext.replace('fn == "report.bundle"', 'fn == "report.bundel"'); }, /extension has no report.bundle/],
+    ['a crash offer nobody makes', (s) => { s.sqf['fn_dockInit.sqf'] = s.sqf['fn_dockInit.sqf'].replace('EEM_fnc_reportCrashOffer', 'EEM_fnc_nothing'); }, /never calls EEM_fnc_reportCrashOffer/],
+    ['a missing openApp isNil guard', (s) => { s.sqf['fn_dockAct.sqf'] = s.sqf['fn_dockAct.sqf'].replaceAll('isNil "EEM_fnc_openApp"', 'false'); }, /tolerate a missing EEM_fnc_openApp/]
   ];
   let bad = 0;
   for (const [label, mutate, expect] of cases) {

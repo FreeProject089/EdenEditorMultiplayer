@@ -121,7 +121,18 @@ Faites-le a deux ou plus, et regardez l'ecran de l'autre :
 
 ### 6. Renvoyer les logs
 
-Quand quelque chose ne va pas, envoyez dans cet ordre :
+Quand quelque chose ne va pas, **cliquez sur "Signaler un probleme" et envoyez le zip**. Un seul fichier suffit :
+
+- **Dans Eden** : panneau EEM > Reglages > **Report problem**, ou menu EEM > Aide > **Report a problem...**.
+- **Dans l'app** : Journaux > **Signaler un probleme** > **Collecter les journaux**.
+
+Le zip est ecrit dans `%LOCALAPPDATA%\EEMeports\EEM-report-<date>.zip` et l'Explorateur s'ouvre dessus. Il contient les 3 derniers
+RPT d'Arma en entier, les journaux EEM, les versions, la liste des mods et vos reglages. Les jetons admin, les jetons de reconnexion et
+les mots de passe sont masques, votre nom d'utilisateur Windows devient `%USER%` (voir `REDACTION.txt` dans le zip). Rien n'est envoye
+par le reseau : vous transmettez le zip vous-meme. Cochez "Inclure les dumps de plantage" seulement si on vous le demande (ils ne peuvent
+pas etre masques). Si EEM a detecte un plantage au demarrage precedent, il vous propose de collecter les journaux tout seul.
+
+A la main, si l'extension ne charge pas, dans cet ordre :
 
 1. Le diagnostic : dans le panneau EEM en jeu, bouton **Copier le diagnostic**, collez-le dans votre message.
 2. Le **RPT d'Arma** : `%LOCALAPPDATA%\Arma 3\*.rpt` (le plus recent). C'est le plus important.
@@ -242,7 +253,17 @@ Do it with two or more people and watch the other person's screen:
 
 ### 6. Send the logs back
 
-When something goes wrong, send, in this order:
+When something goes wrong, **click "Report a problem" and send the zip**. One file is enough:
+
+- **In Eden**: EEM panel > Settings > **Report problem**, or EEM menu > Help > **Report a problem...**.
+- **In the app**: Logs > **Report a problem** > **Collect logs**.
+
+The zip is written to `%LOCALAPPDATA%\EEMeports\EEM-report-<date>.zip` and Explorer opens on it. It holds the 3 newest Arma RPTs in
+full, the EEM logs, the versions, the mod list and your settings. Admin tokens, resume tokens and passwords are masked, your Windows
+user name becomes `%USER%` (see `REDACTION.txt` inside). Nothing is uploaded: you send the zip yourself. Tick "Include crash dumps" only
+if asked (they cannot be masked). If EEM noticed that the previous game session did not end cleanly, it offers to collect the logs by itself.
+
+By hand, if the extension does not load, in this order:
 
 1. The diagnostics: in the in-game EEM panel, the **Copy diagnostics** button, paste it in your message.
 2. The **Arma RPT**: `%LOCALAPPDATA%\Arma 3\*.rpt` (the newest). This is the most important one.

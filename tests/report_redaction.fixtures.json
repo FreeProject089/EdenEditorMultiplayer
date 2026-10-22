@@ -1,0 +1,21 @@
+{
+  "$comment": "Shared by tests/report.test.ts (launcher/src/report.ts) and extension/ext_selftest.py (the DLL). One input line, the exact expected output. Both implementations must agree on every line.",
+  "cases": [
+    { "in": "{\"adminToken\":\"abc123secret\",\"x\":1}", "out": "{\"adminToken\":\"***\",\"x\":1}" },
+    { "in": "resumeToken=deadbeef12 joined", "out": "resumeToken=*** joined" },
+    { "in": "Authorization: Bearer abcdef0123456789", "out": "Authorization: Bearer ***" },
+    { "in": "password: hunter2 ok", "out": "password: *** ok" },
+    { "in": "connect ws://127.0.0.1:8090/ws session=s1", "out": "connect ws://127.0.0.1:8090/ws session=s1" },
+    { "in": "url https://user:pw@example.com/path?token=zzz999", "out": "url https://***@example.com/path?token=***" },
+    { "in": "C:\\Users\\Alice\\Documents\\Arma 3\\x.rpt", "out": "C:\\Users\\%USER%\\Documents\\Arma 3\\x.rpt" },
+    { "in": "\"C:\\\\Users\\\\Bob\\\\AppData\"", "out": "\"C:\\\\Users\\\\%USER%\\\\AppData\"" },
+    { "in": "C:/Users/carol/x", "out": "C:/Users/%USER%/x" },
+    { "in": "token 0123456789abcdef0123456789abcdef0123", "out": "token <hex-masked>" },
+    { "in": "uuid ent_2da8424c1234abcd stays", "out": "uuid ent_2da8424c1234abcd stays" },
+    { "in": "{\"ticket\":\"T-123\"}", "out": "{\"ticket\":\"***\"}" },
+    { "in": "resume token joins the replayed join", "out": "resume token joins the replayed join" },
+    { "in": "{\\\"password\\\":\\\"p@ss\\\"}", "out": "{\\\"password\\\":\\\"***\\\"}" },
+    { "in": "arma3.exe -password=abc -name=x", "out": "arma3.exe -password=*** -name=x" },
+    { "in": "AllUsers\\Shared untouched", "out": "AllUsers\\Shared untouched" }
+  ]
+}

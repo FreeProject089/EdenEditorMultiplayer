@@ -2832,6 +2832,72 @@ function renderAbout() {
   }
   lg.appendChild(row);
   more.appendChild(lg);
+
+  // Help: the same two ways to ask for help as the Report page.
+  const hp = el('section', 'credits__sec');
+  hp.appendChild(el('h3', null, t('launcher.report.title')));
+  const hrow = el('p', 'credits__legal');
+  const gh = el('button', 'btn btn--ghost btn--sm', t('launcher.report.issue'));
+  gh.type = 'button';
+  gh.addEventListener('click', () => post('/api/report/issue', {}).catch((e) => toast(t('launcher.openFailed', e.message), 'err')));
+  const dc = el('button', 'btn btn--ghost btn--sm', t('launcher.report.discord'));
+  dc.type = 'button';
+  dc.addEventListener('click', openDiscord);
+  hrow.append(gh, dc);
+  hp.appendChild(hrow);
+  more.appendChild(hp);
+}
+
+/* ── report a problem ──────────────────────────────────────────────── */
+async function loadCrashBanner() {
+  try {
+    const r = await api('/api/report/crash');
+    const b = $('#crashBanner');
+    if (b) b.hidden = !(r && r.pending);
+  } catch (_) { /* no banner */ }
+}
+
+async function buildReport() {
+  const r = await post('/api/report/build', { includeDumps: $('#reportDumps').checked });
+  state.report = r;
+  const p = $('#reportPath');
+  p.textContent = r.path;
+  p.hidden = false;
+  const ul = $('#reportFiles');
+  ul.replaceChildren();
+  for (const e of r.entries) {
+    const li = el('li');
+    li.append(el('span', null, e.name + (e.note ? ' (' + e.note + ')' : '')), el('span', null, humanSize(e.size)));
+    ul.appendChild(li);
+  }
+  ul.hidden = false;
+  $('#btnReportCopy').hidden = false;
+  $('#btnReportOpen').hidden = false;
+  try { await post('/api/report/crash/ack', {}); const b = $('#crashBanner'); if (b) b.hidden = true; } catch (_) { /* kept for next time */ }
+  toast(t('launcher.report.done', r.name), 'ok');
+}
+
+/* The invite is a placeholder on the launcher side. The answer says so, and then no
+ * browser is opened: the modal explains instead. */
+async function openDiscord() {
+  let r = null;
+  try { r = await post('/api/discord/open', {}); } catch (e) { toast(t('launcher.openFailed', e.message), 'err'); return; }
+  if (r && r.placeholder) {
+    const d = $('#discordModal');
+    if (d && typeof d.showModal === 'function' && !d.open) d.showModal();
+  }
+}
+
+function wireReport() {
+  const run = (btn, fn) => busy(btn, async () => { try { await fn(); } catch (e) { toast(t('launcher.report.failed', e.message), 'err'); } });
+  $('#btnReportBuild').addEventListener('click', (e) => run(e.currentTarget, buildReport));
+  $('#btnReportCopy').addEventListener('click', (e) => run(e.currentTarget, async () => { await post('/api/report/copy', {}); toast(t('launcher.report.copied'), 'ok'); }));
+  $('#btnReportOpen').addEventListener('click', (e) => run(e.currentTarget, async () => { await post('/api/report/open', { target: 'file' }); }));
+  $('#btnReportIssue').addEventListener('click', (e) => run(e.currentTarget, async () => { await post('/api/report/issue', {}); }));
+  $('#btnDiscord').addEventListener('click', (e) => run(e.currentTarget, openDiscord));
+  const x = $('#btnDiscordClose');
+  if (x) x.addEventListener('click', () => $('#discordModal').close());
+  loadCrashBanner();
 }
 
 /* ── wiring ────────────────────────────────────────────────────────── */
@@ -2913,6 +2979,7 @@ function init() {
   $('#btnLogView').addEventListener('click', (e) => busy(e.currentTarget, async () => { if (state.logSel) await showLogTail(state.logSel); }));
   $('#btnOpenDataDir').addEventListener('click', () => openFolder('data'));
   $('#btnOpenRptDir').addEventListener('click', () => openFolder('rpt'));
+  wireReport();
   $('#docSearch').addEventListener('input', onDocSearch);
 
   state.configReady = api('/api/config').then((c) => { state.config = c; }).catch(() => {});

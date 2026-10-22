@@ -377,6 +377,103 @@ check('export.dir is under LOCALAPPDATA/EEM/exports', call('export.dir')[1] == o
 hs.shutdown()
 kernel.SetEnvironmentVariableW('LOCALAPPDATA', la_prev)
 
+# ---- "Report a problem": redaction through the DLL, the bundle, the crash marker ----
+import zipfile, subprocess
+fxs = json.load(open(os.path.join(HERE, '..', 'tests', 'report_redaction.fixtures.json'), encoding='utf-8'))['cases']
+for c in fxs:
+    got = call('report.redact', '"' + c['in'].replace('"', '""') + '"', size=65536)[1]
+    # the engine hands string arguments over SQF-literal style (quoted, inner quotes doubled)
+    check('report.redact %r' % c['in'][:40], got == c['out'], 'got %r want %r' % (got, c['out']))
+
+rroot = tempfile.mkdtemp(prefix='eem-ext-rep-')
+rla = os.path.join(rroot, 'Local'); rtmp = os.path.join(rroot, 'Temp'); rdata = os.path.join(rroot, 'data')
+for d in (os.path.join(rla, 'Arma 3'), os.path.join(rla, 'EEM'), rtmp, rdata): os.makedirs(d, exist_ok=True)
+ADM = 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90'
+for i in range(5):
+    f = os.path.join(rla, 'Arma 3', 'arma3_x64_2026-10-2%d_10-00-00.rpt' % i)
+    open(f, 'w').write(' 10:00:00 Arma 3 Version 2.20.152984 x64\n [EEM] connect ws://192.168.1.5:8090/ws adminToken=%s\n {"password":"hunter2-secret"}\n C:\\Users\\Alice\\Documents\\x\n run %d\n' % (ADM, i))
+    t = time.time() - (5 - i) * 60; os.utime(f, (t, t))
+open(os.path.join(rla, 'Arma 3', 'crash_fresh.mdmp'), 'w').write('DUMPDATA')
+open(os.path.join(rtmp, 'EEM_traffic.log'), 'w').write('SEND {"adminToken":"%s"}\n' % ADM)
+open(os.path.join(rdata, 'eem-server.log'), 'w').write('\n'.join('line %d' % i for i in range(3000)) + ' password=hunter2-secret')
+open(os.path.join(rla, 'EEM', 'local-server.token'), 'w').write('LocalOnlyTok3n_xyz\n')
+env_prev = {k: os.environ.get(k, '') for k in ('LOCALAPPDATA', 'TEMP', 'EEM_DATA')}
+kernel.SetEnvironmentVariableW('LOCALAPPDATA', rla); kernel.SetEnvironmentVariableW('TEMP', rtmp); kernel.SetEnvironmentVariableW('EEM_DATA', rdata)
+rc, out = call('report.bundle', '0', 'addon=0.4.1\nprotocol=1', '', '@EEM\n@CBA_A3', 'addon=0.4.1')
+check('report.bundle starts', out == 'ok|started', out)
+st = ''
+for _ in range(240):
+    time.sleep(0.25); st = call('report.status', size=65536)[1]
+    if st.startswith('done') or st.startswith('error'): break
+check('report.bundle finishes', st.startswith('done|'), st)
+if st.startswith('done|'):
+    zp = st.split('|')[1]
+    check('zip is in the reports folder', os.path.dirname(zp) == os.path.join(rla, 'EEM', 'reports') and os.path.basename(zp).startswith('EEM-report-'), zp)
+    zf = zipfile.ZipFile(zp)
+    nm = zf.namelist()
+    arma = [n for n in nm if n.startswith('logs/arma/') and n.endswith('.rpt')]
+    check('the 3 newest RPTs are in the zip', len(arma) == 3 and all(('_2026-10-22_' in n or '_2026-10-23_' in n or '_2026-10-24_' in n) for n in arma), str(arma))
+    for n in ('README.txt', 'REDACTION.txt', 'summary.txt', 'version.json', 'mods.txt', 'settings.json', 'logs/eem-extension.log', 'logs/eem-server.log.tail', 'logs/arma/crash-dumps.txt'):
+        check('zip holds ' + n, n in nm, str(nm))
+    check('no dump unless asked', not [n for n in nm if n.startswith('dumps/')], str(nm))
+    allbytes = b''.join(zf.read(n) for n in nm)
+    for secret in (ADM.encode(), b'hunter2-secret', b'LocalOnlyTok3n_xyz', b'Alice\\Documents'):
+        check('no secret survives: ' + secret[:10].decode(), secret not in allbytes, '')
+    check('server URLs are kept', b'ws://192.168.1.5:8090/ws' in allbytes, '')
+    check('REDACTION.txt lists the rules', b'long-hex' in zf.read('REDACTION.txt') and b'user-name' in zf.read('REDACTION.txt'), '')
+    check('server log is a tail', zf.read('logs/eem-server.log.tail').count(b'\n') <= 2000, '')
+    check('crash dump listed by name', b'crash_fresh.mdmp' in zf.read('logs/arma/crash-dumps.txt'), '')
+rc, out = call('report.bundle', '1', '', '', '', '')
+for _ in range(240):
+    time.sleep(0.25); st = call('report.status', size=65536)[1]
+    if st.startswith('done') or st.startswith('error'): break
+if st.startswith('done|'):
+    zf = zipfile.ZipFile(st.split('|')[1])
+    check('dumps are added only when asked', 'dumps/crash_fresh.mdmp' in zf.namelist() and b'NOT redacted' in zf.read('REDACTION.txt'), str(zf.namelist()))
+else:
+    check('second bundle finishes', False, st)
+check('report.dir', call('report.dir')[1] == os.path.join(rla, 'EEM', 'reports'), call('report.dir')[1])
+for k, v in env_prev.items(): kernel.SetEnvironmentVariableW(k, v or None)
+
+# crash marker: a child process that is killed without unloading the DLL leaves a marker; the next
+# start reports it; a clean exit leaves none.
+mla = os.path.join(rroot, 'Marker'); os.makedirs(os.path.join(mla, 'EEM'), exist_ok=True)
+child = r"""
+import ctypes, sys, os
+dll = ctypes.WinDLL(sys.argv[1])
+dll.RVExtensionArgs.argtypes = [ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.POINTER(ctypes.c_char_p), ctypes.c_int]
+buf = ctypes.create_string_buffer(4096)
+def call(fn):
+    arr = (ctypes.c_char_p * 1)()
+    dll.RVExtensionArgs(buf, 4096, fn.encode(), arr, 0)
+    return buf.value.decode()
+mode = sys.argv[2]
+first = call('crash.pending')
+print('PENDING=' + first.replace('\n', ' / '))
+if mode == 'ack': call('crash.ack'); print('AFTERACK=' + repr(call('crash.pending')))
+if mode == 'kill':
+    sys.stdout.flush()
+    k = ctypes.WinDLL('kernel32'); k.GetCurrentProcess.restype = ctypes.c_void_p; k.TerminateProcess.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+    k.TerminateProcess(k.GetCurrentProcess(), 3)
+"""
+cf = os.path.join(rroot, 'child.py'); open(cf, 'w').write(child)
+def run_child(mode):
+    e = dict(os.environ); e['LOCALAPPDATA'] = mla
+    r = subprocess.run([sys.executable, cf, os.path.abspath(DLL), mode], env=e, capture_output=True, text=True, timeout=60)
+    return r.stdout
+o1 = run_child('kill')
+check('first start: no crash pending', 'PENDING=' in o1 and 'pid=' not in o1.split('PENDING=')[1], o1)
+check('a killed session leaves its marker', [f for f in os.listdir(os.path.join(mla, 'EEM', 'sessions')) if f.endswith('.run')], '')
+o2 = run_child('clean')
+check('next start reports the crash', 'PENDING=pid=' in o2, o2)
+check('crash-pending.txt exists', os.path.exists(os.path.join(mla, 'EEM', 'crash-pending.txt')), '')
+check('a clean exit leaves no marker', not [f for f in os.listdir(os.path.join(mla, 'EEM', 'sessions')) if f.endswith('.run')], str(os.listdir(os.path.join(mla, 'EEM', 'sessions'))))
+o3 = run_child('ack')
+check('crash.ack clears it', "AFTERACK=''" in o3, o3)
+o4 = run_child('clean')
+check('after the ack nothing is pending', 'PENDING=\n' in o4 or o4.startswith('PENDING=\r') or o4.split('PENDING=')[1].strip() == '', o4)
+
+
 call('disconnect')
 stop.set()
 print('RESULT', 'OK' if ok else 'FAILED')

@@ -380,6 +380,8 @@ class CfgFunctions {
             class saveDisk {};
             class exportHistory {};
             class exportOpen {};
+            class reportProblem {};
+            class reportCrashOffer {};
             class atSaves {};
         };
         // Implemented by the launcher/extension and sync work (fn_openApp, fn_localServer,
@@ -1336,12 +1338,23 @@ class display3DEN {
                         };
                         class EEM_SetAbout : ctrlButton {
                             idc = 313922;
-                            text = "About / Credits";
+                            text = "About";
                             tooltip = "Version and credits";
                             action = "['about'] call EEM_fnc_dockAct;";
                             x = "1 * (pixelW * pixelGrid * 0.50)";
                             y = "42 * (pixelH * pixelGrid * 0.50)";
-                            w = "58 * (pixelW * pixelGrid * 0.50)";
+                            w = "28.5 * (pixelW * pixelGrid * 0.50)";
+                            h = "5 * (pixelH * pixelGrid * 0.50)";
+                            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                        };
+                        class EEM_SetReport : ctrlButton {
+                            idc = 313974;
+                            text = "Report problem";
+                            tooltip = "Collect the Arma and EEM logs into one zip (secrets masked) and show it in Explorer. Send that zip when something breaks";
+                            action = "['reportProblem'] call EEM_fnc_dockAct;";
+                            x = "31.5 * (pixelW * pixelGrid * 0.50)";
+                            y = "42 * (pixelH * pixelGrid * 0.50)";
+                            w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                         };
@@ -1665,7 +1678,7 @@ class display3DEN {
                 class EEM_MHelp {
                     text = "Help";
                     tooltip = "App, console, about";
-                    items[] = { "EEM_MApp", "EEM_MAdmin", "EEM_MConsole", "EEM_MInfo", "Separator", "EEM_MAbout" };
+                    items[] = { "EEM_MApp", "EEM_MAdmin", "EEM_MConsole", "EEM_MInfo", "EEM_MReport", "EEM_MReportD", "Separator", "EEM_MAbout" };
                 };
                 class EEM_MApp {
                     text = "Open EEM app";
@@ -1687,6 +1700,16 @@ class display3DEN {
                     text = "Copy diagnostics";
                     tooltip = "Put the version line on the clipboard";
                     action = "['copyInfo'] call EEM_fnc_dockAct;";
+                };
+                class EEM_MReport {
+                    text = "Report a problem...";
+                    tooltip = "Collect the Arma and EEM logs into one zip (secrets masked) and show it in Explorer";
+                    action = "['reportProblem'] call EEM_fnc_dockAct;";
+                };
+                class EEM_MReportD {
+                    text = "Report a problem with crash dumps...";
+                    tooltip = "Same, and add the crash dumps of the last 24 hours (large, they cannot be masked)";
+                    action = "['reportProblemDumps'] call EEM_fnc_dockAct;";
                 };
                 class EEM_MAbout {
                     text = "About / Credits";

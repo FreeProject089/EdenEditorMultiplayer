@@ -131,7 +131,8 @@ const t4 = [
   btn('EEM_SetCopy', 313919, C2, 30, CW, 5, 'Diagnostics', 'Put the version line on the clipboard', 'copyInfo'),
   btn('EEM_SetApp', 313920, C1, 36, CW, 5, 'Open EEM app', 'Open the EEM desktop app (launcher)', 'openApp'),
   btn('EEM_SetLocal', 313921, C2, 36, CW, 5, 'Local server', 'Start or stop the local EEM server', 'localServer'),
-  btn('EEM_SetAbout', 313922, 1, 42, 58, 5, 'About / Credits', 'Version and credits', 'about'),
+  btn('EEM_SetAbout', 313922, C1, 42, CW, 5, 'About', 'Version and credits', 'about'),
+  btn('EEM_SetReport', 313974, C2, 42, CW, 5, 'Report problem', 'Collect the Arma and EEM logs into one zip (secrets masked) and show it in Explorer. Send that zip when something breaks', 'reportProblem'),
   btn('EEM_SetEdenStart', 313968, 1, 48, 58, 5, '', 'When the game starts, open the Eden editor by itself (also switchable on the main menu). Takes effect once per game start', 'prefEdenStart')
 ];
 const grp = (cls, idc, kids, show) => n(cls, 'ctrlControlsGroupNoScrollbars', idc, 0, BODY_Y, W, BODY_H, { show, kids });
@@ -264,6 +265,8 @@ const menu = [
     I('EEM_MAdmin', 'Admin console', 'Open the EEM app on its admin console (the app has no start-up argument for a page yet, so it opens normally)', 'adminConsole'),
     I('EEM_MConsole', 'Web console', 'Open the web console in a browser', 'console'),
     I('EEM_MInfo', 'Copy diagnostics', 'Put the version line on the clipboard', 'copyInfo'),
+    I('EEM_MReport', 'Report a problem...', 'Collect the Arma and EEM logs into one zip (secrets masked) and show it in Explorer', 'reportProblem'),
+    I('EEM_MReportD', 'Report a problem with crash dumps...', 'Same, and add the crash dumps of the last 24 hours (large, they cannot be masked)', 'reportProblemDumps'),
     SEP,
     I('EEM_MAbout', 'About / Credits', 'Version and credits', 'about')
   ])

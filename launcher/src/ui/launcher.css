@@ -830,6 +830,11 @@ input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--signal);
 .armarow__meta { color: var(--pp-2); font-size: var(--type-micro); }
 .armaprompt { color: var(--pp-1); max-width: min(640px, calc(100vw - 32px)); }
 .armaprompt::backdrop { background: var(--table); opacity: 0.7; }
+.report { margin-bottom: var(--sp-3); }
+.report__opt { display: flex; gap: var(--sp-2); align-items: center; color: var(--pp-2); margin: var(--sp-2) 0; }
+.report__path { overflow-wrap: anywhere; color: var(--pp-1); }
+.report__files { list-style: none; margin: var(--sp-2) 0 0; padding: 0; max-height: 14em; overflow: auto; color: var(--pp-2); font-size: var(--type-micro); }
+.report__files li { display: flex; justify-content: space-between; gap: var(--sp-3); padding: 1px 0; }
 .kv .btn { margin-left: 0; }
 .kv dd { min-width: 0; }
 
