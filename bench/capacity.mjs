@@ -5,6 +5,7 @@
 //   node bench/capacity.mjs --shape A,B      only some shapes
 //   node bench/capacity.mjs --steps 8,16,32  explicit steps
 //   node bench/capacity.mjs --window 8       measurement window, seconds
+//   node bench/capacity.mjs --presence-delta clients advertise caps:["presence-delta"]
 //   node bench/capacity.mjs --out bench/results/capacity.json
 //
 // Three processes/threads families, so no one measures itself:
@@ -15,7 +16,7 @@
 //   - this main thread only orchestrates and prints.
 //
 // Shapes
-//   A  one session, N editors (protocol cap: 64 players per session)
+//   A  one session, N editors (server cap: default 128, ceiling 256)
 //   B  many sessions of 6 editors each
 //   C  sessions of 32 where 1 user in 8 edits and the rest only send presence
 //
@@ -98,7 +99,7 @@ function runWorker() {
     const ws = new WS(`ws://127.0.0.1:${port}/`);
     c.ws = ws;
     ws.onopen = () => {
-      send(c, { v: 1, kind: 'session.join', sessionId: c.sessionId, clientId: c.id, name: c.id, since: 0, allowInit: true });
+      send(c, { v: 1, kind: 'session.join', sessionId: c.sessionId, clientId: c.id, name: c.id, since: 0, allowInit: true, ...(process.argv.includes('--presence-delta') ? { caps: ['presence-delta'] } : {}) });
     };
     ws.onmessage = (ev) => {
       const s = typeof ev.data === 'string' ? ev.data : String(ev.data);
@@ -116,7 +117,7 @@ function runWorker() {
         } else {
           bump(fanHist, Date.now() - op.timestamp);
         }
-      } else if (kind === 'presence.state') stats.presIn += 1;
+      } else if (kind === 'presence.state' || kind === 'presence.delta') stats.presIn += 1;
       else if (kind === 'live.state') stats.liveIn += 1;
       else if (kind === 'session.state') {
         if (!c.ready) {
@@ -274,7 +275,7 @@ function layout(shape, n) {
   else for (let i = 0; i < n; i += 1) list.push({ s: Math.floor(i / 32), editor: i % 8 === 0 });
   return list;
 }
-const capOf = (shape) => (shape === 'A' ? 64 : shape === 'B' ? 6 : 32);
+const capOf = (shape) => (shape === 'A' ? 256 : shape === 'B' ? 6 : 32);
 
 async function runShape(shape, steps, o) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'eem-cap-'));
@@ -317,7 +318,7 @@ async function runShape(shape, steps, o) {
   console.log('    N    sess  ack p50/p95/p99    fanout p50/p95/p99   lag p99  cpu%   rssMB   in KB/s   out KB/s  ops/s  err  verdict');
 
   for (const target of steps) {
-    if (shape === 'A' && target > capOf('A')) { console.log(`    ${String(target).padStart(4)}  (skipped: protocol caps a session at 64 players)`); break; }
+    if (shape === 'A' && target > capOf('A')) { console.log(`    ${String(target).padStart(4)}  (skipped: server caps a session at 256 players)`); break; }
     const full = layout(shape, target);
     const add = full.slice(cur);
     const need = [...new Set(add.map((x) => x.s))].filter((s) => !sessions.has(s));

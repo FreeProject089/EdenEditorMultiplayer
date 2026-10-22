@@ -25,6 +25,8 @@ export interface DedicatedConfig extends LaunchConfig {
   maxClients: number;
   /** Session cap (config "maxSessions"); 0 = server default. */
   maxSessions: number;
+  /** Members per session (config "maxPlayersPerSession", 1..256); 0 = server default (128). */
+  maxPlayersPerSession: number;
   logLevel: string;
   /** Session files untouched for this many days are deleted at start and daily. 0 = keep forever. */
   retentionDays: number;
@@ -34,7 +36,7 @@ export interface DedicatedConfig extends LaunchConfig {
 }
 
 const LEVELS = ['debug', 'info', 'warn', 'error'];
-const KNOWN = ['port', 'bind', 'adminToken', 'adminTokenFile', 'dataDir', 'maxSessions', 'maxClients',
+const KNOWN = ['port', 'bind', 'adminToken', 'adminTokenFile', 'dataDir', 'maxSessions', 'maxClients', 'maxPlayersPerSession',
   'sessionPasswords', 'requirePassword', 'logLevel', 'retentionDays'];
 
 class ConfigError extends Error {}
@@ -70,6 +72,7 @@ function loadConfigFile(file: string): { values: Record<string, unknown>; warnin
   }
   if ('port' in values) intIn(values.port, 'port', 1, 65535);
   if ('maxSessions' in values) intIn(values.maxSessions, 'maxSessions', 1, 100000);
+  if ('maxPlayersPerSession' in values) intIn(values.maxPlayersPerSession, 'maxPlayersPerSession', 1, 256);
   if ('maxClients' in values) intIn(values.maxClients, 'maxClients', 1, 100000);
   if ('retentionDays' in values) intIn(values.retentionDays, 'retentionDays', 0, 36500);
   for (const k of ['bind', 'adminToken', 'adminTokenFile', 'dataDir']) {
@@ -154,7 +157,8 @@ function resolveDedicated(argv: string[], env: Record<string, string | undefined
   const retentionDays = numArg(lan.argOf(argv, '--retention-days', env.EEM_RETENTION_DAYS), '--retention-days') ?? fnum('retentionDays');
 
   const mode = lanFlag ? 'lan' : (loop ? 'local' : 'dedicated');
-  return { port, dataDir, adminToken, generatedToken, bind, mode, requirePassword, maxClients, maxSessions, logLevel: level, retentionDays, configPath, warnings };
+  const maxPlayersPerSession = numArg(lan.argOf(argv, '--max-players', env.EEM_MAX_PLAYERS), '--max-players') ?? fnum('maxPlayersPerSession');
+  return { port, dataDir, adminToken, generatedToken, bind, mode, requirePassword, maxClients, maxSessions, maxPlayersPerSession, logLevel: level, retentionDays, configPath, warnings };
 }
 
 /**

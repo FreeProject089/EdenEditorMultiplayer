@@ -89,6 +89,20 @@
         private _at74 = (_op74 get "payload") getOrDefault ["attrs", createHashMap];
         private _gen74 = (keys _at74) select { (_x select [0, 2]) == "a." };
         ["AT74.pasteCarriesAttributes", ((_at74 getOrDefault ["name", ""]) == "at74_unit") && {((count _gen74) > 0)}, format ["name=%1 generic=%2", _at74 getOrDefault ["name", "?"], count _gen74]] call EEM_fnc_atCheck;
+        // AT74b - the code gate: while code sync is off a create op must NOT carry the init (the server
+        // refuses such a create whole, and the unit would never exist for the others); with it on it does.
+        private _allow74 = missionNamespace getVariable ["EEM_allowInit", false];
+        _u71 set3DENAttribute ["init", "at74init = 1;"];
+        private _rec74b = (call EEM_fnc_snapshotLocal) getOrDefault [str (get3DENEntityID _u71), []];
+        missionNamespace setVariable ["EEM_allowInit", false];
+        private _off74 = ["entity.create", _rec74b] call EEM_fnc_makeCreateOp;
+        missionNamespace setVariable ["EEM_allowInit", true];
+        private _on74 = ["entity.create", _rec74b] call EEM_fnc_makeCreateOp;
+        missionNamespace setVariable ["EEM_allowInit", _allow74];
+        _u71 set3DENAttribute ["init", ""];
+        private _aoff74 = (_off74 get "payload") getOrDefault ["attrs", createHashMap];
+        private _aon74 = (_on74 get "payload") getOrDefault ["attrs", createHashMap];
+        ["AT74b.createInitGated", (!("init" in _aoff74)) && {("init" in _aon74)}, format ["gateOff has init=%1, gateOn has init=%2", "init" in _aoff74, "init" in _aon74]] call EEM_fnc_atCheck;
     };
 
     // AT75 - resync plan: a server entity this Eden lacks is planned as a create, a local

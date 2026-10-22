@@ -140,3 +140,89 @@ Sortie : un tableau par forme et `bench/results/capacity.json` (`--out` pour le 
 serveur est lance dans un processus separe avec `EEM_MAX_CONN`, `EEM_MAX_CONN_IP` et
 `EEM_MAX_SESSIONS` releves, un dossier de donnees temporaire (supprime a la fin) et les
 journaux au niveau `warn`.
+
+---
+
+# Passe 2 - au-dela de 64 utilisateurs par session (2026-10-22)
+
+Demande : depasser 64 joueurs par session, optimiser, evaluer Rust. Meme machine et meme bench
+(`bench/capacity.mjs`), fenetre 8 s, paliers 64/128/192/256 en forme A, 128/256/384 en forme B.
+Machine partagee avec d'autres processus : les chiffres au bord du seuil bougent d'un run a l'autre.
+
+## Mesure d'abord : ou va le temps
+
+Profil CPU du serveur (`--cpu-prof`, forme A, 96 editeurs, avant optimisation) :
+
+| Poste | % du temps du processus |
+|---|---|
+| repos (idle) | 47 |
+| **`writeBuffer` (un write socket par destinataire et par trame)** | **41** |
+| ecriture du journal (`writeFileUtf8`, `rename`) | ~2 |
+| `broadcastBranch` (boucle) | 1,1 |
+| validation d'op (`validateOp`), `updatePresence`, `submitOp`, digest | < 0,3 chacun |
+| JSON.stringify | invisible (la trame est deja encodee **une fois** par diffusion, Buffer partage) |
+
+Conclusion : ni le JSON, ni la validation, ni le digest, ni les clones ne comptent. Le cout est le
+nombre d'appels systeme d'ecriture : forme A a 96 = ~32 000 trames/s x destinataires.
+
+## Ce qui a change
+
+1. **Plafond de membres configurable** : defaut 128, plafond dur 256 (`maxPlayersPerSession`,
+   `--max-players`, `EEM_MAX_PLAYERS`). Voir `docs/PROTOCOL.md`.
+2. **Ecritures groupees (`cork`/`uncork`)** : toutes les trames destinees a un socket pendant un
+   tour de boucle partent en un seul `writev` (flush en `setImmediate`, ordre conserve, `uncork`
+   avant `destroy`). C'est le gain principal. `EEM_WRITE_BATCH=0` le coupe (mesures A/B uniquement).
+3. **Presence en delta** (capacite `presence-delta`, negociee au join) : seules les entrees
+   changees et les ids partis ; les anciens clients gardent `presence.state` complet. Le serveur
+   encode une fois le texte complet et une fois le delta, par diffusion.
+4. **Contre-pression** : au-dela de 256 Kio en file, presence/live/ping sont sautes pour ce
+   socket (jamais une op) ; le pair repart sur un etat complet. Au-dela de 4 Mio : fermeture (inchange).
+5. Non fait, volontairement : `live.update` est deja plafonne a 10 Hz par membre par le serveur et
+   les ecritures sont maintenant groupees ; cloner/valider moins ne rapporterait rien (< 0,3 %).
+
+## Avant / apres
+
+Avant = code d'origine avec seulement le plafond releve (`EEM_WRITE_BATCH=0`, clients sans capacite).
+Fanout p50/p95/p99 en ms.
+
+| Forme / N | fanout avant | fanout apres | lag p99 avant -> apres | CPU % avant -> apres | verdict avant -> apres |
+|---|---|---|---|---|---|
+| A / 64 | 12/30/41 | 4/8/11 | 19,5 -> 0,5 ms | 59 -> 19 | ok -> ok |
+| A / 96 | 29/379/679 | 5/10/13 | 88 -> 3,6 ms | 84 -> 23 | ECHEC -> ok |
+| **A / 128** | **2000+ (effondrement)** | **7/16/20** | 10 595 -> 4 ms | 100 -> 40 | **ECHEC -> ok (cible < 250 ms)** |
+| A / 192 | non mesure (effondre) | 18/60/91 | - -> 40 ms | - -> 69 | - -> ok |
+| A / 256 | non mesure (effondre) | 77/436/662 (1er run), 13/25/29 (2e run) | 161 / 7 ms | 65 / 62 | au bord, variable |
+| B / 128 | 4/8/12 | 4/12/43 | 1,4 -> 1,3 | 22 -> 17 | ok -> ok |
+| B / 256 | 7/16/24 | 6/10/12 | 4,5 -> 2,8 | 43 -> 22 | ok -> ok |
+| B / 384 | 8/18/25 | 7/13/16 | 9,3 -> 3,2 | 52 -> 33 | ok -> ok |
+| C / 256 | 86/933/1164 | 7/14/20 | 521 -> 4,7 | 35 -> 25 | ECHEC -> ok |
+
+Avec `presence-delta` (clients modernes) : A/128 = 7/16/20, A/256 = 17/34/46 ms (lag 16 ms),
+C/256 = 5/11/16 ms. Le gain de volume de la presence est faible dans ce bench (~2 % de la sortie)
+parce que les clients simules bougent la camera a chaque tick : le delta est alors presque aussi
+gros que l'etat complet. Il paie pour des membres immobiles (spectateurs, forme C reelle).
+Donnees : `bench/results/capacity-A-before.json`, `-A-after.json`, `-A-after-delta.json`,
+`-B-before.json`, `-B-after.json`, `-C-before.json`, `-C-after.json`.
+
+**Limites actualisees (cette machine)** : une session de **128 editeurs** passe largement la
+cible (p95 16 ms) ; **192** passe (p95 60 ms) ; **256** est au bord (13-436 ms selon le run).
+Le defaut du serveur est 128, le plafond 256 (a n'activer qu'apres un bench sur la machine cible).
+Forme B : 384 utilisateurs en 64 sessions passent avec une grande marge (CPU 33 %).
+
+## Rust : decision, "pourquoi pas maintenant"
+
+Le profil dit que le cout etait l'appel systeme d'ecriture, pas du code JavaScript : un serveur
+Rust ferait les memes ecritures socket. Apres le groupement des ecritures, A/128 tourne a 40 % d'un
+coeur et A/192 a 69 % avec p95 60 ms, donc la cible (A/128 sous 250 ms) est atteinte avec ~15x de
+marge sur le p95 sans quitter Node. En face, le cout d'un module ou serveur Rust est reel : un addon
+N-API demande une compilation par plateforme et par ABI Node (et casse la regle "zero dependance
+runtime, TypeScript execute tel quel") ; un serveur Rust complet dupliquerait la logique du
+protocole `v:1` (validation, branches, fusions, resolution de conflits, digest) et ses tests.
+**Pas de prototype `server-rs/`.**
+
+Ce qui declencherait Rust : (1) un besoin mesure au-dela de ~192 membres dans UNE session (le mur
+restant est le debit de sortie, ~440 Mo/s a 256 : O(n^2) inevitable, a traiter d'abord par un
+fan-out filtre par interet, pas par un langage) ; (2) un profil montrant du temps CPU dans notre
+JS (plus de 30 % hors `writeBuffer`) ; (3) un hebergement mono-coeur ou chaque ms compte. Dans
+ces cas, le premier candidat est un module chaud isole (encodage de trames + fan-out) et non une
+reecriture, et le plan B moins cher est de repartir les sessions sur plusieurs processus Node.

@@ -112,6 +112,11 @@ put('docs/TROUBLESHOOTING.md', fs.readFileSync(path.join(root, 'docs', 'TROUBLES
 // ---- changelog + the lean Workshop folder (EEM_x64.dll + addon only; tools/workshop.cjs builds it)
 const clog = path.join(dist, 'CHANGELOG-' + V + '.md');
 if (fs.existsSync(clog)) put('CHANGELOG.md', fs.readFileSync(clog), true);
+// the written release notes (EN + FR) for this version, from docs/releases/
+for (const [src, dst] of [['v' + V + '.md', 'RELEASE_NOTES.md'], ['v' + V + '.fr.md', 'RELEASE_NOTES.fr.md']]) {
+  const nf = path.join(root, 'docs', 'releases', src);
+  if (fs.existsSync(nf)) put(dst, fs.readFileSync(nf), true); else console.warn('warning: docs/releases/' + src + ' is missing; not in the release folder');
+}
 const wsLean = path.join(root, 'build', '@EEM-workshop');
 if (fs.existsSync(wsLean)) {
   (function walk(d) {

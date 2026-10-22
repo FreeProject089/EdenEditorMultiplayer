@@ -29,9 +29,15 @@
     // Digest rule: [] means "absent" on both sides — never send it as a value
     // (server would fold name=[] while SQF skips it → permanent mismatch).
     private _attrs = createHashMap;
+    // The init is SQF: while the code gate (EEM_allowInit) is closed the server refuses a create
+    // that carries one AS A WHOLE (code-disabled), so the unit would never exist for the others and
+    // every later edit of it (loadout, skin) would be dropped. Leave it out; it is not synced then.
+    private _allowCode = (missionNamespace getVariable ["EEM_allowInit", false]) isEqualTo true;
     {
         private _v = _dump select (_x select 1);
-        if (!(_v isEqualTo [])) then { _attrs set [_x select 0, _v]; };
+        if (!(_v isEqualTo [])) then {
+            if (((_x select 0) != "init") || {_allowCode}) then { _attrs set [_x select 0, _v]; };
+        };
     } forEach [["name", 3], ["description", 4], ["init", 5]];
     // Extension attributes (group callsign, trigger area, marker text, ...) ride as
     // "x." + name. The server folds them but keeps them out of the digest.

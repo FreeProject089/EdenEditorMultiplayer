@@ -14,12 +14,20 @@
     // activeOnly: ON = the others are drawn only while they edit or move (the old
     // behaviour, they fade after 5 s of silence); OFF (default) = always visible.
     private _hasA = ("activeOnly" in _a);
-    if (!_hasP && {!_hasT} && {!_hasA}) exitWith {
+    // mapMembers: draw the other members on the Eden 2D map. pingSound: soft sound on a ping.
+    private _hasM = ("mapMembers" in _a);
+    private _hasS = ("pingSound" in _a);
+    if (!_hasP && {!_hasT} && {!_hasA} && {!_hasM} && {!_hasS}) exitWith {
         ["bad-request", (["act.prefsEmpty"] call EEM_fnc_tr)] call EEM_fnc_actErr
     };
     private _vp = _a getOrDefault ["showPeers", true];
     private _vt = _a getOrDefault ["toasts", true];
     private _va = _a getOrDefault ["activeOnly", false];
+    private _vm = _a getOrDefault ["mapMembers", true];
+    private _vs = _a getOrDefault ["pingSound", true];
+    if ((_hasM && {!(_vm isEqualType true)}) || {_hasS && {!(_vs isEqualType true)}}) exitWith {
+        ["bad-value", (["act.prefsBadValue"] call EEM_fnc_tr)] call EEM_fnc_actErr
+    };
     if ((_hasP && {!(_vp isEqualType true)}) || {_hasT && {!(_vt isEqualType true)}} || {_hasA && {!(_va isEqualType true)}}) exitWith {
         ["bad-value", (["act.prefsBadValue"] call EEM_fnc_tr)] call EEM_fnc_actErr
     };
@@ -34,6 +42,14 @@
     if (_hasA) then {
         missionNamespace setVariable ["EEM_presenceActiveOnly", _va];
         profileNamespace setVariable ["EEM_presenceActiveOnly", _va];
+    };
+    if (_hasM) then {
+        missionNamespace setVariable ["EEM_mapMembers", _vm];
+        profileNamespace setVariable ["EEM_mapMembers", _vm];
+    };
+    if (_hasS) then {
+        missionNamespace setVariable ["EEM_pingSound", _vs];
+        profileNamespace setVariable ["EEM_pingSound", _vs];
     };
     saveProfileNamespace;
     private _curP = missionNamespace getVariable ["EEM_showPeers", true];

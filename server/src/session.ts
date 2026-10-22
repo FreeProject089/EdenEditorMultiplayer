@@ -254,7 +254,7 @@ function applyMeta(session: SessionState, meta: unknown, byCode?: Map<string, st
   if (st && typeof st === 'object') {
     const d = session.settings;
     if (st.password && typeof st.password.salt === 'string' && typeof st.password.hash === 'string') d.password = { salt: st.password.salt, hash: st.password.hash };
-    if (Number.isInteger(st.maxPlayers) && st.maxPlayers >= 1 && st.maxPlayers <= 64) d.maxPlayers = st.maxPlayers;
+    if (Number.isInteger(st.maxPlayers) && st.maxPlayers >= 1 && st.maxPlayers <= 256) d.maxPlayers = st.maxPlayers;
     if (st.permissions && typeof st.permissions === 'object') {
       for (const k of Object.keys(d.permissions) as (keyof Permissions)[]) if (typeof st.permissions[k] === 'boolean') d.permissions[k] = st.permissions[k];
     }

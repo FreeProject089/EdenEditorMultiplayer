@@ -64,4 +64,9 @@
     if ((_op getOrDefault ["sessionId", ""]) == "") exitWith {
         diag_log text format ["[EEM] sendOp: not in a session, op %1 kept locally and not sent", _opId];
     };
+    // For the Sync check (dock, Settings): the last op this client sent.
+    private _plTx = _op getOrDefault ["payload", createHashMap];
+    private _keyTx = "";
+    if (_plTx isEqualType createHashMap) then { _keyTx = _plTx getOrDefault ["key", ""]; };
+    missionNamespace setVariable ["EEM_lastOpTx", [diag_tickTime, _opType, _keyTx]];
     ["EEM", "send", [([_op] call EEM_fnc_opToJson)]] call EEM_fnc_extCall;

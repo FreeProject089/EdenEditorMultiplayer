@@ -127,6 +127,7 @@
         };
         case "presence.state": { [_m getOrDefault ["clients", []]] call EEM_fnc_onPresenceState; };
         case "live.state": { [_m] call EEM_fnc_onLiveState; };
+        case "ping.state": { [_m] call EEM_fnc_onPingState; };
         case "lock.state": { [_m getOrDefault ["locks", []]] call EEM_fnc_onLockState; };
         case "op.ack": {};
         case "sync.ok": {

@@ -7,6 +7,17 @@
     // One toast per entity per 3 s (a drag is many ops).
     params [["_m", createHashMap, [createHashMap]]];
     private _uuid = _m getOrDefault ["entityId", ""];
+    // The server refuses SQF (init, conditions, scripts) while the host has code sync off. That is not
+    // a lock: say so, once in a while, and do not "heal" the entity back (the text stays local).
+    if ((_m getOrDefault ["code", ""]) isEqualTo "code-disabled") exitWith {
+        private _nowC = diag_tickTime;
+        if ((_nowC - (missionNamespace getVariable ["EEM_codeWarnAt", -100])) > 10) then {
+            missionNamespace setVariable ["EEM_codeWarnAt", _nowC];
+            diag_log text format ["[EEM] op refused by the server: code-disabled uuid=%1 (code sync is off for this session)", _uuid];
+            if (is3DEN) then { [(["msg.codeSyncOff"] call EEM_fnc_tr), 1] call EEM_fnc_menuSay; };
+        };
+        false
+    };
     private _who = _m getOrDefault ["holderName", _m getOrDefault ["holder", "?"]];
     private _rejected = ((_m getOrDefault ["kind", ""]) == "op.rejected");
     private _now = diag_tickTime;

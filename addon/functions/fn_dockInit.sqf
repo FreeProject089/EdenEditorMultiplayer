@@ -30,6 +30,9 @@
         [] call EEM_fnc_dockLayout;
         [_open] call EEM_fnc_dockShow;
         diag_log text format ["[EEM] dockInit: dock ready, open=%1", _open];
+        // The last game session did not end cleanly (extension marker): offer to collect the logs.
+        sleep 3;
+        [] call EEM_fnc_reportCrashOffer;
         while { missionNamespace getVariable ["EEM_running", false] } do {
             [] call EEM_fnc_dockRefresh;
             sleep 0.5;

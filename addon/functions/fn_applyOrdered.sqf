@@ -52,6 +52,13 @@
     };
 
     diag_log text format ["[EEM] apply rev=%1 type=%2 uuid=%3 own=%4 skipMutation=%5", _rev, _type, _uuid, _isOwn, _skip];
+    // For the Sync check (dock, Settings): the last op received from somebody else.
+    if (!_isOwn) then {
+        private _plRx = _op getOrDefault ["payload", createHashMap];
+        private _keyRx = "";
+        if (_plRx isEqualType createHashMap) then { _keyRx = _plRx getOrDefault ["key", ""]; };
+        missionNamespace setVariable ["EEM_lastOpRx", [diag_tickTime, _type, _rev, (_op getOrDefault ["clientId", ""]), _keyRx]];
+    };
     if (!_skip) then { [_op] call EEM_fnc_applySingle; };
 
     if (_opId in _eff) then { _eff deleteAt _opId; };

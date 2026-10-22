@@ -20,6 +20,14 @@
         _v = !(missionNamespace getVariable ["EEM_presenceActiveOnly", false]);
         _a set ["activeOnly", _v];
     };
+    if (_n == "mapmembers") then {
+        _v = !(missionNamespace getVariable ["EEM_mapMembers", true]);
+        _a set ["mapMembers", _v];
+    };
+    if (_n == "pingsound") then {
+        _v = !(missionNamespace getVariable ["EEM_pingSound", true]);
+        _a set ["pingSound", _v];
+    };
     if ((count _a) == 0) exitWith {
         diag_log text format ["[EEM] dockPref: unknown preference %1", _n];
         false

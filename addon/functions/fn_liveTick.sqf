@@ -13,7 +13,7 @@
     // Released button -> liveEnd (phase "end"). Own edits only: while a remote op
     // is being applied (EEM_applyDepth) nothing is read.
     if (!(missionNamespace getVariable ["EEM_joined", false])) exitWith { false };
-    if ((missionNamespace getVariable ["EEM_applyDepth", 0]) > 0) exitWith { false };
+    if (call EEM_fnc_applyBusy) exitWith { false };
     private _down = missionNamespace getVariable ["EEM_mouseDown", false];
     if (!_down) exitWith {
         if (missionNamespace getVariable ["EEM_liveActive", false]) then { call EEM_fnc_liveEnd; };

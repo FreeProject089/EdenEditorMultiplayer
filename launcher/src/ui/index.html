@@ -351,7 +351,7 @@
           <div class="tools">
             <input class="input input--sm" id="lobbySearch" type="search" data-i18n-ph="launcher.sessions.filter" data-i18n-aria="launcher.sessions.filterAria" aria-label="Filtrer les sessions" placeholder="Filtrer…" autocomplete="off" />
             <button class="btn btn--icon" id="btnRefresh" type="button" data-i18n-title="launcher.sessions.refresh" data-i18n-aria="launcher.sessions.refresh" aria-label="Rafraîchir la liste" title="Rafraîchir la liste"><svg class="ico" aria-hidden="true"><use href="#i-refresh" /></svg></button>
-            <button class="btn btn--ghost btn--sm" id="btnSessAdmin" type="button" title="Ouvre la console d'administration, déjà connectée">Console admin</button>
+            <button class="btn btn--ghost btn--sm" id="btnSessAdmin" type="button" data-i18n-title="launcher.admin.consoleTitle" data-i18n="launcher.admin.console" title="Ouvre la console d'administration, déjà connectée">Console admin</button>
             <button class="btn btn--secondary btn--sm" id="btnSessHost" type="button" data-i18n="launcher.sessions.hostBtn">Héberger une session</button>
           </div>
         </header>
@@ -881,7 +881,7 @@
             <p class="note" data-i18n="launcher.server.note">Le serveur EEM utilisé par cette appli.</p>
           </div>
           <div class="tools">
-            <button class="btn btn--secondary btn--sm" id="btnSrvAdmin" type="button" title="Ouvre la console d'administration, déjà connectée">Console admin</button>
+            <button class="btn btn--secondary btn--sm" id="btnSrvAdmin" type="button" data-i18n-title="launcher.admin.consoleTitle" data-i18n="launcher.admin.console" title="Ouvre la console d'administration, déjà connectée">Console admin</button>
             <button class="btn btn--ghost btn--sm" id="btnSrvRefresh" type="button" data-i18n="launcher.server.refresh">Actualiser</button>
           </div>
         </header>
@@ -950,6 +950,22 @@
           ont chacun leur fichier. Pour un rapport de bug, c'est le rapport Arma
           qui compte.
         </p>
+
+        <article class="sheet report" id="reportSheet">
+          <h2 class="sheet__title" data-i18n="launcher.report.title">Report a problem</h2>
+          <p class="hint" data-i18n="launcher.report.body">One click builds a zip with the Arma reports, the EEM logs and your versions. Passwords and tokens are masked. Nothing is uploaded: send the zip yourself.</p>
+          <p class="chip chip--warn" id="crashBanner" hidden data-i18n="launcher.report.crashSeen">EEM detected a crash last time. Collect the logs?</p>
+          <label class="report__opt"><input type="checkbox" id="reportDumps" /> <span data-i18n="launcher.report.dumps">Include crash dumps (large, cannot be masked)</span></label>
+          <div class="btnrow btnrow--tight">
+            <button class="btn btn--primary btn--sm" id="btnReportBuild" type="button" data-i18n="launcher.report.build">Collect logs</button>
+            <button class="btn btn--ghost btn--sm" id="btnReportCopy" type="button" hidden data-i18n="launcher.report.copy">Copy path</button>
+            <button class="btn btn--ghost btn--sm" id="btnReportOpen" type="button" hidden data-i18n="launcher.report.open">Open folder</button>
+            <button class="btn btn--ghost btn--sm" id="btnReportIssue" type="button" data-i18n="launcher.report.issue">GitHub issue</button>
+            <button class="btn btn--ghost btn--sm" id="btnDiscord" type="button" data-i18n="launcher.report.discord">Discord</button>
+          </div>
+          <p class="mono report__path" id="reportPath" hidden></p>
+          <ul class="report__files mono" id="reportFiles" hidden></ul>
+        </article>
 
         <div class="notes">
           <div class="notes__tabs" id="logTabs" role="tablist" data-i18n-aria="launcher.logs.title" aria-label="Journaux"></div>
@@ -1031,6 +1047,11 @@
   <p class="hint" data-i18n="launcher.arma.promptBody">Pick the one EEM should use. You can change it later in Settings.</p>
   <ul class="armalist__rows" id="armaPromptRows"></ul>
   <div class="btnrow btnrow--tight"><button class="btn btn--ghost btn--sm" id="btnArmaPromptLater" type="button" data-i18n="launcher.arma.later">Decide later</button></div>
+</dialog>
+<dialog class="sheet armaprompt" id="discordModal" aria-labelledby="discordModalTitle">
+  <h2 class="sheet__title" id="discordModalTitle" data-i18n="launcher.discord.noneTitle">No Discord for now</h2>
+  <p class="hint" data-i18n="launcher.discord.noneBody">There is no Discord server yet. For help, open a GitHub issue and attach the zip from Report a problem.</p>
+  <div class="btnrow btnrow--tight"><button class="btn btn--ghost btn--sm" id="btnDiscordClose" type="button" data-i18n="launcher.discord.close">Close</button></div>
 </dialog>
 <div class="toasts" id="toasts" aria-live="polite"></div>
 <div class="railtip" id="railTip" role="tooltip" hidden></div>

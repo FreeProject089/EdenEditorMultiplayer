@@ -17,6 +17,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const tools = require('./lib/tools.cjs');
 const legal = require('./lib/legal.cjs');
+const biEnv = require('./lib/bi_env.cjs');
 
 const root = path.resolve(__dirname, '..');
 const args = process.argv.slice(2);
@@ -48,17 +49,18 @@ function engine() {
   }
   if (run('cargo', ['--version']).status !== 0) fail('cargo not found. Install Rust for the current user: https://rustup.rs (rustup-init.exe), then run this again. BetterInstaller needs the MSVC build tools (already needed for EEM_x64.dll).');
   say('building BetterInstaller with cargo (first time only, several minutes, needs about 4 GB of free RAM)');
-  // Toolchain: EEM_BI_TOOLCHAIN=+x.y.z wins; else +1.98.1 when rustup has it (rustc 1.96 crashed on i-slint-compiler here).
-  let tc = [];
-  if (process.env.EEM_BI_TOOLCHAIN) tc = [process.env.EEM_BI_TOOLCHAIN];
-  else { const l = run('rustup', ['toolchain', 'list']); if (!l.error && /^1\.98\.1-/m.test(l.stdout || '')) tc = ['+1.98.1']; }
-  // Low-memory overrides (a from-scratch build ran out of memory with the defaults on a 16 GB PC): one job, no LTO,
-  // 16 codegen units. Each one can be overridden from the environment; EEM_BI_FULL_BUILD=1 keeps cargo's own defaults.
-  const lowMem = process.env.EEM_BI_FULL_BUILD ? {} : { CARGO_BUILD_JOBS: '1', CARGO_PROFILE_RELEASE_LTO: 'off', CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16' };
-  const env = Object.assign({}, lowMem, process.env, { BI_ICON: icon });
-  say('cargo ' + tc.concat(['build', '--release']).join(' ') + ' with ' + Object.keys(lowMem).map((k) => k + '=' + env[k]).join(' '));
-  const b = run('cargo', tc.concat(['build', '--release', '-p', 'bpkg-cli', '-p', 'installer']), { cwd: home, stdio: 'inherit', env });
-  if (b.status !== 0 || !fs.existsSync(bpkg) || !fs.existsSync(inst)) fail('cargo build of BetterInstaller failed (see above). On "out of memory" or STATUS_STACK_BUFFER_OVERRUN close other programs and retry.');
+  // Toolchain: EEM_BI_TOOLCHAIN wins; else the newest installed rustup toolchain that runs (rustc 1.96 crashed on i-slint-compiler here).
+  const rl = run('rustup', ['toolchain', 'list']);
+  const tc = biEnv.pickToolchain(process.env, rl.error ? '' : rl.stdout, (v) => run('cargo', ['+' + v, '--version']).status === 0);
+  // Low-memory env (one job, no LTO, 16 codegen units; see tools/lib/bi_env.cjs). EEM_BI_FULL_BUILD=1 keeps cargo's defaults.
+  const env = biEnv.cargoEnv(process.env, icon);
+  say('cargo ' + tc.concat(['build', '--release']).join(' ') + ' with ' + Object.keys(biEnv.lowMemEnv(process.env)).map((k) => k + '=' + env[k]).join(' '));
+  const b = run('cargo', tc.concat(['build', '--release', '-p', 'bpkg-cli', '-p', 'installer']), { cwd: home, env, stdio: ['inherit', 'inherit', 'pipe'] });
+  if (b.stderr) process.stderr.write(b.stderr);
+  if (b.status !== 0 || !fs.existsSync(bpkg) || !fs.existsSync(inst)) {
+    const hint = biEnv.failureHint(b.stderr);
+    fail('cargo build of BetterInstaller failed (see above).' + (hint ? ' HINT: ' + hint : ' On "out of memory" or STATUS_STACK_BUFFER_OVERRUN close other programs and retry.'));
+  }
   fs.writeFileSync(stamp, iconSha + '\n');
   return { bpkg, inst };
 }

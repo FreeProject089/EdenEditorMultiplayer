@@ -256,7 +256,7 @@
             313860, 313861, 313862, 313863, 313864, 313865, 313866, 313867, 313868, 313869,
             313870, 313871, 313872, 313873, 313874, 313880, 313881, 313882, 313883, 313884, 313887, 313888,
             313890, 313891, 313894, 313895, 313896, 313897, 313898, 313899, 313904, 313905, 313906,
-            313912, 313913, 313914, 313915, 313930, 313931, 313932,
+            313912, 313913, 313914, 313915, 313975, 313976, 313977, 313930, 313931, 313932,
             313840, 313841, 313842, 313843,
             313964, 313965, 313966, 313967, 313968, 313969, 313970,
             313907, 313908, 313909, 313910, 313911, 313971, 313972, 313973];
@@ -1444,6 +1444,62 @@
     private _s41e = ["wait", false, false, false, 21, 3] call EEM_fnc_intentEdenNext;
     private _s41f = ["wait", false, false, false, 2, 1] call EEM_fnc_intentEdenNext;
     ["AT41b.intentEdenNext", (_s41a == "done") && {(_s41b == "pressEditor")} && {(_s41c == "pickWorld")} && {(_s41d == "retry")} && {(_s41e == "giveup")} && {(_s41f == "wait")}, format ["%1 %2 %3 %4 %5 %6", _s41a, _s41b, _s41c, _s41d, _s41e, _s41f]] call EEM_fnc_atCheck;
+
+    // AT90 - pings: validation and local display state (no network, no sound, no toast).
+    // 90a: a good ping.state is kept, in the sender's colour, with a ~8 s lifetime.
+    // 90b: a malformed one is dropped, the 6th ping of a member evicts the 1st.
+    // 90c: the map overlay resolves a member (grey when on another branch); a second send within 1 s is refused locally.
+    private _svPg90 = missionNamespace getVariable ["EEM_pings", []];
+    private _svCid90 = missionNamespace getVariable ["EEM_clientId", ""];
+    private _svSnd90 = missionNamespace getVariable ["EEM_pingSound", true];
+    private _svPd90 = missionNamespace getVariable ["EEM_peerDraw", createHashMap];
+    private _svPc90 = missionNamespace getVariable ["EEM_presenceCache", []];
+    missionNamespace setVariable ["EEM_clientId", "cli_at90"];
+    missionNamespace setVariable ["EEM_pingSound", false];
+    missionNamespace setVariable ["EEM_pings", []];
+    private _m90 = createHashMapFromArray [["clientId", "cli_at90"], ["name", "AT Tester"], ["color", "#ff8800"], ["pos", [100, 200, 5]], ["pingKind", "attention"], ["ttl", 8000]];
+    [_m90] call EEM_fnc_onPingState;
+    private _l90 = missionNamespace getVariable ["EEM_pings", []];
+    private _r90 = [];
+    private _life90 = 0;
+    if ((count _l90) > 0) then {
+        _r90 = _l90 select 0;
+        _life90 = (_r90 select 7) - (_r90 select 6);
+    };
+    private _okA90 = ((count _l90) == 1) && {((_r90 select 2) isEqualTo "AT Tester")} && {((_r90 select 4) isEqualTo [100, 200, 5])} && {(((_r90 select 3) select 0) > 0.99)} && {(_life90 > 7.9)} && {(_life90 < 8.1)};
+    ["AT90a.pingKept", _okA90, format ["n=%1 life=%2", count _l90, _life90]] call EEM_fnc_atCheck;
+    private _bad90 = createHashMapFromArray [["clientId", "cli_at90"], ["pos", [1, 2]]];
+    [_bad90] call EEM_fnc_onPingState;
+    _bad90 = createHashMapFromArray [["clientId", "cli_at90"], ["pos", [1, "x", 3]]];
+    [_bad90] call EEM_fnc_onPingState;
+    private _nBad90 = count (missionNamespace getVariable ["EEM_pings", []]);
+    for "_i" from 1 to 6 do {
+        _m90 = createHashMapFromArray [["clientId", "cli_at90"], ["name", "AT Tester"], ["color", "#ff8800"], ["pos", [_i, _i, 0]]];
+        [_m90] call EEM_fnc_onPingState;
+    };
+    private _mine90 = (missionNamespace getVariable ["EEM_pings", []]) select { (_x select 1) isEqualTo "cli_at90" };
+    private _first90 = [];
+    if ((count _mine90) > 0) then { _first90 = (_mine90 select 0) select 4; };
+    ["AT90b.pingBounds", (_nBad90 == 1) && {(count _mine90) == 5} && {(_first90 isEqualTo [2, 2, 0])}, format ["afterBad=%1 mine=%2 oldest=%3", _nBad90, count _mine90, _first90]] call EEM_fnc_atCheck;
+    private _rec90 = createHashMapFromArray [["name", "Bob [wip]"], ["col", [0, 1, 0, 1]], ["other", true], ["sel", [[[10, 20, 0], []]]]];
+    private _pd90 = createHashMap;
+    _pd90 set ["cli_bob", _rec90];
+    missionNamespace setVariable ["EEM_peerDraw", _pd90];
+    missionNamespace setVariable ["EEM_presenceCache", [createHashMapFromArray [["clientId", "cli_bob"], ["camera", [[500, 600, 50], [1, 0, 0]]]]]];
+    call EEM_fnc_mapBuild;
+    private _md90 = missionNamespace getVariable ["EEM_mapDraw", []];
+    private _e90 = [];
+    if ((count _md90) > 0) then { _e90 = _md90 select 0; };
+    private _okC90 = ((count _md90) == 1) && {((_e90 select 2) isEqualTo [500, 600])} && {((abs ((_e90 select 3) - 90)) < 0.5)} && {((_e90 select 1) isEqualTo [0.6, 0.6, 0.6, 0.7])} && {((_e90 select 4) isEqualTo [[10, 20]])};
+    missionNamespace setVariable ["EEM_pingLastAt", diag_tickTime];
+    private _sent90 = [[1, 2, 3]] call EEM_fnc_pingSend;
+    ["AT90c.mapAndSend", _okC90 && {(_sent90 isEqualTo false)}, format ["map=%1 sentWithinRateLimit=%2", _md90, _sent90]] call EEM_fnc_atCheck;
+    missionNamespace setVariable ["EEM_pings", _svPg90];
+    missionNamespace setVariable ["EEM_clientId", _svCid90];
+    missionNamespace setVariable ["EEM_pingSound", _svSnd90];
+    missionNamespace setVariable ["EEM_peerDraw", _svPd90];
+    missionNamespace setVariable ["EEM_presenceCache", _svPc90];
+    missionNamespace setVariable ["EEM_mapDraw", []];
 
     // ATS1 - local backups: capped at 5, newest first, EEM_ names, profile restored after.
     private _sv0 = profileNamespace getVariable ["EEM_backups", []];

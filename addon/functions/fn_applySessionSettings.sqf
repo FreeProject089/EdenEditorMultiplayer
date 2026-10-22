@@ -34,14 +34,14 @@
     if (_ai) then {
         diag_log "[EEM] code sync: ON for this session (init fields, trigger/waypoint code and module scripts of every member are applied here)";
         if (is3DEN) then {
-            systemChat "[EEM] WARNING: code sync is ON. SQF typed by any member (unit init, trigger conditions, waypoint statements, modules) is applied and will run on your machine. Only stay in sessions you trust.";
+            systemChat (["msg.codeSyncOn"] call EEM_fnc_tr);
         };
         // Switched on in the middle of a session: announce the init text already held.
         if (_known && {!_was}) then { [] call EEM_fnc_codeSweep; };
     } else {
         diag_log "[EEM] code sync: OFF for this session (code attributes are neither sent nor applied)";
         if (is3DEN && {_known}) then {
-            systemChat "[EEM] Code sync is OFF: init fields and trigger/waypoint code are not synchronised.";
+            systemChat (["msg.codeSyncOff"] call EEM_fnc_tr);
         };
     };
     true
