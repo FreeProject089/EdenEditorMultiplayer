@@ -316,7 +316,7 @@ function startShow() {
 // Real screenshots first. The list is also inlined so the page works opened from disk
 // (file:// blocks fetch); slides.json overrides it when served. Generated terrain is
 // only the fallback when there is no screenshot at all.
-var BG_FALLBACK = ['arma-smoke.webp', 'arma-griffon-k9.webp', 'arma-swim.webp', 'arma-night.webp'];
+var BG_FALLBACK = ['arma-smoke.webp', 'arma-griffon-k9.webp', 'arma-swim.webp', 'arma-night.webp', 'arma-rooftop-town.webp', 'arma-tank-street.webp', 'arma-ifv-explosion.webp', 'arma-storm-tank.webp', 'arma-f14-sunset.webp', 'arma-a10-strafe.webp', 'arma-dusk-apc.webp', 'arma-a10-rockets.webp', 'arma-helo-moonlight.webp', 'arma-helo-lake.webp', 'arma-plane-forest.webp', 'arma-paradrop-dusk.webp'];
 function useList(list) {
   list = list.slice();
   for (var k = list.length - 1; k > 0; k--) { var r = Math.floor(Math.random() * (k + 1)), t = list[k]; list[k] = list[r]; list[r] = t; }
