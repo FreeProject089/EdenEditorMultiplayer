@@ -70,6 +70,36 @@ function buildReleases(renderMarkdown) {
       '  </div>';
     index = index.replace(/<!--REL-BEGIN-->[\s\S]*?<!--REL-END-->/, () => '<!--REL-BEGIN-->\n  ' + card + '\n  <!--REL-END-->');
   }
+  // ---- Download block: cards generated from version.json and the real files in dist/ (sizes and dates are never typed by hand).
+  {
+    const ver = JSON.parse(fs.readFileSync(path.join(ROOT, 'version.json'), 'utf8')).addon;
+    const dist = path.join(ROOT, 'dist');
+    const stat = (n) => { try { return fs.statSync(path.join(dist, n)); } catch (e) { return null; } };
+    const mb = (b) => (b / 1048576 >= 1 ? (b / 1048576).toFixed(1) : (b / 1048576).toFixed(2)) + ' MB';
+    const ico = (d) => '<span class="dli"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg></span>';
+    const cards = [
+      { f: 'EEM-' + ver + '-installer.exe', hot: 1, ic: '<path d="M12 3v12m-5-5l5 5 5-5M4 21h16"/>', t: ['Installer', 'Installeur'], tag: ['Recommended', 'Recommandé'], who: ['Everyone. Installs the app, the mod and the server, with repair and uninstall.', 'Tout le monde. Installe l’appli, le mod et le serveur, avec réparation et désinstallation.'], os: 'Windows' },
+      { f: 'EEM-' + ver + '-app-setup.exe', ic: '<rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 21h8M12 18v3"/>', t: ['App only', 'Appli seule'], who: ['The Tauri desktop app with its own setup. Add the mod separately.', 'L’appli de bureau Tauri avec son installeur. Le mod s’ajoute à part.'], os: 'Windows' },
+      { f: 'EEM-' + ver + '.zip', ic: '<path d="M21 8l-9-5-9 5v8l9 5 9-5zM3 8l9 5 9-5M12 13v8"/>', t: ['Mod only', 'Mod seul'], who: ['Copy @EEM into Arma 3. For people who already run the app or a server.', 'Copiez @EEM dans Arma 3. Pour ceux qui ont déjà l’appli ou un serveur.'], os: 'Windows / Linux' },
+      { f: 'eem-server-' + ver + '-linux.tar.gz', ic: '<rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 7h.01M7 17h.01"/>', t: ['Server', 'Serveur'], who: ['Dedicated Linux server. On Windows the server ships in the installer and the app.', 'Serveur Linux dédié. Sous Windows, le serveur est dans l’installeur et l’appli.'], os: 'Linux' }
+    ];
+    let newest = 0;
+    const html = cards.map((c) => {
+      const st = stat(c.f); if (st && st.mtimeMs > newest) newest = st.mtimeMs;
+      const href = RGH + 'releases/latest/download/' + c.f;
+      return '<article class="dlc rv' + (c.hot ? ' hot' : '') + '">' + (c.hot ? '<span class="dtag">' + bi(c.tag[0], c.tag[1]) + '</span>' : '') + ico(c.ic) +
+        '<h3>' + bi(c.t[0], c.t[1]) + '</h3><code class="fn">' + c.f + '</code><p class="who">' + bi(c.who[0], c.who[1]) + '</p>' +
+        '<p class="dlm"><span>' + c.os + '</span>' + (st ? '<b>' + mb(st.size) + '</b>' : '') + '</p>' +
+        '<a class="btn ' + (c.hot ? 'primary' : '') + ' block" href="' + href + '">' + bi('Download', 'Télécharger') + '</a></article>';
+    }).join('\n    ');
+    const day = newest ? (() => { const d = new Date(newest), z = (n) => String(n).padStart(2, '0'); return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()); })() : '';
+    const blk = '<!--DL-BEGIN-->\n  <div class="dlgrid">\n    ' + html + '\n  </div>\n' +
+      '  <p class="callout rv"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg><span>' +
+      bi('<b>Windows SmartScreen</b> may warn about a file it does not know yet. Click <b>More info</b>, then <b>Run anyway</b>.', '<b>Windows SmartScreen</b> peut signaler un fichier qu’il ne connaît pas encore. Cliquez sur <b>Plus d’infos</b>, puis <b>Exécuter quand même</b>.') + '</span></p>\n' +
+      '  <div class="dlrow rv"><a class="btn" href="' + RGH + 'releases">' + bi('All releases', 'Toutes les versions') + '</a><a class="btn" href="releases.html#v' + ver + '">' + bi('Release notes', 'Notes de version') + '</a><a class="btn js-discord" href="https://discord.gg/xxxx">Discord</a><a class="btn" href="' + RGH.slice(0, -1) + '">GitHub</a></div>\n' +
+      '  <p class="note rv">' + bi('Sizes of the v' + ver + ' files in <code>dist/</code>' + (day ? ', built ' + day : '') + '. SHA-256 sums are in <code>dist/SHA256SUMS</code> and on the release page.', 'Tailles des fichiers v' + ver + ' de <code>dist/</code>' + (day ? ', construits le ' + day : '') + '. Les sommes SHA-256 sont dans <code>dist/SHA256SUMS</code> et sur la page de la version.') + '</p>\n  <!--DL-END-->';
+    index = index.replace(/<!--DL-BEGIN-->[\s\S]*?<!--DL-END-->/, () => blk);
+  }
   fs.writeFileSync(idxFile, '﻿' + (crlf ? index.replace(/\n/g, '\r\n') : index));
 
   // releases.html: the site's own header and footer, same level as index.html
