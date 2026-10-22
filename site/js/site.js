@@ -459,4 +459,32 @@ D.addEventListener('visibilitychange', setRun);
 if ('IntersectionObserver' in window) new IntersectionObserver(function (e) { onScreen = e[0].isIntersecting; setRun(); }).observe(cv);
 if (!RM) addEventListener('scroll', function () { if (onScreen) cv.style.transform = 'translate3d(0,' + Math.min(60, scrollY * 0.12).toFixed(1) + 'px,0)'; }, { passive: true });
 setRun();
+
+/* ---------- v3: architecture details panel + gallery filters ---------- */
+(function () {
+  var panel = D.getElementById('archPanel');
+  if (panel) {
+    var show = function (k) {
+      panel.querySelectorAll('.ad').forEach(function (a) { a.hidden = a.getAttribute('data-k') !== k; });
+      D.querySelectorAll('svg.arch .nd').forEach(function (n) { n.classList.toggle('on', n.getAttribute('data-k') === k); });
+    };
+    D.querySelectorAll('svg.arch .nd').forEach(function (n) {
+      var k = n.getAttribute('data-k');
+      n.addEventListener('mouseenter', function () { show(k); });
+      n.addEventListener('focus', function () { show(k); });
+      n.addEventListener('click', function () { show(k); });
+      n.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); show(k); } });
+    });
+    show('srv');
+  }
+  var gf = D.getElementById('gfilter');
+  if (gf) {
+    gf.addEventListener('click', function (e) {
+      var b = e.target.closest('.gf'); if (!b) return;
+      var f = b.getAttribute('data-f');
+      gf.querySelectorAll('.gf').forEach(function (x) { x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); });
+      D.querySelectorAll('#gallery .shot').forEach(function (s) { s.hidden = !(f === 'all' || s.getAttribute('data-cat') === f); });
+    });
+  }
+})();
 })();

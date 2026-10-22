@@ -485,3 +485,47 @@ details[open] summary{color:var(--acc2)}
 @media(max-width:820px){.sec{padding:72px 0}.big{grid-template-columns:1fr}.bc.lg{grid-column:span 2}.fgrid{gap:32px 20px}.relcard{padding:22px}.frame .flow{padding:16px}}
 @media(max-width:560px){.bento{grid-template-columns:1fr}.bc.lg{grid-column:auto}.tl{grid-template-columns:1fr;gap:26px}.tl li{padding:0 0 0 58px}.tl li:not(:last-child)::after{top:44px;bottom:-24px;left:19px;right:auto;width:2px;height:auto;background:linear-gradient(180deg,var(--acc),rgba(163,191,53,.15))}.dlrow .btn{flex:1 1 calc(50% - 6px)}.deco{display:none}.big b{font-size:2.8rem}}
 @media(prefers-reduced-motion:reduce){.bc::after,.dlc::after,.card::after,.cred::after,.big li::after{display:none}.dlc.hot::before{animation:none}.bc:hover,.dlc:hover,.card:hover,.cred:hover,.shot:hover,.big li:hover{transform:none}}
+
+/* ---- v3: architecture diagram ---- */
+.archwrap{padding:26px 24px 22px}
+svg.arch{display:block;width:100%;height:auto;overflow:visible}svg.arch.m{display:none}
+svg.arch .nb{fill:#171b1e;stroke:var(--line);stroke-width:1.5;transition:stroke .2s,fill .2s}
+svg.arch .nb.srvb{fill:#1b2216;stroke:var(--acc);stroke-width:2.5}
+svg.arch .nd{cursor:pointer;outline:none}
+svg.arch .nd:hover .nb,svg.arch .nd:focus-visible .nb,svg.arch .nd.on .nb{stroke:var(--acc2);fill:#20271a}
+svg.arch .nd:focus-visible .nb{stroke-width:3}
+svg.arch .ic{stroke:var(--acc2);stroke-width:1.5}svg.arch .ic.sm{stroke-width:2.4}
+svg.arch text{font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+svg.arch .nt{fill:var(--fg0);font-weight:700;font-size:17px}svg.arch .nt.s{font-size:15px}svg.arch .nt.xl{font-size:19px}
+svg.arch .nc{fill:var(--fg2);font-size:12.5px}
+svg.arch .lk{stroke:var(--accd);stroke-width:2;fill:none;stroke-dasharray:5 5;animation:archdash 1s linear infinite}
+@keyframes archdash{to{stroke-dashoffset:-10}}
+svg.arch .pk{fill:var(--acc2);filter:drop-shadow(0 0 4px var(--acc))}
+svg.arch .pc rect{fill:#21272b;stroke:var(--accd)}svg.arch .pc text{fill:var(--acc2);font:600 12px ui-monospace,Consolas,monospace}
+svg.arch .sc rect{fill:#21272b;stroke:var(--line)}svg.arch .scl{fill:var(--fg0);font-weight:600;font-size:13px}
+svg.arch .halo{fill:none;stroke:var(--acc);stroke-width:1;animation:archhalo 3.2s ease-in-out infinite}
+@keyframes archhalo{0%,100%{stroke-opacity:.15}50%{stroke-opacity:.55}}
+svg.arch .av circle{stroke:#171b1e;stroke-width:3}svg.arch .avt{fill:#0d1005;font-weight:800}
+.adp{margin-top:20px;border:1px solid var(--line);border-radius:12px;background:rgba(8,9,10,.55);padding:16px 20px;font-size:.93rem;line-height:1.6;min-height:112px}
+.adp .adh{margin:0 0 8px;color:var(--fg2);font-size:.72rem;text-transform:uppercase;letter-spacing:.14em}
+.adp .ad{color:var(--fg1)}.adp .ad b{color:var(--acc2)}
+@media(max-width:820px){.archwrap{padding:18px 12px 16px}svg.arch.d{display:none}svg.arch.m{display:block;max-width:400px;margin:0 auto}}
+@media(prefers-reduced-motion:reduce){svg.arch .pk{display:none}svg.arch .lk{animation:none;stroke-dasharray:none;stroke:var(--acc)}svg.arch .halo{animation:none;stroke-opacity:.35}}
+
+/* ---- v3: gallery ---- */
+.gfilter{display:flex;flex-wrap:wrap;gap:8px;margin:26px 0 0}
+.gf{background:var(--bg2);border:1px solid var(--line);color:var(--fg1);border-radius:999px;padding:8px 16px;font:600 .85rem system-ui,sans-serif;cursor:pointer;transition:border-color .2s,color .2s,background .2s}
+.gf small{color:var(--fg2);margin-left:4px}.gf:hover{border-color:var(--accd);color:var(--fg0)}
+.gf[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:var(--ink)}.gf[aria-pressed=true] small{color:var(--ink);opacity:.7}
+.gallery{grid-template-columns:repeat(auto-fill,minmax(min(100%,460px),1fr));gap:22px}
+.shot[hidden]{display:none}
+.shot .shim{display:block;padding:0!important;border:0!important;background:none!important;overflow:hidden}
+.shot .shim img{display:block;width:100%;height:auto;aspect-ratio:auto;max-height:340px;object-fit:cover;object-position:top left}
+.shot .shc{display:block;padding:0!important}
+@media(max-width:820px){.gallery{grid-template-columns:1fr}.gfilter{gap:6px}}
+
+/* ---- v3: tech page diagrams share the architecture card look ---- */
+svg.dg .bx{fill:#171b1e;stroke:rgba(255,255,255,.12);stroke-width:1.5}svg.dg .bx.ac{stroke:var(--acc);stroke-width:2.2;fill:#1b2216}
+svg.dg .ar{stroke-dasharray:6 5;animation:archdash 1s linear infinite}
+.dgf{border:1px solid var(--line);border-radius:16px;background:linear-gradient(180deg,rgba(38,45,50,.35),rgba(10,12,13,.85));padding:22px 18px 14px}
+@media(prefers-reduced-motion:reduce){svg.dg .ar{animation:none;stroke-dasharray:none}}

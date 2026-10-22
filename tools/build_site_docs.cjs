@@ -134,15 +134,97 @@ const safeSrc = (s) => (s && /^(https:\/\/[^\s"'<>]+|[\w][\w.\-\/]*)$/.test(Stri
 const safeLink = (s) => (/^https?:\/\/[^\s"'<>]+$/.test(String(s || '')) ? String(s) : '');
 const tx = (v) => (v && typeof v === 'object' ? { en: v.en || '', fr: v.fr || v.en || '' } : { en: String(v || ''), fr: String(v || '') });
 
+// ---- Architecture diagram (home, "how it works"): two inline SVGs (wide + vertical), animated packets, details panel.
+function buildArchHtml() {
+  const T = (x, y, cls, en, fr, anchor) => {
+    const a = anchor ? ' text-anchor="' + anchor + '"' : '';
+    return '<text class="' + cls + ' l-en" x="' + x + '" y="' + y + '"' + a + '>' + en + '</text><text class="' + cls + ' l-fr" x="' + x + '" y="' + y + '"' + a + '>' + fr + '</text>';
+  };
+  const ico = {
+    eden: '<path d="M12 2l9 5v10l-9 5-9-5V7z"/><path d="M3 7l9 5 9-5M12 12v10"/>',
+    dll: '<rect x="6" y="6" width="12" height="12" rx="1.5"/><rect x="10" y="10" width="4" height="4"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>',
+    srv: '<rect x="3" y="3" width="18" height="5" rx="1.5"/><rect x="3" y="10" width="18" height="5" rx="1.5"/><rect x="3" y="17" width="18" height="5" rx="1.5"/><path d="M7 5.5h.01M7 12.5h.01M7 19.5h.01"/>',
+    br: '<circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="9" r="2"/><path d="M6 7v10M18 11c0 4-6 3-12 6"/>',
+    ver: '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>',
+    jr: '<path d="M5 3h14v18H5z"/><path d="M9 8h6M9 12h6M9 16h4"/>'
+  };
+  const icon = (k, x, y, sc, cls) => '<g class="ic ' + (cls || '') + '" transform="translate(' + x + ' ' + y + ') scale(' + sc + ')" fill="none" stroke-linecap="round" stroke-linejoin="round">' + ico[k] + '</g>';
+  const COL = ['#a3bf35', '#4a9ec9', '#e0a83a'];
+  const avatars = (x, y, r) => COL.map((c, i) => '<g class="av"><circle cx="' + (x + i * r * 1.35) + '" cy="' + y + '" r="' + r + '" fill="' + c + '"/><text x="' + (x + i * r * 1.35) + '" y="' + (y + r * 0.36) + '" text-anchor="middle" class="avt" style="font-size:' + Math.round(r * 0.95) + 'px">' + 'ABC'[i] + '</text></g>').join('');
+  const chip = (cx, cy, label, w) => '<g class="pc"><rect x="' + (cx - w / 2) + '" y="' + (cy - 11) + '" width="' + w + '" height="22" rx="11"/><text x="' + cx + '" y="' + (cy + 4) + '" text-anchor="middle">' + label + '</text></g>';
+  const packets = (d, n, dur) => { let o = ''; for (let i = 0; i < n; i++) o += '<circle class="pk" r="4"><animateMotion dur="' + dur + 's" begin="' + (i * dur / n).toFixed(2) + 's" repeatCount="indefinite" path="' + d + '"/></circle>'; return o; };
+  const node = (k, label, body) => '<g class="nd" data-k="' + k + '" tabindex="0" role="button" aria-label="' + label + '">' + body + '</g>';
+  const sub = (x, y, w, k, en, fr) => '<g class="sc"><rect x="' + x + '" y="' + y + '" width="' + w + '" height="34" rx="9"/>' + icon(k, x + 10, y + 9, 0.67, 'sm') + T(x + 34, y + 22, 'scl', en, fr) + '</g>';
+
+  // ---- wide layout, 1200 x 380
+  const W = (() => {
+    const l1 = 'M192 190H312', l2 = 'M452 190H582', l3 = 'M852 190H982';
+    const line = (d) => '<path class="lk" d="' + d + '" marker-end="url(#ah-d)"/>';
+    const glow = '<rect class="halo" x="580" y="30" width="280" height="320" rx="24"/>';
+    return '<svg class="arch d" viewBox="0 24 1200 332" role="group" aria-labelledby="arch-t-d"><title id="arch-t-d">EEM architecture</title>' +
+      '<defs><marker id="ah-d" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 1L9 5L0 9z" fill="var(--acc)"/></marker></defs>' +
+      glow + line(l1) + line(l2) + line(l3) + packets(l1, 3, 2.4) + packets(l2, 3, 2.4) + packets(l3, 3, 2.4) +
+      chip(252, 160, 'callExtension', 118) + chip(517, 160, 'WebSocket v:1', 118) + chip(917, 160, 'op.broadcast', 110) +
+      node('eden', 'Eden + addon', '<rect class="nb" x="10" y="108" width="182" height="164" rx="16"/>' + icon('eden', 77, 126, 2, '') +
+        T(101, 202, 'nt', 'Eden + addon', 'Eden + addon', 'middle') + T(101, 226, 'nc', 'SQF: one op per edit', 'SQF : 1 op par édition', 'middle')) +
+      node('dll', 'Extension DLL', '<rect class="nb" x="322" y="125" width="130" height="130" rx="16"/>' + icon('dll', 361, 142, 2, '') +
+        T(387, 216, 'nt s', 'Extension DLL', 'DLL d’extension', 'middle') + T(387, 238, 'nc', 'Transport only', 'Transport seul', 'middle')) +
+      node('srv', 'Authoritative server', '<rect class="nb srvb" x="590" y="38" width="262" height="304" rx="20"/>' + icon('srv', 696, 56, 2.2, 'big') +
+        T(721, 134, 'nt xl', 'Authoritative server', 'Serveur faisant autorité', 'middle') + T(721, 158, 'nc', 'Validates, orders, stamps', 'Valide, ordonne, estampille', 'middle') +
+        sub(626, 184, 190, 'br', 'Branches', 'Branches') + sub(626, 228, 190, 'ver', 'Versions', 'Versions') + sub(626, 272, 190, 'jr', 'Journal', 'Journal')) +
+      node('mem', 'Other members', '<rect class="nb" x="990" y="108" width="200" height="164" rx="16"/>' + avatars(1062, 148, 21) +
+        T(1090, 202, 'nt', 'Other members', 'Les autres membres', 'middle') + T(1090, 226, 'nc', 'Same op, same order', 'Même op, même ordre', 'middle')) +
+      '</svg>';
+  })();
+
+  // ---- vertical layout, 360 x 720
+  const V = (() => {
+    const l1 = 'M180 98V166', l2 = 'M180 262V330', l3 = 'M180 484V552';
+    const line = (d) => '<path class="lk" d="' + d + '" marker-end="url(#ah-m)"/>';
+    const row = (k, y, h, label, en, fr, cEn, cFr, extra) => node(k, label, '<rect class="nb' + (k === 'srv' ? ' srvb' : '') + '" x="' + (k === 'srv' ? 12 : 30) + '" y="' + y + '" width="' + (k === 'srv' ? 336 : 300) + '" height="' + h + '" rx="16"/>' + extra +
+      T(k === 'srv' ? 98 : k === 'mem' ? 130 : 96, y + 40, 'nt' + (k === 'srv' ? ' xl' : ''), en, fr) + T(k === 'srv' ? 98 : k === 'mem' ? 130 : 96, y + 62, 'nc', cEn, cFr));
+    return '<svg class="arch m" viewBox="0 0 360 656" role="group" aria-labelledby="arch-t-m"><title id="arch-t-m">EEM architecture</title>' +
+      '<defs><marker id="ah-m" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 1L9 5L0 9z" fill="var(--acc)"/></marker></defs>' +
+      '<rect class="halo" x="4" y="326" width="352" height="164" rx="26"/>' +
+      line(l1) + line(l2) + line(l3) + packets(l1, 2, 1.8) + packets(l2, 2, 1.8) + packets(l3, 2, 1.8) +
+      chip(268, 132, 'callExtension', 118) + chip(268, 296, 'WebSocket v:1', 118) + chip(268, 518, 'op.broadcast', 110) +
+      row('eden', 4, 94, 'Eden + addon', 'Eden + addon', 'Eden + addon', 'SQF: one op per edit', 'SQF : 1 op par édition', icon('eden', 44, 28, 1.9, '')) +
+      row('dll', 168, 94, 'Extension DLL', 'Extension DLL', 'DLL d’extension', 'Transport only', 'Transport seul', icon('dll', 44, 192, 1.9, '')) +
+      row('srv', 332, 152, 'Authoritative server', 'Authoritative server', 'Serveur faisant autorité', 'Validates, orders, stamps', 'Valide, ordonne, estampille', icon('srv', 34, 354, 2.2, 'big') +
+        '<g class="sc"><rect x="26" y="418" width="96" height="34" rx="9"/>' + icon('br', 34, 427, 0.67, 'sm') + T(58, 440, 'scl', 'Branches', 'Branches') + '</g>' +
+        '<g class="sc"><rect x="132" y="418" width="96" height="34" rx="9"/>' + icon('ver', 140, 427, 0.67, 'sm') + T(164, 440, 'scl', 'Versions', 'Versions') + '</g>' +
+        '<g class="sc"><rect x="238" y="418" width="96" height="34" rx="9"/>' + icon('jr', 246, 427, 0.67, 'sm') + T(270, 440, 'scl', 'Journal', 'Journal') + '</g>') +
+      row('mem', 554, 94, 'Other members', 'Other members', 'Les autres membres', 'Same op, same order', 'Même op, même ordre', avatars(54, 601, 16)) +
+      '</svg>';
+  })();
+
+  const P = (k, en, fr) => '<div class="ad" data-k="' + k + '"' + (k === 'srv' ? '' : ' hidden') + '>' + bi(en, fr) + '</div>';
+  const panel = '<div class="adp" id="archPanel" aria-live="polite"><p class="adh">' + bi('Tap or hover a block for the details.', 'Touchez ou survolez un bloc pour le détail.') + '</p>' +
+    P('eden', '<b>Eden + addon.</b> The SQF adapter: <code>OnHistoryChange</code>, diff, one operation per edit. An echo guard drops the changes the addon applies itself.', '<b>Eden + addon.</b> L’adaptateur SQF : <code>OnHistoryChange</code>, diff, une opération par édition. Un garde-fou d’écho ignore les changements que l’addon applique lui-même.') +
+    P('dll', '<b>Extension DLL.</b> Transport only: no memory access, no hooks. It sends and polls frames through <code>callExtension "EEM"</code>.', '<b>DLL d’extension.</b> Transport seul : pas d’accès mémoire, pas de hooks. Elle envoie et lit les trames via <code>callExtension "EEM"</code>.') +
+    P('srv', '<b>Authoritative server (Node, no dependency).</b> The single ordering point: it validates, drops duplicate operationIds and stamps the next revision. <b>Branches</b>: each member sits on their own, a merge replays as fresh revisions. <b>Versions</b>: saved snapshots (ring of 10), restored on request. <b>Journal</b>: JSONL op log on disk, joining = latest snapshot + later ops. The HTTP <code>/v1</code> fallback carries the same JSON.', '<b>Serveur faisant autorité (Node, sans dépendance).</b> L’unique point d’ordre : il valide, écarte les operationId en double et estampille la révision suivante. <b>Branches</b> : chaque membre sur la sienne, une fusion rejoue en nouvelles révisions. <b>Versions</b> : snapshots enregistrés (10 max), restauration à la demande. <b>Journal</b> : journal d’ops JSONL sur disque, rejoindre = dernier snapshot + ops suivantes. Le repli HTTP <code>/v1</code> porte le même JSON.') +
+    P('mem', '<b>Other members.</b> The same operation, in the same order, applied in their Eden. Only members on that branch receive it.', '<b>Les autres membres.</b> La même opération, dans le même ordre, appliquée dans leur Eden. Seuls les membres de cette branche la reçoivent.') + '</div>';
+  return '<div class="archwrap">' + W + V + panel + '</div>';
+}
+
 function buildGallery() {
   const list = (readJson('site/data/gallery.json', { images: [] }).images || []).filter((g) => safeSrc(g.src) && g.caption_en);
   const idxFile = path.join(ROOT, 'site', 'index.html');
   let index = fs.readFileSync(idxFile, 'utf8').replace(/^﻿/, '');
   const crlf = index.includes('\r\n');
   index = index.replace(/\r\n/g, '\n');
-  const items = list.map((g) => '    <button class="shot rv" type="button" data-src="' + escH(safeSrc(g.src)) + '"><img loading="lazy" src="' + escH(safeSrc(g.src)) + '" alt="' + escH(g.caption_en) + '"><span><em class="l-en">' + escH(g.caption_en) + '</em><em class="l-fr">' + escH(g.caption_fr || g.caption_en) + '</em></span></button>').join('\n');
+  const CATS = [['all', 'All', 'Tout'], ['app', 'App', 'App'], ['server', 'Server', 'Serveur'], ['eden', 'Eden', 'Eden'], ['site', 'Site', 'Site']];
+  const catOf = (g) => (CATS.some((c) => c[0] === g.cat) ? g.cat : 'app');
+  const items = list.map((g) => '    <button class="shot rv" type="button" data-cat="' + catOf(g) + '" data-src="' + escH(safeSrc(g.src)) + '"><span class="shim"><img loading="lazy" src="' + escH(safeSrc(g.src)) + '"' + (g.w && g.h ? ' width="' + g.w + '" height="' + g.h + '"' : '') + ' alt="' + escH(g.caption_en) + '"></span><span class="shc"><em class="l-en">' + escH(g.caption_en) + '</em><em class="l-fr">' + escH(g.caption_fr || g.caption_en) + '</em></span></button>').join('\n');
   if (!/<!--GAL-BEGIN-->/.test(index)) { console.error('gallery: markers missing in site/index.html'); process.exitCode = 1; return list; }
   index = index.replace(/<!--GAL-BEGIN-->[\s\S]*?<!--GAL-END-->/, () => '<!--GAL-BEGIN-->\n' + items + '\n    <!--GAL-END-->');
+  const have = new Set(list.map(catOf));
+  const filt = '<!--GALF-BEGIN--><div class="gfilter rv" id="gfilter" role="group" aria-label="Filter">' + CATS.filter((c) => c[0] === 'all' || have.has(c[0])).map((c) => '<button type="button" class="gf" data-f="' + c[0] + '" aria-pressed="' + (c[0] === 'all') + '">' + bi(c[1], c[2]) + ' <small>' + (c[0] === 'all' ? list.length : list.filter((g) => catOf(g) === c[0]).length) + '</small></button>').join('') + '</div><!--GALF-END-->';
+  index = index.replace(/<!--GALF-BEGIN-->[\s\S]*?<!--GALF-END-->/, () => filt);
+  const gv = readJson('version.json').launcher;
+  const gnote = '<!--GALN-BEGIN--><p class="note rv">' + bi('Real screenshots of the v' + gv + ' launcher, taken from a real launcher on a scratch server (tools/launcher_shots.mjs --gallery). In-Eden captures are added only when they come from a real run.', 'Vraies captures du launcher v' + gv + ', prises sur un vrai launcher avec un serveur de test (tools/launcher_shots.mjs --gallery). Les captures dans Eden ne sont ajoutées que si elles viennent d’un vrai run.') + '</p><!--GALN-END-->';
+  index = index.replace(/<!--GALN-BEGIN-->[\s\S]*?<!--GALN-END-->/, () => gnote);
+  index = index.replace(/<!--ARCH-BEGIN-->[\s\S]*?<!--ARCH-END-->/, () => '<!--ARCH-BEGIN-->\n' + buildArchHtml() + '\n<!--ARCH-END-->');
   fs.writeFileSync(idxFile, '﻿' + (crlf ? index.replace(/\n/g, '\r\n') : index));
   console.log('gallery: ' + list.length + ' images -> site/index.html');
   return list;
@@ -217,24 +299,93 @@ async function main() {
   const pageHead = fix(head).replace(/<title>.*?<\/title>/, '<title>EEM docs</title>').replace('</head>', '<link rel="stylesheet" href="../css/docs.css">\n</head>').replace('<body>', '<body class="page docs">');
   let pageFoot = fix(foot.replace(/<div class="lb".*?<\/div>\n/s, '')).replace('<script src="../js/site.js">', '<script src="../js/site.js"></script>\n<script src="../js/docs.js">');
 
-  const side = (cur) => '<nav class="dnav" aria-label="Documentation"><details class="dd" open><summary>Documentation menu</summary><label class="srch"><span class="sr">Search</span><input id="dq" type="search" placeholder="Search the docs" autocomplete="off"></label><div id="dres" hidden></div><div id="dlist">' +
-    GROUPS.map((g) => `<h4 data-i18n="g_${g[0]}">${g[0]}</h4><ul>` + docs.filter((d) => d.group === g).map((d) => `<li><a href="${d.slug}.html"${d.slug === cur ? ' aria-current="page"' : ''}>${escH(d.title)}</a></li>`).join('') + '</ul>').join('') + '</div></details></nav>';
+  // ---- Display metadata (title map, icon, one-line description override where the first paragraph is not a good summary).
+  const IC = {
+    rocket: '<path d="M5 15c-1 3-1 5-1 5s2 0 5-1M14 4c3-1 6-1 6-1s0 3-1 6l-6 6-5-5z"/><circle cx="15" cy="9" r="1.5"/>',
+    flask: '<path d="M9 3h6M10 3v6l-5 9a2 2 0 002 3h10a2 2 0 002-3l-5-9V3"/>',
+    down: '<path d="M12 3v12m-5-5l5 5 5-5M4 21h16"/>',
+    srv: '<rect x="3" y="3" width="18" height="5" rx="1.5"/><rect x="3" y="10" width="18" height="5" rx="1.5"/><rect x="3" y="17" width="18" height="5" rx="1.5"/><path d="M7 5.5h.01M7 12.5h.01M7 19.5h.01"/>',
+    plug: '<path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 01-12 0zM12 18v4"/>',
+    term: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M12 15h5"/>',
+    buoy: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5"/><path d="M5.6 5.6l3.9 3.9M14.5 14.5l3.9 3.9M18.4 5.6l-3.9 3.9M9.5 14.5l-3.9 3.9"/>',
+    layers: '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>',
+    arrows: '<path d="M4 8h14l-3-3M20 16H6l3 3"/>',
+    branch: '<circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="9" r="2"/><path d="M6 7v10M18 11c0 4-6 3-12 6"/>',
+    lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/>',
+    gauge: '<path d="M4 18a8 8 0 1116 0"/><path d="M12 18l4-6"/>',
+    shield: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/>',
+    eye: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+    doc: '<path d="M6 3h9l4 4v14H6z"/><path d="M9 12h7M9 16h7"/>'
+  };
+  const svgIc = (k, cls) => '<svg class="' + (cls || 'dico') + '" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (IC[k] || IC.doc) + '</svg>';
+  const META = {
+    GUIDE: { en: 'Getting started', fr: 'Guide de démarrage', ic: 'rocket', lang: 'fr', d: ['A ten-minute walk-through for someone who never ran EEM: install, host or join, and land in Eden connected.', null] },
+    TESTERS: { en: 'Tester guide', fr: 'Guide testeur', ic: 'flask', lang: 'both', d: ['Which file to give a tester, how to install it and what to check. French first, English below.', 'Quel fichier donner à un testeur, comment l’installer et quoi vérifier. Français d’abord, anglais plus bas.'] },
+    INSTALLERS: { en: 'Installers', fr: 'Installeurs', ic: 'down', lang: 'en', d: ['The four Windows ways to install EEM and the release pipeline behind them.', 'Les quatre façons d’installer EEM sous Windows et la chaîne de publication derrière.'] },
+    DEDICATED: { en: 'Dedicated server', fr: 'Serveur dédié', ic: 'srv', lang: 'en', d: ['Run the server on an always-on PC or a Linux VPS so players join it from anywhere.', 'Faire tourner le serveur sur un PC toujours allumé ou un VPS Linux pour que les joueurs le rejoignent de partout.'] },
+    SERVER: { en: 'Running the server', fr: 'Faire tourner le serveur', ic: 'plug', lang: 'en', d: ['Ports, the admin token and the settings of the EEM server.', 'Ports, jeton d’administration et réglages du serveur EEM.'] },
+    COMMANDS: { en: 'Command line', fr: 'Ligne de commande', ic: 'term', lang: 'en', d: ['One vocabulary, three places to type it: the launcher, a terminal and the game.', 'Un seul vocabulaire, trois endroits pour le taper : le launcher, un terminal et le jeu.'] },
+    TROUBLESHOOTING: { en: 'Troubleshooting', fr: 'Dépannage', ic: 'buoy', lang: 'fr', d: ['A symptom, its likely cause and where to check it, all observed in a real Arma 3.', null] },
+    ARCHITECTURE: { en: 'Architecture', fr: 'Architecture', ic: 'layers', lang: 'en', d: ['The layers from the Eden engine to the server, and how a change travels between them.', 'Les couches du moteur Eden jusqu’au serveur, et le trajet d’un changement entre elles.'] },
+    PROTOCOL: { en: 'Protocol v1', fr: 'Protocole v1', ic: 'arrows', lang: 'en', d: ['WebSocket text frames, one JSON object per frame, with an identical HTTP fallback.', 'Trames texte WebSocket, un objet JSON par trame, avec un repli HTTP identique.'] },
+    BRANCHES: { en: 'Branches & merge', fr: 'Branches et fusion', ic: 'branch', lang: 'en', d: ['A Git-like mission history: diff, revert, branches and merge.', 'Un historique de mission façon Git : diff, revert, branches et fusion.'] },
+    CONFLICTS: { en: 'Conflicts, locks & undo', fr: 'Conflits, verrous et annulation', ic: 'lock', lang: 'en', d: ['Soft locks, conflict rules and collaborative undo.', 'Verrous souples, règles de conflit et annulation collaborative.'] },
+    CAPACITY: { en: 'Capacity', fr: 'Capacité', ic: 'gauge', lang: 'fr', d: ['How many editors one server holds, measured with real WebSockets.', 'Combien d’éditeurs tient un serveur, mesuré avec de vraies WebSockets.'] },
+    TERMS: { en: 'Terms of use', fr: 'Conditions d’utilisation (EN)', ic: 'shield', lang: 'en', d: ['What EEM does and what you accept by using it, in plain language.', 'Ce que fait EEM et ce que vous acceptez en l’utilisant, en langage simple.'] },
+    TERMS_FR: { en: 'Terms of use (FR)', fr: 'Conditions d’utilisation', ic: 'shield', lang: 'fr', d: ['What EEM does and what you accept by using it, in plain language.', 'Ce que fait EEM et ce que vous acceptez en l’utilisant, en langage simple.'] },
+    PRIVACY: { en: 'Privacy policy', fr: 'Confidentialité (EN)', ic: 'eye', lang: 'en', d: ['No telemetry, no account: what the software stores and where it talks.', 'Ni télémétrie, ni compte : ce que le logiciel conserve et avec qui il parle.'] },
+    PRIVACY_FR: { en: 'Privacy policy (FR)', fr: 'Politique de confidentialité', ic: 'eye', lang: 'fr', d: ['No telemetry, no account: what the software stores and where it talks.', 'Ni télémétrie, ni compte : ce que le logiciel conserve et avec qui il parle.'] }
+  };
+  const plain = (html) => html.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, ' ').trim();
+  const clip = (t, n) => (t.length <= n ? t : t.slice(0, n).replace(/\s+\S*$/, '') + '…');
+  const firstPara = (html) => {
+    const body = html.replace(/<h1[\s\S]*?<\/h1>/, '').replace(/<blockquote>[\s\S]*?<\/blockquote>/g, '').replace(/<pre[\s\S]*?<\/pre>/g, '');
+    const m = /<p>([\s\S]*?)<\/p>/.exec(body);
+    return m ? clip(plain(m[1]), 150) : '';
+  };
+  for (const d of docs) {
+    const m = META[d.slug] || { en: d.title, fr: d.title, ic: 'doc', lang: 'en' };
+    d.t = { en: m.en, fr: m.fr }; d.ic = m.ic; d.lang = m.lang;
+    const fp = firstPara(d.html);
+    d.d = m.d ? { en: m.d[0] || fp, fr: m.d[1] || fp } : { en: fp, fr: fp };
+    d.min = Math.max(1, Math.round(d.text.split(/\s+/).length / 200));
+    d.title = m.en;
+  }
+  const tt = (d) => bi(escH(d.t.en), escH(d.t.fr));
+  const langChip = (d) => '<span class="lchip">' + (d.lang === 'both' ? 'FR / EN' : d.lang.toUpperCase()) + '</span>';
+  const mins = (d) => bi(d.min + ' min read', d.min + ' min de lecture');
+  const grpName = (g) => bi(g[0], g[1]);
+  const homeIcon = '<svg class="dico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11l8-7 8 7v9H4z"/></svg>';
+  const searchBox = (big) => '<div class="dsearch' + (big ? ' big' : '') + '"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input class="dq" type="search" role="combobox" aria-expanded="false" aria-autocomplete="list" autocomplete="off" spellcheck="false" placeholder="Search the docs" data-ph-fr="Rechercher dans la doc" aria-label="Search"><kbd>/</kbd></div><div class="dres" role="listbox" hidden></div>';
+
+  const side = (cur) => '<nav class="dnav" aria-label="Documentation"><details class="dd" open><summary><span>' + bi('Documentation menu', 'Menu de la documentation') + '</span></summary>' + searchBox(false) +
+    '<a class="dhome" href="index.html">' + homeIcon + '<span>' + bi('Docs home', 'Accueil de la doc') + '</span></a><div class="dlist">' +
+    GROUPS.map((g) => '<h4>' + grpName(g) + '</h4><ul>' + docs.filter((d) => d.group === g).map((d) => '<li><a href="' + d.slug + '.html"' + (d.slug === cur ? ' aria-current="page"' : '') + '>' + svgIc(d.ic, 'dico') + '<span>' + tt(d) + '</span></a></li>').join('') + '</ul>').join('') + '</div></details></nav>';
 
   const link = (html) => html.replace(/href="([^"#]*?)([A-Za-z0-9_]+\.md)(#[^"]*)?"/g, (m, pre, name, hash) => {
     if (/^[a-z]+:/i.test(pre)) return m;
     if (known.has(name)) return `href="${known.get(name)}.html${hash || ''}"`;
     return m;
   });
+  const setTitle = (h, t) => h.replace(/<title>.*?<\/title>/, '<title>' + escH(t) + ' - EEM docs</title>');
 
-  for (const d of docs) {
+  docs.forEach((d, i) => {
     const toc = d.headings.filter((h) => h.level === 2).map((h) => `<li><a href="#${h.id}">${escH(h.text)}</a></li>`).join('');
-    const page = pageHead + `<main id="main" class="dmain"><div class="dwrap">${side(d.slug)}<article class="doc"><p class="src"><a href="${GH}${d.rel}">${escH(d.rel)}</a> &middot; <span data-i18n="d_note">Rendered from the repository. Most docs are in French; the legal texts and some guides come in both languages.</span></p>${link(d.html)}</article>${toc ? `<aside class="toc"><h4>On this page</h4><ul>${toc}</ul></aside>` : ''}</div></main>\n` + pageFoot;
+    const prev = docs[i - 1], next = docs[i + 1];
+    const pn = '<nav class="pn" aria-label="Previous and next">' + (prev ? '<a class="pv" href="' + prev.slug + '.html"><small>' + bi('Previous', 'Précédent') + '</small><b>' + svgIc(prev.ic, 'dico') + tt(prev) + '</b></a>' : '<span></span>') + (next ? '<a class="nx" href="' + next.slug + '.html"><small>' + bi('Next', 'Suivant') + '</small><b>' + tt(next) + svgIc(next.ic, 'dico') + '</b></a>' : '<span></span>') + '</nav>';
+    const body = link(d.html.replace(/<h1[^>]*>[\s\S]*?<\/h1>\s*/, '')).replace(/<table>/g, '<div class="tw"><table>').replace(/<\/table>/g, '</table></div>');
+    const head = '<nav class="crumb" aria-label="Breadcrumb"><a href="index.html">Docs</a><i>/</i><span>' + grpName(d.group) + '</span></nav><header class="dh"><span class="dic">' + svgIc(d.ic, 'dico') + '</span><div><h1>' + tt(d) + '</h1><p class="meta">' + mins(d) + '<i></i>' + langChip(d) + '<i></i><a href="' + GH + d.rel + '">' + escH(d.rel) + '</a></p></div></header>';
+    const page = setTitle(pageHead, d.title) + `<main id="main" class="dmain"><div class="dwrap">${side(d.slug)}<article class="doc">${head}<p class="dnote" data-i18n="d_note">Rendered from the repository. Most docs are in French; the legal texts and some guides come in both languages.</p>${body}${pn}</article>${toc ? `<aside class="toc" aria-label="On this page"><h4>${bi('On this page', 'Sur cette page')}</h4><ul>${toc}</ul></aside>` : ''}</div></main>\n` + pageFoot;
     fs.mkdirSync(OUT, { recursive: true });
     fs.writeFileSync(path.join(OUT, d.slug + '.html'), page);
-  }
-  const lead = '<article class="doc"><h1>Documentation</h1><p>The main EEM guides, rendered from the repository. Pick one on the left, or search all of them.</p>' + GROUPS.map((g) => `<h2>${g[0]}</h2><ul>` + docs.filter((d) => d.group === g).map((d) => `<li><a href="${d.slug}.html">${escH(d.title)}</a></li>`).join('') + '</ul>').join('') + '</article>';
-  fs.writeFileSync(path.join(OUT, 'index.html'), pageHead + `<main id="main" class="dmain"><div class="dwrap">${side('')}${lead}</div></main>\n` + pageFoot);
-  const idx = docs.map((d) => ({ slug: d.slug, title: d.title, text: d.text.replace(/```[\s\S]*?```/g, ' ').replace(/[#*`|>_\[\]]/g, ' ').replace(/\s+/g, ' ').slice(0, 20000) }));
+  });
+  const POP = ['TESTERS', 'TROUBLESHOOTING', 'INSTALLERS'];
+  const card = (d) => '<a class="dcard" href="' + d.slug + '.html"><span class="dic">' + svgIc(d.ic, 'dico') + '</span><h3>' + tt(d) + '</h3><p><span class="l-en">' + escH(d.d.en) + '</span><span class="l-fr">' + escH(d.d.fr) + '</span></p><span class="dmeta">' + mins(d) + langChip(d) + '</span></a>';
+  const home = '<section class="dhero"><div class="dw1"><p class="eyebrow">' + bi('Documentation', 'Documentation') + '</p><h1>' + bi('Everything about EEM', 'Tout sur EEM') + '</h1><p class="dsub">' + bi('Guides to install and run it, the reference for the protocol and the architecture, and the legal texts. Search all of it, or pick a card.', 'Les guides pour l’installer et le faire tourner, la référence du protocole et de l’architecture, et les textes légaux. Cherchez partout, ou choisissez une carte.') + '</p>' + searchBox(true) +
+    '<p class="dpop"><span>' + bi('Popular', 'Populaire') + '</span>' + POP.map((s) => docs.find((d) => d.slug === s)).filter(Boolean).map((d) => '<a href="' + d.slug + '.html">' + svgIc(d.ic, 'dico') + tt(d) + '</a>').join('') + '</p></div></section>' +
+    '<div class="dw1">' + GROUPS.map((g) => '<section class="dsec"><h2>' + grpName(g) + '<small>' + docs.filter((d) => d.group === g).length + '</small></h2><div class="dgrid">' + docs.filter((d) => d.group === g).map(card).join('') + '</div></section>').join('') + '</div>';
+  fs.writeFileSync(path.join(OUT, 'index.html'), setTitle(pageHead, 'Documentation') + `<main id="main" class="dmain home">${home}</main>\n` + pageFoot);
+  const idx = docs.map((d) => ({ slug: d.slug, title: d.t.en, fr: d.t.fr, g: d.group[0], gf: d.group[1], d: d.d, text: d.text.replace(/```[\s\S]*?```/g, ' ').replace(/[#*`|>_\[\]]/g, ' ').replace(/\s+/g, ' ').slice(0, 20000) }));
   fs.writeFileSync(path.join(OUT, 'search.json'), JSON.stringify(idx));
   console.log('docs: ' + docs.length + ' pages -> site/docs');
 }

@@ -2,7 +2,8 @@
 //   node tools/launcher_shots.mjs [--audit]    -> docs/img/launcher-<view>-<W>x<H>.png
 import path from 'node:path';
 import { launchBrowser } from '../tests/e2e/cdp.mjs';
-import { startStack, ROOT, sleep } from '../tests/e2e/harness.mjs';
+import { startStack, seed, ROOT, sleep } from '../tests/e2e/harness.mjs';
+import fs from 'node:fs';
 
 const SIZES = [[1024, 768], [1440, 900], [1920, 1080]];
 const VIEWS = ['play', 'sessions', 'server', 'console', 'mods', 'setup', 'logs', 'docs', 'about'];
@@ -28,6 +29,34 @@ const AUDIT = `(() => {
   return Array.from(new Set(out)).slice(0, 12);
 })()`;
 const audit = process.argv.includes('--audit');
+const gi = process.argv.indexOf('--gallery');
+if (gi > 0) {
+  // Website gallery: `node tools/launcher_shots.mjs --gallery <outDir>` -> <outDir>/<name>.png at 1440x900, on a seeded scratch stack.
+  const out = path.resolve(process.argv[gi + 1] || 'gallery-shots');
+  fs.mkdirSync(out, { recursive: true });
+  const st = await startStack({ launcher: true });
+  const seeded = await seed(st);
+  const br = await launchBrowser();
+  try {
+    const pg = await br.newPage(1440, 900);
+    const open = async (v) => { await pg.goto('about:blank'); await pg.goto(st.launcherUrl + '/'); await sleep(1100); await pg.eval(`(() => { const t = document.querySelector('[role=tab][data-view="${v}"]'); if (t) t.click(); })()`); await sleep(700); };
+    const click = async (sel) => { await pg.eval(`(() => { const t = document.querySelector(${JSON.stringify(sel)}); if (t) t.click(); })()`); await sleep(600); };
+    const MASK = `(() => { const B = String.fromCharCode(92); const re = new RegExp('C:' + B + B + 'Users' + B + B + '[^' + B + B + ']+' + B + B, 'gi'); const rep = 'C:' + B + 'Users' + B + 'you' + B; const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); let t; while ((t = w.nextNode())) t.nodeValue = t.nodeValue.replace(re, rep); document.querySelectorAll('input').forEach((i) => { i.value = i.value.replace(re, rep); }); })()`;
+    const shot = async (n) => { await pg.eval(MASK); return pg.screenshot(path.join(out, n + '.png')); };
+    await pg.goto(st.launcherUrl + '/boot.html'); await sleep(900); await shot('boot');
+    await open('play'); await shot('play');
+    await open('sessions'); await shot('sessions');
+    await open('mods'); await shot('mods');
+    await open('server'); await sleep(900); await shot('server');
+    await open('console');
+    await pg.eval(`(() => { const i = document.querySelector('#cmdIn'); i.value = 'status'; document.querySelector('#cmdRun').click(); })()`); await sleep(900); await shot('console');
+    await open('setup'); await click('#settab-game'); await shot('settings-game');
+    await click('#settab-advanced'); await shot('settings-advanced');
+    await open('logs'); await pg.eval(`(() => { const e = document.querySelector('#reportSheet'); if (e) { let n = e.nextElementSibling; while (n) { n.style.display = 'none'; n = n.nextElementSibling; } } })()`); await sleep(500); await shot('logs');
+    console.log('gallery shots -> ' + out);
+  } finally { seeded.close(); await br.close(); await st.close(); }
+  process.exit(0);
+}
 const stack = await startStack({ launcher: true });
 const browser = await launchBrowser();
 let n = 0;
