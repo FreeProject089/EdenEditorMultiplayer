@@ -394,6 +394,17 @@ for i in range(5):
     open(f, 'w').write(' 10:00:00 Arma 3 Version 2.20.152984 x64\n [EEM] connect ws://192.168.1.5:8090/ws adminToken=%s\n {"password":"hunter2-secret"}\n C:\\Users\\Alice\\Documents\\x\n run %d\n' % (ADM, i))
     t = time.time() - (5 - i) * 60; os.utime(f, (t, t))
 open(os.path.join(rla, 'Arma 3', 'crash_fresh.mdmp'), 'w').write('DUMPDATA')
+# other Arma logs and the EEM folders
+open(os.path.join(rla, 'Arma 3', 'acre2_plugin.log'), 'w').write('acre log\n')
+open(os.path.join(rla, 'Arma 3', 'netlog.txt'), 'w').write('net C:\\Users\\Alice\\x\n')
+open(os.path.join(rla, 'Arma 3', 'ignored.bin'), 'w').write('BIN')
+os.makedirs(os.path.join(rla, 'Arma 3', 'sub'), exist_ok=True); open(os.path.join(rla, 'Arma 3', 'sub', 'nested.log'), 'w').write('nested')
+for sub in ('intents', 'sessions', 'crash'): os.makedirs(os.path.join(rla, 'EEM', sub), exist_ok=True)
+open(os.path.join(rla, 'EEM', 'install.log'), 'w').write('install ok\n')
+open(os.path.join(rla, 'EEM', 'admin.token'), 'w').write(ADM)
+open(os.path.join(rla, 'EEM', 'intents', 'default.json'), 'w').write('{"role":"join","serverUrl":"ws://10.0.0.2:8090"}')
+open(os.path.join(rla, 'EEM', 'sessions', 's1.json'), 'w').write('{"id":"s1","password":"hunter2-secret"}')
+open(os.path.join(rla, 'EEM', 'crash', 'c1.txt'), 'w').write('crash marker')
 open(os.path.join(rtmp, 'EEM_traffic.log'), 'w').write('SEND {"adminToken":"%s"}\n' % ADM)
 open(os.path.join(rdata, 'eem-server.log'), 'w').write('\n'.join('line %d' % i for i in range(3000)) + ' password=hunter2-secret')
 open(os.path.join(rla, 'EEM', 'local-server.token'), 'w').write('LocalOnlyTok3n_xyz\n')
@@ -412,7 +423,11 @@ if st.startswith('done|'):
     zf = zipfile.ZipFile(zp)
     nm = zf.namelist()
     arma = [n for n in nm if n.startswith('logs/arma/') and n.endswith('.rpt')]
-    check('the 3 newest RPTs are in the zip', len(arma) == 3 and all(('_2026-10-22_' in n or '_2026-10-23_' in n or '_2026-10-24_' in n) for n in arma), str(arma))
+    check('ALL the RPTs are in the zip', len(arma) == 5, str(arma))
+    for n in ('logs/arma/acre2_plugin.log', 'logs/arma/netlog.txt', 'logs/eem/install.log', 'logs/eem/intents/default.json', 'logs/eem/sessions/s1.json', 'logs/eem/crash/c1.txt'):
+        check('zip holds ' + n, n in nm, str(nm))
+    check('only *.rpt/*.log/*.txt at the top level, no token file', 'logs/arma/ignored.bin' not in nm and not [n for n in nm if 'nested' in n or 'token' in n.lower()], str(nm))
+    check('no SKIPPED.txt when nothing is left out', 'SKIPPED.txt' not in nm, str(nm))
     for n in ('README.txt', 'REDACTION.txt', 'summary.txt', 'version.json', 'mods.txt', 'settings.json', 'logs/eem-extension.log', 'logs/eem-server.log.tail', 'logs/arma/crash-dumps.txt'):
         check('zip holds ' + n, n in nm, str(nm))
     check('no dump unless asked', not [n for n in nm if n.startswith('dumps/')], str(nm))

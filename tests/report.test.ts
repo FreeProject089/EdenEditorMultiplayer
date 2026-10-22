@@ -75,6 +75,19 @@ async function test(): Promise<string> {
     fs.utimesSync(f, t, t);
     rpts.push(f);
   }
+  // Other Arma logs (netlog, BattlEye, launcher) and the EEM folders.
+  fs.writeFileSync(path.join(rptDir, 'acre2_plugin.log'), 'acre ' + LOCALTOK + '\n');
+  fs.writeFileSync(path.join(rptDir, 'netlog.txt'), 'net C:\\Users\\Alice\\x\n');
+  fs.writeFileSync(path.join(rptDir, 'ignored.bin'), 'BIN');
+  fs.mkdirSync(path.join(rptDir, 'sub'), { recursive: true }); fs.writeFileSync(path.join(rptDir, 'sub', 'nested.log'), 'nested');
+  const eem = path.join(la, 'EEM');
+  fs.writeFileSync(path.join(eem, 'install.log'), 'install ok\n');
+  fs.writeFileSync(path.join(eem, 'admin.token'), ADMIN);
+  for (const sub of ['intents', 'sessions', 'crash']) fs.mkdirSync(path.join(eem, sub), { recursive: true });
+  fs.writeFileSync(path.join(eem, 'intents', 'default.json'), JSON.stringify({ role: 'join', serverUrl: 'ws://10.0.0.2:8090', token: ADMIN }));
+  fs.writeFileSync(path.join(eem, 'sessions', 's1.json'), JSON.stringify({ id: 's1', password: PASS }));
+  fs.writeFileSync(path.join(eem, 'crash', 'c1.txt'), 'crash marker');
+  fs.writeFileSync(path.join(eem, 'crash-pending.txt'), 'pid=1\n');
   const fresh = path.join(rptDir, 'crash_fresh.mdmp'); fs.writeFileSync(fresh, 'DUMPDATA-' + 'x'.repeat(2000));
   const stale = path.join(rptDir, 'crash_stale.bidmp'); fs.writeFileSync(stale, 'OLD');
   const old = new Date(Date.now() - 3 * 24 * 3600 * 1000); fs.utimesSync(stale, old, old);
@@ -94,8 +107,11 @@ async function test(): Promise<string> {
   const z = unzip(r.path);
   const names = Object.keys(z);
   const arma = names.filter((n) => n.startsWith('logs/arma/') && n.endsWith('.rpt'));
-  assert.strictEqual(arma.length, 3, 'exactly the 3 latest RPTs, got ' + arma.join(','));
-  assert.ok(arma.every((n) => /_2026-10-2[234]_/.test(n)), 'the NEWEST three are kept: ' + arma.join(','));
+  assert.strictEqual(arma.length, 5, 'ALL the RPTs, got ' + arma.join(','));
+  for (const n of ['logs/arma/acre2_plugin.log', 'logs/arma/netlog.txt', 'logs/eem/install.log', 'logs/eem/intents/default.json', 'logs/eem/sessions/s1.json', 'logs/eem/crash/c1.txt']) assert.ok(names.includes(n), 'bundle holds ' + n);
+  assert.ok(!names.includes('logs/arma/ignored.bin') && !names.some((n) => n.includes('nested.log')), 'only *.rpt / *.log / *.txt at the top level');
+  assert.ok(!names.some((n) => /token/i.test(n)), 'no token file');
+  assert.ok(!names.includes('SKIPPED.txt'), 'nothing skipped, no SKIPPED.txt');
   for (const n of ['README.txt', 'REDACTION.txt', 'summary.txt', 'version.json', 'mods.txt', 'settings.json', 'startup-checks.json', 'launch-intents.log', 'logs/eem-extension.log', 'logs/eem-launcher.log', 'logs/eem-server.log.tail', 'logs/arma/crash-dumps.txt']) assert.ok(names.includes(n), 'bundle holds ' + n);
   assert.ok(!names.some((n) => n.startsWith('dumps/')), 'no dump unless asked');
   const dl = z['logs/arma/crash-dumps.txt'].toString('utf8');
@@ -112,6 +128,17 @@ async function test(): Promise<string> {
   assert.ok(newestRpt.includes('Users\\%USER%\\Documents'), 'user names are replaced');
   const red = z['REDACTION.txt'].toString('utf8');
   assert.ok(/secret-key: .*\(\d+ replaced\)/.test(red) && /long-hex/.test(red) && /user-name/.test(red), 'REDACTION.txt says what was masked');
+  // The total cap: a tiny cap leaves the OLDEST files out and says so.
+  const prevCap = rep.TOTAL_CAP_BYTES;
+  rep.setTotalCap(600);
+  const rc = rep.build(Object.assign({}, base, { now: new Date(2026, 9, 21, 14, 32, 30) }));
+  rep.setTotalCap(prevCap);
+  const zc = unzip(rc.path);
+  assert.ok(zc['SKIPPED.txt'], 'SKIPPED.txt is written when the cap is hit');
+  const sk = zc['SKIPPED.txt'].toString('utf8');
+  assert.ok(/total cap/.test(sk) && /arma3_x64_2026-10-20_/.test(sk), 'SKIPPED.txt lists the oldest RPT and the reason: ' + sk);
+  assert.ok(!Object.keys(zc).some((n) => n.endsWith('2026-10-20_10-00-00.rpt')), 'the oldest RPT is left out');
+  assert.ok(Object.keys(zc).includes('README.txt') && /SKIPPED/.test(zc['README.txt'].toString('utf8')), 'README mentions SKIPPED.txt');
   // With dumps: present, and flagged as raw.
   const r2 = rep.build(Object.assign({}, base, { includeDumps: true, now: new Date(2026, 9, 21, 14, 33, 0) }));
   const z2 = unzip(r2.path);
@@ -126,7 +153,7 @@ async function test(): Promise<string> {
   assert.ok(u.startsWith(rep.REPO_URL + '/issues/new?title='), 'issue link');
   assert.ok(!u.includes(ADMIN) && decodeURIComponent(u).includes('EEM: 0.4.1'), 'environment summary only');
   fs.rmSync(root, { recursive: true, force: true });
-  return 'report: ' + fx.cases.length + ' redaction fixtures, bundle of fake RPTs read back as a zip (3 newest RPTs, dumps by name only, no secret survives, 10 zips kept), issue link without logs OK';
+  return 'report: ' + fx.cases.length + ' redaction fixtures, bundle of fake logs read back as a zip (all RPTs + .log/.txt + EEM folders, 512 MB cap with SKIPPED.txt, dumps by name only, no secret survives, 10 zips kept), issue link without logs OK';
 }
 
 module.exports = { test };

@@ -1356,6 +1356,9 @@ static std::string exportOpen() {
 //   url-userinfo user:password@ in a URL
 //   long-hex     32 or more hex digits
 //   user-name    the account name in Users\<name>
+// LAYOUT: logs/arma/<every *.rpt|*.log|*.txt of %LOCALAPPDATA%\\Arma 3>, logs/eem/<EEM top level
+// *.log|*.txt|*.json>, logs/eem/{intents,sessions,crash}/<...>, newest first, 512 MB total
+// (uncompressed), then SKIPPED.txt lists what was left out. Same as launcher/src/report.ts.
 static std::mutex g_rpMu;
 static std::string g_rpState = "idle";
 static std::atomic<bool> g_rpBusy{false};
@@ -1579,6 +1582,28 @@ static std::vector<RpFile> rpNewest(const std::string &dir, const char *ext1, co
     if (v.size() > limit) v.resize(limit);
     return v;
 }
+// Every regular file of `dir` (not recursive) ending in one of `exts`, newest first.
+static std::vector<RpFile> rpListExt(const std::string &dir, std::initializer_list<const char *> exts) {
+    std::vector<RpFile> v;
+    WIN32_FIND_DATAA fd;
+    HANDLE h = FindFirstFileA((dir + "\\*").c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE) return v;
+    do {
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+        std::string n = fd.cFileName, low;
+        for (char ch : n) low += rpLow(ch);
+        bool ok = false;
+        for (const char *e : exts) { size_t L = strlen(e); if (low.size() >= L && low.compare(low.size() - L, L, e) == 0) { ok = true; break; } }
+        if (!ok) continue;
+        RpFile f; f.path = dir + "\\" + n; f.name = n;
+        f.mtime = ((uint64_t)fd.ftLastWriteTime.dwHighDateTime << 32) | fd.ftLastWriteTime.dwLowDateTime;
+        f.size = ((uint64_t)fd.nFileSizeHigh << 32) | fd.nFileSizeLow;
+        v.push_back(f);
+    } while (FindNextFileA(h, &fd));
+    FindClose(h);
+    std::sort(v.begin(), v.end(), [](const RpFile &a, const RpFile &b) { return a.mtime > b.mtime; });
+    return v;
+}
 static void rpRmTree(const std::string &dir) {
     WIN32_FIND_DATAA fd;
     HANDLE h = FindFirstFileA((dir + "\\*").c_str(), &fd);
@@ -1642,6 +1667,8 @@ static const char *kRpRules[][2] = {
     { "user-name", "the account name in Users\\<name> paths" }
 };
 static const size_t kRpMax = 128u * 1024u * 1024u;
+// Total uncompressed bytes of the Arma + EEM log files in one bundle (same value as the launcher).
+static const uint64_t kRpTotal = 512ull * 1024ull * 1024ull;
 
 static void reportWorker(bool dumps, std::string settings, std::string armaBuild, std::string mods, std::string versions) {
     std::string la = envVar("LOCALAPPDATA");
@@ -1661,20 +1688,38 @@ static void reportWorker(bool dumps, std::string settings, std::string armaBuild
         for (char &ch : f) if (ch == '/') ch = '\\';
         if (rpWrite(f, rpText(body, cnt, lits))) names.push_back(name);
     };
+    std::vector<std::string> done;            // source paths already written (lower case), so no file is added twice
+    uint64_t totalBytes = 0;                  // bytes of logs/arma/* and logs/eem/* written, against kRpTotal
+    std::vector<std::string> skipped;
+    auto lowp = [](std::string p) { for (char &ch : p) { ch = rpLow(ch); if (ch == '/') ch = '\\'; } return p; };
     auto putFile = [&](const std::string &name, const std::string &src, int tail) {
         std::string t; bool tr = false;
         if (!rpReadTail(src, kRpMax, t, tr)) return false;
+        done.push_back(lowp(src));
         if (tail > 0) t = rpLastLines(t, tail);
         if (tr) { t = "[EEM report: only the last " + std::to_string(kRpMax) + " bytes were kept]\n" + t; notes.push_back(name + ": truncated to the last " + std::to_string(kRpMax) + " bytes"); }
         put(name, t);
+        if (name.compare(0, 10, "logs/arma/") == 0 || name.compare(0, 9, "logs/eem/") == 0) totalBytes += t.size();
         return true;
     };
 
     std::string armaDir = la + "\\Arma 3";
-    std::vector<RpFile> rpts = rpNewest(armaDir, ".rpt", nullptr, 3);
+    // Candidates: every Arma log and every EEM log. Written after the fixed files, newest first, under the cap.
+    struct RpCand { RpFile f; std::string zip; };
+    std::vector<RpCand> cand;
+    std::vector<RpFile> rpts = rpListExt(armaDir, { ".rpt" });
+    for (const RpFile &f : rpListExt(armaDir, { ".rpt", ".log", ".txt" })) cand.push_back({ f, "logs/arma/" + f.name });
+    std::string eemDir = la + "\\EEM";
+    for (const RpFile &f : rpListExt(eemDir, { ".log", ".txt", ".json" })) {
+        std::string ln; for (char ch : f.name) ln += rpLow(ch);
+        if (ln == "crash-pending.txt" || ln == "local-server.token" || ln == "admin.token") continue;
+        cand.push_back({ f, "logs/eem/" + f.name });
+    }
+    for (const char *sub : { "intents", "sessions", "crash" })
+        for (const RpFile &f : rpListExt(eemDir + "\\" + sub, { ".log", ".txt", ".json" })) cand.push_back({ f, std::string("logs/eem/") + sub + "/" + f.name });
+    std::sort(cand.begin(), cand.end(), [](const RpCand &a, const RpCand &b) { return a.f.mtime > b.f.mtime; });
     std::string rptNames;
     for (size_t i = 0; i < rpts.size(); i++) {
-        putFile("logs/arma/" + rpts[i].name, rpts[i].path, 0);
         rptNames += (i ? ", " : "") + rpts[i].name;
         if (i == 0 && armaBuild.empty()) {
             FILE *fp = nullptr;
@@ -1713,6 +1758,24 @@ static void reportWorker(bool dumps, std::string settings, std::string armaBuild
         putFile("logs/eem-server.log.tail", data + "\\eem-server.log", 2000) || putFile("logs/eem-server.log.tail", la + "\\EEM\\local-server\\eem-server.log", 2000);
     } else putFile("logs/eem-server.log.tail", la + "\\EEM\\local-server\\eem-server.log", 2000);
 
+    // The logs, newest first, under the total cap.
+    {
+        bool capHit = false;
+        const std::string capMb = std::to_string(kRpTotal / 1048576ull);
+        for (const RpCand &c : cand) {
+            std::string lp = lowp(c.f.path);
+            if (std::find(done.begin(), done.end(), lp) != done.end()) continue;
+            std::string row = c.zip + "\t" + std::to_string(c.f.size) + " bytes\t";
+            if (capHit) { skipped.push_back(row + "older than the point where the " + capMb + " MB total cap was reached"); continue; }
+            if (totalBytes + (std::min)((uint64_t)c.f.size, (uint64_t)kRpMax) > kRpTotal) {
+                capHit = true;
+                skipped.push_back(row + "does not fit in the " + capMb + " MB total cap (" + std::to_string(totalBytes) + " bytes already written)");
+                continue;
+            }
+            if (!putFile(c.zip, c.f.path, 0)) skipped.push_back(row + "could not be read (locked or removed)");
+        }
+    }
+
     // What Eden told us: versions, mods, settings.
     put("version.json", rpKvJson(versions));
     put("settings.json", rpKvJson(settings));
@@ -1728,15 +1791,22 @@ static void reportWorker(bool dumps, std::string settings, std::string armaBuild
         if (fn && fn(&ov) == 0) osv = "Windows " + std::to_string(ov.dwMajorVersion) + "." + std::to_string(ov.dwMinorVersion) + " build " + std::to_string(ov.dwBuildNumber);
     }
     put("summary.txt", "EEM problem report\ncreated: " + rpStamp() + " (local time)\nbuilt by: eden\nos: " + osv + " x64\narma build: " + (armaBuild.empty() ? std::string("unknown") : armaBuild) +
-        "\nrpt files: " + rptNames + "\ncrash dumps (24 h): " + std::to_string(ndump) + (dumps ? " (included)" : " (listed by name only)") + "\n");
-    put("README.txt", "This archive was made by EEM \"Report a problem\".\nSend the whole .zip to the person who asked for it (a GitHub issue, Discord).\nNothing was uploaded: the file only exists on your disk.\nSecrets were masked before they were written here: see REDACTION.txt.\n");
+        "\nrpt files (" + std::to_string(rpts.size()) + "): " + rptNames + "\nlog bytes written: " + std::to_string(totalBytes) + " of " + std::to_string(kRpTotal) + (skipped.empty() ? std::string() : " (" + std::to_string(skipped.size()) + " left out: see SKIPPED.txt)") + "\ncrash dumps (24 h): " + std::to_string(ndump) + (dumps ? " (included)" : " (listed by name only)") + "\n");
+    put("README.txt", "This archive was made by EEM \"Report a problem\".\nIt holds every Arma 3 log (*.rpt, *.log, *.txt from %LOCALAPPDATA%\\Arma 3) and the EEM logs, newest first, up to 512 MB.\nIf something was left out, SKIPPED.txt says what and why.\nSend the whole .zip to the person who asked for it (a GitHub issue, Discord).\nNothing was uploaded: the file only exists on your disk.\nSecrets were masked before they were written here: see REDACTION.txt.\n");
     {
         std::string red = "EEM redaction report\n\nAlways masked in every text file of this archive:\n";
         int counts[5] = { cnt.secret, cnt.bearer, cnt.userinfo, cnt.hex, cnt.user };
         for (int i = 0; i < 5; i++) red += std::string(" - ") + kRpRules[i][0] + ": " + kRpRules[i][1] + "  (" + std::to_string(counts[i]) + " replaced)\n";
         red += "Kept on purpose: server URLs (host, port, path).\n";
         red += dumps ? "WARNING: dumps/ holds raw crash dumps. They are NOT redacted and can contain memory (paths, names, tokens).\n" : "Crash dumps are listed by name only; none are included.\n";
+        red += "Applied to every .rpt / .log / .txt / .json file under logs/ and to the generated files.\n";
         for (const std::string &n : notes) red += n + "\n";
+        if (!skipped.empty()) {
+            std::string sk = "EEM report: files left out of this archive (name, size, reason)\n\n";
+            for (const std::string &r : skipped) sk += r + "\n";
+            rpWrite(stage + "\\SKIPPED.txt", sk);
+            names.push_back("SKIPPED.txt");
+        }
         rpWrite(stage + "\\REDACTION.txt", red);
         names.push_back("REDACTION.txt");
     }
