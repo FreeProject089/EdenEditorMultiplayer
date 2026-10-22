@@ -61,8 +61,7 @@ function assemble(opts) {
       '',
       'It is a Node.js single executable and it is NOT code-signed: Windows SmartScreen may warn.',
       'Windows Firewall asks once to allow it on private networks. Arma 3 must run WITHOUT BattlEye (the DLL is unsigned).',
-      ''].join('
-'));
+      ''].join(String.fromCharCode(10)));
   }
   // The one rule that matters for a public upload: nothing secret and no signing material.
   const files = listFiles(out).map((f) => {
