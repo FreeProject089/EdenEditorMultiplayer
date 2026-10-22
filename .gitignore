@@ -44,3 +44,4 @@ eem-server.json
 build/@EEM-workshop*/
 site/docs/*.html
 site/docs/search.json
+site/releases.html

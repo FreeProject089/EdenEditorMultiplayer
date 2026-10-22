@@ -1,3 +1,4 @@
+// Also builds site/releases.html and the latest-release card of site/index.html from docs/releases/.
 // Renders the main markdown docs to static HTML pages under site/docs/ (node tools/build_site_docs.cjs).
 // Zero dependency: it reuses the launcher's own renderer (launcher/src/ui/markdown.js, which escapes all
 // input and emits a fixed tag set). Output: site/docs/<NAME>.html, site/docs/index.html, site/docs/search.json.
@@ -17,8 +18,89 @@ const GROUPS = [
 const GH = 'https://github.com/FreeProject089/EdenEditorMultiplayer/blob/main/';
 const escH = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+// ---- Releases: docs/releases/v<x.y.z>.md (+ .fr.md) -> the latest-release card on the home page and site/releases.html.
+// Everything shown is read from those files (no number is typed here). Both languages are in the page; the site's
+// html lang picks one (.l-en / .l-fr in site.css).
+const RGH = 'https://github.com/FreeProject089/EdenEditorMultiplayer/';
+const cmpV = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return y[i] - x[i]; return 0; };
+function readReleases(renderMarkdown) {
+  const dir = path.join(ROOT, 'docs', 'releases');
+  const out = [];
+  if (!fs.existsSync(dir)) return out;
+  for (const f of fs.readdirSync(dir)) {
+    const m = /^v(\d+\.\d+\.\d+)\.md$/.exec(f);
+    if (!m) continue;
+    const v = m[1], rec = { v, files: { en: 'docs/releases/' + f }, lang: {} };
+    for (const lang of ['en', 'fr']) {
+      const file = path.join(dir, lang === 'en' ? f : f.replace(/\.md$/, '.fr.md'));
+      if (!fs.existsSync(file)) { console.error('releases: missing ' + path.relative(ROOT, file)); process.exitCode = 1; continue; }
+      if (lang === 'fr') rec.files.fr = 'docs/releases/' + path.basename(file);
+      const src = fs.readFileSync(file, 'utf8').replace(/^﻿/, '');
+      const meta = /<!--\s*eem-release:([^>]*)-->/.exec(src);
+      if (meta) { rec.date = (/date=(\S+)/.exec(meta[1]) || [])[1]; rec.status = (/status=(\S+)/.exec(meta[1]) || [])[1]; }
+      let html = renderMarkdown(src.replace(/<!--[\s\S]*?-->/g, '')).html;
+      const sum = (/<blockquote><p>([\s\S]*?)<\/p><\/blockquote>/.exec(html) || [])[1] || '';
+      const hl = (/<h2 id="(?:highlights|points-forts)">[^<]*<\/h2>\s*(<ul>[\s\S]*?<\/ul>)/.exec(html) || [])[1] || '';
+      const tag = 'v' + v.replace(/\./g, '-') + '-' + lang + '-';
+      html = html.replace(/<h1[^>]*>[\s\S]*?<\/h1>\s*/, '').replace(/<blockquote>[\s\S]*?<\/blockquote>\s*/, '')
+        .replace(/<h2 id="([^"]*)">/g, '<h3 id="' + tag + '$1">').replace(/<\/h2>/g, '</h3>');
+      rec.lang[lang] = { sum, hl, html };
+    }
+    if (rec.lang.en && rec.lang.fr && rec.date) out.push(rec);
+    else { console.error('releases: v' + v + ' needs both languages and an eem-release comment with a date'); process.exitCode = 1; }
+  }
+  return out.sort((a, b) => cmpV(a.v, b.v));
+}
+const bi = (en, fr) => '<span class="l-en">' + en + '</span><span class="l-fr">' + fr + '</span>';
+
+function buildReleases(renderMarkdown) {
+  const rels = readReleases(renderMarkdown);
+  const idxFile = path.join(ROOT, 'site', 'index.html');
+  let index = fs.readFileSync(idxFile, 'utf8').replace(/^﻿/, '');
+  const crlf = index.includes('\r\n');
+  index = index.replace(/\r\n/g, '\n');
+  const latest = rels.find((r) => r.status !== 'draft');
+  if (latest) {
+    const L = latest.lang;
+    const card = '<div class="relcard rv">\n' +
+      '    <div class="relhead"><span class="relver">v' + latest.v + '</span><time datetime="' + latest.date + '">' + latest.date + '</time><span class="pill">' + bi('Latest', 'Dernière') + '</span></div>\n' +
+      '    <p class="relsum">' + bi(L.en.sum, L.fr.sum) + '</p>\n' +
+      '    <div class="relhl"><h3>' + bi('Highlights', 'Points forts') + '</h3>' + bi(L.en.hl, L.fr.hl) + '</div>\n' +
+      '    <div class="relcta"><a class="btn primary" href="' + RGH + 'releases/latest">' + bi('Download', 'Télécharger') + '</a> <a class="btn" href="releases.html#v' + latest.v + '">' + bi('Read the notes', 'Lire les notes') + '</a> <a class="lnk2" href="releases.html">' + bi('All releases (' + rels.length + ')', 'Toutes les versions (' + rels.length + ')') + ' &rarr;</a></div>\n' +
+      '  </div>';
+    index = index.replace(/<!--REL-BEGIN-->[\s\S]*?<!--REL-END-->/, () => '<!--REL-BEGIN-->\n  ' + card + '\n  <!--REL-END-->');
+  }
+  fs.writeFileSync(idxFile, '﻿' + (crlf ? index.replace(/\n/g, '\r\n') : index));
+
+  // releases.html: the site's own header and footer, same level as index.html
+  const head = index.slice(0, index.indexOf('<section class="hero"'));
+  const foot = index.slice(index.indexOf('<footer'));
+  const fixh = (h) => h.replace(/href="#(\w+)"/g, 'href="index.html#$1"').replace('<a class="brand" href="index.html#top">', '<a class="brand" href="index.html">');
+  const top = fixh(head).replace(/<title>.*?<\/title>/, '<title>EEM - Releases</title>')
+    .replace(/<meta name="description" content="[^"]*">/, '<meta name="description" content="Every EEM version with its patch notes, in English and French.">')
+    .replace('<a href="releases.html">', '<a href="releases.html" class="cur">').replace('<body>', '<body class="page">');
+  const bot = foot.replace(/<div class="lb".*?<\/div>\n/s, '');
+  const chips = rels.map((r) => '<li><a href="#v' + r.v + '">v' + r.v + '</a></li>').join('');
+  const items = rels.map((r) => {
+    const pill = r.status === 'draft' ? '<span class="pill draft">' + bi('Draft', 'Brouillon') + '</span>' : (r === latest ? '<span class="pill">' + bi('Latest', 'Dernière') + '</span>' : '');
+    const gh = (p) => '<a href="' + RGH + 'blob/main/' + p + '">' + path.basename(p) + '</a>';
+    return '<details class="rel rv" id="v' + r.v + '"' + (r === latest ? ' open' : '') + '><summary><span class="relver">v' + r.v + '</span><span><time datetime="' + r.date + '">' + r.date + '</time> ' + pill + '</span><span class="rsum">' + bi(r.lang.en.sum, r.lang.fr.sum) + '</span></summary>' +
+      '<div class="relbody"><div class="l-en">' + r.lang.en.html + '</div><div class="l-fr">' + r.lang.fr.html + '</div>' +
+      '<p class="src">Source: ' + gh(r.files.en) + ' &middot; ' + gh(r.files.fr) + '</p></div></details>';
+  }).join('\n');
+  const intro = '<h1>' + bi('Releases and patch notes', 'Versions et notes de version') + '</h1>' +
+    '<p class="sub">' + bi('Every EEM version, newest first, written from the project history. Where a version has no git tag, its date comes from <code>version.json</code> and the commits.',
+      'Toutes les versions d’EEM, de la plus récente à la plus ancienne, écrites à partir de l’historique du projet. Quand une version n’a pas de tag git, sa date vient de <code>version.json</code> et des commits.') + '</p>';
+  const page = top + '<main id="main"><section class="rpage"><div class="wrap narrow">' + intro + '<ul class="rjump" aria-label="Versions">' + chips + '</ul>\n' + items + '\n' +
+    '<p class="note">' + bi('Each version has an English and a French page in the repository: ', 'Chaque version a une page anglaise et une page française dans le dépôt : ') + '<a href="' + RGH + 'tree/main/docs/releases">docs/releases</a>. <a href="' + RGH + 'releases">GitHub Releases</a></p>' +
+    '</div></section></main>\n' + bot;
+  fs.writeFileSync(path.join(ROOT, 'site', 'releases.html'), page);
+  console.log('releases: ' + rels.length + ' versions -> site/releases.html' + (latest ? ', latest card v' + latest.v : ''));
+}
+
 async function main() {
   const { renderMarkdown } = await import(pathToFileURL(path.join(ROOT, 'launcher', 'src', 'ui', 'markdown.js')).href);
+  buildReleases(renderMarkdown);
   const index = fs.readFileSync(path.join(ROOT, 'site', 'index.html'), 'utf8');
   const known = new Map();
   const docs = [];
@@ -35,7 +117,7 @@ async function main() {
   const head = index.slice(0, index.indexOf('<section class="hero"'));
   const foot = index.slice(index.indexOf('<footer'));
   const fix = (h) => h.replace(/(href|src)="(css|img|js)\//g, '$1="../$2/').replace(/href="#(\w+)"/g, 'href="../index.html#$1"')
-    .replace('href="tech.html"', 'href="../tech.html"').replace(/href="docs\/index.html"/g, 'href="index.html"').replace('<a href="#top">', '<a href="../index.html">');
+    .replace('href="tech.html"', 'href="../tech.html"').replace('href="releases.html"', 'href="../releases.html"').replace(/href="docs\/index.html"/g, 'href="index.html"').replace('<a href="#top">', '<a href="../index.html">');
   const pageHead = fix(head).replace(/<title>.*?<\/title>/, '<title>EEM docs</title>').replace('</head>', '<link rel="stylesheet" href="../css/docs.css">\n</head>').replace('<body>', '<body class="page docs">');
   let pageFoot = fix(foot.replace(/<div class="lb".*?<\/div>\n/s, '')).replace('<script src="../js/site.js">', '<script src="../js/site.js"></script>\n<script src="../js/docs.js">');
 

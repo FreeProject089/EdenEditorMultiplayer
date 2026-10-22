@@ -725,6 +725,11 @@ Conséquences :
 - Pas de `Co-Authored-By`.
 - Pas de `git commit` / `push` / `merge` sans demande explicite.
 - Corps du commit : **pourquoi**, pas *quoi*. Le diff montre le quoi.
+- **Chaque montee de version exige `docs/releases/vX.Y.Z.md` + `vX.Y.Z.fr.md`** (professionnel, factuel,
+  depuis `git log` ; jamais invente). `node tools/new_release_notes.cjs X.Y.Z` prepare les deux fichiers et
+  `CHANGELOG.md` (index) ; modele : `docs/releases/_TEMPLATE.md`. `tools/build_release.cjs` s'arrete sans ces
+  notes (`--allow-missing-notes` = avertir seulement), `node tools/release_notes.test.cjs` le verifie, et le site
+  (`tools/build_site_docs.cjs`) en tire la page Releases.
 
 ## 9. Où regarder en premier
 

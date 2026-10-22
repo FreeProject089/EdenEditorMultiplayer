@@ -14,6 +14,7 @@
 //   --no-wsl          verify without the Linux/WSL part
 //   --fast            keep what is in dist/ and only assemble + verify (implies the skips above)
 //   --open            open the output folder when done
+//   --allow-missing-notes  warn instead of failing when docs/releases/v<version>.md / .fr.md are missing
 //   --no-color        plain text (also: NO_COLOR=1)
 //
 // Output: dist/release/EEM-<v>/   dist/EEM-<v>-all.zip (+ .sha256)   dist/CHANGELOG-<v>.md
@@ -101,6 +102,20 @@ function pythonCmd() {
 }
 function git(a) { const r = sh('git', a); return r.ok ? r.out.trim() : null; }
 
+// Every version needs docs/releases/v<V>.md and .fr.md (AGENTS.md section 8). Missing = the release stops,
+// unless --allow-missing-notes, which only warns. A draft still carries its template placeholders: warn.
+function notesCheck(v) {
+  const files = ['v' + v + '.md', 'v' + v + '.fr.md'].map((n) => path.join(root, 'docs', 'releases', n));
+  const missing = files.filter((f) => !fs.existsSync(f)).map((f) => path.relative(root, f).split(path.sep).join('/'));
+  if (missing.length) {
+    const msg = 'release notes missing: ' + missing.join(', ') + ' (scaffold them: node tools/new_release_notes.cjs ' + v + ')';
+    if (!has('--allow-missing-notes')) throw err(msg, ['node tools/new_release_notes.cjs ' + v + ', edit both files, then run this again (or pass --allow-missing-notes to only warn)']);
+    return '  ' + yellow('WARNING: ' + msg);
+  }
+  if (files.some((f) => /status=draft/.test(fs.readFileSync(f, 'utf8')))) return '  ' + yellow('WARNING: release notes for ' + v + ' are still marked status=draft');
+  return '  notes ok';
+}
+
 function readVersion() { return JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8')); }
 
 function summary(failed) {
@@ -145,7 +160,7 @@ function summary(failed) {
   let ver = readVersion();
   await step('Version', null, () => {
     const want = argOf('--version');
-    if (!want) return 'v' + ver.addon + ' (use --version x.y.z to bump)';
+    if (!want) return 'v' + ver.addon + ' (use --version x.y.z to bump)' + notesCheck(ver.addon);
     if (!/^\d+\.\d+\.\d+$/.test(want)) throw err('--version must look like 1.2.3, got "' + want + '"');
     const old = ver.addon;
     ver.addon = ver.server = ver.launcher = want;
@@ -153,7 +168,7 @@ function summary(failed) {
     const g = sh(process.execPath, [path.join('tools', 'gen_version.cjs')]);
     if (!g.ok) throw err('tools/gen_version.cjs failed:\n' + tail(g.out));
     ver = readVersion();
-    return old + ' -> ' + want + ' (version.json + generated constants)';
+    return old + ' -> ' + want + ' (version.json + generated constants)' + notesCheck(want);
   });
   const V = ver.addon;
 
