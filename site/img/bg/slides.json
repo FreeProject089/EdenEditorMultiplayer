@@ -1,9 +1,21 @@
-﻿{
-    "$comment":  "Drop your own Arma screenshots in this folder and list them here, e.g. [\"altis.jpg\", \"eden.jpg\"]. They are crossfaded in the hero together with the generated terrain slides. Leave the list empty to use the generated terrain only.",
-    "images":  [
-                   "arma-smoke.webp",
-                   "arma-griffon-k9.webp",
-                   "arma-swim.webp",
-                   "arma-night.webp"
-               ]
+{
+  "$comment": "Drop your own Arma screenshots in this folder and list them here, e.g. [\"altis.jpg\", \"eden.jpg\"]. They are crossfaded in the hero together with the generated terrain slides. Leave the list empty to use the generated terrain only.",
+  "images": [
+    "arma-smoke.webp",
+    "arma-griffon-k9.webp",
+    "arma-swim.webp",
+    "arma-night.webp",
+    "arma-rooftop-town.webp",
+    "arma-tank-street.webp",
+    "arma-ifv-explosion.webp",
+    "arma-storm-tank.webp",
+    "arma-f14-sunset.webp",
+    "arma-a10-strafe.webp",
+    "arma-dusk-apc.webp",
+    "arma-a10-rockets.webp",
+    "arma-helo-moonlight.webp",
+    "arma-helo-lake.webp",
+    "arma-plane-forest.webp",
+    "arma-paradrop-dusk.webp"
+  ]
 }
