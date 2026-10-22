@@ -505,3 +505,29 @@ Nothing here changes an existing message; a reader ignores fields it does not kn
 - Additive field `at` ("YYYY-MM-DD HH:MM", UTC) on `snapshot.saved` and on each `snapshot.list` entry: a game client reads numbers as 32-bit floats, so `createdAt` cannot be shown as a time there.
 
 **Import** `POST /admin/api/import` (admin token only; body = the archive, or `{archive, sessionId?, title?}`, up to 32 MB) answers `{ok:true, sessionId, code, title, revision, ops, branches, snapshots, authors}` or `{ok:false, error, message}` (`bad-json`, `bad-archive`, `bad-version`, `bad-author`, `bad-branch`, `bad-op`, `bad-snapshot`, `digest-mismatch`, `needs-base`, `too-large` 413, `session-exists` 409, `bad-session-id`, `server-full` 503). The new session is private, has no host and no password; its authors become disconnected members `imp_a1`... that cannot be resumed or taken over (`clientid-reserved`). The op log must fold to `stats.headDigest`.
+
+## Capacity: members per session, `presence-delta`, slow sockets (additive, `v:1` unchanged)
+
+**Members per session.** The server caps the number of connected members of one session. The cap is a
+server setting: `maxPlayersPerSession` in the config file, `--max-players N` or `EEM_MAX_PLAYERS`;
+default **128**, hard ceiling **256** (`MAX_PLAYERS_PER_SESSION`). A session's own `maxPlayers`
+setting (default 16) is clamped to it, at creation and on update. A join over the limit is refused
+with the error code that already existed, `session-full` (`detail: "max N players"`): an old client
+sees nothing new. Rejoining members never consume a slot.
+
+**`presence-delta` capability.** A client that sends `caps: ["presence-delta"]` (on `session.join`,
+like `frag`) gets presence as deltas; every other client keeps receiving the whole list in
+`presence.state`, unchanged.
+- `presence.state` gains an optional field `seq` (integer, ignored by old clients). A full
+  `presence.state` replaces the client's table and sets its `seq`.
+- `presence.delta { seq, base, clients: [<same entries as presence.state>], gone: [clientId], branch?, sessionId? }`:
+  apply it only when your table is at `base`; upsert `clients` by `clientId`, remove `gone`, move to
+  `seq`. An empty delta (nothing changed) is not sent.
+- The server sends a full `presence.state` to a delta client whenever the chain may be broken (first
+  frame, branch change, a presence frame skipped for a slow socket) and every 20th tick, so a client
+  that ignores a delta it cannot chain simply waits for the next full state.
+
+**Slow sockets.** When a socket's outgoing queue is past 256 KiB (`slowSocketBytes` option), the
+ephemeral frames `presence.state`, `presence.delta`, `live.state` and `ping.state` are not queued for
+it (presence is rebuilt as a full state afterwards). `op.broadcast` and every other frame are never
+skipped; a queue past 4 MiB still closes the connection. No new frame, no new error.
