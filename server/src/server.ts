@@ -344,6 +344,8 @@ export interface ServerOpts {
   maxConnections?: number;
   maxConnectionsPerIp?: number;
   maxSessions?: number;
+  /** Members per session, default 128, hard ceiling 256 (also EEM_MAX_PLAYERS). */
+  maxPlayersPerSession?: number;
   msgPerSec?: number;
   msgBurst?: number;
   pingMs?: number;
@@ -353,6 +355,11 @@ export interface ServerOpts {
   lockIdleMs?: number;
   /** Minimum gap between two heal digest requests from one client. */
   healMinMs?: number;
+}
+
+function o0MaxPlayers(o?: ServerOpts): number {
+  const v = (o && o.maxPlayersPerSession) || Number(process.env.EEM_MAX_PLAYERS) || 128;
+  return Number.isFinite(v) && v >= 1 ? v : 128;
 }
 
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
@@ -371,6 +378,9 @@ function createServer(opts?: ServerOpts): {
   const o: ServerOpts = opts;
   const port = opts.port || 0;
   const sessions = new SessionStore();
+  // Members per session: server-wide cap, default 128, hard ceiling 256 (protocol.MAX_PLAYERS_PER_SESSION).
+  const MAX_PLAYERS_CAP = Math.max(1, Math.min(256, Math.floor(o0MaxPlayers(opts))));
+  (sessions as unknown as { maxPlayersCap: number }).maxPlayersCap = MAX_PLAYERS_CAP;
   const fileLog = new FileLogStore(opts.dataDir);
   // Queued op lines must reach the disk even when the process is told to stop.
   process.once('exit', () => { try { fileLog.flush(); } catch (_) {} });
@@ -498,6 +508,7 @@ function createServer(opts?: ServerOpts): {
     // Code sync default: ON for a private session (the host chose who may join),
     // OFF for a public one (any stranger could push SQF into every member's Eden).
     if (s.allowInit === undefined) s.allowInit = (s.visibility === 'private');
+    if (s.maxPlayers !== undefined && s.maxPlayers > MAX_PLAYERS_CAP) s.maxPlayers = MAX_PLAYERS_CAP;
     applySettings(session, s);
   }
 
@@ -513,8 +524,8 @@ function createServer(opts?: ServerOpts): {
 
   /** D1: a detached member's local mission is a different map: it never receives frames that
    *  describe or move the mission, and everything it sends that would change it is refused. */
-  const DETACHED_NO_FRAMES = new Set(['op.broadcast', 'live.state', 'branch.state', 'snapshot.state', 'resync.required', 'lock.state', 'test.started']);
-  const DETACHED_DENY = new Set(['op.submit', 'live.update', 'lock.request', 'lock.release', 'sync.request', 'snapshot.request', 'snapshot.create', 'snapshot.restore',
+  const DETACHED_NO_FRAMES = new Set(['op.broadcast', 'live.state', 'ping.state', 'branch.state', 'snapshot.state', 'resync.required', 'lock.state', 'test.started']);
+  const DETACHED_DENY = new Set(['op.submit', 'live.update', 'ping.add', 'lock.request', 'lock.release', 'sync.request', 'snapshot.request', 'snapshot.create', 'snapshot.restore',
     'sync.verify', 'sync.digests', 'sync.entities', 'sync.full', 'branch.create', 'branch.switch', 'branch.delete', 'branch.merge', 'session.revert', 'test.propose', 'test.vote', 'test.start', 'test.return']);
   function isDetachedPeer(session: SessionState, peer: Peer): boolean {
     const rec = peer.clientId ? session.clients.get(peer.clientId) : null;
@@ -714,6 +725,7 @@ function createServer(opts?: ServerOpts): {
     if (s && memberId(peer, s)) {
       const hadPresence = s.presence.has(peer.clientId as string);
       liveAt.delete(s.sessionId + '|' + (peer.clientId as string));
+      pingAt.delete(s.sessionId + '|' + (peer.clientId as string));
       sessions.leave(s, peer.clientId as string);
       s.lastActive = Date.now();
       persistMeta(s);
@@ -857,6 +869,13 @@ function createServer(opts?: ServerOpts): {
   const presenceTimers = new Map<string, NodeJS.Timeout>();
   // K7: last accepted live.update per session|client. Ephemeral, never stored.
   const liveAt = new Map<string, { drag: number; end: number; open: boolean }>();
+  // Pings: timestamps (ms) of the pings a member placed in the last PING_TTL_MS.
+  // Ephemeral, never stored, never logged. Key `${sessionId}|${clientId}`.
+  const pingAt = new Map<string, number[]>();
+  const PING_MIN_GAP_MS = 1000;
+  const PING_TTL_MS = 8000;
+  const PING_MAX_ACTIVE = 5;
+  const PING_KINDS = new Set(['attention', 'here', 'danger', 'go', 'question']);
 
   function lobbyPeerRow(session: SessionState, id: string): Record<string, unknown> {
     const c = session.clients.get(id) as ClientRecord;
@@ -2178,6 +2197,31 @@ function createServer(opts?: ServerOpts): {
             presenceTimers.set(session.sessionId, t);
           }
         }
+        break;
+      }
+
+      case 'ping.add': {
+        // A temporary "look here" mark. Relayed to the members of the SENDER's branch
+        // (the sender included, so it sees exactly what the others see), never stored,
+        // never given a revision. Identity and colour come from the connection, never
+        // from the frame. Any member may ping; a detached one may not (DETACHED_DENY).
+        const sc = scoped(peer, msg, sessionsMap); if (!sc) break;
+        const { session, me } = sc;
+        const pp = msg.pos;
+        const okPos = Array.isArray(pp) && pp.length === 3 && pp.every((v: unknown) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 100000);
+        if (!okPos) { peer.send({ v: 1, kind: 'error', code: 'ping-bad-pos' }); break; }
+        const pk = msg.pingKind === undefined ? 'attention' : msg.pingKind;
+        if (typeof pk !== 'string' || !PING_KINDS.has(pk)) { peer.send({ v: 1, kind: 'error', code: 'ping-bad-kind' }); break; }
+        const nowP = Date.now();
+        const pkey = session.sessionId + '|' + me;
+        const live = (pingAt.get(pkey) || []).filter((t) => nowP - t < PING_TTL_MS);
+        if (live.length && nowP - live[live.length - 1] < PING_MIN_GAP_MS) { peer.send({ v: 1, kind: 'error', code: 'ping-rate-limited' }); break; }
+        if (live.length >= PING_MAX_ACTIVE) { peer.send({ v: 1, kind: 'error', code: 'ping-too-many', detail: `max ${PING_MAX_ACTIVE}` }); break; }
+        live.push(nowP);
+        pingAt.set(pkey, live);
+        const recP = session.clients.get(me);
+        const pBranch = branchOfClient(session, me);
+        broadcastBranch(session, { v: 1, kind: 'ping.state', sessionId: session.sessionId, clientId: me, name: recP ? recP.name : me, color: clientColor(session, me), pos: pp.slice(), pingKind: pk, ttl: PING_TTL_MS, branch: pBranch }, pBranch, null);
         break;
       }
 

@@ -108,11 +108,19 @@
     if (_k isEqualTo 30) then { _t = "Auto-save: 30 min"; };
     _c = [313908] call EEM_fnc_dockCtrl;
     if (!isNull _c) then { _c ctrlSetText _t; };
-    _t = format ["Panel side: %1", missionNamespace getVariable ["EEM_dockSide", "left"]];
+    _t = format ["Side: %1", missionNamespace getVariable ["EEM_dockSide", "left"]];
     _c = [313915] call EEM_fnc_dockCtrl;
     if (!isNull _c) then { _c ctrlSetText _t; };
-    _t = "[ ] Open Eden at game start";
-    if ((profileNamespace getVariable ["EEM_openEdenAtStart", false]) isEqualTo true) then { _t = "[X] Open Eden at game start"; };
+    _t = "[ ] Map members";
+    if (missionNamespace getVariable ["EEM_mapMembers", true]) then { _t = "[X] Map members"; };
+    _c = [313976] call EEM_fnc_dockCtrl;
+    if (!isNull _c) then { _c ctrlSetText _t; };
+    _t = "[ ] Ping sound";
+    if (missionNamespace getVariable ["EEM_pingSound", true]) then { _t = "[X] Ping sound"; };
+    _c = [313977] call EEM_fnc_dockCtrl;
+    if (!isNull _c) then { _c ctrlSetText _t; };
+    _t = "[ ] Eden at start";
+    if ((profileNamespace getVariable ["EEM_openEdenAtStart", false]) isEqualTo true) then { _t = "[X] Eden at start"; };
     _c = [313968] call EEM_fnc_dockCtrl;
     if (!isNull _c) then { _c ctrlSetText _t; };
 

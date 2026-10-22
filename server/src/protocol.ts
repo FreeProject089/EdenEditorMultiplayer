@@ -22,7 +22,7 @@ const CLIENT_KINDS: Set<string> = new Set([
   'session.create', 'session.join', 'session.leave', 'session.list', 'session.close',
   'op.submit', 'sync.request', 'snapshot.request', 'session.export',
   'snapshot.create', 'snapshot.list', 'snapshot.restore', 'sync.verify',
-  'presence.update', 'live.update', 'lock.request', 'lock.release', 'ping',
+  'presence.update', 'live.update', 'ping.add', 'lock.request', 'lock.release', 'ping',
   // Desync auto-heal (additive): per-entity digest pages, then the authoritative
   // state of just the entities that differ.
   'sync.digests', 'sync.entities',
@@ -136,7 +136,7 @@ function cleanText(v: unknown, max: number): string | undefined {
   return t.slice(0, max);
 }
 
-const MAX_PLAYERS_PER_SESSION = 64;
+const MAX_PLAYERS_PER_SESSION = 256; // hard ceiling; the server default is 128 (EEM_MAX_PLAYERS)
 
 function sanitizeSettings(input: unknown): SettingsInput {
   const out: SettingsInput = {};

@@ -140,6 +140,7 @@ class CfgFunctions {
             class presenceTick {};
             class sendPresence {};
             class onPresenceState {};
+            class syncCheck {};
             class drawPresence {};
             class drawGhosts {};
             class liveMsg {};
@@ -149,6 +150,15 @@ class CfgFunctions {
             class liveItem {};
             class liveSweep {};
             class onLiveState {};
+            class onPingState {};
+            class pingInit {};
+            class pingKey {};
+            class pingMouse {};
+            class pingPlace {};
+            class pingSend {};
+            class drawPings {};
+            class drawMap {};
+            class mapBuild {};
             class shortId {};
         };
         class Locks {
@@ -954,12 +964,23 @@ class display3DEN {
                         };
                         class EEM_PeopleGoto : ctrlButton {
                             idc = 313891;
-                            text = "Go to selected person";
+                            text = "Go to person";
                             tooltip = "Move the Eden camera to where the highlighted person is looking";
                             action = "['gotoSel'] call EEM_fnc_dockAct;";
                             x = "1 * (pixelW * pixelGrid * 0.50)";
                             y = "50.5 * (pixelH * pixelGrid * 0.50)";
-                            w = "58 * (pixelW * pixelGrid * 0.50)";
+                            w = "28.5 * (pixelW * pixelGrid * 0.50)";
+                            h = "5 * (pixelH * pixelGrid * 0.50)";
+                            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                        };
+                        class EEM_PeoplePing : ctrlButton {
+                            idc = 313975;
+                            text = "Ping here";
+                            tooltip = "Place a temporary ping in your colour at the middle of the view (Alt+Q or Shift+middle click: at the cursor). Everybody on your copy sees it for 8 s";
+                            action = "['pingHere'] call EEM_fnc_dockAct;";
+                            x = "31.5 * (pixelW * pixelGrid * 0.50)";
+                            y = "50.5 * (pixelH * pixelGrid * 0.50)";
+                            w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                         };
@@ -1259,14 +1280,25 @@ class display3DEN {
                             h = "5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                         };
-                        class EEM_SetSide : ctrlButton {
-                            idc = 313915;
+                        class EEM_SetMapMem : ctrlButton {
+                            idc = 313976;
                             text = "";
-                            tooltip = "Dock the panel on the left or on the right of the 3D view";
-                            action = "['dockSide'] call EEM_fnc_dockAct;";
+                            tooltip = "Draw the other members (arrow, name, selection) on the Eden 2D map";
+                            action = "['prefMapMembers'] call EEM_fnc_dockAct;";
                             x = "1 * (pixelW * pixelGrid * 0.50)";
                             y = "18 * (pixelH * pixelGrid * 0.50)";
-                            w = "58 * (pixelW * pixelGrid * 0.50)";
+                            w = "28.5 * (pixelW * pixelGrid * 0.50)";
+                            h = "5 * (pixelH * pixelGrid * 0.50)";
+                            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                        };
+                        class EEM_SetPingSnd : ctrlButton {
+                            idc = 313977;
+                            text = "";
+                            tooltip = "Play a soft sound when someone pings";
+                            action = "['prefPingSound'] call EEM_fnc_dockAct;";
+                            x = "31.5 * (pixelW * pixelGrid * 0.50)";
+                            y = "18 * (pixelH * pixelGrid * 0.50)";
+                            w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                         };
@@ -1305,9 +1337,9 @@ class display3DEN {
                         };
                         class EEM_SetCopy : ctrlButton {
                             idc = 313919;
-                            text = "Diagnostics";
-                            tooltip = "Put the version line on the clipboard";
-                            action = "['copyInfo'] call EEM_fnc_dockAct;";
+                            text = "Sync check";
+                            tooltip = "Who you see, the last presence received per member, the last operation sent and received. Printed to the log and put on the clipboard";
+                            action = "['syncCheck'] call EEM_fnc_dockAct;";
                             x = "31.5 * (pixelW * pixelGrid * 0.50)";
                             y = "30 * (pixelH * pixelGrid * 0.50)";
                             w = "28.5 * (pixelW * pixelGrid * 0.50)";
@@ -1358,14 +1390,25 @@ class display3DEN {
                             h = "5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                         };
+                        class EEM_SetSide : ctrlButton {
+                            idc = 313915;
+                            text = "";
+                            tooltip = "Dock the panel on the left or on the right of the 3D view";
+                            action = "['dockSide'] call EEM_fnc_dockAct;";
+                            x = "1 * (pixelW * pixelGrid * 0.50)";
+                            y = "48 * (pixelH * pixelGrid * 0.50)";
+                            w = "28.5 * (pixelW * pixelGrid * 0.50)";
+                            h = "5 * (pixelH * pixelGrid * 0.50)";
+                            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                        };
                         class EEM_SetEdenStart : ctrlButton {
                             idc = 313968;
                             text = "";
                             tooltip = "When the game starts, open the Eden editor by itself (also switchable on the main menu). Takes effect once per game start";
                             action = "['prefEdenStart'] call EEM_fnc_dockAct;";
-                            x = "1 * (pixelW * pixelGrid * 0.50)";
+                            x = "31.5 * (pixelW * pixelGrid * 0.50)";
                             y = "48 * (pixelH * pixelGrid * 0.50)";
-                            w = "58 * (pixelW * pixelGrid * 0.50)";
+                            w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                         };
@@ -1459,7 +1502,7 @@ class display3DEN {
                 class EEM_MPeople {
                     text = "People";
                     tooltip = "Who is here";
-                    items[] = { "EEM_MWho", "EEM_MGoto", "Separator", "EEM_MPeers", "EEM_MActive" };
+                    items[] = { "EEM_MWho", "EEM_MGoto", "EEM_MPing", "Separator", "EEM_MPeers", "EEM_MActive", "EEM_MMapMem", "EEM_MPingSnd" };
                 };
                 class EEM_MWho {
                     text = "Who is here";
@@ -1471,6 +1514,11 @@ class display3DEN {
                     tooltip = "Move the camera to the person highlighted in the People page";
                     action = "['gotoSel'] call EEM_fnc_dockAct;";
                 };
+                class EEM_MPing {
+                    text = "Ping here";
+                    tooltip = "Place a temporary ping in your colour at the middle of the view (Alt+Q: at the cursor)";
+                    action = "['pingHere'] call EEM_fnc_dockAct;";
+                };
                 class EEM_MPeers {
                     text = "Show / hide other users";
                     tooltip = "Toggle drawing the others in the 3D view";
@@ -1480,6 +1528,16 @@ class display3DEN {
                     text = "Show others only while they edit";
                     tooltip = "Toggle: others fade when idle";
                     action = "['prefActive'] call EEM_fnc_dockAct;";
+                };
+                class EEM_MMapMem {
+                    text = "Show members on map";
+                    tooltip = "Toggle drawing the others on the Eden 2D map";
+                    action = "['prefMapMembers'] call EEM_fnc_dockAct;";
+                };
+                class EEM_MPingSnd {
+                    text = "Ping sound on / off";
+                    tooltip = "Toggle the soft sound when someone pings";
+                    action = "['prefPingSound'] call EEM_fnc_dockAct;";
                 };
                 class EEM_MBranch {
                     text = "Copies";

@@ -10,7 +10,8 @@
     //
     // The selection is not re-read every tick: the OnSelectionChange handler sets
     // EEM_selDirty, and only then are the entities turned into uuids (capped at 64).
-    if ((missionNamespace getVariable ["EEM_applyDepth", 0]) > 0) exitWith { false };
+    // applyBusy, not the raw counter: it resets a depth stranded by an apply that threw.
+    if (call EEM_fnc_applyBusy) exitWith { false };
     private _now = diag_tickTime;
     if ((_now - (missionNamespace getVariable ["EEM_presSentAt", -10])) < 0.25) exitWith { false };
     private _uuids = missionNamespace getVariable ["EEM_selUuids", []];
@@ -62,4 +63,7 @@
     private _cpR = _cp apply { (round (_x * 100)) / 100 };
     private _vdR = _vd apply { (round (_x * 1000)) / 1000 };
     [_uuids, [_cpR, _vdR], _editing] call EEM_fnc_sendPresence;
+    // For the Sync check (dock, Settings): when and how often this client sent presence.
+    missionNamespace setVariable ["EEM_presTxAt", _now];
+    missionNamespace setVariable ["EEM_presTxCount", (missionNamespace getVariable ["EEM_presTxCount", 0]) + 1];
     true

@@ -84,6 +84,16 @@ if (isNil "EEM_toasts") then {
     if !(_pt isEqualType true) then { _pt = true; };
     missionNamespace setVariable ["EEM_toasts", _pt];
 };
+if (isNil "EEM_mapMembers") then {
+    private _pm = profileNamespace getVariable ["EEM_mapMembers", true];
+    if !(_pm isEqualType true) then { _pm = true; };
+    missionNamespace setVariable ["EEM_mapMembers", _pm];
+};
+if (isNil "EEM_pingSound") then {
+    private _ps = profileNamespace getVariable ["EEM_pingSound", true];
+    if !(_ps isEqualType true) then { _ps = true; };
+    missionNamespace setVariable ["EEM_pingSound", _ps];
+};
 if (isNil "EEM_peerMaxBoxes") then { missionNamespace setVariable ["EEM_peerMaxBoxes", 30]; };
 if (isNil "EEM_peerMaxDist") then { missionNamespace setVariable ["EEM_peerMaxDist", 2500]; };
 // Edges of a bounding box, as index pairs into fn_peerItem's 8 corners.

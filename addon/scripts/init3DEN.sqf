@@ -176,6 +176,8 @@ addMissionEventHandler ["Draw3D", {
     call EEM_fnc_drawPresence;
     call EEM_fnc_drawGhosts;
 }];
+// Pings and the 2D map overlay (its own Draw3D, key and map hooks).
+[] call EEM_fnc_pingInit;
 
 // One line per state, translated, and the stale "listening" line is not shown when the
 // intent is about to open a session (fn_stateNotify drops it once a session is announced).

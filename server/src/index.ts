@@ -61,6 +61,7 @@ const startedAt = Date.now();
 const opts: ServerOpts = { port: cfg.port, dataDir: cfg.dataDir, adminToken: cfg.adminToken, mode: cfg.mode, requirePassword: cfg.requirePassword };
 if (cfg.maxClients > 0) opts.maxConnections = cfg.maxClients;
 if (cfg.maxSessions > 0) opts.maxSessions = cfg.maxSessions;
+if (cfg.maxPlayersPerSession > 0) opts.maxPlayersPerSession = Math.min(256, cfg.maxPlayersPerSession);
 const srv = createServer(opts);
 const httpServer = srv.httpServer;
 

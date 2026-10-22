@@ -386,6 +386,20 @@ op follows through the normal `op.submit` path.
 Selection (K3): clients send `presence.update` with `selection` immediately on a 3DEN
 SelectionChange (still capped at 4 Hz), not only on the periodic tick.
 
+### Pings (additive, ephemeral)
+A temporary "look here" mark, in the sender's colour. Client -> server:
+`ping.add { sessionId, pos: [x,y,z], pingKind?: 'attention' | 'here' | 'danger' | 'go' | 'question' }`
+(the envelope `kind` is `ping.add`, so the sub-kind is named `pingKind`; absent = `attention`).
+The server requires membership (`not-joined`) and refuses a detached member (`detached`). It answers
+with an `error` frame to the sender only: `ping-bad-pos` (not three finite numbers, |v| <= 100000),
+`ping-bad-kind`, `ping-rate-limited` (more than 1 per second per member) or `ping-too-many` (more than 5
+active in the last 8 s). Any other field of the frame, a claimed name, colour or client id, is ignored.
+It relays, to every member of the SENDER's branch (the sender included, so it sees exactly what the others
+see), `ping.state { sessionId, clientId, name, color, pos, pingKind, ttl: 8000, branch }`; `clientId`,
+`name` and `color` come from the connection. Nothing is stored: no revision, no fold, no snapshot, no log
+line. A client keeps a `ping.state` for `ttl` ms (8 s), at most 5 per member and 40 in all. Members of
+another branch and detached members never receive it. Unknown to an older client: ignored.
+
 ### K4 - activity attribution
 Every `op.broadcast` carries `by: { clientId, name, color }`. `GET
 /admin/api/activity` returns `entries` and `groups`: the same entries coalesced

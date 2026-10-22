@@ -91,7 +91,8 @@ const t0 = [
 const t1 = [
   n('EEM_PeopleLb', 'ctrlListbox', 313890, 1, 0, 58, 44, { props: small }),
   txt('EEM_PeopleSum', 313892, 1, 45, 58, 5, '', { props: small }),
-  btn('EEM_PeopleGoto', 313891, 1, 50.5, 58, 5, 'Go to selected person', 'Move the Eden camera to where the highlighted person is looking', 'gotoSel')
+  btn('EEM_PeopleGoto', 313891, C1, 50.5, CW, 5, 'Go to person', 'Move the Eden camera to where the highlighted person is looking', 'gotoSel'),
+  btn('EEM_PeoplePing', 313975, C2, 50.5, CW, 5, 'Ping here', 'Place a temporary ping in your colour at the middle of the view (Alt+Q or Shift+middle click: at the cursor). Everybody on your copy sees it for 8 s', 'pingHere')
 ];
 // Branch page: where I am, the two primary buttons, who is on which copy, then the rest.
 const t2 = [
@@ -124,16 +125,18 @@ const t4 = [
   btn('EEM_SetPeers', 313912, 1, 0, 58, 5, '', 'Draw the other users (name, camera, selection) in the 3D view', 'prefPeers'),
   btn('EEM_SetActive', 313913, 1, 6, 58, 5, '', 'ON: others are drawn only while they edit or move. OFF (default): always visible', 'prefActive'),
   btn('EEM_SetToasts', 313914, 1, 12, 58, 5, '', 'Notifications such as: Alice moved 3 objects', 'prefToasts'),
-  btn('EEM_SetSide', 313915, 1, 18, 58, 5, '', 'Dock the panel on the left or on the right of the 3D view', 'dockSide'),
+  btn('EEM_SetMapMem', 313976, C1, 18, CW, 5, '', 'Draw the other members (arrow, name, selection) on the Eden 2D map', 'prefMapMembers'),
+  btn('EEM_SetPingSnd', 313977, C2, 18, CW, 5, '', 'Play a soft sound when someone pings', 'prefPingSound'),
   btn('EEM_SetName', 313916, C1, 24, CW, 5, 'My name...', 'The name other people see', 'setName'),
   btn('EEM_SetServer', 313917, C2, 24, CW, 5, 'Server...', 'Address of the EEM server', 'setServer'),
   btn('EEM_SetConsole', 313918, C1, 30, CW, 5, 'Web console', 'Open the EEM web console in a browser', 'console'),
-  btn('EEM_SetCopy', 313919, C2, 30, CW, 5, 'Diagnostics', 'Put the version line on the clipboard', 'copyInfo'),
+  btn('EEM_SetCopy', 313919, C2, 30, CW, 5, 'Sync check', 'Who you see, the last presence received per member, the last operation sent and received. Printed to the log and put on the clipboard', 'syncCheck'),
   btn('EEM_SetApp', 313920, C1, 36, CW, 5, 'Open EEM app', 'Open the EEM desktop app (launcher)', 'openApp'),
   btn('EEM_SetLocal', 313921, C2, 36, CW, 5, 'Local server', 'Start or stop the local EEM server', 'localServer'),
   btn('EEM_SetAbout', 313922, C1, 42, CW, 5, 'About', 'Version and credits', 'about'),
   btn('EEM_SetReport', 313974, C2, 42, CW, 5, 'Report problem', 'Collect the Arma and EEM logs into one zip (secrets masked) and show it in Explorer. Send that zip when something breaks', 'reportProblem'),
-  btn('EEM_SetEdenStart', 313968, 1, 48, 58, 5, '', 'When the game starts, open the Eden editor by itself (also switchable on the main menu). Takes effect once per game start', 'prefEdenStart')
+  btn('EEM_SetSide', 313915, C1, 48, CW, 5, '', 'Dock the panel on the left or on the right of the 3D view', 'dockSide'),
+  btn('EEM_SetEdenStart', 313968, C2, 48, CW, 5, '', 'When the game starts, open the Eden editor by itself (also switchable on the main menu). Takes effect once per game start', 'prefEdenStart')
 ];
 const grp = (cls, idc, kids, show) => n(cls, 'ctrlControlsGroupNoScrollbars', idc, 0, BODY_Y, W, BODY_H, { show, kids });
 
@@ -209,9 +212,12 @@ const menu = [
   S('EEM_MPeople', 'People', 'Who is here', [
     I('EEM_MWho', 'Who is here', 'List the people in the session with their colours and copies', 'tab1'),
     I('EEM_MGoto', 'Go to selected person', 'Move the camera to the person highlighted in the People page', 'gotoSel'),
+    I('EEM_MPing', 'Ping here', 'Place a temporary ping in your colour at the middle of the view (Alt+Q: at the cursor)', 'pingHere'),
     SEP,
     I('EEM_MPeers', 'Show / hide other users', 'Toggle drawing the others in the 3D view', 'prefPeers'),
-    I('EEM_MActive', 'Show others only while they edit', 'Toggle: others fade when idle', 'prefActive')
+    I('EEM_MActive', 'Show others only while they edit', 'Toggle: others fade when idle', 'prefActive'),
+    I('EEM_MMapMem', 'Show members on map', 'Toggle drawing the others on the Eden 2D map', 'prefMapMembers'),
+    I('EEM_MPingSnd', 'Ping sound on / off', 'Toggle the soft sound when someone pings', 'prefPingSound')
   ]),
   S('EEM_MBranch', 'Copies', 'Work on a copy (branch), merge it back', [
     I('EEM_MMine', 'Work on my own copy', 'Create a copy named after you and switch to it (Ctrl+Shift+C)', 'mine', key(0x2E).concat(pic(EEMI + 'tb_copy_ca.paa'))),

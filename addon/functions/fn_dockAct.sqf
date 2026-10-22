@@ -111,6 +111,7 @@
             _k = [313890] call EEM_fnc_dockSel;
             [_k] call EEM_fnc_dockGoto;
         };
+        case "pingHere": { ["center"] call EEM_fnc_pingPlace; };
         // ---- branches: the two one-click flows, then the explicit controls
         case "mine": { [] call EEM_fnc_dockMine; };
         case "mergeMine": { ["fail"] call EEM_fnc_dockMerge; };
@@ -259,6 +260,8 @@
         case "prefPeers": { ["peers"] call EEM_fnc_dockPref; };
         case "prefActive": { ["active"] call EEM_fnc_dockPref; };
         case "prefToasts": { ["toasts"] call EEM_fnc_dockPref; };
+        case "prefMapMembers": { ["mapmembers"] call EEM_fnc_dockPref; };
+        case "prefPingSound": { ["pingsound"] call EEM_fnc_dockPref; };
         case "prefEdenStart": { [] call EEM_fnc_edenStartToggle; ["Open Eden at start: takes effect at the next game start", 0] call EEM_fnc_dockNote; };
         case "worldSwitch": { [] call EEM_fnc_worldSwitch; };
         case "worldStay": { [] call EEM_fnc_worldStay; };
@@ -286,6 +289,7 @@
         };
         case "console": { ["git"] call EEM_fnc_openWebUi; };
         case "copyInfo": { [] call EEM_fnc_menuCopyInfo; };
+        case "syncCheck": { [] call EEM_fnc_syncCheck; };
         case "openApp": {
             if (isNil "EEM_fnc_openApp") then {
                 ["The EEM app opener is not installed in this build", 1] call EEM_fnc_dockNote;
