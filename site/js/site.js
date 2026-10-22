@@ -121,6 +121,26 @@ if ('IntersectionObserver' in window && !RM) {
   rv.forEach(function (e) { io.observe(e); });
 } else rv.forEach(function (e) { e.classList.add('in'); });
 
+/* ---------- phone tab bar: highlight the current page or section ---------- */
+var tabEls = D.querySelectorAll('#tabbar a');
+function setTab(k) { tabEls.forEach(function (a) { if (a.getAttribute('data-tab') === k) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current'); }); }
+if (tabEls.length) {
+  var pth = location.pathname;
+  if (/releases\.html$/.test(pth)) setTab('releases');
+  else if (/\/docs\//.test(pth) || /tech\.html$/.test(pth)) setTab('docs');
+  else if (D.getElementById('what')) {
+    var MAP = [['top', 'home'], ['what', 'home'], ['features', 'features'], ['how', 'features'], ['shots', 'features'], ['capacity', 'features'], ['download', 'download'], ['releases', 'releases'], ['faq', '']];
+    var spyBusy = false;
+    var spy = function () {
+      spyBusy = false; var cur = 'home';
+      for (var i = 0; i < MAP.length; i++) { var s = D.getElementById(MAP[i][0]); if (s && s.getBoundingClientRect().top <= innerHeight * 0.4) cur = MAP[i][1]; }
+      setTab(cur);
+    };
+    addEventListener('scroll', function () { if (!spyBusy) { spyBusy = true; requestAnimationFrame(spy); } }, { passive: true });
+    spy();
+  }
+}
+
 /* ---------- lightbox ---------- */
 var lb = D.getElementById('lb'), lbi = lb && lb.querySelector('img'), lastFocus = null;
 function closeLb() { lb.hidden = true; if (lastFocus) lastFocus.focus(); }

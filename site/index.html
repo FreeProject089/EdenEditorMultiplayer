@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>EEM - Eden Editor Multiplayer</title>
 <meta name="description" content="Edit Arma 3 missions together in the Eden editor, in real time. Live presence, attribute sync, branches and merge. Free and self-hosted.">
 <meta name="theme-color" content="#08090a">
@@ -12,23 +12,27 @@
 <body>
 <a class="skip" href="#main" data-i18n="skip">Skip to content</a>
 <header class="nav" id="nav">
-  <a class="brand" href="#top"><img class="mark" src="img/eem-mark.svg" alt="" width="26" height="23"><span>EEM</span></a>
-  <nav aria-label="Main">
+  <a class="brand" href="#top"><img class="mark" src="img/eem-mark.svg" alt="" width="26" height="23"><span>EEM</span><span class="bt">Eden Editor Multiplayer</span></a>
+  <nav aria-label="Main" id="mainnav">
     <a href="#what" data-i18n="nav_what">What it is</a>
     <a href="#features" data-i18n="nav_features">Features</a>
     <a href="#how" data-i18n="nav_how">How it works</a>
     <a href="#shots" data-i18n="nav_shots">Screenshots</a>
     <a href="#download" data-i18n="nav_dl">Download</a>
+    <a href="releases.html"><span class="l-en">Releases</span><span class="l-fr">Versions</span></a>
     <a href="#faq">FAQ</a>
     <a href="tech.html" data-i18n="nav_tech">Technical</a>
     <a href="docs/index.html">Docs</a>
+    <div class="sheetx"><a class="btn" href="https://github.com/FreeProject089/EdenEditorMultiplayer">GitHub</a><a class="btn js-discord" href="https://discord.gg/xxxx">Discord</a><a class="btn" href="credits.html"><span class="l-en">Credits</span><span class="l-fr">Crédits</span></a></div>
   </nav>
   <div class="navr">
     <a class="btn small dcl js-discord" href="https://discord.gg/xxxx" aria-label="Discord"><svg class="dc" viewBox="0 0 24 24" aria-hidden="true" width="18" height="18"><path fill="currentColor" fill-rule="evenodd" d="M5 5.5C7 4.2 9 3.8 9 3.8l.5 1c1.6-.3 3.4-.3 5 0l.5-1s2 .4 4 1.7c2 3.5 2.8 7.2 2.5 11.3-1.6 1.2-3.1 1.8-3.1 1.8l-1-1.5c.6-.2 1-.5 1-.5l-.3-.3c-3.3 1.5-7.3 1.5-10.6 0l-.3.3s.4.3 1 .5l-1 1.5S4.1 18 2.5 16.8C2.2 12.7 3 9 5 5.5zM9 10.4a1.6 1.6 0 100 3.2 1.6 1.6 0 000-3.2zm6 0a1.6 1.6 0 100 3.2 1.6 1.6 0 000-3.2z"/></svg><span class="dtxt">Discord</span></a>
     <button class="lang" id="lang" type="button" aria-label="Language">FR</button>
     <a class="btn small" href="https://github.com/FreeProject089/EdenEditorMultiplayer">GitHub</a>
+    <button class="burger" id="burger" type="button" aria-label="Menu" aria-expanded="false" aria-controls="mainnav"><span></span></button>
   </div>
 </header>
+<nav class="tabbar" id="tabbar" aria-label="Quick navigation"><a href="index.html#top" data-tab="home"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10"/></svg><span><span class="l-en">Home</span><span class="l-fr">Accueil</span></span></a><a href="#features" data-tab="features"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span><span class="l-en">Features</span><span class="l-fr">Fonctions</span></span></a><a href="releases.html" data-tab="releases"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16v16H4zM8 9h8M8 13h8M8 17h5"/></svg><span><span class="l-en">Releases</span><span class="l-fr">Versions</span></span></a><a href="docs/index.html" data-tab="docs"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h12a3 3 0 013 3v13H7a3 3 0 01-3-3zM8 8h7"/></svg><span><span class="l-en">Docs</span><span class="l-fr">Docs</span></span></a><a href="#download" data-tab="download"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5l5 5 5-5M4 21h16"/></svg><span><span class="l-en">Download</span><span class="l-fr">Télécharger</span></span></a></nav>
 
 <section class="hero" id="top">
   <div class="slides" id="slides" aria-hidden="true"></div>
@@ -101,10 +105,12 @@
 <section id="shots" class="sec alt"><div class="wrap">
   <h2 class="rv" data-i18n="shots_h">See it</h2>
   <div class="gallery">
-    <button class="shot rv" type="button" data-src="img/shots/launcher-play.png"><img loading="lazy" src="img/shots/launcher-play.png" alt="EEM app, Play screen"><span data-i18n="sh1">Play: join with a code, host from this PC, or open Eden solo.</span></button>
-    <button class="shot rv" type="button" data-src="img/shots/launcher-mods.png"><img loading="lazy" src="img/shots/launcher-mods.png" alt="EEM app, Mods screen"><span data-i18n="sh2">Mods: the mod list to load, checked before launch.</span></button>
-    <button class="shot rv" type="button" data-src="img/shots/launcher-console.png"><img loading="lazy" src="img/shots/launcher-console.png" alt="EEM app, session console"><span data-i18n="sh3">Console: the eem command line and its examples.</span></button>
-    <button class="shot rv" type="button" data-src="img/shots/launcher-server.png"><img loading="lazy" src="img/shots/launcher-server.png" alt="EEM app, Server screen"><span data-i18n="sh4">Server: state, sessions and the server output.</span></button>
+<!--GAL-BEGIN-->
+    <button class="shot rv" type="button" data-src="img/shots/launcher-play.png"><img loading="lazy" src="img/shots/launcher-play.png" alt="Play: join with a code, host from this PC, or open Eden solo."><span><em class="l-en">Play: join with a code, host from this PC, or open Eden solo.</em><em class="l-fr">Jouer : rejoindre par code, héberger depuis ce PC, ou ouvrir Eden seul.</em></span></button>
+    <button class="shot rv" type="button" data-src="img/shots/launcher-mods.png"><img loading="lazy" src="img/shots/launcher-mods.png" alt="Mods: the mod list to load, checked before launch."><span><em class="l-en">Mods: the mod list to load, checked before launch.</em><em class="l-fr">Mods : la liste de mods à charger, vérifiée avant le lancement.</em></span></button>
+    <button class="shot rv" type="button" data-src="img/shots/launcher-console.png"><img loading="lazy" src="img/shots/launcher-console.png" alt="Console: the eem command line and its examples."><span><em class="l-en">Console: the eem command line and its examples.</em><em class="l-fr">Console : la ligne de commande eem et ses exemples.</em></span></button>
+    <button class="shot rv" type="button" data-src="img/shots/launcher-server.png"><img loading="lazy" src="img/shots/launcher-server.png" alt="Server: state, sessions and the server output."><span><em class="l-en">Server: state, sessions and the server output.</em><em class="l-fr">Serveur : état, sessions et sortie du serveur.</em></span></button>
+    <!--GAL-END-->
   </div>
   <p class="note rv" data-i18n="sh_n">Screenshots of the v0.4.1 app, taken from a real launcher on a scratch server (tools/launcher_shots.mjs).</p>
   </div></section>
@@ -137,7 +143,31 @@
   <p class="center rv"><a class="btn primary big" href="https://github.com/FreeProject089/EdenEditorMultiplayer/releases/latest" data-i18n="dl_btn">Open the releases page</a> <a class="btn big js-discord" href="https://discord.gg/xxxx"><svg class="dc" viewBox="0 0 24 24" aria-hidden="true" width="18" height="18"><path fill="currentColor" fill-rule="evenodd" d="M5 5.5C7 4.2 9 3.8 9 3.8l.5 1c1.6-.3 3.4-.3 5 0l.5-1s2 .4 4 1.7c2 3.5 2.8 7.2 2.5 11.3-1.6 1.2-3.1 1.8-3.1 1.8l-1-1.5c.6-.2 1-.5 1-.5l-.3-.3c-3.3 1.5-7.3 1.5-10.6 0l-.3.3s.4.3 1 .5l-1 1.5S4.1 18 2.5 16.8C2.2 12.7 3 9 5 5.5zM9 10.4a1.6 1.6 0 100 3.2 1.6 1.6 0 000-3.2zm6 0a1.6 1.6 0 100 3.2 1.6 1.6 0 000-3.2z"/></svg> Discord</a></p>
 </div></section>
 
-<section id="faq" class="sec"><div class="wrap narrow">
+<section id="releases" class="sec"><div class="wrap">
+  <h2 class="rv"><span class="l-en">Latest release</span><span class="l-fr">Dernière version</span></h2>
+  <!--REL-BEGIN-->
+  <div class="relcard rv">
+    <div class="relhead"><span class="relver">v0.4.1</span><time datetime="2026-10-21">2026-10-21</time><span class="pill"><span class="l-en">Latest</span><span class="l-fr">Dernière</span></span></div>
+    <p class="relsum"><span class="l-en">A usability and sync-fidelity release: a reorganised EEM menu in Eden, saves with auto-save, history export and import, a one-click admin console, and fixes for inventory, group and skin sync on vanilla and ACE arsenals.</span><span class="l-fr">Une version centrée sur l&#39;usage et la fidélité de la synchronisation : menu EEM réorganisé dans Eden, sauvegardes avec sauvegarde automatique, export et import de l&#39;historique, console d&#39;administration en un clic, et correctifs de la sync des inventaires, groupes et skins sur les arsenaux vanilla et ACE.</span></p>
+    <div class="relhl"><h3><span class="l-en">Highlights</span><span class="l-fr">Points forts</span></h3><span class="l-en"><ul>
+<li>The EEM menu in Eden is reorganised into Session, People, Copies, Saves, Export, Edit, View and Help.</li>
+<li>Save versions on demand or automatically (off, 5, 10 or 30 minutes), and write the mission to disk.</li>
+<li>Export the whole history of a session (copies, saved versions, who changed what) and import it as a new session.</li>
+<li>One-click admin console from the Help menu.</li>
+<li>Inventory, group and skin changes now sync on vanilla and ACE arsenals.</li>
+</ul></span><span class="l-fr"><ul>
+<li>Le menu EEM d&#39;Eden est réorganisé : Session, Personnes, Copies, Sauvegardes, Export, Édition, Affichage et Aide.</li>
+<li>Sauvegarde de versions à la demande ou automatique (désactivée, 5, 10 ou 30 minutes), et écriture de la mission sur disque.</li>
+<li>Export de tout l&#39;historique d&#39;une session (copies, versions, qui a changé quoi) et import comme nouvelle session.</li>
+<li>Console d&#39;administration en un clic depuis le menu Aide.</li>
+<li>Les inventaires, groupes et skins se synchronisent sur les arsenaux vanilla et ACE.</li>
+</ul></span></div>
+    <div class="relcta"><a class="btn primary" href="https://github.com/FreeProject089/EdenEditorMultiplayer/releases/latest"><span class="l-en">Download</span><span class="l-fr">Télécharger</span></a> <a class="btn" href="releases.html#v0.4.1"><span class="l-en">Read the notes</span><span class="l-fr">Lire les notes</span></a> <a class="lnk2" href="releases.html"><span class="l-en">All releases (4)</span><span class="l-fr">Toutes les versions (4)</span> &rarr;</a></div>
+  </div>
+  <!--REL-END-->
+</div></section>
+
+<section id="faq" class="sec alt"><div class="wrap narrow">
   <h2 class="rv" data-i18n="faq_h">FAQ</h2>
   <details class="rv"><summary data-i18n="q1">Do I need to turn BattlEye off?</summary><p data-i18n="a1">Yes. EEM uses a native extension, which BattlEye blocks. Launch Arma 3 without BattlEye when you edit. Editing in Eden does not touch public servers.</p></details>
   <details class="rv"><summary data-i18n="q2">Firewall and port?</summary><p data-i18n="a2">The server listens on port 8090 by default (TCP). Open it in your firewall and forward it on your router if friends join over the internet. The installer can add the Windows firewall rule.</p></details>
@@ -151,7 +181,7 @@
 <footer class="foot"><div class="wrap">
   <div class="fl"><b>EEM</b> v<span class="ver">0.4.1</span></div>
   <p data-i18n="disc">EEM is an independent community project. It is not affiliated with, endorsed by or sponsored by Bohemia Interactive. Arma and Eden are trademarks of Bohemia Interactive a.s.</p>
-  <p class="links"><a id="terms" href="https://github.com/FreeProject089/EdenEditorMultiplayer/blob/main/docs/legal/TERMS.md" data-i18n="terms">Terms</a> <a id="priv" href="https://github.com/FreeProject089/EdenEditorMultiplayer/blob/main/docs/legal/PRIVACY.md" data-i18n="priv">Privacy</a> <a href="https://github.com/FreeProject089/EdenEditorMultiplayer">GitHub</a> <a class="js-discord" href="https://discord.gg/xxxx">Discord</a> <a href="tech.html" data-i18n="nav_tech">Technical</a> <a href="docs/index.html">Docs</a></p>
+  <p class="links"><a id="terms" href="https://github.com/FreeProject089/EdenEditorMultiplayer/blob/main/docs/legal/TERMS.md" data-i18n="terms">Terms</a> <a href="credits.html"><span class="l-en">Credits</span><span class="l-fr">Crédits</span></a> <a id="priv" href="https://github.com/FreeProject089/EdenEditorMultiplayer/blob/main/docs/legal/PRIVACY.md" data-i18n="priv">Privacy</a> <a href="https://github.com/FreeProject089/EdenEditorMultiplayer">GitHub</a> <a class="js-discord" href="https://discord.gg/xxxx">Discord</a> <a href="tech.html" data-i18n="nav_tech">Technical</a> <a href="docs/index.html">Docs</a></p>
 </div></footer>
 
 <div class="lb" id="lb" hidden role="dialog" aria-modal="true" aria-label="Screenshot"><button class="x" type="button" aria-label="Close">&times;</button><img alt=""></div>

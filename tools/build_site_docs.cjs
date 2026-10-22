@@ -1,4 +1,4 @@
-// Also builds site/releases.html and the latest-release card of site/index.html from docs/releases/.
+// Also builds site/credits.html, the gallery of site/index.html (site/data/*.json), site/releases.html and the latest-release card of site/index.html from docs/releases/.
 // Renders the main markdown docs to static HTML pages under site/docs/ (node tools/build_site_docs.cjs).
 // Zero dependency: it reuses the launcher's own renderer (launcher/src/ui/markdown.js, which escapes all
 // input and emits a fixed tag set). Output: site/docs/<NAME>.html, site/docs/index.html, site/docs/search.json.
@@ -98,9 +98,75 @@ function buildReleases(renderMarkdown) {
   console.log('releases: ' + rels.length + ' versions -> site/releases.html' + (latest ? ', latest card v' + latest.v : ''));
 }
 
+// ---- Gallery ("See it") and credits, both driven by site/data/*.json (see site/img/gallery/README.md, site/data/README.md).
+const readJson = (rel, dflt) => { try { return JSON.parse(fs.readFileSync(path.join(ROOT, rel), 'utf8').replace(/^﻿/, '')); } catch (e) { if (dflt !== undefined) return dflt; throw e; } };
+const safeSrc = (s) => (s && /^(https:\/\/[^\s"'<>]+|[\w][\w.\-\/]*)$/.test(String(s)) && !String(s).includes('..') ? String(s) : '');
+const safeLink = (s) => (/^https?:\/\/[^\s"'<>]+$/.test(String(s || '')) ? String(s) : '');
+const tx = (v) => (v && typeof v === 'object' ? { en: v.en || '', fr: v.fr || v.en || '' } : { en: String(v || ''), fr: String(v || '') });
+
+function buildGallery() {
+  const list = (readJson('site/data/gallery.json', { images: [] }).images || []).filter((g) => safeSrc(g.src) && g.caption_en);
+  const idxFile = path.join(ROOT, 'site', 'index.html');
+  let index = fs.readFileSync(idxFile, 'utf8').replace(/^﻿/, '');
+  const crlf = index.includes('\r\n');
+  index = index.replace(/\r\n/g, '\n');
+  const items = list.map((g) => '    <button class="shot rv" type="button" data-src="' + escH(safeSrc(g.src)) + '"><img loading="lazy" src="' + escH(safeSrc(g.src)) + '" alt="' + escH(g.caption_en) + '"><span><em class="l-en">' + escH(g.caption_en) + '</em><em class="l-fr">' + escH(g.caption_fr || g.caption_en) + '</em></span></button>').join('\n');
+  if (!/<!--GAL-BEGIN-->/.test(index)) { console.error('gallery: markers missing in site/index.html'); process.exitCode = 1; return list; }
+  index = index.replace(/<!--GAL-BEGIN-->[\s\S]*?<!--GAL-END-->/, () => '<!--GAL-BEGIN-->\n' + items + '\n    <!--GAL-END-->');
+  fs.writeFileSync(idxFile, '﻿' + (crlf ? index.replace(/\n/g, '\r\n') : index));
+  console.log('gallery: ' + list.length + ' images -> site/index.html');
+  return list;
+}
+
+function gitAuthors() {
+  const r = require('node:child_process').spawnSync('git', ['shortlog', '-sn', 'HEAD'], { cwd: ROOT, encoding: 'utf8' });
+  if (r.status !== 0) return [];
+  return r.stdout.split('\n').map((l) => /^\s*(\d+)\s+(.+?)\s*$/.exec(l)).filter(Boolean).map((m) => ({ name: m[2], n: +m[1] })).filter((a) => !/\[bot\]$/i.test(a.name) && !/@/.test(a.name));
+}
+
+function buildCredits(gallery) {
+  const c = readJson('site/data/credits.json', { developers: [], images: [] });
+  const key = (s) => String(s).toLowerCase().replace(/\s*\(.*\)\s*$/, '').trim();
+  const devs = (c.developers || []).map((d) => Object.assign({}, d));
+  for (const a of gitAuthors()) {
+    const hit = devs.find((d) => key(d.name) === key(a.name));
+    if (hit) hit.commits = a.n; else devs.push({ name: a.name, role: { en: 'Contributor', fr: 'Contributeur' }, commits: a.n });
+  }
+  const media = (c.images || []).map((m) => ({ name: m.name, images: (m.images || []).slice(), link: m.link, note: m.note }));
+  for (const g of gallery) {
+    if (!g.credit) continue;
+    let m = media.find((x) => key(x.name) === key(g.credit));
+    if (!m) { m = { name: g.credit, images: [] }; media.push(m); }
+    if (!m.images.includes(g.src)) m.images.push(g.src);
+  }
+  const idxFile = path.join(ROOT, 'site', 'index.html');
+  const index = fs.readFileSync(idxFile, 'utf8').replace(/^﻿/, '').replace(/\r\n/g, '\n');
+  const head = index.slice(0, index.indexOf('<section class="hero"'));
+  const foot = index.slice(index.indexOf('<footer'));
+  const top = head.replace(/href="#(\w+)"/g, 'href="index.html#$1"').replace('<a class="brand" href="index.html#top">', '<a class="brand" href="index.html">')
+    .replace(/<title>.*?<\/title>/, '<title>EEM - Credits</title>').replace(/<meta name="description" content="[^"]*">/, '<meta name="description" content="Who built EEM and who contributed images.">').replace('<body>', '<body class="page">');
+  const bot = foot.replace(/<div class="lb".*?<\/div>\n/s, '');
+  const nm = (o) => { const l = safeLink(o.link); return l ? '<a href="' + escH(l) + '" rel="noopener">' + escH(o.name) + '</a>' : escH(o.name); };
+  const dev = devs.map((d) => {
+    const r = tx(d.role), av = safeSrc(d.avatar);
+    return '<li class="cred">' + (av ? '<img class="av" src="' + escH(av) + '" alt="" width="48" height="48" loading="lazy">' : '<span class="av" aria-hidden="true">' + escH(String(d.name).charAt(0).toUpperCase()) + '</span>') +
+      '<div><b>' + nm(d) + '</b><span class="rl">' + bi(escH(r.en), escH(r.fr)) + '</span>' + (d.commits ? '<small>' + d.commits + ' ' + bi('commits', 'commits') + '</small>' : '') + '</div></li>';
+  }).join('\n');
+  const med = media.map((m) => '<li class="cred wide"><div><b>' + nm(m) + '</b>' + (m.note ? '<small>' + escH(m.note) + '</small>' : '') +
+    '<div class="thumbs">' + m.images.filter(safeSrc).map((s) => '<img src="' + escH(safeSrc(s)) + '" alt="" loading="lazy">').join('') + '</div></div></li>').join('\n');
+  const page = top + '<main id="main"><section class="rpage"><div class="wrap narrow"><h1>' + bi('Credits', 'Crédits') + '</h1>' +
+    '<p class="sub">' + bi('The people behind EEM. Names come from the git history and from <code>site/data/credits.json</code>; no e-mail addresses are shown.', 'Les personnes derrière EEM. Les noms viennent de l’historique git et de <code>site/data/credits.json</code> ; aucune adresse e-mail n’est affichée.') + '</p>' +
+    '<h2>' + bi('Developers &amp; contributors', 'Développeurs et contributeurs') + '</h2><ul class="creds">' + dev + '</ul>' +
+    '<h2>' + bi('Images &amp; media contributors', 'Images et médias') + '</h2><ul class="creds">' + (med || '<li class="cred wide"><div>' + bi('No one listed yet.', 'Personne pour le moment.') + '</div></li>') + '</ul>' +
+    '<p class="note">' + bi('Want to be listed? Open a pull request on ', 'Vous voulez figurer ici ? Ouvrez une pull request sur ') + '<a href="' + RGH + 'blob/main/site/data/credits.json">site/data/credits.json</a>.</p></div></section></main>\n' + bot;
+  fs.writeFileSync(path.join(ROOT, 'site', 'credits.html'), page);
+  console.log('credits: ' + devs.length + ' developers, ' + media.length + ' media credits -> site/credits.html');
+}
+
 async function main() {
   const { renderMarkdown } = await import(pathToFileURL(path.join(ROOT, 'launcher', 'src', 'ui', 'markdown.js')).href);
   buildReleases(renderMarkdown);
+  buildCredits(buildGallery());
   const index = fs.readFileSync(path.join(ROOT, 'site', 'index.html'), 'utf8');
   const known = new Map();
   const docs = [];
@@ -117,7 +183,7 @@ async function main() {
   const head = index.slice(0, index.indexOf('<section class="hero"'));
   const foot = index.slice(index.indexOf('<footer'));
   const fix = (h) => h.replace(/(href|src)="(css|img|js)\//g, '$1="../$2/').replace(/href="#(\w+)"/g, 'href="../index.html#$1"')
-    .replace('href="tech.html"', 'href="../tech.html"').replace('href="releases.html"', 'href="../releases.html"').replace(/href="docs\/index.html"/g, 'href="index.html"').replace('<a href="#top">', '<a href="../index.html">');
+    .replace(/href="tech\.html"/g, 'href="../tech.html"').replace(/href="releases\.html"/g, 'href="../releases.html"').replace(/href="credits\.html"/g, 'href="../credits.html"').replace(/href="index\.html#/g, 'href="../index.html#').replace(/href="docs\/index.html"/g, 'href="index.html"').replace('<a href="#top">', '<a href="../index.html">');
   const pageHead = fix(head).replace(/<title>.*?<\/title>/, '<title>EEM docs</title>').replace('</head>', '<link rel="stylesheet" href="../css/docs.css">\n</head>').replace('<body>', '<body class="page docs">');
   let pageFoot = fix(foot.replace(/<div class="lb".*?<\/div>\n/s, '')).replace('<script src="../js/site.js">', '<script src="../js/site.js"></script>\n<script src="../js/docs.js">');
 

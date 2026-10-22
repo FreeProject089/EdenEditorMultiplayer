@@ -1,8 +1,8 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>EEM - Technical</title>
 <meta name="description" content="Edit Arma 3 missions together in the Eden editor, in real time. Live presence, attribute sync, branches and merge. Free and self-hosted.">
 <meta name="theme-color" content="#08090a">
@@ -12,23 +12,27 @@
 <body class="page">
 <a class="skip" href="#main" data-i18n="skip">Skip to content</a>
 <header class="nav" id="nav">
-  <a class="brand" href="#top"><img class="mark" src="img/eem-mark.svg" alt="" width="26" height="23"><span>EEM</span></a>
-  <nav aria-label="Main">
+  <a class="brand" href="#top"><img class="mark" src="img/eem-mark.svg" alt="" width="26" height="23"><span>EEM</span><span class="bt">Eden Editor Multiplayer</span></a>
+  <nav aria-label="Main" id="mainnav">
     <a href="index.html#what" data-i18n="nav_what">What it is</a>
     <a href="index.html#features" data-i18n="nav_features">Features</a>
     <a href="index.html#how" data-i18n="nav_how">How it works</a>
     <a href="index.html#shots" data-i18n="nav_shots">Screenshots</a>
     <a href="index.html#download" data-i18n="nav_dl">Download</a>
+    <a href="releases.html"><span class="l-en">Releases</span><span class="l-fr">Versions</span></a>
     <a href="index.html#faq">FAQ</a>
     <a href="tech.html" class="cur" data-i18n="nav_tech">Technical</a>
     <a href="docs/index.html">Docs</a>
+    <div class="sheetx"><a class="btn" href="https://github.com/FreeProject089/EdenEditorMultiplayer">GitHub</a><a class="btn js-discord" href="https://discord.gg/xxxx">Discord</a><a class="btn" href="credits.html"><span class="l-en">Credits</span><span class="l-fr">Crédits</span></a></div>
   </nav>
   <div class="navr">
     <a class="btn small dcl js-discord" href="https://discord.gg/xxxx" aria-label="Discord"><svg class="dc" viewBox="0 0 24 24" aria-hidden="true" width="18" height="18"><path fill="currentColor" fill-rule="evenodd" d="M5 5.5C7 4.2 9 3.8 9 3.8l.5 1c1.6-.3 3.4-.3 5 0l.5-1s2 .4 4 1.7c2 3.5 2.8 7.2 2.5 11.3-1.6 1.2-3.1 1.8-3.1 1.8l-1-1.5c.6-.2 1-.5 1-.5l-.3-.3c-3.3 1.5-7.3 1.5-10.6 0l-.3.3s.4.3 1 .5l-1 1.5S4.1 18 2.5 16.8C2.2 12.7 3 9 5 5.5zM9 10.4a1.6 1.6 0 100 3.2 1.6 1.6 0 000-3.2zm6 0a1.6 1.6 0 100 3.2 1.6 1.6 0 000-3.2z"/></svg><span class="dtxt">Discord</span></a>
     <button class="lang" id="lang" type="button" aria-label="Language">FR</button>
     <a class="btn small" href="https://github.com/FreeProject089/EdenEditorMultiplayer">GitHub</a>
+    <button class="burger" id="burger" type="button" aria-label="Menu" aria-expanded="false" aria-controls="mainnav"><span></span></button>
   </div>
 </header>
+<nav class="tabbar" id="tabbar" aria-label="Quick navigation"><a href="index.html#top" data-tab="home"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10"/></svg><span><span class="l-en">Home</span><span class="l-fr">Accueil</span></span></a><a href="index.html#features" data-tab="features"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span><span class="l-en">Features</span><span class="l-fr">Fonctions</span></span></a><a href="releases.html" data-tab="releases"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16v16H4zM8 9h8M8 13h8M8 17h5"/></svg><span><span class="l-en">Releases</span><span class="l-fr">Versions</span></span></a><a href="docs/index.html" data-tab="docs"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h12a3 3 0 013 3v13H7a3 3 0 01-3-3zM8 8h7"/></svg><span><span class="l-en">Docs</span><span class="l-fr">Docs</span></span></a><a href="index.html#download" data-tab="download"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5l5 5 5-5M4 21h16"/></svg><span><span class="l-en">Download</span><span class="l-fr">Télécharger</span></span></a></nav>
 
 <main id="main">
 <section class="sec tech"><div class="wrap narrow">
@@ -48,7 +52,7 @@
 <footer class="foot"><div class="wrap">
   <div class="fl"><b>EEM</b> v<span class="ver">0.4.1</span></div>
   <p data-i18n="disc">EEM is an independent community project. It is not affiliated with, endorsed by or sponsored by Bohemia Interactive. Arma and Eden are trademarks of Bohemia Interactive a.s.</p>
-  <p class="links"><a id="terms" href="https://github.com/FreeProject089/EdenEditorMultiplayer/blob/main/docs/legal/TERMS.md" data-i18n="terms">Terms</a> <a id="priv" href="https://github.com/FreeProject089/EdenEditorMultiplayer/blob/main/docs/legal/PRIVACY.md" data-i18n="priv">Privacy</a> <a href="https://github.com/FreeProject089/EdenEditorMultiplayer">GitHub</a> <a class="js-discord" href="https://discord.gg/xxxx">Discord</a> <a href="tech.html" data-i18n="nav_tech">Technical</a> <a href="docs/index.html">Docs</a></p>
+  <p class="links"><a id="terms" href="https://github.com/FreeProject089/EdenEditorMultiplayer/blob/main/docs/legal/TERMS.md" data-i18n="terms">Terms</a> <a href="credits.html"><span class="l-en">Credits</span><span class="l-fr">Crédits</span></a> <a id="priv" href="https://github.com/FreeProject089/EdenEditorMultiplayer/blob/main/docs/legal/PRIVACY.md" data-i18n="priv">Privacy</a> <a href="https://github.com/FreeProject089/EdenEditorMultiplayer">GitHub</a> <a class="js-discord" href="https://discord.gg/xxxx">Discord</a> <a href="tech.html" data-i18n="nav_tech">Technical</a> <a href="docs/index.html">Docs</a></p>
 </div></footer>
 
 <div class="lb" id="lb" hidden role="dialog" aria-modal="true" aria-label="Screenshot"><button class="x" type="button" aria-label="Close">&times;</button><img alt=""></div>
