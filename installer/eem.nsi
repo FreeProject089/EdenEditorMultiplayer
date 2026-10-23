@@ -286,6 +286,8 @@ Section "EEM app and server" SecApp
 
   ; upgrade: a running EEM.exe would keep serving its old pages and lock the file
   nsExec::Exec 'taskkill /im EEM.exe /f'
+  ; the sidecar (runtime-node) leaves by itself a few seconds after its parent: wait before files are replaced
+  Sleep 4000
   ; upgrade over 0.3.x / older: files that no longer exist in this version
   Delete "$INSTDIR\eem-launcher.exe"
   Delete "$INSTDIR\eem-launcher-win-x64.exe"
@@ -448,6 +450,8 @@ Section "Uninstall"
 
   ; only what we installed, never a recursive delete of a folder the user picked
   RMDir /r "$INSTDIR\launcher"
+  RMDir /r "$INSTDIR\runtime"
+  Delete "$INSTDIR\eem-launcher.js"
   RMDir /r "$INSTDIR\build"
   RMDir /r "$INSTDIR\docs"
   RMDir /r "$INSTDIR\legal"

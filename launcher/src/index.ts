@@ -77,7 +77,7 @@ interface LauncherModState {
 }
 
 /** Launcher build version, independent from the addon and the server versions. */
-const LAUNCHER_VERSION = '0.4.2';
+const LAUNCHER_VERSION = '0.4.3';
 /** Changes on every process start: a page whose build differs from the process serving it reloads. */
 const UI_BUILD = LAUNCHER_VERSION + '-' + Date.now().toString(36);
 
@@ -313,6 +313,15 @@ class HttpError extends Error {
   }
 }
 
+/**
+ * The JS bundle file when the launcher runs as `node eem-launcher.js` (the sidecar of the Tauri app, app/),
+ * else ''. The bundle dispatch sets it; the Tauri shell sets EEM_APP_EXE to its own exe (desktop shortcut target).
+ */
+function bundleFile(): string {
+  const f = (globalThis as { __EEM_BUNDLE_FILE?: unknown }).__EEM_BUNDLE_FILE;
+  return typeof f === 'string' ? f : '';
+}
+
 /** The UI files embedded in the single executable (Node SEA assets), or null when not running as one / not embedded. */
 function seaAsset(key: string): Buffer | null {
   if (key.indexOf('..') >= 0) return null;
@@ -374,6 +383,7 @@ function createLauncher(opts?: LauncherOpts): {
   config: LauncherConfig;
   uiPoll: UiPoller;
   csrfToken: string;
+  stopLan: () => boolean;
   startup: { run: () => Promise<StartupState>; state: () => StartupState };
 } {
   const o = opts || {};
@@ -959,7 +969,8 @@ function createLauncher(opts?: LauncherOpts): {
       // which carries the server too: --eem-server selects it. From source it is `node entry`.
       let isSea = false;
       try { isSea = require('node:sea').isSea() === true; } catch (_) { /* old Node: not a single executable */ }
-      const lead = isSea ? ['--eem-server'] : [entry];
+      // Sidecar of the Tauri app: node.exe + the bundle, which also holds the server behind --eem-server.
+      const lead = isSea ? ['--eem-server'] : bundleFile() ? [bundleFile(), '--eem-server'] : [entry];
       c = spawnFn(process.execPath, lead.concat(['--lan', '--port', String(port), '--data', path.join(config.dataDir, 'lan-server')]),
         { cwd: repoRoot, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env: Object.assign({}, process.env, { EEM_ADMIN_TOKEN: lanToken, EEM_PORT: String(port) }) });
     } catch (e) {
@@ -2883,7 +2894,7 @@ function createLauncher(opts?: LauncherOpts): {
 
 
   // ---- desktop shortcut -----------------------------------------------------------------------
-  const isPackaged = (): boolean => { try { return require('node:sea').isSea() === true; } catch (_) { return false; } };
+  const isPackaged = (): boolean => { if (process.env.EEM_APP_EXE || bundleFile()) return true; try { return require('node:sea').isSea() === true; } catch (_) { return false; } };
   function desktopDir(): string {
     if (o.desktopDir) return o.desktopDir;
     if (process.platform === 'win32') return path.join(process.env.USERPROFILE || os.homedir(), 'Desktop');
@@ -2897,7 +2908,8 @@ function createLauncher(opts?: LauncherOpts): {
   function createDesktopShortcut(): { ok: boolean; error?: string; path?: string } {
     const st = desktopShortcutState();
     if (!st.supported) return { ok: false, error: 'not-supported' };
-    const exe = process.execPath;
+    // The Tauri shell tells its own exe through EEM_APP_EXE: node.exe (the sidecar) is not what the shortcut opens.
+    const exe = process.env.EEM_APP_EXE || process.execPath;
     const target = desktopShortcutFile();
     try {
       fs.mkdirSync(path.dirname(target), { recursive: true });
@@ -2957,7 +2969,7 @@ function createLauncher(opts?: LauncherOpts): {
       if (!(pn >= 1 && pn <= 65535)) { resolve({ ok: false, detail: 'Bad port.' }); return; }
       const isSea = (() => { try { return require('node:sea').isSea() === true; } catch (_) { return false; } })();
       // The program path is only used for the packaged EEM.exe: from source it would be node.exe.
-      const prog = isSea ? ' program="' + String(process.execPath).replace(/["']/g, '') + '"' : '';
+      const prog = (isSea || bundleFile()) ? ' program="' + String(process.execPath).replace(/["']/g, '') + '"' : '';
       const netsh = 'advfirewall firewall add rule name="' + FIREWALL_RULE + '" dir=in action=allow protocol=TCP localport=' + pn + ' profile=private,domain' + prog;
       const ps = "try { $p = Start-Process -FilePath netsh -ArgumentList '" + netsh.replace(/'/g, "''") + "' -Verb RunAs -Wait -PassThru -WindowStyle Hidden; exit $p.ExitCode } catch { exit 4 }";
       try {
@@ -3038,7 +3050,7 @@ function createLauncher(opts?: LauncherOpts): {
   httpServer.on('close', () => { uiPoll.stop(); stopLan(); cleanups.delete(stopLan); });
   applyNetMode();
 
-  return { httpServer, config, uiPoll, csrfToken, startup: { run: runStartup, state: () => startupState } };
+  return { httpServer, config, uiPoll, csrfToken, stopLan: () => stopLan(), startup: { run: runStartup, state: () => startupState } };
 }
 
 /** What the Eden button needs from the launcher process. */
@@ -3246,7 +3258,20 @@ async function main(): Promise<void> {
 
   // The parsed port is passed in: config.port used to be a constant 8181, so the
   // browser the Eden button opened pointed at the wrong port for any --port.
-  const { httpServer, config, uiPoll, startup } = createLauncher({ port });
+  const { httpServer, config, uiPoll, startup, stopLan: stopManagedServer } = createLauncher({ port });
+  // Sidecar of the Tauri app (app/): when the shell dies without saying goodbye, leave too (and take the managed LAN server along).
+  const parentPid = parseInt(arg('--parent-pid', '') || '0', 10);
+  if (parentPid > 0) {
+    const watch = setInterval(() => {
+      try { process.kill(parentPid, 0); } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === 'EPERM') return;
+        log.info('launcher.parent_gone', { parentPid });
+        try { stopManagedServer(); } catch (_) { /* exiting */ }
+        process.exit(0);
+      }
+    }, 3000);
+    watch.unref();
+  }
   let lastSeen = Date.now();
   httpServer.on('request', () => { lastSeen = Date.now(); });
   httpServer.on('error', (e: NodeJS.ErrnoException) => {

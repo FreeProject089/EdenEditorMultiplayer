@@ -5,6 +5,7 @@ New release: `node tools/new_release_notes.cjs <version>`, edit the two files, b
 
 | Version | Français | Date | Summary |
 |---|---|---|---|
+| [0.4.3](docs/releases/v0.4.3.md) | [FR](docs/releases/v0.4.3.fr.md) | 2026-10-23 | The desktop app is now a real windowed Tauri application that runs the launcher on the official, unmodified Node.js `node.exe`, instead of a rewritten single executable. The mod, the server and the protocol are unchanged. |
 | [0.4.2](docs/releases/v0.4.2.md) | [FR](docs/releases/v0.4.2.fr.md) | 2026-10-22 | A support-and-scale release: one-click problem reports that now carry every Arma log, a crash offer after a bad exit, other players visible on the map with colour pings, a Sync check, a fix for creates sent without init, up to 128 players per session (256 maximum), and a public website. |
 | [0.4.1](docs/releases/v0.4.1.md) | [FR](docs/releases/v0.4.1.fr.md) | 2026-10-21 | A usability and sync-fidelity release: a reorganised EEM menu in Eden, saves with auto-save, history export and import, a one-click admin console, and fixes for inventory, group and skin sync on vanilla and ACE arsenals. |
 | [0.4.0](docs/releases/v0.4.0.md) | [FR](docs/releases/v0.4.0.fr.md) | 2026-10-21 | The app, the installers and the release pipeline are the big changes since 0.3.0: one `EEM.exe`, a native Eden dock, installers with shortcuts and an Arma 3 chooser, and a one-command release build. Unsigned test builds; nothing was published. |

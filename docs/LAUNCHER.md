@@ -637,3 +637,43 @@ line that appears and reports a failure.
   (open LAN, plain http) for the UI to show; give every hosted session a password.
 - `startLan` waits for the child to stay alive after a healthy probe: a port
   owned by another server is reported as `lan-exited`, not as running.
+
+## The desktop app (Tauri shell, 0.4.2+)
+
+`EEM.exe` is a **Tauri v2** shell (`app/`), no longer a Node single executable. It owns a native window titled
+"EEM — Eden Editor Multiplayer", a tray icon (Open, Start server, Stop server, Quit), single-instance behaviour
+(a second start focuses the first) and the window size/position (`tauri-plugin-window-state`).
+
+The product logic is unchanged: the launcher (`launcher/src`) runs as a **sidecar**:
+
+```
+EEM.exe                       Tauri shell (Rust; the only compiled code of ours)
+runtime\node.exe              the OFFICIAL Node.js binary, byte for byte (Authenticode: OpenJS Foundation)
+eem-launcher.js               launcher + server in one plain JS file (tools/lib/bundle.cjs, type-stripped)
+launcher\src\ui, i18n.js      the existing UI, served by the launcher from disk
+build\@EEM, docs\             as before
+```
+
+Start-up: the shell shows a native splash (`app/splash`), starts `runtime\node.exe eem-launcher.js --no-app --port N
+--parent-pid <shell pid>`, polls `GET /api/ping`, then `GET /api/startup` for up to 1.5 s, and navigates the window to
+`http://127.0.0.1:N/` (or `/boot.html` when a startup check needs the user: firewall). The page is served by the launcher itself,
+so the origin lock (`Host`/`Origin` = loopback + the launcher port), the per-process CSRF token and the CSP are **unchanged**
+and nothing had to be added to the allow-list. The page gets no Tauri IPC (`capabilities/default.json` covers the splash only).
+Port: 8181 (`--port N`), or the next free one; an EEM launcher of the same version already on 8181 is reused.
+
+- The sidecar leaves when the shell dies (`--parent-pid` watchdog) and stops the managed LAN server with it. Quit asks
+  `POST /api/quit` first, then ends the process after 3 s.
+- Closing the window while the managed server runs hides it in the tray; otherwise it quits.
+- Links the UI opens in a new window go to the system browser.
+- `EEM.exe --eem-server ...` still works (the extension and old shortcuts use it): the shell starts the same bundle as the
+  session server, tied to its own process by a kill-on-close job object.
+- Why not the old single executable: a Node SEA is `node.exe` rewritten by postject, so its signature is no longer valid, and it
+  is unsigned either way; heuristics and SmartScreen treat such files with suspicion. The sidecar is an unmodified, signed node.exe.
+  The shell itself is still **unsigned**: SmartScreen reputation warnings ("Windows protected your PC") remain until it is signed.
+- WebView2 (Windows 10/11) is required; the Tauri installer downloads its bootstrapper when missing.
+
+Build: `node tools/build_tauri.cjs` (Rust + `cargo install tauri-cli --locked`; low-memory environment applied automatically:
+`cargo +1.98.1`, `CARGO_BUILD_JOBS=1`, no LTO, 16 codegen units). `node tools/build_release.cjs` runs it as step `tauri`
+(`--skip-tauri` reuses `dist/tauri`). Fallback: `--sea-app` ships the old single executable (`tools/build_all.cjs --sea-app`).
+Sidecar log: `%LOCALAPPDATA%\EEM\app-sidecar.log`. Linux keeps the single executable `eem-linux-x64` (Tauri on Linux needs
+webkit2gtk-4.1 development packages and has not been built here).

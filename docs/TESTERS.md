@@ -313,3 +313,16 @@ Tick "Open Eden directly in the session, on its terrain" (on by default) in the 
 | In session | `[EEM] launch: in-session <sessionId>` | `launch: failed server-unreachable / refused / no-answer` names the cause. |
 
 What only a real launch confirms: that `-world=<Terrain> -editor` skips the menus on a modded terrain, and that the switch path (`plan=switch`) restarts Eden and then joins.
+
+## Application EEM (Tauri) / EEM app (Tauri)
+
+**FR.** Depuis 0.4.2, `EEM.exe` est une vraie application a fenetre (Tauri) avec une icone dans la zone de notification
+(Ouvrir, Demarrer/Arreter le serveur, Quitter). Elle a besoin de WebView2 (present sur Windows 10/11 a jour ; l'installateur le
+telecharge sinon). Elle lance `runtime\node.exe` (le Node.js officiel, signe) en arriere-plan : ne le supprimez pas. SmartScreen
+peut encore avertir, l'application n'etant pas signee : "Informations complementaires" puis "Executer quand meme". Si la fenetre
+affiche une erreur au demarrage, joignez `%LOCALAPPDATA%\EEM\app-sidecar.log`. Alternative : `EEM-<version>-app-portable.zip`.
+
+**EN.** Since 0.4.2 `EEM.exe` is a real windowed app (Tauri) with a tray icon (Open, Start/Stop server, Quit). It needs WebView2
+(on up-to-date Windows 10/11; the installer downloads it otherwise). It runs `runtime\node.exe` (the official, signed Node.js) in the
+background: do not delete it. SmartScreen may still warn because the app is unsigned: "More info", then "Run anyway". If the window shows
+a start-up error, attach `%LOCALAPPDATA%\EEM\app-sidecar.log`. Alternative: `EEM-<version>-app-portable.zip`.

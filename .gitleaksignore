@@ -6,7 +6,7 @@
 #   # then: jq -r '.[] | .Fingerprint' gitleaks.json
 #
 # Review rule: an entry is justified only if the match is a FALSE POSITIVE or a
-# value that is public by design. Never add an entry to silence a real secret â€”
+# value that is public by design. Never add an entry to silence a real secret —
 # rotate the credential instead, then add the fingerprint so the history scan
 # is green.
 #

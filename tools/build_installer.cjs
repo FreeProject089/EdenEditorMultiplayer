@@ -85,6 +85,12 @@ function main() {
   const payload = path.join(work, 'payload');
   fs.mkdirSync(payload, { recursive: true });
   fs.copyFileSync(exe, path.join(payload, 'EEM.exe'));
+  // The Tauri app: EEM.exe is only the shell; the sidecar (official node.exe + eem-launcher.js) and the UI files sit beside it.
+  if (fs.existsSync(path.join(stageApp, 'runtime', 'node.exe'))) {
+    copyDir(path.join(stageApp, 'runtime'), path.join(payload, 'runtime'));
+    fs.copyFileSync(path.join(stageApp, 'eem-launcher.js'), path.join(payload, 'eem-launcher.js'));
+    copyDir(path.join(stageApp, 'launcher'), path.join(payload, 'launcher'));
+  }
   copyDir(modSrc, path.join(payload, 'build', '@EEM'));
   for (const f of fs.readdirSync(path.join(payload, 'build', '@EEM'), { recursive: true })) {
     if (/\.(pem|bikey|bisign|biprivatekey|log)$/i.test(String(f)) || /admin\.token$/.test(String(f))) fail('forbidden file in the mod folder: ' + f);

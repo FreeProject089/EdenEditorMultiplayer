@@ -6,9 +6,9 @@
         // (server/src/protocol.ts): the join handshake reports this string and
         // the server rejects a mismatched MAJOR (docs/COMPAT.md). Bump both
         // together, or every client gets incompatible-eem.
-        versionStr = "0.4.2";
+        versionStr = "0.4.3";
         requiredVersion = 2.22;
-        requiredAddons[] = {"3DEN"}; // per Eden Editor: Modding guide â€” load after the 3DEN addon
+        requiredAddons[] = {"3DEN"}; // per Eden Editor: Modding guide — load after the 3DEN addon
         is3DENmod = 1; // marks missions saved with this editor mod (warns on unmodded Eden)
         units[] = {};
         weapons[] = {};
@@ -34,7 +34,7 @@ class CfgMods {
 class CfgFunctions {
     class EEM {
         // One class per function (engine-managed globals: resolvable from
-        // every scope â€” scheduled spawns, display EHs, menu actions).
+        // every scope — scheduled spawns, display EHs, menu actions).
         // ENGINE-VERIFIED 2026-09-27: manual `call compile` assignment files
         // only define scope-local globals, which silently breaks spawns/EHs.
         class Core {

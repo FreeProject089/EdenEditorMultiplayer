@@ -1,0 +1,26 @@
+[package]
+name = "eem-app"
+version = "0.4.3"
+description = "EEM - Eden Editor Multiplayer (desktop shell)"
+edition = "2021"
+rust-version = "1.80"
+publish = false
+
+# version is kept in step with version.json by tools/build_tauri.cjs.
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-plugin-single-instance = "2"
+tauri-plugin-window-state = "2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Console", "Win32_System_JobObjects", "Win32_System_Threading"] }
+
+[profile.release]
+opt-level = "s"
+strip = true
+panic = "abort"
+# lto and codegen-units come from the environment (tools/lib/bi_env.cjs: this PC runs out of memory otherwise)

@@ -1,7 +1,10 @@
 'use strict';
 // One command: every distributable into dist/.
 //
-//   node tools/build_all.cjs [--no-pack] [--skip nsis,msi,bi,linux,win,zip] [--out DIR]
+//   node tools/build_all.cjs [--no-pack] [--skip nsis,msi,bi,linux,win,zip] [--out DIR] [--sea-app]
+//
+// The Windows app (EEM.exe) is the Tauri shell + official node.exe sidecar built by tools/build_tauri.cjs into
+// dist/tauri/ (run it first; build_release does). --sea-app builds the old Node single executable instead (fallback).
 //
 // dist/EEM-<v>.zip                    tester folder (needs Node), tools/release.cjs
 // dist/EEM-<v>-setup.exe              NSIS installer (mod + launcher + server)
@@ -32,6 +35,7 @@ const legal = require('./lib/legal.cjs');
 const root = path.resolve(__dirname, '..');
 const args = process.argv.slice(2);
 const argOf = (n) => (args.includes(n) ? args[args.indexOf(n) + 1] : undefined);
+const seaApp = args.includes('--sea-app');
 const skip = new Set((argOf('--skip') || '').split(',').filter(Boolean));
 const dist = path.resolve(argOf('--out') || path.join(root, 'dist'));
 const ver = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
@@ -105,6 +109,21 @@ const CRLF = (s) => s.replace(/\r?\n/g, '\r\n');
     return assets;
   }
 
+  // The Tauri app folder (tools/build_tauri.cjs): EEM.exe + runtime/node.exe + eem-launcher.js go into the install tree.
+  function stageTauri() {
+    const t = path.join(dist, 'tauri');
+    if (!fs.existsSync(path.join(t, 'EEM.exe')) || !fs.existsSync(path.join(t, 'runtime', 'node.exe'))) {
+      miss('EEM app (Tauri)', 'dist/tauri is missing: run node tools/build_tauri.cjs first (or --sea-app for the old single executable)');
+      return false;
+    }
+    fs.copyFileSync(path.join(t, 'EEM.exe'), path.join(app, 'EEM.exe'));
+    copyTree(path.join(t, 'runtime'), path.join(app, 'runtime'));
+    fs.copyFileSync(path.join(t, 'eem-launcher.js'), path.join(app, 'eem-launcher.js'));
+    fs.copyFileSync(path.join(t, 'EEM.exe'), path.join(dist, 'EEM-win-x64.exe'));
+    ok('EEM app (Tauri shell; runtime/ and eem-launcher.js are staged beside it)', path.join(dist, 'EEM-win-x64.exe'));
+    return true;
+  }
+
   // ---- 3. Windows executables
   let haveWinExes = false;
   if (!skip.has('win')) {
@@ -112,18 +131,21 @@ const CRLF = (s) => s.replace(/\r?\n/g, '\r\n');
       const blobS = path.join(stage, 'server.blob'), blobL = path.join(stage, 'launcher.blob');
       sea.makeBlob(serverJs, blobS);
       const assets = uiAssets();
-      sea.makeBlob(multiJs, blobL, assets);
+      if (seaApp) sea.makeBlob(multiJs, blobL, assets);
       const sExe = path.join(dist, 'eem-server-win-x64.exe');
       sea.inject(process.execPath, blobS, sExe, { icon }); ok('server exe (Windows)', sExe);
-      const lExe = path.join(app, 'EEM.exe');
-      sea.inject(process.execPath, blobL, lExe, { icon });
-      const lDist = path.join(dist, 'EEM-win-x64.exe');
-      fs.copyFileSync(lExe, lDist); ok('launcher exe (Windows, also holds the server)', lDist);
-      haveWinExes = true;
+      if (seaApp) {
+        const lExe = path.join(app, 'EEM.exe');
+        sea.inject(process.execPath, blobL, lExe, { icon });
+        const lDist = path.join(dist, 'EEM-win-x64.exe');
+        fs.copyFileSync(lExe, lDist); ok('launcher exe (Windows SEA fallback, also holds the server)', lDist);
+        haveWinExes = true;
+      } else haveWinExes = stageTauri();
     } catch (e) { miss('Windows executables', e.message); }
   }
 
-  if (skip.has('win') && fs.existsSync(path.join(dist, 'EEM-win-x64.exe'))) {
+  if (skip.has('win') && !seaApp) haveWinExes = stageTauri();
+  else if (skip.has('win') && fs.existsSync(path.join(dist, 'EEM-win-x64.exe'))) {
     fs.copyFileSync(path.join(dist, 'EEM-win-x64.exe'), path.join(app, 'EEM.exe'));
     haveWinExes = true; say('reusing dist/EEM-win-x64.exe');
   }
