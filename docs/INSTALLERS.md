@@ -74,3 +74,20 @@ The MSI has no firewall/cloudflared feature (the WiX firewall extension is not i
 temp dir with a fake Arma, and the BetterInstaller setup silently into a temp dir (consent refusal, files, mod copy through
 `finish-setup`, 0.3.0 leftovers removed, helper scripts dry-run, installed `EEM.exe --eem-server` answers `/v1/health`, uninstall).
 Not run automatically: the NSIS setup and the msi (they need administrator rights and write HKLM / Program Files).
+
+## The Tauri app payload
+
+Since 0.4.2 the app in every installer is the Tauri shell (`app/`, built by `tools/build_tauri.cjs` into `dist/tauri/`): the installed
+tree is `EEM.exe` + `runtime\node.exe` (unmodified, signed Node.js) + `eem-launcher.js` + `launcher\src\ui` + `build\@EEM` + `docs`.
+`tools/build_all.cjs` stages it (`--sea-app` stages the old single executable instead); `tools/build_installer.cjs` (BetterInstaller),
+`installer/eem.nsi` and `installer/eem.wxs` ship the same tree. Extra artifacts:
+
+| Artifact | Notes |
+|---|---|
+| `dist/EEM-<v>-app-setup.exe` | the Tauri NSIS installer (per user, WebView2 downloadBootstrapper) |
+| `dist/EEM-<v>-app-portable.zip` | the app folder; unzip anywhere, run `EEM.exe` |
+| `dist/EEM-win-x64.exe` | the shell alone (needs `runtime\` and `eem-launcher.js` beside it) |
+
+The Workshop "full" folder now carries `bin\eem-server.exe` (the headless server, unchanged) instead of an all-in-one `EEM.exe`.
+`verify_release` runs the installed launcher through the sidecar (`runtime\node.exe eem-launcher.js --no-app`), checks that
+`runtime\node.exe` still has a valid Authenticode signature, and still runs `EEM.exe --eem-server`.

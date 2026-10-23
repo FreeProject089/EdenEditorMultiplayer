@@ -6,7 +6,7 @@
 //     mod.cpp  logo*.paa  addons/eem.pbo  EEM_x64.dll
 //     Joining a session needs nothing else. "Host on this PC" / "Open the EEM app" find no exe in
 //     bin\ and fall back to an installed EEM.exe, else the download page.
-//   build/@EEM-workshop-full/       FULL: lean + bin/EEM.exe (~92 MB, the all-in-one app; it holds the
+//   build/@EEM-workshop-full/       FULL: lean + bin/eem-server.exe (~92 MB, the session server; it is
 //     server too: EEM_x64.dll starts it with --eem-server). For private/friends distribution or a
 //     Workshop item whose owner accepts an unsigned exe (see docs/WORKSHOP.md, caveats).
 //
@@ -43,23 +43,25 @@ function assemble(opts) {
   for (const f of ['mod.cpp', 'addons/eem.pbo', 'EEM_x64.dll', 'logo.paa', 'logo_over.paa', 'logo_small.paa']) {
     if (!fs.existsSync(path.join(src, f))) throw new Error('build/@EEM/' + f + ' is missing: run python tools/pack_pbo.py first');
   }
-  const app = path.join(dist, 'EEM-win-x64.exe');
-  if (o.full && !fs.existsSync(app)) throw new Error('dist/EEM-win-x64.exe is missing: run node tools/build_all.cjs first (needed for the full Workshop folder)');
+  // The full folder carries the headless session server (a Node single executable, unchanged): the extension
+  // starts bin/eem-server.exe as "Host on this PC". The desktop app is the Tauri installer, not part of the Workshop item.
+  const app = path.join(dist, 'eem-server-win-x64.exe');
+  if (o.full && !fs.existsSync(app)) throw new Error('dist/eem-server-win-x64.exe is missing: run node tools/build_all.cjs first (needed for the full Workshop folder)');
   fs.rmSync(out, { recursive: true, force: true });
   copyTree(src, out);
   if (o.full) {
     const bin = path.join(out, 'bin');
     fs.mkdirSync(bin, { recursive: true });
-    fs.copyFileSync(app, path.join(bin, 'EEM.exe'));
+    fs.copyFileSync(app, path.join(bin, 'eem-server.exe'));
     fs.writeFileSync(path.join(bin, 'README.txt'), [
-      'EEM.exe: the EEM desktop app (launcher + server dashboard + the session server, one file).',
-      'EEM_x64.dll starts it hidden as "Host on this PC" (EEM.exe --eem-server) and stops it with the game;',
-      'the Eden button "Open the EEM app" starts it in a window.',
+      'eem-server.exe: the EEM session server (one file, no Node.js needed).',
+      'EEM_x64.dll starts it hidden as "Host on this PC" and stops it with the game.',
+      'The desktop app (window, tray) is installed separately: EEM-<version>-installer.exe or EEM-<version>-app-setup.exe.',
       'Data and log: %LOCALAPPDATA%/EEM/local-server. Admin token (never share): %LOCALAPPDATA%/EEM/local-server.token',
       '',
-      'It is a Node.js single executable and it is NOT code-signed: Windows SmartScreen or an antivirus may warn.',
+      'It is a Node.js single executable and it is NOT code-signed: Windows SmartScreen may warn.',
       'Windows Firewall asks once to allow it on private networks. Arma 3 must run WITHOUT BattlEye (the DLL is unsigned).',
-      ''].join('\r\n'));
+      ''].join(String.fromCharCode(10)));
   }
   // The one rule that matters for a public upload: nothing secret and no signing material.
   const files = listFiles(out).map((f) => {

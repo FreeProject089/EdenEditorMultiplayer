@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>EEM</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+  :root { color-scheme: dark; }
+  html, body { height: 100%; margin: 0; background: #0f1214; color: #c2c9cd; font: 14px/1.4 "Segoe UI", system-ui, sans-serif; }
+  main { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; text-align: center; padding: 24px; box-sizing: border-box; }
+  img { width: 96px; height: 96px; border-radius: 20px; }
+  h1 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: .04em; color: #e6ebee; }
+  .bar { width: 220px; height: 3px; background: #1d2327; border-radius: 2px; overflow: hidden; }
+  .bar i { display: block; width: 40%; height: 100%; background: #8bb4c4; border-radius: 2px; animation: slide 1.2s ease-in-out infinite; }
+  @keyframes slide { 0% { transform: translateX(-110%); } 100% { transform: translateX(260%); } }
+  #msg { min-height: 1.4em; color: #8b959b; }
+  #err { color: #e0897f; max-width: 520px; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<main>
+  <img src="logo.png" alt="">
+  <h1>EEM</h1>
+  <div class="bar" id="bar"><i></i></div>
+  <div id="msg">Starting…</div>
+  <div id="err" hidden></div>
+</main>
+<script>
+  // Rust drives this page through window.eval (setStatus / setError); no IPC, no network.
+  var fr = /^fr/i.test(navigator.language || '');
+  document.getElementById('msg').textContent = fr ? 'Démarrage…' : 'Starting…';
+  window.setStatus = function (t) { document.getElementById('msg').textContent = t; };
+  window.setError = function (t) {
+    document.getElementById('bar').hidden = true;
+    var e = document.getElementById('err'); e.hidden = false; e.textContent = t;
+    document.getElementById('msg').textContent = fr ? 'EEM ne peut pas démarrer.' : 'EEM cannot start.';
+  };
+</script>
+</body>
+</html>

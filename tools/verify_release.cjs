@@ -200,6 +200,13 @@ async function installTest(entries) {
 // server, then uninstall. The setup writes its Apps & features entry (HKCU) and Start menu shortcut for real
 // (it has no redirect switch); the uninstall removes them and this test checks it did.
 // The NSIS setup and the msi need administrator rights (UAC) and are only built and inspected here, not run.
+/** The launcher without a window: the sidecar of the Tauri app (node.exe + eem-launcher.js), else the single executable. */
+function sidecarCmd(prog, extra) {
+  const node = path.join(prog, 'runtime', 'node.exe'), js = path.join(prog, 'eem-launcher.js');
+  if (fs.existsSync(node) && fs.existsSync(js)) return [node, [js].concat(extra)];
+  return [path.join(prog, 'EEM.exe'), extra];
+}
+
 async function installersTest(entries) {
   const name = 'EEM-' + V + '-installer.exe';
   const e = entries.find((x) => x.name === top + 'windows/' + name);
@@ -225,6 +232,12 @@ async function installersTest(entries) {
   const hadDesk = fs.existsSync(deskLnk); // never delete a shortcut that was there before this test
   r = run(['--mode', 'install', '--quiet', '--accept-terms', '--accept-privacy', '--dir', prog, '--lang', 'en', '--shortcuts', 'desktop,startmenu', '--log', path.join(t, 'bi.log')]);
   check(r.status === 0, 'installer: silent install exit 0' + (r.status ? '\n' + r.stdout + r.stderr : ''));
+  // the Tauri app: EEM.exe is the shell, the sidecar is the OFFICIAL node.exe (signature intact) + the JS bundle
+  for (const f of ['runtime/node.exe', 'eem-launcher.js', 'launcher/src/ui/index.html']) check(fs.existsSync(path.join(prog, f)), 'installer: installed ' + f);
+  {
+    const sg = spawnSync('powershell.exe', ['-NoProfile', '-Command', '(Get-AuthenticodeSignature -LiteralPath "' + path.join(prog, 'runtime', 'node.exe') + '").Status'], { encoding: 'utf8' });
+    check(/Valid/.test(sg.stdout || ''), 'installer: runtime/node.exe keeps its valid OpenJS Foundation signature (' + String(sg.stdout || '').trim() + ')');
+  }
   for (const f of ['EEM.exe', 'build/@EEM/mod.cpp', 'build/@EEM/addons/eem.pbo', 'build/@EEM/EEM_x64.dll', 'TERMS.md', 'PRIVACY.md', 'TERMS_FR.md', 'PRIVACY_FR.md', 'LICENSE.txt', 'docs/legal/TERMS.md', 'setup/finish-setup.cmd', 'setup/open-firewall.cmd', 'setup/get-cloudflared.cmd', 'setup/find-arma.ps1', 'uninstall.exe']) {
     check(fs.existsSync(path.join(prog, f)), 'installer: installed ' + f);
   }
@@ -254,7 +267,7 @@ async function installersTest(entries) {
   // the installed EEM.exe serves the NEWEST launcher: version, build id and every page of this release
   {
     const lport = await freePort();
-    const lch = spawn(path.join(prog, 'EEM.exe'), ['--no-app', '--port', String(lport)], { stdio: 'ignore', windowsHide: true });
+    const lch = spawn(...sidecarCmd(prog, ['--no-app', '--port', String(lport)]), { stdio: 'ignore', windowsHide: true });
     lch.on('error', () => {});
     let pg = null; for (let i = 0; i < 60 && !pg; i++) { pg = await get(lport, '/api/ping'); if (!pg) await sleep(250); }
     const pj = pg && pg.status === 200 ? JSON.parse(pg.body) : null;
@@ -269,7 +282,8 @@ async function installersTest(entries) {
     const vv = await get(lport, '/api/version');
     check(vv && vv.status === 200 && JSON.parse(vv.body).launcher === V, 'installed EEM.exe reports launcher ' + V + ' on /api/version');
     // a second start on the same port reuses it instead of failing
-    const second = spawnSync(path.join(prog, 'EEM.exe'), ['--no-app', '--port', String(lport)], { encoding: 'utf8', timeout: 30000 });
+    const sc2 = sidecarCmd(prog, ['--no-app', '--port', String(lport)]);
+    const second = spawnSync(sc2[0], sc2[1], { encoding: 'utf8', timeout: 30000 });
     check(second.status === 0 && /reusing it/.test(second.stdout || ''), 'a second EEM.exe on the same port reuses the running one (exit ' + second.status + ')');
     spawnSync('taskkill', ['/PID', String(lch.pid), '/T', '/F']); await sleep(500);
   }
