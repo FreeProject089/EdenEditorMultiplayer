@@ -18,9 +18,15 @@
         "fr": "Captures d'écran"
       },
       "images": [
+        "img/bg/arma-diver.webp",
+        "img/bg/arma-night.webp",
+        "img/bg/arma-nvg-sandbags.webp",
+        "img/bg/arma-road-humvee.webp",
+        "img/bg/arma-rock-prone.webp",
+        "img/bg/arma-shipwreck.webp",
         "img/bg/arma-smoke.webp",
         "img/bg/arma-swim.webp",
-        "img/bg/arma-night.webp"
+        "img/bg/arma-village-kneel.webp"
       ]
     },
     {
@@ -30,8 +36,41 @@
         "fr": "Captures d'écran"
       },
       "images": [
+        "img/bg/arma-a10-rockets.webp",
+        "img/bg/arma-a10-strafe.webp",
+        "img/bg/arma-apache-road.webp",
+        "img/bg/arma-carrier-deck.webp",
+        "img/bg/arma-carrier-night.webp",
+        "img/bg/arma-carrier-sunset.webp",
+        "img/bg/arma-carrier-tower.webp",
+        "img/bg/arma-convoy-road.webp",
+        "img/bg/arma-dusk-apc.webp",
+        "img/bg/arma-dusk-jets.webp",
+        "img/bg/arma-dusk-roadside.webp",
+        "img/bg/arma-f14-sunset.webp",
+        "img/bg/arma-fleet-fog.webp",
+        "img/bg/arma-helo-lake.webp",
+        "img/bg/arma-helo-moonlight.webp",
+        "img/bg/arma-helo-town.webp",
+        "img/bg/arma-ifv-explosion.webp",
+        "img/bg/arma-meteor.webp",
+        "img/bg/arma-night-blast.webp",
+        "img/bg/arma-night-fire.webp",
+        "img/bg/arma-night-strike.webp",
+        "img/bg/arma-paradrop-dusk.webp",
+        "img/bg/arma-plane-forest.webp",
+        "img/bg/arma-rocket-hill.webp",
+        "img/bg/arma-rocket-salvo.webp",
+        "img/bg/arma-rocket-street.webp",
+        "img/bg/arma-rocket-volley.webp",
+        "img/bg/arma-rooftop-town.webp",
+        "img/bg/arma-snow-camp.webp",
+        "img/bg/arma-stars-fire.webp",
+        "img/bg/arma-storm-tank.webp",
+        "img/bg/arma-street-tanks.webp",
+        "img/bg/arma-sunset-helos.webp",
         "img/bg/arma-tank-duel.webp",
-        "img/bg/arma-rocket-salvo.webp"
+        "img/bg/arma-tank-street.webp"
       ]
     }
   ]
