@@ -244,7 +244,7 @@ function buildCredits(gallery) {
     const hit = devs.find((d) => key(d.name) === key(a.name));
     if (hit) hit.commits = a.n; else devs.push({ name: a.name, role: { en: 'Contributor', fr: 'Contributeur' }, commits: a.n });
   }
-  const media = (c.images || []).map((m) => ({ name: m.name, images: (m.images || []).slice(), link: m.link, note: m.note }));
+  const media = (c.images || []).map((m) => ({ name: m.name, images: (m.images || []).slice(), link: m.link, note: m.note, role: m.role }));
   for (const g of gallery) {
     if (!g.credit) continue;
     let m = media.find((x) => key(x.name) === key(g.credit));
@@ -264,7 +264,7 @@ function buildCredits(gallery) {
     return '<li class="cred">' + (av ? '<img class="av" src="' + escH(av) + '" alt="" width="48" height="48" loading="lazy">' : '<span class="av" aria-hidden="true">' + escH(String(d.name).charAt(0).toUpperCase()) + '</span>') +
       '<div><b>' + nm(d) + '</b><span class="rl">' + bi(escH(r.en), escH(r.fr)) + '</span>' + (d.commits ? '<small>' + d.commits + ' ' + bi('commits', 'commits') + '</small>' : '') + '</div></li>';
   }).join('\n');
-  const med = media.map((m) => '<li class="cred wide"><div><b>' + nm(m) + '</b>' + (m.note ? '<small>' + escH(m.note) + '</small>' : '') +
+  const med = media.map((m) => '<li class="cred wide"><div><b>' + nm(m) + '</b>' + (m.role ? '<span class="rl">' + bi(escH(tx(m.role).en), escH(tx(m.role).fr)) + '</span>' : '') + (m.note ? '<small>' + escH(m.note) + '</small>' : '') +
     '<div class="thumbs">' + m.images.filter(safeSrc).map((s) => '<img src="' + escH(safeSrc(s)) + '" alt="" loading="lazy">').join('') + '</div></div></li>').join('\n');
   const page = top + '<main id="main"><section class="rpage"><div class="wrap narrow"><h1>' + bi('Credits', 'Crédits') + '</h1>' +
     '<p class="sub">' + bi('The people behind EEM. Names come from the git history and from <code>site/data/credits.json</code>; no e-mail addresses are shown.', 'Les personnes derrière EEM. Les noms viennent de l’historique git et de <code>site/data/credits.json</code> ; aucune adresse e-mail n’est affichée.') + '</p>' +

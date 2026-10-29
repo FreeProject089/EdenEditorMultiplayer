@@ -77,7 +77,7 @@ function setLang(l) {
     var k = e.getAttribute('data-i18n'); var v = l === 'fr' ? FR[k] : EN[k];
     if (v != null) e.innerHTML = v;
   });
-  D.querySelectorAll('#lang button').forEach(function (b) { b.setAttribute('aria-pressed', b.getAttribute('data-l') === l ? 'true' : 'false'); });
+  D.querySelectorAll('#lang button, .foot-lang button').forEach(function (b) { b.setAttribute('aria-pressed', b.getAttribute('data-l') === l ? 'true' : 'false'); });
   placeInd();
   var tm = D.getElementById('terms'), pv = D.getElementById('priv');
   if (tm) tm.href = LEGAL + (l === 'fr' ? 'TERMS_FR.md' : 'TERMS.md');
@@ -89,7 +89,7 @@ var lang = 'en';
 try { lang = localStorage.getItem('eem-site-lang') || ''; } catch (e) { lang = ''; }
 if (lang !== 'en' && lang !== 'fr') lang = (navigator.language || '').slice(0, 2) === 'fr' ? 'fr' : 'en';
 if (lang === 'fr') setLang('fr'); else D.getElementById('terms');
-D.querySelectorAll('#lang button').forEach(function (b) { b.addEventListener('click', function () { setLang(b.getAttribute('data-l')); }); });
+D.querySelectorAll('#lang button, .foot-lang button').forEach(function (b) { b.addEventListener('click', function () { setLang(b.getAttribute('data-l')); }); });
 
 /* ---------- version (synced from version.json by the pages workflow) ---------- */
 fetch(PFX + 'version.json').then(function (r) { return r.json(); }).then(function (v) {
@@ -378,7 +378,7 @@ function startShow() {
 // Real screenshots first. The list is also inlined so the page works opened from disk
 // (file:// blocks fetch); slides.json overrides it when served. Generated terrain is
 // only the fallback when there is no screenshot at all.
-var BG_FALLBACK = ['arma-smoke.webp', 'arma-griffon-k9.webp', 'arma-swim.webp', 'arma-night.webp', 'arma-rooftop-town.webp', 'arma-tank-street.webp', 'arma-ifv-explosion.webp', 'arma-storm-tank.webp', 'arma-f14-sunset.webp', 'arma-a10-strafe.webp', 'arma-dusk-apc.webp', 'arma-a10-rockets.webp', 'arma-helo-moonlight.webp', 'arma-helo-lake.webp', 'arma-plane-forest.webp', 'arma-paradrop-dusk.webp'];
+var BG_FALLBACK = ['arma-smoke.webp', 'arma-griffon-k9.webp', 'arma-swim.webp', 'arma-night.webp', 'arma-rooftop-town.webp', 'arma-tank-street.webp', 'arma-ifv-explosion.webp', 'arma-storm-tank.webp', 'arma-f14-sunset.webp', 'arma-a10-strafe.webp', 'arma-dusk-apc.webp', 'arma-a10-rockets.webp', 'arma-helo-moonlight.webp', 'arma-helo-lake.webp', 'arma-plane-forest.webp', 'arma-paradrop-dusk.webp', 'arma-carrier-night.webp', 'arma-snow-camp.webp', 'arma-dusk-jets.webp', 'arma-fleet-fog.webp', 'arma-rocket-street.webp', 'arma-carrier-deck.webp', 'arma-convoy-road.webp', 'arma-night-fire.webp', 'arma-stars-fire.webp', 'arma-night-strike.webp', 'arma-rocket-salvo.webp', 'arma-tank-duel.webp'];
 function useList(list) {
   list = list.slice();
   for (var k = list.length - 1; k > 0; k--) { var r = Math.floor(Math.random() * (k + 1)), t = list[k]; list[k] = list[r]; list[r] = t; }

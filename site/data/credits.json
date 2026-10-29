@@ -1,0 +1,38 @@
+{
+  "$comment": "Credits page (site/credits.html). Edit this file, then run node tools/build_site_docs.cjs. Git authors (names only, never emails) are added automatically under 'developers'; list someone here to give them a role, link or avatar. 'images' entries are merged with the credit fields of gallery.json.",
+  "developers": [
+    {
+      "name": "FreeProject089",
+      "role": {
+        "en": "Dev",
+        "fr": "Développeur"
+      },
+      "link": "https://github.com/FreeProject089"
+    }
+  ],
+  "images": [
+    {
+      "name": "c0c0_1er",
+      "role": {
+        "en": "Screenshots",
+        "fr": "Captures d'écran"
+      },
+      "images": [
+        "img/bg/arma-smoke.webp",
+        "img/bg/arma-swim.webp",
+        "img/bg/arma-night.webp"
+      ]
+    },
+    {
+      "name": "CobraKitsune",
+      "role": {
+        "en": "Screenshots",
+        "fr": "Captures d'écran"
+      },
+      "images": [
+        "img/bg/arma-tank-duel.webp",
+        "img/bg/arma-rocket-salvo.webp"
+      ]
+    }
+  ]
+}
