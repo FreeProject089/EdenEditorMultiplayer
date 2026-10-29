@@ -74,7 +74,16 @@ function buildReleases(renderMarkdown) {
   {
     const ver = JSON.parse(fs.readFileSync(path.join(ROOT, 'version.json'), 'utf8')).addon;
     const dist = path.join(ROOT, 'dist');
-    const stat = (n) => { try { return fs.statSync(path.join(dist, n)); } catch (e) { return null; } };
+    const dlJson = path.join(ROOT, 'site', 'data', 'downloads.json');
+    let known = {}; try { known = JSON.parse(fs.readFileSync(dlJson, 'utf8')); } catch (e) { known = {}; }
+    const kfiles = known.version === ver && known.files ? known.files : {};
+    const live = {};
+    // dist/ is absent on Netlify: fall back to the sizes last measured here (site/data/downloads.json, same version only).
+    const stat = (n) => {
+      let st = null; try { st = fs.statSync(path.join(dist, n)); } catch (e) { st = null; }
+      if (st) { live[n] = { size: st.size, mtimeMs: Math.round(st.mtimeMs) }; return st; }
+      return kfiles[n] ? { size: kfiles[n].size, mtimeMs: kfiles[n].mtimeMs } : null;
+    };
     const mb = (b) => (b / 1048576 >= 1 ? (b / 1048576).toFixed(1) : (b / 1048576).toFixed(2)) + ' MB';
     const ico = (d) => '<span class="dli"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg></span>';
     const cards = [
@@ -92,6 +101,7 @@ function buildReleases(renderMarkdown) {
         '<p class="dlm"><span>' + c.os + '</span>' + (st ? '<b>' + mb(st.size) + '</b>' : '') + '</p>' +
         '<a class="btn ' + (c.hot ? 'primary' : '') + ' block" href="' + href + '">' + bi('Download', 'Télécharger') + '</a></article>';
     }).join('\n    ');
+    if (Object.keys(live).length) { try { fs.writeFileSync(dlJson, JSON.stringify({ version: ver, files: Object.assign({}, kfiles, live) }, null, 2) + '\n'); } catch (e) { /* read-only checkout */ } }
     const day = newest ? (() => { const d = new Date(newest), z = (n) => String(n).padStart(2, '0'); return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()); })() : '';
     const blk = '<!--DL-BEGIN-->\n  <div class="dlgrid">\n    ' + html + '\n  </div>\n' +
       '  <p class="callout rv"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg><span>' +
@@ -109,7 +119,7 @@ function buildReleases(renderMarkdown) {
   const top = fixh(head).replace(/<title>.*?<\/title>/, '<title>EEM - Releases</title>')
     .replace(/<meta name="description" content="[^"]*">/, '<meta name="description" content="Every EEM version with its patch notes, in English and French.">')
     .replace('<a href="releases.html">', '<a href="releases.html" class="cur">').replace('<body>', '<body class="page">');
-  const bot = foot.replace(/<div class="lb".*?<\/div>\n/s, '');
+  const bot = foot.replace(/href="#(\w+)"/g, 'href="index.html#$1"').replace(/<div class="lb".*?<\/div>\n/s, '');
   const chips = rels.map((r) => '<li><a href="#v' + r.v + '">v' + r.v + '</a></li>').join('');
   const items = rels.map((r) => {
     const pill = r.status === 'draft' ? '<span class="pill draft">' + bi('Draft', 'Brouillon') + '</span>' : (r === latest ? '<span class="pill">' + bi('Latest', 'Dernière') + '</span>' : '');
@@ -257,7 +267,7 @@ function buildCredits(gallery) {
   const foot = index.slice(index.indexOf('<footer'));
   const top = head.replace(/href="#(\w+)"/g, 'href="index.html#$1"').replace('<a class="brand" href="index.html#top">', '<a class="brand" href="index.html">')
     .replace(/<title>.*?<\/title>/, '<title>EEM - Credits</title>').replace(/<meta name="description" content="[^"]*">/, '<meta name="description" content="Who built EEM and who contributed images.">').replace('<body>', '<body class="page">');
-  const bot = foot.replace(/<div class="lb".*?<\/div>\n/s, '');
+  const bot = foot.replace(/href="#(\w+)"/g, 'href="index.html#$1"').replace(/<div class="lb".*?<\/div>\n/s, '');
   const nm = (o) => { const l = safeLink(o.link); return l ? '<a href="' + escH(l) + '" rel="noopener">' + escH(o.name) + '</a>' : escH(o.name); };
   const dev = devs.map((d) => {
     const r = tx(d.role), av = safeSrc(d.avatar);
@@ -373,7 +383,7 @@ async function main() {
     const toc = d.headings.filter((h) => h.level === 2).map((h) => `<li><a href="#${h.id}">${escH(h.text)}</a></li>`).join('');
     const prev = docs[i - 1], next = docs[i + 1];
     const pn = '<nav class="pn" aria-label="Previous and next">' + (prev ? '<a class="pv" href="' + prev.slug + '.html"><small>' + bi('Previous', 'Précédent') + '</small><b>' + svgIc(prev.ic, 'dico') + tt(prev) + '</b></a>' : '<span></span>') + (next ? '<a class="nx" href="' + next.slug + '.html"><small>' + bi('Next', 'Suivant') + '</small><b>' + tt(next) + svgIc(next.ic, 'dico') + '</b></a>' : '<span></span>') + '</nav>';
-    const body = link(d.html.replace(/<h1[^>]*>[\s\S]*?<\/h1>\s*/, '')).replace(/<table>/g, '<div class="tw"><table>').replace(/<\/table>/g, '</table></div>');
+    const body = link(d.html.replace(/<h1[^>]*>[\s\S]*?<\/h1>\s*/, '').replace(/<h1/g, '<h2').replace(/<\/h1>/g, '</h2>')).replace(/<table>/g, '<div class="tw"><table>').replace(/<\/table>/g, '</table></div>');
     const head = '<nav class="crumb" aria-label="Breadcrumb"><a href="index.html">Docs</a><i>/</i><span>' + grpName(d.group) + '</span></nav><header class="dh"><span class="dic">' + svgIc(d.ic, 'dico') + '</span><div><h1>' + tt(d) + '</h1><p class="meta">' + mins(d) + '<i></i>' + langChip(d) + '<i></i><a href="' + GH + d.rel + '">' + escH(d.rel) + '</a></p></div></header>';
     const page = setTitle(pageHead, d.title) + `<main id="main" class="dmain"><div class="dwrap">${side(d.slug)}<article class="doc">${head}<p class="dnote" data-i18n="d_note">Rendered from the repository. Most docs are in French; the legal texts and some guides come in both languages.</p>${body}${pn}</article>${toc ? `<aside class="toc" aria-label="On this page"><h4>${bi('On this page', 'Sur cette page')}</h4><ul>${toc}</ul></aside>` : ''}</div></main>\n` + pageFoot;
     fs.mkdirSync(OUT, { recursive: true });
@@ -388,5 +398,8 @@ async function main() {
   const idx = docs.map((d) => ({ slug: d.slug, title: d.t.en, fr: d.t.fr, g: d.group[0], gf: d.group[1], d: d.d, text: d.text.replace(/```[\s\S]*?```/g, ' ').replace(/[#*`|>_\[\]]/g, ' ').replace(/\s+/g, ' ').slice(0, 20000) }));
   fs.writeFileSync(path.join(OUT, 'search.json'), JSON.stringify(idx));
   console.log('docs: ' + docs.length + ' pages -> site/docs');
+  const seo = require('./site_seo.cjs');
+  seo.build404(index);
+  seo.seoPass(docs);
 }
 main().catch((e) => { console.error(e); process.exit(1); });

@@ -8,6 +8,15 @@
 <meta name="theme-color" content="#08090a">
 <link rel="icon" type="image/svg+xml" href="img/eem-mark.svg">
 <link rel="stylesheet" href="css/site.css">
+<!--SEO-BEGIN-->
+<link rel="canonical" href="https://eem.example.com/">
+<meta property="og:type" content="website"><meta property="og:site_name" content="EEM">
+<meta property="og:title" content="EEM - Eden Editor Multiplayer"><meta property="og:description" content="Edit Arma 3 missions together in the Eden editor, in real time. Live presence, attribute sync, branches and merge. Free and self-hosted.">
+<meta property="og:url" content="https://eem.example.com/">
+<meta property="og:image" content="https://eem.example.com/img/og-image.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="EEM - Eden Editor Multiplayer: build one Arma 3 mission together, in real time.">
+<meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="EEM - Eden Editor Multiplayer"><meta name="twitter:description" content="Edit Arma 3 missions together in the Eden editor, in real time. Live presence, attribute sync, branches and merge. Free and self-hosted."><meta name="twitter:image" content="https://eem.example.com/img/og-image.png">
+<link rel="icon" href="favicon.ico" sizes="48x48"><link rel="icon" type="image/png" sizes="32x32" href="img/favicon-32.png"><link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+<!--SEO-END-->
 </head>
 <body>
 <a class="skip" href="#main" data-i18n="skip">Skip to content</a>
@@ -62,6 +71,7 @@
     </div>
     <p class="facts"><span data-i18n="f1">Free</span><i></i><span data-i18n="f2">Open source</span><i></i><span data-i18n="f3">Windows and Linux server</span><i></i><span>v<b class="ver">0.4.3</b></span></p>
   </div>
+  <a class="scue" href="#what" aria-label="Scroll down"><svg viewBox="0 0 12 8" width="12" height="8" aria-hidden="true"><path d="M1 1l5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
 </section>
 
 <main id="main">
@@ -78,6 +88,20 @@
     <li><b>108</b><span><span data-i18n="n_at">in-game autotests passed, 0 failed, 10 skipped</span><small data-i18n="n_at_s">Real Eden run, Arma 3 RPT of 2026-10-20.</small></span></li>
     <li><b>0</b><span><span data-i18n="n_dep">runtime npm dependencies in the server</span><small data-i18n="n_dep_s">Source: server/package.json lists none.</small></span></li>
   </ul>
+</div></section>
+
+<section id="compare" class="sec"><div class="wrap narrow2">
+  <p class="eyebrow"><span class="l-en">Compared</span><span class="l-fr">Comparaison</span></p>
+  <h2 class="rv"><span class="l-en">EEM and Eden on its own</span><span class="l-fr">EEM et Eden seul</span></h2>
+  <div class="table cmp rv"><table><caption class="sr"><span class="l-en">What EEM adds to the Eden editor</span><span class="l-fr">Ce qu’EEM ajoute à l’éditeur Eden</span></caption><thead><tr><th scope="col"><span class="sr"><span class="l-en">Feature</span><span class="l-fr">Fonction</span></span></th><th scope="col"><span class="l-en">Eden alone</span><span class="l-fr">Eden seul</span></th><th scope="col" class="us">EEM</th></tr></thead><tbody>
+      <tr><th scope="row"><span class="l-en">Several people in one mission, at once</span><span class="l-fr">Plusieurs personnes dans une même mission, en même temps</span></th><td><span class="no"><b aria-hidden="true">&ndash;</b><span class="sr"><span class="l-en">No</span><span class="l-fr">Non</span></span></span></td><td class="us"><span class="yes"><b aria-hidden="true">&#10003;</b><span class="sr"><span class="l-en">Yes</span><span class="l-fr">Oui</span></span></span></td></tr>
+      <tr><th scope="row"><span class="l-en">See where each collaborator is working</span><span class="l-fr">Voir où travaille chaque collaborateur</span></th><td><span class="no"><b aria-hidden="true">&ndash;</b><span class="sr"><span class="l-en">No</span><span class="l-fr">Non</span></span></span></td><td class="us"><span class="yes"><b aria-hidden="true">&#10003;</b><span class="sr"><span class="l-en">Yes</span><span class="l-fr">Oui</span></span></span></td></tr>
+      <tr><th scope="row"><span class="l-en">Moves and attribute edits show up live</span><span class="l-fr">Déplacements et attributs visibles en direct</span></th><td><span class="no"><b aria-hidden="true">&ndash;</b><span class="sr"><span class="l-en">No</span><span class="l-fr">Non</span></span></span></td><td class="us"><span class="yes"><b aria-hidden="true">&#10003;</b><span class="sr"><span class="l-en">Yes</span><span class="l-fr">Oui</span></span></span></td></tr>
+      <tr><th scope="row"><span class="l-en">Branches and merge</span><span class="l-fr">Branches et fusion</span></th><td><span class="no"><b aria-hidden="true">&ndash;</b><span class="sr"><span class="l-en">No</span><span class="l-fr">Non</span></span></span></td><td class="us"><span class="yes"><b aria-hidden="true">&#10003;</b><span class="sr"><span class="l-en">Yes</span><span class="l-fr">Oui</span></span></span></td></tr>
+      <tr><th scope="row"><span class="l-en">Restore an earlier version of the mission</span><span class="l-fr">Restaurer une version antérieure de la mission</span></th><td><span class="l-en">Local undo only</span><span class="l-fr">Annuler en local seulement</span></td><td class="us"><span class="yes"><b aria-hidden="true">&#10003;</b><span class="sr"><span class="l-en">Yes</span><span class="l-fr">Oui</span></span></span></td></tr>
+      <tr><th scope="row"><span class="l-en">One authority that orders every change</span><span class="l-fr">Une autorité qui ordonne chaque modification</span></th><td><span class="no"><b aria-hidden="true">&ndash;</b><span class="sr"><span class="l-en">No</span><span class="l-fr">Non</span></span></span></td><td class="us"><span class="yes"><b aria-hidden="true">&#10003;</b><span class="sr"><span class="l-en">Yes</span><span class="l-fr">Oui</span></span></span></td></tr>
+      <tr><th scope="row"><span class="l-en">Needs a server</span><span class="l-fr">Nécessite un serveur</span></th><td><span class="l-en">No</span><span class="l-fr">Non</span></td><td class="us"><span class="l-en">Yes: host from the app, or run a dedicated one</span><span class="l-fr">Oui : héberger depuis l’appli, ou un serveur dédié</span></td></tr>
+    </tbody></table></div>
 </div></section>
 
 <section id="features" class="sec alt"><div class="wrap">

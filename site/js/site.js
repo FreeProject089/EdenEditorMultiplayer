@@ -92,6 +92,7 @@ if (lang === 'fr') setLang('fr'); else D.getElementById('terms');
 D.querySelectorAll('#lang button, .foot-lang button').forEach(function (b) { b.addEventListener('click', function () { setLang(b.getAttribute('data-l')); }); });
 
 /* ---------- version (synced from version.json by the pages workflow) ---------- */
+var PFX = /\/docs\/[^\/]*$/.test(location.pathname) ? '../' : '';
 fetch(PFX + 'version.json').then(function (r) { return r.json(); }).then(function (v) {
   if (v && v.addon) D.querySelectorAll('.ver').forEach(function (e) { e.textContent = v.addon; });
 }).catch(function () { /* keep the hardcoded value */ });
@@ -103,7 +104,6 @@ openRel(); addEventListener("hashchange", openRel);
 /* ---------- phone menu sheet (built here so every page shares it) ---------- */
 var burger = D.getElementById('burger');
 var dlgEl = D.getElementById('dlg');
-var PFX = '';
 if (burger) {
   var brandA = D.querySelector('.brand'), bh = brandA ? brandA.getAttribute('href') : 'index.html#top';
   PFX = bh.indexOf('../') === 0 ? '../' : '';
@@ -361,7 +361,14 @@ function terrain(seed, pal) {
 }
 if (!D.getElementById('topo')) return;
 var slidesEl = D.getElementById('slides'), slideEls = [], cur = 0, timer;
-function addSlide(url) { var d = D.createElement('div'); d.className = 'slide'; d.style.backgroundImage = 'url("' + url + '")'; slidesEl.appendChild(d); slideEls.push(d); }
+function addSlide(url) { var d = D.createElement('div'); d.className = 'slide'; d._u = url; slidesEl.appendChild(d); slideEls.push(d); }
+// Lazy: only the slide that is about to show (and the one after it) is ever downloaded.
+function loadSlide(i, cb) {
+  var s = slideEls[i]; if (!s) return; if (s._ok) { if (cb) cb(); return; }
+  if (s._busy) { s._busy.push(cb); return; } s._busy = [cb];
+  var im = new Image(); im.onload = im.onerror = function () { s.style.backgroundImage = 'url("' + s._u + '")'; s._ok = true; var q = s._busy; s._busy = null; q.forEach(function (f) { if (f) f(); }); };
+  im.src = s._u;
+}
 // Smooth crossfade: the incoming slide fades in ON TOP of the current one, which stays
 // fully visible underneath until the fade is over, so there is never a dark gap.
 var zTop = 1, prev = -1;
@@ -372,8 +379,8 @@ function show(i) {
   if (old >= 0 && old !== i) setTimeout(function () { if (prev !== old) slideEls[old].classList.remove('on'); }, 4200);
 }
 function startShow() {
-  show(0); if (slideEls.length < 2) return; // rotates even with reduced motion: only the zoom is dropped
-  timer = setInterval(function () { cur = (cur + 1) % slideEls.length; show(cur); }, 9000);
+  loadSlide(0, function () { show(0); loadSlide(1); }); if (slideEls.length < 2) return; // rotates even with reduced motion: only the zoom is dropped
+  timer = setInterval(function () { var n = (cur + 1) % slideEls.length; loadSlide(n, function () { cur = n; show(n); loadSlide((n + 1) % slideEls.length); }); }, 9000);
 }
 // Real screenshots first. The list is also inlined so the page works opened from disk
 // (file:// blocks fetch); slides.json overrides it when served. Generated terrain is
