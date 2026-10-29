@@ -226,10 +226,10 @@ if (navLinks) {
   else if (/\/docs\//.test(P_)) setActive(q_('docs/index.html'));
   else if (/(tech|credits)\.html$/.test(P_)) setActive(moreBtn);
   else if (D.getElementById('what')) {
-    var spy = [['what', moreBtn], ['features', q_('#features')], ['how', q_('#how')], ['shots', q_('#shots')], ['download', null], ['faq', moreBtn]];
+    var navSpy = [['what', moreBtn], ['features', q_('#features')], ['how', q_('#how')], ['shots', q_('#shots')], ['download', null], ['faq', moreBtn]];
     var spyRun = function () {
       var cur_ = null, y = 140;
-      spy.forEach(function (s_) { var e = D.getElementById(s_[0]); if (e && e.getBoundingClientRect().top <= y) cur_ = s_[1]; });
+      navSpy.forEach(function (s_) { var e = D.getElementById(s_[0]); if (e && e.getBoundingClientRect().top <= y) cur_ = s_[1]; });
       setActive(cur_);
     };
     addEventListener('scroll', spyRun, { passive: true }); spyRun();
