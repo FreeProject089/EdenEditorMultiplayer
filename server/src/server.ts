@@ -21,7 +21,7 @@ const { listLobbies, versionInfo }: {
 /** Server build version. Distinct from EEM_VERSION, which is the ADDON version
  *  the wire protocol expects: the two move independently, and the launcher
  *  shows both so a mismatch is diagnosable without a RPT. */
-const SERVER_VERSION = '0.4.4';
+const SERVER_VERSION = '0.4.5';
 
 const { SessionStore, publicSettings, applySettings, sessionMeta, applyMeta, rebuildBranchRefs }: {
   SessionStore: new () => SessionStoreLike;
