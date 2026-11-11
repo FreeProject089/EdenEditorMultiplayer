@@ -195,6 +195,7 @@ export interface MissionEntity {
   scale?: number;
   objectType?: unknown;
   logicType?: unknown;
+  waypointType?: unknown;
   attrs?: Record<string, unknown>;
   /** K2: configSourceMod of the class ('' = vanilla). Relayed, never trusted. */
   mod?: string;

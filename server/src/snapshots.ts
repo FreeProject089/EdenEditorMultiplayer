@@ -86,6 +86,12 @@ function applyOpToState(state: MissionState, op: Op): MissionState {
       if (!state.entities[id] || state.entities[id].deleted) break;
       if (p.objectType !== undefined) state.entities[id].objectType = p.objectType;
       if (p.logicType !== undefined) state.entities[id].logicType = p.logicType;
+      // A waypoint type change IS a class change for a waypoint (its class is its type), so the
+      // digest line (which carries the class) follows what every client reads back.
+      if (typeof p.waypointType === 'string' && p.waypointType.length > 0 && state.entities[id].kind === 'Waypoint') {
+        state.entities[id].waypointType = p.waypointType;
+        state.entities[id].class = p.waypointType;
+      }
       state.entities[id].rev = op.revision;
       break;
     case 'connection.add':

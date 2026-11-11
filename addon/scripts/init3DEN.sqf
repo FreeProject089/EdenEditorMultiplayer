@@ -86,6 +86,8 @@ missionNamespace setVariable ["EEM_ehSelection", add3DENEventHandler ["OnSelecti
     if (missionNamespace getVariable ["EEM_joined", false]) then {
         if (!(call EEM_fnc_presenceTick)) then { missionNamespace setVariable ["EEM_lastPresence", 0]; };
     };
+    // The attributes of what is selected are read now, before the user edits them (fn_genArmSelected).
+    call EEM_fnc_genArmSelected;
     call EEM_fnc_drainInbox;
 }]];
 missionNamespace setVariable ["EEM_ehUndo", add3DENEventHandler ["OnUndo", {

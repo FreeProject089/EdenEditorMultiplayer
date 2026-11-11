@@ -6,7 +6,7 @@
         // (server/src/protocol.ts): the join handshake reports this string and
         // the server rejects a mismatched MAJOR (docs/COMPAT.md). Bump both
         // together, or every client gets incompatible-eem.
-        versionStr = "0.4.3";
+        versionStr = "0.4.4";
         requiredVersion = 2.22;
         requiredAddons[] = {"3DEN"}; // per Eden Editor: Modding guide — load after the 3DEN addon
         is3DENmod = 1; // marks missions saved with this editor mod (warns on unmodded Eden)
@@ -78,6 +78,9 @@ class CfgFunctions {
             class makeDeleteOp {};
             class makeConnOp {};
             class makeMissionOp {};
+            class missionPoll {};
+            class genArmSelected {};
+            class applyWpType {};
             class captureConns {};
             class captureMission {};
             class resolveAny {};
@@ -393,6 +396,7 @@ class CfgFunctions {
             class reportProblem {};
             class reportCrashOffer {};
             class atSaves {};
+            class atCoverage {};
         };
         // Implemented by the launcher/extension and sync work (fn_openApp, fn_localServer,
         // fn_resync). Declared here so the dock buttons and the EEM menu can call them;

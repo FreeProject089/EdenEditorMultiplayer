@@ -2063,6 +2063,9 @@
     // AT90-AT93: versions, auto-save setting, export calls (fn_atSaves).
     [] call EEM_fnc_atSaves;
 
+    // AT95-AT97: 0.4.4 coverage (mission attribute list and gate, waypoint type).
+    [] call EEM_fnc_atCoverage;
+
     // Summary
     //
     // Wait for the dialog test first. AT12/AT13 run in a spawn because the Eden

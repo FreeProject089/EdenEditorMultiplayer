@@ -28,11 +28,17 @@
         private _lk = toLower _key;
         private _okSec = false;
         if (_section in ["Scenario", "Intel", "Multiplayer"]) then { _okSec = true; };
+        // 0.4.4: every section of Cfg3DEN >> Mission is mission data (a mod can add one), except
+        // Preferences, which is the user's own editor settings and never travels.
+        if (!_okSec) then {
+            if (((toLower _section) != "preferences") && {((count _section) <= 64)} && {(isClass (configFile >> "Cfg3DEN" >> "Mission" >> _section))}) then { _okSec = true; };
+        };
         private _okVal = false;
         if (_val isEqualType "") then { _okVal = true; };
         if (_val isEqualType 0) then { _okVal = true; };
         if (_val isEqualType true) then { _okVal = true; };
-        if (_val isEqualType []) then { _okVal = true; };
+        // An array is plain data within the generic bounds (the date and time are arrays).
+        if (_val isEqualType []) then { _okVal = [_val] call EEM_fnc_genValid; };
         private _bad = false;
         if ((_lk find "eem_") == 0) then { _bad = true; };
         if (!_allowInit) then {

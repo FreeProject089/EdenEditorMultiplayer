@@ -53,9 +53,11 @@
         {
             // Engine connection entry: [type, toEntity]
             if ((_x isEqualType []) && {(count _x) >= 2}) then {
-                private _toEnt = [_x select 1] call EEM_fnc_resolveEnt;
+                // resolveAny, not resolveEnt: the target of a link can be a waypoint (array) or a marker (string).
+                private _toRa = [_x select 1] call EEM_fnc_resolveAny;
+                private _toEnt = _toRa select 1;
                 private _toUuid = "";
-                if (!isNull _toEnt) then { _toUuid = [get3DENEntityID _toEnt] call EEM_fnc_uuidOfEden; };
+                if ([_toEnt] call EEM_fnc_entAlive) then { _toUuid = [get3DENEntityID _toEnt] call EEM_fnc_uuidOfEden; };
                 if ((_fromUuid != "") && {_toUuid != ""}) then {
                     // Same canonical key as captureConns (Sync endpoints sorted) and
                     // deduped: a Sync link listed from both ends is ONE link, like the

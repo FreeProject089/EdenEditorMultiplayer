@@ -12,7 +12,7 @@ import type { ModEntry, Permissions, Role, SettingsInput, Visibility } from './t
 const PROTOCOL_VERSION = 1;
 
 // Must match addon CfgPatches EEM versionStr (see docs/COMPAT.md).
-const EEM_VERSION = '0.4.3';
+const EEM_VERSION = '0.4.4';
 function eemMajor(v: unknown): number | null {
   const m = String(v || '').match(/^(\d+)\./);
   return m ? parseInt(m[1], 10) : null;
@@ -411,12 +411,13 @@ function validatePayload(type: string, payload: unknown, inner?: boolean): strin
       return null;
     }
     case 'entity.type': {
-      for (const k of ['objectType', 'logicType']) {
+      // waypointType (additive, 0.4.4): the waypoint type (Move, SAD, Hold, ...) of a Waypoint entity.
+      for (const k of ['objectType', 'logicType', 'waypointType']) {
         const v = p[k];
         if (v !== undefined && v !== null && !boundedString(v, MAX_KEY_LEN) && typeof v !== 'number') return 'op-bad-payload';
       }
       // A type change must name a type: an empty payload would be a silent no-op.
-      if ((p.objectType === undefined || p.objectType === null) && (p.logicType === undefined || p.logicType === null)) return 'op-bad-payload';
+      if ((p.objectType === undefined || p.objectType === null) && (p.logicType === undefined || p.logicType === null) && (p.waypointType === undefined || p.waypointType === null)) return 'op-bad-payload';
       return null;
     }
     case 'connection.add':
@@ -430,11 +431,13 @@ function validatePayload(type: string, payload: unknown, inner?: boolean): strin
     case 'mission.attribute': {
       if (p.section !== undefined && !boundedString(p.section, 64)) return 'op-bad-payload';
       if (!boundedString(p.key, MAX_KEY_LEN) || p.key.length === 0 || FORBIDDEN_KEYS.has(p.key)) return 'op-bad-attrs';
-      // Bounded scalar (or short scalar list) only: no nested objects in mission state.
+      // Plain data only: a bounded scalar, or an array of those (nested at most 7 deep, at most
+      // 6000 values: a mission date is [y,m,d,h,min], a list attribute can be a list of lists).
+      // Never an object, so no nested object ever reaches the mission state.
       const mv = p.value;
       if (mv !== undefined && mv !== null) {
         const scalar = (x: unknown): boolean => typeof x === 'boolean' || (typeof x === 'number' && Number.isFinite(x)) || (typeof x === 'string' && x.length <= 20000);
-        if (Array.isArray(mv)) { if (mv.length > 64 || !mv.every(scalar)) return 'op-bad-payload'; }
+        if (Array.isArray(mv)) { if (!genValueOk(mv)) return 'op-bad-payload'; }
         else if (!scalar(mv)) return 'op-bad-payload';
       }
       return null;

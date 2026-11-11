@@ -248,9 +248,9 @@ the same caller (`payload.undoes`), else `op-denied`.
 | `entity.delete` | `{}` | idempotent |
 | `entity.transform` | `{ position?, rotation?, scale? }` | any subset; coalesced per capture window |
 | `entity.attribute` | `{ key, value }` | verbatim 3DEN attribute name; unknown keys round-trip |
-| `entity.type` | `{ objectType?, logicType? }` | side/type swap |
+| `entity.type` | `{ objectType?, logicType?, waypointType? }` (`waypointType`, 0.4.4: a waypoint class such as `SAD`, folded into the waypoint class) | side/type swap |
 | `connection.add` / `connection.remove` | `{ connection, from, to }` `connection ∈ Sync\|Group\|TriggerOwner\|WaypointActivation\|RandomStart` `from/to` = entity UUIDs | park if endpoint unknown |
-| `mission.attribute` | `{ section, key, value }` (`section` ∈ `Scenario\|Intel\|Multiplayer\|GarbageCollection\|Preferences`; binary engine form `section set3DENMissionAttribute [key, value]`) | per `section.key` last-writer-wins |
+| `mission.attribute` | `{ section, key, value }` (`section` is any `Cfg3DEN >> Mission` section except `Preferences`, which is never synced; since 0.4.4 `value` may be a scalar or an array of plain data, nested at most 7 deep, at most 6000 values; binary engine form `section set3DENMissionAttribute [key, value]`) | per `section.key` last-writer-wins |
 | `undo.inverse` | `{ undoes, inverseOf }` | collaborative undo wrapper (see CONFLICTS.md) |
 
 `entity.create` SHOULD carry full initial `attrs` so remote apply is one
