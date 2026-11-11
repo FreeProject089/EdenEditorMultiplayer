@@ -41,7 +41,7 @@ d3p:"Abonnez-vous au mod une fois publié. Les autres joueurs ont toujours besoi
 dl_btn:'Ouvrir la page des versions',
 faq_h:'FAQ',
 q1:'Faut-il désactiver BattlEye ?',a1:"Oui. EEM utilise une extension native que BattlEye bloque. Lancez Arma 3 sans BattlEye pour éditer. Éditer dans Eden ne touche pas les serveurs publics.",
-q2:'Pare-feu et port ?',a2:"Le serveur écoute sur le port 8090 par défaut (TCP). Ouvrez-le dans le pare-feu et redirigez-le sur votre box si des amis rejoignent par Internet. L'installeur peut ajouter la règle du pare-feu Windows.",
+q2:'Pare-feu et port ?',a2:"Le serveur écoute sur le port 8090 par défaut (TCP). Autorisez-le dans le pare-feu Windows. Depuis la 0.4.5, EEM n'ajoute aucune règle lui-même et s'appuie sur la fenêtre « Autoriser l'accès » de Windows, qui nomme node.exe (les installeurs jusqu'à la 0.4.3 pouvaient en ajouter une). Pour des amis sur Internet, redirigez le port sur votre box ou passez par un tunnel : le tunnel cloudflared de l'appli (Réglages > Réseau) est arrivé avec la 0.4.5.",
 q3:'Quels mods pour tout le monde ?',a3:"La même liste de mods dans chaque Eden, plus le mod EEM. Si quelqu'un n'a pas un mod utilisé par la mission, ses objets ne peuvent pas être créés chez lui.",
 q4:'Est-ce gratuit ?',a4:"Oui. Gratuit, open source et auto-hébergé. Pas de compte, pas d'abonnement.",
 q5:'Linux ou Docker ?',a5:"Oui. Le serveur est un simple programme Node sans dépendance à l'exécution, et une config Docker est fournie.",

@@ -1,0 +1,78 @@
+{
+  "$comment": "The 'See it' gallery. cat is app | server | eden | site. Add entries with: node tools/add_gallery_image.cjs ... then node tools/build_site_docs.cjs. Real captures only.",
+  "shotsVersion": "0.4.5",
+  "images": [
+    {
+      "src": "img/gallery/launcher-play.webp",
+      "cat": "app",
+      "w": 1440,
+      "h": 900,
+      "caption_en": "Play: join with a code, host from this PC, or open Eden solo.",
+      "caption_fr": "Jouer : rejoindre par code, héberger depuis ce PC, ou ouvrir Eden seul.",
+      "credit": "FreeProject089"
+    },
+    {
+      "src": "img/gallery/launcher-sessions.webp",
+      "cat": "app",
+      "w": 1440,
+      "h": 900,
+      "caption_en": "Sessions: the public rooms on the server, with map, host and branch count.",
+      "caption_fr": "Sessions : les salles publiques du serveur, avec terrain, hôte et nombre de branches.",
+      "credit": "FreeProject089"
+    },
+    {
+      "src": "img/gallery/launcher-mods.webp",
+      "cat": "app",
+      "w": 1440,
+      "h": 900,
+      "caption_en": "Mods: every mod found on the PC, with the -mod= line the launcher will build.",
+      "caption_fr": "Mods : tous les mods trouvés sur le PC, avec la ligne -mod= que le launcher va construire.",
+      "credit": "FreeProject089"
+    },
+    {
+      "src": "img/gallery/launcher-settings-game.webp",
+      "cat": "app",
+      "w": 1440,
+      "h": 900,
+      "caption_en": "Settings: pick which Arma 3 install to use, and see the client and server versions.",
+      "caption_fr": "Réglages : choisir l’installation d’Arma 3 à utiliser, et voir les versions client et serveur.",
+      "credit": "FreeProject089"
+    },
+    {
+      "src": "img/gallery/launcher-settings-advanced.webp",
+      "cat": "app",
+      "w": 1440,
+      "h": 900,
+      "caption_en": "Settings: the admin token stays on disk and is never shown in full.",
+      "caption_fr": "Réglages : le jeton d’administration reste sur le disque et n’est jamais affiché en entier.",
+      "credit": "FreeProject089"
+    },
+    {
+      "src": "img/gallery/launcher-logs.webp",
+      "cat": "app",
+      "w": 1440,
+      "h": 900,
+      "caption_en": "Logs: one click builds a zip of the reports, with passwords and tokens masked.",
+      "caption_fr": "Journaux : un clic crée un zip des rapports, mots de passe et jetons masqués.",
+      "credit": "FreeProject089"
+    },
+    {
+      "src": "img/gallery/launcher-server.webp",
+      "cat": "server",
+      "w": 1440,
+      "h": 900,
+      "caption_en": "Server: state, address, version, uptime and the output of the server.",
+      "caption_fr": "Serveur : état, adresse, version, durée de fonctionnement et sortie du serveur.",
+      "credit": "FreeProject089"
+    },
+    {
+      "src": "img/gallery/launcher-console.webp",
+      "cat": "server",
+      "w": 1440,
+      "h": 900,
+      "caption_en": "Console: the eem command line with its examples and a live answer.",
+      "caption_fr": "Console : la ligne de commande eem avec ses exemples et une réponse en direct.",
+      "credit": "FreeProject089"
+    }
+  ]
+}

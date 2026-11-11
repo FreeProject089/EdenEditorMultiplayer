@@ -244,7 +244,8 @@ Hardening, 2026-11-11 (no wire change for a well-formed client): an `entity.dele
 a short list (at most 16 keys / items, nesting <= 4), where it used to be accepted unchecked; an `entityId` that is a name
 `Object.prototype` owns (`toString`, `hasOwnProperty`, ...) is `op-bad-entityId`; and the server stamps an op from its
 known fields only (`operationId, clientId, sessionId, entityId, type, payload, timestamp, baseRevision, branch, batch`), so an unknown
-top-level field is ignored as the v:1 rules say instead of being stored and rebroadcast verbatim.
+top-level field is ignored as the v:1 rules say instead of being stored and rebroadcast verbatim. A message of any kind whose JSON
+nests deeper than 32 levels is refused with `too-deep` before anything else is read (`validateEnvelope`).
 
 ## Operation types (v1)
 

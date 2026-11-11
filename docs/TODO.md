@@ -1,6 +1,6 @@
 # Ce qui reste à faire, et pourquoi c'est dans cet ordre
 
-État au 2026-10-06. Ce fichier est la suite de `AGENTS.md` §6b, en langage
+État au 2026-10-06 (§0 à §6) ; la section 3 du bas (audit de synchronisation) date du 2026-11-11, version 0.4.5 (publiée). Ce fichier est la suite de `AGENTS.md` §6b, en langage
 courant : quoi reste, ce que ça coûte, et ce qui est bloqué de l'extérieur.
 
 Dernier run réel (Eden, `-editor`) : `DONE pass=67 fail=0 skip=3`. Le tri n'est
@@ -200,4 +200,17 @@ Par ordre de priorité :
 
 ### 3c. À vérifier à la main dans Arma (liste de l'agent, à jouer par l'utilisateur)
 
-Voir le rapport de cette passe : insertion d'un waypoint au milieu, attributs d'environnement (date, brouillard), `AT95c`.
+Rien de ceci n'a tourné dans Arma 3 ; chaque point est noté « non vérifié » dans `docs/releases/v0.4.4.md` ou `v0.4.5.md` :
+
+- insertion d'un waypoint au milieu d'un parcours (lecture de l'ordre par `fn_wpRouteIndex`) ;
+- écriture des attributs d'environnement (`IntelDate`, `IntelTime`, `IntelWeatherStart`, `IntelFogStart`, ...) avec `set3DENMissionAttribute` ;
+- changement de type de waypoint (`applyWpType` écrit `itemClass` : Eden garde-t-il le handle du waypoint ?) ;
+- `AT95a` à `AT97` et `AT95c` (garde de code côté client pour les attributs de mission reçus) ;
+- le restylage du dock Eden (identifiants, actions et géométrie inchangés, mais jamais ouvert dans Eden).
+
+### 3d. Non vérifié sur un vrai système (0.4.5)
+
+- La fenêtre « Autoriser l'accès » du pare-feu Windows, et la lecture d'un vrai magasin de règles (`launcher/src/winfw.ts`, `GET /api/firewall/status`). La fenêtre nomme `node.exe`, pas EEM : l'appli le dit avant.
+- Un vrai téléchargement de cloudflared (version et SHA-256 épinglés dans `installer/bi/setup/cloudflared.json`) et un vrai tunnel (Réglages > Réseau > Tunnel Internet).
+- Une console peut clignoter quand l'option cloudflared de l'installeur démarre.
+- Le jeton d'admin est encore accepté dans l'URL (advisory ouvert, `docs/SECURITY_TRACKING.md`).

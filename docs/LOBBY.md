@@ -129,7 +129,7 @@ node server/src/index.ts --host [--port 8090] [--admin-token T] [--data DIR]
 - `--host` (alias `--lan`) binds 0.0.0.0, **requires** an admin token (one is
   generated and printed if `--admin-token` is absent), and prints the
   `ws://<ip>:<port>` addresses of every non-internal IPv4 interface. Open the
-  firewall for the TCP port if players cannot connect. Per-session passwords
+  firewall for the TCP port if players cannot connect (on Windows, accept the "Allow access" dialog the first time). Per-session passwords
   remain available through `lobby.create`.
 - `--bind ADDR` sets the bind address explicitly (default 127.0.0.1, local
   only). Without `--host`, a non-loopback bind is reported as mode `dedicated`

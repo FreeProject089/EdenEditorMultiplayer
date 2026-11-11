@@ -136,3 +136,22 @@
 .doc>h2:first-of-type,.doc .dnote+h2{margin-top:1.2em}
 .dnav,.toc,.dres{scrollbar-color:var(--line) transparent}
 .doc pre,.tw{scrollbar-color:var(--line) transparent;scrollbar-width:thin}
+
+/* ---- craft layer (site pass for 0.4.5) ---- */
+.dw1{max-width:1100px;padding:0 16px}
+.dhero h1,.doc h1{text-shadow:none}
+.doc hr:has(+h2),.doc hr:has(+h3){display:none}
+.doc h2{border-top:1px solid var(--line);margin-top:2.4em;padding-top:1em}
+.doc>p,.doc>ul,.doc>ol{max-width:72ch}
+.doc>.tw,.doc>pre,.doc>blockquote{max-width:none}
+.doc li+li{margin-top:.25em}
+.doc blockquote{border-radius:0 12px 12px 0;border-left-width:3px}
+.doc pre{border-radius:12px}
+.toc li a{padding:6px 10px;line-height:1.35;font-size:.84rem}
+.toc li a.on{font-weight:600}
+.dcard,.pn a{border-radius:16px}
+.dnote{font-size:.82rem}
+.dres a,.dnav li a,.toc li a,.pn a,.dcard{outline-offset:2px}
+@media(max-width:860px){.dnav li a{padding:11px 12px}.dpop a{min-height:40px}}
+/* the sidebar's <details> wrapper inherited the FAQ accordion frame (lime border and fill) from site.css */
+.dd,.dd[open]{background:none;border:0;border-radius:0;margin:0}

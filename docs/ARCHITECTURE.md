@@ -116,6 +116,16 @@ REMOTE: WS frame → validate → if op.clientId == self: ack only
   fields + SQF stubs present, full semantics in `docs/CONFLICTS.md` / `SYNC.md`.
 - Later: waypoint ordering, composition batches, branches/merge (see `SYNC.md`).
 
+## Reaching the server (0.4.5)
+
+One TCP port carries WebSocket and HTTP. Three ways for a client to reach it, none of which changes the protocol:
+
+- **LAN or port forward**: `ws://<ip>:8090`. On Windows, EEM adds no firewall rule; the system shows its own "Allow access" dialog the first time the server listens for other PCs (the program named is `node.exe`).
+- **cloudflared tunnel**: the app (Settings > Network, `launcher/src/tunnel.ts`) downloads a pinned cloudflared only after a click, checks its SHA-256 before every start and runs `cloudflared tunnel` against the local server. cloudflared makes outbound connections only, so no firewall permission is involved, and clients use the `wss://` address it prints. The app refuses to start a tunnel to a server that has no admin token, because a tunnel reaches the server from 127.0.0.1.
+- **TLS reverse proxy** (Caddy, nginx): terminates TLS and forwards the WebSocket upgrade; the server binds to loopback (`docs/DEDICATED.md`).
+
+Whichever is used, the server treats a request as local only when the socket and the `Host` are loopback and no proxy header is present (`limits.reallyLocal`); with no admin token, admin is granted to nothing else. Rate limits are keyed on the forwarded client address behind a local tunnel.
+
 ## Failure handling
 
 - Duplicate frame → dropped by `operationId` set (server) and seen-cache (client).

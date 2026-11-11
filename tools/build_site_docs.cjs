@@ -72,7 +72,8 @@ function buildReleases(renderMarkdown) {
   }
   // ---- Download block: cards generated from version.json and the real files in dist/ (sizes and dates are never typed by hand).
   {
-    const ver = JSON.parse(fs.readFileSync(path.join(ROOT, 'version.json'), 'utf8')).addon;
+    // The download block always names the newest PUBLISHED release (never a draft, never version.json, which may already be ahead).
+    const ver = latest ? latest.v : JSON.parse(fs.readFileSync(path.join(ROOT, 'version.json'), 'utf8')).addon;
     const dist = path.join(ROOT, 'dist');
     const dlJson = path.join(ROOT, 'site', 'data', 'downloads.json');
     let known = {}; try { known = JSON.parse(fs.readFileSync(dlJson, 'utf8')); } catch (e) { known = {}; }
@@ -103,14 +104,23 @@ function buildReleases(renderMarkdown) {
     }).join('\n    ');
     if (Object.keys(live).length) { try { fs.writeFileSync(dlJson, JSON.stringify({ version: ver, files: Object.assign({}, kfiles, live) }, null, 2) + '\n'); } catch (e) { /* read-only checkout */ } }
     const day = newest ? (() => { const d = new Date(newest), z = (n) => String(n).padStart(2, '0'); return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()); })() : '';
-    const blk = '<!--DL-BEGIN-->\n  <div class="dlgrid">\n    ' + html + '\n  </div>\n' +
+    const newerDrafts = rels.filter((r) => r.status === 'draft' && latest && cmpV(r.v, latest.v) < 0);
+    const blk = '<!--DL-BEGIN-->\n  <p class="sub dlver rv"><span class="pill">' + bi('Latest published', 'Dernière publiée') + '</span><span>v' + ver + (latest ? ' &middot; <time datetime="' + latest.date + '">' + latest.date + '</time>' : '') + '</span></p>\n  <div class="dlgrid">\n    ' + html + '\n  </div>\n' +
       '  <p class="callout rv"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg><span>' +
       bi('<b>Windows SmartScreen</b> may warn about a file it does not know yet. Click <b>More info</b>, then <b>Run anyway</b>.', '<b>Windows SmartScreen</b> peut signaler un fichier qu’il ne connaît pas encore. Cliquez sur <b>Plus d’infos</b>, puis <b>Exécuter quand même</b>.') + '</span></p>\n' +
       '  <div class="dlrow rv"><a class="btn" href="' + RGH + 'releases">' + bi('All releases', 'Toutes les versions') + '</a><a class="btn" href="releases.html#v' + ver + '">' + bi('Release notes', 'Notes de version') + '</a><a class="btn js-discord" href="https://discord.gg/xxxx">Discord</a><a class="btn" href="' + RGH.slice(0, -1) + '">GitHub</a></div>\n' +
-      '  <p class="note rv">' + bi('Sizes of the v' + ver + ' files in <code>dist/</code>' + (day ? ', built ' + day : '') + '. SHA-256 sums are in <code>dist/SHA256SUMS</code> and on the release page.', 'Tailles des fichiers v' + ver + ' de <code>dist/</code>' + (day ? ', construits le ' + day : '') + '. Les sommes SHA-256 sont dans <code>dist/SHA256SUMS</code> et sur la page de la version.') + '</p>\n  <!--DL-END-->';
+      '  <p class="note rv">' + (newerDrafts.length ? bi('Newer versions (' + newerDrafts.map((r) => 'v' + r.v).join(', ') + ') are drafts and not published yet; these buttons always give v' + ver + '. ', 'Les versions plus récentes (' + newerDrafts.map((r) => 'v' + r.v).join(', ') + ') sont des brouillons non publiés ; ces boutons donnent toujours la v' + ver + '. ') : '') + bi('Sizes of the v' + ver + ' files in <code>dist/</code>' + (day ? ', built ' + day : '') + '. SHA-256 sums are in <code>dist/SHA256SUMS</code> and on the release page.', 'Tailles des fichiers v' + ver + ' de <code>dist/</code>' + (day ? ', construits le ' + day : '') + '. Les sommes SHA-256 sont dans <code>dist/SHA256SUMS</code> et sur la page de la version.') + '</p>\n  <!--DL-END-->';
     index = index.replace(/<!--DL-BEGIN-->[\s\S]*?<!--DL-END-->/, () => blk);
   }
   fs.writeFileSync(idxFile, '﻿' + (crlf ? index.replace(/\n/g, '\r\n') : index));
+
+  // site/version.json feeds the version chips: it follows the newest PUBLISHED release, never a draft.
+  if (latest) {
+    try {
+      const svf = path.join(ROOT, 'site', 'version.json'); const sv = JSON.parse(fs.readFileSync(svf, 'utf8').replace(/^﻿/, ''));
+      if (sv.addon !== latest.v || sv.server !== latest.v || sv.launcher !== latest.v) { sv.addon = sv.server = sv.launcher = latest.v; fs.writeFileSync(svf, JSON.stringify(sv, null, 2) + '\n'); }
+    } catch (e) { /* no site/version.json: nothing to keep in step */ }
+  }
 
   // releases.html: the site's own header and footer, same level as index.html
   const head = index.slice(0, index.indexOf('<section class="hero"'));
@@ -124,14 +134,18 @@ function buildReleases(renderMarkdown) {
   const items = rels.map((r) => {
     const pill = r.status === 'draft' ? '<span class="pill draft">' + bi('Draft', 'Brouillon') + '</span>' : (r === latest ? '<span class="pill">' + bi('Latest', 'Dernière') + '</span>' : '');
     const gh = (p) => '<a href="' + RGH + 'blob/main/' + p + '">' + path.basename(p) + '</a>';
-    return '<details class="rel rv" id="v' + r.v + '"' + (r === latest ? ' open' : '') + '><summary><span class="relver">v' + r.v + '</span><span><time datetime="' + r.date + '">' + r.date + '</time> ' + pill + '</span><span class="rsum">' + bi(r.lang.en.sum, r.lang.fr.sum) + '</span></summary>' +
+    return '<details class="rel rv' + (r.status === 'draft' ? ' isdraft' : '') + '" id="v' + r.v + '"' + (r === latest ? ' open' : '') + '><summary><span class="relver">v' + r.v + '</span><span><time datetime="' + r.date + '">' + r.date + '</time> ' + pill + '</span><span class="rsum">' + bi(r.lang.en.sum, r.lang.fr.sum) + '</span></summary>' +
       '<div class="relbody"><div class="l-en">' + r.lang.en.html + '</div><div class="l-fr">' + r.lang.fr.html + '</div>' +
       '<p class="src">Source: ' + gh(r.files.en) + ' &middot; ' + gh(r.files.fr) + '</p></div></details>';
   }).join('\n');
-  const intro = '<h1>' + bi('Releases and patch notes', 'Versions et notes de version') + '</h1>' +
+  const ndraft = rels.filter((r) => r.status === 'draft').length;
+  const banner = ndraft ? '<p class="callout rdraft"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg><span>' +
+    bi('<b>' + ndraft + ' draft' + (ndraft > 1 ? 's' : '') + '</b> below ' + (ndraft > 1 ? 'were' : 'was') + ' never published as ' + (ndraft > 1 ? 'their own GitHub releases' : 'its own GitHub release') + '. The download buttons give the latest published version' + (latest ? ', <b>v' + latest.v + '</b>' : '') + '.',
+      '<b>' + ndraft + ' brouillon' + (ndraft > 1 ? 's' : '') + '</b> ci-dessous ' + (ndraft > 1 ? 'n’ont' : 'n’a') + ' jamais été publié' + (ndraft > 1 ? 's' : '') + ' comme ' + (ndraft > 1 ? 'versions GitHub à part entière' : 'version GitHub à part entière') + '. Les boutons de téléchargement donnent la dernière version publiée' + (latest ? ', <b>v' + latest.v + '</b>' : '') + '.') + '</span></p>' : '';
+  const intro = '<p class="eyebrow">' + bi('Releases', 'Versions') + '</p><h1>' + bi('Releases and patch notes', 'Versions et notes de version') + '</h1>' +
     '<p class="sub">' + bi('Every EEM version, newest first, written from the project history. Where a version has no git tag, its date comes from <code>version.json</code> and the commits.',
       'Toutes les versions d’EEM, de la plus récente à la plus ancienne, écrites à partir de l’historique du projet. Quand une version n’a pas de tag git, sa date vient de <code>version.json</code> et des commits.') + '</p>';
-  const page = top + '<main id="main"><section class="rpage"><div class="wrap narrow">' + intro + '<ul class="rjump" aria-label="Versions">' + chips + '</ul>\n' + items + '\n' +
+  const page = top + '<main id="main"><section class="rpage"><div class="wrap narrow">' + intro + '<ul class="rjump" aria-label="Versions">' + chips + '</ul>' + banner + '\n<div class="rtl">' + items + '</div>\n' +
     '<p class="note">' + bi('Each version has an English and a French page in the repository: ', 'Chaque version a une page anglaise et une page française dans le dépôt : ') + '<a href="' + RGH + 'tree/main/docs/releases">docs/releases</a>. <a href="' + RGH + 'releases">GitHub Releases</a></p>' +
     '</div></section></main>\n' + bot;
   fs.writeFileSync(path.join(ROOT, 'site', 'releases.html'), page);
@@ -231,8 +245,10 @@ function buildGallery() {
   const have = new Set(list.map(catOf));
   const filt = '<!--GALF-BEGIN--><div class="gfilter rv" id="gfilter" role="group" aria-label="Filter">' + CATS.filter((c) => c[0] === 'all' || have.has(c[0])).map((c) => '<button type="button" class="gf" data-f="' + c[0] + '" aria-pressed="' + (c[0] === 'all') + '">' + bi(c[1], c[2]) + ' <small>' + (c[0] === 'all' ? list.length : list.filter((g) => catOf(g) === c[0]).length) + '</small></button>').join('') + '</div><!--GALF-END-->';
   index = index.replace(/<!--GALF-BEGIN-->[\s\S]*?<!--GALF-END-->/, () => filt);
-  const gv = readJson('version.json').launcher;
-  const gnote = '<!--GALN-BEGIN--><p class="note rv">' + bi('Real screenshots of the v' + gv + ' launcher, taken from a real launcher on a scratch server (tools/launcher_shots.mjs --gallery). In-Eden captures are added only when they come from a real run.', 'Vraies captures du launcher v' + gv + ', prises sur un vrai launcher avec un serveur de test (tools/launcher_shots.mjs --gallery). Les captures dans Eden ne sont ajoutées que si elles viennent d’un vrai run.') + '</p><!--GALN-END-->';
+  // The screenshots are of the published launcher, so the note names the published version (site/version.json), not version.json.
+  const gv = readJson('site/data/gallery.json').shotsVersion || readJson('site/version.json', readJson('version.json')).launcher;
+  const gnew = readJson('site/version.json', readJson('version.json')).launcher;
+  const gnote = '<!--GALN-BEGIN--><p class="note rv">' + bi('Real screenshots of the v' + gv + ' launcher' + (gv !== gnew ? ' (the app has been restyled since; to be retaken)' : '') + ', taken from a real launcher on a scratch server (tools/launcher_shots.mjs --gallery). In-Eden captures are added only when they come from a real run.', 'Vraies captures du launcher v' + gv + (gv !== gnew ? ' (l’appli a été restylée depuis ; à reprendre)' : '') + ', prises sur un vrai launcher avec un serveur de test (tools/launcher_shots.mjs --gallery). Les captures dans Eden ne sont ajoutées que si elles viennent d’un vrai run.') + '</p><!--GALN-END-->';
   index = index.replace(/<!--GALN-BEGIN-->[\s\S]*?<!--GALN-END-->/, () => gnote);
   index = index.replace(/<!--ARCH-BEGIN-->[\s\S]*?<!--ARCH-END-->/, () => '<!--ARCH-BEGIN-->\n' + buildArchHtml() + '\n<!--ARCH-END-->');
   fs.writeFileSync(idxFile, '﻿' + (crlf ? index.replace(/\n/g, '\r\n') : index));
@@ -276,7 +292,7 @@ function buildCredits(gallery) {
   }).join('\n');
   const med = media.map((m) => '<li class="cred wide"><div><b>' + nm(m) + '</b>' + (m.role ? '<span class="rl">' + bi(escH(tx(m.role).en), escH(tx(m.role).fr)) + '</span>' : '') + (m.note ? '<small>' + escH(m.note) + '</small>' : '') +
     '<div class="thumbs">' + m.images.filter(safeSrc).map((s) => '<img src="' + escH(safeSrc(s)) + '" alt="" loading="lazy">').join('') + '</div></div></li>').join('\n');
-  const page = top + '<main id="main"><section class="rpage"><div class="wrap narrow"><h1>' + bi('Credits', 'Crédits') + '</h1>' +
+  const page = top + '<main id="main"><section class="rpage"><div class="wrap narrow"><p class="eyebrow">' + bi('The people', 'Les personnes') + '</p><h1>' + bi('Credits', 'Crédits') + '</h1>' +
     '<p class="sub">' + bi('The people behind EEM. Names come from the git history and from <code>site/data/credits.json</code>; no e-mail addresses are shown.', 'Les personnes derrière EEM. Les noms viennent de l’historique git et de <code>site/data/credits.json</code> ; aucune adresse e-mail n’est affichée.') + '</p>' +
     '<h2>' + bi('Developers &amp; contributors', 'Développeurs et contributeurs') + '</h2><ul class="creds">' + dev + '</ul>' +
     '<h2>' + bi('Images &amp; media contributors', 'Images et médias') + '</h2><ul class="creds">' + (med || '<li class="cred wide"><div>' + bi('No one listed yet.', 'Personne pour le moment.') + '</div></li>') + '</ul>' +
@@ -385,7 +401,7 @@ async function main() {
     const pn = '<nav class="pn" aria-label="Previous and next">' + (prev ? '<a class="pv" href="' + prev.slug + '.html"><small>' + bi('Previous', 'Précédent') + '</small><b>' + svgIc(prev.ic, 'dico') + tt(prev) + '</b></a>' : '<span></span>') + (next ? '<a class="nx" href="' + next.slug + '.html"><small>' + bi('Next', 'Suivant') + '</small><b>' + tt(next) + svgIc(next.ic, 'dico') + '</b></a>' : '<span></span>') + '</nav>';
     const body = link(d.html.replace(/<h1[^>]*>[\s\S]*?<\/h1>\s*/, '').replace(/<h1/g, '<h2').replace(/<\/h1>/g, '</h2>')).replace(/<table>/g, '<div class="tw"><table>').replace(/<\/table>/g, '</table></div>');
     const head = '<nav class="crumb" aria-label="Breadcrumb"><a href="index.html">Docs</a><i>/</i><span>' + grpName(d.group) + '</span></nav><header class="dh"><span class="dic">' + svgIc(d.ic, 'dico') + '</span><div><h1>' + tt(d) + '</h1><p class="meta">' + mins(d) + '<i></i>' + langChip(d) + '<i></i><a href="' + GH + d.rel + '">' + escH(d.rel) + '</a></p></div></header>';
-    const page = setTitle(pageHead, d.title) + `<main id="main" class="dmain"><div class="dwrap">${side(d.slug)}<article class="doc">${head}<p class="dnote" data-i18n="d_note">Rendered from the repository. Most docs are in French; the legal texts and some guides come in both languages.</p>${body}${pn}</article>${toc ? `<aside class="toc" aria-label="On this page"><h4>${bi('On this page', 'Sur cette page')}</h4><ul>${toc}</ul></aside>` : ''}</div></main>\n` + pageFoot;
+    const page = setTitle(pageHead, d.title) + `<main id="main" class="dmain"><div class="dwrap">${side(d.slug)}<article class="doc">${head}<p class="dnote">${bi('Rendered from the repository. Most docs are in French; the legal texts and some guides come in both languages.', 'Rendu depuis le dépôt. La plupart des docs sont en français ; les textes légaux et certains guides existent dans les deux langues.')}</p>${body}${pn}</article>${toc ? `<aside class="toc" aria-label="On this page"><h4>${bi('On this page', 'Sur cette page')}</h4><ul>${toc}</ul></aside>` : ''}</div></main>\n` + pageFoot;
     fs.mkdirSync(OUT, { recursive: true });
     fs.writeFileSync(path.join(OUT, d.slug + '.html'), page);
   });

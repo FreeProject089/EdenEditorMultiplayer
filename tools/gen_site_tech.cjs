@@ -82,18 +82,18 @@ const F4 = fig(4, '0 0 600 450', ['Security model', 'Modèle de sécurité'], ['
 
 // ---- 5 deployment
 const dep = [
-  ['App on this PC', 'Appli sur ce PC', 'EEM.exe starts the bundled server', 'EEM.exe lance le serveur fourni', '(--eem-server). Host from the Play screen.', '(--eem-server). Hébergez depuis Jouer.'],
-  ['Dedicated Windows PC', 'PC Windows dédié', 'eem-server.exe with an eem-server.json.', 'eem-server.exe avec un eem-server.json.', 'Default port 8090; see docs/DEDICATED.md.', 'Port 8090 par défaut ; voir docs/DEDICATED.md.'],
-  ['Docker', 'Docker', 'docker compose up -d --build. Data in the', 'docker compose up -d --build. Données dans le', 'eem-data volume; refuses to start with no token.', 'volume eem-data ; refuse de démarrer sans jeton.'],
-  ['Linux', 'Linux', 'eem-server-linux-x64 or the tar.gz, started', 'eem-server-linux-x64 ou le tar.gz, lancé', 'with linux/start.sh. Open 8090/tcp.', 'avec linux/start.sh. Ouvrir 8090/tcp.'],
-  ['cloudflared tunnel', 'Tunnel cloudflared', 'cloudflared tunnel --url http://localhost:8090', 'cloudflared tunnel --url http://localhost:8090', 'gives a trycloudflare.com address. Set session passwords.', 'donne une adresse trycloudflare.com. Mettez des mots de passe.'],
-  ['TLS reverse proxy', 'Proxy inverse TLS', 'Caddy or nginx terminates TLS and forwards', 'Caddy ou nginx termine le TLS et relaie', 'WebSocket; players use wss://. Bind to 127.0.0.1.', 'le WebSocket ; les joueurs utilisent wss://. Écoute sur 127.0.0.1.']];
+  ['App on this PC', 'Appli sur ce PC', ['EEM.exe starts the bundled server', '(--eem-server). Host from Play.', 'LAN: Windows asks “Allow access”.'], ['EEM.exe lance le serveur fourni', '(--eem-server). Hébergez via Jouer.', 'LAN : Windows demande « Autoriser ».']],
+  ['Dedicated Windows PC', 'PC Windows dédié', ['eem-server.exe with an', 'eem-server.json. Port 8090 by', 'default; see docs/DEDICATED.md.'], ['eem-server.exe avec un', 'eem-server.json. Port 8090 par', 'défaut ; voir docs/DEDICATED.md.']],
+  ['Docker', 'Docker', ['docker compose up -d --build.', 'Data in the eem-data volume;', 'refuses to start with no token.'], ['docker compose up -d --build.', 'Données dans le volume eem-data ;', 'refuse de démarrer sans jeton.']],
+  ['Linux', 'Linux', ['eem-server-linux-x64 or the', 'tar.gz, started with', 'linux/start.sh. Open 8090/tcp.'], ['eem-server-linux-x64 ou le', 'tar.gz, lancé avec', 'linux/start.sh. Ouvrir 8090/tcp.']],
+  ['cloudflared tunnel', 'Tunnel cloudflared', ['In the app (since 0.4.5): Settings', '> Network. Or by hand with', 'cloudflared tunnel --url :8090.'], ['Dans l’appli (depuis la 0.4.5) :', 'Réglages > Réseau. Ou à la main :', 'cloudflared tunnel --url :8090.']],
+  ['TLS reverse proxy', 'Proxy inverse TLS', ['Caddy or nginx terminates TLS and', 'forwards WebSocket; players use', 'wss://. Bind to 127.0.0.1.'], ['Caddy ou nginx termine le TLS et', 'relaie le WebSocket ; joueurs en', 'wss://. Écoute sur 127.0.0.1.']]];
 let d5 = '';
 dep.forEach((s, i) => {
-  const x = 20 + (i % 2) * 290, y = 20 + Math.floor(i / 2) * 124;
-  d5 += `<rect class="bx${i === 0 ? ' ac' : ''}" x="${x}" y="${y}" width="270" height="108" rx="6"/>` + tx(x + 12, y + 24, s[0], s[1], 't') + tx(x + 12, y + 50, s[2], s[3], 's') + tx(x + 12, y + 68, s[4], s[5], 's');
+  const x = 20 + (i % 2) * 290, y = 20 + Math.floor(i / 2) * 132;
+  d5 += `<rect class="bx${i === 0 ? ' ac' : ''}" x="${x}" y="${y}" width="270" height="116" rx="6"/>` + tx(x + 12, y + 24, s[0], s[1], 't') + [0, 1, 2].map((n) => tx(x + 12, y + 48 + n * 18, s[2][n], s[3][n], 's')).join('');
 });
-const F5 = fig(5, '0 0 580 400', ['Deployment options', 'Options de déploiement'], ['Six ways to run the server: the app on this PC, a dedicated Windows PC, Docker, Linux, a cloudflared tunnel, or behind a TLS reverse proxy.', 'Six façons d’exécuter le serveur : l’appli sur ce PC, un PC Windows dédié, Docker, Linux, un tunnel cloudflared, ou derrière un proxy inverse TLS.'], d5,
+const F5 = fig(5, '0 0 580 420', ['Deployment options', 'Options de déploiement'], ['Six ways to run the server: the app on this PC, a dedicated Windows PC, Docker, Linux, a cloudflared tunnel, or behind a TLS reverse proxy.', 'Six façons d’exécuter le serveur : l’appli sur ce PC, un PC Windows dédié, Docker, Linux, un tunnel cloudflared, ou derrière un proxy inverse TLS.'], d5,
   'Sources: docs/SERVER.md, docs/DEDICATED.md, docs/INSTALLERS.md.', 'Sources : docs/SERVER.md, docs/DEDICATED.md, docs/INSTALLERS.md.');
 
 // ---- 6 protocol

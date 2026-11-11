@@ -592,15 +592,18 @@ AT15c PASS) → 65/0/3 (avec le hook preStart, AT41a/AT41b PASS) → 67/0/3.
 
 ## 6b. Ce qui reste, dans l'ordre
 
-Etat a la version **0.4.1**. Couts et detail dans `docs/TODO.md`.
+Etat a la version **0.4.5** (tag `v0.4.5` publie le 2026-11-11 ; la 0.4.4 n'a jamais ete tagguee, ses notes restent en brouillon et sont incluses dans la 0.4.5). Couts et detail dans `docs/TODO.md`.
 
 1. Remesurer l'autotest dans Eden avec le dock natif (`tools	est_game.bat`) :
-   le dernier `DONE pass=67 fail=0 skip=3` date du 2026-10-06.
+   le dernier `DONE pass=67 fail=0 skip=3` date du 2026-10-06 ; les cas `AT95a` a `AT97b`
+   (0.4.4 et 0.4.5) n'ont jamais tourne dans Arma.
 2. Verifier le fantome live et le multijoueur reel sur **deux PC** (drag,
    selection, join par intention, sync inventaire/groupe/skin sur arsenal vanilla
    et ACE : teste cote serveur et par pair scripte, jamais entre deux Arma).
 3. Verifier dans le moteur les etapes menu principal -> Eden et l'ouverture sur le
    terrain de l'intention.
+   Verifier aussi sur un vrai Windows la fenetre « Autoriser l'acces » du pare-feu et
+   un vrai tunnel cloudflared (0.4.5 : tests avec des faux seulement).
 4. Terminer la correlation par id de requete.
 5. « Qui a bouge quoi » : historique par auteur, selection coloree par auteur.
 6. Langues au-dela de EN/FR ; logs client structures.
@@ -610,6 +613,17 @@ Etat a la version **0.4.1**. Couts et detail dans `docs/TODO.md`.
 
 ### Ce qui a ete fait recemment (pour ne pas le refaire)
 
+- **0.4.5** (publiee) : tunnel cloudflared dans l'appli (Reglages > Reseau, binaire
+  epingle par SHA-256 dans `installer/bi/setup/cloudflared.json`, jamais telecharge sans
+  clic) ; plus aucune commande de pare-feu (ni netsh, ni PowerShell eleve, ni option de
+  l'installeur : Windows affiche sa propre fenetre) ; durcissement du serveur (liste
+  blanche des champs d'op, `too-deep` a 32 niveaux, admin sans jeton reserve aux requetes
+  vraiment locales) ; `wpIndex` sur la creation d'un waypoint ; dock, panneau et appli
+  restyles. Suivi des failles : `docs/SECURITY_TRACKING.md`.
+- **0.4.4** (jamais tagguee, incluse dans la 0.4.5) : attributs de mission lus dans `Cfg3DEN >> Mission` (environnement :
+  date, heure, meteo, brouillard, vent ; tableaux acceptes), releve toutes les 2 s ; type de
+  waypoint (`waypointType`) et liens vers un waypoint ; premiere edition apres un join plus
+  perdue. Rien n'a tourne dans Arma 3. Table de couverture : `docs/SYNC.md`.
 - **0.4.1** : menu EEM reorganise, sauvegardes et auto-save, export/import de
   l'historique, console admin en un clic, correctifs de sync inventaire / groupe /
   skin (arsenal vanilla et ACE). Protocole : tableaux `a.*` jusqu'a 6000 valeurs,
