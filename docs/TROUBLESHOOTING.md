@@ -329,6 +329,35 @@ signalee. Voir AGENTS.md §4.19.
 
 ---
 
+## Windows ne demande pas l'acces, ou les autres PC ne peuvent pas rejoindre (pare-feu)
+
+EEM n'ajoute **aucune** regle de pare-feu et ne demande jamais les droits administrateur : pas de `netsh`, pas de
+PowerShell. La premiere fois que le serveur heberge pour d'autres PC (Parametres > Reseau > Demarrer), **Windows affiche
+lui-meme** sa fenetre « Autoriser l'acces » pour le programme qui ecoute (`runtime\node.exe` dans l'application, nomme
+« Node.js JavaScript Runtime » ; `EEM.exe` ou `eem-server.exe` pour les autres formes). Cliquer **Autoriser l'acces** :
+Windows s'en souvient. Elle peut s'ouvrir derriere d'autres fenetres. Un **tunnel cloudflared** n'a besoin d'aucune
+autorisation : il ne fait que se connecter vers l'exterieur.
+
+Pas de fenetre, ou elle est partie trop vite :
+
+- **Un clic sur Annuler une fois** cree une regle *bloquante* ; Windows ne redemande plus jamais. EEM le detecte (lecture
+  seule du registre des regles) et le dit. Correction par l'interface Windows : Parametres > Reseau > **Ouvrir les parametres
+  du pare-feu Windows** (ou Panneau de configuration > Pare-feu Windows Defender > « Autoriser une application ou une
+  fonctionnalite a travers le Pare-feu »), **Modifier les parametres**, trouver `node.exe` (ou le programme nomme dans EEM),
+  cocher **Prive** (et Public seulement si vous savez pourquoi), OK. S'il y a plusieurs lignes `node.exe` bloquees,
+  les supprimer ou les cocher.
+- **Autoriser l'acces demande les droits administrateur** : sur un compte standard, Windows demande le mot de passe d'un
+  administrateur ; sans lui, la regle n'est pas creee.
+- **Les notifications du pare-feu sont desactivees** (Securite Windows > Pare-feu > Parametres de notification), ou une
+  strategie d'entreprise les masque : Windows bloque en silence. Les reactiver, puis fermer/relancer le serveur.
+- **Reseau en profil « Public »** : la regle creee par la fenetre ne vaut que pour le profil choisi. Passer le reseau en
+  Prive (Parametres Windows > Reseau et Internet), ou cocher Public dans la liste des applications autorisees.
+- **Pare-feu tiers** (antivirus) : Windows ne montre rien ; autoriser le programme dans cet antivirus.
+- Verifier que le serveur ecoute bien pour le reseau : le launcher doit afficher des adresses `http://192.168...` a donner.
+  Un serveur lance sans `--lan` n'ecoute que sur 127.0.0.1 et ne declenche jamais la fenetre.
+
+---
+
 ## Host / Join attend indefiniment (plusieurs minutes)
 
 Cause historique (corrigee le 2026-10-01) : `connect()` repondait `ok` avant que

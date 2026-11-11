@@ -50,7 +50,7 @@ log file); how long is the operator's choice. Ask the operator to delete your da
 | `%LOCALAPPDATA%\EEM\.env` | optional settings you wrote yourself | delete the file |
 | `%LOCALAPPDATA%\EEM\intents\<profile>.json` | what the launcher asked Arma to do (role, server address) | delete the folder |
 | `%LOCALAPPDATA%\EEM\app-profile\` | the browser profile used for the app window (Edge or Chrome in app mode) | delete the folder |
-| `%LOCALAPPDATA%\EEM\` (settings, logs, `lan-server\` data) | launcher settings, logs, data of a session you host | delete the folder |
+| `%LOCALAPPDATA%\EEM\` (settings, logs, `lan-server\` data, `tools\cloudflared.exe` if you downloaded it) | launcher settings, logs, data of a session you host, the tunnel client | delete the folder |
 | `<Arma 3>\@EEM` | the mod | the uninstaller, or delete the folder |
 | Arma's own `.rpt` log files | EEM writes `[EEM]` lines (it can include the server address and your name) | delete as you like |
 
@@ -61,10 +61,12 @@ mod list (Steam Workshop / Arma launcher export files) to help you manage mods, 
 
 - Your chosen EEM server (TCP 8090 by default).
 - `127.0.0.1:8181`, the launcher page on your own PC, never exposed outside.
-- If you choose it: a tunnel (for example `cloudflared`) that exposes your server to the
-  internet. That is a third-party service with its own policy.
-- The installer, if you tick optional components, downloads them from their official
-  source (for example cloudflared from its GitHub release). It tells you before it does.
+- If you choose it (Settings > Network > Start tunnel): a Cloudflare quick tunnel through `cloudflared`, which exposes your
+  server to the internet. Traffic to your server then passes through Cloudflare, a third-party service with its own
+  policy; the address changes at every start. It only makes outbound connections.
+- `github.com` (and the GitHub hosts it redirects to), only when you click *Download cloudflared* in the launcher, or
+  tick it in the installer: the official release is downloaded and checked against a SHA-256 pinned in EEM. Nothing is
+  downloaded before you ask, and the launcher tells you the source and size first.
 
 ## 6. Children
 

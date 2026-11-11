@@ -6,22 +6,21 @@
 ; are the licence pages. The same STAGE\app\build\@EEM is copied into the Arma 3 folder as @EEM.
 ;
 ; The per-user, no-admin installer is dist\EEM-<v>-installer.exe (BetterInstaller); this one stays for
-; machine-wide installs and because it can do what BetterInstaller cannot: write into the Arma 3 folder and
-; add the firewall rule in one elevated run.
+; machine-wide installs and because it can do what BetterInstaller cannot: write into the Arma 3 folder in one
+; elevated run. It adds NO firewall rule: Windows shows its own "Allow access" dialog the first time you host.
 ;
 ; What it does
 ;   1. shows the Terms of Use and Privacy Policy (accept to continue; EN or FR following the Windows language);
 ;   2. finds Arma 3 (Bohemia key, Steam registry, every library in libraryfolders.vdf) and lets the user
 ;      browse when nothing is found;
 ;   3. installs the app + server to Program Files\EEM and the mod to <Arma 3>\@EEM;
-;   4. optional components, all OFF by default: Windows Firewall rule (TCP 8090), cloudflared (official release,
-;      SHA-256 checked), desktop shortcut;
+;   4. optional components, all OFF by default: cloudflared (official release,
+;      SHA-256 checked, from setupcloudflared.json), desktop shortcut;
 ;   5. Start menu shortcuts, Add/Remove Programs entry, uninstaller. Upgrading over 0.3.x removes stale files.
 ;
-; Silent install:  setup.exe /S /ACCEPT=1 /ARMA="D:\Games\Arma 3" [/FIREWALL=1] [/CLOUDFLARED=1] [/DESKTOP=0] /D=C:\Where\EEM
+; Silent install:  setup.exe /S /ACCEPT=1 /ARMA="D:\Games\Arma 3" [/CLOUDFLARED=1] [/DESKTOP=0] /D=C:\Where\EEM
 ;   /ACCEPT=1       you accept docs\legal\TERMS.md and PRIVACY.md. REQUIRED with /S: exit code 11 without it.
 ;   /ARMA=<dir>     explicit Arma 3 folder, skips detection.
-;   /FIREWALL=1     add the Windows Firewall rule (inbound TCP 8090, private and domain networks).
 ;   /CLOUDFLARED=1  download cloudflared into <install>\tools (needs internet).
 ;   /DESKTOP=0      no desktop shortcut (default: created).      /D= must be the LAST argument.
 ;   Without a usable Arma 3 folder a silent install skips the mod and says so in the log.
@@ -85,7 +84,7 @@ Var ArmaDir
 
 ; --- welcome
 !define MUI_WELCOMEPAGE_TITLE "EEM ${VERSION}"
-!define MUI_WELCOMEPAGE_TEXT "Eden Editor Multiplayer: several people edit the same Arma 3 mission in Eden, live.$\r$\n$\r$\nThis setup installs the EEM app and server and the @EEM mod, finds Arma 3, and offers the optional parts (firewall rule, cloudflared tunnel client).$\r$\n$\r$\nUnsigned test build: Windows SmartScreen will warn. Click Next to read the terms."
+!define MUI_WELCOMEPAGE_TEXT "Eden Editor Multiplayer: several people edit the same Arma 3 mission in Eden, live.$\r$\n$\r$\nThis setup installs the EEM app and server and the @EEM mod, finds Arma 3, and offers the optional parts (cloudflared tunnel client).$\r$\n$\r$\nUnsigned test build: Windows SmartScreen will warn. Click Next to read the terms."
 !insertmacro MUI_PAGE_WELCOME
 
 ; --- terms (accept to continue)
@@ -349,15 +348,6 @@ Section "EEM mod for Arma 3 (@EEM)" SecMod
   done:
 SectionEnd
 
-Section /o "Windows Firewall rule for the server (TCP 8090)" SecFw
-  SetRegView 64
-  ; private and domain networks only, for EEM.exe: other PCs on your network can join a session you host
-  nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="${FWRULE}"'
-  nsExec::ExecToLog 'netsh advfirewall firewall add rule name="${FWRULE}" dir=in action=allow protocol=TCP localport=8090 program="$INSTDIR\EEM.exe" profile=private,domain'
-  Pop $0
-  DetailPrint "Firewall rule (netsh exit code $0)"
-SectionEnd
-
 Section /o "cloudflared tunnel client (downloads about 53 MB)" SecCf
   SetRegView 64
   ; the same script the BetterInstaller setup offers: official GitHub release, SHA-256 pinned in the script
@@ -379,11 +369,6 @@ SectionEnd
 Function ApplyOptionalFlags
   ; the desktop shortcut is ON by default (/DESKTOP=0 turns it off); the other extras are OFF unless asked for
   ${GetParameters} $R0
-  ClearErrors
-  ${GetOptions} $R0 "/FIREWALL=" $R1
-  ${If} $R1 == "1"
-    !insertmacro SelectSection ${SecFw}
-  ${EndIf}
   ClearErrors
   ${GetOptions} $R0 "/CLOUDFLARED=" $R1
   ${If} $R1 == "1"
@@ -409,7 +394,6 @@ FunctionEnd
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
   !insertmacro MUI_DESCRIPTION_TEXT ${SecApp} "EEM.exe (launcher, server dashboard and session server in one file), the documentation and the legal texts."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecMod} "The Arma 3 mod, copied to <Arma 3>\@EEM. Start Arma with -mod=@EEM (the launcher does it for you)."
-  !insertmacro MUI_DESCRIPTION_TEXT ${SecFw} "Lets other PCs on your private network reach a session you host (inbound TCP 8090, for EEM.exe only). Off by default."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecCf} "Optional tunnel client to reach your server over the internet without opening a router port. Downloaded from Cloudflare's official release and verified. Off by default."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecDesk} "A shortcut to EEM on the desktop."
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
@@ -435,7 +419,7 @@ Section "Uninstall"
     RMDir /r "$0\@EEM"
   ${EndIf}
 
-  ; the firewall rule, if it was added (harmless when it was not)
+  ; a rule named like this was added by EEM 0.4.3 and earlier (harmless when absent); nsExec keeps it windowless
   nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="${FWRULE}"'
   Pop $0
 

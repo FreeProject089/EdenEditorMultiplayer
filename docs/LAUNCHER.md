@@ -210,7 +210,7 @@ short reason) and which one is in use:
 | Row | Server | Intent `serverUrl` |
 |---|---|---|
 | This PC | the one given by `--server` (default `http://127.0.0.1:8090`) | that URL |
-| Hosted on my PC | the launcher starts `node server/src/index.ts --lan --port N` as a managed child (admin token in the environment, not argv); stopped when you pick another server or the launcher exits | `http://127.0.0.1:N` for you; the **addresses to share** are listed in Settings > Network (`http://<ip>:N`) with the `netsh` firewall rule to run yourself |
+| Hosted on my PC | the launcher starts `node server/src/index.ts --lan --port N` as a managed child (admin token in the environment, not argv); stopped when you pick another server or the launcher exits | `http://127.0.0.1:N` for you; the **addresses to share** are listed in Settings > Network (`http://<ip>:N`) and a note: Windows shows its own "Allow access" dialog the first time (EEM adds no firewall rule and never elevates); the program it names is `node.exe` in the app (`runtime\node.exe`), `EEM.exe` for a single executable |
 | each saved server | a dedicated server you added | that URL (http or https) |
 
 *Add a server* takes one field: `host:8090`, `http(s)://` or `ws(s)://`. The line under it
@@ -222,8 +222,33 @@ saved, and selecting a saved server whose last probe failed asks once more befor
 Adding a server also selects it. Friends join a host by adding the address you give them.
 
 Routes: `GET /api/net`, `POST /api/net/lan {action:start|stop}`, `POST /api/net/probe {url}`,
-`POST /api/settings {netMode, remoteUrl, lanPort, autoEden}`. Settings > Network keeps what is
-about serving from this PC (port, start / stop, the addresses to share, the firewall line) and
+`POST /api/settings {netMode, remoteUrl, lanPort, autoEden}`.
+
+### Windows Firewall and the internet tunnel
+
+**Firewall.** EEM adds no rule and never elevates (no `netsh`, no PowerShell). In LAN mode the managed server
+(`process.execPath --lan`, bound to `0.0.0.0`) makes Windows show its "Allow access" dialog the first time; the
+launcher keeps the child alive while it waits (`lan-firewall`) and the UI says "Windows is asking: click Allow access". A
+read-only look at the rule store (`reg.exe query ...\SharedAccess\Parameters\FirewallPolicy\FirewallRules`, hidden, see
+`launcher/src/winfw.ts`) explains a dialog that never came: a **Cancel** earlier wrote a *block* rule, which suppresses it.
+`GET /api/firewall/status` returns `{exe, port, state: allowed|blocked|absent|unknown}`; `POST /api/firewall/open` starts
+`control.exe /name Microsoft.WindowsFirewall /page pageConfigureApps` (fixed argv, body ignored). The start-up step
+`firewall` is informational and never blocks the window.
+
+**Tunnel.** `launcher/src/tunnel.ts` downloads (explicit click only), verifies and runs cloudflared as a quick tunnel.
+One pin, `installer/bi/setup/cloudflared.json` (version, official GitHub URL, SHA-256), is read by this module and by
+`setup/get-cloudflared.ps1`; upgrade by changing the three fields together. The file lands in
+`%LOCALAPPDATA%\EEM\tools\cloudflared.exe` (the copy the installer puts in `<install>\tools` is found too); the SHA-256 is
+checked after the download and again before every spawn, and a copy that does not match is never run. Downloads use
+Node's `https`, follow redirects only to `github.com`, `objects.githubusercontent.com` and
+`release-assets.githubusercontent.com`, write a temporary file and rename it. Start runs
+`cloudflared tunnel --no-autoupdate --url http://127.0.0.1:<port>` (`shell:false`, `windowsHide:true`); the port is the
+launcher's own server port (settings), never a request's. The `https://<words>.trycloudflare.com` line on stderr gives the
+`wss://` address; the tunnel is killed when the launcher quits (also on the `--parent-pid` path). Routes, all behind the
+Origin lock and the CSRF token, none reading a URL, path or argument from the request: `GET /api/tunnel/status`,
+`POST /api/tunnel/download` (background job, progress in the status), `POST /api/tunnel/start`, `POST /api/tunnel/stop`.
+The status carries a `no-password` warning when the server does not require session passwords. Settings > Network keeps what is
+about serving from this PC (port, start / stop, the addresses to share, the firewall note and a button that opens Windows' own firewall settings, the internet tunnel) and
 the *open Eden automatically* preference. Every UI request has a time limit and ends in a
 visible error.
 

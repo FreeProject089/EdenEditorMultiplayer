@@ -113,7 +113,7 @@ function main() {
     'Start menu > EEM opens the app. The mod is copied to <Arma 3>\\@EEM by setup\\finish-setup.cmd',
     '(the last page of the installer runs it; run it again any time, e.g. after moving Arma).',
     'Host a session: Start menu > EEM Server, or EEM.exe --eem-server --host (TCP 8090).',
-    'Other PCs on your network: setup\\open-firewall.cmd (asks for administrator). Internet: setup\\get-cloudflared.cmd.',
+    'Other PCs on your network: Windows asks "Allow access" the first time you host (click Allow access). Internet: Settings > Network > Download cloudflared, or setup\\get-cloudflared.cmd.',
     'Before uninstalling: setup\\remove-mod.cmd removes <Arma 3>\\@EEM (the uninstaller cannot).',
     'Start Arma WITHOUT BattlEye (the mod is not signed). Never share admin.token.',
     'Legal: TERMS.md, PRIVACY.md (FR: *_FR.md), LICENSE.txt. Template texts, not legal advice.', ''].join('\r\n'));

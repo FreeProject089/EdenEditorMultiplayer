@@ -64,10 +64,12 @@ en local, pour vous aider a gerer vos mods.
 
 - Le serveur EEM choisi (TCP 8090 par defaut).
 - `127.0.0.1:8181`, la page du lanceur sur votre PC, jamais exposee.
-- Si vous le choisissez : un tunnel (par exemple `cloudflared`) qui expose votre serveur sur
-  internet. C'est un service tiers avec sa propre politique.
-- L'installateur, si vous cochez des composants facultatifs, les telecharge depuis leur
-  source officielle (par exemple cloudflared depuis sa release GitHub). Il vous le dit avant.
+- Si vous le choisissez (Parametres > Reseau > Demarrer le tunnel) : un tunnel rapide Cloudflare via `cloudflared`, qui expose
+  votre serveur sur internet. Le trafic vers votre serveur passe alors par Cloudflare, un service tiers avec sa propre
+  politique ; l'adresse change a chaque demarrage. Il ne fait que des connexions sortantes.
+- `github.com` (et les hotes GitHub vers lesquels il redirige), uniquement quand vous cliquez sur *Telecharger cloudflared*
+  dans le lanceur, ou le cochez dans l'installateur : la version officielle est telechargee et verifiee contre un SHA-256
+  fige dans EEM. Rien n'est telecharge avant votre demande, et le lanceur vous indique d'abord la source et la taille.
 
 ## 6. Enfants
 

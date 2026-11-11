@@ -31,6 +31,8 @@ const crypto = require('crypto');
 // The launcher's own log. Required, not imported, because this file is
 // executed directly by Node with type stripping (AGENTS section 3).
 const log = require('./logging.ts');
+const winfw: { check(port: number, exe: string): Promise<'allowed' | 'blocked' | 'absent' | 'unknown'>; openUi(): boolean } = require('./winfw.ts');
+const tunnelMod: { create(o: Record<string, unknown>): { status(): Promise<Record<string, unknown>>; startDownload(): { ok: boolean; error?: string }; start(port: number): Promise<{ ok: boolean; error?: string; detail?: string }>; stop(): boolean; isRunning(): boolean } } = require('./tunnel.ts');
 const fs = require('fs');
 const { spawn }: { spawn: typeof import('child_process').spawn } = require('child_process');
 const mods: {
@@ -123,10 +125,12 @@ interface LauncherOpts {
   rptDir?: string | null;
   /** Every Arma 3 install on the PC. Tests inject fake ones; production scans the drives. */
   armaInstalls?: () => { path: string; drive: string; version: string | null; steamMain: boolean; source: string }[];
-  /** Is there a Windows Firewall rule for EEM / the server port? Tests inject; production asks netsh. */
-  firewallCheck?: (port: number) => Promise<'present' | 'absent' | 'unknown'>;
-  /** Add the rule (self-elevating). Tests inject; production runs netsh through an elevated PowerShell. */
-  firewallAllow?: (port: number) => Promise<{ ok: boolean; detail: string }>;
+  /** Read-only look at the Windows Firewall rules for the server program. Tests inject; production reads the rule store with reg.exe (see winfw.ts). */
+  firewallCheck?: (port: number, exe: string) => Promise<'allowed' | 'blocked' | 'absent' | 'unknown'>;
+  /** Opens Windows' own "Allow an app through Windows Firewall" page. Tests inject; production starts control.exe. */
+  openFirewallUi?: () => boolean;
+  /** cloudflared tunnel: tests inject a pin, a fake downloader and a stub process; production uses the real ones. */
+  tunnel?: { pin?: { version: string; url: string; sha256: string; approxSizeMB: number } | null; toolsDir?: string; extraDirs?: string[]; download?: (url: string, dest: string, maxBytes: number, onBytes: (n: number) => void) => Promise<void>; spawn?: SpawnFn; platform?: string; startTimeoutMs?: number };
   /** Where the desktop shortcut goes (tests inject a temp folder and so also enable the route from source). */
   desktopDir?: string;
   /** How long the start-up check waits for the server to answer /health, ms. Default 10000. */
@@ -375,7 +379,6 @@ process.on('exit', () => { for (const f of cleanups) { try { f(); } catch (_) { 
 interface StartupStep { id: 'launcher' | 'firewall' | 'server'; state: 'pending' | 'ok' | 'fail' | 'action' | 'skipped'; detail: string }
 /** running: checking. ready: the window may show the app. blocked: a step failed or needs the person. */
 interface StartupState { phase: 'idle' | 'running' | 'ready' | 'blocked'; steps: StartupStep[]; forced: boolean }
-const FIREWALL_RULE = 'EEM server TCP 8090';
 const DEFAULT_PLAY_FLAGS = ['-noSplash', '-skipIntro', '-noPause', '-world=empty', '-editor'];
 
 function createLauncher(opts?: LauncherOpts): {
@@ -384,6 +387,7 @@ function createLauncher(opts?: LauncherOpts): {
   uiPoll: UiPoller;
   csrfToken: string;
   stopLan: () => boolean;
+  stopTunnel: () => boolean;
   startup: { run: () => Promise<StartupState>; state: () => StartupState };
 } {
   const o = opts || {};
@@ -898,7 +902,8 @@ function createLauncher(opts?: LauncherOpts): {
       warnings,
       mode: s.netMode, running, port, url: 'http://127.0.0.1:' + port,
       share: lanChild ? lanAddresses(port) : [],
-      firewall: 'netsh advfirewall firewall add rule name="EEM server" dir=in action=allow protocol=TCP localport=' + port,
+      // The program Windows will name in its "Allow access" dialog (node.exe in the app, EEM.exe in a single executable).
+      firewallExe: path.basename(process.execPath),
       remoteUrl: s.remoteUrl, serverUrl: config.serverUrl, autoEden: s.autoEden, edenDirect: s.edenDirect, edenWorld: s.edenWorld, windowed: s.windowed, activeServer: s.activeServer
     };
   }
@@ -929,7 +934,8 @@ function createLauncher(opts?: LauncherOpts): {
         sessions: typeof j.sessions === 'number' ? j.sessions : null,
         uptimeSec: typeof j.uptimeSec === 'number' ? j.uptimeSec : null,
         mode: typeof j.mode === 'string' ? j.mode : '',
-        auth: j.auth === true
+        auth: j.auth === true,
+        requirePassword: typeof j.requirePassword === 'boolean' ? j.requirePassword : null
       };
     } catch (e) {
       return { ok: false, status: 0, ms: Date.now() - t0, detail: e instanceof Error ? e.message : String(e) };
@@ -946,6 +952,46 @@ function createLauncher(opts?: LauncherOpts): {
     return true;
   }
   cleanups.add(stopLan);
+
+  // ---- cloudflared tunnel ------------------------------------------------------------------------------
+  // The pin (version, URL, SHA-256) is installer/bi/setup/cloudflared.json: the SAME file setup/get-cloudflared.ps1
+  // reads. Installed: <install>\setup\cloudflared.json (the bundle's __dirname is <install>\launcher\src).
+  const tunnelHome = (): string => o.eemHome || path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'EEM');
+  const appDir = (): string => {
+    const exe = process.env.EEM_APP_EXE || process.execPath;
+    const d = path.dirname(exe);
+    return path.basename(d).toLowerCase() === 'runtime' ? path.dirname(d) : d;
+  };
+  const tunnelOpts = o.tunnel || {};
+  const tunnelCtl = tunnelMod.create({
+    pin: tunnelOpts.pin,
+    pinFiles: [path.join(repoRoot, 'setup', 'cloudflared.json'), path.join(repoRoot, 'installer', 'bi', 'setup', 'cloudflared.json')],
+    toolsDir: tunnelOpts.toolsDir || path.join(tunnelHome(), 'tools'),
+    extraDirs: tunnelOpts.extraDirs || [path.join(appDir(), 'tools')],
+    download: tunnelOpts.download, spawn: tunnelOpts.spawn, platform: tunnelOpts.platform, startTimeoutMs: tunnelOpts.startTimeoutMs,
+    info: (m: string, d?: Record<string, unknown>) => log.info('launcher.' + m, d || {})
+  });
+  const stopTunnel = (): boolean => tunnelCtl.stop();
+  cleanups.add(stopTunnel);
+  /** The port the tunnel exposes: from the launcher's own settings, never from a request. Remote mode has no local server. */
+  function tunnelPort(): { ok: true; port: number } | { ok: false; error: string } {
+    const s = readSettings();
+    if (s.netMode === 'remote') return { ok: false, error: 'remote-mode' };
+    let port = s.lanPort;
+    if (s.netMode !== 'lan') { try { port = Number(new URL(config.serverUrl).port); } catch (_) { port = 0; } }
+    if (!Number.isInteger(port) || port < 1 || port > 65535) return { ok: false, error: 'no-local-server' };
+    return { ok: true, port };
+  }
+  async function tunnelView(): Promise<Record<string, unknown>> {
+    const v = await tunnelCtl.status();
+    const warnings: string[] = [];
+    const tp = tunnelPort();
+    if (v.state === 'up' && tp.ok) {
+      const info = await probeInfo('http://127.0.0.1:' + tp.port);
+      if (info.ok === true && info.requirePassword === false) warnings.push('no-password: anyone with this address can join a session that has no password');
+    }
+    return Object.assign(v, { port: tp.ok ? tp.port : 0, portError: tp.ok ? '' : tp.error, warnings });
+  }
 
   /** Start the bundled EEM server as a managed child, bound to the LAN. */
   async function startLan(): Promise<{ ok: boolean; error?: string; detail?: string }> {
@@ -1006,7 +1052,7 @@ function createLauncher(opts?: LauncherOpts): {
         // The child is alive but silent. On Windows that is almost always the firewall prompt (shown
         // behind other windows, or waiting for an administrator). Keep the child so a retry can just
         // wait again, instead of killing it and showing a raw error.
-        if (process.platform === 'win32') return { ok: false, error: 'lan-firewall', detail: 'waiting for Windows Firewall permission on port ' + port + ' (' + pr.detail + ')' };
+        if (process.platform === 'win32') return { ok: false, error: 'lan-firewall', detail: 'waiting for the Windows Firewall dialog: click Allow access (port ' + port + ', ' + pr.detail + ')' };
         stopLan();
         return { ok: false, error: 'lan-not-ready', detail: 'no answer on port ' + port + ' (' + pr.detail + ')' };
       }
@@ -2797,18 +2843,43 @@ function createLauncher(opts?: LauncherOpts): {
       json(res, 200, startupState);
       return;
     }
-    if (p === '/api/startup/firewall' && method === 'POST') {
-      const body = (await readBody(req)) as { action?: unknown };
+    // Windows Firewall: read-only status, and a button that opens Windows' own settings page. EEM never adds a rule.
+    if (p === '/api/firewall/status' && method === 'GET') {
       const s0 = readSettings();
-      if (body.action === 'skip') {
-        writeSettings({ firewallPrompted: true });
-      } else if (body.action === 'allow') {
-        const r = await firewallAllow(s0.netMode === 'lan' ? s0.lanPort : 8090);
-        if (!r.ok) { await runStartup(); setStep('firewall', 'action', r.detail + ' You can retry, or skip.'); json(res, 200, startupState); return; }
-        writeSettings({ firewallPrompted: true });
-      } else { json(res, 400, { error: 'bad-action' }); return; }
-      await runStartup();
-      json(res, 200, startupState);
+      const port = lanStartedPort || s0.lanPort;
+      let state: 'allowed' | 'blocked' | 'absent' | 'unknown' = 'unknown';
+      try { state = await firewallCheck(port, process.execPath); } catch (_) { /* unknown */ }
+      json(res, 200, { exe: path.basename(process.execPath), port, state, lan: !!lanChild });
+      return;
+    }
+    if (p === '/api/firewall/open' && method === 'POST') {
+      await readBody(req); // drained and ignored: nothing in the request decides what opens
+      json(res, 200, { ok: openFirewallUi() });
+      return;
+    }
+
+    // ---- cloudflared tunnel (no URL, path or argument is ever read from these requests) ----
+    if (p === '/api/tunnel/status' && method === 'GET') { json(res, 200, await tunnelView()); return; }
+    if (p === '/api/tunnel/download' && method === 'POST') {
+      await readBody(req);
+      const r = tunnelCtl.startDownload();
+      json(res, r.ok ? 200 : 409, Object.assign({ ok: r.ok }, r.ok ? {} : { error: r.error }, { tunnel: await tunnelView() }));
+      return;
+    }
+    if (p === '/api/tunnel/start' && method === 'POST') {
+      await readBody(req);
+      const tp = tunnelPort();
+      if (!tp.ok) { json(res, 409, { ok: false, error: tp.error, tunnel: await tunnelView() }); return; }
+      const pr = await probeServer('http://127.0.0.1:' + tp.port);
+      if (!pr.ok) { json(res, 409, { ok: false, error: 'server-not-running', detail: 'nothing answers on 127.0.0.1:' + tp.port, tunnel: await tunnelView() }); return; }
+      const r = await tunnelCtl.start(tp.port);
+      json(res, r.ok ? 200 : 502, Object.assign({ ok: r.ok }, r.ok ? {} : { error: r.error, detail: r.detail }, { tunnel: await tunnelView() }));
+      return;
+    }
+    if (p === '/api/tunnel/stop' && method === 'POST') {
+      await readBody(req);
+      tunnelCtl.stop();
+      json(res, 200, { ok: true, tunnel: await tunnelView() });
       return;
     }
 
@@ -2942,45 +3013,8 @@ function createLauncher(opts?: LauncherOpts): {
   let startupRun: Promise<StartupState> | null = null;
   const startupMs = o.startupMs || 10000;
 
-  /** netsh output (null when it failed). A named rule is judged by exit code, which does not depend on the Windows language. */
-  function netshOut(args: string[]): Promise<string | null> {
-    return new Promise((resolve) => {
-      try {
-        const cp = require('child_process') as typeof import('child_process');
-        cp.execFile('netsh', args, { windowsHide: true, timeout: 15000, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }, (err, out) => resolve(err ? null : String(out)));
-      } catch (_) { resolve(null); }
-    });
-  }
-  async function firewallCheckReal(port: number): Promise<'present' | 'absent' | 'unknown'> {
-    if (process.platform !== 'win32') return 'unknown';
-    // The rule open-firewall.ps1 adds, then the one the Server page tells to add, then any inbound rule naming an EEM exe or the port.
-    for (const n of [FIREWALL_RULE, 'EEM server']) {
-      if ((await netshOut(['advfirewall', 'firewall', 'show', 'rule', 'name=' + n])) !== null) return 'present';
-    }
-    const all = await netshOut(['advfirewall', 'firewall', 'show', 'rule', 'name=all', 'dir=in', 'verbose']);
-    if (all === null) return 'unknown';
-    if (/[\\/](EEM|eem-server)\.exe/i.test(all) || new RegExp('^\\S[^\\n]*:\\s*' + port + '\\s*$', 'm').test(all)) return 'present';
-    return 'absent';
-  }
-  function firewallAllowReal(port: number): Promise<{ ok: boolean; detail: string }> {
-    return new Promise((resolve) => {
-      if (process.platform !== 'win32') { resolve({ ok: false, detail: 'Windows only.' }); return; }
-      const pn = Math.floor(Number(port));
-      if (!(pn >= 1 && pn <= 65535)) { resolve({ ok: false, detail: 'Bad port.' }); return; }
-      const isSea = (() => { try { return require('node:sea').isSea() === true; } catch (_) { return false; } })();
-      // The program path is only used for the packaged EEM.exe: from source it would be node.exe.
-      const prog = (isSea || bundleFile()) ? ' program="' + String(process.execPath).replace(/["']/g, '') + '"' : '';
-      const netsh = 'advfirewall firewall add rule name="' + FIREWALL_RULE + '" dir=in action=allow protocol=TCP localport=' + pn + ' profile=private,domain' + prog;
-      const ps = "try { $p = Start-Process -FilePath netsh -ArgumentList '" + netsh.replace(/'/g, "''") + "' -Verb RunAs -Wait -PassThru -WindowStyle Hidden; exit $p.ExitCode } catch { exit 4 }";
-      try {
-        require('child_process').execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true, timeout: 120000 }, (err: (Error & { code?: number }) | null) => {
-          resolve(err ? { ok: false, detail: err.code === 4 ? 'Administrator permission was refused: nothing changed.' : 'netsh failed (' + String(err.code || err.message) + ').' } : { ok: true, detail: 'Rule added.' });
-        });
-      } catch (e) { resolve({ ok: false, detail: e instanceof Error ? e.message : String(e) }); }
-    });
-  }
-  const firewallCheck = o.firewallCheck || firewallCheckReal;
-  const firewallAllow = o.firewallAllow || firewallAllowReal;
+  const firewallCheck = o.firewallCheck || ((port: number, exe: string) => winfw.check(port, exe));
+  const openFirewallUi = o.openFirewallUi || (() => winfw.openUi());
 
   function setStep(id: StartupStep['id'], state: StartupStep['state'], detail: string): void {
     const st = startupState.steps.find((x) => x.id === id);
@@ -2994,16 +3028,18 @@ function createLauncher(opts?: LauncherOpts): {
     setStep('launcher', 'ok', 'http://127.0.0.1:' + config.port);
     setStep('firewall', 'pending', '');
     setStep('server', 'pending', '');
-    // 1. Firewall: a Windows question. Needed to host for other PCs; otherwise asked once.
+    // 1. Firewall: informational only, never blocks the window. EEM adds no rule: when the LAN server first listens,
+    //    Windows shows its own "Allow access" dialog. A rule check only explains a dialog that never came.
     const port = s.netMode === 'lan' ? s.lanPort : 8090;
+    const exeName = path.basename(process.execPath);
     if (process.platform !== 'win32' && !o.firewallCheck) setStep('firewall', 'skipped', 'not applicable');
-    else if (s.netMode !== 'lan' && s.firewallPrompted) setStep('firewall', 'skipped', 'not needed');
+    else if (s.netMode !== 'lan') setStep('firewall', 'skipped', 'not needed: only hosting for other PCs on this network uses it');
     else {
-      let fw: 'present' | 'absent' | 'unknown' = 'unknown';
-      try { fw = await firewallCheck(port); } catch (_) { /* unknown */ }
-      if (fw === 'present') setStep('firewall', 'ok', 'a rule allows EEM / TCP ' + port);
-      else if (fw === 'unknown') setStep('firewall', 'skipped', 'could not be checked');
-      else setStep('firewall', 'action', 'No Windows Firewall rule for EEM / TCP ' + port + '. It is only needed so other PCs can join a server hosted here. Allow it now (Windows asks for administrator rights), or skip.');
+      let fw: 'allowed' | 'blocked' | 'absent' | 'unknown' = 'unknown';
+      try { fw = await firewallCheck(port, process.execPath); } catch (_) { /* unknown */ }
+      if (fw === 'allowed') setStep('firewall', 'ok', 'Windows already allows ' + exeName);
+      else if (fw === 'blocked') setStep('firewall', 'skipped', 'a Windows Firewall rule BLOCKS ' + exeName + ' (a Cancel earlier): other PCs cannot join. Settings > Network > Open Windows Firewall settings');
+      else setStep('firewall', 'skipped', 'Windows will ask "Allow access" for ' + exeName + ': click Allow access');
     }
     // 2. Server: start the managed one in LAN mode, then wait for /health in every mode.
     let startErr = '';
@@ -3047,10 +3083,10 @@ function createLauncher(opts?: LauncherOpts): {
     openUrl,
     intervalMs: o.uiPollMs || 1000
   });
-  httpServer.on('close', () => { uiPoll.stop(); stopLan(); cleanups.delete(stopLan); });
+  httpServer.on('close', () => { uiPoll.stop(); stopLan(); stopTunnel(); cleanups.delete(stopLan); cleanups.delete(stopTunnel); });
   applyNetMode();
 
-  return { httpServer, config, uiPoll, csrfToken, stopLan: () => stopLan(), startup: { run: runStartup, state: () => startupState } };
+  return { httpServer, config, uiPoll, csrfToken, stopLan: () => stopLan(), stopTunnel: () => stopTunnel(), startup: { run: runStartup, state: () => startupState } };
 }
 
 /** What the Eden button needs from the launcher process. */
@@ -3258,7 +3294,7 @@ async function main(): Promise<void> {
 
   // The parsed port is passed in: config.port used to be a constant 8181, so the
   // browser the Eden button opened pointed at the wrong port for any --port.
-  const { httpServer, config, uiPoll, startup, stopLan: stopManagedServer } = createLauncher({ port });
+  const { httpServer, config, uiPoll, startup, stopLan: stopManagedServer, stopTunnel: stopManagedTunnel } = createLauncher({ port });
   // Sidecar of the Tauri app (app/): when the shell dies without saying goodbye, leave too (and take the managed LAN server along).
   const parentPid = parseInt(arg('--parent-pid', '') || '0', 10);
   if (parentPid > 0) {
@@ -3267,6 +3303,7 @@ async function main(): Promise<void> {
         if ((e as NodeJS.ErrnoException).code === 'EPERM') return;
         log.info('launcher.parent_gone', { parentPid });
         try { stopManagedServer(); } catch (_) { /* exiting */ }
+        try { stopManagedTunnel(); } catch (_) { /* exiting */ }
         process.exit(0);
       }
     }, 3000);
