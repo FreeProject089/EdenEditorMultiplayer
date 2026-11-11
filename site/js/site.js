@@ -261,12 +261,50 @@ if (moreEl && moreBtn && moreMenu) {
   moreMenu.addEventListener('click', function () { moreSet(false); });
 }
 var rv = D.querySelectorAll('.rv');
-if ('IntersectionObserver' in window && !RM) {
+if ('IntersectionObserver' in window) {
+  // Elements that enter together arrive in a short cascade; the delay is dropped afterwards so
+  // it never slows a hover transition.
   var io = new IntersectionObserver(function (es) {
-    es.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } });
-  }, { threshold: 0.12 });
+    var k = 0;
+    es.forEach(function (e) {
+      if (!e.isIntersecting) return;
+      var el = e.target; io.unobserve(el);
+      el.style.setProperty('--rvd', Math.min(k++, 6) * 80 + 'ms');
+      el.classList.add('rv-go'); void el.offsetWidth; el.classList.add('in');
+      setTimeout(function () { el.classList.remove('rv-go'); el.style.removeProperty('--rvd'); }, 1700);
+    });
+  }, { threshold: 0.1, rootMargin: '0px 0px -6% 0px' });
   rv.forEach(function (e) { io.observe(e); });
 } else rv.forEach(function (e) { e.classList.add('in'); });
+
+/* ---------- footer call: slow crossfading backdrop, loaded only when it nears the screen ---------- */
+(function () {
+  var band = D.querySelector('.fcta'); if (!band || !('IntersectionObserver' in window)) return;
+  var bg = D.createElement('div'); bg.className = 'fcta-bg'; bg.setAttribute('aria-hidden', 'true');
+  var la = D.createElement('i'), lb = D.createElement('i'); bg.appendChild(la); bg.appendChild(lb);
+  band.insertBefore(bg, band.firstChild);
+  var list = [], at = 0, top = la, t = 0, seen = false, started = false;
+  function put() {
+    if (!list.length) return;
+    var url = PFX + 'img/bg/' + list[at % list.length]; at++;
+    var im = new Image();
+    im.onload = function () { var nx = top === la ? lb : la; nx.style.backgroundImage = 'url("' + url + '")'; nx.classList.add('on'); top.classList.remove('on'); top = nx; };
+    im.src = url;
+  }
+  function tick() { clearTimeout(t); if (!seen || D.hidden) return; put(); t = setTimeout(tick, 11000); }
+  new IntersectionObserver(function (es) {
+    seen = es[0].isIntersecting;
+    if (seen && !started) {
+      started = true;
+      fetch(PFX + 'img/bg/slides.json').then(function (r) { return r.json(); }).then(function (j) {
+        list = (j.images || []).filter(function (f) { return /^[\w.\-]+$/.test(f); });
+        for (var k = list.length - 1; k > 0; k--) { var r = Math.floor(Math.random() * (k + 1)), x = list[k]; list[k] = list[r]; list[r] = x; }
+        tick();
+      }, function () { /* no list: the glow and the grid still carry the band */ });
+    } else if (seen) tick(); else clearTimeout(t);
+  }, { rootMargin: '300px 0px' }).observe(band);
+  D.addEventListener('visibilitychange', function () { if (seen && started) tick(); });
+})();
 
 /* ---------- phone tab bar: highlight the current page or section ---------- */
 var tabEls = D.querySelectorAll('#tabbar a');
@@ -360,8 +398,8 @@ function terrain(seed, pal) {
   return c.toDataURL('image/jpeg', 0.82);
 }
 if (!D.getElementById('topo')) return;
-var slidesEl = D.getElementById('slides'), slideEls = [], cur = 0, timer;
-function addSlide(url) { var d = D.createElement('div'); d.className = 'slide'; d._u = url; slidesEl.appendChild(d); slideEls.push(d); }
+var slidesEl = D.getElementById('slides'), heroEl = slidesEl.parentNode, slideEls = [], cur = -1, timer = 0, HOLD = 8000, paused = false, credits = {}, ctl = null;
+function addSlide(url, file) { var d = D.createElement('div'); d.className = 'slide'; d._u = url; d._f = file || ''; d.setAttribute('data-k', String(slideEls.length % 4)); slidesEl.appendChild(d); slideEls.push(d); }
 // Lazy: only the slide that is about to show (and the one after it) is ever downloaded.
 function loadSlide(i, cb) {
   var s = slideEls[i]; if (!s) return; if (s._ok) { if (cb) cb(); return; }
@@ -369,18 +407,61 @@ function loadSlide(i, cb) {
   var im = new Image(); im.onload = im.onerror = function () { s.style.backgroundImage = 'url("' + s._u + '")'; s._ok = true; var q = s._busy; s._busy = null; q.forEach(function (f) { if (f) f(); }); };
   im.src = s._u;
 }
-// Smooth crossfade: the incoming slide fades in ON TOP of the current one, which stays
-// fully visible underneath until the fade is over, so there is never a dark gap.
+// Crossfade: the incoming slide sharpens in ON TOP of the current one, which stays visible
+// underneath until the fade is over, so there is never a dark gap. Each slide drifts its own way.
 var zTop = 1, prev = -1;
 function show(i) {
   var s = slideEls[i]; if (!s) return;
-  s.style.zIndex = ++zTop; s.classList.remove('on'); void s.offsetWidth; s.classList.add('on');
-  var old = prev; prev = i;
-  if (old >= 0 && old !== i) setTimeout(function () { if (prev !== old) slideEls[old].classList.remove('on'); }, 4200);
+  s.style.zIndex = ++zTop; s.classList.remove('on'); void s.offsetWidth;
+  if (prev < 0) s.classList.add('first');
+  s.classList.add('on');
+  var old = prev; prev = i; cur = i;
+  if (old >= 0 && old !== i) setTimeout(function () { if (prev !== old) slideEls[old].classList.remove('on', 'first'); }, 2900);
+  paint();
+}
+function arm() { clearTimeout(timer); if (slideEls.length < 2 || paused || D.hidden) return; timer = setTimeout(function () { go(cur + 1); }, HOLD); }
+function go(n) {
+  clearTimeout(timer); n = (n + slideEls.length) % slideEls.length;
+  loadSlide(n, function () { show(n); loadSlide((n + 1) % slideEls.length); arm(); });
+}
+function pad(n) { return n < 10 ? '0' + n : String(n); }
+function paint() {
+  if (!ctl || cur < 0) return;
+  ctl.querySelector('.hcount b').textContent = pad(cur + 1);
+  ctl.querySelector('.hcount em').textContent = pad(slideEls.length);
+  var bar = ctl.querySelector('.hbar span'); bar.classList.remove('run'); void bar.offsetWidth; if (!paused) bar.classList.add('run');
+  var who = credits[slideEls[cur]._f] || '', c = ctl.querySelector('.hcred'), sep = ctl.querySelector('.hsep.s1');
+  c.classList.add('sw');
+  setTimeout(function () { c.querySelector('b').textContent = who; c.hidden = !who; sep.hidden = !who; c.classList.remove('sw'); }, 450);
+}
+function buildCtl() {
+  if (slideEls.length < 2 || ctl) return;
+  var ar = function (d) { return '<svg viewBox="0 0 8 12" width="8" height="12" aria-hidden="true"><path d="' + d + '" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>'; };
+  ctl = D.createElement('div'); ctl.className = 'hctl'; ctl.style.setProperty('--hold', HOLD + 'ms');
+  ctl.innerHTML = '<span class="hcred" hidden><svg viewBox="0 0 16 14" width="14" height="12" aria-hidden="true"><path d="M1.5 3.5h3l1-2h5l1 2h3v9h-13z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><circle cx="8" cy="7.8" r="2.6" fill="none" stroke="currentColor" stroke-width="1.4"/></svg><b></b></span><span class="hsep s1" hidden></span>' +
+    '<span class="hcount" aria-hidden="true"><b>01</b><span class="hbar"><span></span></span><em>01</em></span><span class="hsep"></span>' +
+    '<button type="button" class="hbtn" data-d="-1">' + ar('M6.5 1L1.5 6l5 5') + '</button>' +
+    '<button type="button" class="hbtn" data-d="0"><svg class="ic-pause" viewBox="0 0 10 12" width="10" height="12" aria-hidden="true"><path d="M2.5 1.5v9M7.5 1.5v9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><svg class="ic-play" viewBox="0 0 10 12" width="10" height="12" aria-hidden="true"><path d="M2 1.5l7 4.5-7 4.5z" fill="currentColor"/></svg></button>' +
+    '<button type="button" class="hbtn" data-d="1">' + ar('M1.5 1l5 5-5 5') + '</button>';
+  var fr = D.documentElement.lang === 'fr', bs = ctl.querySelectorAll('.hbtn');
+  bs[0].setAttribute('aria-label', fr ? 'Image précédente' : 'Previous image');
+  bs[1].setAttribute('aria-label', fr ? 'Mettre en pause le diaporama' : 'Pause the slideshow');
+  bs[2].setAttribute('aria-label', fr ? 'Image suivante' : 'Next image');
+  ctl.addEventListener('click', function (e) {
+    var b = e.target.closest ? e.target.closest('.hbtn') : null; if (!b) return;
+    var d = +b.getAttribute('data-d');
+    if (d === 0) { paused = !paused; ctl.classList.toggle('paused', paused); b.setAttribute('aria-pressed', String(paused)); if (paused) clearTimeout(timer); else { paint(); arm(); } }
+    else go(cur + d);
+  });
+  heroEl.appendChild(ctl);
+  // Swipe on touch screens.
+  var sx = null;
+  heroEl.addEventListener('touchstart', function (e) { sx = e.touches.length === 1 ? e.touches[0].clientX : null; }, { passive: true });
+  heroEl.addEventListener('touchend', function (e) { if (sx === null) return; var dx = e.changedTouches[0].clientX - sx; sx = null; if (Math.abs(dx) > 60) go(cur + (dx < 0 ? 1 : -1)); }, { passive: true });
+  D.addEventListener('visibilitychange', function () { if (!D.hidden && !paused) { paint(); arm(); } else clearTimeout(timer); });
 }
 function startShow() {
-  loadSlide(0, function () { show(0); loadSlide(1); }); if (slideEls.length < 2) return; // rotates even with reduced motion: only the zoom is dropped
-  timer = setInterval(function () { var n = (cur + 1) % slideEls.length; loadSlide(n, function () { cur = n; show(n); loadSlide((n + 1) % slideEls.length); }); }, 9000);
+  loadSlide(0, function () { show(0); loadSlide(1); arm(); });
 }
 // Real screenshots first. The list is also inlined so the page works opened from disk
 // (file:// blocks fetch); slides.json overrides it when served. Generated terrain is
@@ -389,12 +470,18 @@ var BG_FALLBACK = ['arma-a10-rockets.webp', 'arma-a10-strafe.webp', 'arma-apache
 function useList(list) {
   list = list.slice();
   for (var k = list.length - 1; k > 0; k--) { var r = Math.floor(Math.random() * (k + 1)), t = list[k]; list[k] = list[r]; list[r] = t; }
-  list.forEach(function (f) { if (/^[\w.\-]+$/.test(f)) addSlide('img/bg/' + f); });
+  list.forEach(function (f) { if (/^[\w.\-]+$/.test(f)) addSlide('img/bg/' + f, f); });
   if (!slideEls.length) [[3, 0], [17, 1], [41, 2]].forEach(function (a) { addSlide(terrain(a[0], a[1])); });
+  buildCtl();
   startShow();
 }
 fetch('img/bg/slides.json').then(function (r) { return r.json(); })
   .then(function (j) { useList(j.images || []); }, function () { useList(BG_FALLBACK); });
+// Who took each screenshot (data/credits.json); the name appears in the slideshow controls.
+fetch('data/credits.json').then(function (r) { return r.json(); }).then(function (j) {
+  (j.images || []).forEach(function (p) { (p.images || []).forEach(function (u) { credits[String(u).replace(/^.*\//, '')] = p.name; }); });
+  if (cur >= 0) paint();
+}, function () { /* no credits file: the controls simply show no name */ });
 
 if (window.EEM_TOPO_EXTERNAL || cv_ext()) return; /* site/js/topo.js draws the contours instead */
 function cv_ext() { var c = D.getElementById('topo'); return !c || c.getAttribute('data-ext') === '1'; }
