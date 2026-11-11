@@ -61,8 +61,15 @@ function submitOp(session: SessionState, op: Op, logFn?: (sessionId: string, op:
     return { status: 'duplicate', revision: session.opIdToRev.get(op.operationId) as number };
   }
   session.revision += 1;
-  const stamped: Op = Object.assign({}, op, { revision: session.revision });
-  delete stamped.v; delete stamped.kind;
+  // Whitelist, not Object.assign: validateOp bounds the known fields only, so an
+  // unknown top-level field (up to the 96 KB op cap, nested as deep as JSON allows)
+  // used to be persisted and rebroadcast verbatim (CWE-770 / CWE-674 on every
+  // client's parser). Unknown fields are ignored, as the v:1 contract says.
+  const stamped: Op = { operationId: op.operationId, clientId: op.clientId, sessionId: op.sessionId, revision: session.revision, entityId: op.entityId, type: op.type, timestamp: op.timestamp };
+  if (op.payload !== undefined) stamped.payload = op.payload;
+  if (op.baseRevision !== undefined) stamped.baseRevision = op.baseRevision;
+  if (op.branch !== undefined) stamped.branch = op.branch;
+  if (op.batch !== undefined) stamped.batch = op.batch;
   // A client cannot claim to have seen a revision that does not exist yet:
   // that would switch conflict detection off for its op.
   if (Number.isInteger(stamped.baseRevision) && (stamped.baseRevision as number) > session.revision - 1) {

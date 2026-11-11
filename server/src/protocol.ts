@@ -243,9 +243,28 @@ function missingMods(required: ModEntry[] | undefined, clientMods: ModEntry[] | 
   return (required || []).filter((r) => !have.has(String(r.name || '').toLowerCase()));
 }
 
+/** True when a parsed JSON value nests at most `max` levels. Iterative: a hostile 30000-deep array is
+ *  measured without recursing. Every legitimate client message is under 16 levels (an op payload is
+ *  limited to 12), so the envelope cap is 32. Before this check a deep array in a field the handler
+ *  coerces with String() (lock.request, branch.create, lobby.role) threw "Maximum call stack size
+ *  exceeded" from inside the handler: caught, but a CWE-674 on every code path that touches a field. */
+function jsonNestOk(root: unknown, max: number): boolean {
+  if (root === null || typeof root !== 'object') return true;
+  const stack: [unknown, number][] = [[root, 1]];
+  while (stack.length) {
+    const [v, d] = stack.pop() as [unknown, number];
+    if (d > max) return false;
+    if (Array.isArray(v)) { for (const x of v) if (x !== null && typeof x === 'object') stack.push([x, d + 1]); }
+    else if (v !== null && typeof v === 'object') { for (const k of Object.keys(v as object)) { const x = (v as Record<string, unknown>)[k]; if (x !== null && typeof x === 'object') stack.push([x, d + 1]); } }
+  }
+  return true;
+}
+const MAX_MSG_NEST = 32;
+
 /** Validate the wire envelope (v + kind). Returns an error code or null. */
 function validateEnvelope(msg: unknown): string | null {
   if (!isObject(msg)) return 'not-an-object';
+  if (!jsonNestOk(msg, MAX_MSG_NEST)) return 'too-deep';
   if (msg.v !== PROTOCOL_VERSION) return 'version-mismatch';
   if (!isNonEmptyString(msg.kind)) return 'missing-kind';
   if (!CLIENT_KINDS.has(msg.kind)) return 'unknown-kind';
@@ -372,7 +391,11 @@ function opCarriesCode(op: { type?: unknown; payload?: unknown }): boolean {
 function validatePayload(type: string, payload: unknown, inner?: boolean): string | null {
   if (payload === undefined) payload = {};
   if (type === 'entity.delete') {
-    return (isObject(payload) || Array.isArray(payload)) ? null : 'op-bad-payload';
+    // The payload of a delete is always {}: bound it anyway. It used to be accepted
+    // unchecked (a 30000-deep array was acked, logged and relayed to every client).
+    if (Array.isArray(payload)) return payload.length <= 16 && depthOk(payload, 4) ? null : 'op-bad-payload';
+    if (!isObject(payload)) return 'op-bad-payload';
+    return Object.keys(payload).length <= 16 && depthOk(payload, 4) ? null : 'op-bad-payload';
   }
   if (!isObject(payload)) return 'op-bad-payload';
   const p = payload as Record<string, unknown>;
@@ -384,6 +407,9 @@ function validatePayload(type: string, payload: unknown, inner?: boolean): strin
       // may not have it, so it is bounded and free of control characters.
       if (p.mod !== undefined && (!boundedString(p.mod, 64) || /[\x00-\x1f\x7f]/.test(p.mod))) return 'op-bad-payload';
       if (p.group !== undefined && (!boundedString(p.group, 128) || /[\x00-\x1f\x7f]/.test(p.group))) return 'op-bad-payload';
+      // wpIndex (additive, 0.4.5): where in its group's route a waypoint was inserted. An integer, so a
+      // fractional / huge / negative value is refused rather than silently clamped.
+      if (p.wpIndex !== undefined && !(typeof p.wpIndex === 'number' && Number.isInteger(p.wpIndex) && p.wpIndex >= 0 && p.wpIndex <= 9999)) return 'op-bad-payload';
       if (p.position !== undefined && !isVec3(p.position)) return 'op-bad-position';
       if (p.rotation !== undefined && !isVec3(p.rotation)) return 'op-bad-rotation';
       if (p.attrs !== undefined) {
@@ -463,7 +489,9 @@ function validateOp(op: unknown): string | null {
     if (!isNonEmptyString(op[f])) return `op-missing-${f}`;
     if ((op[f] as string).length > MAX_ID_LEN) return `op-too-long-${f}`;
   }
-  if (FORBIDDEN_KEYS.has(op.entityId as string)) return 'op-bad-entityId';
+  // Any name Object.prototype owns (toString, hasOwnProperty, valueOf, ...) would resolve to an
+  // inherited function in an entity map and get attributes written onto it (pentest P10).
+  if (FORBIDDEN_KEYS.has(op.entityId as string) || (op.entityId as string) in Object.prototype) return 'op-bad-entityId';
   if (!OP_TYPES.has(op.type as string)) return 'op-unknown-type';
   if (op.revision !== 0 && op.revision !== undefined) return 'op-revision-must-be-0';
   if (op.payload !== undefined && !isObject(op.payload) && !Array.isArray(op.payload)) return 'op-bad-payload';
@@ -503,6 +531,6 @@ module.exports = {
   validatePayload, FORBIDDEN_KEYS, opCarriesCode, isCodeKey, GEN_KEY_RE,
   ROLES, DEFAULT_PERMISSIONS, OP_PERMISSION,
   CODE_ALPHABET, CODE_RE, BRANCH_RE, MAX_PLAYERS_PER_SESSION,
-  validateEnvelope, validateOp, errorFrame, isObject, cleanText,
+  validateEnvelope, validateOp, jsonNestOk, errorFrame, isObject, cleanText,
   normalizeCode, validCode, validRole, validVisibility, sanitizeSettings, sanitizeModList, missingMods
 };

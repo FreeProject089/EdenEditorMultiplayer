@@ -21,6 +21,17 @@
     private _okSec = ["X", 1, "Scenario"] call EEM_fnc_attrAllowed;
     ["AT95b.missionGate", (_okArr isEqualTo true) && {(_okPref isEqualTo false)} && {(_okEem isEqualTo false)} && {(_okSec isEqualTo true)}, format ["array=%1 prefs=%2 eem=%3 scenario=%4", _okArr, _okPref, _okEem, _okSec]] call EEM_fnc_atCheck;
 
+    // AT95c - code-bearing mission attribute names are refused while code sync is off (same words as the
+    // server gate), and accepted while it is on; the previous state is restored.
+    private _ai95 = missionNamespace getVariable ["EEM_allowInit", false];
+    missionNamespace setVariable ["EEM_allowInit", false];
+    private _offCond = ["ModCondition", "true", "Scenario"] call EEM_fnc_attrAllowed;
+    private _offStmt = ["OnLoadStatements", "hint 'x'", "Scenario"] call EEM_fnc_attrAllowed;
+    missionNamespace setVariable ["EEM_allowInit", true];
+    private _onCond = ["ModCondition", "true", "Scenario"] call EEM_fnc_attrAllowed;
+    missionNamespace setVariable ["EEM_allowInit", _ai95];
+    ["AT95c.missionCodeGate", (_offCond isEqualTo false) && {(_offStmt isEqualTo false)} && {(_onCond isEqualTo true)}, format ["off: condition=%1 statements=%2, on: condition=%3", _offCond, _offStmt, _onCond]] call EEM_fnc_atCheck;
+
     // AT96 - the snapshot only holds plain data, and what it reads equals what it reads next time
     // (a poll that compared unequal on every pass would send the whole list every 2 s).
     private _s1 = call EEM_fnc_missionAttrSnap;

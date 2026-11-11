@@ -377,8 +377,8 @@ weakened to pass; closing a gap means fixing the server and deleting the entry.
 
 **It can fail**: run against `git archive HEAD server` (the server as committed
 before the hardening work) it reports 18 FAIL of 31; against the hardened working
-tree 29 pass, 1 is known-open (`P10`: `toString`/`hasOwnProperty` accepted as
-entity ids) and 1 advisory. A pentest that never failed would prove nothing. A
+tree (2026-11-11) 30 pass, 0 known-open (`P10`, `toString`/`hasOwnProperty` accepted as
+entity ids, was fixed in `validateOp`) and 1 advisory. A pentest that never failed would prove nothing. A
 pass means these inputs were handled, not that other flaws do not exist.
 
 ## 5e. Click tests and the live test with the real game

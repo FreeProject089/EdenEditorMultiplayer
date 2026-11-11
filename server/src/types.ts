@@ -201,6 +201,8 @@ export interface MissionEntity {
   mod?: string;
   /** A waypoint: uuid of the group it belongs to (additive field). */
   group?: string;
+  /** A waypoint: dense rank 0..n-1 in the route of its group (additive, 0.4.5). Not part of the digest. */
+  wpIndex?: number;
   deleted?: boolean;
   rev?: number;
 }
@@ -406,6 +408,7 @@ export interface WsClientLike {
   inbox: WsMessage[];
   connect(port: number, path?: string): Promise<void>;
   send(obj: WsMessage): void;
+  sendText(text: string): void;
   next(timeoutMs?: number): Promise<WsMessage>;
   nextKind(kind: string, timeoutMs?: number): Promise<WsMessage>;
   close(): void;

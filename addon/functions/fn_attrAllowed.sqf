@@ -46,6 +46,9 @@
             if ((_lk find "code") >= 0) then { _bad = true; };
             if ((_lk find "expression") >= 0) then { _bad = true; };
             if ((_lk find "script") >= 0) then { _bad = true; };
+            // The server gate (isCodeKey, protocol.ts) is word based: it also covers statement(s), condition,
+            // onActivation, onLoad ... which the substrings above miss. Same rule on both sides.
+            if ([_key] call EEM_fnc_isCodeKey) then { _bad = true; };
         };
         _res = (_okSec && {_okVal} && {!_bad});
         if (!_res) then {

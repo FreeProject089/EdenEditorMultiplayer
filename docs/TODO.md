@@ -165,3 +165,39 @@ bug report devient un fichier à joindre.
 - **Ne pas relancer deux Arma sur un PC** en espérant que ça tienne (§4.24).
 - **Ne pas committer de secret ni signer** sans demande explicite.
 - **Ne pas optimiser les chemins chauds avant d'avoir mesuré** (§4).
+
+---
+
+## 3. Audit de synchronisation et de sécurité du 2026-11-11 (preuves dans `docs/SYNC.md` et `docs/SECURITY_TRACKING.md`)
+
+Rien de ce qui suit n'a tourné dans Arma : seuls les tests Node et les linters ont tourné.
+
+### 3a. Écarts de synchronisation, par ordre d'impact
+
+| # | Écart | Preuve | Coût estimé |
+|---|---|---|---|
+| 1 | **Insertion de waypoint au milieu d'un parcours** : l'ordre est correct côté serveur (`wpIndex`) et au resync, mais les pairs en direct et un joiner par le journal d'ops ajoutent en fin de liste. Eden n'a pas d'appel « insérer à l'index » ; le seul moyen est de supprimer puis recréer la fin du parcours (liens et attributs à rejouer). La lecture de l'ordre côté Eden (`fn_wpRouteIndex`, ordre de `all3DENEntities select 4`) n'est pas mesurée | `docs/PROTOCOL.md` addendum, `tests/waypoint_order.test.ts` | 1 à 2 jours, dont un run Arma pour mesurer l'ordre de `all3DENEntities` |
+| 2 | **Annuler la suppression** d'un objet ne restitue ni les attributs `a.*` (inventaire, tenue), ni l'appartenance au groupe ; pour un **waypoint**, le `create` inverse n'a pas de groupe et est refusé | `fn_invertOp.sqf` (`entity.delete`), `fn_makeDeleteOp.sqf`, `fn_applyCreateWaypoint.sqf` | 1 jour : mémoriser groupe, `wpIndex` et attributs génériques dans la préimage |
+| 3 | **Équipage d'un véhicule** (conducteur, cargo) : rien dans le code | aucun résultat pour crew / driver / cargo | 1 à 2 jours, dont la recherche de l'API Eden (une mesure Arma d'abord) |
+| 4 | **Commentaires Eden** : pas de kind capturé | `EEM_kindsList` n'a pas de Comment | 0,5 jour |
+| 5 | **Calques** : seuls les objets, au premier niveau ; ni groupes, waypoints, triggers, marqueurs, ni calques imbriqués, ni calque vide, ni renommage | `fn_layerPath.sqf`, `fn_layerApply.sqf` | 1 jour |
+| 6 | **Liens sans extrémité objet ni waypoint** (module vers module, trigger vers module) : `fn_connRaw` ne liste que les objets et les waypoints. Élargir change le digest, donc à mesurer | `fn_connRaw.sqf` | 0,5 jour + un run Arma |
+| 7 | **Annuler / rétablir** un changement de type, de type de waypoint ou d'attribut de mission : « cannot be inverted » | `fn_invertOp.sqf` (`default`) | 0,5 jour |
+| 8 | `x.leader`, `baseColor`, `brush` : acceptés par le serveur mais aucun test ne les nomme | grep des tests | 0,5 jour |
+| 9 | Le digest ne couvre ni l'ordre des waypoints, ni `x.*`, ni `a.*`, ni les attributs de mission : une divergence là n'est pas détectée | `docs/SYNC.md` | 1 jour (les deux côtés doivent calculer la même ligne) |
+
+### 3b. Fonctionnalités manquantes (seulement celles dont le dépôt porte la preuve)
+
+Par ordre de priorité :
+
+1. Remesurer l'autotest dans Eden pour 0.4.4 et 0.4.5 (`AT95a` à `AT97`, `AT95c`) : aucune mesure depuis 0.4.1.
+2. « Qui a bougé quoi » : historique par auteur et sélection colorée par auteur (déjà en §2 ci-dessus ; `clientId` et `timestamp` sont déjà sur chaque op).
+3. Test à deux joueurs réels du fantôme live et de la synchronisation d'inventaire (§4.24 d'`AGENTS.md` : il faut deux PC).
+4. Corrélation par identifiant de requête pour les actions du panneau (en cours, §1 ci-dessus).
+5. Langues au-delà de EN / FR ; journaux client structurés (`AGENTS.md` §6b, point 6).
+6. Plafond sur le nombre de clés d'attribut de mission avant d'ouvrir des sessions publiques (`docs/SECURITY_TRACKING.md`, EEM-S06).
+7. Le jeton d'admin n'est plus accepté dans l'URL (`P23`, advisory).
+
+### 3c. À vérifier à la main dans Arma (liste de l'agent, à jouer par l'utilisateur)
+
+Voir le rapport de cette passe : insertion d'un waypoint au milieu, attributs d'environnement (date, brouillard), `AT95c`.

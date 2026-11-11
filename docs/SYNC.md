@@ -103,3 +103,45 @@ an extra entity on which this client has an op of its own is kept (it may be a
 create still in flight); the heal aborts if the client moved past the verified
 revision while paging (the next verify retries); one heal per 30 s on the client
 and one digest walk per 5 s per client on the server.
+
+## Coverage matrix: what is synced, per item (audit of 2026-11-11, version 0.4.5 work)
+
+Method: read the capture code (`fn_captureDiff`, `fn_makeCreateOp`, `fn_makeUpdateOps`, `fn_genCapture`,
+`fn_captureConns`, `fn_connRaw`, `fn_missionAttrSnap`), the apply code (`fn_applyDispatch` and its
+`fn_apply*`), `fn_invertOp`, `fn_resyncApply`, and the server (`protocol.ts`, `snapshots.ts`). **Nothing here has been
+run in Arma since 0.4.4**: "tested" below means a Node test with simulated clients (the server side), and "code"
+means read from the SQF only. The Eden engine behaviour behind each SQF path is UNVERIFIED until the next `test_game`.
+
+Columns: **captured** (the sender emits an op), **applied** (a receiver writes it into Eden), **server** (accepted,
+folded and relayed), **late join** (a joiner reaching it by the ops tail or by `sync.full`).
+
+| Item | Captured | Applied | Server | Late join | Evidence / gap |
+|---|---|---|---|---|---|
+| Object create / delete / move / rotate | code | code | tested (`sync.test.ts`, `functional_server.test.ts`) | ops tail, tested server side | AT run 2026-10-06 covered it in Arma |
+| Group create (side, id, combat mode, behaviour, formation, speed) | code (`x.*`) | code | tested (`coverage_sync.test.ts`) | ops tail | |
+| Group membership (unit -> group) | code, `Group` link via `captureConns`, sources are objects and waypoints only | code (`applyConnAdd`, auto-group adoption) | tested (`sync.test.ts`) | links replayed after creates | undo of a delete does not restore it, see below |
+| Group leader | code (`x.leader`) | code, `selectLeader` UNVERIFIED, parked until member | accepted as `x.*` (no dedicated test) | ops tail | GAP: no test names `x.leader` |
+| Unit in a vehicle (crew / cargo slot) | **no** | **no** | n/a | n/a | **GAP**: no code mentions crew, driver or cargo. Cost in TODO.md |
+| Waypoint create, class, position | code | code (`applyCreateWaypoint`, parked until the group exists) | tested | ops tail | |
+| Waypoint **route order** (insert in the middle) | code, `wpIndex` (new, `fn_wpRouteIndex`, order read UNVERIFIED) | **append only** on live peers and on the ops tail; **route order on resync** (`fn_resyncApply` sorts by rank) | tested: `waypoint_order.test.ts` (fold, validation, `sync.full` carries the rank) | ops tail appends | **LIMIT**: Eden has no insert-at-index call; not in the digest. Cost of a true live insert in TODO.md |
+| Waypoint type change | code (`entity.type waypointType`) | code (`applyWpType`) | tested (`coverage_sync.test.ts`) | folded into the class | |
+| Waypoint attributes (radius, timeout, speed, behaviour, condition, onActivation, script) | code (`x.*`, `a.*`) | code | tested; code ones gated by `allowInit` | ops tail | |
+| Waypoint links (activation, sync) | code, source = waypoint | code | tested (`coverage_sync.test.ts`) | links replayed | |
+| Trigger create, area, activation, owner, type, timeout | code (`x.*`) | code | accepted, `TriggerOwner` link tested (`sync.test.ts`) | ops tail | |
+| Trigger / module / trigger-to-trigger links with **no object or waypoint end** | **no**: `connRaw` lists objects and waypoints only | n/a | n/a | n/a | **GAP** (a link seen from a unit or waypoint is captured). Changing the source set also changes the digest, so it needs an Arma run |
+| Module (Logic) create, arguments | code (`a.*` from the config walk) | code | tested (`generic_attrs.test.ts`) | ops tail | module-to-module sync links: same gap as above |
+| Marker create, text, size, shape (`markerType`), brush, colour, alpha, direction | code (`x.*` + rotation) | code | accepted (`sync.test.ts` creates markers); no test names `baseColor`, `brush` | ops tail | colour/brush read from code only |
+| Object special states (simulation, hidden, damage, skill, inventory, loadout, textures) | code, generic `a.*` from `Cfg3DEN >> Object >> AttributeCategories` | code (`genWrite`, spec-gated) | tested (`generic_attrs.test.ts`, `sync_multi.test.ts`) | ops tail | each name depends on the installation's config; see `fn_attrAudit` |
+| Layers: object in a layer | code (`a._layer`, top level only, objects only) | code (`layerApply`, UNVERIFIED `add3DENLayer`) | tested (`generic_attrs.test.ts`) | ops tail | **GAP**: groups, waypoints, triggers, markers in layers; nested layers; empty layers; layer rename |
+| Comments (Eden Comment entities) | **no** | **no** | `Comment` is a legal `kind` on the wire | n/a | **GAP** |
+| Mission attributes (date, time, weather, fog, wind, scenario, multiplayer, mod sections) | code, config walk + 2 s poll (`missionPoll`) | code (`applyMissionAttr`, `attrAllowed`) | tested (`coverage_sync.test.ts`) | `mission` map of the state | `Preferences` and `EEM_*` never travel |
+| Mission code attributes (Scenario Init, ...) | only while code sync is on | same | `allowInit` gate, `opCarriesCode` | same | client gate now also uses the word list of the server (this audit) |
+| Delete, then undo / redo | code | code | tested for the wrapper (`security_server.test.ts`, `sync.test.ts`) | n/a | **GAP**: the inverse of a delete recreates name, description, init, `x.*` only: no `a.*` (inventory, loadout), no group link, and for a **waypoint no group**, so it is refused (`applyCreateWaypoint REFUSED ... no group uuid`) |
+| Undo / redo of a type change, a waypoint type change, a mission attribute | **no inverse** (`fn_invertOp` default) | n/a | n/a | n/a | **GAP**, reported as "cannot be inverted" |
+| Undo / redo of create, transform, name / description / init, `a.*`, `x.*`, links | code | code | tested | n/a | `x.*` / `a.*` need a pre-edit value |
+| Desync detection | digest of objects, groups, waypoints, markers, links | heal re-applies | tested (`sync.test.ts`) | n/a | the digest covers class, position, rotation, name, description and links; **not** route order, `x.*`, `a.*`, mission attributes |
+| First edit after a join (0.4.4) | code (baseline adoption fix) | n/a | n/a | n/a | structural only |
+
+What this audit fixed: the waypoint route order on the server and on resync (`wpIndex`), the client mission-attribute code gate
+(it missed `condition`, `statements`, `onLoad`... which the server gate covers: added to `fn_attrAllowed` through
+`fn_isCodeKey`, check `AT95c.missionCodeGate`). The rest is in `docs/TODO.md` with a cost.
