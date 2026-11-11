@@ -4,6 +4,7 @@
 // bucket (message rate). Kept apart from server.ts so they can be unit tested
 // without sockets.
 const nodeCrypto = require('crypto');
+const nodeNet = require('net');
 
 /** Constant-time string equality. Both sides are digested first, so neither
  *  the content nor the LENGTH of the secret leaks through timing. */
@@ -89,4 +90,47 @@ class TokenBucket {
   }
 }
 
-module.exports = { safeEqual, newToken, hashToken, tokenMatches, FailLimiter, TokenBucket };
+// ---- "really local" request test (CWE-290 / CWE-306) ----------------------------------------------------
+// A reverse tunnel (cloudflared, ngrok, a proxy on the same machine) connects to the loopback server from
+// 127.0.0.1, so "the peer is loopback" no longer means "the person is at this PC". With no admin token the
+// server used to treat every request as the operator's. A request is really local only when the socket is
+// loopback AND the Host header names loopback AND no proxy header is present. A tunnel adds those headers
+// itself and cannot be told to drop them, and a browser page on another site cannot forge the Host.
+const PROXY_HEADERS = ['cf-connecting-ip', 'cf-ray', 'cf-visitor', 'cf-ipcountry', 'x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto', 'forwarded', 'x-real-ip', 'true-client-ip'];
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '::1']);
+function isLoopbackAddr(a: unknown): boolean {
+  if (typeof a !== 'string') return false;
+  const x = a.toLowerCase();
+  return x === '::1' || x === '127.0.0.1' || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(x) || /^::ffff:127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(x);
+}
+function hostnameOf(h: unknown): string {
+  const v = Array.isArray(h) ? h[0] : h;
+  if (typeof v !== 'string') return '';
+  const s = v.trim().toLowerCase();
+  if (s.startsWith('[')) { const e = s.indexOf(']'); return e > 0 ? s.slice(1, e) : ''; }
+  return s.replace(/:\d+$/, '');
+}
+interface ReqLike { socket?: { remoteAddress?: string }; headers: Record<string, string | string[] | undefined> }
+function hasProxyHeader(req: ReqLike): boolean {
+  for (const h of PROXY_HEADERS) if (req.headers[h] !== undefined) return true;
+  return false;
+}
+function reallyLocal(req: ReqLike): boolean {
+  if (!req || !req.socket || !isLoopbackAddr(req.socket.remoteAddress)) return false;
+  if (!LOCAL_HOSTS.has(hostnameOf(req.headers.host))) return false;
+  return !hasProxyHeader(req);
+}
+/** Key for per-client limiters. The socket address, except behind a tunnel on this machine (loopback
+ *  socket + proxy headers): then the first cf-connecting-ip value if it is an IP literal, else one shared
+ *  "proxied" bucket. The headers are never believed on a non-loopback socket. */
+function clientKey(req: ReqLike): string {
+  const ra = (req && req.socket && req.socket.remoteAddress) || '?';
+  if (!isLoopbackAddr(ra) || !hasProxyHeader(req)) return ra;
+  const h = req.headers['cf-connecting-ip'];
+  const v = (Array.isArray(h) ? h[0] : h);
+  const first = typeof v === 'string' ? v.split(',')[0].trim() : '';
+  if (first && first.length <= 45 && nodeNet.isIP(first) !== 0) return 'tun:' + first.toLowerCase();
+  return 'tun:unknown';
+}
+
+module.exports = { safeEqual, newToken, hashToken, tokenMatches, FailLimiter, TokenBucket, isLoopbackAddr, reallyLocal, clientKey, hasProxyHeader };

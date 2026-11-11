@@ -106,7 +106,8 @@ interface LauncherOpts {
   adminTokenDir?: string;
   /** Puts text on the clipboard. Tests inject a recorder; production uses clip / pbcopy / xclip. */
   copyText?: (text: string) => boolean;
-  /** Where "Report a problem" writes its zip. Default %LOCALAPPDATA%\EEMeports. */
+  /** Where "Report a problem" writes its zip. Default %LOCALAPPDATA%\EEM
+eports. */
   reportsDir?: string;
   /** Where the crash marker lives. Default %LOCALAPPDATA%\EEM. */
   eemHome?: string;
@@ -965,7 +966,7 @@ function createLauncher(opts?: LauncherOpts): {
   const tunnelOpts = o.tunnel || {};
   const tunnelCtl = tunnelMod.create({
     pin: tunnelOpts.pin,
-    pinFiles: [path.join(repoRoot, 'setup', 'cloudflared.json'), path.join(repoRoot, 'installer', 'bi', 'setup', 'cloudflared.json')],
+    pinFiles: [path.join(repoRoot, 'setup', 'cloudflared.json'), path.join(appDir(), 'setup', 'cloudflared.json'), path.join(repoRoot, 'installer', 'bi', 'setup', 'cloudflared.json')],
     toolsDir: tunnelOpts.toolsDir || path.join(tunnelHome(), 'tools'),
     extraDirs: tunnelOpts.extraDirs || [path.join(appDir(), 'tools')],
     download: tunnelOpts.download, spawn: tunnelOpts.spawn, platform: tunnelOpts.platform, startTimeoutMs: tunnelOpts.startTimeoutMs,
@@ -977,7 +978,8 @@ function createLauncher(opts?: LauncherOpts): {
   function tunnelPort(): { ok: true; port: number } | { ok: false; error: string } {
     const s = readSettings();
     if (s.netMode === 'remote') return { ok: false, error: 'remote-mode' };
-    let port = s.lanPort;
+    // The port the running managed server listens on, not the setting it may have been started under.
+    let port = (lanChild && lanStartedPort) ? lanStartedPort : s.lanPort;
     if (s.netMode !== 'lan') { try { port = Number(new URL(config.serverUrl).port); } catch (_) { port = 0; } }
     if (!Number.isInteger(port) || port < 1 || port > 65535) return { ok: false, error: 'no-local-server' };
     return { ok: true, port };
@@ -2872,6 +2874,11 @@ function createLauncher(opts?: LauncherOpts): {
       if (!tp.ok) { json(res, 409, { ok: false, error: tp.error, tunnel: await tunnelView() }); return; }
       const pr = await probeServer('http://127.0.0.1:' + tp.port);
       if (!pr.ok) { json(res, 409, { ok: false, error: 'server-not-running', detail: 'nothing answers on 127.0.0.1:' + tp.port, tunnel: await tunnelView() }); return; }
+      // A tunnel reaches the server from 127.0.0.1. A server with no admin token treats that as its operator
+      // (older servers fully; current ones only if the request is "really local"), so it is never exposed.
+      // The server the launcher starts always has a token (startLan mints one): this is a standalone one.
+      const ti = await probeInfo('http://127.0.0.1:' + tp.port);
+      if (ti.ok === true && ti.auth !== true) { json(res, 409, { ok: false, error: 'server-no-admin-token', detail: 'the server on 127.0.0.1:' + tp.port + ' has no admin token', tunnel: await tunnelView() }); return; }
       const r = await tunnelCtl.start(tp.port);
       json(res, r.ok ? 200 : 502, Object.assign({ ok: r.ok }, r.ok ? {} : { error: r.error, detail: r.detail }, { tunnel: await tunnelView() }));
       return;

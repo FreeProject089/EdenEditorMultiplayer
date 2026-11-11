@@ -79,6 +79,10 @@ function stageSidecar() {
   fs.mkdirSync(path.join(stage, 'docs'), { recursive: true });
   for (const f of fs.readdirSync(path.join(root, 'docs'))) if (f.endsWith('.md')) fs.copyFileSync(path.join(root, 'docs', f), path.join(stage, 'docs', f));
   fs.copyFileSync(path.join(root, 'version.json'), path.join(stage, 'version.json'));
+  // The tunnel pin (cloudflared.json) is read by launcher/src/index.ts from <base>/setup (base = the stage); without it the
+  // Tauri build could never offer the cloudflared download.
+  fs.mkdirSync(path.join(stage, 'setup'), { recursive: true });
+  fs.copyFileSync(path.join(root, 'installer', 'bi', 'setup', 'cloudflared.json'), path.join(stage, 'setup', 'cloudflared.json'));
 }
 
 function cargoCmd() {

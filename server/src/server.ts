@@ -137,13 +137,15 @@ const { activityFeed, authorStats, historyView }: {
   activityFeed(session: SessionState, limit: number, nameOf: (clientId: string) => { name: string; role: string }): unknown[];
   authorStats(session: SessionState, nameOf: (clientId: string) => { name: string; role: string }): unknown[];
 } = require('./activity.ts');
-const { safeEqual, newToken, hashToken, tokenMatches, FailLimiter, TokenBucket }: {
+const { safeEqual, newToken, hashToken, tokenMatches, FailLimiter, TokenBucket, reallyLocal, clientKey }: {
   safeEqual(a: unknown, b: unknown): boolean;
   newToken(): string;
   hashToken(token: string): string;
   tokenMatches(token: unknown, tokenHash: string | undefined): boolean;
   FailLimiter: new (max: number, windowMs: number) => { allowed(key: string): boolean; fail(key: string): void; reset(key: string): void };
   TokenBucket: new (perSec: number, burst: number) => { take(): boolean };
+  reallyLocal(req: unknown): boolean;
+  clientKey(req: unknown): string;
 } = require('./limits.ts');
 import type {
   ClientRecord, EventLogEntry, MissionState, ModEntry, Op, Permissions, PresenceEntry, PublicLobby,
@@ -309,6 +311,8 @@ class Peer {
   pdelta = false;
   /** Presence sequence this peer is known to hold (-1: needs a full state). */
   pdBase = -1;
+  /** The request really came from this PC (loopback socket and Host, no proxy header), see limits.reallyLocal. */
+  local = false;
 
   constructor(socket: SocketLike) {
     this.socket = socket;
@@ -1201,7 +1205,7 @@ function createServer(opts?: ServerOpts): {
             // way in is that token. On an open server (no admin token) a slot
             // nobody has touched for HOST_RECLAIM_MS may be reclaimed, so a
             // crashed host is not locked out for good.
-            const staleSlot = !adminToken && (Date.now() - (prev.lastSeen || 0)) > HOST_RECLAIM_MS;
+            const staleSlot = !adminToken && peer.local && (Date.now() - (prev.lastSeen || 0)) > HOST_RECLAIM_MS;
             if ((prev.role === 'host' || prev.role === 'admin') && !staleSlot) {
               peer.send({ v: 1, kind: 'error', code: 'resume-token-required', detail: 'a host/admin slot needs its resumeToken' });
               logEvent('join-denied', 'resume-token-required', sess.sessionId, clientId);
@@ -1827,7 +1831,7 @@ function createServer(opts?: ServerOpts): {
         // and it handed the session's join code to whoever asked.)
         const callerSession = peer.sessionId ? sessionsMap.get(peer.sessionId) : undefined;
         const callerPriv = !!(callerSession && isPrivileged(callerSession, memberId(peer, callerSession)));
-        const authed = adminToken ? safeEqual(msg.adminToken, adminToken) : callerPriv;
+        const authed = adminToken ? safeEqual(msg.adminToken, adminToken) : (callerPriv && peer.local);
         if (!authed) {
           peer.send({ v: 1, kind: 'error', code: 'admin-denied', detail: 'client.join needs the admin token' });
           logEvent('client-join', 'denied', '', peer.clientId);
@@ -2433,7 +2437,7 @@ function createServer(opts?: ServerOpts): {
 
   /** Constant-time token check for the privileged `?all=1` listing. */
   const isAdmin = (req: import('http').IncomingMessage): boolean => {
-    if (!adminToken) return true; // no token configured: already fully open
+    if (!adminToken) return reallyLocal(req); // no token: open only to a request that is really local (not a tunnel)
     const h = req.headers['x-eem-admin'];
     const given = Array.isArray(h) ? h[0] : h;
     return safeEqual(given, adminToken);
@@ -2448,7 +2452,7 @@ function createServer(opts?: ServerOpts): {
   function runAs(session: SessionState, actorId: string, msg: Record<string, unknown>, forward: boolean): WsMessage[] {
     const outbox: WsMessage[] = [];
     const vp = new Peer({ write() {}, destroy() {} });
-    vp.isWs = false; vp.alive = true; vp.httpVerified = true; vp.addr = 'admin-http';
+    vp.isWs = false; vp.alive = true; vp.httpVerified = true; vp.addr = 'admin-http'; vp.local = true; // the admin route already decided
     vp.send = (o) => { outbox.push(o); };
     vp.sendText = (text: string) => { try { outbox.push(JSON.parse(text)); } catch (_) {} };
     vp.clientId = actorId;
@@ -2533,7 +2537,8 @@ function createServer(opts?: ServerOpts): {
   function parseObj(text: string): Record<string, any> {
     try { const v = JSON.parse(text); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch (_) { return {}; }
   }
-  const remoteOf = (req: import('http').IncomingMessage): string => (req.socket && req.socket.remoteAddress) || '?';
+  /** Limiter key of a request: the socket address, or behind a local tunnel the forwarded client IP (limits.clientKey). */
+  const remoteOf = (req: import('http').IncomingMessage): string => clientKey(req);
 
   /** Browser cross-origin guard. A page on another site can POST to
    *  http://localhost:PORT with no CORS preflight; the request still runs. A
@@ -2581,6 +2586,7 @@ function createServer(opts?: ServerOpts): {
         const peer = new Peer({ write() {}, destroy() {} });
         peer.isWs = false; peer.alive = false;
         peer.addr = remoteOf(req);
+        peer.local = reallyLocal(req);
         const outbox: WsMessage[] = [];
         peer.send = (o) => { outbox.push(o); };
         let status = 200;
@@ -2942,7 +2948,7 @@ function createServer(opts?: ServerOpts): {
       const key = req.headers['sec-websocket-key'];
       if (!key) { socket.destroy(); return; }
       if (!originAllowed(req)) { refuse('403 Forbidden'); return; }
-      const addr = socket.remoteAddress || '?';
+      const addr = clientKey(req);
       const perIp = connsByIp.get(addr) || 0;
       if (peers.size >= MAX_CONN || perIp >= MAX_CONN_IP) { refuse('503 Service Unavailable'); return; }
       connsByIp.set(addr, perIp + 1);
@@ -2963,6 +2969,7 @@ function createServer(opts?: ServerOpts): {
       peer.slowBytes = SLOW_BYTES;
       peer.isWs = true;
       peer.addr = addr;
+      peer.local = reallyLocal(req);
       peer.bucket = new TokenBucket(MSG_PER_SEC, MSG_BURST);
       peers.add(peer);
       let released = false;
