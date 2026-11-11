@@ -104,6 +104,7 @@ class CfgFunctions {
             class groupLeader {};
             class groupLeaderSweep {};
             class createWaypoint {};
+            class wpRouteIndex {};
             class swapPairs {};
             class coalesceSwaps {};
             class applyCreateWaypoint {};
@@ -589,6 +590,7 @@ class display3DEN {
                     y = "0 * (pixelH * pixelGrid * 0.50)";
                     w = "60 * (pixelW * pixelGrid * 0.50)";
                     h = "91 * (pixelH * pixelGrid * 0.50)";
+                    colorBackground[] = {0.098, 0.11, 0.078, 0.97};
                 };
                 class EEM_TitleBar : ctrlStaticTitle {
                     idc = 313852;
@@ -598,6 +600,16 @@ class display3DEN {
                     w = "60 * (pixelW * pixelGrid * 0.50)";
                     h = "5 * (pixelH * pixelGrid * 0.50)";
                     moving = 0;
+                    colorBackground[] = {0.071, 0.078, 0.059, 1};
+                    colorText[] = {1, 0.69, 0, 1};
+                };
+                class EEM_TitleRule : ctrlStatic {
+                    idc = -1;
+                    x = "0 * (pixelW * pixelGrid * 0.50)";
+                    y = "4.7 * (pixelH * pixelGrid * 0.50)";
+                    w = "60 * (pixelW * pixelGrid * 0.50)";
+                    h = "0.3 * (pixelH * pixelGrid * 0.50)";
+                    colorBackground[] = {1, 0.69, 0, 1};
                 };
                 class EEM_TitleIcon : ctrlStatic {
                     idc = 313969;
@@ -617,6 +629,7 @@ class display3DEN {
                     h = "5 * (pixelH * pixelGrid * 0.50)";
                     style = 0;
                     sizeEx = "3.8 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                    colorText[] = {1, 0.973, 0.933, 1};
                 };
                 class EEM_Led : ctrlStatic {
                     idc = 313853;
@@ -635,6 +648,7 @@ class display3DEN {
                     h = "5 * (pixelH * pixelGrid * 0.50)";
                     style = 0;
                     sizeEx = "2.8 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                    colorText[] = {1, 0.973, 0.933, 1};
                 };
                 class EEM_PeopleCount : ctrlStatic {
                     idc = 313855;
@@ -645,6 +659,7 @@ class display3DEN {
                     h = "5 * (pixelH * pixelGrid * 0.50)";
                     style = 1;
                     sizeEx = "2.8 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                    colorText[] = {0.902, 0.886, 0.827, 1};
                 };
                 class EEM_Collapse : ctrlButton {
                     idc = 313856;
@@ -656,6 +671,13 @@ class display3DEN {
                     w = "5 * (pixelW * pixelGrid * 0.50)";
                     h = "5 * (pixelH * pixelGrid * 0.50)";
                     sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                    colorBackground[] = {0.071, 0.078, 0.059, 0};
+                    colorBackgroundActive[] = {0.239, 0.271, 0.204, 1};
+                    colorBackgroundFocused[] = {0.239, 0.271, 0.204, 1};
+                    colorFocused[] = {0.239, 0.271, 0.204, 1};
+                    colorBackgroundDisabled[] = {0.071, 0.078, 0.059, 0};
+                    colorText[] = {0.902, 0.886, 0.827, 1};
+                    colorDisabled[] = {0.561, 0.549, 0.486, 1};
                 };
                 class EEM_Close : ctrlButton {
                     idc = 313857;
@@ -667,6 +689,13 @@ class display3DEN {
                     w = "5 * (pixelW * pixelGrid * 0.50)";
                     h = "5 * (pixelH * pixelGrid * 0.50)";
                     sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                    colorBackground[] = {0.071, 0.078, 0.059, 0};
+                    colorBackgroundActive[] = {0.784, 0.271, 0.184, 1};
+                    colorBackgroundFocused[] = {0.784, 0.271, 0.184, 1};
+                    colorFocused[] = {0.784, 0.271, 0.184, 1};
+                    colorBackgroundDisabled[] = {0.071, 0.078, 0.059, 0};
+                    colorText[] = {0.902, 0.886, 0.827, 1};
+                    colorDisabled[] = {0.561, 0.549, 0.486, 1};
                 };
                 class EEM_Banner : ctrlStatic {
                     idc = 313964;
@@ -679,6 +708,7 @@ class display3DEN {
                     style = 2;
                     sizeEx = "2.8 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                     colorBackground[] = {0.55, 0.32, 0.05, 1};
+                    colorText[] = {1, 0.973, 0.933, 1};
                 };
                 class EEM_BannerSwitch : ctrlButton {
                     idc = 313965;
@@ -691,6 +721,13 @@ class display3DEN {
                     w = "12.5 * (pixelW * pixelGrid * 0.50)";
                     h = "4 * (pixelH * pixelGrid * 0.50)";
                     sizeEx = "2.8 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                    colorBackground[] = {1, 0.69, 0, 1};
+                    colorBackgroundActive[] = {1, 0.776, 0.251, 1};
+                    colorBackgroundFocused[] = {1, 0.776, 0.251, 1};
+                    colorFocused[] = {1, 0.776, 0.251, 1};
+                    colorBackgroundDisabled[] = {0.71, 0.49, 0, 0.35};
+                    colorText[] = {0.106, 0.114, 0.09, 1};
+                    colorDisabled[] = {0.561, 0.549, 0.486, 1};
                 };
                 class EEM_QMine : ctrlButton {
                     idc = 313860;
@@ -702,6 +739,13 @@ class display3DEN {
                     w = "11 * (pixelW * pixelGrid * 0.50)";
                     h = "5 * (pixelH * pixelGrid * 0.50)";
                     sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                    colorBackground[] = {0.165, 0.18, 0.133, 1};
+                    colorBackgroundActive[] = {0.239, 0.271, 0.204, 1};
+                    colorBackgroundFocused[] = {0.239, 0.271, 0.204, 1};
+                    colorFocused[] = {0.239, 0.271, 0.204, 1};
+                    colorBackgroundDisabled[] = {0.098, 0.11, 0.078, 1};
+                    colorText[] = {1, 0.973, 0.933, 1};
+                    colorDisabled[] = {0.561, 0.549, 0.486, 1};
                 };
                 class EEM_QMerge : ctrlButton {
                     idc = 313861;
@@ -713,6 +757,13 @@ class display3DEN {
                     w = "11 * (pixelW * pixelGrid * 0.50)";
                     h = "5 * (pixelH * pixelGrid * 0.50)";
                     sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                    colorBackground[] = {0.165, 0.18, 0.133, 1};
+                    colorBackgroundActive[] = {0.239, 0.271, 0.204, 1};
+                    colorBackgroundFocused[] = {0.239, 0.271, 0.204, 1};
+                    colorFocused[] = {0.239, 0.271, 0.204, 1};
+                    colorBackgroundDisabled[] = {0.098, 0.11, 0.078, 1};
+                    colorText[] = {1, 0.973, 0.933, 1};
+                    colorDisabled[] = {0.561, 0.549, 0.486, 1};
                 };
                 class EEM_QUndo : ctrlButton {
                     idc = 313862;
@@ -724,6 +775,13 @@ class display3DEN {
                     w = "11 * (pixelW * pixelGrid * 0.50)";
                     h = "5 * (pixelH * pixelGrid * 0.50)";
                     sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                    colorBackground[] = {0.165, 0.18, 0.133, 1};
+                    colorBackgroundActive[] = {0.239, 0.271, 0.204, 1};
+                    colorBackgroundFocused[] = {0.239, 0.271, 0.204, 1};
+                    colorFocused[] = {0.239, 0.271, 0.204, 1};
+                    colorBackgroundDisabled[] = {0.098, 0.11, 0.078, 1};
+                    colorText[] = {1, 0.973, 0.933, 1};
+                    colorDisabled[] = {0.561, 0.549, 0.486, 1};
                 };
                 class EEM_QRedo : ctrlButton {
                     idc = 313863;
@@ -735,6 +793,13 @@ class display3DEN {
                     w = "11 * (pixelW * pixelGrid * 0.50)";
                     h = "5 * (pixelH * pixelGrid * 0.50)";
                     sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                    colorBackground[] = {0.165, 0.18, 0.133, 1};
+                    colorBackgroundActive[] = {0.239, 0.271, 0.204, 1};
+                    colorBackgroundFocused[] = {0.239, 0.271, 0.204, 1};
+                    colorFocused[] = {0.239, 0.271, 0.204, 1};
+                    colorBackgroundDisabled[] = {0.098, 0.11, 0.078, 1};
+                    colorText[] = {1, 0.973, 0.933, 1};
+                    colorDisabled[] = {0.561, 0.549, 0.486, 1};
                 };
                 class EEM_QSave : ctrlButton {
                     idc = 313864;
@@ -746,6 +811,13 @@ class display3DEN {
                     w = "11 * (pixelW * pixelGrid * 0.50)";
                     h = "5 * (pixelH * pixelGrid * 0.50)";
                     sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                    colorBackground[] = {1, 0.69, 0, 1};
+                    colorBackgroundActive[] = {1, 0.776, 0.251, 1};
+                    colorBackgroundFocused[] = {1, 0.776, 0.251, 1};
+                    colorFocused[] = {1, 0.776, 0.251, 1};
+                    colorBackgroundDisabled[] = {0.71, 0.49, 0, 0.35};
+                    colorText[] = {0.106, 0.114, 0.09, 1};
+                    colorDisabled[] = {0.561, 0.549, 0.486, 1};
                 };
                 class EEM_Tab0 : ctrlButton {
                     idc = 313865;
@@ -757,6 +829,13 @@ class display3DEN {
                     w = "11.4 * (pixelW * pixelGrid * 0.50)";
                     h = "5 * (pixelH * pixelGrid * 0.50)";
                     sizeEx = "2.8 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                    colorBackground[] = {0, 0, 0, 1};
+                    colorBackgroundActive[] = {0.239, 0.271, 0.204, 1};
+                    colorBackgroundFocused[] = {0.239, 0.271, 0.204, 1};
+                    colorFocused[] = {0.239, 0.271, 0.204, 1};
+                    colorBackgroundDisabled[] = {0.098, 0.11, 0.078, 1};
+                    colorText[] = {1, 0.973, 0.933, 1};
+                    colorDisabled[] = {0.561, 0.549, 0.486, 1};
                 };
                 class EEM_Tab1 : ctrlButton {
                     idc = 313866;
@@ -768,6 +847,13 @@ class display3DEN {
                     w = "11.4 * (pixelW * pixelGrid * 0.50)";
                     h = "5 * (pixelH * pixelGrid * 0.50)";
                     sizeEx = "2.8 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                    colorBackground[] = {0, 0, 0, 1};
+                    colorBackgroundActive[] = {0.239, 0.271, 0.204, 1};
+                    colorBackgroundFocused[] = {0.239, 0.271, 0.204, 1};
+                    colorFocused[] = {0.239, 0.271, 0.204, 1};
+                    colorBackgroundDisabled[] = {0.098, 0.11, 0.078, 1};
+                    colorText[] = {1, 0.973, 0.933, 1};
+                    colorDisabled[] = {0.561, 0.549, 0.486, 1};
                 };
                 class EEM_Tab2 : ctrlButton {
                     idc = 313867;
@@ -779,6 +865,13 @@ class display3DEN {
                     w = "11.4 * (pixelW * pixelGrid * 0.50)";
                     h = "5 * (pixelH * pixelGrid * 0.50)";
                     sizeEx = "2.8 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                    colorBackground[] = {0, 0, 0, 1};
+                    colorBackgroundActive[] = {0.239, 0.271, 0.204, 1};
+                    colorBackgroundFocused[] = {0.239, 0.271, 0.204, 1};
+                    colorFocused[] = {0.239, 0.271, 0.204, 1};
+                    colorBackgroundDisabled[] = {0.098, 0.11, 0.078, 1};
+                    colorText[] = {1, 0.973, 0.933, 1};
+                    colorDisabled[] = {0.561, 0.549, 0.486, 1};
                 };
                 class EEM_Tab3 : ctrlButton {
                     idc = 313868;
@@ -790,6 +883,13 @@ class display3DEN {
                     w = "11.4 * (pixelW * pixelGrid * 0.50)";
                     h = "5 * (pixelH * pixelGrid * 0.50)";
                     sizeEx = "2.8 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                    colorBackground[] = {0, 0, 0, 1};
+                    colorBackgroundActive[] = {0.239, 0.271, 0.204, 1};
+                    colorBackgroundFocused[] = {0.239, 0.271, 0.204, 1};
+                    colorFocused[] = {0.239, 0.271, 0.204, 1};
+                    colorBackgroundDisabled[] = {0.098, 0.11, 0.078, 1};
+                    colorText[] = {1, 0.973, 0.933, 1};
+                    colorDisabled[] = {0.561, 0.549, 0.486, 1};
                 };
                 class EEM_Tab4 : ctrlButton {
                     idc = 313869;
@@ -801,6 +901,13 @@ class display3DEN {
                     w = "11.4 * (pixelW * pixelGrid * 0.50)";
                     h = "5 * (pixelH * pixelGrid * 0.50)";
                     sizeEx = "2.8 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                    colorBackground[] = {0, 0, 0, 1};
+                    colorBackgroundActive[] = {0.239, 0.271, 0.204, 1};
+                    colorBackgroundFocused[] = {0.239, 0.271, 0.204, 1};
+                    colorFocused[] = {0.239, 0.271, 0.204, 1};
+                    colorBackgroundDisabled[] = {0.098, 0.11, 0.078, 1};
+                    colorText[] = {1, 0.973, 0.933, 1};
+                    colorDisabled[] = {0.561, 0.549, 0.486, 1};
                 };
                 class EEM_T0 : ctrlControlsGroupNoScrollbars {
                     idc = 313870;
@@ -809,6 +916,14 @@ class display3DEN {
                     w = "60 * (pixelW * pixelGrid * 0.50)";
                     h = "56 * (pixelH * pixelGrid * 0.50)";
                     class Controls {
+                        class EEM_Hr0 : ctrlStatic {
+                            idc = -1;
+                            x = "1 * (pixelW * pixelGrid * 0.50)";
+                            y = "29.5 * (pixelH * pixelGrid * 0.50)";
+                            w = "58 * (pixelW * pixelGrid * 0.50)";
+                            h = "0.25 * (pixelH * pixelGrid * 0.50)";
+                            colorBackground[] = {0.165, 0.18, 0.133, 1};
+                        };
                         class EEM_SessInfo : ctrlStatic {
                             idc = 313880;
                             text = "";
@@ -818,6 +933,7 @@ class display3DEN {
                             h = "11 * (pixelH * pixelGrid * 0.50)";
                             style = "0x10 + 0x200";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            colorText[] = {0.902, 0.886, 0.827, 1};
                         };
                         class EEM_SessConnect : ctrlButton {
                             idc = 313881;
@@ -829,6 +945,13 @@ class display3DEN {
                             w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            colorBackground[] = {0.165, 0.18, 0.133, 1};
+                            colorBackgroundActive[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundDisabled[] = {0.098, 0.11, 0.078, 1};
+                            colorText[] = {1, 0.973, 0.933, 1};
+                            colorDisabled[] = {0.561, 0.549, 0.486, 1};
                         };
                         class EEM_SessDisconnect : ctrlButton {
                             idc = 313882;
@@ -840,6 +963,13 @@ class display3DEN {
                             w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            colorBackground[] = {0.165, 0.18, 0.133, 1};
+                            colorBackgroundActive[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundDisabled[] = {0.098, 0.11, 0.078, 1};
+                            colorText[] = {1, 0.973, 0.933, 1};
+                            colorDisabled[] = {0.561, 0.549, 0.486, 1};
                         };
                         class EEM_SessHost : ctrlButton {
                             idc = 313883;
@@ -851,6 +981,13 @@ class display3DEN {
                             w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            colorBackground[] = {1, 0.69, 0, 1};
+                            colorBackgroundActive[] = {1, 0.776, 0.251, 1};
+                            colorBackgroundFocused[] = {1, 0.776, 0.251, 1};
+                            colorFocused[] = {1, 0.776, 0.251, 1};
+                            colorBackgroundDisabled[] = {0.71, 0.49, 0, 0.35};
+                            colorText[] = {0.106, 0.114, 0.09, 1};
+                            colorDisabled[] = {0.561, 0.549, 0.486, 1};
                         };
                         class EEM_SessJoinCode : ctrlButton {
                             idc = 313884;
@@ -862,6 +999,13 @@ class display3DEN {
                             w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            colorBackground[] = {0.165, 0.18, 0.133, 1};
+                            colorBackgroundActive[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundDisabled[] = {0.098, 0.11, 0.078, 1};
+                            colorText[] = {1, 0.973, 0.933, 1};
+                            colorDisabled[] = {0.561, 0.549, 0.486, 1};
                         };
                         class EEM_SessList : ctrlButton {
                             idc = 313885;
@@ -873,6 +1017,13 @@ class display3DEN {
                             w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            colorBackground[] = {0.165, 0.18, 0.133, 1};
+                            colorBackgroundActive[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundDisabled[] = {0.098, 0.11, 0.078, 1};
+                            colorText[] = {1, 0.973, 0.933, 1};
+                            colorDisabled[] = {0.561, 0.549, 0.486, 1};
                         };
                         class EEM_SessInvite : ctrlButton {
                             idc = 313886;
@@ -884,6 +1035,13 @@ class display3DEN {
                             w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            colorBackground[] = {0.165, 0.18, 0.133, 1};
+                            colorBackgroundActive[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundDisabled[] = {0.098, 0.11, 0.078, 1};
+                            colorText[] = {1, 0.973, 0.933, 1};
+                            colorDisabled[] = {0.561, 0.549, 0.486, 1};
                         };
                         class EEM_SessLb : ctrlListbox {
                             idc = 313887;
@@ -892,6 +1050,13 @@ class display3DEN {
                             w = "58 * (pixelW * pixelGrid * 0.50)";
                             h = "14 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            colorBackground[] = {0.071, 0.078, 0.059, 0.9};
+                            colorText[] = {0.902, 0.886, 0.827, 1};
+                            colorDisabled[] = {0.561, 0.549, 0.486, 1};
+                            colorSelect[] = {0.106, 0.114, 0.09, 1};
+                            colorSelect2[] = {0.106, 0.114, 0.09, 1};
+                            colorSelectBackground[] = {0.71, 0.49, 0, 0.85};
+                            colorSelectBackground2[] = {0.71, 0.49, 0, 0.85};
                         };
                         class EEM_SessJoinSel : ctrlButton {
                             idc = 313888;
@@ -903,6 +1068,13 @@ class display3DEN {
                             w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            colorBackground[] = {0.165, 0.18, 0.133, 1};
+                            colorBackgroundActive[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundDisabled[] = {0.098, 0.11, 0.078, 1};
+                            colorText[] = {1, 0.973, 0.933, 1};
+                            colorDisabled[] = {0.561, 0.549, 0.486, 1};
                         };
                         class EEM_SessLeave : ctrlButton {
                             idc = 313889;
@@ -914,6 +1086,13 @@ class display3DEN {
                             w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            colorBackground[] = {0.29, 0.118, 0.09, 1};
+                            colorBackgroundActive[] = {0.784, 0.271, 0.184, 1};
+                            colorBackgroundFocused[] = {0.784, 0.271, 0.184, 1};
+                            colorFocused[] = {0.784, 0.271, 0.184, 1};
+                            colorBackgroundDisabled[] = {0.098, 0.11, 0.078, 1};
+                            colorText[] = {1, 0.973, 0.933, 1};
+                            colorDisabled[] = {0.561, 0.549, 0.486, 1};
                         };
                         class EEM_SessSwitch : ctrlButton {
                             idc = 313966;
@@ -926,6 +1105,13 @@ class display3DEN {
                             w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "2.8 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            colorBackground[] = {1, 0.69, 0, 1};
+                            colorBackgroundActive[] = {1, 0.776, 0.251, 1};
+                            colorBackgroundFocused[] = {1, 0.776, 0.251, 1};
+                            colorFocused[] = {1, 0.776, 0.251, 1};
+                            colorBackgroundDisabled[] = {0.71, 0.49, 0, 0.35};
+                            colorText[] = {0.106, 0.114, 0.09, 1};
+                            colorDisabled[] = {0.561, 0.549, 0.486, 1};
                         };
                         class EEM_SessStay : ctrlButton {
                             idc = 313967;
@@ -938,6 +1124,13 @@ class display3DEN {
                             w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "2.8 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            colorBackground[] = {0.165, 0.18, 0.133, 1};
+                            colorBackgroundActive[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundDisabled[] = {0.098, 0.11, 0.078, 1};
+                            colorText[] = {1, 0.973, 0.933, 1};
+                            colorDisabled[] = {0.561, 0.549, 0.486, 1};
                         };
                     };
                 };
@@ -956,6 +1149,13 @@ class display3DEN {
                             w = "58 * (pixelW * pixelGrid * 0.50)";
                             h = "44 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            colorBackground[] = {0.071, 0.078, 0.059, 0.9};
+                            colorText[] = {0.902, 0.886, 0.827, 1};
+                            colorDisabled[] = {0.561, 0.549, 0.486, 1};
+                            colorSelect[] = {0.106, 0.114, 0.09, 1};
+                            colorSelect2[] = {0.106, 0.114, 0.09, 1};
+                            colorSelectBackground[] = {0.71, 0.49, 0, 0.85};
+                            colorSelectBackground2[] = {0.71, 0.49, 0, 0.85};
                         };
                         class EEM_PeopleSum : ctrlStatic {
                             idc = 313892;
@@ -965,6 +1165,7 @@ class display3DEN {
                             w = "58 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            colorText[] = {0.902, 0.886, 0.827, 1};
                         };
                         class EEM_PeopleGoto : ctrlButton {
                             idc = 313891;
@@ -976,6 +1177,13 @@ class display3DEN {
                             w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            colorBackground[] = {0.165, 0.18, 0.133, 1};
+                            colorBackgroundActive[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundDisabled[] = {0.098, 0.11, 0.078, 1};
+                            colorText[] = {1, 0.973, 0.933, 1};
+                            colorDisabled[] = {0.561, 0.549, 0.486, 1};
                         };
                         class EEM_PeoplePing : ctrlButton {
                             idc = 313975;
@@ -987,6 +1195,13 @@ class display3DEN {
                             w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            colorBackground[] = {0.165, 0.18, 0.133, 1};
+                            colorBackgroundActive[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundDisabled[] = {0.098, 0.11, 0.078, 1};
+                            colorText[] = {1, 0.973, 0.933, 1};
+                            colorDisabled[] = {0.561, 0.549, 0.486, 1};
                         };
                     };
                 };
@@ -998,6 +1213,14 @@ class display3DEN {
                     w = "60 * (pixelW * pixelGrid * 0.50)";
                     h = "56 * (pixelH * pixelGrid * 0.50)";
                     class Controls {
+                        class EEM_Hr1 : ctrlStatic {
+                            idc = -1;
+                            x = "1 * (pixelW * pixelGrid * 0.50)";
+                            y = "17.9 * (pixelH * pixelGrid * 0.50)";
+                            w = "58 * (pixelW * pixelGrid * 0.50)";
+                            h = "0.25 * (pixelH * pixelGrid * 0.50)";
+                            colorBackground[] = {0.165, 0.18, 0.133, 1};
+                        };
                         class EEM_BrCur : ctrlStatic {
                             idc = 313893;
                             text = "";
@@ -1006,6 +1229,7 @@ class display3DEN {
                             w = "58 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            colorText[] = {0.902, 0.886, 0.827, 1};
                         };
                         class EEM_BrMine : ctrlButton {
                             idc = 313894;
@@ -1017,6 +1241,13 @@ class display3DEN {
                             w = "58 * (pixelW * pixelGrid * 0.50)";
                             h = "5.5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            colorBackground[] = {1, 0.69, 0, 1};
+                            colorBackgroundActive[] = {1, 0.776, 0.251, 1};
+                            colorBackgroundFocused[] = {1, 0.776, 0.251, 1};
+                            colorFocused[] = {1, 0.776, 0.251, 1};
+                            colorBackgroundDisabled[] = {0.71, 0.49, 0, 0.35};
+                            colorText[] = {0.106, 0.114, 0.09, 1};
+                            colorDisabled[] = {0.561, 0.549, 0.486, 1};
                         };
                         class EEM_BrMerge : ctrlButton {
                             idc = 313895;
@@ -1028,6 +1259,13 @@ class display3DEN {
                             w = "58 * (pixelW * pixelGrid * 0.50)";
                             h = "5.5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            colorBackground[] = {1, 0.69, 0, 1};
+                            colorBackgroundActive[] = {1, 0.776, 0.251, 1};
+                            colorBackgroundFocused[] = {1, 0.776, 0.251, 1};
+                            colorFocused[] = {1, 0.776, 0.251, 1};
+                            colorBackgroundDisabled[] = {0.71, 0.49, 0, 0.35};
+                            colorText[] = {0.106, 0.114, 0.09, 1};
+                            colorDisabled[] = {0.561, 0.549, 0.486, 1};
                         };
                         class EEM_BrKeepMain : ctrlButton {
                             idc = 313896;
@@ -1039,6 +1277,13 @@ class display3DEN {
                             w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            colorBackground[] = {0.165, 0.18, 0.133, 1};
+                            colorBackgroundActive[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundDisabled[] = {0.098, 0.11, 0.078, 1};
+                            colorText[] = {1, 0.973, 0.933, 1};
+                            colorDisabled[] = {0.561, 0.549, 0.486, 1};
                         };
                         class EEM_BrKeepMine : ctrlButton {
                             idc = 313897;
@@ -1050,6 +1295,13 @@ class display3DEN {
                             w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            colorBackground[] = {0.165, 0.18, 0.133, 1};
+                            colorBackgroundActive[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundDisabled[] = {0.098, 0.11, 0.078, 1};
+                            colorText[] = {1, 0.973, 0.933, 1};
+                            colorDisabled[] = {0.561, 0.549, 0.486, 1};
                         };
                         class EEM_BrLb : ctrlListbox {
                             idc = 313898;
@@ -1058,6 +1310,13 @@ class display3DEN {
                             w = "58 * (pixelW * pixelGrid * 0.50)";
                             h = "14 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            colorBackground[] = {0.071, 0.078, 0.059, 0.9};
+                            colorText[] = {0.902, 0.886, 0.827, 1};
+                            colorDisabled[] = {0.561, 0.549, 0.486, 1};
+                            colorSelect[] = {0.106, 0.114, 0.09, 1};
+                            colorSelect2[] = {0.106, 0.114, 0.09, 1};
+                            colorSelectBackground[] = {0.71, 0.49, 0, 0.85};
+                            colorSelectBackground2[] = {0.71, 0.49, 0, 0.85};
                         };
                         class EEM_BrSwitch : ctrlButton {
                             idc = 313899;
@@ -1069,6 +1328,13 @@ class display3DEN {
                             w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            colorBackground[] = {0.165, 0.18, 0.133, 1};
+                            colorBackgroundActive[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundDisabled[] = {0.098, 0.11, 0.078, 1};
+                            colorText[] = {1, 0.973, 0.933, 1};
+                            colorDisabled[] = {0.561, 0.549, 0.486, 1};
                         };
                         class EEM_BrNew : ctrlButton {
                             idc = 313900;
@@ -1080,6 +1346,13 @@ class display3DEN {
                             w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            colorBackground[] = {0.165, 0.18, 0.133, 1};
+                            colorBackgroundActive[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundDisabled[] = {0.098, 0.11, 0.078, 1};
+                            colorText[] = {1, 0.973, 0.933, 1};
+                            colorDisabled[] = {0.561, 0.549, 0.486, 1};
                         };
                         class EEM_BrMergeInto : ctrlButton {
                             idc = 313901;
@@ -1091,6 +1364,13 @@ class display3DEN {
                             w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            colorBackground[] = {0.165, 0.18, 0.133, 1};
+                            colorBackgroundActive[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundDisabled[] = {0.098, 0.11, 0.078, 1};
+                            colorText[] = {1, 0.973, 0.933, 1};
+                            colorDisabled[] = {0.561, 0.549, 0.486, 1};
                         };
                         class EEM_BrDelete : ctrlButton {
                             idc = 313902;
@@ -1102,6 +1382,13 @@ class display3DEN {
                             w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            colorBackground[] = {0.29, 0.118, 0.09, 1};
+                            colorBackgroundActive[] = {0.784, 0.271, 0.184, 1};
+                            colorBackgroundFocused[] = {0.784, 0.271, 0.184, 1};
+                            colorFocused[] = {0.784, 0.271, 0.184, 1};
+                            colorBackgroundDisabled[] = {0.098, 0.11, 0.078, 1};
+                            colorText[] = {1, 0.973, 0.933, 1};
+                            colorDisabled[] = {0.561, 0.549, 0.486, 1};
                         };
                         class EEM_BrResult : ctrlStatic {
                             idc = 313903;
@@ -1112,6 +1399,7 @@ class display3DEN {
                             h = "5.5 * (pixelH * pixelGrid * 0.50)";
                             style = "0x10 + 0x200";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            colorText[] = {1, 0.973, 0.933, 1};
                         };
                     };
                 };
@@ -1123,6 +1411,22 @@ class display3DEN {
                     w = "60 * (pixelW * pixelGrid * 0.50)";
                     h = "56 * (pixelH * pixelGrid * 0.50)";
                     class Controls {
+                        class EEM_Hr2 : ctrlStatic {
+                            idc = -1;
+                            x = "1 * (pixelW * pixelGrid * 0.50)";
+                            y = "24.4 * (pixelH * pixelGrid * 0.50)";
+                            w = "58 * (pixelW * pixelGrid * 0.50)";
+                            h = "0.25 * (pixelH * pixelGrid * 0.50)";
+                            colorBackground[] = {0.165, 0.18, 0.133, 1};
+                        };
+                        class EEM_Hr3 : ctrlStatic {
+                            idc = -1;
+                            x = "1 * (pixelW * pixelGrid * 0.50)";
+                            y = "36.4 * (pixelH * pixelGrid * 0.50)";
+                            w = "58 * (pixelW * pixelGrid * 0.50)";
+                            h = "0.25 * (pixelH * pixelGrid * 0.50)";
+                            colorBackground[] = {0.165, 0.18, 0.133, 1};
+                        };
                         class EEM_SaveLb : ctrlListbox {
                             idc = 313904;
                             x = "1 * (pixelW * pixelGrid * 0.50)";
@@ -1130,6 +1434,13 @@ class display3DEN {
                             w = "58 * (pixelW * pixelGrid * 0.50)";
                             h = "24 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            colorBackground[] = {0.071, 0.078, 0.059, 0.9};
+                            colorText[] = {0.902, 0.886, 0.827, 1};
+                            colorDisabled[] = {0.561, 0.549, 0.486, 1};
+                            colorSelect[] = {0.106, 0.114, 0.09, 1};
+                            colorSelect2[] = {0.106, 0.114, 0.09, 1};
+                            colorSelectBackground[] = {0.71, 0.49, 0, 0.85};
+                            colorSelectBackground2[] = {0.71, 0.49, 0, 0.85};
                         };
                         class EEM_SaveNew : ctrlButton {
                             idc = 313905;
@@ -1141,6 +1452,13 @@ class display3DEN {
                             w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            colorBackground[] = {1, 0.69, 0, 1};
+                            colorBackgroundActive[] = {1, 0.776, 0.251, 1};
+                            colorBackgroundFocused[] = {1, 0.776, 0.251, 1};
+                            colorFocused[] = {1, 0.776, 0.251, 1};
+                            colorBackgroundDisabled[] = {0.71, 0.49, 0, 0.35};
+                            colorText[] = {0.106, 0.114, 0.09, 1};
+                            colorDisabled[] = {0.561, 0.549, 0.486, 1};
                         };
                         class EEM_SaveNamed : ctrlButton {
                             idc = 313910;
@@ -1152,6 +1470,13 @@ class display3DEN {
                             w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            colorBackground[] = {0.165, 0.18, 0.133, 1};
+                            colorBackgroundActive[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundDisabled[] = {0.098, 0.11, 0.078, 1};
+                            colorText[] = {1, 0.973, 0.933, 1};
+                            colorDisabled[] = {0.561, 0.549, 0.486, 1};
                         };
                         class EEM_SaveRestore : ctrlButton {
                             idc = 313906;
@@ -1163,6 +1488,13 @@ class display3DEN {
                             w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            colorBackground[] = {0.165, 0.18, 0.133, 1};
+                            colorBackgroundActive[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundDisabled[] = {0.098, 0.11, 0.078, 1};
+                            colorText[] = {1, 0.973, 0.933, 1};
+                            colorDisabled[] = {0.561, 0.549, 0.486, 1};
                         };
                         class EEM_SavePreview : ctrlButton {
                             idc = 313907;
@@ -1174,6 +1506,13 @@ class display3DEN {
                             w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            colorBackground[] = {0.165, 0.18, 0.133, 1};
+                            colorBackgroundActive[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundDisabled[] = {0.098, 0.11, 0.078, 1};
+                            colorText[] = {1, 0.973, 0.933, 1};
+                            colorDisabled[] = {0.561, 0.549, 0.486, 1};
                         };
                         class EEM_SaveAuto : ctrlButton {
                             idc = 313908;
@@ -1185,6 +1524,13 @@ class display3DEN {
                             w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            colorBackground[] = {0.165, 0.18, 0.133, 1};
+                            colorBackgroundActive[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundDisabled[] = {0.098, 0.11, 0.078, 1};
+                            colorText[] = {1, 0.973, 0.933, 1};
+                            colorDisabled[] = {0.561, 0.549, 0.486, 1};
                         };
                         class EEM_SaveRefresh : ctrlButton {
                             idc = 313909;
@@ -1196,6 +1542,13 @@ class display3DEN {
                             w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            colorBackground[] = {0.165, 0.18, 0.133, 1};
+                            colorBackgroundActive[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundDisabled[] = {0.098, 0.11, 0.078, 1};
+                            colorText[] = {1, 0.973, 0.933, 1};
+                            colorDisabled[] = {0.561, 0.549, 0.486, 1};
                         };
                         class EEM_SaveDisk : ctrlButton {
                             idc = 313911;
@@ -1207,6 +1560,13 @@ class display3DEN {
                             w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            colorBackground[] = {0.165, 0.18, 0.133, 1};
+                            colorBackgroundActive[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundDisabled[] = {0.098, 0.11, 0.078, 1};
+                            colorText[] = {1, 0.973, 0.933, 1};
+                            colorDisabled[] = {0.561, 0.549, 0.486, 1};
                         };
                         class EEM_SaveBackup : ctrlButton {
                             idc = 313971;
@@ -1218,6 +1578,13 @@ class display3DEN {
                             w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            colorBackground[] = {0.165, 0.18, 0.133, 1};
+                            colorBackgroundActive[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundDisabled[] = {0.098, 0.11, 0.078, 1};
+                            colorText[] = {1, 0.973, 0.933, 1};
+                            colorDisabled[] = {0.561, 0.549, 0.486, 1};
                         };
                         class EEM_SaveExport : ctrlButton {
                             idc = 313972;
@@ -1229,6 +1596,13 @@ class display3DEN {
                             w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            colorBackground[] = {0.165, 0.18, 0.133, 1};
+                            colorBackgroundActive[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundDisabled[] = {0.098, 0.11, 0.078, 1};
+                            colorText[] = {1, 0.973, 0.933, 1};
+                            colorDisabled[] = {0.561, 0.549, 0.486, 1};
                         };
                         class EEM_SaveFolder : ctrlButton {
                             idc = 313973;
@@ -1240,6 +1614,13 @@ class display3DEN {
                             w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            colorBackground[] = {0.165, 0.18, 0.133, 1};
+                            colorBackgroundActive[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundDisabled[] = {0.098, 0.11, 0.078, 1};
+                            colorText[] = {1, 0.973, 0.933, 1};
+                            colorDisabled[] = {0.561, 0.549, 0.486, 1};
                         };
                     };
                 };
@@ -1251,6 +1632,30 @@ class display3DEN {
                     w = "60 * (pixelW * pixelGrid * 0.50)";
                     h = "56 * (pixelH * pixelGrid * 0.50)";
                     class Controls {
+                        class EEM_Hr4 : ctrlStatic {
+                            idc = -1;
+                            x = "1 * (pixelW * pixelGrid * 0.50)";
+                            y = "23.4 * (pixelH * pixelGrid * 0.50)";
+                            w = "58 * (pixelW * pixelGrid * 0.50)";
+                            h = "0.25 * (pixelH * pixelGrid * 0.50)";
+                            colorBackground[] = {0.165, 0.18, 0.133, 1};
+                        };
+                        class EEM_Hr5 : ctrlStatic {
+                            idc = -1;
+                            x = "1 * (pixelW * pixelGrid * 0.50)";
+                            y = "29.4 * (pixelH * pixelGrid * 0.50)";
+                            w = "58 * (pixelW * pixelGrid * 0.50)";
+                            h = "0.25 * (pixelH * pixelGrid * 0.50)";
+                            colorBackground[] = {0.165, 0.18, 0.133, 1};
+                        };
+                        class EEM_Hr6 : ctrlStatic {
+                            idc = -1;
+                            x = "1 * (pixelW * pixelGrid * 0.50)";
+                            y = "47.4 * (pixelH * pixelGrid * 0.50)";
+                            w = "58 * (pixelW * pixelGrid * 0.50)";
+                            h = "0.25 * (pixelH * pixelGrid * 0.50)";
+                            colorBackground[] = {0.165, 0.18, 0.133, 1};
+                        };
                         class EEM_SetPeers : ctrlButton {
                             idc = 313912;
                             text = "";
@@ -1261,6 +1666,13 @@ class display3DEN {
                             w = "58 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            colorBackground[] = {0.165, 0.18, 0.133, 1};
+                            colorBackgroundActive[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundDisabled[] = {0.098, 0.11, 0.078, 1};
+                            colorText[] = {1, 0.973, 0.933, 1};
+                            colorDisabled[] = {0.561, 0.549, 0.486, 1};
                         };
                         class EEM_SetActive : ctrlButton {
                             idc = 313913;
@@ -1272,6 +1684,13 @@ class display3DEN {
                             w = "58 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            colorBackground[] = {0.165, 0.18, 0.133, 1};
+                            colorBackgroundActive[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundDisabled[] = {0.098, 0.11, 0.078, 1};
+                            colorText[] = {1, 0.973, 0.933, 1};
+                            colorDisabled[] = {0.561, 0.549, 0.486, 1};
                         };
                         class EEM_SetToasts : ctrlButton {
                             idc = 313914;
@@ -1283,6 +1702,13 @@ class display3DEN {
                             w = "58 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            colorBackground[] = {0.165, 0.18, 0.133, 1};
+                            colorBackgroundActive[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundDisabled[] = {0.098, 0.11, 0.078, 1};
+                            colorText[] = {1, 0.973, 0.933, 1};
+                            colorDisabled[] = {0.561, 0.549, 0.486, 1};
                         };
                         class EEM_SetMapMem : ctrlButton {
                             idc = 313976;
@@ -1294,6 +1720,13 @@ class display3DEN {
                             w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            colorBackground[] = {0.165, 0.18, 0.133, 1};
+                            colorBackgroundActive[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundDisabled[] = {0.098, 0.11, 0.078, 1};
+                            colorText[] = {1, 0.973, 0.933, 1};
+                            colorDisabled[] = {0.561, 0.549, 0.486, 1};
                         };
                         class EEM_SetPingSnd : ctrlButton {
                             idc = 313977;
@@ -1305,6 +1738,13 @@ class display3DEN {
                             w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            colorBackground[] = {0.165, 0.18, 0.133, 1};
+                            colorBackgroundActive[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundDisabled[] = {0.098, 0.11, 0.078, 1};
+                            colorText[] = {1, 0.973, 0.933, 1};
+                            colorDisabled[] = {0.561, 0.549, 0.486, 1};
                         };
                         class EEM_SetName : ctrlButton {
                             idc = 313916;
@@ -1316,6 +1756,13 @@ class display3DEN {
                             w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            colorBackground[] = {0.165, 0.18, 0.133, 1};
+                            colorBackgroundActive[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundDisabled[] = {0.098, 0.11, 0.078, 1};
+                            colorText[] = {1, 0.973, 0.933, 1};
+                            colorDisabled[] = {0.561, 0.549, 0.486, 1};
                         };
                         class EEM_SetServer : ctrlButton {
                             idc = 313917;
@@ -1327,6 +1774,13 @@ class display3DEN {
                             w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            colorBackground[] = {0.165, 0.18, 0.133, 1};
+                            colorBackgroundActive[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundDisabled[] = {0.098, 0.11, 0.078, 1};
+                            colorText[] = {1, 0.973, 0.933, 1};
+                            colorDisabled[] = {0.561, 0.549, 0.486, 1};
                         };
                         class EEM_SetConsole : ctrlButton {
                             idc = 313918;
@@ -1338,6 +1792,13 @@ class display3DEN {
                             w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            colorBackground[] = {0.165, 0.18, 0.133, 1};
+                            colorBackgroundActive[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundDisabled[] = {0.098, 0.11, 0.078, 1};
+                            colorText[] = {1, 0.973, 0.933, 1};
+                            colorDisabled[] = {0.561, 0.549, 0.486, 1};
                         };
                         class EEM_SetCopy : ctrlButton {
                             idc = 313919;
@@ -1349,6 +1810,13 @@ class display3DEN {
                             w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            colorBackground[] = {0.165, 0.18, 0.133, 1};
+                            colorBackgroundActive[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundDisabled[] = {0.098, 0.11, 0.078, 1};
+                            colorText[] = {1, 0.973, 0.933, 1};
+                            colorDisabled[] = {0.561, 0.549, 0.486, 1};
                         };
                         class EEM_SetApp : ctrlButton {
                             idc = 313920;
@@ -1360,6 +1828,13 @@ class display3DEN {
                             w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            colorBackground[] = {0.165, 0.18, 0.133, 1};
+                            colorBackgroundActive[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundDisabled[] = {0.098, 0.11, 0.078, 1};
+                            colorText[] = {1, 0.973, 0.933, 1};
+                            colorDisabled[] = {0.561, 0.549, 0.486, 1};
                         };
                         class EEM_SetLocal : ctrlButton {
                             idc = 313921;
@@ -1371,6 +1846,13 @@ class display3DEN {
                             w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            colorBackground[] = {0.165, 0.18, 0.133, 1};
+                            colorBackgroundActive[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundDisabled[] = {0.098, 0.11, 0.078, 1};
+                            colorText[] = {1, 0.973, 0.933, 1};
+                            colorDisabled[] = {0.561, 0.549, 0.486, 1};
                         };
                         class EEM_SetAbout : ctrlButton {
                             idc = 313922;
@@ -1382,6 +1864,13 @@ class display3DEN {
                             w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            colorBackground[] = {0.165, 0.18, 0.133, 1};
+                            colorBackgroundActive[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundDisabled[] = {0.098, 0.11, 0.078, 1};
+                            colorText[] = {1, 0.973, 0.933, 1};
+                            colorDisabled[] = {0.561, 0.549, 0.486, 1};
                         };
                         class EEM_SetReport : ctrlButton {
                             idc = 313974;
@@ -1393,6 +1882,13 @@ class display3DEN {
                             w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            colorBackground[] = {0.165, 0.18, 0.133, 1};
+                            colorBackgroundActive[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundDisabled[] = {0.098, 0.11, 0.078, 1};
+                            colorText[] = {1, 0.973, 0.933, 1};
+                            colorDisabled[] = {0.561, 0.549, 0.486, 1};
                         };
                         class EEM_SetSide : ctrlButton {
                             idc = 313915;
@@ -1404,6 +1900,13 @@ class display3DEN {
                             w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            colorBackground[] = {0.165, 0.18, 0.133, 1};
+                            colorBackgroundActive[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundDisabled[] = {0.098, 0.11, 0.078, 1};
+                            colorText[] = {1, 0.973, 0.933, 1};
+                            colorDisabled[] = {0.561, 0.549, 0.486, 1};
                         };
                         class EEM_SetEdenStart : ctrlButton {
                             idc = 313968;
@@ -1415,8 +1918,39 @@ class display3DEN {
                             w = "28.5 * (pixelW * pixelGrid * 0.50)";
                             h = "5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            colorBackground[] = {0.165, 0.18, 0.133, 1};
+                            colorBackgroundActive[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorFocused[] = {0.239, 0.271, 0.204, 1};
+                            colorBackgroundDisabled[] = {0.098, 0.11, 0.078, 1};
+                            colorText[] = {1, 0.973, 0.933, 1};
+                            colorDisabled[] = {0.561, 0.549, 0.486, 1};
                         };
                     };
+                };
+                class EEM_Hr7 : ctrlStatic {
+                    idc = -1;
+                    x = "0 * (pixelW * pixelGrid * 0.50)";
+                    y = "20.65 * (pixelH * pixelGrid * 0.50)";
+                    w = "60 * (pixelW * pixelGrid * 0.50)";
+                    h = "0.3 * (pixelH * pixelGrid * 0.50)";
+                    colorBackground[] = {0.165, 0.18, 0.133, 1};
+                };
+                class EEM_Hr8 : ctrlStatic {
+                    idc = -1;
+                    x = "1 * (pixelW * pixelGrid * 0.50)";
+                    y = "77.4 * (pixelH * pixelGrid * 0.50)";
+                    w = "58 * (pixelW * pixelGrid * 0.50)";
+                    h = "0.25 * (pixelH * pixelGrid * 0.50)";
+                    colorBackground[] = {0.165, 0.18, 0.133, 1};
+                };
+                class EEM_Hr9 : ctrlStatic {
+                    idc = -1;
+                    x = "1 * (pixelW * pixelGrid * 0.50)";
+                    y = "83.4 * (pixelH * pixelGrid * 0.50)";
+                    w = "58 * (pixelW * pixelGrid * 0.50)";
+                    h = "0.25 * (pixelH * pixelGrid * 0.50)";
+                    colorBackground[] = {0.165, 0.18, 0.133, 1};
                 };
                 class EEM_CmdEdit : ctrlEdit {
                     idc = 313930;
@@ -1426,6 +1960,10 @@ class display3DEN {
                     w = "49 * (pixelW * pixelGrid * 0.50)";
                     h = "5 * (pixelH * pixelGrid * 0.50)";
                     sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                    colorBackground[] = {0.071, 0.078, 0.059, 0.95};
+                    colorText[] = {1, 0.973, 0.933, 1};
+                    colorDisabled[] = {0.561, 0.549, 0.486, 1};
+                    colorSelection[] = {0.71, 0.49, 0, 1};
                 };
                 class EEM_CmdRun : ctrlButton {
                     idc = 313931;
@@ -1437,6 +1975,13 @@ class display3DEN {
                     w = "8 * (pixelW * pixelGrid * 0.50)";
                     h = "5 * (pixelH * pixelGrid * 0.50)";
                     sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                    colorBackground[] = {1, 0.69, 0, 1};
+                    colorBackgroundActive[] = {1, 0.776, 0.251, 1};
+                    colorBackgroundFocused[] = {1, 0.776, 0.251, 1};
+                    colorFocused[] = {1, 0.776, 0.251, 1};
+                    colorBackgroundDisabled[] = {0.71, 0.49, 0, 0.35};
+                    colorText[] = {0.106, 0.114, 0.09, 1};
+                    colorDisabled[] = {0.561, 0.549, 0.486, 1};
                 };
                 class EEM_Footer : ctrlStatic {
                     idc = 313932;
@@ -1447,6 +1992,7 @@ class display3DEN {
                     h = "6.5 * (pixelH * pixelGrid * 0.50)";
                     style = "0x10 + 0x200";
                     sizeEx = "2.8 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                    colorText[] = {0.659, 0.643, 0.576, 1};
                 };
             };
         };
@@ -1796,17 +2342,26 @@ class RscDisplayEEMInput {
         class EEM_PBox : ctrlStaticBackground {
             idc = 313941;
             x = "safezoneX + safezoneW / 2 - 40 * (pixelW * pixelGrid * 0.50) + 0 * (pixelW * pixelGrid * 0.50)"; y = "safezoneY + safezoneH / 2 - 15 * (pixelH * pixelGrid * 0.50) + 0 * (pixelH * pixelGrid * 0.50)"; w = "80 * (pixelW * pixelGrid * 0.50)"; h = "30 * (pixelH * pixelGrid * 0.50)";
+            colorBackground[] = {0.098, 0.11, 0.078, 0.98};
         };
         class EEM_PTitle : ctrlStaticTitle {
             idc = 313942;
             x = "safezoneX + safezoneW / 2 - 40 * (pixelW * pixelGrid * 0.50) + 0 * (pixelW * pixelGrid * 0.50)"; y = "safezoneY + safezoneH / 2 - 15 * (pixelH * pixelGrid * 0.50) + 0 * (pixelH * pixelGrid * 0.50)"; w = "80 * (pixelW * pixelGrid * 0.50)"; h = "5 * (pixelH * pixelGrid * 0.50)";
             text = "EEM";
+            colorBackground[] = {0.071, 0.078, 0.059, 1};
+            colorText[] = {1, 0.69, 0, 1};
+        };
+        class EEM_PRule : ctrlStatic {
+            idc = -1;
+            x = "safezoneX + safezoneW / 2 - 40 * (pixelW * pixelGrid * 0.50) + 0 * (pixelW * pixelGrid * 0.50)"; y = "safezoneY + safezoneH / 2 - 15 * (pixelH * pixelGrid * 0.50) + 4.7 * (pixelH * pixelGrid * 0.50)"; w = "80 * (pixelW * pixelGrid * 0.50)"; h = "0.3 * (pixelH * pixelGrid * 0.50)";
+            colorBackground[] = {1, 0.69, 0, 1};
         };
         class EEM_PHint : ctrlStatic {
             idc = 313943;
             x = "safezoneX + safezoneW / 2 - 40 * (pixelW * pixelGrid * 0.50) + 2 * (pixelW * pixelGrid * 0.50)"; y = "safezoneY + safezoneH / 2 - 15 * (pixelH * pixelGrid * 0.50) + 6 * (pixelH * pixelGrid * 0.50)"; w = "76 * (pixelW * pixelGrid * 0.50)"; h = "5 * (pixelH * pixelGrid * 0.50)";
             text = "";
             sizeEx = "4.32 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+            colorText[] = {0.902, 0.886, 0.827, 1};
         };
         class EEM_PEdit : ctrlEdit {
             idc = 313944;
@@ -1814,6 +2369,10 @@ class RscDisplayEEMInput {
             text = "";
             onKeyDown = "if ((_this select 1) == 28) then { [] call EEM_fnc_dockPromptOk; }; false";
             sizeEx = "4.32 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+            colorBackground[] = {0.071, 0.078, 0.059, 0.95};
+            colorText[] = {1, 0.973, 0.933, 1};
+            colorDisabled[] = {0.561, 0.549, 0.486, 1};
+            colorSelection[] = {0.71, 0.49, 0, 1};
         };
         class EEM_POk : ctrlButton {
             idc = 313945;
@@ -1821,6 +2380,13 @@ class RscDisplayEEMInput {
             text = "OK";
             action = "[] call EEM_fnc_dockPromptOk;";
             tooltip = "Confirm";
+            colorBackground[] = {1, 0.69, 0, 1};
+            colorBackgroundActive[] = {1, 0.776, 0.251, 1};
+            colorBackgroundFocused[] = {1, 0.776, 0.251, 1};
+            colorFocused[] = {1, 0.776, 0.251, 1};
+            colorBackgroundDisabled[] = {0.71, 0.49, 0, 0.35};
+            colorText[] = {0.106, 0.114, 0.09, 1};
+            colorDisabled[] = {0.561, 0.549, 0.486, 1};
         };
         class EEM_PCancel : ctrlButton {
             idc = 313946;
@@ -1828,6 +2394,13 @@ class RscDisplayEEMInput {
             text = "Cancel";
             action = "closeDialog 2;";
             tooltip = "Close without doing anything";
+            colorBackground[] = {0.165, 0.18, 0.133, 1};
+            colorBackgroundActive[] = {0.239, 0.271, 0.204, 1};
+            colorBackgroundFocused[] = {0.239, 0.271, 0.204, 1};
+            colorFocused[] = {0.239, 0.271, 0.204, 1};
+            colorBackgroundDisabled[] = {0.098, 0.11, 0.078, 1};
+            colorText[] = {1, 0.973, 0.933, 1};
+            colorDisabled[] = {0.561, 0.549, 0.486, 1};
         };
     };
 };
@@ -1844,65 +2417,82 @@ class RscDisplayEEMAbout {
         class EEM_ABox : ctrlStaticBackground {
             idc = 313951;
             x = "safezoneX + safezoneW / 2 - 45 * (pixelW * pixelGrid * 0.50) + 0 * (pixelW * pixelGrid * 0.50)"; y = "safezoneY + safezoneH / 2 - 35 * (pixelH * pixelGrid * 0.50) + 0 * (pixelH * pixelGrid * 0.50)"; w = "90 * (pixelW * pixelGrid * 0.50)"; h = "70 * (pixelH * pixelGrid * 0.50)";
+            colorBackground[] = {0.098, 0.11, 0.078, 0.98};
         };
         class EEM_ATitle : ctrlStaticTitle {
             idc = 313952;
             x = "safezoneX + safezoneW / 2 - 45 * (pixelW * pixelGrid * 0.50) + 0 * (pixelW * pixelGrid * 0.50)"; y = "safezoneY + safezoneH / 2 - 35 * (pixelH * pixelGrid * 0.50) + 0 * (pixelH * pixelGrid * 0.50)"; w = "90 * (pixelW * pixelGrid * 0.50)"; h = "5 * (pixelH * pixelGrid * 0.50)";
             text = "About EEM";
+            colorBackground[] = {0.071, 0.078, 0.059, 1};
+            colorText[] = {1, 0.69, 0, 1};
+        };
+        class EEM_ARule : ctrlStatic {
+            idc = -1;
+            x = "safezoneX + safezoneW / 2 - 45 * (pixelW * pixelGrid * 0.50) + 0 * (pixelW * pixelGrid * 0.50)"; y = "safezoneY + safezoneH / 2 - 35 * (pixelH * pixelGrid * 0.50) + 4.7 * (pixelH * pixelGrid * 0.50)"; w = "90 * (pixelW * pixelGrid * 0.50)"; h = "0.3 * (pixelH * pixelGrid * 0.50)";
+            colorBackground[] = {1, 0.69, 0, 1};
         };
         class EEM_ALine0 : ctrlStatic {
             idc = 313953;
             x = "safezoneX + safezoneW / 2 - 45 * (pixelW * pixelGrid * 0.50) + 3 * (pixelW * pixelGrid * 0.50)"; y = "safezoneY + safezoneH / 2 - 35 * (pixelH * pixelGrid * 0.50) + 7 * (pixelH * pixelGrid * 0.50)"; w = "84 * (pixelW * pixelGrid * 0.50)"; h = "5 * (pixelH * pixelGrid * 0.50)";
             text = "Eden Editor Multiplayer (EEM)";
             sizeEx = "4.32 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+            colorText[] = {1, 0.973, 0.933, 1};
         };
         class EEM_ALine1 : ctrlStatic {
             idc = 313954;
             x = "safezoneX + safezoneW / 2 - 45 * (pixelW * pixelGrid * 0.50) + 3 * (pixelW * pixelGrid * 0.50)"; y = "safezoneY + safezoneH / 2 - 35 * (pixelH * pixelGrid * 0.50) + 12.5 * (pixelH * pixelGrid * 0.50)"; w = "84 * (pixelW * pixelGrid * 0.50)"; h = "5 * (pixelH * pixelGrid * 0.50)";
             text = "";
             sizeEx = "4.32 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+            colorText[] = {0.902, 0.886, 0.827, 1};
         };
         class EEM_ALine2 : ctrlStatic {
             idc = 313955;
             x = "safezoneX + safezoneW / 2 - 45 * (pixelW * pixelGrid * 0.50) + 3 * (pixelW * pixelGrid * 0.50)"; y = "safezoneY + safezoneH / 2 - 35 * (pixelH * pixelGrid * 0.50) + 18 * (pixelH * pixelGrid * 0.50)"; w = "84 * (pixelW * pixelGrid * 0.50)"; h = "5 * (pixelH * pixelGrid * 0.50)";
             text = "Author: FreeProject089";
             sizeEx = "4.32 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+            colorText[] = {0.902, 0.886, 0.827, 1};
         };
         class EEM_ALine3 : ctrlStatic {
             idc = 313956;
             x = "safezoneX + safezoneW / 2 - 45 * (pixelW * pixelGrid * 0.50) + 3 * (pixelW * pixelGrid * 0.50)"; y = "safezoneY + safezoneH / 2 - 35 * (pixelH * pixelGrid * 0.50) + 23.5 * (pixelH * pixelGrid * 0.50)"; w = "84 * (pixelW * pixelGrid * 0.50)"; h = "5 * (pixelH * pixelGrid * 0.50)";
             text = "Components:";
             sizeEx = "4.32 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+            colorText[] = {0.902, 0.886, 0.827, 1};
         };
         class EEM_ALine4 : ctrlStatic {
             idc = 313957;
             x = "safezoneX + safezoneW / 2 - 45 * (pixelW * pixelGrid * 0.50) + 3 * (pixelW * pixelGrid * 0.50)"; y = "safezoneY + safezoneH / 2 - 35 * (pixelH * pixelGrid * 0.50) + 29 * (pixelH * pixelGrid * 0.50)"; w = "84 * (pixelW * pixelGrid * 0.50)"; h = "5 * (pixelH * pixelGrid * 0.50)";
             text = "  Arma addon - Eden menu, side panel, presence, branches";
             sizeEx = "4.32 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+            colorText[] = {0.902, 0.886, 0.827, 1};
         };
         class EEM_ALine5 : ctrlStatic {
             idc = 313958;
             x = "safezoneX + safezoneW / 2 - 45 * (pixelW * pixelGrid * 0.50) + 3 * (pixelW * pixelGrid * 0.50)"; y = "safezoneY + safezoneH / 2 - 35 * (pixelH * pixelGrid * 0.50) + 34.5 * (pixelH * pixelGrid * 0.50)"; w = "84 * (pixelW * pixelGrid * 0.50)"; h = "5 * (pixelH * pixelGrid * 0.50)";
             text = "  Server - Node.js, authoritative, no runtime dependency";
             sizeEx = "4.32 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+            colorText[] = {0.902, 0.886, 0.827, 1};
         };
         class EEM_ALine6 : ctrlStatic {
             idc = 313959;
             x = "safezoneX + safezoneW / 2 - 45 * (pixelW * pixelGrid * 0.50) + 3 * (pixelW * pixelGrid * 0.50)"; y = "safezoneY + safezoneH / 2 - 35 * (pixelH * pixelGrid * 0.50) + 40 * (pixelH * pixelGrid * 0.50)"; w = "84 * (pixelW * pixelGrid * 0.50)"; h = "5 * (pixelH * pixelGrid * 0.50)";
             text = "  Extension - native WebSocket bridge";
             sizeEx = "4.32 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+            colorText[] = {0.902, 0.886, 0.827, 1};
         };
         class EEM_ALine7 : ctrlStatic {
             idc = 313960;
             x = "safezoneX + safezoneW / 2 - 45 * (pixelW * pixelGrid * 0.50) + 3 * (pixelW * pixelGrid * 0.50)"; y = "safezoneY + safezoneH / 2 - 35 * (pixelH * pixelGrid * 0.50) + 45.5 * (pixelH * pixelGrid * 0.50)"; w = "84 * (pixelW * pixelGrid * 0.50)"; h = "5 * (pixelH * pixelGrid * 0.50)";
             text = "  Launcher - desktop app to host, join and run the server";
             sizeEx = "4.32 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+            colorText[] = {0.902, 0.886, 0.827, 1};
         };
         class EEM_ALine8 : ctrlStatic {
             idc = 313961;
             x = "safezoneX + safezoneW / 2 - 45 * (pixelW * pixelGrid * 0.50) + 3 * (pixelW * pixelGrid * 0.50)"; y = "safezoneY + safezoneH / 2 - 35 * (pixelH * pixelGrid * 0.50) + 51 * (pixelH * pixelGrid * 0.50)"; w = "84 * (pixelW * pixelGrid * 0.50)"; h = "5 * (pixelH * pixelGrid * 0.50)";
             text = "github.com/FreeProject089/EdenEditorMultiplayer";
             sizeEx = "4.32 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+            colorText[] = {1, 0.69, 0, 1};
         };
         class EEM_ACopy : ctrlButton {
             idc = 313962;
@@ -1910,6 +2500,13 @@ class RscDisplayEEMAbout {
             text = "Copy link";
             action = "copyToClipboard ('https://github.com/FreeProject089/EdenEditorMultiplayer');";
             tooltip = "Copy the project address";
+            colorBackground[] = {0.165, 0.18, 0.133, 1};
+            colorBackgroundActive[] = {0.239, 0.271, 0.204, 1};
+            colorBackgroundFocused[] = {0.239, 0.271, 0.204, 1};
+            colorFocused[] = {0.239, 0.271, 0.204, 1};
+            colorBackgroundDisabled[] = {0.098, 0.11, 0.078, 1};
+            colorText[] = {1, 0.973, 0.933, 1};
+            colorDisabled[] = {0.561, 0.549, 0.486, 1};
         };
         class EEM_AClose : ctrlButton {
             idc = 313963;
@@ -1917,6 +2514,13 @@ class RscDisplayEEMAbout {
             text = "Close";
             action = "closeDialog 2;";
             tooltip = "Close";
+            colorBackground[] = {0.165, 0.18, 0.133, 1};
+            colorBackgroundActive[] = {0.239, 0.271, 0.204, 1};
+            colorBackgroundFocused[] = {0.239, 0.271, 0.204, 1};
+            colorFocused[] = {0.239, 0.271, 0.204, 1};
+            colorBackgroundDisabled[] = {0.098, 0.11, 0.078, 1};
+            colorText[] = {1, 0.973, 0.933, 1};
+            colorDisabled[] = {0.561, 0.549, 0.486, 1};
         };
     };
 };
