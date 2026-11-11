@@ -202,7 +202,7 @@ const CRLF = (s) => s.replace(/\r?\n/g, '\r\n');
     copyTree(legal.legalDir, path.join(app, 'legal'), junk);
     fs.copyFileSync(path.join(root, 'LICENSE'), path.join(app, 'LICENSE.txt'));
     fs.mkdirSync(path.join(app, 'setup'), { recursive: true });
-    for (const f of ['get-cloudflared.ps1', 'open-firewall.ps1', 'remove-mod.ps1']) fs.copyFileSync(path.join(root, 'installer', 'bi', 'setup', f), path.join(app, 'setup', f));
+    for (const f of ['get-cloudflared.ps1', 'cloudflared.json', 'remove-mod.ps1']) fs.copyFileSync(path.join(root, 'installer', 'bi', 'setup', f), path.join(app, 'setup', f));
     // licence pages: plain text for NSIS (UTF-8 with BOM, CRLF), RTF for WiX (English then French)
     for (const l of ['en', 'fr']) fs.writeFileSync(path.join(stage, 'license_' + l + '.txt'), '﻿' + CRLF(legal.licenseText(l)));
     fs.writeFileSync(path.join(stage, 'license.rtf'), legal.rtf([legal.licenseText('en'), '='.repeat(70), 'FRANCAIS', '='.repeat(70), '', legal.licenseText('fr')].join('\n')));

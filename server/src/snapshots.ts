@@ -40,6 +40,34 @@ function vec3(v: unknown, fallback: number[] | null): number[] | null {
   return fallback;
 }
 
+/** Route order of a group's waypoints (additive, 0.4.5). Eden creates a waypoint at the END of a
+ *  route but lets the user insert one in the middle; the create op then carries `wpIndex` (the
+ *  position the author saw) and the fold keeps a DENSE rank `wpIndex` 0..n-1 on every live waypoint
+ *  of the group. A joiner or a resync creates waypoints in that order, so the route is rebuilt the
+ *  way the author has it even though a remote Eden can only append. Missing, negative or too large
+ *  asks mean "append". */
+function placeWaypoint(state: MissionState, id: string, group: string, want: unknown): void {
+  const route: MissionEntity[] = [];
+  for (const k of Object.keys(state.entities)) {
+    const e = state.entities[k];
+    if (e && !e.deleted && e.kind === 'Waypoint' && e.group === group && k !== id) route.push(e);
+  }
+  route.sort((a, b) => ((a.wpIndex as number) - (b.wpIndex as number)) || ((a.rev as number) - (b.rev as number)));
+  const me = state.entities[id];
+  const at = (typeof want === 'number' && Number.isInteger(want) && want >= 0 && want < route.length) ? want : route.length;
+  route.splice(at, 0, me);
+  for (let i = 0; i < route.length; i++) route[i].wpIndex = i;
+}
+function renumberRoute(state: MissionState, group: string): void {
+  const route: MissionEntity[] = [];
+  for (const k of Object.keys(state.entities)) {
+    const e = state.entities[k];
+    if (e && !e.deleted && e.kind === 'Waypoint' && e.group === group) route.push(e);
+  }
+  route.sort((a, b) => ((a.wpIndex as number) - (b.wpIndex as number)) || ((a.rev as number) - (b.rev as number)));
+  for (let i = 0; i < route.length; i++) route[i].wpIndex = i;
+}
+
 /** Apply one stamped op to a folded state (mutates + returns `state`). */
 function applyOpToState(state: MissionState, op: Op): MissionState {
   const id = op.entityId;
@@ -59,9 +87,13 @@ function applyOpToState(state: MissionState, op: Op): MissionState {
       // tell "missing content" from "unknown class". Absent stays absent.
       if (typeof p.mod === 'string') state.entities[id].mod = p.mod;
       if (typeof p.group === 'string' && p.group.length <= 128) state.entities[id].group = p.group;
+      if (state.entities[id].kind === 'Waypoint' && typeof state.entities[id].group === 'string') placeWaypoint(state, id, state.entities[id].group as string, p.wpIndex);
       break;
     case 'entity.delete':
-      if (state.entities[id]) { state.entities[id].deleted = true; state.entities[id].rev = op.revision; }
+      if (state.entities[id]) {
+        state.entities[id].deleted = true; state.entities[id].rev = op.revision;
+        if (state.entities[id].kind === 'Waypoint' && typeof state.entities[id].group === 'string') renumberRoute(state, state.entities[id].group as string);
+      }
       else { state.entities[id] = { entityId: id, deleted: true, rev: op.revision }; }
       break;
     case 'entity.transform':
@@ -86,6 +118,12 @@ function applyOpToState(state: MissionState, op: Op): MissionState {
       if (!state.entities[id] || state.entities[id].deleted) break;
       if (p.objectType !== undefined) state.entities[id].objectType = p.objectType;
       if (p.logicType !== undefined) state.entities[id].logicType = p.logicType;
+      // A waypoint type change IS a class change for a waypoint (its class is its type), so the
+      // digest line (which carries the class) follows what every client reads back.
+      if (typeof p.waypointType === 'string' && p.waypointType.length > 0 && state.entities[id].kind === 'Waypoint') {
+        state.entities[id].waypointType = p.waypointType;
+        state.entities[id].class = p.waypointType;
+      }
       state.entities[id].rev = op.revision;
       break;
     case 'connection.add':

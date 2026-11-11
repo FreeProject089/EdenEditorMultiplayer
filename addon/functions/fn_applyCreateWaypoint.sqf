@@ -37,6 +37,9 @@
     if (_attrs isEqualType createHashMap) then {
         {
             if ((_x select [0, 2]) == "x.") then { [_wp, "Waypoint", _x, _y] call EEM_fnc_extWrite; };
+            // Generic attributes (0.4.4): the create op carries them as "a." keys (fn_genForCreate);
+            // only the "x." ones were applied, so a waypoint arrived without them.
+            if ((_x select [0, 2]) == "a.") then { [_uuid, _wp, "Waypoint", (_x select [2]), _y] call EEM_fnc_genWrite; };
         } forEach _attrs;
     };
     [_uuid, "Waypoint"] call EEM_fnc_baselineSet;

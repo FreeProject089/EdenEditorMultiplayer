@@ -642,3 +642,45 @@ button.av-b:hover { transform: translateY(-1px); border-color: var(--line-hi); z
 .cli-in { flex: 1; min-width: 0; font-family: var(--font-mono); }
 .elsewhere { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .2rem .2rem; }
 .elsewhere .k { font-size: var(--fs-cap); color: var(--fg-dim); font-weight: 700; }
+
+/* ---- polish: pressed state, row hover, docs tables that fit, thin scrollbars ---- */
+.btn:active:not(:disabled) { transform: translateY(1px); }
+.btn.primary:active:not(:disabled) { background: var(--amber-dim); border-color: var(--amber-dim); color: var(--paper-2); }
+.btn:disabled { cursor: not-allowed; }
+/* a row says it is the one under the pointer; paper rows only, so the dark chrome keeps its own hovers */
+.sheet tbody tr:hover > * { background: var(--paper-hi); }
+.sheet tr.here:hover > * { background: var(--paper-hi); }
+/* docs: a table never wider than its page; long code in a cell breaks instead of pushing the page sideways */
+.md table { width: 100%; max-width: 100%; }
+.md th { white-space: normal; }
+.md td, .md th { overflow-wrap: anywhere; }
+.md td code, .md th code { overflow-wrap: anywhere; word-break: break-word; white-space: normal; }
+.md pre { max-width: 100%; scrollbar-width: thin; scrollbar-color: var(--ink-3) transparent; }
+.md h2, .md h3 { text-wrap: balance; }
+
+/* ---- polish 2: grouped action bar, roomier sheets, one focus ring ---------------------------
+   The action bar is the same buttons in the same order (app.js drawQuick); grouping, the one
+   primary and the red Disconnect are done with the data-act hooks they already carry. */
+.qa { gap: .45rem; padding: .6rem 1.5rem .7rem; row-gap: .5rem; }
+.qa .btn.sm { height: 2.1rem; padding: 0 .8rem; position: relative; }
+.qa .btn.qa-b[data-act="call:snapshot.save"], .qa .btn.qa-b[data-act="call:lobby.create"], .qa .btn.qa-b[data-act="call:connect"] {
+  background: var(--amber); border-color: var(--amber-dim); color: var(--ink); font-weight: 700;
+}
+.qa .btn.qa-b[data-act="call:snapshot.save"]:hover:not(:disabled), .qa .btn.qa-b[data-act="call:lobby.create"]:hover:not(:disabled), .qa .btn.qa-b[data-act="call:connect"]:hover:not(:disabled) { background: var(--amber-hi); }
+.qa .btn.qa-b[data-act="call:snapshot.save"]:disabled { background: transparent; border: 1px dashed var(--line-hi); color: var(--fg-dim); }
+.qa .btn.qa-b[data-act="call:undo"], .qa .btn.qa-b[data-act="call:save.sqm"], .qa .btn.qa-b[data-act="call:lobby.join"] { margin-left: .75rem; }
+.qa .btn.qa-b[data-act="call:undo"]::before, .qa .btn.qa-b[data-act="call:save.sqm"]::before, .qa .btn.qa-b[data-act="call:lobby.join"]::before {
+  content: ""; position: absolute; left: -.55rem; top: .3rem; bottom: .3rem; width: 1px; background: var(--line-hi);
+}
+.qa .btn.qa-b[data-act="confirm:disconnect"] { margin-left: auto; border-color: var(--red); color: var(--red-hi); }
+.qa .btn.qa-b[data-act="confirm:disconnect"]:hover:not(:disabled) { background: var(--red); color: var(--paper-2); }
+.qa .btn.qa-b[data-act="local:console"] { margin-left: .5rem; }
+
+.sheet { padding: 1.25rem 1.5rem 1.4rem; }
+.sheet h2 { margin-bottom: 1rem; padding-bottom: .55rem; border-bottom: 1px solid var(--paper-edge); }
+.sheet h2:only-child { border-bottom: 0; padding-bottom: 0; margin-bottom: 0; }
+.stack { gap: 1.1rem; }
+.es { padding-block: 1.6rem; }
+.btn:focus-visible, .qa .btn:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+.sheet .btn:focus-visible, .sheet input:focus-visible { outline-color: var(--ink); box-shadow: 0 0 0 4px var(--amber); }
+.strip h2, .sheet.strip h2 { border-bottom: 0; padding-bottom: 0; margin: 0; }

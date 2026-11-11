@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://eem.example.com/sitemap.xml

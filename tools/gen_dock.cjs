@@ -45,6 +45,56 @@ const FONT = (s) => `sizeEx = "${s} * (1 / (getResolution select 3)) * pixelGrid
 const BF = FONT(3.0);  // buttons
 const TF = FONT(2.8);  // tabs, status
 
+// ---------------------------------------------------------------- palette
+// The tokens of theme/tokens.json as Arma 0..1 colours (accent olive/lime, surface bg0..bg3,
+// text fg0..fg3, status error). Only properties the base Eden ctrl* classes already read are
+// written (colorBackground / colorBackgroundActive / colorFocused / colorText / colorDisabled
+// / colorBackgroundDisabled on buttons; colorSelect* on listboxes; colorSelection on edits).
+// No structured-text markup (AGENTS 4.12). A script can still recolour a control at run time
+// (fn_dockTab does it for the tabs): these are the first-paint and hover/focus/disabled colours.
+const rgb = (hex, a) => { const v = [1, 3, 5].map((i) => (parseInt(hex.slice(i, i + 2), 16) / 255).toFixed(3).replace(/0+$/, '').replace(/\.$/, '')); return `{${v.join(', ')}, ${a === undefined ? 1 : a}}`; };
+const P = {
+  // acetate (theme/tokens.json): table #12140f, ink #1b1d17, signal #ffb000, stamp #c8452f
+  // acetateAux: tableRaised #191c14, tableLine #2a2e22, stampLit #e8735c, onStamp #fff8ee
+  // textTable: fg1 #e6e2d3, fg2 #a8a493, fg3 #8f8c7c.  Hover/dim twins are the panel's --amber-hi / --amber-dim / --table-3 / --line-hi.
+  ink: '#1b1d17', signal: '#ffb000', signalHi: '#ffc640', signalDim: '#b57d00',
+  bg0: '#12140f', bg1: '#191c14', bg2: '#21251b', bg3: '#2a2e22', line: '#2a2e22', hover: '#3d4534',
+  fg0: '#fff8ee', fg1: '#e6e2d3', fg2: '#a8a493', fg3: '#8f8c7c',
+  err: '#e8735c', errBg: '#4a1e17', errHover: '#c8452f', errText: '#fff8ee'
+};
+const cl = (k, c, a) => `${k}[] = ${rgb(P[c], a)};`;
+/** Button colour sets. States: rest, hover (Active), keyboard focus, disabled. */
+const BTN = {
+  sec: [cl('colorBackground', 'bg3'), cl('colorBackgroundActive', 'hover'), cl('colorBackgroundFocused', 'hover'), cl('colorFocused', 'hover'), cl('colorBackgroundDisabled', 'bg1'), cl('colorText', 'fg0'), cl('colorDisabled', 'fg3')],
+  pri: [cl('colorBackground', 'signal'), cl('colorBackgroundActive', 'signalHi'), cl('colorBackgroundFocused', 'signalHi'), cl('colorFocused', 'signalHi'), cl('colorBackgroundDisabled', 'signalDim', 0.35), cl('colorText', 'ink'), cl('colorDisabled', 'fg3')],
+  danger: [cl('colorBackground', 'errBg'), cl('colorBackgroundActive', 'errHover'), cl('colorBackgroundFocused', 'errHover'), cl('colorFocused', 'errHover'), cl('colorBackgroundDisabled', 'bg1'), cl('colorText', 'errText'), cl('colorDisabled', 'fg3')],
+  ghost: [cl('colorBackground', 'bg0', 0), cl('colorBackgroundActive', 'hover'), cl('colorBackgroundFocused', 'hover'), cl('colorFocused', 'hover'), cl('colorBackgroundDisabled', 'bg0', 0), cl('colorText', 'fg1'), cl('colorDisabled', 'fg3')],
+  ghostDanger: [cl('colorBackground', 'bg0', 0), cl('colorBackgroundActive', 'errHover'), cl('colorBackgroundFocused', 'errHover'), cl('colorFocused', 'errHover'), cl('colorBackgroundDisabled', 'bg0', 0), cl('colorText', 'fg1'), cl('colorDisabled', 'fg3')],
+  tab: ['colorBackground[] = {0, 0, 0, 1};', cl('colorBackgroundActive', 'hover'), cl('colorBackgroundFocused', 'hover'), cl('colorFocused', 'hover'), cl('colorBackgroundDisabled', 'bg1'), cl('colorText', 'fg0'), cl('colorDisabled', 'fg3')]
+};
+// Which button is which. Primary = the action the page exists for; danger = leaves or deletes.
+const KIND = {
+  EEM_BrMine: 'pri', EEM_BrMerge: 'pri', EEM_SessHost: 'pri', EEM_SaveNew: 'pri', EEM_QSave: 'pri',
+  EEM_CmdRun: 'pri', EEM_SessSwitch: 'pri', EEM_BannerSwitch: 'pri',
+  EEM_SessLeave: 'danger', EEM_BrDelete: 'danger',
+  EEM_Collapse: 'ghost', EEM_Close: 'ghostDanger'
+};
+const LISTBOX = [cl('colorBackground', 'bg0', 0.9), cl('colorText', 'fg1'), cl('colorDisabled', 'fg3'), cl('colorSelect', 'ink'), cl('colorSelect2', 'ink'), cl('colorSelectBackground', 'signalDim', 0.85), cl('colorSelectBackground2', 'signalDim', 0.85)];
+const EDITBOX = [cl('colorBackground', 'bg0', 0.95), cl('colorText', 'fg0'), cl('colorDisabled', 'fg3'), cl('colorSelection', 'signalDim')];
+/** The colour lines a node gets by its kind, minus any key the node already sets itself. */
+function styleLines(node) {
+  let set = null;
+  if (/^ctrlButton$/.test(node.base)) set = BTN[node.kind || KIND[node.cls] || (/^EEM_Tab\d$/.test(node.cls) ? 'tab' : 'sec')];
+  else if (node.base === 'ctrlListbox') set = LISTBOX;
+  else if (node.base === 'ctrlEdit') set = EDITBOX;
+  else if (node.base === 'ctrlStaticBackground') set = [cl('colorBackground', node.tint || 'bg1', 0.97)];
+  else if (node.base === 'ctrlStaticTitle') set = [cl('colorBackground', 'bg0'), cl('colorText', 'signal')];
+  else if (node.base === 'ctrlStatic' && node.text !== undefined && node.text !== null && !String(node.text).startsWith('\\')) set = [cl('colorText', node.ink || 'fg1')];
+  if (!set) return [];
+  const own = (node.props || []).join('\n');
+  return set.filter((l) => !new RegExp('(^|\n)' + l.split('[')[0] + '\b').test(own));
+}
+
 /** One node: { cls, base, idc, x, y, w, h, text, tip, act, props: [...lines], kids: [...] } */
 const n = (cls, base, idc, x, y, w, h, o) => Object.assign({ cls, base, idc, x, y, w, h }, o || {});
 const btn = (cls, idc, x, y, w, h, text, tip, act, o) => {
@@ -56,6 +106,9 @@ const txt = (cls, idc, x, y, w, h, text, o) => n(cls, 'ctrlStatic', idc, x, y, w
 
 const multi = ['style = "0x10 + 0x200";', FONT(3.0)];
 const small = [FONT(3.0)];
+// A hairline (decor, idc -1: nothing addresses it). Drawn in the gap between two rows.
+let hrN = 0;
+const hr = (x, y, w, c, h) => n('EEM_Hr' + (hrN++), 'ctrlStatic', -1, x, y, w, h || 0.25, { props: [cl('colorBackground', c || 'line')] });
 
 // Quick row: five short labels (the tooltip carries the full name).
 const QW = 11, QS = 11.6;
@@ -106,7 +159,7 @@ const t2 = [
   btn('EEM_BrNew', 313900, C2, 39, CW, 5, 'New...', 'Fork a new copy from main under a name you type', 'branchNew'),
   btn('EEM_BrMergeInto', 313901, C1, 45, CW, 5, 'Merge into...', 'Merge the highlighted copy into another one you name', 'branchMergeInto'),
   btn('EEM_BrDelete', 313902, C2, 45, CW, 5, 'Delete', 'Delete the highlighted copy (not main)', 'branchDelete'),
-  txt('EEM_BrResult', 313903, 1, 50.5, 58, 5.5, '', { props: multi })
+  txt('EEM_BrResult', 313903, 1, 50.5, 58, 5.5, '', { ink: 'fg0', props: multi })
 ];
 const t3 = [
   n('EEM_SaveLb', 'ctrlListbox', 313904, 1, 0, 58, 24, { props: small }),
@@ -139,21 +192,27 @@ const t4 = [
   btn('EEM_SetEdenStart', 313968, C2, 48, CW, 5, '', 'When the game starts, open the Eden editor by itself (also switchable on the main menu). Takes effect once per game start', 'prefEdenStart')
 ];
 const grp = (cls, idc, kids, show) => n(cls, 'ctrlControlsGroupNoScrollbars', idc, 0, BODY_Y, W, BODY_H, { show, kids });
+// Section hairlines inside the pages (one in each 1-unit gap between two groups of rows).
+t0.unshift(hr(1, 29.5, 58));
+t2.unshift(hr(1, 17.9, 58));
+t3.unshift(hr(1, 24.4, 58), hr(1, 36.4, 58));
+t4.unshift(hr(1, 23.4, 58), hr(1, 29.4, 58), hr(1, 47.4, 58));
 
 const dock = n('EEM_Dock', 'ctrlControlsGroupNoScrollbars', 313850, 0, 0, W, H, {
   special: 'dock',
   kids: [
     n('EEM_Bg', 'ctrlStaticBackground', 313851, 0, 0, W, H, {}),
     n('EEM_TitleBar', 'ctrlStaticTitle', 313852, 0, 0, W, 5, { text: '', props: ['moving = 0;'] }),
+    n('EEM_TitleRule', 'ctrlStatic', -1, 0, 4.7, W, 0.3, { props: [cl('colorBackground', 'signal')] }),
     n('EEM_TitleIcon', 'ctrlStatic', 313969, 1, 0.5, 4, 4, { text: '\\eem\\data\\tb_eem_ca.paa', props: ['style = 48;'] }),
-    n('EEM_TitleText', 'ctrlStatic', 313970, 6, 0, 9, 5, { text: 'EEM', props: ['style = 0;', FONT(3.8)] }),
+    n('EEM_TitleText', 'ctrlStatic', 313970, 6, 0, 9, 5, { text: 'EEM', ink: 'fg0', props: ['style = 0;', FONT(3.8)] }),
     n('EEM_Led', 'ctrlStatic', 313853, 15, 1.5, 2, 2, { props: ['colorBackground[] = ' + col(0.4, 0.4, 0.4, 1) + ';'] }),
-    txt('EEM_StatusWord', 313854, 18, 0, 19, 5, 'OFFLINE', { props: ['style = 0;', TF] }),
+    txt('EEM_StatusWord', 313854, 18, 0, 19, 5, 'OFFLINE', { ink: 'fg0', props: ['style = 0;', TF] }),
     txt('EEM_PeopleCount', 313855, 37, 0, 12, 5, '', { props: ['style = 1;', TF] }),
     btn('EEM_Collapse', 313856, 49.5, 0, 5, 5, '-', 'Fold or unfold the panel', 'collapse'),
     btn('EEM_Close', 313857, 55, 0, 5, 5, 'x', 'Hide the panel (Ctrl+Shift+E shows it again)', 'hide'),
     // D1: persistent "not synced" banner, under the title; hidden while attached.
-    n('EEM_Banner', 'ctrlStatic', 313964, 1, 5.5, 44, 4, { text: 'Not synced: different map', show: 0, props: ['style = 2;', TF, 'colorBackground[] = ' + col(0.55, 0.32, 0.05, 1) + ';'] }),
+    n('EEM_Banner', 'ctrlStatic', 313964, 1, 5.5, 44, 4, { text: 'Not synced: different map', show: 0, ink: 'fg0', props: ['style = 2;', TF, 'colorBackground[] = ' + col(0.55, 0.32, 0.05, 1) + ';'] }),
     btn('EEM_BannerSwitch', 313965, 46.5, 5.5, 12.5, 4, 'Switch', 'Switch to the terrain of the session', 'worldSwitch', { show: 0, props: [TF] })
   ].concat(quick, tabs, [
     grp('EEM_T0', 313870, t0, 1),
@@ -161,9 +220,12 @@ const dock = n('EEM_Dock', 'ctrlControlsGroupNoScrollbars', 313850, 0, 0, W, H, 
     grp('EEM_T2', 313872, t2, 0),
     grp('EEM_T3', 313873, t3, 0),
     grp('EEM_T4', 313874, t4, 0),
+    hr(0, 20.65, W, 'line', 0.3),
+    hr(1, 77.4, 58),
+    hr(1, 83.4, 58),
     n('EEM_CmdEdit', 'ctrlEdit', 313930, 1, 78, 49, 5, { props: small, tip: 'Command line. Type help, or: connect, host, join <code>, who, mine, merge, branch new <name>, save, undo ...' }),
     btn('EEM_CmdRun', 313931, 51, 78, 8, 5, 'Run', 'Run the command', 'run'),
-    txt('EEM_Footer', 313932, 1, 84, 58, 6.5, '', { props: ['style = "0x10 + 0x200";', FONT(2.8)] })
+    txt('EEM_Footer', 313932, 1, 84, 58, 6.5, '', { ink: 'fg2', props: ['style = "0x10 + 0x200";', FONT(2.8)] })
   ])
 });
 
@@ -298,6 +360,7 @@ function renderNode(node, ind) {
   out.push(`${p}    w = ${ux(node.w)};`);
   out.push(`${p}    h = ${uy(node.h)};`);
   for (const l of node.props || []) out.push(`${p}    ${l}`);
+  for (const l of styleLines(node)) out.push(`${p}    ${l}`);
   if (node.kids) {
     out.push(`${p}    class Controls {`);
     for (const k of node.kids) out.push(...renderNode(k, ind + 8));
@@ -369,12 +432,13 @@ function renderDialogs() {
     for (const l of extra || []) out.push(`            ${l}`);
     out.push('        };');
   };
-  put('EEM_PBox', 'ctrlStaticBackground', 313941, 0, 0, 80, 30, []);
-  put('EEM_PTitle', 'ctrlStaticTitle', 313942, 0, 0, 80, 5, ['text = "EEM";']);
-  put('EEM_PHint', 'ctrlStatic', 313943, 2, 6, 76, 5, ['text = "";', T]);
-  put('EEM_PEdit', 'ctrlEdit', 313944, 2, 12, 76, 5, ['text = "";', 'onKeyDown = "if ((_this select 1) == 28) then { [] call EEM_fnc_dockPromptOk; }; false";', T]);
-  put('EEM_POk', 'ctrlButton', 313945, 2, 21, 36, 6, ['text = "OK";', 'action = "[] call EEM_fnc_dockPromptOk;";', 'tooltip = "Confirm";']);
-  put('EEM_PCancel', 'ctrlButton', 313946, 42, 21, 36, 6, ['text = "Cancel";', 'action = "closeDialog 2;";', 'tooltip = "Close without doing anything";']);
+  put('EEM_PBox', 'ctrlStaticBackground', 313941, 0, 0, 80, 30, [cl('colorBackground', 'bg1', 0.98)]);
+  put('EEM_PTitle', 'ctrlStaticTitle', 313942, 0, 0, 80, 5, ['text = "EEM";', cl('colorBackground', 'bg0'), cl('colorText', 'signal')]);
+  put('EEM_PRule', 'ctrlStatic', -1, 0, 4.7, 80, 0.3, [cl('colorBackground', 'signal')]);
+  put('EEM_PHint', 'ctrlStatic', 313943, 2, 6, 76, 5, ['text = "";', T, cl('colorText', 'fg1')]);
+  put('EEM_PEdit', 'ctrlEdit', 313944, 2, 12, 76, 5, ['text = "";', 'onKeyDown = "if ((_this select 1) == 28) then { [] call EEM_fnc_dockPromptOk; }; false";', T].concat(EDITBOX));
+  put('EEM_POk', 'ctrlButton', 313945, 2, 21, 36, 6, ['text = "OK";', 'action = "[] call EEM_fnc_dockPromptOk;";', 'tooltip = "Confirm";'].concat(BTN.pri));
+  put('EEM_PCancel', 'ctrlButton', 313946, 42, 21, 36, 6, ['text = "Cancel";', 'action = "closeDialog 2;";', 'tooltip = "Close without doing anything";'].concat(BTN.sec));
   void box; void dim;
   out.push('    };');
   out.push('};');
@@ -398,8 +462,9 @@ function renderDialogs() {
     for (const l of extra || []) out.push(`            ${l}`);
     out.push('        };');
   };
-  putA('EEM_ABox', 'ctrlStaticBackground', 313951, 0, 0, 90, 70, []);
-  putA('EEM_ATitle', 'ctrlStaticTitle', 313952, 0, 0, 90, 5, ['text = "About EEM";']);
+  putA('EEM_ABox', 'ctrlStaticBackground', 313951, 0, 0, 90, 70, [cl('colorBackground', 'bg1', 0.98)]);
+  putA('EEM_ATitle', 'ctrlStaticTitle', 313952, 0, 0, 90, 5, ['text = "About EEM";', cl('colorBackground', 'bg0'), cl('colorText', 'signal')]);
+  putA('EEM_ARule', 'ctrlStatic', -1, 0, 4.7, 90, 0.3, [cl('colorBackground', 'signal')]);
   const lines = [
     ['EEM_ALine0', 313953, 'Eden Editor Multiplayer (EEM)'],
     ['EEM_ALine1', 313954, ''],
@@ -411,9 +476,9 @@ function renderDialogs() {
     ['EEM_ALine7', 313960, '  Launcher - desktop app to host, join and run the server'],
     ['EEM_ALine8', 313961, 'github.com/FreeProject089/EdenEditorMultiplayer']
   ];
-  lines.forEach((l, i) => putA(l[0], 'ctrlStatic', l[1], 3, 7 + i * 5.5, 84, 5, ['text = ' + q(l[2]) + ';', T]));
-  putA('EEM_ACopy', 'ctrlButton', 313962, 3, 60, 40, 6, ['text = "Copy link";', 'action = "copyToClipboard (\'https://github.com/FreeProject089/EdenEditorMultiplayer\');";', 'tooltip = "Copy the project address";']);
-  putA('EEM_AClose', 'ctrlButton', 313963, 47, 60, 40, 6, ['text = "Close";', 'action = "closeDialog 2;";', 'tooltip = "Close";']);
+  lines.forEach((l, i) => putA(l[0], 'ctrlStatic', l[1], 3, 7 + i * 5.5, 84, 5, ['text = ' + q(l[2]) + ';', T, cl('colorText', i === 0 ? 'fg0' : (i === 8 ? 'signal' : 'fg1'))]));
+  putA('EEM_ACopy', 'ctrlButton', 313962, 3, 60, 40, 6, ['text = "Copy link";', 'action = "copyToClipboard (\'https://github.com/FreeProject089/EdenEditorMultiplayer\');";', 'tooltip = "Copy the project address";'].concat(BTN.sec));
+  putA('EEM_AClose', 'ctrlButton', 313963, 47, 60, 40, 6, ['text = "Close";', 'action = "closeDialog 2;";', 'tooltip = "Close";'].concat(BTN.sec));
   out.push('    };');
   out.push('};');
   void mk;

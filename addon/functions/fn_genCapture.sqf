@@ -132,6 +132,24 @@
             if (_sweepLeft > 0) then { missionNamespace setVariable ["EEM_captureTimer", diag_tickTime]; };
         };
     };
+    // ADOPTION. Entities never read yet are adopted a few per pass (budget above). While some
+    // remain, keep the capture trigger armed so adoption finishes within seconds instead of
+    // waiting for unrelated history events (an entity edited before its first read would have
+    // that edit adopted as baseline and lost). Bounded: 400 passes, reset by the next history
+    // event (captureOnHistory), so an entity that can never be read cannot spin forever.
+    private _more = false;
+    {
+        if ((!_more) && {!((_y select 0) in _gb)}) then { _more = true; };
+    } forEach _base;
+    private _tries = missionNamespace getVariable ["EEM_genAdoptTries", 0];
+    if (_more) then {
+        if (_tries < 400) then {
+            missionNamespace setVariable ["EEM_genAdoptTries", _tries + 1];
+            missionNamespace setVariable ["EEM_captureTimer", diag_tickTime];
+        };
+    } else {
+        missionNamespace setVariable ["EEM_genAdoptTries", 0];
+    };
     if ((count _ops) > 0) then {
         diag_log text format ["[EEM] genCapture: %1 attribute op(s) from %2 entities in %3 ms", count _ops, _visited, round ((diag_tickTime - _t0) * 1000)];
     };

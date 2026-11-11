@@ -238,7 +238,7 @@ async function installersTest(entries) {
     const sg = spawnSync('powershell.exe', ['-NoProfile', '-Command', '(Get-AuthenticodeSignature -LiteralPath "' + path.join(prog, 'runtime', 'node.exe') + '").Status'], { encoding: 'utf8' });
     check(/Valid/.test(sg.stdout || ''), 'installer: runtime/node.exe keeps its valid OpenJS Foundation signature (' + String(sg.stdout || '').trim() + ')');
   }
-  for (const f of ['EEM.exe', 'build/@EEM/mod.cpp', 'build/@EEM/addons/eem.pbo', 'build/@EEM/EEM_x64.dll', 'TERMS.md', 'PRIVACY.md', 'TERMS_FR.md', 'PRIVACY_FR.md', 'LICENSE.txt', 'docs/legal/TERMS.md', 'setup/finish-setup.cmd', 'setup/open-firewall.cmd', 'setup/get-cloudflared.cmd', 'setup/find-arma.ps1', 'uninstall.exe']) {
+  for (const f of ['EEM.exe', 'build/@EEM/mod.cpp', 'build/@EEM/addons/eem.pbo', 'build/@EEM/EEM_x64.dll', 'TERMS.md', 'PRIVACY.md', 'TERMS_FR.md', 'PRIVACY_FR.md', 'LICENSE.txt', 'docs/legal/TERMS.md', 'setup/finish-setup.cmd', 'setup/cloudflared.json', 'setup/get-cloudflared.cmd', 'setup/find-arma.ps1', 'uninstall.exe']) {
     check(fs.existsSync(path.join(prog, f)), 'installer: installed ' + f);
   }
   check(spawnSync('reg', ['query', regKey], { encoding: 'utf8' }).status === 0, 'installer: Apps & features entry written');
@@ -258,11 +258,15 @@ async function installersTest(entries) {
   r = ps('finish-setup.ps1', ['-Quiet', '-NoLegacy', '-Arma', path.join(t, 'A2')]);
   check(r.status === 4 && fs.existsSync(path.join(t, 'A2', '@EEM', 'other.txt')), 'finish-setup: an @EEM folder that is not ours is left alone (exit ' + r.status + ')');
 
-  r = ps('open-firewall.ps1', ['-DryRun']);
-  check(r.status === 0 && /TCP 8090/.test(r.stdout) && /dry run/.test(r.stdout), 'open-firewall: -DryRun says what it would do and changes nothing');
+  check(!fs.existsSync(path.join(prog, 'setup', 'open-firewall.cmd')) && !fs.existsSync(path.join(prog, 'setup', 'open-firewall.ps1')), 'no firewall script is installed: Windows asks by itself, EEM adds no rule');
   r = ps('get-cloudflared.ps1', ['-DryRun']);
   check(r.status === 0 && /github\.com\/cloudflare\/cloudflared\/releases\/download/.test(r.stdout), 'get-cloudflared: -DryRun names the official release and downloads nothing');
-  check(/\$Sha256 = '[0-9a-f]{64}'/.test(fs.readFileSync(path.join(prog, 'setup', 'get-cloudflared.ps1'), 'utf8')), 'get-cloudflared: a SHA-256 is pinned');
+  {
+    let pin = {};
+    try { pin = JSON.parse(fs.readFileSync(path.join(prog, 'setup', 'cloudflared.json'), 'utf8')); } catch (_) { /* checked below */ }
+    check(/^[0-9a-f]{64}$/.test(String(pin.sha256 || '')) && String(pin.url || '').startsWith('https://github.com/cloudflare/cloudflared/releases/download/' + pin.version + '/'), 'get-cloudflared: setup/cloudflared.json pins an official release with a SHA-256 (the launcher reads the same file)');
+    check(!/[0-9a-f]{64}/i.test(fs.readFileSync(path.join(prog, 'setup', 'get-cloudflared.ps1'), 'utf8')), 'get-cloudflared: the script holds no second pin');
+  }
 
   // the installed EEM.exe serves the NEWEST launcher: version, build id and every page of this release
   {

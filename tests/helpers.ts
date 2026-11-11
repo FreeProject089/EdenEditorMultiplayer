@@ -115,8 +115,11 @@ class WsClient {
       w.resolve(msg);
     } else this.inbox.push(msg);
   }
-  send(obj: WsMessage): void {
-    const data = Buffer.from(JSON.stringify(obj), 'utf8');
+  send(obj: WsMessage): void { this.sendText(JSON.stringify(obj)); }
+  /** Send an already-serialised text frame (lets a test ship a hostile shape a
+   *  client-side JSON.stringify could not build, e.g. a 30000-deep array). */
+  sendText(text: string): void {
+    const data = Buffer.from(text, 'utf8');
     const mask = crypto.randomBytes(4);
     const masked = Buffer.alloc(data.length);
     for (let i = 0; i < data.length; i++) masked[i] = data[i] ^ mask[i % 4];
