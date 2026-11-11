@@ -116,7 +116,9 @@ function assemble() {
   const res = [['dist/tauri/' + (win ? 'EEM.exe' : 'eem'), fs.statSync(path.join(out, win ? 'EEM.exe' : 'eem')).size]];
   if (win) {
     const bdir = path.join(appDir, 'target', 'release', 'bundle', 'nsis');
-    const setup = fs.existsSync(bdir) ? fs.readdirSync(bdir).find((f) => /-setup\.exe$/.test(f)) : null;
+    // The bundle dir keeps the setups of earlier versions: take THIS version's, never the first one listed
+    // (0.4.3 and the first 0.4.5 build shipped the 0.4.2 setup that way).
+    const setup = fs.existsSync(bdir) ? fs.readdirSync(bdir).find((f) => /-setup\.exe$/.test(f) && f.includes('_' + V + '_')) : null;
     if (setup) { const d = path.join(dist, 'EEM-' + V + '-app-setup.exe'); fs.copyFileSync(path.join(bdir, setup), d); res.push([path.relative(root, d), fs.statSync(d).size]); }
     else if (!has('--no-installer')) fail('tauri produced no NSIS setup in ' + bdir);
     const z = path.join(dist, 'EEM-' + V + '-app-portable.zip');
