@@ -90,7 +90,11 @@ async function test(): Promise<string> {
   fs.writeFileSync(path.join(eem, 'crash-pending.txt'), 'pid=1\n');
   const fresh = path.join(rptDir, 'crash_fresh.mdmp'); fs.writeFileSync(fresh, 'DUMPDATA-' + 'x'.repeat(2000));
   const stale = path.join(rptDir, 'crash_stale.bidmp'); fs.writeFileSync(stale, 'OLD');
-  const old = new Date(Date.now() - 3 * 24 * 3600 * 1000); fs.utimesSync(stale, old, old);
+  // Fixed clock: the report is built with `now` below, so file ages are set against
+  // that same instant (a Date.now() based age made this test date-dependent).
+  const NOW = new Date(2026, 9, 21, 14, 32, 0);
+  const old = new Date(NOW.getTime() - 3 * 24 * 3600 * 1000); fs.utimesSync(stale, old, old);
+  const recent = new Date(NOW.getTime() - 3600 * 1000); fs.utimesSync(fresh, recent, recent);
   fs.writeFileSync(path.join(tmp, 'EEM_traffic.log'), 'SEND {"adminToken":"' + ADMIN + '"}\nINFO connect ws://127.0.0.1:8090\n');
   fs.writeFileSync(path.join(data, 'eem-launcher.log'), '{"event":"x","adminToken":"' + ADMIN + '"}\n');
   const srvLines: string[] = [];
@@ -101,7 +105,7 @@ async function test(): Promise<string> {
 
   const outDir = path.join(la, 'EEM', 'reports');
   const base = { outDir, localAppData: la, dataDir: data, rptDir, tempDir: tmp };
-  const r = rep.build(Object.assign({}, base, { versionFile: path.join(__dirname, '..', 'version.json'), mods: ['@EEM', '@CBA_A3'], startup: { phase: 'ready', steps: [] }, now: new Date(2026, 9, 21, 14, 32, 0) }));
+  const r = rep.build(Object.assign({}, base, { versionFile: path.join(__dirname, '..', 'version.json'), mods: ['@EEM', '@CBA_A3'], startup: { phase: 'ready', steps: [] }, now: NOW }));
   assert.ok(r.ok, 'build ok: ' + r.error);
   assert.strictEqual(path.basename(r.path), 'EEM-report-20261021-143200.zip', 'name carries the date');
   const z = unzip(r.path);

@@ -35,6 +35,7 @@
     // 5 connections, 6 deletes.
     private _b = [[], [], [], [], [], [], []];
     private _alive = createHashMap;
+    private _wps = [];
     private _nCreate = 0;
     private _nPatch = 0;
     private _nLink = 0;
@@ -65,7 +66,14 @@
                     if (_kind == "Marker") then { _bi = 1; };
                     if (_kind == "Group") then { _bi = 2; };
                     if (_kind == "Waypoint") then { _bi = 3; };
-                    (_b select _bi) pushBack ["entity.create", _uuid, _pl];
+                    if (_kind == "Waypoint") then {
+                        // Route order (0.4.5): the server keeps a dense rank per group; sorted below.
+                        private _wi = _rec getOrDefault ["wpIndex", 9999];
+                        if (!(_wi isEqualType 0)) then { _wi = 9999; };
+                        _wps pushBack [_wi, _nCreate, ["entity.create", _uuid, _pl]];
+                    } else {
+                        (_b select _bi) pushBack ["entity.create", _uuid, _pl];
+                    };
                     _nCreate = _nCreate + 1;
                 } else {
                     // Present: transform, then each attribute that differs.
@@ -150,6 +158,12 @@
             };
         };
     } forEach _ents;
+
+    // Waypoints go in route order (each carries a unique counter, so the sort never compares the entries).
+    _wps sort true;
+    {
+        (_b select 3) pushBack (_x select 2);
+    } forEach _wps;
 
     // Connections. The server list is [{connection, from, to}]; this Eden list is connKeys.
     private _srv = createHashMap;

@@ -12,7 +12,7 @@ import type { ModEntry, Permissions, Role, SettingsInput, Visibility } from './t
 const PROTOCOL_VERSION = 1;
 
 // Must match addon CfgPatches EEM versionStr (see docs/COMPAT.md).
-const EEM_VERSION = '0.4.3';
+const EEM_VERSION = '0.4.5';
 function eemMajor(v: unknown): number | null {
   const m = String(v || '').match(/^(\d+)\./);
   return m ? parseInt(m[1], 10) : null;
@@ -243,9 +243,28 @@ function missingMods(required: ModEntry[] | undefined, clientMods: ModEntry[] | 
   return (required || []).filter((r) => !have.has(String(r.name || '').toLowerCase()));
 }
 
+/** True when a parsed JSON value nests at most `max` levels. Iterative: a hostile 30000-deep array is
+ *  measured without recursing. Every legitimate client message is under 16 levels (an op payload is
+ *  limited to 12), so the envelope cap is 32. Before this check a deep array in a field the handler
+ *  coerces with String() (lock.request, branch.create, lobby.role) threw "Maximum call stack size
+ *  exceeded" from inside the handler: caught, but a CWE-674 on every code path that touches a field. */
+function jsonNestOk(root: unknown, max: number): boolean {
+  if (root === null || typeof root !== 'object') return true;
+  const stack: [unknown, number][] = [[root, 1]];
+  while (stack.length) {
+    const [v, d] = stack.pop() as [unknown, number];
+    if (d > max) return false;
+    if (Array.isArray(v)) { for (const x of v) if (x !== null && typeof x === 'object') stack.push([x, d + 1]); }
+    else if (v !== null && typeof v === 'object') { for (const k of Object.keys(v as object)) { const x = (v as Record<string, unknown>)[k]; if (x !== null && typeof x === 'object') stack.push([x, d + 1]); } }
+  }
+  return true;
+}
+const MAX_MSG_NEST = 32;
+
 /** Validate the wire envelope (v + kind). Returns an error code or null. */
 function validateEnvelope(msg: unknown): string | null {
   if (!isObject(msg)) return 'not-an-object';
+  if (!jsonNestOk(msg, MAX_MSG_NEST)) return 'too-deep';
   if (msg.v !== PROTOCOL_VERSION) return 'version-mismatch';
   if (!isNonEmptyString(msg.kind)) return 'missing-kind';
   if (!CLIENT_KINDS.has(msg.kind)) return 'unknown-kind';
@@ -372,7 +391,11 @@ function opCarriesCode(op: { type?: unknown; payload?: unknown }): boolean {
 function validatePayload(type: string, payload: unknown, inner?: boolean): string | null {
   if (payload === undefined) payload = {};
   if (type === 'entity.delete') {
-    return (isObject(payload) || Array.isArray(payload)) ? null : 'op-bad-payload';
+    // The payload of a delete is always {}: bound it anyway. It used to be accepted
+    // unchecked (a 30000-deep array was acked, logged and relayed to every client).
+    if (Array.isArray(payload)) return payload.length <= 16 && depthOk(payload, 4) ? null : 'op-bad-payload';
+    if (!isObject(payload)) return 'op-bad-payload';
+    return Object.keys(payload).length <= 16 && depthOk(payload, 4) ? null : 'op-bad-payload';
   }
   if (!isObject(payload)) return 'op-bad-payload';
   const p = payload as Record<string, unknown>;
@@ -384,6 +407,9 @@ function validatePayload(type: string, payload: unknown, inner?: boolean): strin
       // may not have it, so it is bounded and free of control characters.
       if (p.mod !== undefined && (!boundedString(p.mod, 64) || /[\x00-\x1f\x7f]/.test(p.mod))) return 'op-bad-payload';
       if (p.group !== undefined && (!boundedString(p.group, 128) || /[\x00-\x1f\x7f]/.test(p.group))) return 'op-bad-payload';
+      // wpIndex (additive, 0.4.5): where in its group's route a waypoint was inserted. An integer, so a
+      // fractional / huge / negative value is refused rather than silently clamped.
+      if (p.wpIndex !== undefined && !(typeof p.wpIndex === 'number' && Number.isInteger(p.wpIndex) && p.wpIndex >= 0 && p.wpIndex <= 9999)) return 'op-bad-payload';
       if (p.position !== undefined && !isVec3(p.position)) return 'op-bad-position';
       if (p.rotation !== undefined && !isVec3(p.rotation)) return 'op-bad-rotation';
       if (p.attrs !== undefined) {
@@ -411,12 +437,13 @@ function validatePayload(type: string, payload: unknown, inner?: boolean): strin
       return null;
     }
     case 'entity.type': {
-      for (const k of ['objectType', 'logicType']) {
+      // waypointType (additive, 0.4.4): the waypoint type (Move, SAD, Hold, ...) of a Waypoint entity.
+      for (const k of ['objectType', 'logicType', 'waypointType']) {
         const v = p[k];
         if (v !== undefined && v !== null && !boundedString(v, MAX_KEY_LEN) && typeof v !== 'number') return 'op-bad-payload';
       }
       // A type change must name a type: an empty payload would be a silent no-op.
-      if ((p.objectType === undefined || p.objectType === null) && (p.logicType === undefined || p.logicType === null)) return 'op-bad-payload';
+      if ((p.objectType === undefined || p.objectType === null) && (p.logicType === undefined || p.logicType === null) && (p.waypointType === undefined || p.waypointType === null)) return 'op-bad-payload';
       return null;
     }
     case 'connection.add':
@@ -430,11 +457,13 @@ function validatePayload(type: string, payload: unknown, inner?: boolean): strin
     case 'mission.attribute': {
       if (p.section !== undefined && !boundedString(p.section, 64)) return 'op-bad-payload';
       if (!boundedString(p.key, MAX_KEY_LEN) || p.key.length === 0 || FORBIDDEN_KEYS.has(p.key)) return 'op-bad-attrs';
-      // Bounded scalar (or short scalar list) only: no nested objects in mission state.
+      // Plain data only: a bounded scalar, or an array of those (nested at most 7 deep, at most
+      // 6000 values: a mission date is [y,m,d,h,min], a list attribute can be a list of lists).
+      // Never an object, so no nested object ever reaches the mission state.
       const mv = p.value;
       if (mv !== undefined && mv !== null) {
         const scalar = (x: unknown): boolean => typeof x === 'boolean' || (typeof x === 'number' && Number.isFinite(x)) || (typeof x === 'string' && x.length <= 20000);
-        if (Array.isArray(mv)) { if (mv.length > 64 || !mv.every(scalar)) return 'op-bad-payload'; }
+        if (Array.isArray(mv)) { if (!genValueOk(mv)) return 'op-bad-payload'; }
         else if (!scalar(mv)) return 'op-bad-payload';
       }
       return null;
@@ -460,7 +489,9 @@ function validateOp(op: unknown): string | null {
     if (!isNonEmptyString(op[f])) return `op-missing-${f}`;
     if ((op[f] as string).length > MAX_ID_LEN) return `op-too-long-${f}`;
   }
-  if (FORBIDDEN_KEYS.has(op.entityId as string)) return 'op-bad-entityId';
+  // Any name Object.prototype owns (toString, hasOwnProperty, valueOf, ...) would resolve to an
+  // inherited function in an entity map and get attributes written onto it (pentest P10).
+  if (FORBIDDEN_KEYS.has(op.entityId as string) || (op.entityId as string) in Object.prototype) return 'op-bad-entityId';
   if (!OP_TYPES.has(op.type as string)) return 'op-unknown-type';
   if (op.revision !== 0 && op.revision !== undefined) return 'op-revision-must-be-0';
   if (op.payload !== undefined && !isObject(op.payload) && !Array.isArray(op.payload)) return 'op-bad-payload';
@@ -500,6 +531,6 @@ module.exports = {
   validatePayload, FORBIDDEN_KEYS, opCarriesCode, isCodeKey, GEN_KEY_RE,
   ROLES, DEFAULT_PERMISSIONS, OP_PERMISSION,
   CODE_ALPHABET, CODE_RE, BRANCH_RE, MAX_PLAYERS_PER_SESSION,
-  validateEnvelope, validateOp, errorFrame, isObject, cleanText,
+  validateEnvelope, validateOp, jsonNestOk, errorFrame, isObject, cleanText,
   normalizeCode, validCode, validRole, validVisibility, sanitizeSettings, sanitizeModList, missingMods
 };

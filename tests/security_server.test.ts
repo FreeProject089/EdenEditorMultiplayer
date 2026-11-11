@@ -209,11 +209,53 @@ async function test(port: number): Promise<string> {
     assert.strictEqual(m.kind, 'error', name + ' must be refused, got ' + JSON.stringify(m));
     assert.strictEqual(m.code, want, name + ' -> ' + want + ', got ' + m.code);
   }
-  // deep chain: bounded, never reaches the fold
-  let deep: any = { v: 1 };
-  for (let i = 0; i < 4000; i++) deep = { n: deep };
-  let m = await submit(pe, op(PS, 'cli_p1', e1, 'entity.attribute', { key: 'k', value: deep }));
+  // deep chains: bounded, never reach the fold. The frames are built as TEXT: a
+  // client-side JSON.stringify of a 4000-deep object overflows the test's own stack
+  // (that was the "Maximum call stack size exceeded" of this file; it was the test
+  // client, not the server), and a raw frame is what an attacker sends anyway.
+  const DEEP_ARR = '['.repeat(30000) + ']'.repeat(30000);       // 60 KB, under the 64 KB frame cap
+  const DEEP_OBJ = '{"n":'.repeat(4000) + '1' + '}'.repeat(4000);
+  const rawOp = (type: string, entityId: string, payloadJson: string, extraTop?: string): string => {
+    const o = JSON.stringify(op(PS, 'cli_p1', entityId, type, {}));
+    return '{"v":1,"kind":"op.submit","op":' + o.replace('"payload":{}', '"payload":' + payloadJson) .replace(/\}$/, extraTop ? ',"junk":' + extraTop + '}' : '}') + '}';
+  };
+  const rawAnswer = async (text: string): Promise<WsMessage> => {
+    pe.ws.sendText(text);
+    for (;;) { const r = await pe.ws.next(4000); if (r.kind === 'op.ack' || r.kind === 'error') return r; }
+  };
+  let m = await rawAnswer(rawOp('entity.attribute', e1, '{"key":"k","value":' + DEEP_OBJ + '}'));
   assert.strictEqual(m.kind, 'error', 'a deeply nested value is refused');
+  m = await rawAnswer(rawOp('mission.attribute', e1, '{"key":"k","value":' + DEEP_ARR + '}'));
+  assert.strictEqual(m.kind, 'error', 'a 30000-deep mission array is refused');
+  m = await rawAnswer(rawOp('entity.attribute', e1, '{"key":"a.x","value":' + DEEP_ARR + '}'));
+  assert.strictEqual(m.kind, 'error', 'a 30000-deep a.* array is refused');
+  m = await rawAnswer(rawOp('undo.inverse', e1, '{"undoes":"a","inverse":{"type":"entity.attribute","payload":{"key":"k","value":' + DEEP_ARR + '}}}'));
+  assert.strictEqual(m.kind, 'error', 'a deep value inside an undo inverse is refused');
+  // regression (2026-11-11): entity.delete accepted ANY payload, so a deep array was acked, logged and relayed
+  m = await rawAnswer(rawOp('entity.delete', 'e_del_deep', DEEP_ARR));
+  assert.strictEqual(m.kind, 'error', 'a deep entity.delete payload is refused, got ' + m.kind);
+  m = await rawAnswer(rawOp('entity.delete', 'e_del_big', '{' + Array.from({ length: 40 }, (_, i) => '"k' + i + '":1').join(',') + '}'));
+  assert.strictEqual(m.kind, 'error', 'an entity.delete payload with 40 keys is refused');
+  // regression: unknown top-level op fields were persisted and rebroadcast verbatim
+  const eJ = newEntId();
+  m = await rawAnswer(rawOp('entity.create', newEntId(), '{"kind":"Object","class":"X","position":[1,1,1]}', DEEP_ARR));
+  assert.deepStrictEqual([m.kind, m.code], ['error', 'too-deep'], 'a 30000-deep unknown field is refused by the envelope, got ' + JSON.stringify(m));
+  m = await rawAnswer(rawOp('entity.create', eJ, '{"kind":"Object","class":"X","position":[1,1,1]}', '{"a":"' + 'x'.repeat(5000) + '","b":[[[1]]]}'));
+  assert.strictEqual(m.kind, 'op.ack', 'the op itself is accepted (unknown fields are ignored), got ' + JSON.stringify(m));
+  { const hist = await httpCall(port, 'GET', '/v1/poll?sessionId=' + PS + '&since=0&clientId=cli_p1&token=' + pe.token);
+    assert.ok(hist.body.indexOf('junk') < 0, 'an unknown top-level op field is not stored or relayed'); }
+  // regression (2026-11-11): a deep array in a field a handler coerces with String() threw
+  // "Maximum call stack size exceeded" from inside lock.request / branch.create / lobby.role
+  // ('internal'); the envelope now refuses any message nested over 32 levels with 'too-deep'.
+  const DEEP8 = '['.repeat(8000) + ']'.repeat(8000);
+  for (const [kind, field] of [['lock.request', 'entityId'], ['branch.create', 'name'], ['lobby.role', 'targetId'], ['sync.digests', 'onlyAttrs']]) {
+    m = await rawAnswer('{"v":1,"kind":"' + kind + '","sessionId":"' + PS + '","' + field + '":' + DEEP8 + '}');
+    assert.deepStrictEqual([m.kind, m.code], ['error', 'too-deep'], kind + ' with a 8000-deep ' + field + ' is refused as too-deep, got ' + JSON.stringify(m));
+  }
+  assert.strictEqual(require('../server/src/protocol.ts').jsonNestOk(JSON.parse('['.repeat(32) + ']'.repeat(32)), 32), true, 'exactly 32 levels are allowed');
+  assert.strictEqual(require('../server/src/protocol.ts').jsonNestOk(JSON.parse('['.repeat(33) + ']'.repeat(33)), 32), false, '33 are not');
+  m = await submit(pe, op(PS, 'cli_p1', e1, 'entity.attribute', { key: 'k', value: 1 }));
+  assert.strictEqual(m.kind, 'op.ack', 'the connection still works after the hostile frames');
   { // the test socket cannot frame more than 64 KB, so the 96 KB op limit is checked on the validator itself
     const { validateOp } = require('../server/src/protocol.ts');
     const mk = (n: number) => op(PS, 'cli_p1', e1, 'entity.attribute', { key: 'k', value: 'v'.repeat(n) });
@@ -228,7 +270,7 @@ async function test(port: number): Promise<string> {
   // the session must still fold and diff
   pe.ws.send({ v: 1, kind: 'diff.get', sessionId: PS, from: 0 } as WsMessage);
   const df = await pe.ws.nextKind('diff.state', 3000);
-  assert.strictEqual((df.diff as { counts: { created: number } }).counts.created, 1, 'the log is still foldable after the hostile ops');
+  assert.strictEqual((df.diff as { counts: { created: number } }).counts.created, 2, 'the log is still foldable after the hostile ops (the seed entity plus the junk-field create)');
   ok('op-validation');
 
   // ---- 6. undo.inverse honours edit and ownership ----------------------------
@@ -676,18 +718,23 @@ async function testIsolated(): Promise<string> {
   }
   assert.strictEqual(Object.prototype.toString, protoToString, 'Object.prototype.toString is untouched');
   assert.strictEqual(({} as { polluted?: unknown }).polluted, undefined);
-  // They ARE legitimate ids once created, and behave like any other.
-  for (const nm of ['toString', 'hasOwnProperty']) {
+  // 2026-11-11 (pentest P10): names Object.prototype owns are refused as ids outright. They used to be
+  // creatable "like any other id"; no real client sends one (ids are ent_<hex>), and every plain-object map
+  // elsewhere in the server (heads, locks, indexes) was one forgotten Object.create(null) away from a prototype hit.
+  for (const nm of ['toString', 'hasOwnProperty', 'valueOf']) {
     const r = await submit(pp, op('sess_sg_proto', 'cli_pp', nm, 'entity.create', { kind: 'Object', class: 'X', position: [2, 2, 2], attrs: { toString: 'a', hasOwnProperty: 'b' } }));
-    assert.strictEqual(r.kind, 'op.ack', nm + ' can be created as an id');
+    assert.deepStrictEqual([r.kind, r.code], ['error', 'op-bad-entityId'], nm + ' is refused as an id, got ' + JSON.stringify(r));
   }
+  // attribute NAMES of that shape stay legal (attrs is a prototype-less map)
+  const okId = newEntId();
+  const okR = await submit(pp, op('sess_sg_proto', 'cli_pp', okId, 'entity.create', { kind: 'Object', class: 'X', position: [2, 2, 2], attrs: { toString: 'a', hasOwnProperty: 'b' } }));
+  assert.strictEqual(okR.kind, 'op.ack', 'an ordinary id with prototype-shaped attribute names is accepted');
   const ps = srv.sessions.get('sess_sg_proto');
   const folded = foldToRevision(ps, ps.revision);
   assert.strictEqual(Object.getPrototypeOf(folded.entities), null, 'entities is a prototype-less map');
-  assert.strictEqual(folded.entities.toString.position[0], 2, 'toString is its own entity, not a function');
-  assert.strictEqual(folded.entities.toString.scale, undefined, 'the transform sent before create did not stick');
-  assert.strictEqual(Object.prototype.hasOwnProperty.call(folded.entities, 'hasOwnProperty'), true);
-  assert.strictEqual(Object.getPrototypeOf(folded.entities.toString.attrs), null, 'attrs too');
+  assert.strictEqual(Object.prototype.hasOwnProperty.call(folded.entities, 'toString'), false, 'no entity named toString exists');
+  assert.strictEqual(folded.entities[okId].position[0], 2);
+  assert.strictEqual(Object.getPrototypeOf(folded.entities[okId].attrs), null, 'attrs too');
   ps.snapshot = null; ps.snapshots = [];
   const snapA = buildSnapshot(ps);
   const folded2 = foldToRevision(ps, ps.revision); // now cloned from the snapshot

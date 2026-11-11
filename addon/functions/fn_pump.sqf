@@ -10,6 +10,8 @@
     // fires; otherwise a fallback that wraps this in isNil{} to force an
     // unscheduled context) and the whole diff is atomic against apply.
     call EEM_fnc_captureTick;
+    // Mission attributes (Environment, Scenario, Multiplayer) on their own clock, every 2 s.
+    call EEM_fnc_missionPoll;
     call EEM_fnc_netPollTick;
     call EEM_fnc_drainInbox;
     // Presence is at most 4 Hz and only on change (fn_presenceTick decides).

@@ -6,7 +6,7 @@ Four Windows ways to install EEM, one release pipeline (`BUILD_RELEASE.bat` -> `
 | Artifact | Built by | Rights | Notes |
 |---|---|---|---|
 | `dist/EEM-<v>-installer.exe` | `tools/build_installer.cjs` (BetterInstaller) | user | recommended; native window, terms step, components, repair/update/uninstall |
-| `dist/EEM-<v>-setup.exe` | `installer/eem.nsi` (NSIS) | admin | writes into Arma 3, can add the firewall rule |
+| `dist/EEM-<v>-setup.exe` | `installer/eem.nsi` (NSIS) | admin | writes into Arma 3 in one elevated run |
 | `dist/EEM-<v>.msi` | `installer/eem.wxs` (WiX 4+) | admin | deployment tools |
 | `windows\install.bat` in the zip | `installer/kit/windows/` | user | no window |
 
@@ -42,8 +42,8 @@ exit codes, a "Launch" list on the last page, prerequisite checks.
 |---|---|---|
 | Copy the mod into `<Arma 3>\@EEM` | installs into one folder only; no Browse for a second folder | `setup\finish-setup.cmd` (last page, default on): finds Arma 3, lets you browse, copies `@EEM`; also usable silent (`-Quiet -Arma`) |
 | Find Arma 3 | a registry check only reports present/absent | same script (Bohemia key, Steam, every library) |
-| Firewall rule | never elevates (`asInvoker`), no hook | `setup\open-firewall.cmd` (last page, default off): shows the rule, asks, then elevates itself; the NSIS setup can do it in one run |
-| Download cloudflared | a download must be a zip or an installer exe with a pinned SHA-256; cloudflared is a bare exe | `setup\get-cloudflared.cmd`: official release URL, SHA-256 pinned in the script from the release's own digest |
+| Firewall rule | never elevates (`asInvoker`), no hook | **none, by design**: no setup adds a rule. Windows shows its own "Allow access" dialog the first time EEM hosts for other PCs (the program named is `runtime\node.exe`); a rule added by an older NSIS setup is still removed at uninstall (hidden `netsh` from `nsExec`) |
+| Download cloudflared | a download must be a zip or an installer exe with a pinned SHA-256; cloudflared is a bare exe | `setup\get-cloudflared.cmd` (last page, default off; with no argument it runs hidden in the background and writes `%LOCALAPPDATA%\EEM\logs\get-cloudflared.log`: a launch item is only an exe path, BetterInstaller has no key to hide a window itself). The official release URL and SHA-256 are in `setup\cloudflared.json`, the same file the launcher reads for its own *Download cloudflared* button |
 | WebView2 | only with a pinned hash; Microsoft's bootstrapper URL changes content | not needed: EEM opens `msedge --app` (or Chrome, else the default browser), it does not use WebView2. Edge presence is only reported |
 | Remove the mod at uninstall | uninstaller only deletes the install folder | `setup\remove-mod.cmd` (run it first; documented) |
 | Remove 0.3.0 leftovers | no hook | `finish-setup` removes `eem-launcher.exe`, `uninstall.bat`, old shortcuts and the old Apps & features entry |
@@ -64,9 +64,10 @@ exit codes, a "Launch" list on the last page, prerequisite checks.
 
 Both show the terms (license page, English or French following Windows; the MSI shows English then French), carry the
 header/welcome/banner artwork generated from the logo (`python tools/gen_installer_art.py`, files in `installer/art/`),
-require `/ACCEPT=1` (NSIS) or `ACCEPTTERMS=1` (MSI) when silent, and upgrade over 0.3.x. NSIS adds optional sections (firewall,
-cloudflared, desktop shortcut; all off), a "Launch EEM" finish page and removes its firewall rule when uninstalled.
-The MSI has no firewall/cloudflared feature (the WiX firewall extension is not installed on the build machine).
+require `/ACCEPT=1` (NSIS) or `ACCEPTTERMS=1` (MSI) when silent, and upgrade over 0.3.x. NSIS adds optional sections (cloudflared, off;
+desktop shortcut, on), a "Launch EEM" finish page and removes the firewall rule an older setup added when uninstalled
+(`/FIREWALL=1` no longer exists: it is ignored). The MSI has no cloudflared feature; use the app's *Download cloudflared*
+button or `setup\get-cloudflared.cmd`.
 
 ## Verification
 

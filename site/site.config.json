@@ -1,0 +1,4 @@
+{
+  "siteUrl": "https://eem.example.com",
+  "$comment": "Absolute origin used for canonical, og:url, og:image, sitemap.xml and robots.txt. Overridden by the SITE_URL environment variable, or on Netlify by URL (production) / DEPLOY_PRIME_URL (previews). No trailing slash."
+}

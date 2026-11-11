@@ -51,8 +51,10 @@ Make a token: `openssl rand -hex 24` (Linux) or
    `tools\admin.token` and use `adminTokenFile`).
 3. Run `tools\server_start.bat`. It restarts the server after a crash, and does not loop on a
    refusal (exit 2) or a clean stop.
-4. Open the port, from an administrator PowerShell:
-   `netsh advfirewall firewall add rule name="EEM server" dir=in action=allow protocol=TCP localport=8090`
+4. Open the port. The first time the server listens for other PCs, Windows shows its own "Allow access" dialog
+   (the program named is the `node.exe` or `eem-server.exe` that runs it): click Allow access. If it never appears,
+   see `docs/TROUBLESHOOTING.md` ("Windows ne demande pas l'acces"). A server run as a service has no desktop to show the
+   dialog: create the rule once in Windows Defender Firewall with Advanced Security (Inbound Rules > New Rule > Port > TCP 8090).
 5. Behind a home router, forward TCP 8090 to this PC.
 
 ## 3. Linux VPS with Docker

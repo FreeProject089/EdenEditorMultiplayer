@@ -66,11 +66,15 @@ Session data lives in the `eem-data` volume. The container refuses to start with
 
 ## Giving testers the address
 
-- LAN: `http://<local IP>:8090`; open the port in the firewall (Windows: allow `eem-server.exe`;
-  Linux: `sudo ufw allow 8090/tcp`).
+- LAN: `http://<local IP>:8090`. On Windows the first start makes Windows show its "Allow access" dialog for the
+  program that runs the server (click Allow access; EEM adds no rule itself, see `docs/TROUBLESHOOTING.md` if no dialog
+  appears). Linux: `sudo ufw allow 8090/tcp`.
 - Docker: the host's address and `EEM_PORT`.
-- Internet without port forwarding: `cloudflared tunnel --url http://localhost:8090`, then hand out
-  the `https://....trycloudflare.com` address it prints. Anyone with the address and the session
-  password can join: keep sessions password-protected (`"sessionPasswords": "required"`).
+- Internet without port forwarding: in the launcher, Settings > Network > *Internet tunnel (cloudflared)*: **Download
+  cloudflared** (official release, SHA-256 checked, only on click), then **Start tunnel**. The launcher shows the
+  `wss://xxxx.trycloudflare.com` address with a Copy button: send it to your friends (it changes at every start).
+  A tunnel makes outbound connections only, so Windows asks for no firewall permission. By hand it is
+  `cloudflared tunnel --url http://localhost:8090`. Anyone with the address and the session password can join: keep
+  sessions password-protected (`"sessionPasswords": "required"`); the launcher warns when the server does not require one.
 
 Testers put the address in the launcher's "Saved servers" and the session password when joining.

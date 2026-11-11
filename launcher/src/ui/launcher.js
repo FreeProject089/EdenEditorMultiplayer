@@ -272,7 +272,7 @@ function setSettingsTab(name) {
   for (const b of document.querySelectorAll('[data-settab]')) b.setAttribute('aria-selected', String(b.dataset.settab === tab));
   for (const p of document.querySelectorAll('.setpane')) p.hidden = p.dataset.pane !== tab;
   try { localStorage.setItem(SETTAB_KEY, tab); } catch (_) { /* not persisted */ }
-  if (tab === 'network') loadNet();
+  if (tab === 'network') { loadNet(); loadTunnel(); }
   else if (tab === 'advanced') loadAdmin();
   else if (tab === 'game') { loadInstall(); loadArmaInstalls(); loadShortcut(); }
 }
@@ -2241,7 +2241,8 @@ function renderNet() {
   share.textContent = '';
   if (n.running) for (const a of n.share) share.appendChild(el('li', 'mono', a));
   if (n.running && !n.share.length) share.appendChild(el('li', '', t('launcher.net.noAddr')));
-  $('#netFirewall').textContent = n.firewall || '';
+  if (n.running && state.fwPort !== n.port) { state.fwPort = n.port; loadFirewall(); }
+  if (!n.running) state.fwPort = 0;
   $('#netRun').hidden = !n.running;
   $('#btnLanStart').disabled = !!n.running;
   $('#btnLanStop').disabled = !n.running;
@@ -2250,6 +2251,92 @@ function renderNet() {
   chip.textContent = n.running ? t('launcher.net.chip.lan') + ' :' + n.port : t('launcher.net.chip.off');
   renderTicker();
   renderServerCard();
+}
+
+/** Windows Firewall: EEM adds no rule. This only explains what Windows is (or is not) asking; it is read-only. */
+async function loadFirewall() {
+  const note = $('#netFwNote');
+  if (!note) return;
+  const exe = (state.net && state.net.firewallExe) || 'node.exe';
+  note.textContent = t('launcher.net.fwAsk', exe);
+  try {
+    const r = await api('/api/firewall/status');
+    const exeName = r.exe || exe;
+    if (r.state === 'allowed') note.textContent = t('launcher.net.fwOk', exeName);
+    else if (r.state === 'blocked') note.textContent = t('launcher.net.fwBlocked', exeName);
+    else note.textContent = t('launcher.net.fwAsk', exeName);
+  } catch (_) { /* keep the default text */ }
+}
+
+async function openFirewallUi() {
+  const st = $('#netStatus');
+  try { await post('/api/firewall/open', {}); }
+  catch (e) { setStatus(st, 'err', t('launcher.net.failed', humanError(e).text)); }
+}
+
+/* ── cloudflared tunnel: download (explicit click), start, stop. The launcher decides everything but the buttons. ── */
+let tunTimer = null;
+const TUN_ERRORS = {
+  'not-installed': 'launcher.tun.err.notInstalled', 'hash-mismatch': 'launcher.tun.err.hash', 'server-not-running': 'launcher.tun.err.noServer',
+  'remote-mode': 'launcher.tun.err.remote', 'no-local-server': 'launcher.tun.err.noServer', 'tunnel-exited': 'launcher.tun.err.exited',
+  'tunnel-timeout': 'launcher.tun.err.timeout', 'download-busy': 'launcher.tun.err.busy', 'tunnel-running': 'launcher.tun.err.busy',
+  'tunnel-unsupported': 'launcher.tun.unsupported', 'spawn-failed': 'launcher.tun.err.exited', 'download-failed': 'launcher.tun.err.download'
+};
+function tunErrText(code, detail) {
+  const key = TUN_ERRORS[code];
+  const base = key ? t(key) : String(code || '');
+  return detail ? base + ' (' + String(detail).slice(0, 160) + ')' : base;
+}
+async function loadTunnel() {
+  try { state.tun = await api('/api/tunnel/status'); renderTunnel(); }
+  catch (e) { setStatus($('#tunStatus'), 'err', t('launcher.failed', humanError(e).text)); }
+}
+function renderTunnel() {
+  const v = state.tun;
+  if (!v || !$('#panel-tunnel')) return;
+  clearTimeout(tunTimer);
+  const up = v.state === 'up';
+  const starting = v.state === 'starting';
+  let line = '';
+  if (!v.supported) line = t('launcher.tun.unsupported');
+  else if (v.downloading) line = t('launcher.tun.downloading', v.downloadedMB, v.sizeMB);
+  else if (v.installed === 'ok') line = t('launcher.tun.installed', v.installedVersion);
+  else if (v.installed === 'mismatch') line = t('launcher.tun.mismatch', v.version);
+  else line = t('launcher.tun.none') + ' ' + t('launcher.tun.dlInfo', v.version, v.sizeMB);
+  $('#tunInstall').textContent = line;
+  $('#btnTunDl').hidden = !v.supported || v.installed === 'ok';
+  $('#btnTunDl').disabled = !!v.downloading || up || starting;
+  $('#btnTunStart').disabled = !v.supported || v.installed !== 'ok' || up || starting || !!v.downloading;
+  $('#btnTunStop').disabled = !(up || starting);
+  $('#tunRun').hidden = !up;
+  $('#tunAddr').textContent = up ? v.address : '';
+  const chip = $('#tunChip');
+  chip.dataset.state = up ? 'ok' : starting ? 'warn' : 'idle';
+  chip.textContent = up ? t('launcher.tun.chip.up') : starting ? t('launcher.tun.chip.starting') : t('launcher.tun.chip.off');
+  const warn = $('#tunWarn');
+  if (up && Array.isArray(v.warnings) && v.warnings.some((w) => /^no-password/.test(String(w)))) setStatus(warn, 'err', t('launcher.tun.noPassword'));
+  else setStatus(warn, '', '');
+  const st = $('#tunStatus');
+  if (v.downloadError) setStatus(st, 'err', tunErrText(v.downloadError));
+  else if (v.state === 'stopped' && v.lastError) setStatus(st, 'err', t('launcher.tun.stoppedWith', String(v.lastError).slice(0, 200)));
+  if (v.downloading || starting) tunTimer = setTimeout(loadTunnel, 1000);
+}
+async function tunAction(path, btn, busyKey) {
+  const st = $('#tunStatus');
+  await busy(btn, async () => {
+    setStatus(st, 'busy', t(busyKey));
+    try {
+      const r = await post(path, {}, 60000);
+      if (r.tunnel) state.tun = r.tunnel;
+      setStatus(st, '', '');
+    } catch (e) {
+      const b = e.body || {};
+      if (b.tunnel) state.tun = b.tunnel;
+      setStatus(st, 'err', b.error ? tunErrText(b.error, b.detail) : t('launcher.failed', humanError(e).text));
+    }
+    renderTunnel();
+  });
+  renderTunnel();
 }
 
 async function setNet(patch, btn) {
@@ -2264,6 +2351,7 @@ async function setNet(patch, btn) {
         try { r = await post('/api/settings', patch, 40000); break; }
         catch (e) {
           if (!(e.body && e.body.error === 'lan-firewall') || tries >= 5) throw e;
+          loadFirewall();
           setStatus(st, 'busy', t('launcher.net.firewallWait'));
         }
       }
@@ -2272,7 +2360,7 @@ async function setNet(patch, btn) {
       setStatus(st, 'ok', t('launcher.net.saved'));
       serverChanged();
     } catch (e) {
-      if (e.body && e.body.error === 'lan-firewall') setStatus(st, 'err', t('launcher.net.firewallRetry'));
+      if (e.body && e.body.error === 'lan-firewall') { setStatus(st, 'err', t('launcher.net.firewallRetry')); loadFirewall(); }
       else setStatus(st, 'err', t('launcher.net.failed', (e.body && e.body.detail) || humanError(e).text));
       await loadNet();
     }
@@ -2582,6 +2670,11 @@ function wireNet() {
     const port = parseInt($('#netPort').value, 10);
     await setNet({ lanPort: port, netMode: 'lan' }, $('#btnLanStart'));
   });
+  $('#btnFwOpen').addEventListener('click', openFirewallUi);
+  $('#btnTunDl').addEventListener('click', () => tunAction('/api/tunnel/download', $('#btnTunDl'), 'launcher.tun.downloadingShort'));
+  $('#btnTunStart').addEventListener('click', () => tunAction('/api/tunnel/start', $('#btnTunStart'), 'launcher.tun.starting'));
+  $('#btnTunStop').addEventListener('click', () => tunAction('/api/tunnel/stop', $('#btnTunStop'), 'launcher.working'));
+  $('#btnTunCopy').addEventListener('click', () => { const a = $('#tunAddr').textContent; if (a) copyText(a); });
   $('#btnLanStop').addEventListener('click', async () => {
     const st = $('#netStatus');
     await busy($('#btnLanStop'), async () => {

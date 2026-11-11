@@ -67,6 +67,9 @@
                 };
             } forEach _wcc;
         };
+        // 0.4.5: where in the route the waypoint sits (an insert in the middle of a route), see fn_wpRouteIndex.
+        private _wpi = [_entity] call EEM_fnc_wpRouteIndex;
+        if (_wpi >= 0) then { _payload set ["wpIndex", _wpi]; };
     };
     _payload set ["attrs", _attrs];
     _op set ["payload", _payload];

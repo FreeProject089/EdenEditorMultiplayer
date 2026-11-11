@@ -1,4 +1,7 @@
     params ["_uuid", "_payload"];
+    // A waypoint type change (0.4.4): a waypoint is an array, edenOfUuid cannot reach it.
+    private _wt = _payload getOrDefault ["waypointType", nil];
+    if (!isNil "_wt") exitWith { [_uuid, _wt] call EEM_fnc_applyWpType; };
     private _ent = [_uuid] call EEM_fnc_edenOfUuid;
     if (isNull _ent) exitWith {
         diag_log text format ["[EEM] applyType SKIP uuid=%1 (entity unresolved)", _uuid];

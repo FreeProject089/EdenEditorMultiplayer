@@ -18,9 +18,11 @@
         _btn = [313865 + _i] call EEM_fnc_dockCtrl;
         if (!isNull _btn) then {
             if (_i == _n) then {
-                _btn ctrlSetBackgroundColor [0.77, 0.51, 0.08, 1];
+                _btn ctrlSetBackgroundColor [1, 0.69, 0, 1];
+                _btn ctrlSetTextColor [0.106, 0.114, 0.09, 1];
             } else {
                 _btn ctrlSetBackgroundColor [0, 0, 0, 1];
+                _btn ctrlSetTextColor [0.90, 0.886, 0.827, 1];
             };
         };
     };

@@ -791,9 +791,12 @@
             <div id="netRun" hidden>
               <p class="note note--tight" data-i18n="launcher.net.share">Adresse à donner aux autres joueurs :</p>
               <ul class="steps" id="netShare"></ul>
-              <p class="note note--tight" data-i18n="launcher.net.firewall">Si personne ne peut se connecter, ouvrez le port dans le pare-feu Windows (PowerShell administrateur) :</p>
-              <code class="mono wrapcode" id="netFirewall"></code>
+              <p class="note note--tight" id="netFwNote" data-i18n="launcher.net.fwAsk">Windows demande peut-être « Autoriser l'accès » : cliquez sur Autoriser l'accès.</p>
+              <div class="btnrow btnrow--tight">
+                <button class="btn btn--ghost btn--sm" id="btnFwOpen" type="button" data-i18n="launcher.net.fwOpen">Ouvrir les paramètres du pare-feu Windows</button>
+              </div>
             </div>
+            <p class="note note--tight" data-i18n="launcher.net.fwInfo">Héberger pour d'autres PC de ce réseau fait afficher à Windows sa fenêtre « Autoriser l'accès » la première fois : cliquez sur Autoriser l'accès. Un tunnel internet (ci-dessous) n'a besoin d'aucune autorisation du pare-feu : il ne fait que se connecter vers l'extérieur.</p>
             <label class="check-line">
               <input type="checkbox" id="netAutoEden" checked /> <span data-i18n="launcher.net.autoEden">Ouvrir Eden automatiquement en rejoignant ou en hébergeant</span>
             </label>
@@ -804,6 +807,31 @@
               <input type="checkbox" id="netWindowed" /> <span data-i18n="launcher.net.windowed">Lancer Arma en fenêtre</span>
             </label>
             <p class="status" id="netStatus" role="status" hidden></p>
+          </article>
+
+          <!-- INTERNET TUNNEL: cloudflared quick tunnel, outbound only (no firewall permission, no router port). -->
+          <article class="sheet sheet--form" id="panel-tunnel">
+            <header class="sheet__head">
+              <h2 class="sheet__title" data-i18n="launcher.tun.title">Tunnel internet (cloudflared)</h2>
+              <span class="chip" id="tunChip" data-state="unknown">-</span>
+            </header>
+            <p class="note note--tight" data-i18n="launcher.tun.note">Donne à vos amis une adresse sur internet sans ouvrir de port sur votre routeur. Le serveur de ce PC doit tourner (Démarrer ci-dessus, ou le serveur local).</p>
+            <p class="note note--tight" id="tunInstall"></p>
+            <div class="btnrow btnrow--tight">
+              <button class="btn btn--ghost btn--sm" id="btnTunDl" type="button" data-i18n="launcher.tun.download">Télécharger cloudflared</button>
+              <button class="btn btn--primary btn--sm" id="btnTunStart" type="button" data-i18n="launcher.tun.start">Démarrer le tunnel</button>
+              <button class="btn btn--ghost btn--sm" id="btnTunStop" type="button" data-i18n="launcher.tun.stop">Arrêter le tunnel</button>
+            </div>
+            <div id="tunRun" hidden>
+              <p class="note note--tight" data-i18n="launcher.tun.share">Adresse à donner à vos amis :</p>
+              <code class="mono wrapcode" id="tunAddr"></code>
+              <div class="btnrow btnrow--tight">
+                <button class="btn btn--ghost btn--sm" id="btnTunCopy" type="button" data-i18n="launcher.tun.copy">Copier</button>
+              </div>
+              <p class="note note--tight" data-i18n="launcher.tun.changes">Envoyez cette adresse à vos amis. Elle change à chaque démarrage du tunnel.</p>
+            </div>
+            <p class="status" id="tunWarn" role="status" hidden></p>
+            <p class="status" id="tunStatus" role="status" hidden></p>
           </article>
         </div>
 

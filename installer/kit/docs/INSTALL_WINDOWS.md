@@ -6,7 +6,7 @@ Four ways, same result (the mod in `<Arma 3>\@EEM`, the app and server on disk).
 |---|---|---|
 | `windows\EEM-<version>-installer.exe` | no (per user) | **recommended**: windowed setup (BetterInstaller), terms page, components, Start menu, Apps & features |
 | `windows\install.bat` | no (per user) | no window, reads like what it does, writes a log |
-| `windows\EEM-<version>-setup.exe` | yes | classic machine-wide installer (NSIS); can add the firewall rule and write into Arma 3 in one run |
+| `windows\EEM-<version>-setup.exe` | yes | classic machine-wide installer (NSIS); can write into Arma 3 in one run |
 | `windows\EEM-<version>.msi` | yes | deployment tools (`msiexec /i ... /qn`) |
 
 All of them are **unsigned** (Windows SmartScreen: "More info", then "Run anyway") and all of them show or
@@ -20,7 +20,7 @@ require the **Terms of Use and Privacy Policy** (`docs\legal\TERMS.md`, `PRIVACY
 | Arma 3 (`arma3_x64.exe`) | for the mod | looks for it (Bohemia registry key, Steam, every Steam library). Not found: you browse to the folder. Still none: the mod is skipped and the app can install it later (Install / update) |
 | Microsoft Edge (or Chrome) | for the app window | present on Windows 10/11. EEM opens its window with `msedge --app`; without Edge/Chrome it opens your default browser instead. **EEM does not use the WebView2 runtime**, so none is installed |
 | Visual C++ runtime | no | `EEM_x64.dll`, `EEM.exe` and `eem-server.exe` import no VC++ runtime DLL, so no redistributable is installed |
-| Windows Firewall rule | only to host for other PCs | optional, off by default, asks first: inbound TCP 8090, private and domain networks, for `EEM.exe` only |
+| Windows Firewall rule | only to host for other PCs | no setup adds one: the first time you host, Windows shows its own "Allow access" dialog (click Allow access). A tunnel needs no permission |
 | cloudflared | only for internet tunnels | optional, off by default: downloaded from Cloudflare's official GitHub release and checked against a SHA-256 pinned in the script |
 | Docker Desktop | no | never installed. Only for hosting in a container: https://www.docker.com/products/docker-desktop/ and `docker\` in this folder |
 
@@ -33,7 +33,6 @@ components, Install, Done. The Done page offers (tick what you want):
 * **Finish setup**: finds Arma 3 (or asks you to browse), copies `@EEM` there, removes files an older per-user
   install left (`eem-launcher.exe`, `uninstall.bat`, old shortcuts), adds a Start menu entry "EEM Server".
   It is `setup\finish-setup.cmd`; run it again any time, e.g. after moving Arma.
-* **Windows Firewall** (`setup\open-firewall.cmd`, Windows asks for administrator)
 * **cloudflared** (`setup\get-cloudflared.cmd`)
 
 Silent / unattended (all options documented by `EEM-<version>-installer.exe --help`):
@@ -83,14 +82,14 @@ Everything it did is logged in `%LOCALAPPDATA%\EEM\install.log`; what to undo is
 ## setup.exe (NSIS) and the msi
 
 ```
-EEM-0.3.0-setup.exe /S /ACCEPT=1 /ARMA="D:\Games\Arma 3" [/FIREWALL=1] [/CLOUDFLARED=1] [/DESKTOP=1] /D=C:\Tools\EEM
+EEM-0.3.0-setup.exe /S /ACCEPT=1 /ARMA="D:\Games\Arma 3" [/CLOUDFLARED=1] [/DESKTOP=1] /D=C:\Tools\EEM
 "C:\Program Files\EEM\Uninstall EEM.exe" /S
 msiexec /i EEM-0.3.0.msi /qn ACCEPTTERMS=1 ARMADIR="D:\Games\Arma 3" INSTALLMOD=1 INSTALLFOLDER="C:\Tools\EEM"
 ```
 
 Without `/ACCEPT=1` (setup.exe, exit code 11) or `ACCEPTTERMS=1` (msi) a silent install is refused. `/D=` must be
-the last argument. The firewall rule and cloudflared are off unless you pass the flag. The setup.exe uninstaller
-removes the firewall rule it added.
+the last argument. cloudflared is off unless you pass the flag. The setup.exe uninstaller
+removes a firewall rule an older setup added (this one adds none).
 
 ## Upgrading from 0.3.0
 

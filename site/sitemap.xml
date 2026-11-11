@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://eem.example.com/</loc></url>
+  <url><loc>https://eem.example.com/credits.html</loc></url>
+  <url><loc>https://eem.example.com/docs/</loc></url>
+  <url><loc>https://eem.example.com/docs/ARCHITECTURE.html</loc></url>
+  <url><loc>https://eem.example.com/docs/BRANCHES.html</loc></url>
+  <url><loc>https://eem.example.com/docs/CAPACITY.html</loc></url>
+  <url><loc>https://eem.example.com/docs/COMMANDS.html</loc></url>
+  <url><loc>https://eem.example.com/docs/CONFLICTS.html</loc></url>
+  <url><loc>https://eem.example.com/docs/DEDICATED.html</loc></url>
+  <url><loc>https://eem.example.com/docs/GUIDE.html</loc></url>
+  <url><loc>https://eem.example.com/docs/INSTALLERS.html</loc></url>
+  <url><loc>https://eem.example.com/docs/PRIVACY.html</loc></url>
+  <url><loc>https://eem.example.com/docs/PRIVACY_FR.html</loc></url>
+  <url><loc>https://eem.example.com/docs/PROTOCOL.html</loc></url>
+  <url><loc>https://eem.example.com/docs/SERVER.html</loc></url>
+  <url><loc>https://eem.example.com/docs/TERMS.html</loc></url>
+  <url><loc>https://eem.example.com/docs/TERMS_FR.html</loc></url>
+  <url><loc>https://eem.example.com/docs/TESTERS.html</loc></url>
+  <url><loc>https://eem.example.com/docs/TROUBLESHOOTING.html</loc></url>
+  <url><loc>https://eem.example.com/releases.html</loc></url>
+  <url><loc>https://eem.example.com/tech.html</loc></url>
+</urlset>

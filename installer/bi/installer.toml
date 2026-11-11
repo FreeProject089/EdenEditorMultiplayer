@@ -4,8 +4,9 @@
 # [security] section, so the installer shows "Unsigned package" (nothing in this repo signs).
 #
 # What BetterInstaller can NOT do (so the payload scripts in setup/ do it, started from the last
-# page): copy a folder into <Arma 3>, add a firewall rule (it never elevates), download an exe
-# that is not a zip or an installer, run something at uninstall. See docs/INSTALLERS.md.
+# page): copy a folder into <Arma 3>, download an exe
+# that is not a zip or an installer, run something at uninstall. No firewall item: Windows asks by itself
+# the first time EEM hosts for other PCs (see docs/TROUBLESHOOTING.md). See docs/INSTALLERS.md.
 
 [app]
 id        = "com.freeproject089.eem"   # keys the uninstall entry; deliberately NOT "EEM" (the 0.3.0 kit used that key)
@@ -96,13 +97,7 @@ default   = true
 component = "mod"
 
 [[launch]]
-id      = "firewall"
-label   = "Allow EEM through Windows Firewall, TCP 8090 (asks for administrator)"
-exe     = "setup/open-firewall.cmd"
-default = false
-
-[[launch]]
 id      = "cloudflared"
-label   = "Download cloudflared for internet tunnels (official release, checked)"
+label   = "Download cloudflared for internet tunnels (official release, checked; the app can also do it later)"
 exe     = "setup/get-cloudflared.cmd"
 default = false

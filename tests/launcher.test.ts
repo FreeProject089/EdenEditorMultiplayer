@@ -23,7 +23,7 @@ interface LauncherOpts {
   modSources?: { steamRoots?: string[]; launcherDir?: string | null }; rptDir?: string | null; lanReadyMs?: number; lanSettleMs?: number;
   launchTimeoutMs?: number; focusArma?: (pid: number) => void;
   armaInstalls?: () => { path: string; drive: string; version: string | null; steamMain: boolean; source: string }[];
-  firewallCheck?: (port: number) => Promise<'present' | 'absent' | 'unknown'>; firewallAllow?: (port: number) => Promise<{ ok: boolean; detail: string }>; startupMs?: number; desktopDir?: string;
+  firewallCheck?: (port: number, exe: string) => Promise<'allowed' | 'blocked' | 'absent' | 'unknown'>; openFirewallUi?: () => boolean; startupMs?: number; desktopDir?: string;
   reportsDir?: string; eemHome?: string;
   isArmaRunning?: () => boolean; netInterfaces?: () => Record<string, { address: string; family: string | number; internal: boolean }[] | undefined>;
 }
@@ -366,11 +366,11 @@ async function test(): Promise<string> {
   // =====================================================================
   {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'eem-boot-'));
-    let fw: 'present' | 'absent' = 'absent';
-    let allowed = 0;
+    let fw: 'allowed' | 'blocked' | 'absent' = 'absent';
+    let opened = 0;
     const mk = (url: string): ReturnType<typeof createLauncher> => createLauncher({
       serverUrl: url, armaPath: '', dataDir: root, startupMs: 600, modSources: { launcherDir: null },
-      firewallCheck: async () => fw, firewallAllow: async () => { allowed++; fw = 'present'; return { ok: true, detail: 'Rule added.' }; }
+      firewallCheck: async () => fw, openFirewallUi: () => { opened++; return true; }
     });
     // an EEM server that answers /health
     const eem = createServer({ dataDir: path.join(root, 'srv') });
@@ -379,19 +379,29 @@ async function test(): Promise<string> {
     let port = await listen(l.httpServer);
     const gate = (): Promise<{ phase: string; steps: { id: string; state: string; detail: string }[] }> => req(port, 'GET', '/api/startup').then((r) => JSON.parse(r.body));
     let st = await l.startup.run();
-    assert.strictEqual(st.phase, 'blocked', 'no firewall rule on a first run: the window waits for the person');
+    assert.strictEqual(st.phase, 'ready', 'no firewall rule never blocks the window: Windows asks by itself');
     assert.strictEqual(st.steps.find((x) => x.id === 'server')!.state, 'ok', 'the server answered /health');
-    assert.strictEqual(st.steps.find((x) => x.id === 'firewall')!.state, 'action', 'the firewall step asks for an action');
-    assert.strictEqual((await req(port, 'POST', '/api/startup/firewall', { action: 'nope' })).status, 400, 'unknown firewall action refused');
-    const dead = await rawReq(port, 'POST', '/api/startup/firewall', JSON.stringify({ action: 'allow' }), { 'Content-Type': 'application/json' });
-    assert.strictEqual(dead.status, 403, 'the firewall route needs the CSRF token');
-    const done = JSON.parse((await req(port, 'POST', '/api/startup/firewall', { action: 'allow' })).body) as { phase: string };
-    assert.strictEqual(allowed, 1, 'Allow ran the elevated rule once');
-    assert.strictEqual(done.phase, 'ready', 'rule present and server up: ready');
+    assert.notStrictEqual(st.steps.find((x) => x.id === 'firewall')!.state, 'action', 'the firewall step is informational only');
+    // EEM adds no rule and takes no "allow" action any more
+    assert.strictEqual((await req(port, 'POST', '/api/startup/firewall', { action: 'allow' })).status, 404, 'the elevated allow route is gone');
     assert.strictEqual((await gate()).phase, 'ready', 'GET /api/startup reports ready');
+    // read-only status, and the button that opens Windows' own settings page
+    fw = 'blocked';
+    const fs1 = JSON.parse((await req(port, 'GET', '/api/firewall/status')).body) as { state: string; exe: string };
+    assert.strictEqual(fs1.state, 'blocked', 'a block rule is reported');
+    assert.strictEqual(fs1.exe, path.basename(process.execPath), 'with the program Windows names in its dialog');
+    const noTok = await rawReq(port, 'POST', '/api/firewall/open', '{}', { 'Content-Type': 'application/json' });
+    assert.strictEqual(noTok.status, 403, 'opening the Windows page needs the CSRF token');
+    assert.strictEqual(opened, 0, 'and did nothing');
+    const evil = await rawReq(port, 'POST', '/api/firewall/open', '{}', { 'Content-Type': 'application/json', 'x-eem-csrf': l.csrfToken, Origin: 'http://evil.example' });
+    assert.ok(evil.status === 403, 'a foreign Origin is refused, got ' + evil.status);
+    assert.strictEqual(opened, 0, 'still nothing opened');
+    const ok = await req(port, 'POST', '/api/firewall/open', { program: 'C:\\evil.exe', args: ['/x'] });
+    assert.strictEqual(ok.status, 200, 'the page opens');
+    assert.strictEqual(opened, 1, 'exactly once, whatever the body said');
     await close(l.httpServer);
     // a dead server: blocked with the reason, Retry works, Continue anyway opens the app
-    fw = 'present';
+    fw = 'allowed';
     l = mk('http://127.0.0.1:9');
     port = await listen(l.httpServer);
     st = await l.startup.run();
@@ -1152,7 +1162,7 @@ async function test(): Promise<string> {
     const nSpawn = spawned.length;
     const lan = await req(port, 'POST', '/api/settings', { netMode: 'lan', lanPort: fakePort });
     assert.strictEqual(lan.status, 200, 'LAN mode starts the managed server, got ' + lan.body);
-    const ls = JSON.parse(lan.body) as { net: { running: boolean; port: number; share: string[]; firewall: string } };
+    const ls = JSON.parse(lan.body) as { net: { running: boolean; port: number; share: string[]; firewall?: string; firewallExe: string } };
     assert.strictEqual(spawned.length, nSpawn + 1, 'exactly one server process was started');
     const sp = spawned[spawned.length - 1];
     assert.strictEqual(sp.cmd, process.execPath, 'the server runs on this node');
@@ -1160,7 +1170,8 @@ async function test(): Promise<string> {
     assert.ok(!sp.args.some((x) => /admin|token/i.test(x)), 'the admin token is not on the command line');
     assert.ok(typeof (sp.opts.env as Record<string, string>).EEM_ADMIN_TOKEN === 'string', 'it travels in the environment');
     assert.ok(ls.net.running && ls.net.share.indexOf('http://192.168.1.20:' + fakePort) >= 0, 'the address to share is shown: ' + JSON.stringify(ls.net));
-    assert.ok(/netsh/.test(ls.net.firewall) && ls.net.firewall.indexOf(String(fakePort)) >= 0, 'with a firewall hint');
+    assert.ok(ls.net.firewall === undefined, 'no netsh command is offered any more');
+    assert.strictEqual(ls.net.firewallExe, path.basename(process.execPath), 'the program Windows will name in its Allow access dialog');
     assert.strictEqual(l.config.serverUrl, 'http://127.0.0.1:' + fakePort, 'the launcher talks to its own server');
     await req(port, 'POST', '/api/net/lan', { action: 'start' });
     assert.strictEqual(spawned.length, nSpawn + 1, 'start is idempotent');

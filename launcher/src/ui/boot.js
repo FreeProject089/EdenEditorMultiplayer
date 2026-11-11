@@ -1,4 +1,4 @@
-/* Start-up page: polls /api/startup, shows each check, offers Retry / Allow firewall / Continue anyway,
+/* Start-up page: polls /api/startup, shows each check, offers Retry / Continue anyway (the firewall is only reported: Windows asks by itself),
    and goes to the app the moment everything is ready. No inline script (CSP). */
 'use strict';
 (function () {
@@ -9,8 +9,6 @@
     problem: ['EEM cannot start yet.', "EEM ne peut pas démarrer pour l'instant."],
     action: ['One step needs you.', 'Une étape demande votre action.'],
     retry: ['Retry', 'Réessayer'],
-    allow: ['Allow EEM through the firewall', 'Autoriser EEM dans le pare-feu'],
-    skip: ['Not now', 'Pas maintenant'],
     go: ['Continue anyway', 'Continuer quand même'],
     launcher: ['Local app', 'Application locale'],
     firewall: ['Windows Firewall', 'Pare-feu Windows'],
@@ -48,8 +46,6 @@
     var blocked = st.phase === 'blocked';
     $('bootRetry').hidden = !blocked;
     $('bootGo').hidden = !blocked;
-    $('bootAllow').hidden = !(blocked && action.some(function (s) { return s.id === 'firewall'; }));
-    $('bootSkip').hidden = $('bootAllow').hidden;
     if (st.phase === 'ready') { clearInterval(timer); location.replace('/'); }
   }
 
@@ -64,19 +60,15 @@
   }
   function act(path, body) {
     busy = true;
-    ['bootRetry', 'bootAllow', 'bootSkip', 'bootGo'].forEach(function (i) { $(i).disabled = true; });
+    ['bootRetry', 'bootGo'].forEach(function (i) { $(i).disabled = true; });
     post(path, body).then(render).catch(function () { /* next poll shows it */ }).then(function () {
       busy = false;
-      ['bootRetry', 'bootAllow', 'bootSkip', 'bootGo'].forEach(function (i) { $(i).disabled = false; });
+      ['bootRetry', 'bootGo'].forEach(function (i) { $(i).disabled = false; });
     });
   }
   $('bootRetry').textContent = t('retry');
-  $('bootAllow').textContent = t('allow');
-  $('bootSkip').textContent = t('skip');
   $('bootGo').textContent = t('go');
   $('bootRetry').addEventListener('click', function () { act('/api/startup/retry'); });
-  $('bootAllow').addEventListener('click', function () { act('/api/startup/firewall', { action: 'allow' }); });
-  $('bootSkip').addEventListener('click', function () { act('/api/startup/firewall', { action: 'skip' }); });
   $('bootGo').addEventListener('click', function () { act('/api/startup/continue'); });
   poll();
   timer = setInterval(poll, 700);

@@ -18,9 +18,9 @@
     msiexec /i EEM-0.3.0.msi /qn ACCEPTTERMS=1 ARMADIR="D:\Games\Arma 3" INSTALLMOD=1 INSTALLFOLDER="C:\Tools\EEM"
 
   ACCEPTTERMS=1 says you accept docs\legal\TERMS.md and PRIVACY.md; a silent install (/qn) without it is refused
-  (error 1603, message in the log). With the wizard the licence page asks. The optional extras (firewall rule,
-  cloudflared) are in the BetterInstaller and NSIS setups; with the MSI run setup\open-firewall.cmd or
-  setup\get-cloudflared.cmd afterwards.
+  (error 1603, message in the log). With the wizard the licence page asks. The optional extra (cloudflared)
+  is in the BetterInstaller and NSIS setups; with the MSI use the Download cloudflared button in the app
+  (Settings > Network) or setup\get-cloudflared.cmd. No firewall rule is added by any setup: Windows asks by itself.
 
   Without INSTALLMOD=1 the mod feature is switched off (level 0) and only the launcher is
   installed; the launcher can install the mod later. Unsigned.

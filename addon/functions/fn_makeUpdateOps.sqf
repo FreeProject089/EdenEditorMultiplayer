@@ -106,4 +106,24 @@
         _op set ["_pre", _oldDump];
         _out pushBack _op;
     };
+    // Waypoint type (Move, SAD, Hold, ...): its class. The block above only handles objects, so a
+    // type change of a waypoint was never sent (0.4.4). entity.type carries it as waypointType.
+    if ((count _new) >= 5) then {
+        if (([(_new select 4)] call EEM_fnc_kindAt) == "Waypoint") then {
+            if ((_oc isEqualType "") && {(_nc isEqualType "")} && {(_oc != "")} && {(_nc != "")} && {(_oc != _nc)}) then {
+                private _wop = createHashMap;
+                _wop set ["operationId", call EEM_fnc_newOpId];
+                _wop set ["clientId", missionNamespace getVariable ["EEM_clientId", ""]];
+                _wop set ["sessionId", missionNamespace getVariable ["EEM_sessionId", ""]];
+                _wop set ["revision", 0];
+                _wop set ["entityId", _uuid];
+                _wop set ["baseRevision", _baseRev];
+                _wop set ["type", "entity.type"];
+                _wop set ["timestamp", floor diag_tickTime * 1000];
+                _wop set ["payload", createHashMapFromArray [["waypointType", _nc]]];
+                _wop set ["_pre", _oldDump];
+                _out pushBack _wop;
+            };
+        };
+    };
     _out

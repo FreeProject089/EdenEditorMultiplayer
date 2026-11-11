@@ -15,9 +15,11 @@
             {
                 if ((_x isEqualType []) && {(count _x) >= 2}) then {
                     private _ctype = _x select 0;
-                    private _toEnt = [_x select 1] call EEM_fnc_resolveEnt;
+                    // resolveAny, not resolveEnt: the target of a link can be a waypoint (array) or a marker (string).
+                    private _toRa = [_x select 1] call EEM_fnc_resolveAny;
+                    private _toEnt = _toRa select 1;
                     private _toUuid = "";
-                    if (!isNull _toEnt) then { _toUuid = [get3DENEntityID _toEnt] call EEM_fnc_uuidOfEden; };
+                    if ([_toEnt] call EEM_fnc_entAlive) then { _toUuid = [get3DENEntityID _toEnt] call EEM_fnc_uuidOfEden; };
                     if ((_ctype isEqualType "") && {(_toUuid != "")}) then {
                         private _kv = [_ctype, _fromUuid, _toUuid] call EEM_fnc_connKey;
                         _res set [(_kv select 0), [(_kv select 1), (_kv select 2), (_kv select 3)]];

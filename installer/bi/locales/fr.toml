@@ -24,11 +24,8 @@ label = "Lancer EEM"
 [launch.finish]
 label = "Terminer l'installation : trouver Arma 3, installer @EEM, supprimer les anciens fichiers 0.3.0"
 
-[launch.firewall]
-label = "Autoriser EEM dans le pare-feu Windows, TCP 8090 (demande les droits administrateur)"
-
 [launch.cloudflared]
-label = "Télécharger cloudflared pour les tunnels internet (version officielle, vérifiée)"
+label = "Télécharger cloudflared pour les tunnels internet (version officielle, vérifiée ; l'application peut aussi le faire plus tard)"
 
 [prereqs.arma3]
 name = "Arma 3 (clé de registre Bohemia)"
