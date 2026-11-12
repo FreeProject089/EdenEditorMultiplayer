@@ -2,6 +2,7 @@
 // Operation log: validation, operationId dedupe, monotonic revision assignment.
 
 const { validateOp }: { validateOp(op: unknown): string | null } = require('./protocol.ts');
+const { stampWaypointRank }: { stampWaypointRank(session: SessionState, op: Op): void } = require('./snapshots.ts');
 import type { Op, SessionState } from './types.ts';
 
 export type SubmitResult =
@@ -85,6 +86,8 @@ function submitOp(session: SessionState, op: Op, logFn?: (sessionId: string, op:
   } else {
     delete stamped.seq;
   }
+  // 0.4.6: the rank the server gives a waypoint at this revision replaces the one the author guessed.
+  try { stampWaypointRank(session, stamped); } catch (_) { /* a stamp that cannot be computed leaves the op as sent */ }
   const conflict = (opts && opts.synthesised) ? null : detectConflict(session, stamped);
   if (conflict) stamped.conflict = conflict;
   session.ops.push(stamped);

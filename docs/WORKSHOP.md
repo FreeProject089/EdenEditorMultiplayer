@@ -155,7 +155,7 @@ How the mod uses the bundled programs (all through `EEM_x64.dll`, fixed paths on
 - **Antivirus / SmartScreen.** `EEM.exe` is a Node single executable, unsigned: heuristics may flag it. That is the
   main reason the public folder is lean. Code signing would fix it and is out of scope.
 - **Size.** ~92 MB for the exe; every update re-uploads it. The lean folder avoids that.
-- **Firewall.** The first server start makes Windows ask to allow `eem-server.exe`/`EEM.exe` on private networks.
+- **Firewall.** Since 0.4.5 EEM adds no firewall rule. The first time the server listens for other PCs, Windows shows its own "Allow access" dialog, naming the program that listens (`node.exe` when the app runs the server, the standalone exe itself otherwise). A cloudflared tunnel needs no firewall permission. Not yet verified against a real Windows dialog.
 - **Reaching the host.** Other players must reach the host's TCP port: same LAN, a router port forward
   (8090 TCP), a VPN (Tailscale, ZeroTier) or a tunnel (cloudflared, then use the `wss://` address). `server.addrs`
   only lists LAN addresses.

@@ -56,10 +56,14 @@ node tools/verify_dist.cjs [--wsl]          # run what was built (see "Verify")
 | File | What | Needs on the target |
 |---|---|---|
 | `EEM-<v>.zip` | tester folder with `.bat` launchers | Node 22.18+ |
+| `EEM-<v>-installer.exe` | BetterInstaller setup, the recommended Windows installer (per user, app + mod + server, repair and uninstall) | nothing |
+| `EEM-<v>-app-setup.exe`, `EEM-<v>-app-portable.zip` | the Tauri desktop app (`EEM.exe` + `runtime
+ode.exe` + `eem-launcher.js`) from `tools/build_tauri.cjs`: its own NSIS setup, or the folder zipped. The mod is added separately | WebView2 |
+| `EEM-<v>-all.zip` | the release folder zipped (`dist/release/EEM-<v>/`) by `tools/build_release.cjs`, with `CHANGELOG-<v>.md` | nothing |
 | `EEM-<v>-setup.exe` | NSIS installer: mod to `<Arma 3>\@EEM`, launcher + server to `Program Files\EEM`, Start menu, uninstaller | nothing (admin) |
 | `EEM-<v>.msi` | WiX installer, same content, with an "Arma 3 folder" page | nothing (admin) |
 | `eem-server-win-x64.exe` | standalone server (Node SEA) | nothing |
-| `EEM-win-x64.exe` | launcher; also holds the server (`--eem-server`). Needs `launcher\src\ui` and `build\@EEM` next to it, which both installers provide | nothing |
+| `EEM-win-x64.exe` | the app: by default a copy of the Tauri `EEM.exe` from `dist/tauri/` (since 0.4.2); with `build_all.cjs --sea-app` the old Node single executable that held the launcher and the server (`--eem-server`). Needs `launcher\src\ui` and `build\@EEM` next to it, which both installers provide | nothing |
 | `eem-server-linux-x64` | standalone server for Linux x64 (Node SEA) | glibc Linux |
 | `eem-server-<v>-linux.tar.gz` | `eem-server.js` bundle, `start.sh`, `eem-server.service`, example config | Node 22.18+ |
 | `SHA256SUMS` | hashes of the files above | |
@@ -77,7 +81,8 @@ How it works: `tools/lib/bundle.cjs` strips the TypeScript types with `node:modu
 version, SHA-256 checked against `SHASUMS256.txt`), so the Linux binary is built from Windows.
 Runtime stays at zero npm packages: `postject` is installed into `~/.eem-tools` only. The launcher
 and server share one executable (`EEM.exe --eem-server ...` is the server), which is why
-the launcher starts the LAN server by running itself when it is a single executable.
+the launcher starts the LAN server by running itself when it is a single executable (with the Tauri app it runs `runtime
+ode.exe` on the bundled server instead).
 
 Build-time tools (none is needed to run EEM):
 

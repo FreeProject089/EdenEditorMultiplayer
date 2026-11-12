@@ -68,6 +68,90 @@ function renumberRoute(state: MissionState, group: string): void {
   for (let i = 0; i < route.length; i++) route[i].wpIndex = i;
 }
 
+/** Authoritative route rank (additive, 0.4.6). The author of a waypoint create (or of a route reorder)
+ *  sends the position it SAW; two authors inserting at the same index at the same time both saw a
+ *  different route. The server orders them, so before an op is stored its `wpIndex` is replaced by the
+ *  rank the fold gives the waypoint at that revision. Every client then applies the rank the server
+ *  decided (an own echo included), not its own guess, and a late joiner replaying the tail gets the same
+ *  ranks. The fold of the stamped op yields the same route, so nothing else changes. Only the ops of
+ *  the group concerned are folded, and only for a waypoint create or a reorder (rare ops). */
+const WP_STAMP_MAX_LOG = 50000;
+function stampWaypointRank(session: SessionState, op: Op): void {
+  const p = op.payload;
+  if (!p || typeof p !== 'object' || Array.isArray(p)) return;
+  const pl = p as Record<string, unknown>;
+  let effType: unknown = op.type;
+  let effPl: Record<string, unknown> = pl;
+  const wrapped = op.type === 'undo.inverse';
+  if (wrapped) {
+    const iv = pl.inverse as Record<string, unknown> | undefined;
+    if (!iv || typeof iv !== 'object' || typeof iv.type !== 'string') return;
+    effType = iv.type;
+    effPl = (iv.payload && typeof iv.payload === 'object' && !Array.isArray(iv.payload)) ? iv.payload as Record<string, unknown> : {};
+  }
+  const id = op.entityId;
+  const isCreate = effType === 'entity.create' && effPl.kind === 'Waypoint' && typeof effPl.group === 'string';
+  const isMove = effType === 'entity.transform' && typeof effPl.wpIndex === 'number';
+  if (!isCreate && !isMove) return;
+  const branch = typeof op.branch === 'string' && op.branch ? op.branch : 'main';
+  if (branch !== 'main' && !(session.branches && session.branches.has(branch))) return;
+  // Bound: a waypoint op folds the op log of its group, so a log that was never compacted is not scanned for
+  // every submit (a flood of reorders of unknown waypoints must not become a flood of full scans). Past the
+  // bound the op keeps the rank its author sent, as before 0.4.6.
+  if (session.ops.length > WP_STAMP_MAX_LOG) return;
+  const log = lineageOps(session, branch);
+  const unwrap = (o: Op): { type: unknown; id: string; pl: Record<string, unknown> } => {
+    if (o.type === 'undo.inverse' && o.payload && typeof o.payload === 'object' && !Array.isArray(o.payload)) {
+      const iv = (o.payload as Record<string, unknown>).inverse as Record<string, unknown> | undefined;
+      if (iv && typeof iv === 'object') {
+        return { type: iv.type, id: o.entityId, pl: (iv.payload && typeof iv.payload === 'object' && !Array.isArray(iv.payload)) ? iv.payload as Record<string, unknown> : {} };
+      }
+    }
+    return { type: o.type, id: o.entityId, pl: (o.payload && typeof o.payload === 'object' && !Array.isArray(o.payload)) ? o.payload as Record<string, unknown> : {} };
+  };
+  let group: string | null = isCreate ? effPl.group as string : null;
+  if (group === null) {
+    for (const o of log) {
+      const u = unwrap(o);
+      if (u.type === 'entity.create' && u.id === id && u.pl.kind === 'Waypoint' && typeof u.pl.group === 'string') group = u.pl.group;
+    }
+  }
+  if (group === null && branch === 'main' && session.snapshot && session.snapshot.state && session.snapshot.state.entities) {
+    const se = session.snapshot.state.entities[id];
+    if (se && !se.deleted && se.kind === 'Waypoint' && typeof se.group === 'string') group = se.group;
+  }
+  if (group === null) return;
+  const st = emptyMissionState();
+  const ids = new Set<string>();
+  // Compaction drops the oldest ops: the waypoints of this group that were created before the cut
+  // live in the snapshot, so they seed the route and only the ops after it are folded.
+  let floor = 0;
+  if (branch === 'main' && session.compactedBefore && session.snapshot) {
+    floor = session.snapshot.revision;
+    const be = session.snapshot.state && session.snapshot.state.entities ? session.snapshot.state.entities : {};
+    for (const k of Object.keys(be)) {
+      const e = be[k];
+      if (e && !e.deleted && e.kind === 'Waypoint' && e.group === group) { st.entities[k] = Object.assign({}, e); ids.add(k); }
+    }
+  }
+  for (const o of log) {
+    if (o.revision <= floor) continue;
+    const u = unwrap(o);
+    if (u.type === 'entity.create' && u.pl.kind === 'Waypoint' && u.pl.group === group) { ids.add(u.id); applyOpToState(st, o); }
+    else if ((u.type === 'entity.delete' || u.type === 'entity.transform') && ids.has(u.id)) applyOpToState(st, o);
+  }
+  applyOpToState(st, op);
+  const e = st.entities[id];
+  if (!e || e.deleted || typeof e.wpIndex !== 'number') return;
+  const rank = e.wpIndex;
+  if (wrapped) {
+    const iv = pl.inverse as Record<string, unknown>;
+    op.payload = Object.assign({}, pl, { inverse: Object.assign({}, iv, { payload: Object.assign({}, effPl, { wpIndex: rank }) }) });
+  } else {
+    op.payload = Object.assign({}, pl, { wpIndex: rank });
+  }
+}
+
 /** Apply one stamped op to a folded state (mutates + returns `state`). */
 function applyOpToState(state: MissionState, op: Op): MissionState {
   const id = op.entityId;
@@ -102,6 +186,10 @@ function applyOpToState(state: MissionState, op: Op): MissionState {
       if (p.rotation) state.entities[id].rotation = vec3(p.rotation, state.entities[id].rotation || [0, 0, 0]) as number[];
       if (typeof p.scale === 'number' && Number.isFinite(p.scale)) state.entities[id].scale = p.scale;
       state.entities[id].rev = op.revision;
+      // A route reorder (0.4.6): only a waypoint that belongs to a group has a route.
+      if (state.entities[id].kind === 'Waypoint' && typeof state.entities[id].group === 'string' && typeof p.wpIndex === 'number' && Number.isInteger(p.wpIndex) && p.wpIndex >= 0) {
+        placeWaypoint(state, id, state.entities[id].group as string, p.wpIndex);
+      }
       break;
     case 'entity.attribute':
       if (!state.entities[id] || state.entities[id].deleted) break;
@@ -360,7 +448,7 @@ function compact(session: SessionState, keepTail?: number): { compacted: number;
 }
 
 module.exports = {
-  emptyMissionState, nullMap, asState, applyOpToState, foldOps,
+  emptyMissionState, nullMap, asState, applyOpToState, foldOps, stampWaypointRank,
   buildSnapshot, validateSnapshot, compact,
   canonicalState, entityLine, entityDigests, djb2, digestState, snapshotList, snapshotAt, foldToRevision, lineageOps, newSnapshotId
 };

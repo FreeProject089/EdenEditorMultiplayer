@@ -14,7 +14,11 @@
         if (_kind == "Group") then {
             _v = [_ent, _name] call EEM_fnc_groupAttrRead;
         } else {
-            _v = [_ent, _name, []] call EEM_fnc_attrOr;
+            if ((_kind == "Object") && {(_name == "crew")}) then {
+                _v = [_ent] call EEM_fnc_crewRead;
+            } else {
+                _v = [_ent, _name, []] call EEM_fnc_attrOr;
+            };
         };
         if (!(_v isEqualTo [])) then {
             if ([_v, _isCode] call EEM_fnc_extValid) then {

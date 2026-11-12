@@ -33,7 +33,7 @@ Eden, en direct. Cela prend environ 15 minutes.
 3. Il copie le mod dans `<Arma 3>\@EEM`, et le launcher + le serveur dans `C:\Program Files\EEM`.
 4. Menu Demarrer > EEM : **EEM Launcher** (ouvrez http://127.0.0.1:8181 si rien ne s'ouvre) ;
    **EEM Server (host a session)** pour heberger (l'adresse a partager et le jeton admin genere
-   s'affichent dans la fenetre ; ouvrez le port TCP 8090 au pare-feu).
+   s'affichent dans la fenetre ; la premiere fois, cliquez « Autoriser l'acces » dans la fenetre Windows du pare-feu).
 5. Lancez Arma sans BattlEye. Desinstaller : Parametres > Applications > EEM (retire aussi `@EEM`).
 
 Silencieux : `EEM-<version>-setup.exe /S /ARMA="D:\Games\Arma 3"` ou
@@ -103,7 +103,7 @@ verifiez Eden" : c'est un avertissement, la jonction peut encore aboutir.
 ### 4. Heberger vous-meme (optionnel)
 
 Double-cliquez `Start EEM Server.bat` (premier lancement : il cree `eem-server.json` et
-`admin.token`). Ouvrez le port TCP 8090 sur le pare-feu et le routeur. Ou avec Docker :
+`admin.token`). Acceptez la fenetre « Autoriser l'acces » de Windows (ou ouvrez le port TCP 8090 sur un serveur sans bureau), et redirigez-le sur le routeur pour des joueurs distants. Ou avec Docker :
 `docker compose -f deploy/docker-compose.yml up -d` (voir `docs/DEDICATED.md`). Creez ensuite une
 session depuis le launcher avec un mot de passe, et communiquez adresse + mot de passe.
 
@@ -165,7 +165,7 @@ takes about 15 minutes.
 3. It copies the mod to `<Arma 3>\@EEM` and the launcher + server to `C:\Program Files\EEM`.
 4. Start menu > EEM: **EEM Launcher** (browse to http://127.0.0.1:8181 if nothing opens);
    **EEM Server (host a session)** to host (the address to share is printed in the window and the admin
-   token is kept in `%LOCALAPPDATA%\EEM\admin.token`; open TCP 8090 in the firewall).
+   token is kept in `%LOCALAPPDATA%\EEM\admin.token`; the first time, click Allow access in the Windows firewall dialog).
 5. Start Arma without BattlEye. Uninstall: Settings > Apps > EEM (also removes `@EEM`).
 
 Silent: `EEM-<version>-setup.exe /S /ARMA="D:\Games\Arma 3"` or
@@ -235,7 +235,7 @@ can still complete.
 ### 4. Host yourself (optional)
 
 Double-click `Start EEM Server.bat` (first run creates `eem-server.json` and `admin.token`). Open
-TCP port 8090 on the firewall and the router. Or with Docker:
+TCP port 8090 on the router for remote players, and accept Windows' "Allow access" dialog (on a server with no desktop, open the port in the firewall instead). Or with Docker:
 `docker compose -f deploy/docker-compose.yml up -d` (see `docs/DEDICATED.md`). Then create a
 session from the launcher with a password and share address + password.
 

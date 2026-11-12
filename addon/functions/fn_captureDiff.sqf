@@ -80,6 +80,7 @@
     if (!_limited) then {
         // Generic attributes of the selected / unread / rotating-slice entities.
         _ops append (call EEM_fnc_genCapture);
+        _ops append (call EEM_fnc_wpOrderOps);
         _ops append (call EEM_fnc_captureConns);
         _ops append (call EEM_fnc_captureMission);
     };

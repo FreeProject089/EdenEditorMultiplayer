@@ -11,6 +11,10 @@
     // EEM_allowInit is on, exactly like init (fn_attrAllowed).
     params ["_kind"];
     private _r = [];
+    // 0.4.6: the seat of a unit in a vehicle (fn_crewRead): a virtual attribute, like the group leader.
+    if (_kind == "Object") then {
+        _r = [["crew", false]];
+    };
     if (_kind == "Group") then {
         _r = [["groupID", false], ["combatMode", false], ["behaviour", false], ["formation", false], ["speedMode", false], ["leader", false]];
     };

@@ -2280,7 +2280,7 @@ const TUN_ERRORS = {
   'not-installed': 'launcher.tun.err.notInstalled', 'hash-mismatch': 'launcher.tun.err.hash', 'server-not-running': 'launcher.tun.err.noServer',
   'remote-mode': 'launcher.tun.err.remote', 'no-local-server': 'launcher.tun.err.noServer', 'tunnel-exited': 'launcher.tun.err.exited',
   'tunnel-timeout': 'launcher.tun.err.timeout', 'download-busy': 'launcher.tun.err.busy', 'tunnel-running': 'launcher.tun.err.busy',
-  'tunnel-unsupported': 'launcher.tun.unsupported', 'spawn-failed': 'launcher.tun.err.exited', 'download-failed': 'launcher.tun.err.download'
+  'tunnel-unsupported': 'launcher.tun.unsupported', 'spawn-failed': 'launcher.tun.err.exited', 'download-failed': 'launcher.tun.err.download', 'server-no-admin-token': 'launcher.tun.err.noToken'
 };
 function tunErrText(code, detail) {
   const key = TUN_ERRORS[code];

@@ -37,6 +37,12 @@
         private _base = _op getOrDefault ["baseRevision", 0];
         if (!(_base isEqualType 0)) then { _base = 0; };
         if ((!(_opId in _eff)) && {(_tr <= _base)}) then { _skip = true; };
+        // 0.4.6: a route reorder echo is never skipped: its rank is the server's, and wpEnsureRank is a
+        // no-op when the route is already as wanted. It carries no position, so it cannot snap anything back.
+        private _plRo = _op getOrDefault ["payload", createHashMap];
+        if (_plRo isEqualType createHashMap) then {
+            if ("wpIndex" in _plRo) then { _skip = false; };
+        };
     };
 
     if (_isOwn && {(_type == "entity.create")}) then {

@@ -113,10 +113,11 @@ async function test(): Promise<string> {
 
   // a server that answers like EEM: /health, and /v1/info with requirePassword false
   let pwRequired = false;
+  let authOn = true;
   const eem = http.createServer((req: IncomingMessage, res: import('http').ServerResponse) => {
     res.setHeader('Content-Type', 'application/json');
     if (req.url === '/health') { res.end('{"ok":true}'); return; }
-    if (req.url === '/v1/info') { res.end(JSON.stringify({ ok: true, v: 1, serverVersion: 'test', requirePassword: pwRequired, auth: true, sessions: 0, uptimeSec: 1, mode: 'lan' })); return; }
+    if (req.url === '/v1/info') { res.end(JSON.stringify({ ok: true, v: 1, serverVersion: 'test', requirePassword: pwRequired, auth: authOn, sessions: 0, uptimeSec: 1, mode: 'lan' })); return; }
     res.statusCode = 404; res.end('{}');
   });
   const eemPort = await listen(eem);
@@ -172,6 +173,14 @@ async function test(): Promise<string> {
   assert.strictEqual(st.installedVersion, pin.version, 'with its version');
   assert.deepStrictEqual(fetched, [pin.url, pin.url], 'both downloads used the pinned URL, ignoring the body');
   assert.deepStrictEqual(fs.readdirSync(toolsDir), ['cloudflared.exe'], 'atomically renamed into place, no .part left');
+
+  // a token-less server is never put on the internet (a tunnel reaches it from 127.0.0.1: CWE-306)
+  authOn = false;
+  const noTok = await post('/api/tunnel/start', {});
+  assert.strictEqual(noTok.status, 409, 'start is refused for a server with no admin token, got ' + noTok.status + ' ' + noTok.body);
+  assert.strictEqual((JSON.parse(noTok.body) as { error: string }).error, 'server-no-admin-token', 'with its own error code');
+  assert.strictEqual(spawns.length, 0, 'and nothing was started');
+  authOn = true;
 
   // start: fixed argv, the port of the local server, no shell, no window
   const go = await post('/api/tunnel/start', { port: 1, args: ['--evil'], url: 'http://evil.example', exe: 'C:\\evil.exe' });

@@ -20,7 +20,10 @@
         if (!isNil "_old") then { _changed = !((_old select 2) isEqualTo (_rec select 2)); };
         if (_changed) then {
             if ([(_rec select 1), (_rec select 2), (_rec select 0)] call EEM_fnc_attrAllowed) then {
-                _out pushBack ([_rec] call EEM_fnc_makeMissionOp);
+                private _mop = [_rec] call EEM_fnc_makeMissionOp;
+                // 0.4.6: the value before the change, so undo can put it back (fn_invertOp).
+                if (!isNil "_old") then { _mop set ["_pre", ["m", (_old select 2)]]; };
+                _out pushBack _mop;
             } else {
                 diag_log text format ["[EEM] captureMission: %1 changed locally but not syncable (attrAllowed refused)", _k];
             };

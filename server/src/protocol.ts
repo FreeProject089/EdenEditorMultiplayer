@@ -12,7 +12,7 @@ import type { ModEntry, Permissions, Role, SettingsInput, Visibility } from './t
 const PROTOCOL_VERSION = 1;
 
 // Must match addon CfgPatches EEM versionStr (see docs/COMPAT.md).
-const EEM_VERSION = '0.4.5';
+const EEM_VERSION = '0.4.6';
 function eemMajor(v: unknown): number | null {
   const m = String(v || '').match(/^(\d+)\./);
   return m ? parseInt(m[1], 10) : null;
@@ -427,6 +427,9 @@ function validatePayload(type: string, payload: unknown, inner?: boolean): strin
       if (p.position !== undefined && !isVec3(p.position)) return 'op-bad-position';
       if (p.rotation !== undefined && !isVec3(p.rotation)) return 'op-bad-rotation';
       if (p.scale !== undefined && !(typeof p.scale === 'number' && Number.isFinite(p.scale))) return 'op-bad-payload';
+      // wpIndex (additive, 0.4.6): move a waypoint to this position in the route of its group. An integer,
+      // refused (not clamped) when fractional, negative or huge, like the create form above.
+      if (p.wpIndex !== undefined && !(typeof p.wpIndex === 'number' && Number.isInteger(p.wpIndex) && p.wpIndex >= 0 && p.wpIndex <= 9999)) return 'op-bad-payload';
       return null;
     }
     case 'entity.attribute': {

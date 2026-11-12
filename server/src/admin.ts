@@ -33,7 +33,7 @@
 
 const { PAGE }: { PAGE: string } = require('./admin_page.ts');
 
-const { safeEqual }: { safeEqual(a: unknown, b: unknown): boolean } = require('./limits.ts');
+const { safeEqual, reallyLocal }: { safeEqual(a: unknown, b: unknown): boolean; reallyLocal(req: unknown): boolean } = require('./limits.ts');
 const { clientColor }: { clientColor(session: import('./types.ts').SessionState, clientId: string): string } = require('./presence.ts');
 const { coalesceActivity }: { coalesceActivity(entries: { revision: number; at: number; clientId: string; entityId: string; type: string; author: string; color?: string }[], windowMs?: number): unknown[] } = require('./activity.ts');
 
@@ -137,7 +137,9 @@ function createAdmin(deps: AdminDeps): {
   // console page, which pass the token that way.
   const tokenOk = (req: import('http').IncomingMessage, url: URL, body?: Record<string, unknown>): boolean => {
     const want = getToken();
-    if (!want) return true;
+    // No token configured: only a request that is really local (loopback socket and Host, no proxy header).
+    // A tunnel to the loopback server arrives from 127.0.0.1 too and used to be "the operator".
+    if (!want) return reallyLocal(req);
     const h = req.headers['x-eem-admin'];
     const cands: unknown[] = [url.searchParams.get('token'), Array.isArray(h) ? h[0] : h, body ? body.token : undefined];
     let ok = false;

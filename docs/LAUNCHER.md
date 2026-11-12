@@ -235,7 +235,7 @@ read-only look at the rule store (`reg.exe query ...\SharedAccess\Parameters\Fir
 `control.exe /name Microsoft.WindowsFirewall /page pageConfigureApps` (fixed argv, body ignored). The start-up step
 `firewall` is informational and never blocks the window.
 
-**Tunnel.** `launcher/src/tunnel.ts` downloads (explicit click only), verifies and runs cloudflared as a quick tunnel.
+**Tunnel.** Start is refused (`server-no-admin-token`) when the local server reports no admin token; the server the launcher starts always has one, so this only concerns a standalone `--config` server. `launcher/src/tunnel.ts` downloads (explicit click only), verifies and runs cloudflared as a quick tunnel.
 One pin, `installer/bi/setup/cloudflared.json` (version, official GitHub URL, SHA-256), is read by this module and by
 `setup/get-cloudflared.ps1`; upgrade by changing the three fields together. The file lands in
 `%LOCALAPPDATA%\EEM\tools\cloudflared.exe` (the copy the installer puts in `<install>\tools` is found too); the SHA-256 is
