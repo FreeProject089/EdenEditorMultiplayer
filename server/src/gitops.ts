@@ -195,7 +195,9 @@ function entityPayloadOf(e: MissionEntity): Record<string, unknown> {
     attrs: Object.assign({}, e.attrs || {}),
     // K2: a replayed create keeps the mod the class came from.
     ...(typeof e.mod === 'string' ? { mod: e.mod } : {}),
-    ...(typeof e.group === 'string' ? { group: e.group } : {})
+    ...(typeof e.group === 'string' ? { group: e.group } : {}),
+    // 0.4.6: a replayed waypoint create keeps its place in the route.
+    ...(e.kind === 'Waypoint' && typeof e.wpIndex === 'number' ? { wpIndex: e.wpIndex } : {})
   };
 }
 

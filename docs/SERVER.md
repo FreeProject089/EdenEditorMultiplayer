@@ -9,6 +9,8 @@
 
 ## Admin token (EEM_ADMIN_TOKEN)
 
+> Since 0.4.5 a server **without** a token (a `--config` server on loopback) grants admin only to a request that is really local: loopback socket, `Host` `localhost` / `127.0.0.1` / `::1`, and none of the proxy headers (`cf-connecting-ip`, `cf-ray`, `x-forwarded-*`, `forwarded`, `x-real-ip`). A tunnel or reverse proxy on the same PC therefore never gets the admin API, and per-client rate limits use the forwarded `cf-connecting-ip` behind it. Behind a tunnel or proxy, configure a token.
+
 The admin token lets you create sessions and use the admin API (close a session, join codes).
 12+ characters. Testers never need it. **You do not have to set it**: the server makes one on its
 first start and tells you where it is. In three lines:

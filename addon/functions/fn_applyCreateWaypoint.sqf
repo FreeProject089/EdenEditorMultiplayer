@@ -44,3 +44,6 @@
     };
     [_uuid, "Waypoint"] call EEM_fnc_baselineSet;
     diag_log text format ["[EEM] applyCreateWaypoint ok uuid=%1 group=%2 class=%3 id=%4", _uuid, _gu, _class, get3DENEntityID _wp];
+    // 0.4.6: Eden appended it; put it where the server says (rebuilds the tail of the route if needed).
+    private _wpr = _payload getOrDefault ["wpIndex", nil];
+    if (!isNil "_wpr") then { [_uuid, _wpr] call EEM_fnc_wpEnsureRank; };

@@ -75,6 +75,25 @@
                     _out pushBack _op;
                 };
             } forEach _ne;
+            // 0.4.6: "crew" is the one extension attribute whose disappearance means something: the unit left
+            // its vehicle. It is sent as an explicit empty seat (a vehicle uuid of "").
+            private _nm = createHashMapFromArray _ne;
+            {
+                if (((_x select 0) == "crew") && {!("crew" in _nm)}) then {
+                    private _op = createHashMap;
+                    _op set ["operationId", call EEM_fnc_newOpId];
+                    _op set ["clientId", missionNamespace getVariable ["EEM_clientId", ""]];
+                    _op set ["sessionId", missionNamespace getVariable ["EEM_sessionId", ""]];
+                    _op set ["revision", 0];
+                    _op set ["entityId", _uuid];
+                    _op set ["baseRevision", _baseRev];
+                    _op set ["type", "entity.attribute"];
+                    _op set ["timestamp", floor diag_tickTime * 1000];
+                    _op set ["payload", createHashMapFromArray [["key", "x.crew"], ["value", ["", "", -1, ""]]]];
+                    _op set ["_pre", _oldDump];
+                    _out pushBack _op;
+                };
+            } forEach _oe;
         };
     };
     // Class changed in place (Attributes > type swap, ItemClass): one

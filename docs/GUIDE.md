@@ -103,7 +103,8 @@ avec **Play** (sans BattlEye), voir docs/TROUBLESHOOTING.md.
 
 Sur la page **Jouer**, le premier cadre est le **serveur** : *Ce PC* (essai local),
 *Heberge sur mon PC* (le launcher demarre le serveur ; Reglages > Reseau affiche
-l'adresse a donner et la regle de pare-feu), ou un serveur ajoute avec son adresse
+l'adresse a donner et, depuis la 0.4.5, le tunnel Internet cloudflared ; Windows demande lui-meme l'autorisation du pare-feu
+la premiere fois), ou un serveur ajoute avec son adresse
 (*Changer de serveur* > *Ajouter un serveur*, le launcher le teste avant). Puis choisis
 **Rejoindre**, **Heberger** ou **Eden solo** : un seul gros bouton fait le reste. Quand tu
 heberges ou rejoins, Arma s'ouvre directement dans Eden, sur le terrain de la
@@ -176,7 +177,7 @@ Si vous régénérez souvent le `.pbo`, ajoutez `--install` à chaque fois.
 
 ---
 
-## Deux things qui surprises tout le monde
+## Deux choses qui surprennent tout le monde
 
 **Le nom d'onglet `HOST` pour démarrer un serveur local, `JOIN` pour s'y
 connecter.** Ce sont deux verbes, pas deux emplacements, et c'est un choix que

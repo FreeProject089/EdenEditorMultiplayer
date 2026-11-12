@@ -32,7 +32,7 @@ Files: `launcher/src/index.ts` (play(), intent, spawn flags, launch state), `add
 
 ## WP2. Simpler launcher: pick server -> Host or Join -> play
 
-Files: `launcher/ui/index.html`, `launcher.js`, `launcher.css`, i18n strings, the launcher's Settings/Console/Sessions views. It does not touch `launcher/src`, except for read-only use of the WP1 endpoints.
+Files: `launcher/src/ui/index.html`, `launcher.js`, `launcher.css`, i18n strings, the launcher's Settings/Console/Sessions views. It does not touch `launcher/src`, except for read-only use of the WP1 endpoints.
 
 **Target structure.** Rail goes from 8 items to 4 primary plus a footer group.
 

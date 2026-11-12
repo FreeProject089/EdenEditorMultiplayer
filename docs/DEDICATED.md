@@ -77,7 +77,7 @@ Without Docker, use `deploy/eem-server.service` (instructions in its header): co
 ## 4. Ports and firewall
 
 One TCP port (default 8090) carries WebSocket and HTTP. Open it inbound only: `ufw allow 8090/tcp`
-on Ubuntu, a security-group rule at the cloud provider, a port forward at a home router.
+on Ubuntu, a security-group rule at the cloud provider, a port forward at a home router. On Windows, EEM adds no rule itself: accept the "Allow access" dialog (section 2, step 4). To avoid opening a port, the app's cloudflared tunnel (Settings > Network, since 0.4.5) or your own `cloudflared tunnel` gives a `wss://` address instead.
 `/health`, `/v1/health` and `/v1/info` are public by design and carry no secret: `/v1/info` returns
 `serverVersion`, `uptimeSec`, `sessions` (count), `mode`, `auth`, and the configured caps.
 
@@ -92,7 +92,9 @@ public server.
 
 The server speaks plain HTTP/WS. Passwords travel in clear on plain `ws://`, so on the Internet put a
 reverse proxy in front that terminates TLS and forwards WebSocket upgrades, then bind the server to
-loopback (`"bind": "127.0.0.1"`; a token is then optional but still advised). Caddy, for example:
+loopback (`"bind": "127.0.0.1"`). Set an admin token anyway: with no token the admin routes are granted only to a request that
+is really local (loopback socket and Host header, no proxy header such as `X-Forwarded-For`), so through a proxy or a tunnel they are refused
+(since 0.4.5; before it, every request arriving through a proxy came from 127.0.0.1 and was treated as the operator). Caddy, for example:
 
 ```
 eem.example.org {

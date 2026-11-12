@@ -1,0 +1,192 @@
+{
+  "$comment": "The 'See it' product tour (viewer, tour rows, lightbox). Each image: src, cat (app | server | eden | site), w, h, caption_en/fr, credit. Optional tour fields: tab_en/tab_fr (short tab name), points_en/points_fr (2 to 4 short lines, numbered 1..n), spots ([{x,y}] in percent of the image, one per point, same order; measured on the shipped image). Add images with: node tools/add_gallery_image.cjs ... then node tools/build_site_docs.cjs. Real captures only.",
+  "shotsVersion": "0.5.0",
+  "images": [
+    {
+      "src": "img/gallery/launcher-play-050.webp",
+      "cat": "app",
+      "w": 1440,
+      "h": 900,
+      "caption_en": "Play: join with a code, host from this PC, or open Eden solo.",
+      "caption_fr": "Jouer : rejoindre par code, héberger depuis ce PC, ou ouvrir Eden seul.",
+      "tab_en": "Play",
+      "tab_fr": "Jouer",
+      "points_en": [
+        "Pick where the server is: a friend’s address, this PC, or a local test.",
+        "Join: paste the session code.",
+        "Host: name the session, choose public or private, pick the terrain.",
+        "Solo Eden: checks the install, then starts Arma 3 with your mods."
+      ],
+      "points_fr": [
+        "Choisissez où est le serveur : l’adresse d’un ami, ce PC, ou un test local.",
+        "Rejoindre : collez le code de la session.",
+        "Héberger : nommez la session, publique ou privée, choisissez le terrain.",
+        "Eden solo : vérifie l’installation, puis lance Arma 3 avec vos mods."
+      ],
+      "spots": [ { "x": 16.7, "y": 19.2 }, { "x": 16.7, "y": 62.1 }, { "x": 44.2, "y": 62.1 }, { "x": 71.8, "y": 62.1 } ],
+      "credit": "FreeProject089"
+    },
+    {
+      "src": "img/gallery/launcher-sessions-050.webp",
+      "cat": "app",
+      "w": 1440,
+      "h": 900,
+      "caption_en": "Sessions: the public rooms on the server, with map, host and branch count.",
+      "caption_fr": "Sessions : les salles publiques du serveur, avec terrain, hôte et nombre de branches.",
+      "tab_en": "Sessions",
+      "tab_fr": "Sessions",
+      "points_en": [
+        "One card per public room: terrain, host, EEM version, branch count and how full it is.",
+        "Filter the list, refresh it, open the admin console or host a session.",
+        "Join the selected room and open Eden on its terrain, or join with a code."
+      ],
+      "points_fr": [
+        "Une carte par salle publique : terrain, hôte, version d’EEM, nombre de branches et remplissage.",
+        "Filtrez la liste, actualisez-la, ouvrez la console admin ou hébergez une session.",
+        "Rejoignez la salle choisie et ouvrez Eden sur son terrain, ou rejoignez avec un code."
+      ],
+      "spots": [ { "x": 16.7, "y": 15.3 }, { "x": 62.9, "y": 7.9 }, { "x": 72.6, "y": 15.3 } ],
+      "credit": "FreeProject089"
+    },
+    {
+      "src": "img/gallery/launcher-mods-050.webp",
+      "cat": "app",
+      "w": 1440,
+      "h": 900,
+      "caption_en": "Mods: every mod found on the PC, with the -mod= line the launcher will build.",
+      "caption_fr": "Mods : tous les mods trouvés sur le PC, avec la ligne -mod= que le launcher va construire.",
+      "tab_en": "Mods",
+      "tab_fr": "Mods",
+      "points_en": [
+        "Choose a session to see the mods it asks for.",
+        "Every mod found on this PC, local or Workshop, with its size.",
+        "The mods you enabled: empty until you tick one.",
+        "The exact -mod= line passed to Arma 3, with a Copy button."
+      ],
+      "points_fr": [
+        "Choisissez une session pour voir les mods qu’elle demande.",
+        "Tous les mods trouvés sur ce PC, locaux ou Workshop, avec leur taille.",
+        "Les mods activés : vide tant que vous n’en cochez pas un.",
+        "La ligne -mod= exacte transmise à Arma 3, avec un bouton Copier."
+      ],
+      "spots": [ { "x": 16.7, "y": 28.7 }, { "x": 16.7, "y": 40 }, { "x": 57.7, "y": 40 }, { "x": 16.7, "y": 92.2 } ],
+      "credit": "FreeProject089"
+    },
+    {
+      "src": "img/gallery/launcher-settings-game-050.webp",
+      "cat": "app",
+      "w": 1440,
+      "h": 900,
+      "caption_en": "Settings: pick which Arma 3 install to use, and see the client and server versions.",
+      "caption_fr": "Réglages : choisir l’installation d’Arma 3 à utiliser, et voir les versions client et serveur.",
+      "tab_en": "Settings",
+      "tab_fr": "Réglages",
+      "points_en": [
+        "Install: is Arma 3 detected, is @EEM installed, which version. Install or update in one click.",
+        "Which Arma 3 folder is used, with the client and server versions side by side.",
+        "Four tabs: Profile, Game, Network and Advanced.",
+        "Every Arma 3 install the launcher found, with a button to use one."
+      ],
+      "points_fr": [
+        "Installation : Arma 3 est-il détecté, @EEM est-il installé, quelle version. Installer ou mettre à jour en un clic.",
+        "Quel dossier Arma 3 est utilisé, avec les versions du client et du serveur côte à côte.",
+        "Quatre onglets : Profil, Jeu, Réseau et Avancé.",
+        "Chaque installation d’Arma 3 trouvée par le launcher, avec un bouton pour en utiliser une."
+      ],
+      "spots": [ { "x": 16.7, "y": 15.3 }, { "x": 58, "y": 15.3 }, { "x": 82, "y": 7.8 }, { "x": 60, "y": 44.1 } ],
+      "credit": "FreeProject089"
+    },
+    {
+      "src": "img/gallery/launcher-settings-advanced-050.webp",
+      "cat": "app",
+      "w": 1440,
+      "h": 900,
+      "caption_en": "Settings: the admin token stays on disk and is never shown in full.",
+      "caption_fr": "Réglages : le jeton d’administration reste sur le disque et n’est jamais affiché en entier.",
+      "tab_en": "Advanced",
+      "tab_fr": "Avancé",
+      "points_en": [
+        "Settings has four tabs; this is Advanced.",
+        "Maintenance: prepare the data or uninstall, only when something is wrong.",
+        "The admin token lets the launcher close sessions and read invitation codes. It stays on disk and is never shown in full."
+      ],
+      "points_fr": [
+        "Les réglages ont quatre onglets ; voici Avancé.",
+        "Maintenance : préparer les données ou désinstaller, seulement en cas de problème.",
+        "Le jeton d’administration permet au launcher de fermer des sessions et de lire les codes d’invitation. Il reste sur le disque et n’est jamais affiché en entier."
+      ],
+      "spots": [ { "x": 82, "y": 7.8 }, { "x": 16.7, "y": 15.3 }, { "x": 58, "y": 15.3 } ],
+      "credit": "FreeProject089"
+    },
+    {
+      "src": "img/gallery/launcher-logs-050.webp",
+      "cat": "app",
+      "w": 1440,
+      "h": 900,
+      "caption_en": "Logs: one click builds a zip of the reports, with passwords and tokens masked.",
+      "caption_fr": "Journaux : un clic crée un zip des rapports, mots de passe et jetons masqués.",
+      "tab_en": "Logs",
+      "tab_fr": "Journaux",
+      "points_en": [
+        "Status of the log locations, and a refresh button.",
+        "Report a problem: one click builds a zip with the Arma reports, the EEM logs and the versions. Passwords and tokens are masked, nothing is uploaded.",
+        "Collect the logs (crash dumps are optional), then open a GitHub ticket from the same row."
+      ],
+      "points_fr": [
+        "État des emplacements de journaux, et un bouton Actualiser.",
+        "Signaler un problème : un clic crée un zip avec les rapports Arma, les journaux EEM et les versions. Mots de passe et jetons masqués, rien n’est envoyé.",
+        "Collectez les journaux (les dumps de plantage sont optionnels), puis ouvrez un ticket GitHub depuis la même ligne."
+      ],
+      "spots": [ { "x": 88.9, "y": 7.9 }, { "x": 16.7, "y": 22.3 }, { "x": 18.7, "y": 37.5 } ],
+      "credit": "FreeProject089"
+    },
+    {
+      "src": "img/gallery/launcher-server-050.webp",
+      "cat": "server",
+      "w": 1440,
+      "h": 900,
+      "caption_en": "Server: state, address, version, uptime and the output of the server.",
+      "caption_fr": "Serveur : état, adresse, version, durée de fonctionnement et sortie du serveur.",
+      "tab_en": "Server",
+      "tab_fr": "Serveur",
+      "points_en": [
+        "State, address, version, uptime and session count of the server this app uses.",
+        "Start the server from here to host from this PC.",
+        "The list of sessions. Details need the admin token; a history can be imported.",
+        "The server output, filtered by all, warnings or errors, with auto-scroll."
+      ],
+      "points_fr": [
+        "État, adresse, version, durée de fonctionnement et nombre de sessions du serveur utilisé par l’appli.",
+        "Démarrez le serveur d’ici pour héberger depuis ce PC.",
+        "La liste des sessions. Le détail demande le jeton admin ; un historique peut être importé.",
+        "La sortie du serveur, filtrée par tout, alertes ou erreurs, avec défilement automatique."
+      ],
+      "spots": [ { "x": 16.7, "y": 20.7 }, { "x": 81.7, "y": 26.6 }, { "x": 16.7, "y": 41.1 }, { "x": 16.7, "y": 67.2 } ],
+      "credit": "FreeProject089"
+    },
+    {
+      "src": "img/gallery/launcher-console-050.webp",
+      "cat": "server",
+      "w": 1440,
+      "h": 900,
+      "caption_en": "Console: the eem command line with its examples and a live answer.",
+      "caption_fr": "Console : la ligne de commande eem avec ses exemples et une réponse en direct.",
+      "tab_en": "Console",
+      "tab_fr": "Console",
+      "points_en": [
+        "Choose a session, or type its code. Live refresh is on.",
+        "Click an example to fill the command line.",
+        "The answer, in colour: here the result of status.",
+        "Type a command and press Run. The same commands work in the game and in a terminal."
+      ],
+      "points_fr": [
+        "Choisissez une session, ou saisissez son code. L’actualisation en direct est active.",
+        "Cliquez sur un exemple pour remplir la ligne de commande.",
+        "La réponse, en couleur : ici le résultat de status.",
+        "Tapez une commande puis Exécuter. Les mêmes commandes marchent dans le jeu et dans un terminal."
+      ],
+      "spots": [ { "x": 56.7, "y": 7.9 }, { "x": 17.7, "y": 42.7 }, { "x": 18.7, "y": 67.2 }, { "x": 19.9, "y": 84.7 } ],
+      "credit": "FreeProject089"
+    }
+  ]
+}

@@ -11,6 +11,12 @@
     private _existing = [_uuid] call EEM_fnc_edenAny;
     if ([_existing] call EEM_fnc_entAlive) exitWith {
         diag_log text format ["[EEM] applyCreate SKIP uuid=%1 (already resolves to a live entity)", _uuid];
+        // 0.4.6: the echo of an own waypoint create carries the rank the SERVER decided (it may differ
+        // from the one the author guessed when two authors inserted at once): re-place it.
+        if ((_payload getOrDefault ["kind", ""]) isEqualTo "Waypoint") then {
+            private _wr = _payload getOrDefault ["wpIndex", nil];
+            if (!isNil "_wr") then { [_uuid, _wr] call EEM_fnc_wpEnsureRank; };
+        };
     };
     private _kind = _payload getOrDefault ["kind", "Object"];
     // A group is not created here: see applyCreateGroup (wanted, then adopted).
@@ -74,4 +80,10 @@
         // A unit comes with a group of its own: keep it from being announced as a
         // second group until the sender Group link claims it (groupAdopt).
         if (_ent isEqualType objNull) then { [_ent] call EEM_fnc_groupMark; };
+        // 0.4.6: the inverse of a delete (undo) names the group the unit belonged to: link it again.
+        private _pg = _payload getOrDefault ["group", ""];
+        if ((_ent isEqualType objNull) && {(_pg isEqualType "")} && {(_pg != "")}) then {
+            diag_log text format ["[EEM] applyCreate uuid=%1 rejoins group %2 (undo of a delete)", _uuid, _pg];
+            [createHashMapFromArray [["connection", "Group"], ["from", _uuid], ["to", _pg]]] call EEM_fnc_applyConnAdd;
+        };
     };
