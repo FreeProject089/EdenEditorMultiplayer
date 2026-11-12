@@ -36,6 +36,10 @@
     if ((_kind == "Group") && {(_name == "leader")}) exitWith {
         [_ent, _val] call EEM_fnc_groupLeader
     };
+    // The seat of a unit is not an Eden attribute either (fn_crewApply).
+    if ((_kind == "Object") && {(_name == "crew")}) exitWith {
+        [_ent, _val] call EEM_fnc_crewApply
+    };
     _ent set3DENAttribute [_name, _val];
     if (missionNamespace getVariable ["EEM_debug", false]) then {
         diag_log text format ["[EEM] extWrite kind=%1 %2=%3", _kind, _name, _val];

@@ -452,6 +452,39 @@ rank is NOT part of the convergence digest (a client cannot read the order back 
 computed identically on both sides); live peers applying the create op still append, because Eden has no insert-at-index
 call; and the late-join path replays ops in revision order, so it also appends. No new op kind: Eden has no gesture that
 reorders an existing waypoint other than inserting a new one, so a reorder op would have no emitter.
+(Superseded in part by the 0.4.6 addendum below: live peers and the late-join replay now place the waypoint, and a reorder
+is an `entity.transform`.)
+
+### Addendum: live route order, reorder, crew seat, richer undo preimages (additive, `v:1`, 0.4.6)
+
+Nothing is removed or renamed; an unknown field is still ignored.
+
+1. **The server decides the rank.** Before it stores an `entity.create` of a `Waypoint` (with a `group`) or an
+   `entity.transform` carrying `wpIndex`, the server folds the waypoints of that group (the op log of the sender's branch;
+   the snapshot first when the log was compacted) and **replaces `payload.wpIndex` by the rank the waypoint has at that
+   revision**. An absent `wpIndex` (an old client: append) is stamped with the append rank. The same holds inside an
+   `undo.inverse` (the stamp is written into `payload.inverse.payload`). So every client, the author included (its own echo),
+   a late joiner replaying the tail and `sync.full` all see the same rank, and two authors inserting at the same index at
+   the same time are ordered by the server, not by what each of them saw. The scan is bounded: on a log longer than 50 000
+   operations, on an unknown branch, or when the waypoint is unknown, the op keeps the value its author sent.
+2. **Reorder = `entity.transform { wpIndex }`.** `wpIndex` is accepted on `entity.transform` (integer 0..9999, else
+   `op-bad-payload`; also inside an `undo.inverse`), alone or together with `position` / `rotation`. For a `Waypoint` that has
+   a `group` the fold moves it to that position in its route (past the end = last) and renumbers the group densely; for
+   anything else it is ignored. A 0.4.5 client applies such an op as a transform without position (nothing happens).
+3. **Delete** of a middle waypoint closes the gap on the server (unchanged); a client needs no rebuild.
+4. **Crew seat.** Eden has no crew connection (`Cfg3DEN >> Connections` is Group, Sync, RandomStart, TriggerOwner,
+   WaypointActivation), so the seat of a unit in a vehicle is the extension attribute `x.crew` of the UNIT:
+   `[vehicleUuid, role, cargoIndex, turretPath]`, `role` one of `driver`, `commander`, `gunner`, `turret`, `cargo`,
+   `cargoIndex` -1 outside a cargo seat, `turretPath` a text such as `"0,1"` (`""` for none). `["", "", -1, ""]` means "not in
+   a vehicle". It is a normal `x.` value (flat list of at most 8 scalars, strings <= 200 characters, key <= 48 identifier
+   characters), so it rides `entity.create` (`attrs`), `entity.attribute`, `sync.full` and snapshots, is **not** in the
+   convergence digest and is not a code attribute.
+5. **Undo preimage of a delete.** The inverse `entity.create` built by an undo may now carry `group` (also on a non-waypoint:
+   the unit rejoins that group, the connection already exists in the fold) and, for a waypoint, `wpIndex`, plus the `a.*`
+   generic attributes the entity held. Same keys as a normal create, same bounds.
+
+The convergence digest is unchanged: neither the route order nor the seat enters it, because Eden cannot be relied upon to
+read them back identically (unmeasured), and a digest line a peer can never reproduce would heal in a loop.
 
 ### Addendum: groups, waypoints, markers, extension attributes (additive, `v:1`)
 

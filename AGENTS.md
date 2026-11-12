@@ -613,6 +613,8 @@ Etat a la version **0.4.5** (tag `v0.4.5` publie le 2026-11-11 ; la 0.4.4 n'a ja
 
 ### Ce qui a ete fait recemment (pour ne pas le refaire)
 
+- **0.4.6** (brouillon, rien n'a tourne dans Arma) : ordre de route des waypoints en direct (le serveur pose le rang autoritatif `wpIndex` dans `stampWaypointRank` ; `fn_wpEnsureRank` supprime/recree la fin du parcours ; `fn_wpOrderOps` detecte un reordonnancement local), equipage (`x.crew` d'une unite : `fn_crewRead` / `fn_crewApply`, Eden n'a pas de lien d'equipage), annulation d'une suppression avec `a.*`, groupe et rang, inverses de type / type de waypoint / attribut de mission, restauration de snapshot avec waypoints. Cas `AT98` a `AT101`. Restent : commentaires, calques, liens sans extremite objet/waypoint (raisons dans `docs/TODO.md`). Piege : `fn_atCheck` saute des qu'un 4e argument est une chaine, meme si la condition est vraie.
+
 - **0.4.5** (publiee) : tunnel cloudflared dans l'appli (Reglages > Reseau, binaire
   epingle par SHA-256 dans `installer/bi/setup/cloudflared.json`, jamais telecharge sans
   clic) ; plus aucune commande de pare-feu (ni netsh, ni PowerShell eleve, ni option de

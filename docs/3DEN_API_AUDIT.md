@@ -126,10 +126,14 @@ marker/trigger special attributes, waypoint ordering, group membership).
   the route, read by `fn_wpRouteIndex`; reading it in the engine is UNVERIFIED,
   nothing has run in Arma). The server keeps a dense rank per group and returns
   it in `sync.full` and in snapshots, and a resync applies the waypoints in that
-  order (`fn_resyncApply`). Nothing re-sorts or deletes and recreates waypoints
-  on a live peer: Eden has no insert-at-index call, so a waypoint inserted in the
-  middle still arrives last on connected clients until they resync (see
-  `docs/PROTOCOL.md`, addendum on route order, and `docs/SYNC.md`).
+  order (`fn_resyncApply`). Since 0.4.6 a live peer also places it: the server
+  stamps the authoritative rank on the op and `fn_wpEnsureRank` deletes and
+  recreates the waypoints that must follow (Eden has no insert-at-index call).
+  The waypoint entity is the array `[group, index]` (`fn_resolveAny`); the route
+  rank is the position among the group's waypoints sorted by that index
+  (`fn_wpOrder`). UNMEASURED: that the index is the route position, and that
+  a deleted and recreated waypoint keeps its place (see `docs/PROTOCOL.md`,
+  0.4.6 addendum, and `docs/SYNC.md`).
 - **Triggers / Markers:** area/activation attributes are interdependent; always
   apply as one `collect3DENHistory` batch.
 - **Logics / Modules / Comments:** same create path, distinct `set3DENLogicType`
@@ -791,3 +795,9 @@ Nothing below was run in Arma 3; it is what the code reads and what the release 
 - **Environment attributes.** `missionAttrList` walks `Cfg3DEN >> Mission` (every section except `Preferences`). The Environment names (`IntelDate`, `IntelTime`, `IntelWeatherStart`, `IntelFogStart`, ...) were read from `3den.pbo` with `tools/arma_config_dump.py`. Writing them back with `set3DENMissionAttribute` is UNVERIFIED, and §9 above already measured that a custom mission attribute does not persist in an unsaved session.
 - **Waypoint type.** `applyWpType` writes `itemClass` with `set3DENAttribute`. Whether Eden keeps the waypoint handle across a type change is UNVERIFIED.
 - **Waypoint route position.** `fn_wpRouteIndex` counts the waypoints of the same group that precede the new one in `all3DENEntities select 4`; if Eden lists them in creation order the result is "last", which the server reads as "append". UNVERIFIED. The server keeps a dense `wpIndex` rank per group and `sync.full` / snapshots return it, so a resync rebuilds the route in order. A live peer still appends, because Eden has no insert-at-index call.
+
+## Waypoint route order and crew, 0.4.6 (read from the game configs, NOT an engine run)
+
+- **Waypoint index.** `fn_wpRouteIndex` / `fn_wpOrder` / `fn_wpOrderOps` read the second element of the `[group, index]` pair and compare it relatively, so a first index of 0 or 1 does not matter. The raw shape of the first waypoint is logged once (`[EEM] wpRouteIndex: raw waypoint shape ...`). If the pair is not that shape, the old Group-link enumeration is used and logged.
+- **Rebuilding a route.** `fn_wpEnsureRank` deletes the waypoints that must come after the new one and creates them again with the binary `group create3DENEntity ["Waypoint", class, pos]` form (`fn_createWaypoint`), then re-applies `x.` / `a.` attributes and re-adds every link other than Group (both directions, from `connKeys`). The order is read back; a mismatch logs `READ-BACK MISMATCH` and switches the rebuild off for the session (`EEM_wpRebuild`). UNVERIFIED: the engine behaviour of every step.
+- **Crew.** `Cfg3DEN >> Connections` (read from `3den.pbo` with `tools/arma_config_dump.py`) has Group, Sync, RandomStart, TriggerOwner and WaypointActivation: no crew connection. `Cfg3DEN >> Object >> AttributeCategories` has no crew or seat attribute either; the entity menu only has `ChangeSeat` (a `do3DENAction`). The seat is therefore read with `objectParent` and `fullCrew` (`fn_crewRead`) and written with `moveInDriver`, `moveInCommander`, `moveInGunner`, `moveInTurret`, `moveInCargo`, `moveOut` (`fn_crewApply`). UNMEASURED whether these act on an editor unit; the first `fullCrew` entry is logged raw (`[EEM] crewRead: raw fullCrew entry=...`). If they do not, `do3DENAction "ChangeSeat"` is the lead (it needs a selection).

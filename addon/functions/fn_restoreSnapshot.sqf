@@ -46,6 +46,7 @@
     collect3DENHistory {
         private _ents = (_state getOrDefault ["entities", createHashMap]);
         if (!(_ents isEqualType createHashMap)) then { _ents = createHashMap; };
+        private _wpl = [];
         {
             private _uuid = _x;
             private _rec = _y;
@@ -60,12 +61,27 @@
                         ["rotation", _rec getOrDefault ["rotation", [0, 0, 0]]],
                         ["attrs", _rec getOrDefault ["attrs", createHashMap]]
                     ];
-                    [_uuid, _cp] call EEM_fnc_applyCreate;
+                    // 0.4.6: a waypoint needs the uuid of its group (applyCreateWaypoint refuses it otherwise) and
+                    // is created AFTER the rest, in route order (wpIndex), so the route comes out as the server has it.
+                    if ((_rec getOrDefault ["kind", "Object"]) isEqualTo "Waypoint") then {
+                        private _rg = _rec getOrDefault ["group", ""];
+                        if ((_rg isEqualType "") && {(_rg != "")}) then { _cp set ["group", _rg]; };
+                        private _rw = _rec getOrDefault ["wpIndex", 9999];
+                        if (!(_rw isEqualType 0)) then { _rw = 9999; };
+                        _cp set ["wpIndex", _rw];
+                        _wpl pushBack [_rw, (count _wpl), _uuid, _cp];
+                    } else {
+                        [_uuid, _cp] call EEM_fnc_applyCreate;
+                    };
                 } else {
                     diag_log text format ["[EEM] restore: skip %1 (bad class)", _uuid];
                 };
             };
         } forEach _ents;
+        _wpl sort true;
+        {
+            [(_x select 2), (_x select 3)] call EEM_fnc_applyCreate;
+        } forEach _wpl;
         private _miss = (_state getOrDefault ["mission", createHashMap]);
         if (!(_miss isEqualType createHashMap)) then { _miss = createHashMap; };
         {

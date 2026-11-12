@@ -66,6 +66,8 @@ named FAIL at 20 s instead of a killed CI job.
 | `tests/stress.test.ts` | **slow**: room size (4..56), contention levels, a relayed good-link control, and the four scenarios at full size (50 LAN clients; bad-link; mixed tiers; reconnect storms) |
 | `tests/coverage_sync.test.ts` | 0.4.4: mission attribute arrays and nested lists, non-default `Cfg3DEN >> Mission` sections, waypoint create with generic (`a.`) attributes, waypoint type change and links, through the real server |
 | `tests/waypoint_order.test.ts` | 0.4.5: `wpIndex` on a waypoint create, the dense rank per group returned in `sync.full` and snapshots, append when absent (the digest is untouched) |
+| `tests/waypoint_live_order.test.ts` | 0.4.6: the server replaces `wpIndex` by the authoritative rank (insert, concurrent insert at the same index, reorder, delete, undo wrapper, compaction, unknown branch, log bound), `wpIndex` bounds on `entity.transform`, two clients and a late joiner through the real server |
+| `tests/crew_sync.test.ts` | 0.4.6: `x.crew` shapes and bounds, fold, not in the digest, `sync.full`, late join; `x.leader`, `x.baseColor`, `x.brush` named |
 | `tests/tunnel.test.ts` | 0.4.5: cloudflared pin, hash checks after the download and before every start, fixed argv, refusals (no CSRF, foreign Origin), firewall helpers. No real binary is downloaded and no real tunnel is started |
 | `tests/tunnel_exposure.test.ts` | 0.4.5: with no admin token, admin is granted only to a really local request (loopback socket and Host, no proxy header); limiters key on the forwarded client IP behind a local tunnel |
 | `tests/scenarios.ts`, `tests/load.ts` | engines, not tests: the scenario runner and the older single-policy load harness |
@@ -228,6 +230,20 @@ stay hermetic, and AT17 SKIPs). `tools/rpt_wait.test.mjs` proves the watcher can
 produce every exit code without launching anything (`check.bat` runs it).
 **This script has not been run against a real Arma here** (no display, and it
 was not launched).
+
+### What the next Arma run must settle (0.4.6, none of it has run)
+
+`tools\test_game.bat`, then in the RPT:
+
+| Check | Lines to look for |
+|---|---|
+| the order of a route and the rank read from `[group, index]` | `AT98a` to `AT98g`; `[EEM] wpRouteIndex: raw waypoint shape ...` (first use), `[EEM] wpRouteIndex: rank=N of M` |
+| a mid-route insert is rebuilt | `[EEM] wpEnsureRank uuid=... want=... from=... rebuilt=N/M links=L ok=true` ; `ok=false` is followed by `READ-BACK MISMATCH` and the rebuild is off |
+| a user reorder is seen | `[EEM] wpOrderOps: group ... reordered locally` |
+| crew read / write | `AT99a` to `AT99f`; `[EEM] crewRead: raw fullCrew entry=...`; `[EEM] crewApply unit=... want=... now=... ok=...` ; a SKIP on `AT99d` says the engine does not seat an editor unit |
+| undo inverses | `AT101a` to `AT101d` (pure state, should pass) |
+
+Manual two-player steps: see the 0.4.6 notes (`docs/releases/v0.4.6.md`) and the final checklist of the change.
 
 ## 3. Manual Eden runtime (requires Arma 3)
 

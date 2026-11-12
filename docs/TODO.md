@@ -1,6 +1,6 @@
 # Ce qui reste à faire, et pourquoi c'est dans cet ordre
 
-État au 2026-10-06 (§0 à §6) ; la section 3 du bas (audit de synchronisation) date du 2026-11-11, version 0.4.5 (publiée). Ce fichier est la suite de `AGENTS.md` §6b, en langage
+État au 2026-10-06 (§0 à §6) ; la section 3 du bas (audit de synchronisation) date du 2026-11-11 (version 0.4.5, publiée), mise à jour le 2026-11-12 pour la 0.4.6 (brouillon). Ce fichier est la suite de `AGENTS.md` §6b, en langage
 courant : quoi reste, ce que ça coûte, et ce qui est bloqué de l'extérieur.
 
 Dernier run réel (Eden, `-editor`) : `DONE pass=67 fail=0 skip=3`. Le tri n'est
@@ -176,14 +176,14 @@ Rien de ce qui suit n'a tourné dans Arma : seuls les tests Node et les linters 
 
 | # | Écart | Preuve | Coût estimé |
 |---|---|---|---|
-| 1 | **Insertion de waypoint au milieu d'un parcours** : l'ordre est correct côté serveur (`wpIndex`) et au resync, mais les pairs en direct et un joiner par le journal d'ops ajoutent en fin de liste. Eden n'a pas d'appel « insérer à l'index » ; le seul moyen est de supprimer puis recréer la fin du parcours (liens et attributs à rejouer). La lecture de l'ordre côté Eden (`fn_wpRouteIndex`, ordre de `all3DENEntities select 4`) n'est pas mesurée | `docs/PROTOCOL.md` addendum, `tests/waypoint_order.test.ts` | 1 à 2 jours, dont un run Arma pour mesurer l'ordre de `all3DENEntities` |
-| 2 | **Annuler la suppression** d'un objet ne restitue ni les attributs `a.*` (inventaire, tenue), ni l'appartenance au groupe ; pour un **waypoint**, le `create` inverse n'a pas de groupe et est refusé | `fn_invertOp.sqf` (`entity.delete`), `fn_makeDeleteOp.sqf`, `fn_applyCreateWaypoint.sqf` | 1 jour : mémoriser groupe, `wpIndex` et attributs génériques dans la préimage |
-| 3 | **Équipage d'un véhicule** (conducteur, cargo) : rien dans le code | aucun résultat pour crew / driver / cargo | 1 à 2 jours, dont la recherche de l'API Eden (une mesure Arma d'abord) |
-| 4 | **Commentaires Eden** : pas de kind capturé | `EEM_kindsList` n'a pas de Comment | 0,5 jour |
-| 5 | **Calques** : seuls les objets, au premier niveau ; ni groupes, waypoints, triggers, marqueurs, ni calques imbriqués, ni calque vide, ni renommage | `fn_layerPath.sqf`, `fn_layerApply.sqf` | 1 jour |
-| 6 | **Liens sans extrémité objet ni waypoint** (module vers module, trigger vers module) : `fn_connRaw` ne liste que les objets et les waypoints. Élargir change le digest, donc à mesurer | `fn_connRaw.sqf` | 0,5 jour + un run Arma |
-| 7 | **Annuler / rétablir** un changement de type, de type de waypoint ou d'attribut de mission : « cannot be inverted » | `fn_invertOp.sqf` (`default`) | 0,5 jour |
-| 8 | `x.leader`, `baseColor`, `brush` : acceptés par le serveur mais aucun test ne les nomme | grep des tests | 0,5 jour |
+| 1 | ~~Insertion de waypoint au milieu d'un parcours~~ **Code écrit en 0.4.6, jamais exécuté dans Arma** : le serveur pose le rang autoritatif (`wpIndex`) sur chaque création / déplacement, `fn_wpEnsureRank` supprime puis recrée la fin du parcours (uuid, classe, position, `x.`/`a.`, liens conservés), un réordonnancement local part en `entity.transform { wpIndex }`. **Reste à mesurer** : que le second élément de `[groupe, index]` est la position de route, que supprimer / recréer garde l'ordre, qu'un utilisateur peut réordonner (lignes RPT dans `docs/TESTING.md`). L'ordre n'est pas dans le digest (rien ne le relit de façon fiable) | `docs/PROTOCOL.md` addendum 0.4.6, `tests/waypoint_live_order.test.ts`, `AT98` | un run Arma |
+| 2 | ~~Annuler la suppression~~ **Fait en 0.4.6 (code, `AT101a/b` en état pur)** : la préimage garde les attributs `a.*` (genBase), le groupe (connBaseline) et, pour un waypoint, son groupe et son rang. Limites : borné comme une création (100 attributs, 8000 caractères JSON) ; une modification locale non envoyée n'y est pas | `fn_makeDeleteOp.sqf`, `fn_invertOp.sqf`, `fn_applyCreate.sqf` | un run Arma pour le chemin moteur |
+| 3 | ~~Équipage d'un véhicule~~ **Code écrit en 0.4.6, jamais exécuté dans Arma** : Eden n'a pas de lien d'équipage (`Cfg3DEN >> Connections` : Group, Sync, RandomStart, TriggerOwner, WaypointActivation, lu dans `3den.pbo`), donc la place est l'attribut `x.crew` de l'unité (`fn_crewRead` : `objectParent` + `fullCrew` ; `fn_crewApply` : `moveIn*` / `moveOut`, mis en attente tant que le véhicule n'existe pas). **À mesurer** : que ces commandes agissent sur une unité de l'éditeur ; sinon piste `do3DENAction "ChangeSeat"` | `tests/crew_sync.test.ts`, `AT99`, `AT100` | un run Arma |
+| 4 | **Commentaires Eden** : pas de kind capturé | `EEM_kindsList` n'a pas de Comment | 0,5 jour | **Laissé : la forme de l'entité Comment et son index dans `all3DENEntities` ne sont pas mesurés (`fn_resolveAny` la classe en « » ; §4.20 d'AGENTS.md : mesurer avant de coder), donc aucun code n'est écrit.**
+| 5 | **Calques** : seuls les objets, au premier niveau ; ni groupes, waypoints, triggers, marqueurs, ni calques imbriqués, ni calque vide, ni renommage | `fn_layerPath.sqf`, `fn_layerApply.sqf` | 1 jour | **Laissé : `add3DENLayer` est déjà non vérifié (AT non mesuré) ; étendre à d'autres types et à l'imbrication sans mesure ajouterait du code mort.**
+| 6 | **Liens sans extrémité objet ni waypoint** (module vers module, trigger vers module) : `fn_connRaw` ne liste que les objets et les waypoints. Élargir change le digest, donc à mesurer | `fn_connRaw.sqf` | 0,5 jour + un run Arma | **Laissé : élargir `connRaw` change la ligne de digest des deux côtés, ce qui demande un run Arma pour vérifier que SQF et serveur calculent la même chose.**
+| 7 | ~~Annuler / rétablir un changement de type, de type de waypoint ou d'attribut de mission~~ **Fait en 0.4.6 (`AT101c/d`, état pur)** : l'inverse d'un changement de type reprend la classe de la préimage, `captureMission` garde l'ancienne valeur. Pas annulable : un réordonnancement de route | `fn_invertOp.sqf`, `fn_captureMission.sqf` | — |
+| 8 | ~~`x.leader`, `baseColor`, `brush` sans test~~ **Fait en 0.4.6** : nommés dans `tests/crew_sync.test.ts` | — | — |
 | 9 | Le digest ne couvre ni l'ordre des waypoints, ni `x.*`, ni `a.*`, ni les attributs de mission : une divergence là n'est pas détectée | `docs/SYNC.md` | 1 jour (les deux côtés doivent calculer la même ligne) |
 
 ### 3b. Fonctionnalités manquantes (seulement celles dont le dépôt porte la preuve)
@@ -202,7 +202,9 @@ Par ordre de priorité :
 
 Rien de ceci n'a tourné dans Arma 3 ; chaque point est noté « non vérifié » dans `docs/releases/v0.4.4.md` ou `v0.4.5.md` :
 
-- insertion d'un waypoint au milieu d'un parcours (lecture de l'ordre par `fn_wpRouteIndex`) ;
+- insertion d'un waypoint au milieu d'un parcours, à deux joueurs : A insère, B voit le waypoint à la bonne place ; A et B insèrent au même index en même temps (même ordre des deux côtés) ; suppression d'un waypoint du milieu ; annuler cette suppression. RPT : `[EEM] wpRouteIndex: raw waypoint shape`, `wpEnsureRank uuid=... ok=true`, pas de `READ-BACK MISMATCH` (`docs/TESTING.md`) ;
+- équipage : A place une unité dans un véhicule (conducteur, puis cargo), B la voit assise ; A la fait sortir ; un véhicule avec son équipage par défaut. RPT : `crewRead: raw fullCrew entry`, `crewApply unit=... ok=true` ; `AT99d` en SKIP veut dire que le moteur n'assoit pas une unité de l'éditeur ;
+- `AT98` à `AT101` ;
 - écriture des attributs d'environnement (`IntelDate`, `IntelTime`, `IntelWeatherStart`, `IntelFogStart`, ...) avec `set3DENMissionAttribute` ;
 - changement de type de waypoint (`applyWpType` écrit `itemClass` : Eden garde-t-il le handle du waypoint ?) ;
 - `AT95a` à `AT97` et `AT95c` (garde de code côté client pour les attributs de mission reçus) ;
