@@ -11,7 +11,7 @@ const { pathToFileURL } = require('node:url');
 const ROOT = path.join(__dirname, '..');
 const OUT = path.join(ROOT, 'site', 'docs');
 const GROUPS = [
-  ['Start', 'Démarrer', [['GUIDE', 'docs/GUIDE.md'], ['TESTERS', 'docs/TESTERS.md'], ['INSTALLERS', 'docs/INSTALLERS.md'], ['DEDICATED', 'docs/DEDICATED.md'], ['SERVER', 'docs/SERVER.md'], ['COMMANDS', 'docs/COMMANDS.md'], ['TROUBLESHOOTING', 'docs/TROUBLESHOOTING.md']]],
+  ['Start', 'Démarrer', [['GUIDE', 'docs/GUIDE.md'], ['TESTERS', 'docs/TESTERS.md'], ['INSTALLERS', 'docs/INSTALLERS.md'], ['DEDICATED', 'docs/DEDICATED.md'], ['HOSTING', 'docs/HOSTING.md'], ['SERVER', 'docs/SERVER.md'], ['COMMANDS', 'docs/COMMANDS.md'], ['TROUBLESHOOTING', 'docs/TROUBLESHOOTING.md']]],
   ['Reference', 'Référence', [['ARCHITECTURE', 'docs/ARCHITECTURE.md'], ['PROTOCOL', 'docs/PROTOCOL.md'], ['BRANCHES', 'docs/BRANCHES.md'], ['CONFLICTS', 'docs/CONFLICTS.md'], ['CAPACITY', 'docs/CAPACITY.md']]],
   ['Legal', 'Légal', [['TERMS', 'docs/legal/TERMS.md'], ['TERMS_FR', 'docs/legal/TERMS_FR.md'], ['PRIVACY', 'docs/legal/PRIVACY.md'], ['PRIVACY_FR', 'docs/legal/PRIVACY_FR.md']]]
 ];
@@ -267,7 +267,7 @@ function buildGallery() {
   // The screenshots are of the published launcher, so the note names the published version (site/version.json), not version.json.
   const gv = readJson('site/data/gallery.json').shotsVersion || readJson('site/version.json', readJson('version.json')).launcher;
   const gnew = readJson('site/version.json', readJson('version.json')).launcher;
-  const gnote = '<!--GALN-BEGIN--><p class="note rv">' + bi('Real screenshots of the v' + gv + ' launcher' + (gv !== gnew ? ' (the app has been restyled since; to be retaken)' : '') + ', taken from a real launcher on a scratch server (tools/launcher_shots.mjs --gallery). In-Eden captures are added only when they come from a real run.', 'Vraies captures du launcher v' + gv + (gv !== gnew ? ' (l’appli a été restylée depuis ; à reprendre)' : '') + ', prises sur un vrai launcher avec un serveur de test (tools/launcher_shots.mjs --gallery). Les captures dans Eden ne sont ajoutées que si elles viennent d’un vrai run.') + '</p><!--GALN-END-->';
+  const gnote = '<!--GALN-BEGIN--><p class="note rv">' + bi('Real screenshots of the v' + gv + ' launcher' + '' + ', taken from a real launcher on a scratch server (tools/launcher_shots.mjs --gallery). In-Eden captures are added only when they come from a real run.', 'Vraies captures du launcher v' + gv + '' + ', prises sur un vrai launcher avec un serveur de test (tools/launcher_shots.mjs --gallery). Les captures dans Eden ne sont ajoutées que si elles viennent d’un vrai run.') + '</p><!--GALN-END-->';
   index = index.replace(/<!--GALN-BEGIN-->[\s\S]*?<!--GALN-END-->/, () => gnote);
   index = index.replace(/<!--ARCH-BEGIN-->[\s\S]*?<!--ARCH-END-->/, () => '<!--ARCH-BEGIN-->\n' + buildArchHtml() + '\n<!--ARCH-END-->');
   fs.writeFileSync(idxFile, '﻿' + (crlf ? index.replace(/\n/g, '\r\n') : index));
@@ -367,6 +367,7 @@ async function main() {
     GUIDE: { en: 'Getting started', fr: 'Guide de démarrage', ic: 'rocket', lang: 'fr', d: ['A ten-minute walk-through for someone who never ran EEM: install, host or join, and land in Eden connected.', null] },
     TESTERS: { en: 'Tester guide', fr: 'Guide testeur', ic: 'flask', lang: 'both', d: ['Which file to give a tester, how to install it and what to check. French first, English below.', 'Quel fichier donner à un testeur, comment l’installer et quoi vérifier. Français d’abord, anglais plus bas.'] },
     INSTALLERS: { en: 'Installers', fr: 'Installeurs', ic: 'down', lang: 'en', d: ['The four Windows ways to install EEM and the release pipeline behind them.', 'Les quatre façons d’installer EEM sous Windows et la chaîne de publication derrière.'] },
+    HOSTING: { en: 'Shared server', fr: 'Serveur partagé', ic: 'srv', lang: 'en', d: ['Host one public EEM server so the whole group joins it without a tunnel.', 'Héberger un serveur EEM public pour que tout le groupe le rejoigne sans tunnel.'] },
     DEDICATED: { en: 'Dedicated server', fr: 'Serveur dédié', ic: 'srv', lang: 'en', d: ['Run the server on an always-on PC or a Linux VPS so players join it from anywhere.', 'Faire tourner le serveur sur un PC toujours allumé ou un VPS Linux pour que les joueurs le rejoignent de partout.'] },
     SERVER: { en: 'Running the server', fr: 'Faire tourner le serveur', ic: 'plug', lang: 'en', d: ['Ports, the admin token and the settings of the EEM server.', 'Ports, jeton d’administration et réglages du serveur EEM.'] },
     COMMANDS: { en: 'Command line', fr: 'Ligne de commande', ic: 'term', lang: 'en', d: ['One vocabulary, three places to type it: the launcher, a terminal and the game.', 'Un seul vocabulaire, trois endroits pour le taper : le launcher, un terminal et le jeu.'] },
