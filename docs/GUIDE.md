@@ -213,6 +213,7 @@ Le RPT : `%LOCALAPPDATA%\Arma 3\*.rpt`, le plus récent. Cherchez `[EEM]`.
 
 ## Aller plus loin
 
+- `docs/HOSTING.fr.md` (EN : `docs/HOSTING.md`) — un serveur partagé, hébergé une fois, que tout le monde rejoint en `wss://` sans tunnel
 - `docs/TODO.md` — ce qui reste à faire, et pourquoi c'est dans cet ordre
 - `docs/ARCHITECTURE.md` — comment les morceaux se parlent
 - `docs/SYNC.md` — comment fonctionne la synchronisation

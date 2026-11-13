@@ -146,6 +146,7 @@ bug report devient un fichier à joindre.
 | Item | Pourquoi | Ce qui le débloque |
 |---|---|---|
 | Multijoueur réel (live, join par intention) | deux instances sur un PC ne tiennent pas (§4.24) | deux PC |
+| Choisir un hôte pour le serveur partagé (`docs/HOSTING.md`) | décision de l'utilisateur : VPS, Fly.io, Render, Railway ou PC à la maison ; Netlify ne peut pas le porter (statique, pas de WebSocket). Le serveur (`--public`), `server/Dockerfile`, la recette Caddy et le réglage « Serveur EEM partagé » du lanceur existent ; image jamais construite ni lancée sur un vrai hôte | un hôte, un nom de domaine, un `EEM_ADMIN_TOKEN` ; ensuite coller l'adresse `wss://` dans le lanceur (et, si voulu, la proposer par défaut dans une build) |
 | Publication Workshop | aucune paire `.bikey` | une clé de signature, **sur demande explicite** — ne pas en créer |
 | push, PR, CI distante | aucun remote configuré | un remote |
 | `AT17` (test à deux clients) | le canal mission-attribute ne persiste pas dans une session non sauvegardée | sauvegarder la mission, ou deux PC |

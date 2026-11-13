@@ -30,6 +30,8 @@ export interface DedicatedConfig extends LaunchConfig {
   logLevel: string;
   /** Session files untouched for this many days are deleted at start and daily. 0 = keep forever. */
   retentionDays: number;
+  /** Public mode (--public / EEM_PUBLIC=1): meant to sit on a public host or behind a TLS proxy. Admin token mandatory. */
+  public: boolean;
   /** Path of the config file that was read, '' when none. */
   configPath: string;
   warnings: string[];
@@ -122,16 +124,20 @@ function resolveDedicated(argv: string[], env: Record<string, string | undefined
     file = r.values; warnings = r.warnings;
   }
   const base = lan.parseLaunch(argv, env, home);
-  const strict = !!configPath || dedicatedFlag; // operator-managed: never mint a token
+  // Public mode: a server reachable from the internet, directly or through a TLS-terminating proxy.
+  // The proxy usually reaches it over loopback, so "bound to loopback" proves nothing here: the admin
+  // token is mandatory whatever the bind, and the bind defaults to 0.0.0.0 (a container has no loopback exposure).
   const has = (f: string): boolean => argv.includes(f);
+  const publicFlag = has('--public') || /^(1|true|yes)$/i.test(String(env.EEM_PUBLIC || ''));
+  const strict = !!configPath || dedicatedFlag || publicFlag; // operator-managed: never mint a token
   const fstr = (k: string): string => (typeof file[k] === 'string' ? file[k] as string : '');
   const cfgDir = configPath ? path.dirname(path.resolve(configPath)) : process.cwd();
 
-  const port = (has('--port') || env.EEM_PORT) ? base.port : (typeof file.port === 'number' ? file.port : base.port);
+  const port = (has('--port') || env.EEM_PORT || env.PORT) ? base.port : (typeof file.port === 'number' ? file.port : base.port);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new ConfigError('port must be from 1 to 65535');
   const dataDir = (has('--data') || env.EEM_DATA) ? base.dataDir : (fstr('dataDir') ? path.resolve(cfgDir, fstr('dataDir')) : base.dataDir);
   const lanFlag = has('--host') || has('--lan');
-  const bind = lan.argOf(argv, '--bind') || (lanFlag ? '0.0.0.0' : (fstr('bind') || '127.0.0.1'));
+  const bind = lan.argOf(argv, '--bind') || (lanFlag ? '0.0.0.0' : (fstr('bind') || (publicFlag ? '0.0.0.0' : '127.0.0.1')));
 
   // Token: CLI > env > adminToken > adminTokenFile. base.adminToken already
   // folds CLI and env; a value minted by parseLaunch is discarded here.
@@ -142,6 +148,9 @@ function resolveDedicated(argv: string[], env: Record<string, string | undefined
 
   const loop = isLoopback(bind);
   let generatedToken = false;
+  if (publicFlag && !adminToken) {
+    throw new ConfigError('public mode (--public / EEM_PUBLIC=1) refuses to start without an admin token: set EEM_ADMIN_TOKEN (12+ characters, for example: openssl rand -hex 24). No default token is generated on purpose.');
+  }
   if (!loop && !adminToken) {
     if (strict) {
       throw new ConfigError('refusing to bind ' + bind + ':' + port + ' without an admin token: set "adminToken" or "adminTokenFile" in the config, EEM_ADMIN_TOKEN, or --admin-token');
@@ -156,9 +165,9 @@ function resolveDedicated(argv: string[], env: Record<string, string | undefined
   const maxSessions = numArg(lan.argOf(argv, '--max-sessions', env.EEM_MAX_SESSIONS), '--max-sessions') ?? fnum('maxSessions');
   const retentionDays = numArg(lan.argOf(argv, '--retention-days', env.EEM_RETENTION_DAYS), '--retention-days') ?? fnum('retentionDays');
 
-  const mode = lanFlag ? 'lan' : (loop ? 'local' : 'dedicated');
+  const mode = lanFlag ? 'lan' : ((loop && !publicFlag) ? 'local' : 'dedicated');
   const maxPlayersPerSession = numArg(lan.argOf(argv, '--max-players', env.EEM_MAX_PLAYERS), '--max-players') ?? fnum('maxPlayersPerSession');
-  return { port, dataDir, adminToken, generatedToken, bind, mode, requirePassword, maxClients, maxSessions, maxPlayersPerSession, logLevel: level, retentionDays, configPath, warnings };
+  return { port, dataDir, adminToken, generatedToken, bind, mode, requirePassword, maxClients, maxSessions, maxPlayersPerSession, logLevel: level, retentionDays, public: publicFlag, configPath, warnings };
 }
 
 /**

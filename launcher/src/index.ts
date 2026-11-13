@@ -265,7 +265,7 @@ type NetMode = 'local' | 'lan' | 'remote';
 /** A saved server (Servers list in settings). `url` keeps the scheme the user typed: ws, wss, http or https. */
 interface ServerFav { id: string; name: string; url: string }
 const MAX_FAVS = 50;
-interface LauncherSettings { armaDir?: string; armaPrompted?: boolean; firewallPrompted?: boolean; autoEden: boolean; edenDirect: boolean; edenWorld: string; windowed: boolean; netMode: NetMode; remoteUrl: string; lanPort: number; servers: ServerFav[]; activeServer: string }
+interface LauncherSettings { armaDir?: string; armaPrompted?: boolean; firewallPrompted?: boolean; autoEden: boolean; edenDirect: boolean; edenWorld: string; windowed: boolean; netMode: NetMode; remoteUrl: string; lanPort: number; servers: ServerFav[]; activeServer: string; publicServerUrl: string }
 
 /** A favourite's URL: ws/wss/http/https (scheme optional = http), no credentials. '' when refused. */
 function cleanFavUrl(raw: unknown): string {
@@ -276,6 +276,19 @@ function cleanFavUrl(raw: unknown): string {
     const u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(r) ? r : 'http://' + r);
     if (['ws:', 'wss:', 'http:', 'https:'].indexOf(u.protocol) < 0) return '';
     if (u.username || u.password || !u.hostname) return '';
+    return u.origin + (u.pathname === '/' ? '' : u.pathname.replace(/\/+$/, ''));
+  } catch (_) { return ''; }
+}
+/** The shared EEM server (docs/HOSTING.md): ws:// or wss:// ONLY, no credentials, bounded. '' when refused. */
+function cleanPublicUrl(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const r = raw.trim();
+  if (!r || r.length > 200 || /[\u0000-\u001f\u007f\s]/.test(r)) return '';
+  if (!/^wss?:\/\//i.test(r)) return '';
+  try {
+    const u = new URL(r);
+    if (u.protocol !== 'ws:' && u.protocol !== 'wss:') return '';
+    if (u.username || u.password || !u.hostname || u.search || u.hash) return '';
     return u.origin + (u.pathname === '/' ? '' : u.pathname.replace(/\/+$/, ''));
   } catch (_) { return ''; }
 }
@@ -444,7 +457,7 @@ function createLauncher(opts?: LauncherOpts): {
   // ---- persisted settings --------------------------------------------------
   const settingsFile = (): string => path.join(config.dataDir, 'launcher-settings.json');
   function readSettings(): LauncherSettings {
-    const out: LauncherSettings = { autoEden: true, edenDirect: false, edenWorld: '', windowed: false, netMode: 'local', remoteUrl: '', lanPort: DEFAULT_LAN_PORT, servers: [], activeServer: '' };
+    const out: LauncherSettings = { autoEden: true, edenDirect: false, edenWorld: '', windowed: false, netMode: 'local', remoteUrl: '', lanPort: DEFAULT_LAN_PORT, servers: [], activeServer: '', publicServerUrl: '' };
     try {
       const j = JSON.parse(fs.readFileSync(settingsFile(), 'utf8')) as Record<string, unknown>;
       if (typeof j.armaDir === 'string') out.armaDir = j.armaDir;
@@ -457,6 +470,7 @@ function createLauncher(opts?: LauncherOpts): {
       if (j.windowed === true) out.windowed = true;
       if (j.netMode === 'lan' || j.netMode === 'remote') out.netMode = j.netMode;
       if (typeof j.remoteUrl === 'string') out.remoteUrl = j.remoteUrl;
+      if (typeof j.publicServerUrl === 'string') out.publicServerUrl = cleanPublicUrl(j.publicServerUrl);
       if (typeof j.lanPort === 'number' && Number.isInteger(j.lanPort) && j.lanPort >= 1024 && j.lanPort <= 65535) out.lanPort = j.lanPort;
       if (Array.isArray(j.servers)) {
         for (const x of j.servers.slice(0, MAX_FAVS)) {
@@ -477,7 +491,7 @@ function createLauncher(opts?: LauncherOpts): {
       const next = Object.assign(readSettings(), patch);
       fs.mkdirSync(config.dataDir, { recursive: true });
       const tmp = settingsFile() + '.tmp';
-      fs.writeFileSync(tmp, JSON.stringify({ v: 1, armaDir: next.armaDir, armaPrompted: next.armaPrompted, firewallPrompted: next.firewallPrompted, autoEden: next.autoEden, edenDirect: next.edenDirect, edenWorld: next.edenWorld, windowed: next.windowed, netMode: next.netMode, remoteUrl: next.remoteUrl, lanPort: next.lanPort, servers: next.servers, activeServer: next.activeServer }, null, 2));
+      fs.writeFileSync(tmp, JSON.stringify({ v: 1, armaDir: next.armaDir, armaPrompted: next.armaPrompted, firewallPrompted: next.firewallPrompted, autoEden: next.autoEden, edenDirect: next.edenDirect, edenWorld: next.edenWorld, windowed: next.windowed, netMode: next.netMode, remoteUrl: next.remoteUrl, lanPort: next.lanPort, servers: next.servers, activeServer: next.activeServer, publicServerUrl: next.publicServerUrl }, null, 2));
       fs.renameSync(tmp, settingsFile());
       return { ok: true };
     } catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
@@ -905,7 +919,9 @@ function createLauncher(opts?: LauncherOpts): {
       share: lanChild ? lanAddresses(port) : [],
       // The program Windows will name in its "Allow access" dialog (node.exe in the app, EEM.exe in a single executable).
       firewallExe: path.basename(process.execPath),
-      remoteUrl: s.remoteUrl, serverUrl: config.serverUrl, autoEden: s.autoEden, edenDirect: s.edenDirect, edenWorld: s.edenWorld, windowed: s.windowed, activeServer: s.activeServer
+      remoteUrl: s.remoteUrl, serverUrl: config.serverUrl, autoEden: s.autoEden, edenDirect: s.edenDirect, edenWorld: s.edenWorld, windowed: s.windowed, activeServer: s.activeServer,
+      // The shared EEM server (empty = none configured), and whether it is the one in use right now.
+      publicServerUrl: s.publicServerUrl, publicActive: s.netMode === 'remote' && !s.activeServer && !!s.publicServerUrl && cleanServerUrl(s.remoteUrl) === cleanServerUrl(favHttp(s.publicServerUrl))
     };
   }
 
@@ -1906,13 +1922,13 @@ function createLauncher(opts?: LauncherOpts): {
     if (p === '/api/settings' && method === 'GET') {
       const a = resolveArma();
       const st = readSettings();
-      json(res, 200, { armaDir: a ? a.dir : '', armaExe: a ? a.exe : '', armaExists: !!a, configured: armaExplicit, autoEden: st.autoEden, edenDirect: st.edenDirect, edenWorld: st.edenWorld, windowed: st.windowed, netMode: st.netMode, remoteUrl: st.remoteUrl, lanPort: st.lanPort });
+      json(res, 200, { armaDir: a ? a.dir : '', armaExe: a ? a.exe : '', armaExists: !!a, configured: armaExplicit, autoEden: st.autoEden, edenDirect: st.edenDirect, edenWorld: st.edenWorld, windowed: st.windowed, netMode: st.netMode, remoteUrl: st.remoteUrl, lanPort: st.lanPort, publicServerUrl: st.publicServerUrl });
       return;
     }
     if (p === '/api/settings' && method === 'POST') {
-      const body = (await readBody(req)) as { armaDir?: unknown; armaPrompted?: unknown; autoEden?: unknown; edenDirect?: unknown; edenWorld?: unknown; windowed?: unknown; netMode?: unknown; remoteUrl?: unknown; lanPort?: unknown };
+      const body = (await readBody(req)) as { armaDir?: unknown; armaPrompted?: unknown; autoEden?: unknown; edenDirect?: unknown; edenWorld?: unknown; windowed?: unknown; netMode?: unknown; remoteUrl?: unknown; lanPort?: unknown; publicServerUrl?: unknown };
       // Launch / network preferences: each field is optional and validated alone.
-      if (body.armaDir === undefined && (body.armaPrompted !== undefined || body.autoEden !== undefined || body.edenDirect !== undefined || body.edenWorld !== undefined || body.windowed !== undefined || body.netMode !== undefined || body.remoteUrl !== undefined || body.lanPort !== undefined)) {
+      if (body.armaDir === undefined && (body.armaPrompted !== undefined || body.autoEden !== undefined || body.edenDirect !== undefined || body.edenWorld !== undefined || body.windowed !== undefined || body.netMode !== undefined || body.remoteUrl !== undefined || body.lanPort !== undefined || body.publicServerUrl !== undefined)) {
         const patch: Partial<LauncherSettings> = {};
         if (body.armaPrompted !== undefined) {
           if (body.armaPrompted !== true) { json(res, 400, { error: 'bad-arma-prompted' }); return; }
@@ -1939,6 +1955,14 @@ function createLauncher(opts?: LauncherOpts): {
           if (body.remoteUrl !== '' && !u) { json(res, 400, { error: 'bad-url', detail: 'an http(s) URL without credentials is required' }); return; }
           patch.remoteUrl = u;
           patch.activeServer = ''; // typed by hand: no longer a saved server
+        }
+        if (body.publicServerUrl !== undefined) {
+          const u = body.publicServerUrl === '' ? '' : cleanPublicUrl(body.publicServerUrl);
+          if (body.publicServerUrl !== '' && !u) { json(res, 400, { error: 'bad-public-url', detail: 'a ws:// or wss:// address without credentials is required' }); return; }
+          patch.publicServerUrl = u;
+          // Clearing the address while the shared server is the one in use goes back to this PC.
+          const cur = readSettings();
+          if (!u && cur.publicServerUrl && cur.netMode === 'remote' && !cur.activeServer && cleanServerUrl(cur.remoteUrl) === cleanServerUrl(favHttp(cur.publicServerUrl))) { patch.netMode = 'local'; patch.remoteUrl = ''; }
         }
         if (body.lanPort !== undefined) {
           const n = Number(body.lanPort);
@@ -2049,6 +2073,15 @@ function createLauncher(opts?: LauncherOpts): {
         const w = writeSettings({ servers, activeServer: wasActive ? '' : st.activeServer });
         if (!w.ok) { json(res, 500, { error: 'persist-failed', detail: w.error }); return; }
         json(res, 200, { ok: true, servers, active: wasActive ? '' : st.activeServer });
+        return;
+      }
+      if (body.action === 'select' && body.id === '__public') {
+        // The shared EEM server of this install (Settings > Network > Shared server). Never a URL from the request.
+        if (!st.publicServerUrl) { json(res, 409, { error: 'no-public-server', detail: 'no shared server address is set' }); return; }
+        const w = writeSettings({ activeServer: '', netMode: 'remote', remoteUrl: favHttp(st.publicServerUrl) });
+        if (!w.ok) { json(res, 500, { error: 'persist-failed', detail: w.error }); return; }
+        stopLan(); applyNetMode();
+        json(res, 200, { ok: true, active: '', net: lanStatus() });
         return;
       }
       if (body.action === 'select') {

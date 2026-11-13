@@ -7,6 +7,7 @@ server orders operations, keeps revisions/snapshots, and broadcasts changes.
 > **Testing with real users?** `node tools/release.cjs` builds `dist/EEM-<version>.zip`
 > (addon, launcher, server, checksums); `docker compose -f deploy/docker-compose.yml up -d` runs the
 > server. See `docs/RELEASE.md`, `docs/DEDICATED.md` and the tester guide `docs/TESTERS.md`.
+> To run one shared server for everyone (no tunnel, one `wss://` address): `docs/HOSTING.md`.
 
 ## Layout
 

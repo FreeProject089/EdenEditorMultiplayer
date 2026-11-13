@@ -1,5 +1,7 @@
 # Dedicated server
 
+> A server for everyone behind a TLS proxy (public mode, `PORT`, Dockerfile in `server/`, launcher "Shared EEM server" setting): see `docs/HOSTING.md`.
+
 Run the EEM server on a machine that stays up (a spare PC or a Linux VPS) so players join it from
 anywhere with the launcher's "Saved servers" list. The server has no npm dependency: it needs Node
 22.18 or newer, nothing else.
