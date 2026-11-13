@@ -7,6 +7,9 @@
 //   --config FILE | EEM_CONFIG=FILE        dedicated server: JSON config (see docs/DEDICATED.md);
 //                                          a non-loopback bind without an admin token is REFUSED
 //   --dedicated                            same refusal rule without a config file
+//   --public | EEM_PUBLIC=1                shared public server (docs/HOSTING.md): binds 0.0.0.0 by default, an admin
+//                                          token is mandatory whatever the bind (a TLS proxy reaches us over loopback);
+//                                          the port comes from EEM_PORT, else the platform's PORT, else 8090
 //   --max-clients N --max-sessions N --retention-days N   override the config file
 // --data defaults to a per-user directory (%LOCALAPPDATA%/EEM/server) so logs persist.
 const { createServer }: {
@@ -107,6 +110,7 @@ httpServer.listen(cfg.port, cfg.bind, () => {
   console.log(`[EEM] data/log dir: ${cfg.dataDir}`);
   if (cfg.configPath) console.log('[EEM] config: ' + cfg.configPath);
   for (const w of cfg.warnings) console.warn('[EEM] ' + w);
+  if (cfg.public) console.log('[EEM] public mode: put a TLS proxy in front (wss://your-host on 443); players join with that address. See docs/HOSTING.md');
   if (cfg.mode !== 'local') {
     for (const a of lan.shareAddresses(cfg, lan.lanAddresses())) console.log(`[EEM] share: ${a}`);
     console.log('[EEM] open the firewall for TCP ' + cfg.port + ' if players cannot connect');
