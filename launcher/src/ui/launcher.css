@@ -1308,3 +1308,9 @@ td.rowacts .btn { margin-bottom: 0; }
 .display--sm { font-size: calc(var(--type-title) * 1.4); letter-spacing: 0.06em; }
 .sv-sechead { margin-top: var(--sp-6); }
 .view__head .lede { margin-top: var(--sp-3); }
+
+/* Shared EEM server offer, above the join picker */
+.pubbox { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 12px; margin-bottom: 12px; border: 1px solid var(--line, currentColor); border-radius: 8px; }
+.pubbox__txt { display: flex; flex-direction: column; min-width: 0; flex: 1 1 160px; }
+.pubbox__txt .mono { overflow-wrap: anywhere; opacity: .75; font-size: 12px; }
+.pubbox .status { flex-basis: 100%; margin: 0; }

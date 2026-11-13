@@ -115,7 +115,7 @@ export class Browser {
   constructor(child, port, profile) { this.child = child; this.port = port; this.profile = profile; }
 
   /** Open a new tab at about:blank and attach. */
-  async newPage(width = 1280, height = 900) {
+  async newPage(width = 1280, height = 900, scale = 1) {
     const t = await new Promise((resolve, reject) => {
       const r = http.request({ host: '127.0.0.1', port: this.port, path: '/json/new?about:blank', method: 'PUT' }, (res) => {
         let raw = '';
@@ -133,7 +133,7 @@ export class Browser {
     await p.send('Page.enable');
     await p.send('Runtime.enable');
     await p.send('Network.enable');
-    await p.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+    await p.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: scale, mobile: false });
     return p;
   }
 

@@ -34,7 +34,7 @@ function lanAddresses(ifaces?: Record<string, any[] | undefined>): string[] {
 
 function parseLaunch(argv: string[], env: Record<string, string | undefined>, home: string): LaunchConfig {
   const lan = argv.includes('--host') || argv.includes('--lan');
-  const port = parseInt(argOf(argv, '--port', env.EEM_PORT || '8090') || '8090', 10);
+  const port = parseInt(argOf(argv, '--port', env.EEM_PORT || env.PORT || '8090') || '8090', 10);
   const dataDir = argOf(argv, '--data', env.EEM_DATA) || defaultDataDir(env, home);
   const requirePassword = argv.includes('--require-password');
   // Loopback unless the operator opts out: --host/--lan exposes on 0.0.0.0, --bind picks an address.

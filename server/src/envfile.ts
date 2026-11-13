@@ -137,7 +137,8 @@ function regenerateTokenFile(env: Env, home: string): TokenResult {
 function prepareServerEnv(argv: string[], env: Env, home: string, exeDir: string, serverDir: string): { files: string[]; token?: TokenResult; given: boolean } {
   const files = loadEnvFiles(env, envFileCandidates(env, home, exeDir, serverDir));
   const given = !!env.EEM_ADMIN_TOKEN || argv.includes('--admin-token');
-  const managed = argv.includes('--config') || !!env.EEM_CONFIG || argv.includes('--dedicated');
+  const managed = argv.includes('--config') || !!env.EEM_CONFIG || argv.includes('--dedicated')
+    || argv.includes('--public') || /^(1|true|yes)$/i.test(String(env.EEM_PUBLIC || '')); // public: the operator chooses the token, none is minted
   if (given || managed) return { files, given };
   const token = ensureTokenFile(env, home);
   env.EEM_ADMIN_TOKEN = token.token;

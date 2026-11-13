@@ -293,7 +293,7 @@ function activeKey() {
   const n = state.net;
   if (!n) return '__local';
   if (n.mode === 'lan') return '__lan';
-  if (n.mode === 'remote') return n.activeServer || '__custom';
+  if (n.mode === 'remote') return n.activeServer || (n.publicActive ? '__public' : '__custom');
   return '__local';
 }
 
@@ -301,6 +301,7 @@ function activeServer() {
   const n = state.net;
   if (!n) return { scope: 'local', name: t('launcher.srv.thisPc'), url: '' };
   if (n.mode === 'lan') return { scope: 'lan', name: t('launcher.srv.hosted'), url: shortUrl(n.serverUrl) };
+  if (n.mode === 'remote' && n.publicActive) return { scope: 'remote', name: t('launcher.pub.name'), url: shortUrl(n.publicServerUrl) };
   if (n.mode === 'remote') {
     const fav = state.servers.find((s) => s.id === n.activeServer);
     return { scope: 'remote', name: fav ? fav.name : t('launcher.srv.custom'), url: shortUrl(fav ? fav.url : (n.remoteUrl || n.serverUrl)) };
@@ -2251,6 +2252,61 @@ function renderNet() {
   chip.textContent = n.running ? t('launcher.net.chip.lan') + ' :' + n.port : t('launcher.net.chip.off');
   renderTicker();
   renderServerCard();
+  renderPublic();
+}
+
+/* -- the shared EEM server (docs/HOSTING.md): offered first on Join when an address is set --
+ * The address is the launcher's setting. "Reachable" is only ever shown after the server itself
+ * answered a probe (/health), never because a click succeeded. */
+function renderPublic() {
+  const n = state.net || {};
+  const box = $('#pubBox');
+  if (!box) return;
+  const url = n.publicServerUrl || '';
+  box.hidden = !url;
+  if (document.activeElement !== $('#pubUrl')) $('#pubUrl').value = url;
+  if (!url) return;
+  $('#pubBoxUrl').textContent = url;
+  const btn = $('#btnPubUse');
+  btn.disabled = !!n.publicActive;
+  btn.textContent = t(n.publicActive ? 'launcher.pub.inUse' : 'launcher.pub.useBtn');
+}
+
+async function usePublicServer() {
+  const st = $('#pubUseStatus');
+  await busy($('#btnPubUse'), async () => {
+    setStatus(st, 'busy', t('launcher.working'));
+    try {
+      const res = await post('/api/servers', { action: 'select', id: '__public' }, 15000);
+      if (res.net) state.net = res.net;
+      renderNet();
+      serverChanged();
+      // The probe is the proof: only the server's own reply says it is there.
+      let pr;
+      try { pr = await postQuiet('/api/net/probe', { url: state.net.remoteUrl }, 15000); } catch (e) { pr = { ok: false, detail: errText(e) }; }
+      if (pr && pr.ok) setStatus(st, 'ok', t('launcher.pub.answered', pr.ms));
+      else setStatus(st, 'err', t('launcher.pub.noAnswer', humanError({ message: (pr && pr.detail) || '' }).text));
+    } catch (e) {
+      setStatus(st, 'err', t('launcher.net.failed', (e.body && e.body.detail) || humanError(e).text));
+    }
+  });
+}
+
+async function savePublicUrl() {
+  const st = $('#pubStatus');
+  const raw = ($('#pubUrl').value || '').trim();
+  if (raw && !/^wss?:\/\/[^\s]+$/i.test(raw)) { setStatus(st, 'err', t('launcher.pub.bad')); $('#pubUrl').focus(); return; }
+  await busy($('#btnPubSave'), async () => {
+    try {
+      const res = await post('/api/settings', { publicServerUrl: raw }, 15000);
+      if (res.net) state.net = res.net;
+      setStatus(st, 'ok', t(raw ? 'launcher.net.saved' : 'launcher.pub.cleared'));
+      renderNet();
+      serverChanged();
+    } catch (e) {
+      setStatus(st, 'err', (e.body && e.body.error === 'bad-public-url') ? t('launcher.pub.bad') : t('launcher.net.failed', (e.body && e.body.detail) || humanError(e).text));
+    }
+  });
 }
 
 /** Windows Firewall: EEM adds no rule. This only explains what Windows is (or is not) asking; it is read-only. */
@@ -2375,6 +2431,7 @@ async function setNet(patch, btn) {
 function serverRows() {
   const n = state.net || {};
   const rows = [];
+  if (n.publicServerUrl) rows.push({ key: '__public', name: t('launcher.pub.name'), sub: shortUrl(n.publicServerUrl), probe: state.probes.__public });
   rows.push({ key: '__local', name: t('launcher.srv.thisPc'), sub: shortUrl(state.localUrl || DEFAULT_LOCAL), probe: state.probes.__local });
   let hostedSub = t('launcher.srv.hostedOff');
   if (n.running) hostedSub = t('launcher.srv.hostedOn', n.port) + (n.share && n.share[0] ? ' · ' + shortUrl(n.share[0]) : '');
@@ -2529,6 +2586,7 @@ async function selectServer(r) {
     let res;
     if (r.key === '__local') res = await post('/api/servers', { action: 'select', id: '' }, 15000);
     else if (r.key === '__lan') res = await post('/api/settings', { netMode: 'lan' }, 40000);
+    else if (r.key === '__public') res = await post('/api/servers', { action: 'select', id: '__public' }, 15000);
     else res = await post('/api/servers', { action: 'select', id: r.key }, 15000);
     if (res.net) state.net = res.net;
     setStatus(st, 'ok', t('launcher.srv.using', r.name));
@@ -3019,6 +3077,9 @@ function init() {
   $('#btnRefresh').addEventListener('click', (e) => busy(e.currentTarget, async () => { await loadLobbies(); toast(t('launcher.sessions.refreshed')); }));
   $('#lobbySearch').addEventListener('input', renderLobbies);
   $('#btnJoinCode').addEventListener('click', joinNow);
+  $('#btnPubUse').addEventListener('click', usePublicServer);
+  $('#btnPubSave').addEventListener('click', savePublicUrl);
+  $('#pubUrl').addEventListener('keydown', (e) => { if (e.key === 'Enter') savePublicUrl(); });
   $('#joinPassword').addEventListener('keydown', (e) => { if (e.key === 'Enter') joinNow(); });
   $('#btnSrvAdmin').addEventListener('click', openAdminConsole);
   $('#btnSessAdmin').addEventListener('click', openAdminConsole);

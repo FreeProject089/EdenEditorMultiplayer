@@ -370,6 +370,14 @@
           <div class="cols__side">
             <article class="sheet sheet--form" id="joinSheet">
               <h2 class="sheet__title" data-i18n="launcher.sessions.joinTitle">Rejoindre</h2>
+              <div class="pubbox" id="pubBox" hidden>
+                <div class="pubbox__txt">
+                  <b data-i18n="launcher.pub.use">Utiliser le serveur EEM partagé</b>
+                  <span class="mono" id="pubBoxUrl"></span>
+                </div>
+                <button class="btn btn--secondary btn--sm" id="btnPubUse" type="button" data-i18n="launcher.pub.useBtn">Utiliser</button>
+                <p class="status" id="pubUseStatus" role="status" hidden></p>
+              </div>
               <div class="pick" id="joinPick"></div>
               <label class="field" id="passwordField" hidden>
                 <span data-i18n="launcher.sessions.password">Mot de passe</span>
@@ -807,6 +815,22 @@
               <input type="checkbox" id="netWindowed" /> <span data-i18n="launcher.net.windowed">Lancer Arma en fenêtre</span>
             </label>
             <p class="status" id="netStatus" role="status" hidden></p>
+          </article>
+
+          <!-- SHARED SERVER: an EEM server somebody runs on a public host (docs/HOSTING.md). Optional; empty = nothing changes. -->
+          <article class="sheet sheet--form" id="panel-public">
+            <header class="sheet__head">
+              <h2 class="sheet__title" data-i18n="launcher.pub.title">Serveur EEM partagé</h2>
+            </header>
+            <p class="note note--tight" data-i18n="launcher.pub.note">Si quelqu'un héberge un serveur EEM public (voir docs/HOSTING.md), collez son adresse wss:// ici : Rejoindre la propose en premier, sans tunnel. Laissez vide pour ne rien changer.</p>
+            <label class="field">
+              <span data-i18n="launcher.pub.addr">Adresse (ws:// ou wss://)</span>
+              <input class="input" id="pubUrl" type="text" maxlength="200" placeholder="wss://eem.example.org" autocomplete="off" spellcheck="false" />
+            </label>
+            <div class="btnrow btnrow--tight">
+              <button class="btn btn--primary btn--sm" id="btnPubSave" type="button" data-i18n="launcher.pub.save">Enregistrer</button>
+            </div>
+            <p class="status" id="pubStatus" role="status" hidden></p>
           </article>
 
           <!-- INTERNET TUNNEL: cloudflared quick tunnel, outbound only (no firewall permission, no router port). -->

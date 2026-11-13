@@ -125,11 +125,17 @@ function reallyLocal(req: ReqLike): boolean {
  *  "proxied" bucket. The headers are never believed on a non-loopback socket. */
 function clientKey(req: ReqLike): string {
   const ra = (req && req.socket && req.socket.remoteAddress) || '?';
-  if (!isLoopbackAddr(ra) || !hasProxyHeader(req)) return ra;
-  const h = req.headers['cf-connecting-ip'];
-  const v = (Array.isArray(h) ? h[0] : h);
-  const first = typeof v === 'string' ? v.split(',')[0].trim() : '';
-  if (first && first.length <= 45 && nodeNet.isIP(first) !== 0) return 'tun:' + first.toLowerCase();
+  // EEM_TRUST_PROXY=1: the operator states that ONLY a reverse proxy can reach this port (a container behind
+  // Caddy / the platform edge sees the proxy at a non-loopback address). Then the client address the proxy
+  // reports is used for the per-client limiters, from any socket. It never makes a request "local".
+  const trusted = process.env.EEM_TRUST_PROXY === '1' && hasProxyHeader(req);
+  if (!trusted && (!isLoopbackAddr(ra) || !hasProxyHeader(req))) return ra;
+  const first = (name: string): string => { const h = req.headers[name]; const v = Array.isArray(h) ? h[0] : h; return typeof v === 'string' ? v.trim() : ''; };
+  let c = first('cf-connecting-ip').split(',')[0].trim();
+  if (!c && trusted) c = first('x-real-ip');
+  // X-Forwarded-For: the LAST entry is the one our own proxy appended; earlier ones are client-supplied.
+  if (!c && trusted) { const x = first('x-forwarded-for').split(','); c = (x[x.length - 1] || '').trim(); }
+  if (c && c.length <= 45 && nodeNet.isIP(c) !== 0) return 'tun:' + c.toLowerCase();
   return 'tun:unknown';
 }
 
