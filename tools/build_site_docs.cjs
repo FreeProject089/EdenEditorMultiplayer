@@ -20,7 +20,7 @@ const escH = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '
 
 // ---- Releases: docs/releases/v<x.y.z>.md (+ .fr.md) -> the latest-release card on the home page and site/releases.html.
 // Everything shown is read from those files (no number is typed here). Both languages are in the page; the site's
-// html lang picks one (.l-en / .l-fr in site.css).
+// html lang picks one (.l-en / .l-fr in site2.css).
 const RGH = 'https://github.com/FreeProject089/EdenEditorMultiplayer/';
 const cmpV = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return y[i] - x[i]; return 0; };
 function readReleases(renderMarkdown) {
@@ -125,11 +125,11 @@ function buildReleases(renderMarkdown) {
   // releases.html: the site's own header and footer, same level as index.html
   const head = index.slice(0, index.indexOf('<section class="hero"'));
   const foot = index.slice(index.indexOf('<footer'));
-  const fixh = (h) => h.replace(/href="#(\w+)"/g, 'href="index.html#$1"').replace('<a class="brand" href="index.html#top">', '<a class="brand" href="index.html">');
+  const fixh = (h) => h.replace(/href="#(?!main")(\w+)"/g, 'href="index.html#$1"').replace('<a class="brand" href="index.html#top">', '<a class="brand" href="index.html">');
   const top = fixh(head).replace(/<title>.*?<\/title>/, '<title>EEM - Releases</title>')
     .replace(/<meta name="description" content="[^"]*">/, '<meta name="description" content="Every EEM version with its patch notes, in English and French.">')
     .replace('<a href="releases.html">', '<a href="releases.html" class="cur">').replace('<body>', '<body class="page">');
-  const bot = foot.replace(/href="#(\w+)"/g, 'href="index.html#$1"').replace(/<div class="lb".*?<\/div>\n/s, '');
+  const bot = foot.replace(/href="#(?!main")(\w+)"/g, 'href="index.html#$1"').replace(/<div class="lb".*?<\/div>\n/s, '');
   const chips = rels.map((r) => '<li><a href="#v' + r.v + '">v' + r.v + '</a></li>').join('');
   const items = rels.map((r) => {
     const pill = r.status === 'draft' ? '<span class="pill draft">' + bi('Draft', 'Brouillon') + '</span>' : (r === latest ? '<span class="pill">' + bi('Latest', 'Dernière') + '</span>' : '');
@@ -158,7 +158,7 @@ const safeSrc = (s) => (s && /^(https:\/\/[^\s"'<>]+|[\w][\w.\-\/]*)$/.test(Stri
 const safeLink = (s) => (/^https?:\/\/[^\s"'<>]+$/.test(String(s || '')) ? String(s) : '');
 const tx = (v) => (v && typeof v === 'object' ? { en: v.en || '', fr: v.fr || v.en || '' } : { en: String(v || ''), fr: String(v || '') });
 
-// ---- Architecture diagram (home, "how it works"): two inline SVGs (wide + vertical), animated packets, details panel.
+// ---- Architecture diagram (home, "how it works"): two inline SVGs (wide + vertical), static, details panel.
 function buildArchHtml() {
   const T = (x, y, cls, en, fr, anchor) => {
     const a = anchor ? ' text-anchor="' + anchor + '"' : '';
@@ -173,10 +173,10 @@ function buildArchHtml() {
     jr: '<path d="M5 3h14v18H5z"/><path d="M9 8h6M9 12h6M9 16h4"/>'
   };
   const icon = (k, x, y, sc, cls) => '<g class="ic ' + (cls || '') + '" transform="translate(' + x + ' ' + y + ') scale(' + sc + ')" fill="none" stroke-linecap="round" stroke-linejoin="round">' + ico[k] + '</g>';
-  const COL = ['#a3bf35', '#4a9ec9', '#e0a83a'];
+  const COL = ['var(--accent)', 'var(--ink)', 'var(--ink-3)'];
   const avatars = (x, y, r) => COL.map((c, i) => '<g class="av"><circle cx="' + (x + i * r * 1.35) + '" cy="' + y + '" r="' + r + '" fill="' + c + '"/><text x="' + (x + i * r * 1.35) + '" y="' + (y + r * 0.36) + '" text-anchor="middle" class="avt" style="font-size:' + Math.round(r * 0.95) + 'px">' + 'ABC'[i] + '</text></g>').join('');
   const chip = (cx, cy, label, w) => '<g class="pc"><rect x="' + (cx - w / 2) + '" y="' + (cy - 11) + '" width="' + w + '" height="22" rx="11"/><text x="' + cx + '" y="' + (cy + 4) + '" text-anchor="middle">' + label + '</text></g>';
-  const packets = (d, n, dur) => { let o = ''; for (let i = 0; i < n; i++) o += '<circle class="pk" r="4"><animateMotion dur="' + dur + 's" begin="' + (i * dur / n).toFixed(2) + 's" repeatCount="indefinite" path="' + d + '"/></circle>'; return o; };
+  const packets = () => ''; // the diagram is static: no moving packets
   const node = (k, label, body) => '<g class="nd" data-k="' + k + '" tabindex="0" role="button" aria-label="' + label + '">' + body + '</g>';
   const sub = (x, y, w, k, en, fr) => '<g class="sc"><rect x="' + x + '" y="' + y + '" width="' + w + '" height="34" rx="9"/>' + icon(k, x + 10, y + 9, 0.67, 'sm') + T(x + 34, y + 22, 'scl', en, fr) + '</g>';
 
@@ -184,7 +184,7 @@ function buildArchHtml() {
   const W = (() => {
     const l1 = 'M192 190H312', l2 = 'M452 190H582', l3 = 'M852 190H982';
     const line = (d) => '<path class="lk" d="' + d + '" marker-end="url(#ah-d)"/>';
-    const glow = '<rect class="halo" x="580" y="30" width="280" height="320" rx="24"/>';
+    const glow = '';
     return '<svg class="arch d" viewBox="0 24 1200 332" role="group" aria-labelledby="arch-t-d"><title id="arch-t-d">EEM architecture</title>' +
       '<defs><marker id="ah-d" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 1L9 5L0 9z" fill="var(--acc)"/></marker></defs>' +
       glow + line(l1) + line(l2) + line(l3) + packets(l1, 3, 2.4) + packets(l2, 3, 2.4) + packets(l3, 3, 2.4) +
@@ -209,7 +209,6 @@ function buildArchHtml() {
       T(k === 'srv' ? 98 : k === 'mem' ? 130 : 96, y + 40, 'nt' + (k === 'srv' ? ' xl' : ''), en, fr) + T(k === 'srv' ? 98 : k === 'mem' ? 130 : 96, y + 62, 'nc', cEn, cFr));
     return '<svg class="arch m" viewBox="0 0 360 656" role="group" aria-labelledby="arch-t-m"><title id="arch-t-m">EEM architecture</title>' +
       '<defs><marker id="ah-m" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 1L9 5L0 9z" fill="var(--acc)"/></marker></defs>' +
-      '<rect class="halo" x="4" y="326" width="352" height="164" rx="26"/>' +
       line(l1) + line(l2) + line(l3) + packets(l1, 2, 1.8) + packets(l2, 2, 1.8) + packets(l3, 2, 1.8) +
       chip(268, 132, 'callExtension', 118) + chip(268, 296, 'WebSocket v:1', 118) + chip(268, 518, 'op.broadcast', 110) +
       row('eden', 4, 94, 'Eden + addon', 'Eden + addon', 'Eden + addon', 'SQF: one op per edit', 'SQF : 1 op par édition', icon('eden', 44, 28, 1.9, '')) +
@@ -237,14 +236,34 @@ function buildGallery() {
   let index = fs.readFileSync(idxFile, 'utf8').replace(/^﻿/, '');
   const crlf = index.includes('\r\n');
   index = index.replace(/\r\n/g, '\n');
-  const CATS = [['all', 'All', 'Tout'], ['app', 'App', 'App'], ['server', 'Server', 'Serveur'], ['eden', 'Eden', 'Eden'], ['site', 'Site', 'Site']];
-  const catOf = (g) => (CATS.some((c) => c[0] === g.cat) ? g.cat : 'app');
-  const items = list.map((g) => '    <button class="shot rv" type="button" data-cat="' + catOf(g) + '" data-src="' + escH(safeSrc(g.src)) + '"><span class="shim"><img loading="lazy" src="' + escH(safeSrc(g.src)) + '"' + (g.w && g.h ? ' width="' + g.w + '" height="' + g.h + '"' : '') + ' alt="' + escH(g.caption_en) + '"></span><span class="shc"><em class="l-en">' + escH(g.caption_en) + '</em><em class="l-fr">' + escH(g.caption_fr || g.caption_en) + '</em></span></button>').join('\n');
+  // The product tour: tabs + one large screenshot with numbered hotspots + the matching numbered lines.
+  // Per image (site/data/gallery.json): tab_en/fr, points_en/fr, spots [{x,y}] in percent of the image.
+  const nTabs = list.length;
+  const tabOf = (g) => ({ en: g.tab_en || String(g.caption_en).split(':')[0], fr: g.tab_fr || g.tab_en || String(g.caption_fr || g.caption_en).split(/\s?:/)[0] });
+  const num = (v) => { const n = Number(v); return Number.isFinite(n) ? Math.round(Math.max(0, Math.min(100, n)) * 10) / 10 : 0; };
+  const tabs = list.map((g, i) => '<button type="button" role="tab" class="vt" id="vt-' + i + '" data-i="' + i + '" aria-selected="' + (i === 0) + '" aria-controls="vs-' + i + '" tabindex="' + (i === 0 ? 0 : -1) + '">' + bi(escH(tabOf(g).en), escH(tabOf(g).fr)) + '</button>').join('');
+  const slides = list.map((g, i) => {
+    const t2 = tabOf(g), en = g.points_en || [], fr = g.points_fr || en;
+    const sp = Array.isArray(g.spots) ? g.spots.slice(0, en.length) : [];
+    const mk = sp.map((s, k) => '<span class="mk" data-n="' + (k + 1) + '" style="left:' + num(s.x) + '%;top:' + num(s.y) + '%"><b>' + (k + 1) + '</b></span>').join('');
+    const src = escH(safeSrc(g.src));
+    return '<div class="vs' + (i === 0 ? ' on' : '') + '" role="tabpanel" id="vs-' + i + '" aria-labelledby="vt-' + i + '" data-i="' + i + '" data-src="' + src + '" data-tab-en="' + escH(t2.en) + '" data-tab-fr="' + escH(t2.fr) + '" data-cap-en="' + escH(g.caption_en) + '" data-cap-fr="' + escH(g.caption_fr || g.caption_en) + '">' +
+      '<button type="button" class="zoom" data-shot="' + src + '" aria-label="Enlarge the screenshot"><img ' + (i === 0 ? 'src' : 'data-src') + '="' + src + '" alt="' + escH(g.caption_en) + '"' + (g.w && g.h ? ' width="' + g.w + '" height="' + g.h + '"' : '') + '></button>' +
+      (mk ? '<div class="spots" aria-hidden="true">' + mk + '</div>' : '') + '</div>';
+  }).join('');
+  const infos = list.map((g, i) => {
+    const en = g.points_en || [], fr = g.points_fr || en;
+    const ol = en.length ? '<ol class="vpts">' + en.map((p, k) => '<li tabindex="0" data-n="' + (k + 1) + '"><span class="n" aria-hidden="true">' + (k + 1) + '</span><span class="tx">' + bi(escH(p), escH(fr[k] || p)) + '</span></li>').join('') + '</ol>' : '';
+    return '<div class="vi' + (i === 0 ? ' on' : '') + '" data-i="' + i + '"><p class="vcap">' + bi(escH(g.caption_en), escH(g.caption_fr || g.caption_en)) + '</p>' + ol + '</div>';
+  }).join('');
+  const chev = (d) => '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="' + d + '" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const viewer = '<div class="viewer" id="viewer" data-count="' + nTabs + '">' +
+    '<div class="vtabs rv" role="tablist" aria-label="Screens of the app" id="vtabs">' + tabs + '</div>' +
+    '<div class="vframe win rv"><div class="win-bar"><i></i><i></i><i></i></div><div class="vstage" id="vstage">' + slides + '</div></div>' +
+    '<div class="vbar"><p class="vcount mono" aria-live="polite"><span id="vcur">1</span> / ' + nTabs + '</p><div class="vnav"><button type="button" class="vb" id="vprev" aria-label="Previous screen">' + chev('M15 5l-7 7 7 7') + '</button><button type="button" class="vb" id="vnext" aria-label="Next screen">' + chev('M9 5l7 7-7 7') + '</button></div></div>' +
+    '<div class="vtext">' + infos + '</div></div>';
   if (!/<!--GAL-BEGIN-->/.test(index)) { console.error('gallery: markers missing in site/index.html'); process.exitCode = 1; return list; }
-  index = index.replace(/<!--GAL-BEGIN-->[\s\S]*?<!--GAL-END-->/, () => '<!--GAL-BEGIN-->\n' + items + '\n    <!--GAL-END-->');
-  const have = new Set(list.map(catOf));
-  const filt = '<!--GALF-BEGIN--><div class="gfilter rv" id="gfilter" role="group" aria-label="Filter">' + CATS.filter((c) => c[0] === 'all' || have.has(c[0])).map((c) => '<button type="button" class="gf" data-f="' + c[0] + '" aria-pressed="' + (c[0] === 'all') + '">' + bi(c[1], c[2]) + ' <small>' + (c[0] === 'all' ? list.length : list.filter((g) => catOf(g) === c[0]).length) + '</small></button>').join('') + '</div><!--GALF-END-->';
-  index = index.replace(/<!--GALF-BEGIN-->[\s\S]*?<!--GALF-END-->/, () => filt);
+  index = index.replace(/<!--GAL-BEGIN-->[\s\S]*?<!--GAL-END-->/, () => '<!--GAL-BEGIN-->\n  ' + viewer + '\n  <!--GAL-END-->');
   // The screenshots are of the published launcher, so the note names the published version (site/version.json), not version.json.
   const gv = readJson('site/data/gallery.json').shotsVersion || readJson('site/version.json', readJson('version.json')).launcher;
   const gnew = readJson('site/version.json', readJson('version.json')).launcher;
@@ -281,9 +300,9 @@ function buildCredits(gallery) {
   const index = fs.readFileSync(idxFile, 'utf8').replace(/^﻿/, '').replace(/\r\n/g, '\n');
   const head = index.slice(0, index.indexOf('<section class="hero"'));
   const foot = index.slice(index.indexOf('<footer'));
-  const top = head.replace(/href="#(\w+)"/g, 'href="index.html#$1"').replace('<a class="brand" href="index.html#top">', '<a class="brand" href="index.html">')
+  const top = head.replace(/href="#(?!main")(\w+)"/g, 'href="index.html#$1"').replace('<a class="brand" href="index.html#top">', '<a class="brand" href="index.html">')
     .replace(/<title>.*?<\/title>/, '<title>EEM - Credits</title>').replace(/<meta name="description" content="[^"]*">/, '<meta name="description" content="Who built EEM and who contributed images.">').replace('<body>', '<body class="page">');
-  const bot = foot.replace(/href="#(\w+)"/g, 'href="index.html#$1"').replace(/<div class="lb".*?<\/div>\n/s, '');
+  const bot = foot.replace(/href="#(?!main")(\w+)"/g, 'href="index.html#$1"').replace(/<div class="lb".*?<\/div>\n/s, '');
   const nm = (o) => { const l = safeLink(o.link); return l ? '<a href="' + escH(l) + '" rel="noopener">' + escH(o.name) + '</a>' : escH(o.name); };
   const dev = devs.map((d) => {
     const r = tx(d.role), av = safeSrc(d.avatar);
@@ -320,10 +339,10 @@ async function main() {
   // Page chrome = the site's own header and footer, with paths moved one level down.
   const head = index.slice(0, index.indexOf('<section class="hero"'));
   const foot = index.slice(index.indexOf('<footer'));
-  const fix = (h) => h.replace(/(href|src)="(css|img|js)\//g, '$1="../$2/').replace(/href="#(\w+)"/g, 'href="../index.html#$1"')
+  const fix = (h) => h.replace(/(href|src)="(css|img|js)\//g, '$1="../$2/').replace(/href="#(?!main")(\w+)"/g, 'href="../index.html#$1"')
     .replace(/href="tech\.html"/g, 'href="../tech.html"').replace(/href="releases\.html"/g, 'href="../releases.html"').replace(/href="credits\.html"/g, 'href="../credits.html"').replace(/href="index\.html#/g, 'href="../index.html#').replace(/href="docs\/index.html"/g, 'href="index.html"').replace('<a href="#top">', '<a href="../index.html">');
-  const pageHead = fix(head).replace(/<title>.*?<\/title>/, '<title>EEM docs</title>').replace('</head>', '<link rel="stylesheet" href="../css/docs.css">\n</head>').replace('<body>', '<body class="page docs">');
-  let pageFoot = fix(foot.replace(/<div class="lb".*?<\/div>\n/s, '')).replace('<script src="../js/site.js">', '<script src="../js/site.js"></script>\n<script src="../js/docs.js">');
+  const pageHead = fix(head).replace(/<title>.*?<\/title>/, '<title>EEM docs</title>').replace('</head>', '<link rel="stylesheet" href="../css/docs2.css">\n</head>').replace('<body>', '<body class="page docs">');
+  let pageFoot = fix(foot.replace(/<div class="lb".*?<\/div>\n/s, '')).replace('<script src="../js/site2.js">', '<script src="../js/site2.js"></script>\n<script src="../js/docs.js">');
 
   // ---- Display metadata (title map, icon, one-line description override where the first paragraph is not a good summary).
   const IC = {

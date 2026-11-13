@@ -44,3 +44,11 @@ It serves `site/` with the CSP from `netlify.toml` and fails (exit 1) on: consol
 failed or 4xx/5xx request, broken internal link or anchor, horizontal overflow at 390 and 1440, an `<img>` without `alt`, a duplicate id,
 a page without exactly one `h1` or without a meta description, and hero content that is clipped or covered at several viewport sizes.
 Set `EEM_E2E_BROWSER` to a browser executable if none is found.
+
+## Look, language and cache
+
+- Styles: `css/site2.css` (every page) and `css/docs2.css` (docs). Look = the sobre-ui skill: neutral palette, one amber accent defined for light and dark, system font, no gradient, no glow. Scripts: `js/theme-boot.js` (theme and stored language, applied before the first render, external because the CSP forbids inline scripts) and `js/site2.js` (language, theme, menu state, reveal, lightbox, gallery filter, architecture panel, "Join without a tunnel").
+- `/css/*` and `/js/*` are cached for a year without hashes: a changed file needs a new name (this is why the files carry the `2`).
+- Language: English is the default. French is used only after a click on the FR button, stored under `eem-site-lang2` (the old `eem-site-lang` key is ignored). `navigator.language` is never read.
+- `data/server.json` (`{ "publicServerUrl": "" }`) feeds the optional "Join without a tunnel" block; empty = hidden.
+- `js/topo.js` is no longer loaded by any page.

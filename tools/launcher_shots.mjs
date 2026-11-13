@@ -29,6 +29,10 @@ const AUDIT = `(() => {
   return Array.from(new Set(out)).slice(0, 12);
 })()`;
 const audit = process.argv.includes('--audit');
+// Opt-in for --gallery: `--scale 2` captures at device pixel ratio 2 (2880x1800); `--lang en|fr` forces the launcher language.
+const optArg = (n) => { const i = process.argv.indexOf(n); return i > 0 ? process.argv[i + 1] : undefined; };
+const SCALE = Number(optArg('--scale')) || 1;
+const LANG = optArg('--lang');
 const gi = process.argv.indexOf('--gallery');
 if (gi > 0) {
   // Website gallery: `node tools/launcher_shots.mjs --gallery <outDir>` -> <outDir>/<name>.png at 1440x900, on a seeded scratch stack.
@@ -38,7 +42,8 @@ if (gi > 0) {
   const seeded = await seed(st);
   const br = await launchBrowser();
   try {
-    const pg = await br.newPage(1440, 900);
+    const pg = await br.newPage(1440, 900, SCALE);
+    if (LANG) { await pg.goto(st.launcherUrl + '/'); await sleep(600); await pg.eval(`localStorage.setItem('eem.lang', ${JSON.stringify(LANG)})`); }
     const open = async (v) => { await pg.goto('about:blank'); await pg.goto(st.launcherUrl + '/'); await sleep(1100); await pg.eval(`(() => { const t = document.querySelector('[role=tab][data-view="${v}"]'); if (t) t.click(); })()`); await sleep(700); };
     const click = async (sel) => { await pg.eval(`(() => { const t = document.querySelector(${JSON.stringify(sel)}); if (t) t.click(); })()`); await sleep(600); };
     const MASK = `(() => { const B = String.fromCharCode(92); const re = new RegExp('C:' + B + B + 'Users' + B + B + '[^' + B + B + ']+' + B + B, 'gi'); const rep = 'C:' + B + 'Users' + B + 'you' + B; const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); let t; while ((t = w.nextNode())) t.nodeValue = t.nodeValue.replace(re, rep); document.querySelectorAll('input').forEach((i) => { i.value = i.value.replace(re, rep); }); })()`;

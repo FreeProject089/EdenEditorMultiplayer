@@ -12,6 +12,8 @@ tests/.tmp-launcher*/
 server/data/
 data/
 !addon/data/
+!site/data/
+site/data/downloads.json
 server-8090.*
 *.log
 .DS_Store
