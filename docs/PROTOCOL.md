@@ -633,7 +633,7 @@ Never: executables and scripts of the OS (`.dll .exe .bat .cmd .ps1 .vbs .js` ..
 not in the table (`.p3d` included: an engine-parsed model, left out on purpose).
 Code and text files (except `.sqfc`, compiled) are **mergeable** (line-based three-way merge); the rest is binary.
 
-### Limits
+### Mission file limits
 
 Per branch table: a file <= 8 MiB (`mfile-too-large`), <= 512 live files (`mfile-too-many`),
 <= 64 MiB of live content (`mfile-quota`). One transfer chunk carries at most 128 KiB of raw bytes
@@ -642,7 +642,7 @@ the last 20 versions of each path; blobs nothing references any more (history, c
 snapshots, fork points) are deleted. Only `host`, `admin` and `editor` with the `edit` permission
 may write (`mfile-denied`); a `viewer` receives files.
 
-### Client -> server
+### Mission files: client -> server
 
 | Kind | Fields | Answer |
 |---|---|---|
@@ -657,7 +657,7 @@ may write (`mfile-denied`); a `viewer` receives files.
 replaces it, 60 s without a chunk drops it). The server recomputes the SHA-256 of the whole content and
 refuses a mismatch (`mfile-bad-sha`); it never trusts a client `rev`.
 
-### Server -> client
+### Mission files: server -> client
 
 - `mfile.manifest { sessionId, branch, mission: {name, world} | null, allowCode, limits, files: [entry] }`
   on join (after `session.state`), on `mfile.list`, on a branch switch, a branch merge, a snapshot
