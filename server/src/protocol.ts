@@ -12,7 +12,7 @@ import type { ModEntry, Permissions, Role, SettingsInput, Visibility } from './t
 const PROTOCOL_VERSION = 1;
 
 // Must match addon CfgPatches EEM versionStr (see docs/COMPAT.md).
-const EEM_VERSION = '0.4.7';
+const EEM_VERSION = '0.4.8';
 function eemMajor(v: unknown): number | null {
   const m = String(v || '').match(/^(\d+)\./);
   return m ? parseInt(m[1], 10) : null;
@@ -43,7 +43,10 @@ const CLIENT_KINDS: Set<string> = new Set([
   'branch.create', 'branch.list', 'branch.switch', 'branch.delete', 'branch.merge',
   // Read-only query for the in-game panel (contract C1): answered with a
   // `ui.result` frame carrying the same JSON the launcher's HTTP views serve.
-  'ui.query'
+  'ui.query',
+  // Mission files (0.4.8): the files of the saved mission folder, never mission.sqm. Spoken by the
+  // extension, not by SQF; see server/src/mfiles.ts and docs/PROTOCOL.md "Mission files".
+  'mfile.mission', 'mfile.put', 'mfile.del', 'mfile.get', 'mfile.resolve', 'mfile.list'
 ]);
 
 // ---- Limits (hostile-input hardening) -----------------------------------------

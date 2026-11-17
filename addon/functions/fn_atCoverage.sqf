@@ -1,5 +1,5 @@
-    // Autotest cases AT95-AT101: 0.4.4 sync coverage (mission attributes, waypoint type, links), 0.4.6 live
-    // waypoint order, crew and the new undo inverses (AT98-AT101).
+    // Autotest cases AT95-AT105: 0.4.4 sync coverage (mission attributes, waypoint type, links), 0.4.6 live
+    // waypoint order, crew and the new undo inverses (AT98-AT101), 0.4.8 mission files (AT102-AT105).
     // Called once by fn_autotest before its summary. Reads and checks only: nothing here writes
     // to the mission or sends to a server. A case that needs a live engine object is a SKIP with
     // the reason, never a PASS.
@@ -223,4 +223,6 @@
     _pm101 deleteAt "at101_del";
     _pm101 deleteAt "at101_type";
     _pm101 deleteAt "at101_mis";
+    // AT102-AT105 (0.4.8 mission files) live in fn_atMfile, so a compile failure there cannot take out the cases above.
+    [] call EEM_fnc_atMfile;
     true

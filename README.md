@@ -16,7 +16,7 @@ EEM/
 ├── addon/        SQF 3DEN adapter (identity, capture, echo-guarded apply, presence, locks, undo, branches)
 ├── server/       zero-dependency Node session server (HTTP + WebSocket, same JSON)
 ├── launcher/     Arma-styled web launcher (session browser, host flow, install panel)
-├── extension/    transport-only callExtension spec (no game hooks, networking only)
+├── extension/    callExtension bridge: transport + mission-folder file sync (no game hooks)
 ├── tests/        protocol-level harness (real sockets) + Eden manual checklist
 ├── security/     dependency-free security gate + DAST surface definition
 └── docs/         BUILD, REFERENCE, ARCHITECTURE, PROTOCOL, 3DEN_API_AUDIT, CONFLICTS,

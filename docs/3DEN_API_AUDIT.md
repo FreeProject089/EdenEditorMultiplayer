@@ -10,9 +10,10 @@
 Reference project note: tpf2-multiplayer uses native hooks because Transport
 Fever 2 exposes no editing API. Arma 3 **does** expose a 3DEN scripting API,
 so EEM uses it first. No reverse engineering / DLL injection / memory hooks
-are used. The only native code in scope is a **transport-only** extension
-(WebSocket/HTTP client exposed via `callExtension`) because SQF has no native
-socket API. That extension never touches game memory.
+are used. The only native code in scope is an extension (WebSocket client exposed
+via `callExtension`) because SQF has no native socket API. That extension never
+touches game memory. Since 0.4.8 it also syncs the files of the saved mission
+folder (never `mission.sqm`), see `extension/EEM_EXTENSION_SPEC.md`.
 
 ## 1. Commands audited
 
@@ -189,8 +190,8 @@ implementation in `server/`) exposing:
 - `connect(url, sessionId, token)`, `poll(timeoutMs) → JSON string`,
   `send(json)`, `disconnect()`.
 
-The extension is transport-only: it never reads/writes game memory, never
-hooks the engine. If a future Arma build adds native sockets, the SQF adapter
+The extension never reads/writes game memory and never hooks the engine. Its
+only disk writes (0.4.8) are mission-folder files other than `mission.sqm`. If a future Arma build adds native sockets, the SQF adapter
 (`addon/functions/fn_netConnect.sqf`) can swap transports without changing the op protocol.
 Extension wire behavior is covered by `tests/` against the real server;
 in-engine `callExtension` framing is UNVERIFIED — requires Arma 3 Eden runtime

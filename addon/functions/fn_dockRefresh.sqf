@@ -144,6 +144,11 @@
     if (!isNull _c) then { _c ctrlSetText _t; };
     _c = [313967] call EEM_fnc_dockCtrl;
     if (!isNull _c) then { _c ctrlShow _hasRef; };
+    // Mission files (0.4.8): one line on the row the D1 buttons use only while they show.
+    _t = [] call EEM_fnc_mfileDockLine;
+    _c = [313978] call EEM_fnc_dockCtrl;
+    if (!isNull _c) then { _c ctrlShow ((!_showSw) && {_t != ""}); };
+    if (!isNull _c) then { _c ctrlSetText _t; };
 
     // the list of the page that is showing
     if (_tab == 0) then {

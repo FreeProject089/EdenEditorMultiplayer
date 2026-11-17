@@ -22,12 +22,12 @@ const arrow = (i, d, both) => `<path class="ar" d="${d}" marker-end="url(#ah${i}
 const d1 = box(20, 20, 240, 76, 'Eden + EEM addon (SQF)', 'Eden + addon EEM (SQF)', [['capture, apply, undo', 'capture, application, annulation']]) +
   box(340, 20, 240, 76, 'Other clients', 'Autres clients', [['Eden + addon, same code', 'Eden + addon, même code']]) +
   box(20, 140, 240, 58, 'Extension DLL (C++)', 'DLL d’extension (C++)', [['callExtension "EEM"', 'callExtension "EEM"']]) +
-  box(340, 140, 240, 58, 'Extension DLL (C++)', 'DLL d’extension (C++)', [['transport only', 'transport seul']]) +
+  box(340, 140, 240, 58, 'Extension DLL (C++)', 'DLL d’extension (C++)', [['transport + mission files', 'transport + fichiers mission']]) +
   box(110, 270, 380, 110, 'Authoritative server (Node)', 'Serveur faisant autorité (Node)', [['validate, dedupe, stamp revision, store', 'valide, déduplique, estampille la révision, stocke'], ['branches, snapshots, presence, locks', 'branches, snapshots, présence, verrous'], ['HTTP /v1 fallback carries the same JSON', 'le repli HTTP /v1 porte le même JSON']], 'ac') +
   arrow(1, 'M140 96V138', 1) + arrow(1, 'M140 198V268', 1) + arrow(1, 'M460 270V200', 1) + arrow(1, 'M460 140V98', 1) +
   tx(150, 122, 'callExtension', 'callExtension', 'lb') + tx(150, 238, 'WebSocket (ws / wss), JSON v:1', 'WebSocket (ws / wss), JSON v:1', 'lb') + tx(470, 238, 'op.broadcast', 'op.broadcast', 'lb');
 const F1 = fig(1, '0 0 600 400', ['Architecture', 'Architecture'], ['Eden with the addon talks through an extension DLL and a WebSocket to the authoritative Node server, which fans out to the other clients.', 'Eden avec l’addon parle via une DLL d’extension et un WebSocket au serveur Node faisant autorité, qui diffuse aux autres clients.'], d1,
-  'Source: docs/ARCHITECTURE.md. The only native code is the transport bridge; Arma 3 exposes the 3DEN scripting API, so there are no memory hooks.', 'Source : docs/ARCHITECTURE.md. Le seul code natif est le pont de transport ; Arma 3 expose l’API de script 3DEN, donc pas de hooks mémoire.');
+  'Source: docs/ARCHITECTURE.md. The only native code is the extension: the transport bridge, and since 0.4.8 the sync of the saved mission folder (scripts, images, sounds; never mission.sqm, which Eden rewrites on every save). Arma 3 exposes the 3DEN scripting API, so there are no memory hooks.', 'Source : docs/ARCHITECTURE.md. Le seul code natif est l’extension : le pont de transport et, depuis la 0.4.8, la synchro du dossier de la mission enregistrée (scripts, images, sons ; jamais mission.sqm, qu’Eden réécrit à chaque enregistrement). Arma 3 expose l’API de script 3DEN, donc pas de hooks mémoire.');
 
 // ---- 2 life of an edit
 const steps = [

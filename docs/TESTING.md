@@ -245,6 +245,40 @@ was not launched).
 
 Manual two-player steps: see the 0.4.6 notes (`docs/releases/v0.4.6.md`) and the final checklist of the change.
 
+### Mission files (0.4.8): what the next Arma run, and the first two-PC run, must settle
+
+Out of engine, already green: `node tests/run.ts --only=mfile` (server: `mfiles.test.ts`,
+`mfile_session.test.ts`) and `python extension/mfile_selftest.py` (the DLL against the real server and
+a scripted host: binding rules, 76 path vectors, upload, atomic write, backup, echo suppression, remote
+delete, conflict markers and resolve, junction refused, a re-created session that knows no file, a
+`Op%20T.Altis` folder).
+
+One PC, `tools\test_game.bat`, in the RPT:
+
+| Check | Lines to look for |
+|---|---|
+| the extension is the 0.4.8 one | `AT102.mfilePathRules` PASS, `AT103a.mfileStatusContract` PASS (cases in `fn_atMfile.sqf`, called by `fn_atCoverage`) |
+| what Eden really returns (unmeasured) | `[EEM-AT] AT105 measured: getMissionPath=<...> missionName=<...>` and every `[EEM] mfileBind raw: getMissionPath=<...> missionName=<...>` |
+| the save hook | `[EEM] init3DEN: OnMissionSave handler id=N` (N >= 0), then `[EEM] OnMissionSave - mission files: bind the saved folder` after Ctrl+S; if it never appears, the watcher line `[EEM] mission files: mission path changed (...)` must |
+| the binding verdict | `%TEMP%\EEM_traffic.log`: `MFILE bind candidate <folder> -> BOUND` (or `missing` / `no mission.sqm` / `folder name is not <mission>.<world>`) |
+
+Two PCs (A hosts, B joins), both on the same saved mission name `<name>.<world>`:
+
+1. A: save the mission, host. A's log: `MFILE announce mission <name>.<world>`, then `SEND mfile.put ...` for
+   each file of the folder (never `mission.sqm`). The dock line of A: `Mission files: N synced`.
+2. B: join before saving: dock line `Mission files: save as <name>.<world> (N files)`. Save As that name:
+   B's log `MFILE bind candidate ... -> BOUND`, then `RECV mfile.data ...` and `MFILE written <path> by A`.
+3. A edits `init.sqf` and saves it in a text editor: within ~4 s B's log has `MFILE written init.sqf by A`;
+   A's log has no `put` for the file B just received (echo suppression).
+4. Both edit the same line, both save within 2 s: one side gets `conflict`, the file holds
+   `<<<<<<< A` / `=======` / `>>>>>>> B` on both PCs, the dock says CONFLICT and, for a `.sqf`, an error
+   toast. EEM > Mission files > Conflict: keep both: the markers disappear on both PCs.
+5. B deletes a file A never touched: A's copy moves to `.eem-backup\<time>\`.
+6. Turn `allowInit` off (host): `.sqf` changes stop travelling (`mfile-code-off` in the log), `.paa` / `.xml`
+   still travel; the dock line ends with `, code needs allowInit`.
+7. B: EEM > Mission files > Sync mission files on / off: off, edits of B are no longer sent and nothing is
+   written into B's folder.
+
 ## 3. Manual Eden runtime (requires Arma 3)
 
 Checklist + snippets: `tests/eden_manual/EDEN_MANUAL_TESTS.md`.

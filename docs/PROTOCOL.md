@@ -586,3 +586,139 @@ like `frag`) gets presence as deltas; every other client keeps receiving the who
 ephemeral frames `presence.state`, `presence.delta`, `live.state` and `ping.state` are not queued for
 it (presence is rebuilt as a full state afterwards). `op.broadcast` and every other frame are never
 skipped; a queue past 4 MiB still closes the connection. No new frame, no new error.
+
+## Mission files (additive, `v:1` unchanged, 0.4.8)
+
+EEM syncs the files of the saved mission folder (`init.sqf`, `description.ext`, `scripts/*.sqf`,
+`stringtable.xml`, images, sounds, ...) between the members of a session. **`mission.sqm` is never
+synced**, nor any `*.sqm`, `*.bak` or `*.biedi`: Eden keeps the mission in memory and rewrites
+`mission.sqm` on every save, so writing it under an open Eden would be overwritten or fight Eden, and
+its content already travels live as ops. Files are NOT ops: they are not in the op log, not in
+undo, not in the convergence digest, and they are not capped by `MAX_OP_JSON`.
+
+The component that touches the disk is the extension (SQF cannot write files). It speaks these
+frames itself; SQF only receives short `mfile.note` summaries through `poll` (extension-local, never
+sent by the server).
+
+### Capability and discovery
+
+- A client that can sync files adds `"mfile"` to `caps` on `session.join` / `session.create`
+  (the extension splices it into the frame SQF sent). Only peers with the cap receive `mfile.*`
+  frames, and those frames are **never `frag`-fragmented** (the extension consumes them before SQF).
+- A server that knows mission files adds `features: ["mfile"]` to `session.state` and
+  `session.created`. An old server has neither the field nor the kinds (`unknown-kind`): the client
+  then simply does not sync files. An old client never advertises the cap and never sees a frame.
+- Detached members (D1) are refused every `mfile.*` kind (`detached`) and receive none.
+
+### Paths (same rules on the server and in the extension)
+
+A path is relative, POSIX (`/` separators, a `\` is refused), 1-200 characters, 1-8 segments.
+Every segment matches `[A-Za-z0-9 _.-]+`, does not start with `.` or a space, does not end with `.` or
+a space, and is not a Windows reserved name (`CON PRN AUX NUL COM1-9 LPT1-9`, with or without an
+extension). So `..`, a leading `/`, a drive letter, `:`, UNC paths and `.eem-backup/...` are all
+refused. Paths are compared case-insensitively (one entry per lower-cased path). A path may not be
+both a file and a folder (`a` and `a/b.sqf`). Errors: `mfile-bad-path`, `mfile-excluded`
+(`*.sqm`, `*.bak`, `*.biedi`), `mfile-bad-ext`. The vectors live in `tests/mfile_paths.json`, read by
+both the server test and the extension self-test.
+
+Extensions accepted:
+
+| Group | Extensions | Gate |
+|---|---|---|
+| code | `.sqf .sqs .fsm .ext .hpp .h .cpp .inc .cfg .sqfc` | only while the session setting `allowInit` is on (`mfile-code-off`), like SQF attributes |
+| text | `.xml .txt .csv .json .html` | always |
+| media | `.paa .jpg .jpeg .png .ogg .wss .wav .rtm` | always |
+
+Never: executables and scripts of the OS (`.dll .exe .bat .cmd .ps1 .vbs .js` ...) and anything
+not in the table (`.p3d` included: an engine-parsed model, left out on purpose).
+Code and text files (except `.sqfc`, compiled) are **mergeable** (line-based three-way merge); the rest is binary.
+
+### Limits
+
+Per branch table: a file <= 8 MiB (`mfile-too-large`), <= 512 live files (`mfile-too-many`),
+<= 64 MiB of live content (`mfile-quota`). One transfer chunk carries at most 128 KiB of raw bytes
+(base64 in JSON: about 171 KiB, under the 256 KiB HTTP body cap and the 1 MiB frame cap). History:
+the last 20 versions of each path; blobs nothing references any more (history, conflict sides,
+snapshots, fork points) are deleted. Only `host`, `admin` and `editor` with the `edit` permission
+may write (`mfile-denied`); a `viewer` receives files.
+
+### Client -> server
+
+| Kind | Fields | Answer |
+|---|---|---|
+| `mfile.mission` | `name, world` (the Eden mission folder `<name>.<world>`) | `mfile.manifest` to the session. Host or admin only. Refused (`mfile-mission-locked`) when the table already holds live files of another mission. |
+| `mfile.put` | `path, sha256, size, baseSha, enc:"base64"\|"utf8", i, n, data` | `mfile.ack { path, i, n }` per chunk; after the last one `mfile.ack { path, i, n, done:true, rev, sha256, merged?, conflicted? }` and `mfile.changed` to the branch |
+| `mfile.del` | `path, baseSha` | `mfile.ack { path, done:true, rev, deleted:true }` + `mfile.changed` |
+| `mfile.get` | `path, sha256?, i` | `mfile.data { path, sha256, size, i, n, data }` (base64). One chunk per request: the client asks for `i+1` after `i`, so the server never queues megabytes on a socket. |
+| `mfile.resolve` | `path, choice: "ours"\|"theirs"\|"both"` | new version, `mfile.changed` |
+| `mfile.list` | - | `mfile.manifest` |
+
+`put` chunks: `i` from 0 to `n-1`, in order, one upload in flight per connection (a new `i:0`
+replaces it, 60 s without a chunk drops it). The server recomputes the SHA-256 of the whole content and
+refuses a mismatch (`mfile-bad-sha`); it never trusts a client `rev`.
+
+### Server -> client
+
+- `mfile.manifest { sessionId, branch, mission: {name, world} | null, allowCode, limits, files: [entry] }`
+  on join (after `session.state`), on `mfile.list`, on a branch switch, a branch merge, a snapshot
+  restore or revert that touched files, on an `allowInit` change and when the mission is set.
+- `mfile.changed { sessionId, branch, ...entry }` to every `mfile` peer of that branch, the author
+  included (it compares the SHA and fetches a merged version).
+- `mfile.refused { path, code, detail }`.
+
+An `entry` is `{ path, sha256, size, rev, by, byName, at, code, mergeable, deleted?, conflicted?,
+conflictWith?, conflictOf? }`. `rev` is a per-session file revision stamped by the server (independent of
+op revisions). Tombstones (`deleted:true`) are listed (the last 64) so a stale local copy is not
+silently resurrected.
+
+### Conflicts: git semantics
+
+Each `put` carries `baseSha`, the version the client last synced for that path (`""` for a new file).
+
+- current == `baseSha`: **fast-forward**, new version.
+- current != `baseSha`, mergeable file: **three-way merge** (diff3, line based; base = the blob of
+  `baseSha`, or empty when unknown, which makes it an add/add). Clean -> new version holding both
+  changes (`merged:true`); every member, the author included, writes it. Overlapping different edits ->
+  a **conflicted** version whose text carries git markers (`<<<<<<< <author of the server version>` /
+  `=======` / `>>>>>>> <author of the incoming version>`), flagged `conflicted:true,
+  conflictWith:[a, b]`. Line endings: the result keeps the CRLF/LF style of the server version; a
+  trailing newline follows the side that changed it. Texts over 1 MiB or 20000 lines are treated as binary.
+- current != `baseSha`, binary file: the current version stays; the incoming one is stored next to it as
+  `<name>.conflict-<author>-<rev>.<ext>` (`conflictOf: <path>`), both flagged conflicted.
+- delete vs modify (either order): the modified version is kept, flagged conflicted.
+- A conflicted file stays flagged until someone puts a version without conflict markers (line-anchored
+  `<<<<<<< `, `=======`, `>>>>>>> `; only checked on a file already flagged, so a file that legitimately
+  contains `=======` is never stuck) or sends `mfile.resolve`: `ours` = the server version before the
+  conflicting write, `theirs` = the incoming one, `both` = union (both sides of every conflicting hunk,
+  no markers; for a binary: the sibling becomes an ordinary file). Nothing is ever dropped silently: both
+  sides stay in the per-path history and, on disk, the extension keeps a local backup.
+- A conflicted **code** file is broken SQF while the markers are in it: the dock and the RPT warn.
+
+### Branches, snapshots, revert
+
+Each branch has its own file table. `branch.create` forks the parent's table and records it as the
+fork point; `branch.switch` answers with that branch's `mfile.manifest` (the extension rewrites the
+folder, backing up local unsynced changes first). `branch.merge` merges files with the same three-way
+merge (base = the source's fork point) after the op merge, and reports `fileConflicts: [path]` in
+`branch.merged` (additive; nothing is merged when the op merge failed). A snapshot records the main table
+(`files: {path: sha256}`); `snapshot.restore` brings the files of the caller's branch back to it;
+`session.revert { to }` brings each file back to its latest version at or before op revision `to` when
+the history still holds it (`filesSkipped` counts those it does not).
+
+### Folder binding (extension)
+
+SQF sends the raw values (`missionName`, `worldName`, `profileName`, `getMissionPath ""`, host or not);
+the extension builds the candidates: the `getMissionPath` folder, then
+`<Documents>\Arma 3[ - Other Profiles\<profile>]\{missions,mpmissions}\<name>.<world>`. It binds a folder
+only if it exists, is not a reparse point, its name is `<name>.<world>` and it contains `mission.sqm`;
+otherwise the state is "waiting for a saved mission". When the `getMissionPath` leaf is `<x>.<world>`,
+`x` is the name. The host's binding is announced with `mfile.mission`. A member is active only when its
+bound folder is the session's `mission` (`<name>.<world>`); otherwise nothing is written and the files
+stay staged on the server (the dock says which name to save as).
+
+### Extension -> SQF (local, never on the wire)
+
+`mfile.note { action, path, by, reason }` with `action` one of `bound`, `written`, `backed-up`, `deleted`,
+`conflict`, `refused`, `sent`, `sent-delete`. It is pushed into the `poll` inbox by the extension only;
+the server never sends it and never accepts it. Details of the extension side (watcher, index, backups,
+atomic writes): `extension/EEM_EXTENSION_SPEC.md`, section "Mission files".

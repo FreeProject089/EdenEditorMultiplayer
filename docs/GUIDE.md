@@ -271,9 +271,37 @@ Chaque membre a **sa** copie (branche). « Travailler sur cette copie » ne dép
 et ne reçoivent pas vos changements. Vous voyez toujours tout le monde, avec la copie de chacun. « Rapporter les changements »
 fusionne une copie dans une autre ; ceux qui travaillent sur la cible les reçoivent en direct.
 
+## Fichiers de mission / Mission files
+
+**FR.** Les fichiers du dossier de la mission enregistrée (`init.sqf`, `initServer.sqf`,
+`initPlayerLocal.sqf`, `description.ext`, `scripts\*.sqf`, `*.hpp`, `stringtable.xml`, images `.paa`
+`.jpg` `.png`, sons `.ogg` `.wss` `.wav`) sont synchronisés entre tous les éditeurs de la session.
+Il faut **enregistrer la mission** (Ctrl+S) sous le même nom que l'hôte : la ligne du panneau dit
+« Fichiers mission : enregistrer en <nom>.<carte> (N) » tant que ce n'est pas fait.
+
+**`mission.sqm` n'est jamais synchronisé** (ni `*.sqm`, `*.bak`, `*.biedi`). Eden garde la mission en
+mémoire et réécrit `mission.sqm` à chaque enregistrement : l'écrire sous un Eden ouvert serait écrasé,
+ou se battrait avec Eden. Et son contenu circule déjà en direct, objet par objet.
+
+Les scripts (`.sqf`, `.ext`, `.hpp`...) ne circulent que si l'hôte a activé le **code** de la session
+(`allowInit`), comme les champs init. Deux personnes qui modifient la même ligne obtiennent un conflit
+façon git (`<<<<<<<` / `=======` / `>>>>>>>`) : corriger le fichier, ou EEM > Fichiers mission. Rien
+n'est perdu : toute version locale remplacée est copiée dans `.eem-backup` dans le dossier de la mission.
+EEM > Mission files > « Sync mission files on / off » coupe la synchro pour vous seul.
+
+**EN.** The files of the saved mission folder (scripts, `description.ext`, `*.hpp`, `stringtable.xml`,
+images, sounds) are synced between every editor of the session. **Save the mission** (Ctrl+S) under the
+host's name: until then the dock line says `Mission files: save as <name>.<world> (N files)`.
+**`mission.sqm` is never synced** (nor `*.sqm`, `*.bak`, `*.biedi`): Eden holds the mission in memory and
+rewrites `mission.sqm` on every save, so writing it under an open Eden would be overwritten or fight Eden,
+and its content already syncs live, object by object. Script files travel only while the host has code
+sync (`allowInit`) on. The same line edited twice gives a git-style conflict: fix the file, or use EEM >
+Mission files. Nothing is lost: any local version that is replaced is copied to `.eem-backup` inside the
+mission folder. EEM > Mission files > "Sync mission files on / off" turns it off for you only.
+
 ## Menu, saves and history export
 
-**The EEM menu** (Eden menu bar): Session, People, Copies, Saves, Export, Edit, View, Help.
+**The EEM menu** (Eden menu bar): Session, People, Copies, Saves, Mission files, Export, Edit, View, Help.
 
 ```
 EEM
@@ -282,6 +310,7 @@ EEM
 +- Copies   Work on my own copy (Ctrl+Shift+C) / Merge my copy back (Ctrl+Shift+M) | Copies list / New copy... / Switch / Merge selected into... / Delete
 +- Saves    Save a version now (Ctrl+Shift+B) / Save a version with a name... / Versions list (Ctrl+Shift+H) / Restore / Preview
 |           | Auto-save > Off, 5, 10, 30 min | Save mission to disk... / Local backup now
++- Mission files  Status / Sync mission files on-off | Conflict: keep the first version / keep the second version / keep both
 +- Export   Export history... (Ctrl+Shift+X) / Open exports folder
 +- Edit     Undo / Redo | Resync from server / Verify sync
 +- View     Show-hide panel (Ctrl+Shift+E) / Command line | Settings page / Notifications / My name... / Server...

@@ -613,6 +613,8 @@ Etat a la version **0.4.5** (tag `v0.4.5` publie le 2026-11-11 ; la 0.4.4 n'a ja
 
 ### Ce qui a ete fait recemment (pour ne pas le refaire)
 
+- **0.4.8** : fichiers du dossier de mission synchronises (scripts, `description.ext`, `stringtable.xml`, images, sons ; jamais `mission.sqm`, deja synchronise en direct) avec une semantique git : blobs par sha256, diff3 a trois voies, marqueurs de conflit, `mfile.resolve`, fichiers par branche. Serveur `server/src/mfiles.ts`, extension 1.5.0 (guetteur 2 s, ecriture atomique, `.eem-backup`), cas `AT102` a `AT105` jamais tournes dans Arma. Selftest extension : `python extension/mfile_selftest.py`.
+
 - **0.4.7** : mode public du serveur (`--public`, jeton admin obligatoire, `PORT`, `server/Dockerfile`, `docs/HOSTING.md`) et reglage « serveur EEM partage » dans l'appli (`publicServerUrl`) ; site restyle (sobre-ui), anglais par defaut, captures en visite guidee. Netlify ne peut pas heberger le serveur (pas de WebSocket) : le choix de l'hebergeur reste a l'utilisateur.
 
 - **0.4.6** (brouillon, rien n'a tourne dans Arma) : ordre de route des waypoints en direct (le serveur pose le rang autoritatif `wpIndex` dans `stampWaypointRank` ; `fn_wpEnsureRank` supprime/recree la fin du parcours ; `fn_wpOrderOps` detecte un reordonnancement local), equipage (`x.crew` d'une unite : `fn_crewRead` / `fn_crewApply`, Eden n'a pas de lien d'equipage), annulation d'une suppression avec `a.*`, groupe et rang, inverses de type / type de waypoint / attribut de mission, restauration de snapshot avec waypoints. Cas `AT98` a `AT101`. Restent : commentaires, calques, liens sans extremite objet/waypoint (raisons dans `docs/TODO.md`). Piege : `fn_atCheck` saute des qu'un 4e argument est une chaine, meme si la condition est vraie.

@@ -108,6 +108,9 @@ call EEM_fnc_hookEvents;
 // reset for a new mission, which then resyncs from scratch.
 missionNamespace setVariable ["EEM_ehMissionNew", add3DENEventHandler ["OnMissionNew", {
     diag_log "[EEM] OnMissionNew - identity, undo stacks and watermark reset";
+    // Mission files (0.4.8): a new mission has no folder yet; the binder says so in the dock.
+    "EEM" callExtension ["mfile.unbind", ["new mission (not saved yet)"]];
+    [] spawn { sleep 2; [] call EEM_fnc_mfileBind; };
     ["mission"] call EEM_fnc_resetSessionState;
     missionNamespace setVariable ["EEM_lastApplied", 0];
     missionNamespace setVariable ["EEM_missingRetry", true];
@@ -115,11 +118,34 @@ missionNamespace setVariable ["EEM_ehMissionNew", add3DENEventHandler ["OnMissio
 }]];
 missionNamespace setVariable ["EEM_ehMissionLoad", add3DENEventHandler ["OnMissionLoad", {
     diag_log "[EEM] OnMissionLoad - identity and undo stacks reset, re-baselining";
+    // Mission files (0.4.8): another folder; bound again once the load has settled.
+    "EEM" callExtension ["mfile.unbind", ["mission loaded"]];
+    [] spawn { sleep 2; [] call EEM_fnc_mfileBind; };
     ["mission"] call EEM_fnc_resetSessionState;
     // K2: content parked earlier may exist in the mission that was just loaded.
     missionNamespace setVariable ["EEM_missingRetry", true];
     missionNamespace setVariable ["EEM_selDirty", true];
 }]];
+// Mission files (0.4.8): a save (or Save As) may create the folder or change its name. The
+// OnMissionSave event name is unmeasured in this engine build, so a watcher of getMissionPath /
+// missionName every 3 s covers the same case; both only call the (idempotent) binder.
+missionNamespace setVariable ["EEM_ehMissionSave", add3DENEventHandler ["OnMissionSave", {
+    diag_log "[EEM] OnMissionSave - mission files: bind the saved folder";
+    [] spawn { sleep 1; [] call EEM_fnc_mfileBind; };
+}]];
+diag_log text format ["[EEM] init3DEN: OnMissionSave handler id=%1", missionNamespace getVariable ["EEM_ehMissionSave", -1]];
+[] spawn {
+    private _k = "";
+    sleep 5;
+    while { missionNamespace getVariable ["EEM_running", false] } do {
+        _k = format ["%1|%2", getMissionPath "", missionName];
+        if (((missionNamespace getVariable ["EEM_joined", false]) isEqualTo true) && {!(_k isEqualTo (missionNamespace getVariable ["EEM_mfBindKey", ""]))}) then {
+            diag_log text format ["[EEM] mission files: mission path changed (%1), binding again", _k];
+            [] call EEM_fnc_mfileBind;
+        };
+        sleep 3;
+    };
+};
 
 // Connect + ONE pump (fn_pump: capture, poll, drain, presence).
 // - EachFrame is the pump (the docs confirm it fires in Eden). It is

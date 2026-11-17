@@ -57,6 +57,8 @@
 #include <ws2tcpip.h>
 #include <winhttp.h>
 #include <bcrypt.h>
+#include <shlobj.h>
+#include <knownfolders.h>
 
 #include <algorithm>
 #include <atomic>
@@ -66,7 +68,10 @@
 #include <cstdio>
 #include <cstring>
 #include <deque>
+#include <functional>
+#include <map>
 #include <mutex>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -76,6 +81,7 @@
 #pragma comment(lib, "winhttp.lib")
 #pragma comment(lib, "bcrypt.lib")
 #pragma comment(lib, "advapi32.lib")
+#pragma comment(lib, "ole32.lib")
 
 namespace eem {
 
@@ -520,6 +526,973 @@ static int tlsRecv(TlsConn *c, std::string &out, int waitMs) {
 }
 
 static std::mutex g_workerMu;   // held for the whole life of a worker: one socket at a time
+// ============================================================================
+// Mission files (0.4.8) - docs/PROTOCOL.md "Mission files"
+// ============================================================================
+// The extension is the component that touches the disk: it binds ONE saved mission folder, watches it
+// (every 2 s: mtime + size, then SHA-256 once a change has been stable for two scans), uploads local
+// changes, writes remote ones atomically, and never destroys local work (a local file that differs from
+// the last synced version is copied to <folder>\.eem-backup\<stamp>\ before it is replaced, and a
+// remote delete MOVES the file there). mission.sqm (and *.sqm, *.bak, *.biedi) is never read, written or
+// sent. SQF only gets short `mfile.note` frames through poll; the transfers never go through SQF.
+//
+// Threads: the socket worker hands every inbound `mfile.*` frame to mfPushFrame (it never reaches the
+// SQF inbox); one mfile thread owns all the state below; RVExtensionArgs only queues commands and reads
+// a status string, so a slow hash or a large write can never stall the game thread.
+
+struct Jv {
+    enum T { Null, Bool, Num, Str, Arr, Obj } t = Null;
+    bool b = false; double n = 0; std::string s;
+    std::vector<Jv> a; std::vector<std::pair<std::string, Jv>> o;
+    const Jv *get(const char *k) const { if (t != Obj) return nullptr; for (auto &p : o) if (p.first == k) return &p.second; return nullptr; }
+    std::string str(const char *k) const { const Jv *v = get(k); return v && v->t == Str ? v->s : std::string(); }
+    long long num(const char *k, long long d) const { const Jv *v = get(k); return v && v->t == Num ? (long long)v->n : d; }
+    bool flag(const char *k) const { const Jv *v = get(k); return v && v->t == Bool && v->b; }
+};
+struct JParser {
+    const std::string &s; size_t i = 0; int depth = 0; bool bad = false;
+    explicit JParser(const std::string &x) : s(x) {}
+    void ws() { while (i < s.size() && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r')) i++; }
+    static void utf8(std::string &o, unsigned cp) {
+        if (cp < 0x80) o += (char)cp;
+        else if (cp < 0x800) { o += (char)(0xC0 | (cp >> 6)); o += (char)(0x80 | (cp & 0x3F)); }
+        else if (cp < 0x10000) { o += (char)(0xE0 | (cp >> 12)); o += (char)(0x80 | ((cp >> 6) & 0x3F)); o += (char)(0x80 | (cp & 0x3F)); }
+        else { o += (char)(0xF0 | (cp >> 18)); o += (char)(0x80 | ((cp >> 12) & 0x3F)); o += (char)(0x80 | ((cp >> 6) & 0x3F)); o += (char)(0x80 | (cp & 0x3F)); }
+    }
+    bool hex4(unsigned &v) {
+        if (i + 4 > s.size()) return false;
+        v = 0;
+        for (int k = 0; k < 4; k++) { char c = s[i++]; v <<= 4;
+            if (c >= '0' && c <= '9') v |= c - '0'; else if (c >= 'a' && c <= 'f') v |= c - 'a' + 10; else if (c >= 'A' && c <= 'F') v |= c - 'A' + 10; else return false; }
+        return true;
+    }
+    bool string(std::string &o) {
+        if (i >= s.size() || s[i] != '"') return false;
+        i++;
+        while (i < s.size()) {
+            char c = s[i++];
+            if (c == '"') return true;
+            if (c != '\\') { o += c; continue; }
+            if (i >= s.size()) return false;
+            char e = s[i++];
+            switch (e) {
+                case '"': o += '"'; break; case '\\': o += '\\'; break; case '/': o += '/'; break;
+                case 'b': o += '\b'; break; case 'f': o += '\f'; break; case 'n': o += '\n'; break;
+                case 'r': o += '\r'; break; case 't': o += '\t'; break;
+                case 'u': { unsigned v; if (!hex4(v)) return false;
+                    if (v >= 0xD800 && v < 0xDC00 && i + 6 <= s.size() && s[i] == '\\' && s[i + 1] == 'u') { i += 2; unsigned w; if (!hex4(w)) return false; v = 0x10000 + ((v - 0xD800) << 10) + (w - 0xDC00); }
+                    utf8(o, v); break; }
+                default: return false;
+            }
+        }
+        return false;
+    }
+    bool value(Jv &v) {
+        if (++depth > 32) { bad = true; return false; }
+        ws();
+        bool ok = false;
+        if (i >= s.size()) ok = false;
+        else if (s[i] == '{') {
+            v.t = Jv::Obj; i++; ws();
+            if (i < s.size() && s[i] == '}') { i++; ok = true; }
+            else for (;;) {
+                ws(); std::string k; if (!string(k)) break;
+                ws(); if (i >= s.size() || s[i] != ':') break; i++;
+                Jv c; if (!value(c)) break;
+                v.o.emplace_back(std::move(k), std::move(c));
+                ws(); if (i < s.size() && s[i] == ',') { i++; continue; }
+                if (i < s.size() && s[i] == '}') { i++; ok = true; }
+                break;
+            }
+        } else if (s[i] == '[') {
+            v.t = Jv::Arr; i++; ws();
+            if (i < s.size() && s[i] == ']') { i++; ok = true; }
+            else for (;;) {
+                Jv c; if (!value(c)) break;
+                v.a.push_back(std::move(c));
+                ws(); if (i < s.size() && s[i] == ',') { i++; continue; }
+                if (i < s.size() && s[i] == ']') { i++; ok = true; }
+                break;
+            }
+        } else if (s[i] == '"') { v.t = Jv::Str; ok = string(v.s); }
+        else if (s.compare(i, 4, "true") == 0) { v.t = Jv::Bool; v.b = true; i += 4; ok = true; }
+        else if (s.compare(i, 5, "false") == 0) { v.t = Jv::Bool; i += 5; ok = true; }
+        else if (s.compare(i, 4, "null") == 0) { i += 4; ok = true; }
+        else {
+            size_t st = i;
+            while (i < s.size() && (strchr("+-0123456789.eE", s[i]) != nullptr)) i++;
+            if (i > st) { v.t = Jv::Num; v.n = atof(s.substr(st, i - st).c_str()); ok = true; }
+        }
+        depth--;
+        return ok;
+    }
+};
+static bool jparse(const std::string &s, Jv &out) { JParser p(s); return p.value(out) && !p.bad; }
+
+static bool b64decode(const std::string &in, std::string &out) {
+    static int T[256]; static bool init = false;
+    if (!init) { for (int k = 0; k < 256; k++) T[k] = -1; const char *A = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"; for (int k = 0; k < 64; k++) T[(unsigned char)A[k]] = k; init = true; }
+    out.clear(); out.reserve(in.size() * 3 / 4);
+    uint32_t acc = 0; int bits = 0;
+    for (char c : in) {
+        if (c == '=') break;
+        int v = T[(unsigned char)c];
+        if (v < 0) return false;
+        acc = (acc << 6) | (uint32_t)v; bits += 6;
+        if (bits >= 8) { bits -= 8; out += (char)((acc >> bits) & 0xFF); }
+    }
+    return true;
+}
+
+// SHA-256 through Windows CNG (bcrypt.lib): no third-party code.
+static std::string sha256hex(const std::string &data) {
+    static BCRYPT_ALG_HANDLE alg = nullptr;
+    static std::mutex m;
+    std::lock_guard<std::mutex> lk(m);
+    if (!alg && BCryptOpenAlgorithmProvider(&alg, BCRYPT_SHA256_ALGORITHM, nullptr, 0) != 0) { alg = nullptr; return ""; }
+    BCRYPT_HASH_HANDLE h = nullptr;
+    if (BCryptCreateHash(alg, &h, nullptr, 0, nullptr, 0, 0) != 0) return "";
+    size_t off = 0;
+    while (off < data.size()) {
+        ULONG n = (ULONG)std::min<size_t>(data.size() - off, 1u << 30);
+        BCryptHashData(h, (PUCHAR)data.data() + off, n, 0);
+        off += n;
+    }
+    UCHAR d[32];
+    BCryptFinishHash(h, d, 32, 0);
+    BCryptDestroyHash(h);
+    static const char *H = "0123456789abcdef";
+    std::string o;
+    for (int k = 0; k < 32; k++) { o += H[d[k] >> 4]; o += H[d[k] & 15]; }
+    return o;
+}
+
+static std::string narrow(const std::wstring &w) {
+    if (w.empty()) return "";
+    int n = WideCharToMultiByte(CP_UTF8, 0, w.data(), (int)w.size(), nullptr, 0, nullptr, nullptr);
+    std::string s((size_t)n, '\0');
+    WideCharToMultiByte(CP_UTF8, 0, w.data(), (int)w.size(), &s[0], n, nullptr, nullptr);
+    return s;
+}
+static std::string lowerA(std::string s) { for (auto &c : s) if (c >= 'A' && c <= 'Z') c = (char)(c + 32); return s; }
+
+// The path rules: same order and same error codes as validatePath in server/src/mfiles.ts.
+// Vectors: tests/mfile_paths.json (server test + extension/mfile_selftest.py).
+struct MfPath { std::string err, detail, key, ext; bool code = false, mergeable = false; };
+static MfPath mfValidatePath(const std::string &p) {
+    MfPath r;
+    auto bad = [&](const char *e, const char *d) { r.err = e; r.detail = d; return r; };
+    if (p.empty()) return bad("mfile-bad-path", "empty");
+    if (p.size() > 200) return bad("mfile-bad-path", "longer than 200");
+    if (p.find('\\') != std::string::npos) return bad("mfile-bad-path", "backslash");
+    if (p[0] == '/') return bad("mfile-bad-path", "absolute");
+    std::vector<std::string> segs;
+    { size_t a = 0; for (;;) { size_t b = p.find('/', a); segs.push_back(p.substr(a, b == std::string::npos ? std::string::npos : b - a)); if (b == std::string::npos) break; a = b + 1; } }
+    if (segs.size() > 8) return bad("mfile-bad-path", "more than 8 segments");
+    static const char *RES[] = { "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8", "com9",
+                                 "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9" };
+    for (const auto &s : segs) {
+        if (s.empty()) return bad("mfile-bad-path", "empty segment");
+        for (unsigned char c : s) {
+            bool ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == ' ' || c == '_' || c == '.' || c == '-';
+            if (!ok) return bad("mfile-bad-path", "character outside [A-Za-z0-9 _.-]");
+        }
+        if (s[0] == '.' || s[0] == ' ') return bad("mfile-bad-path", "segment starts with . or space");
+        if (s.back() == '.' || s.back() == ' ') return bad("mfile-bad-path", "segment ends with . or space");
+        std::string stem = lowerA(s.substr(0, s.find('.')));
+        for (const char *x : RES) if (stem == x) return bad("mfile-bad-path", "reserved device name");
+    }
+    const std::string &name = segs.back();
+    size_t dot = name.rfind('.');
+    if (dot == std::string::npos || dot == 0) return bad("mfile-bad-ext", "no extension");
+    std::string ext = lowerA(name.substr(dot + 1));
+    if (ext == "sqm" || ext == "bak" || ext == "biedi") return bad("mfile-excluded", "never synced (Eden owns it)");
+    static const char *CODE[] = { "sqf", "sqs", "fsm", "ext", "hpp", "h", "cpp", "inc", "cfg", "sqfc" };
+    static const char *TEXT[] = { "xml", "txt", "csv", "json", "html" };
+    static const char *MEDIA[] = { "paa", "jpg", "jpeg", "png", "ogg", "wss", "wav", "rtm" };
+    bool code = false, text = false, media = false;
+    for (const char *x : CODE) if (ext == x) code = true;
+    for (const char *x : TEXT) if (ext == x) text = true;
+    for (const char *x : MEDIA) if (ext == x) media = true;
+    if (!code && !text && !media) return bad("mfile-bad-ext", "not a mission file type EEM syncs");
+    r.key = lowerA(p); r.ext = ext; r.code = code; r.mergeable = (code && ext != "sqfc") || text;
+    return r;
+}
+
+static const size_t kMfChunk = 128u * 1024u;
+static const size_t kMfMaxFile = 8u * 1024u * 1024u;
+
+struct MfRemote { std::string path, sha, by, conflictWith; long long size = 0, rev = 0; bool deleted = false, conflicted = false, code = false; };
+struct MfLocal { std::string path, sha; uint64_t mtime = 0, size = 0; int seen = 0; bool present = true; int missing = 0; };
+struct MfUp { std::string key, path, sha, base, data; size_t n = 0, next = 0; std::chrono::steady_clock::time_point at; bool del = false; };
+struct MfDown { std::string key, path, sha, data; size_t n = 1, next = 0; bool force = false; std::chrono::steady_clock::time_point at; };
+
+static std::mutex g_mfQMu;                      // guards the three queues below and g_mfStatus
+static std::deque<std::string> g_mfFrames;      // inbound mfile.* frames (socket worker -> mfile thread)
+static std::deque<std::vector<std::string>> g_mfCmds;   // commands (game thread -> mfile thread)
+static std::string g_mfStatus = "off|0|0|0|-|-|0|0|-|0";
+static std::condition_variable g_mfCv;
+static std::atomic<bool> g_mfStarted{false};
+static std::atomic<bool> g_mfEnabled{true};
+
+// ---- state owned by the mfile thread ----
+static std::wstring m_folder;                   // bound folder, no trailing backslash ('' = unbound)
+static std::string m_name, m_world, m_profile, m_rawPath, m_bindDetail;
+static bool m_isHost = false;
+static bool m_bindAsked = false;
+static std::string m_sid, m_branch;             // from the last manifest
+static bool m_haveManifest = false, m_allowCode = false, m_missionSet = false;
+static std::string m_srvName, m_srvWorld;
+static bool m_missionLocked = false, m_missionSent = false;
+static std::map<std::string, MfRemote> m_remote;
+static std::map<std::string, std::string> m_idx;   // key -> sha last synced for this folder
+static std::string m_idxSid, m_idxBranch;
+static std::map<std::string, MfLocal> m_scan;
+static std::map<std::string, std::string> m_refused;   // key -> sha refused by the server (no retry until it changes)
+static std::deque<std::string> m_upQ;           // keys to upload
+static std::deque<std::pair<std::string, bool>> m_downQ;   // (key, force)
+static MfUp m_up; static bool m_upBusy = false;
+static MfDown m_down; static bool m_downBusy = false;
+static int m_written = 0, m_backups = 0;
+static std::string m_lastNote;
+static std::chrono::steady_clock::time_point m_lastScan;
+
+static void mfNote(const std::string &action, const std::string &path, const std::string &by, const std::string &reason) {
+    std::string f = "{\"v\":1,\"kind\":\"mfile.note\",\"action\":\"" + jsonEscape(action) + "\",\"path\":\"" + jsonEscape(path) +
+        "\",\"by\":\"" + jsonEscape(by) + "\",\"reason\":\"" + jsonEscape(reason) + "\"}";
+    logLine("MFILE", action + " " + path + (by.empty() ? "" : " by " + by) + (reason.empty() ? "" : " (" + reason + ")"));
+    m_lastNote = action + " " + path;
+    pushInbox(f);
+}
+
+static std::wstring mfAbs(const std::string &rel) {
+    std::wstring w = m_folder + L"\\" + widen(rel);
+    for (auto &c : w) if (c == L'/') c = L'\\';
+    return w;
+}
+static bool isReparse(const std::wstring &p) {
+    DWORD a = GetFileAttributesW(p.c_str());
+    return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_REPARSE_POINT);
+}
+static bool ieqW(const std::wstring &a, const std::wstring &b) { return CompareStringOrdinal(a.c_str(), (int)a.size(), b.c_str(), (int)b.size(), TRUE) == CSTR_EQUAL; }
+
+// Containment: the canonical path must stay under the bound folder, and no existing component may be a
+// reparse point (junction / symlink) that would send a write elsewhere.
+static bool mfContained(const std::string &rel, std::wstring &abs, std::string &why) {
+    MfPath v = mfValidatePath(rel);
+    if (!v.err.empty()) { why = v.err; return false; }
+    if (m_folder.empty()) { why = "not bound"; return false; }
+    abs = mfAbs(rel);
+    wchar_t full[1024]; DWORD n = GetFullPathNameW(abs.c_str(), 1024, full, nullptr);
+    if (n == 0 || n >= 1024) { why = "path too long"; return false; }
+    std::wstring f(full, n);
+    if (!ieqW(f, abs) || f.size() <= m_folder.size() + 1 || !ieqW(f.substr(0, m_folder.size() + 1), m_folder + L"\\")) { why = "outside the mission folder"; return false; }
+    if (isReparse(m_folder)) { why = "mission folder is a reparse point"; return false; }
+    std::wstring cur = m_folder;
+    std::string r2 = rel;
+    size_t a = 0;
+    for (;;) {
+        size_t b = r2.find('/', a);
+        cur += L"\\" + widen(r2.substr(a, b == std::string::npos ? std::string::npos : b - a));
+        if (isReparse(cur)) { why = "reparse point inside the mission folder"; return false; }
+        if (b == std::string::npos) break;
+        a = b + 1;
+    }
+    return true;
+}
+
+static bool readAll(const std::wstring &p, std::string &out, uint64_t cap) {
+    HANDLE h = CreateFileW(p.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    LARGE_INTEGER sz; if (!GetFileSizeEx(h, &sz) || (uint64_t)sz.QuadPart > cap) { CloseHandle(h); return false; }
+    out.resize((size_t)sz.QuadPart);
+    DWORD got = 0; size_t off = 0; bool ok = true;
+    while (off < out.size()) { DWORD want = (DWORD)std::min<size_t>(out.size() - off, 1u << 20); if (!ReadFile(h, &out[off], want, &got, nullptr) || got == 0) { ok = false; break; } off += got; }
+    CloseHandle(h);
+    return ok;
+}
+
+static std::string stampNow() {
+    SYSTEMTIME t; GetLocalTime(&t);
+    char b[32]; sprintf_s(b, "%04d%02d%02d-%02d%02d%02d", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+    return b;
+}
+static bool mkdirsUnder(const std::wstring &dirAbs) {
+    // dirAbs is under m_folder; create each missing component, refusing reparse points.
+    if (dirAbs.size() <= m_folder.size()) return true;
+    std::wstring rest = dirAbs.substr(m_folder.size() + 1), cur = m_folder;
+    size_t a = 0;
+    for (;;) {
+        size_t b = rest.find(L'\\', a);
+        cur += L"\\" + rest.substr(a, b == std::wstring::npos ? std::wstring::npos : b - a);
+        DWORD at = GetFileAttributesW(cur.c_str());
+        if (at == INVALID_FILE_ATTRIBUTES) { if (!CreateDirectoryW(cur.c_str(), nullptr) && GetLastError() != ERROR_ALREADY_EXISTS) return false; }
+        else if ((at & FILE_ATTRIBUTE_REPARSE_POINT) || !(at & FILE_ATTRIBUTE_DIRECTORY)) return false;
+        if (b == std::wstring::npos) break;
+        a = b + 1;
+    }
+    return true;
+}
+// Copy (keep=true) or move the local file into .eem-backup\<stamp>\<rel>.
+static bool mfBackup(const std::string &rel, bool keep) {
+    std::wstring src = mfAbs(rel);
+    std::wstring dst = m_folder + L"\\.eem-backup\\" + widen(stampNow()) + L"\\" + widen(rel);
+    for (auto &c : dst) if (c == L'/') c = L'\\';
+    std::wstring dir = dst.substr(0, dst.find_last_of(L'\\'));
+    if (!mkdirsUnder(dir)) return false;
+    BOOL ok = keep ? CopyFileW(src.c_str(), dst.c_str(), FALSE) : MoveFileExW(src.c_str(), dst.c_str(), MOVEFILE_COPY_ALLOWED | MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+    if (ok) m_backups++;
+    return ok != 0;
+}
+static bool statW(const std::wstring &p, uint64_t &mtime, uint64_t &size) {
+    WIN32_FILE_ATTRIBUTE_DATA d;
+    if (!GetFileAttributesExW(p.c_str(), GetFileExInfoStandard, &d) || (d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) return false;
+    mtime = ((uint64_t)d.ftLastWriteTime.dwHighDateTime << 32) | d.ftLastWriteTime.dwLowDateTime;
+    size = ((uint64_t)d.nFileSizeHigh << 32) | d.nFileSizeLow;
+    return true;
+}
+// temp file in the same directory + MoveFileEx(REPLACE_EXISTING | WRITE_THROUGH), retried on a sharing violation.
+static bool mfAtomicWrite(const std::string &rel, const std::string &data, std::string &why) {
+    std::wstring abs;
+    if (!mfContained(rel, abs, why)) return false;
+    std::wstring dir = abs.substr(0, abs.find_last_of(L'\\'));
+    if (!mkdirsUnder(dir)) { why = "cannot create the folder"; return false; }
+    std::wstring tmp = dir + L"\\.eem-tmp-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(xrnd());
+    HANDLE h = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) { why = "cannot create a temp file"; return false; }
+    size_t off = 0; bool ok = true;
+    while (off < data.size()) { DWORD w = 0, want = (DWORD)std::min<size_t>(data.size() - off, 1u << 20); if (!WriteFile(h, data.data() + off, want, &w, nullptr) || w == 0) { ok = false; break; } off += w; }
+    FlushFileBuffers(h); CloseHandle(h);
+    if (!ok) { DeleteFileW(tmp.c_str()); why = "write failed"; return false; }
+    for (int k = 0; k < 10; k++) {
+        if (MoveFileExW(tmp.c_str(), abs.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return true;
+        DWORD e = GetLastError();
+        if (e != ERROR_SHARING_VIOLATION && e != ERROR_ACCESS_DENIED && e != ERROR_LOCK_VIOLATION) break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    }
+    DeleteFileW(tmp.c_str());
+    why = "the file is locked by another program";
+    return false;
+}
+
+static std::wstring idxFile() {
+    wchar_t la[MAX_PATH * 2] = {0};
+    DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", la, MAX_PATH * 2);
+    if (n == 0 || n >= MAX_PATH * 2 || m_folder.empty()) return L"";
+    std::wstring d = std::wstring(la) + L"\\EEM";
+    CreateDirectoryW(d.c_str(), nullptr);
+    d += L"\\mfiles"; CreateDirectoryW(d.c_str(), nullptr);
+    std::wstring low = m_folder; for (auto &c : low) c = towlower(c);
+    return d + L"\\" + widen(sha256hex(narrow(low)).substr(0, 24)) + L".idx";
+}
+static void idxSave() {
+    std::wstring f = idxFile(); if (f.empty()) return;
+    std::string t = "eem-mfile-index 1\t" + m_idxSid + "\t" + m_idxBranch + "\n";
+    for (auto &p : m_idx) t += p.first + "\t" + p.second + "\n";
+    std::wstring tmp = f + L".tmp";
+    HANDLE h = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return;
+    DWORD w = 0; WriteFile(h, t.data(), (DWORD)t.size(), &w, nullptr); CloseHandle(h);
+    MoveFileExW(tmp.c_str(), f.c_str(), MOVEFILE_REPLACE_EXISTING);
+}
+static void idxLoad() {
+    m_idx.clear(); m_idxSid.clear(); m_idxBranch.clear();
+    std::string t;
+    if (!readAll(idxFile(), t, 4u * 1024u * 1024u)) return;
+    size_t a = 0; bool first = true;
+    while (a < t.size()) {
+        size_t b = t.find('\n', a); std::string line = t.substr(a, b == std::string::npos ? std::string::npos : b - a);
+        a = b == std::string::npos ? t.size() : b + 1;
+        size_t x = line.find('\t'); if (x == std::string::npos) continue;
+        if (first) { first = false; size_t y = line.find('\t', x + 1); if (line.compare(0, x, "eem-mfile-index 1") != 0 || y == std::string::npos) return;
+            m_idxSid = line.substr(x + 1, y - x - 1); m_idxBranch = line.substr(y + 1); continue; }
+        std::string k = line.substr(0, x), v = line.substr(x + 1);
+        if (mfValidatePath(k).err.empty() && v.size() == 64) m_idx[k] = v;
+    }
+}
+
+static void mfSendFrame(const std::string &f) { pushOutbox(f); }
+
+static std::string urlDecodeLower(const std::string &in) {
+    std::string o;
+    for (size_t k = 0; k < in.size(); k++) {
+        if (in[k] == '%' && k + 2 < in.size() && isxdigit((unsigned char)in[k + 1]) && isxdigit((unsigned char)in[k + 2])) { o += (char)strtol(in.substr(k + 1, 2).c_str(), nullptr, 16); k += 2; }
+        else o += in[k];
+    }
+    return lowerA(o);
+}
+static bool sameMission(const std::string &n1, const std::string &w1, const std::string &n2, const std::string &w2) {
+    return urlDecodeLower(n1) == urlDecodeLower(n2) && lowerA(w1) == lowerA(w2);
+}
+static bool mfActive() {
+    return g_mfEnabled.load() && !m_folder.empty() && m_haveManifest && m_missionSet && !m_missionLocked &&
+        sameMission(m_srvName, m_srvWorld, m_name, m_world);
+}
+
+// Scan the bound folder (depth <= 8, no dot folders, no reparse points). Hashes a file only once its
+// mtime and size were the same on two scans in a row.
+static void mfScan() {
+    if (m_folder.empty()) return;
+    for (auto &p : m_scan) p.second.present = false;
+    int budget = 4000;
+    bool complete = true;
+    std::function<void(const std::wstring &, const std::string &, int)> walk = [&](const std::wstring &dir, const std::string &rel, int depth) {
+        if (depth > 8) return;
+        if (budget <= 0) { complete = false; return; }
+        WIN32_FIND_DATAW fd;
+        HANDLE h = FindFirstFileW((dir + L"\\*").c_str(), &fd);
+        if (h == INVALID_HANDLE_VALUE) { complete = false; return; }
+        do {
+            if (--budget <= 0) { complete = false; break; }
+            std::wstring n = fd.cFileName;
+            if (n == L"." || n == L".." || n[0] == L'.') continue;
+            if (fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) continue;
+            std::string nn = narrow(n);
+            std::string r = rel.empty() ? nn : rel + "/" + nn;
+            if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) { walk(dir + L"\\" + n, r, depth + 1); continue; }
+            MfPath v = mfValidatePath(r);
+            if (!v.err.empty()) continue;
+            uint64_t mt = ((uint64_t)fd.ftLastWriteTime.dwHighDateTime << 32) | fd.ftLastWriteTime.dwLowDateTime;
+            uint64_t sz = ((uint64_t)fd.nFileSizeHigh << 32) | fd.nFileSizeLow;
+            MfLocal &L = m_scan[v.key];
+            if (L.path.empty() || L.mtime != mt || L.size != sz) { L.path = r; L.mtime = mt; L.size = sz; L.sha.clear(); L.seen = 0; }
+            L.present = true; L.missing = 0;
+            L.seen++;
+        } while (FindNextFileW(h, &fd));
+        FindClose(h);
+    };
+    walk(m_folder, "", 1);
+    for (auto it = m_scan.begin(); it != m_scan.end();) {
+        if (!it->second.present) {
+            if (!complete) { it->second.present = true; ++it; continue; }   // not seen is not missing
+            it->second.missing++;
+            if (it->second.missing > 2) { it = m_scan.erase(it); continue; }
+        }
+        ++it;
+    }
+}
+static bool mfHash(MfLocal &L) {
+    if (!L.sha.empty()) return true;
+    if (L.size > kMfMaxFile) return false;
+    std::string d;
+    if (!readAll(mfAbs(L.path), d, kMfMaxFile)) return false;
+    L.sha = sha256hex(d);
+    return !L.sha.empty();
+}
+static bool queuedUp(const std::string &k) { if (m_upBusy && m_up.key == k) return true; for (auto &x : m_upQ) if (x == k) return true; return false; }
+static bool queuedDown(const std::string &k) { if (m_downBusy && m_down.key == k) return true; for (auto &x : m_downQ) if (x.first == k) return true; return false; }
+static void enqUp(const std::string &k) { if (!queuedUp(k)) m_upQ.push_back(k); }
+static void enqDown(const std::string &k, bool force) { if (!queuedDown(k)) m_downQ.push_back({k, force}); }
+
+static void mfDeleteLocal(const std::string &key, const std::string &by) {
+    auto it = m_scan.find(key);
+    if (it == m_scan.end() || !it->second.present) { m_idx.erase(key); return; }
+    std::wstring abs; std::string why;
+    std::string path = it->second.path;
+    if (!mfContained(path, abs, why)) { mfNote("refused", path, by, why); return; }
+    if (mfBackup(path, false)) { mfNote("deleted", path, by, "moved to .eem-backup"); m_scan.erase(it); m_idx.erase(key); idxSave(); }
+    else mfNote("refused", path, by, "could not move it to .eem-backup (locked?)");
+}
+
+// One path, git-like: see docs/PROTOCOL.md. force = branch switch (the folder takes the branch's files).
+static void mfReconcile(const std::string &key, bool force) {
+    auto ri = m_remote.find(key);
+    auto li = m_scan.find(key);
+    MfLocal *L = (li != m_scan.end() && li->second.present) ? &li->second : nullptr;
+    if (L && !mfHash(*L)) return;          // unreadable or too large: next scan
+    auto ii = m_idx.find(key);
+    const std::string I = ii == m_idx.end() ? std::string() : ii->second;
+    bool code = ri != m_remote.end() ? ri->second.code : (L ? mfValidatePath(L->path).code : false);
+    if (code && !m_allowCode) return;      // held: code files need allowInit
+    if (ri != m_remote.end() && !ri->second.deleted) {
+        const MfRemote &R = ri->second;
+        if (L && L->sha == R.sha) { if (I != R.sha) { m_idx[key] = R.sha; idxSave(); } return; }
+        if (!L) { if (!force && !I.empty() && I == R.sha) enqUp(key); else enqDown(key, true); return; }
+        if (force) { enqDown(key, true); return; }
+        if (!I.empty() && L->sha == I) { enqDown(key, false); return; }
+        if (!I.empty()) { enqUp(key); return; }
+        enqDown(key, true);
+        return;
+    }
+    if (ri != m_remote.end()) {            // tombstone
+        if (!L) { if (!I.empty()) { m_idx.erase(key); idxSave(); } return; }
+        if (force || (!I.empty() && L->sha == I)) { mfDeleteLocal(key, ri->second.by); return; }
+        enqUp(key);                        // modified locally since: the server keeps it, flagged (delete vs modify)
+        return;
+    }
+    if (!L) { if (!I.empty()) { m_idx.erase(key); idxSave(); } return; }
+    if (force) { mfDeleteLocal(key, ""); return; }   // not on the branch we switch to
+    // Not in the session (not even as a tombstone): sent again, never deleted. A deletion always arrives as a
+    // tombstone (mfile.changed deleted:true, or the last 64 of them in the manifest); an entry that is simply
+    // absent may be a session re-created with the same id, or a server whose data was wiped, and treating that
+    // as "deleted there" would empty the folder.
+    enqUp(key);
+}
+static void mfReconcileAll(bool force) {
+    std::set<std::string> keys;
+    for (auto &p : m_remote) keys.insert(p.first);
+    for (auto &p : m_scan) if (p.second.present) keys.insert(p.first);
+    for (auto &k : keys) mfReconcile(k, force);
+}
+
+static void mfStartUpload() {
+    while (!m_upBusy && !m_upQ.empty()) {
+        std::string key = m_upQ.front(); m_upQ.pop_front();
+        auto li = m_scan.find(key);
+        auto ri = m_remote.find(key);
+        auto ii = m_idx.find(key);
+        std::string base = ii == m_idx.end() ? std::string() : ii->second;
+        MfUp u; u.key = key; u.at = std::chrono::steady_clock::now();
+        if (li == m_scan.end() || !li->second.present) {
+            // a local delete of a synced file
+            if (base.empty() || ri == m_remote.end() || ri->second.deleted) continue;
+            if (ri->second.sha != base) { enqDown(key, false); continue; }   // changed remotely meanwhile: take it
+            { uint64_t mt0, sz0; if (statW(mfAbs(ri->second.path), mt0, sz0)) { logLine("MFILE", "delete of " + ri->second.path + " not sent: the file is still on disk"); continue; } }
+            u.del = true; u.path = ri->second.path; u.base = base;
+            mfSendFrame("{\"v\":1,\"kind\":\"mfile.del\",\"sessionId\":\"" + jsonEscape(m_sid) + "\",\"path\":\"" + jsonEscape(u.path) + "\",\"baseSha\":\"" + base + "\"}");
+            m_up = u; m_upBusy = true;
+            logLine("MFILE", "del " + u.path);
+            return;
+        }
+        MfPath v = mfValidatePath(li->second.path);
+        if (!v.err.empty()) continue;
+        if (v.code && !m_allowCode) continue;
+        std::string data;
+        if (!readAll(mfAbs(li->second.path), data, kMfMaxFile)) { mfNote("refused", li->second.path, "", "unreadable or larger than 8 MiB"); continue; }
+        u.sha = sha256hex(data);
+        // u.sha == base is NOT skipped: with no live entry on the server (a re-created session) it must be sent again
+        if (u.sha == base && ri != m_remote.end() && !ri->second.deleted) { if (ri->second.sha != base) enqDown(key, false); continue; }   // unchanged here: nothing to send
+        if (ri != m_remote.end() && !ri->second.deleted && ri->second.sha == u.sha) { m_idx[key] = u.sha; idxSave(); continue; }
+        auto rf = m_refused.find(key);
+        if (rf != m_refused.end() && rf->second == u.sha) continue;
+        u.path = li->second.path; u.base = base; u.data = std::move(data);
+        u.n = u.data.empty() ? 1 : (u.data.size() + kMfChunk - 1) / kMfChunk;
+        u.next = 0;
+        m_up = std::move(u); m_upBusy = true;
+        logLine("MFILE", "put " + m_up.path + " bytes=" + std::to_string(m_up.data.size()) + " chunks=" + std::to_string(m_up.n));
+        // first chunk; the next one leaves on the server's ack (pacing: never more than one in flight)
+        size_t s = 0, e = std::min<size_t>(m_up.data.size(), kMfChunk);
+        mfSendFrame("{\"v\":1,\"kind\":\"mfile.put\",\"sessionId\":\"" + jsonEscape(m_sid) + "\",\"path\":\"" + jsonEscape(m_up.path) +
+            "\",\"sha256\":\"" + m_up.sha + "\",\"size\":" + std::to_string(m_up.data.size()) + ",\"baseSha\":\"" + m_up.base +
+            "\",\"enc\":\"base64\",\"i\":0,\"n\":" + std::to_string(m_up.n) + ",\"data\":\"" + base64((const uint8_t *)m_up.data.data() + s, e - s) + "\"}");
+        m_up.next = 1;
+        return;
+    }
+}
+static void mfSendChunk() {
+    size_t s = m_up.next * kMfChunk, e = std::min<size_t>(m_up.data.size(), s + kMfChunk);
+    mfSendFrame("{\"v\":1,\"kind\":\"mfile.put\",\"sessionId\":\"" + jsonEscape(m_sid) + "\",\"path\":\"" + jsonEscape(m_up.path) +
+        "\",\"sha256\":\"" + m_up.sha + "\",\"size\":" + std::to_string(m_up.data.size()) + ",\"baseSha\":\"" + m_up.base +
+        "\",\"enc\":\"base64\",\"i\":" + std::to_string(m_up.next) + ",\"n\":" + std::to_string(m_up.n) + ",\"data\":\"" + base64((const uint8_t *)m_up.data.data() + s, e - s) + "\"}");
+    m_up.next++; m_up.at = std::chrono::steady_clock::now();
+}
+static void mfRequestChunk() {
+    mfSendFrame("{\"v\":1,\"kind\":\"mfile.get\",\"sessionId\":\"" + jsonEscape(m_sid) + "\",\"path\":\"" + jsonEscape(m_down.path) +
+        "\",\"sha256\":\"" + m_down.sha + "\",\"i\":" + std::to_string(m_down.next) + "}");
+    m_down.at = std::chrono::steady_clock::now();
+}
+static void mfStartDownload() {
+    while (!m_downBusy && !m_downQ.empty()) {
+        auto job = m_downQ.front(); m_downQ.pop_front();
+        auto ri = m_remote.find(job.first);
+        if (ri == m_remote.end() || ri->second.deleted) continue;
+        if (ri->second.code && !m_allowCode) continue;
+        MfDown d; d.key = job.first; d.path = ri->second.path; d.sha = ri->second.sha; d.force = job.second; d.next = 0; d.n = 1;
+        m_down = d; m_downBusy = true;
+        mfRequestChunk();
+        return;
+    }
+}
+static void mfFinishDownload() {
+    m_downBusy = false;
+    if (sha256hex(m_down.data) != m_down.sha) { mfNote("refused", m_down.path, "", "content does not match its sha256"); return; }
+    auto ri = m_remote.find(m_down.key);
+    const std::string by = ri != m_remote.end() ? ri->second.by : std::string();
+    std::wstring abs; std::string why;
+    if (!mfContained(m_down.path, abs, why)) { mfNote("refused", m_down.path, by, why); return; }
+    // What is on disk NOW (it may have changed since the download was queued).
+    uint64_t mt = 0, sz = 0;
+    bool exists = statW(abs, mt, sz);
+    std::string localSha;
+    if (exists) { std::string cur; if (readAll(abs, cur, kMfMaxFile + 1)) localSha = sha256hex(cur); else localSha = "?"; }
+    auto ii = m_idx.find(m_down.key);
+    std::string I = ii == m_idx.end() ? std::string() : ii->second;
+    if (exists && localSha == m_down.sha) { m_idx[m_down.key] = m_down.sha; idxSave(); return; }
+    if (exists && !m_down.force && !I.empty() && localSha != I) { enqUp(m_down.key); return; }   // local edits: let the server merge them
+    bool backed = false;
+    if (exists && localSha != I) {
+        if (!mfBackup(m_down.path, true)) { mfNote("refused", m_down.path, by, "could not back up the local version"); return; }
+        backed = true;
+    }
+    if (!mfAtomicWrite(m_down.path, m_down.data, why)) { mfNote("refused", m_down.path, by, why); return; }
+    m_idx[m_down.key] = m_down.sha; idxSave();
+    MfLocal &L = m_scan[m_down.key];
+    L.path = m_down.path; L.sha = m_down.sha; L.present = true; L.missing = 0; L.seen = 2;
+    statW(abs, L.mtime, L.size);
+    m_written++;
+    bool conflicted = ri != m_remote.end() && ri->second.conflicted;
+    if (backed) mfNote("backed-up", m_down.path, by, "your version is in .eem-backup");
+    mfNote("written", m_down.path, by, conflicted ? (ri->second.code ? "CONFLICT markers in a code file" : "conflict") : "");
+}
+
+static void mfApplyEntry(const Jv &e) {
+    std::string p = e.str("path");
+    MfPath v = mfValidatePath(p);
+    if (!v.err.empty()) return;
+    MfRemote r;
+    r.path = p; r.sha = e.str("sha256"); r.size = e.num("size", 0); r.rev = e.num("rev", 0);
+    r.by = e.str("byName"); if (r.by.empty()) r.by = e.str("by");
+    r.deleted = e.flag("deleted"); r.conflicted = e.flag("conflicted"); r.code = v.code;
+    const Jv *cw = e.get("conflictWith");
+    if (cw && cw->t == Jv::Arr) for (auto &x : cw->a) if (x.t == Jv::Str) r.conflictWith += (r.conflictWith.empty() ? "" : ", ") + x.s;
+    if (r.sha.size() != 64 && !r.deleted) return;
+    m_remote[v.key] = r;
+}
+
+static void mfStatusUpdate() {
+    std::string st;
+    std::string conflict, conflictCode = "0";
+    int conflicts = 0, synced = 0;
+    for (auto &p : m_remote) {
+        if (p.second.conflicted && !p.second.deleted) { conflicts++; if (conflict.empty()) { conflict = p.second.path + " (" + p.second.conflictWith + ")"; conflictCode = p.second.code ? "1" : "0"; } }
+        auto ii = m_idx.find(p.first);
+        if (!p.second.deleted && ii != m_idx.end() && ii->second == p.second.sha) synced++;
+    }
+    std::string mission = m_srvName.empty() ? "" : m_srvName + "." + m_srvWorld;
+    if (!g_mfEnabled.load()) st = "disabled";
+    else if (!g_wsUp.load()) st = "off";
+    else if (!m_haveManifest) st = m_bindAsked ? "no-server" : "off";
+    else if (m_folder.empty()) st = "waiting-save";
+    else if (m_missionLocked) st = "locked";
+    else if (!m_missionSet) st = "waiting-host";
+    else if (!sameMission(m_srvName, m_srvWorld, m_name, m_world)) st = "wrong-mission";
+    else if (m_upBusy || m_downBusy || !m_upQ.empty() || !m_downQ.empty()) st = "syncing";
+    else st = "synced";
+    size_t pending = m_upQ.size() + m_downQ.size() + (m_upBusy ? 1 : 0) + (m_downBusy ? 1 : 0);
+    // Never an empty field ("-" instead): SQF splitString drops empty fields.
+    auto fld = [](std::string v) { for (auto &c : v) if (c == '|') c = '/'; return v.empty() ? std::string("-") : v; };
+    int total = 0;
+    for (auto &p : m_remote) if (!p.second.deleted) total++;
+    std::string out = st + "|" + std::to_string(synced) + "|" + std::to_string(pending) + "|" + std::to_string(conflicts) + "|" + fld(mission) + "|" + fld(conflict) + "|" + conflictCode + "|" + (m_allowCode ? "1" : "0") + "|" + fld(m_bindDetail) + "|" + std::to_string(total);
+    for (auto &c : out) if (c == '"' || c == '\n' || c == '\r') c = ' ';
+    std::lock_guard<std::mutex> lk(g_mfQMu);
+    g_mfStatus = out;
+}
+
+static void mfResetSession() {
+    m_sid.clear(); m_branch.clear(); m_haveManifest = false; m_missionSet = false; m_srvName.clear(); m_srvWorld.clear();
+    m_missionLocked = false; m_missionSent = false; m_remote.clear(); m_refused.clear();
+    m_upQ.clear(); m_downQ.clear(); m_upBusy = false; m_downBusy = false; m_up = MfUp(); m_down = MfDown();
+}
+
+static void mfMaybeAnnounceMission() {
+    if (!m_isHost || m_folder.empty() || !m_haveManifest || m_missionSent) return;
+    if (m_missionSet && sameMission(m_srvName, m_srvWorld, m_name, m_world)) return;
+    m_missionSent = true;
+    mfSendFrame("{\"v\":1,\"kind\":\"mfile.mission\",\"sessionId\":\"" + jsonEscape(m_sid) + "\",\"name\":\"" + jsonEscape(m_name) + "\",\"world\":\"" + jsonEscape(m_world) + "\"}");
+    logLine("MFILE", "announce mission " + m_name + "." + m_world);
+}
+
+// The folder index belongs to one session and one branch. Another session: its entries say nothing about
+// this one (cleared, so a differing file is backed up before it is replaced). Another branch of the same
+// session: the folder must take that branch's files (returns true = forced reconcile).
+static bool mfAdoptIndex() {
+    if (m_folder.empty() || !m_haveManifest) return false;
+    if (m_idxSid != m_sid) { m_idx.clear(); m_idxSid = m_sid; m_idxBranch = m_branch; idxSave(); return false; }
+    if (m_idxBranch != m_branch) { m_upQ.clear(); m_downQ.clear(); m_upBusy = false; m_downBusy = false; m_idxBranch = m_branch; idxSave(); return true; }
+    return false;
+}
+static void mfOnManifest(const Jv &m) {
+    std::string sid = m.str("sessionId"), branch = m.str("branch");
+    if (sid.empty()) return;
+    if (sid != m_sid) { mfResetSession(); m_sid = sid; }
+    m_haveManifest = true;
+    m_allowCode = m.flag("allowCode");
+    const Jv *mi = m.get("mission");
+    m_missionSet = mi && mi->t == Jv::Obj;
+    m_srvName = m_missionSet ? mi->str("name") : ""; m_srvWorld = m_missionSet ? mi->str("world") : "";
+    if (m_missionSet && sameMission(m_srvName, m_srvWorld, m_name, m_world)) m_missionLocked = false;
+    m_remote.clear();
+    const Jv *fs = m.get("files");
+    if (fs && fs->t == Jv::Arr) for (auto &e : fs->a) mfApplyEntry(e);
+    m_branch = branch.empty() ? "main" : branch;
+    mfMaybeAnnounceMission();
+    if (!mfActive()) return;
+    bool force = mfAdoptIndex();
+    mfScan();
+    mfReconcileAll(force);
+}
+
+static void mfOnFrame(const std::string &raw) {
+    Jv m;
+    if (!jparse(raw, m) || m.t != Jv::Obj) return;
+    std::string kind = m.str("kind");
+    if (kind == "mfile.manifest") { logLine("MFILE", "manifest files=" + std::to_string(m.get("files") && m.get("files")->t == Jv::Arr ? m.get("files")->a.size() : 0)); mfOnManifest(m); return; }
+    if (!m_haveManifest || m.str("sessionId") != m_sid) return;
+    if (kind == "mfile.changed") {
+        if (m.str("branch") != m_branch) return;
+        mfApplyEntry(m);
+        MfPath v = mfValidatePath(m.str("path"));
+        if (!v.err.empty()) return;
+        if (m.flag("conflicted") && !m.flag("deleted")) mfNote("conflict", m.str("path"), m.str("byName"), v.code ? "code file: conflict markers break the script until resolved" : "resolve with the EEM menu or edit the file");
+        if (mfActive()) { auto li = m_scan.find(v.key); if (li != m_scan.end()) { uint64_t mt, sz; if (!statW(mfAbs(li->second.path), mt, sz) || mt != li->second.mtime || sz != li->second.size) { li->second.sha.clear(); li->second.mtime = mt; li->second.size = sz; } } mfReconcile(v.key, false); }
+        return;
+    }
+    if (kind == "mfile.ack") {
+        if (!m_upBusy || lowerA(m.str("path")) != m_up.key) return;
+        if (!m.flag("done")) { if (m_up.next < m_up.n && m.num("i", -1) == (long long)m_up.next - 1) mfSendChunk(); return; }
+        m_upBusy = false;
+        if (m_up.del) { m_idx.erase(m_up.key); m_scan.erase(m_up.key); }
+        else m_idx[m_up.key] = m_up.sha;
+        idxSave();
+        mfNote(m_up.del ? "sent-delete" : "sent", m_up.path, "", m.flag("conflicted") ? "conflict" : (m.flag("merged") ? "merged" : ""));
+        m_up = MfUp();
+        return;
+    }
+    if (kind == "mfile.data") {
+        if (!m_downBusy || lowerA(m.str("path")) != m_down.key || m.str("sha256") != m_down.sha) return;
+        if (m.num("i", -1) != (long long)m_down.next) return;
+        std::string part;
+        if (!b64decode(m.str("data"), part)) { m_downBusy = false; mfNote("refused", m_down.path, "", "bad data"); return; }
+        m_down.data += part;
+        m_down.n = (size_t)std::max<long long>(1, m.num("n", 1));
+        m_down.next++;
+        if (m_down.data.size() > kMfMaxFile) { m_downBusy = false; mfNote("refused", m_down.path, "", "larger than 8 MiB"); return; }
+        if (m_down.next < m_down.n) { mfRequestChunk(); return; }
+        mfFinishDownload();
+        return;
+    }
+    if (kind == "mfile.refused") {
+        std::string code = m.str("code"), p = m.str("path");
+        if (code == "mfile-mission-locked") { m_missionLocked = true; mfNote("refused", "", "", m.str("detail")); return; }
+        std::string k = lowerA(p);
+        if (m_upBusy && k == m_up.key) { if (!m_up.del) m_refused[k] = m_up.sha; m_upBusy = false; m_up = MfUp(); }
+        if (m_downBusy && k == m_down.key) { m_downBusy = false; m_down = MfDown(); }
+        mfNote("refused", p, "", code + (m.str("detail").empty() ? "" : ": " + m.str("detail")));
+        return;
+    }
+}
+
+// Candidates for the folder of the open Eden mission: getMissionPath first, then the profile folders.
+static std::vector<std::wstring> mfCandidates() {
+    std::vector<std::wstring> c;
+    std::string raw = m_rawPath;
+    while (!raw.empty() && (raw.back() == '\\' || raw.back() == '/')) raw.pop_back();
+    if (raw.size() > 12 && lowerA(raw.substr(raw.size() - 11)) == "mission.sqm") { raw = raw.substr(0, raw.size() - 11); while (!raw.empty() && (raw.back() == '\\' || raw.back() == '/')) raw.pop_back(); }
+    if (!raw.empty()) c.push_back(widen(raw));
+    std::wstring docs;
+    wchar_t ov[MAX_PATH * 2] = {0};
+    DWORD n = GetEnvironmentVariableW(L"EEM_DOCUMENTS", ov, MAX_PATH * 2);   // test hook
+    if (n > 0 && n < MAX_PATH * 2) docs = ov;
+    else { PWSTR p = nullptr; if (SHGetKnownFolderPath(FOLDERID_Documents, 0, nullptr, &p) == S_OK && p) { docs = p; } if (p) CoTaskMemFree(p); }
+    if (docs.empty()) return c;
+    auto enc = [](const std::string &s) { std::string o; for (unsigned char ch : s) { if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '-' || ch == '.') o += (char)ch; else { char b[4]; sprintf_s(b, "%%%02X", ch); o += b; } } return o; };
+    std::vector<std::string> leaves = { m_name + "." + m_world };
+    if (enc(m_name) != m_name) leaves.push_back(enc(m_name) + "." + m_world);
+    std::vector<std::wstring> roots = { docs + L"\\Arma 3" };
+    if (!m_profile.empty()) {
+        roots.push_back(docs + L"\\Arma 3 - Other Profiles\\" + widen(m_profile));
+        if (enc(m_profile) != m_profile) roots.push_back(docs + L"\\Arma 3 - Other Profiles\\" + widen(enc(m_profile)));
+    }
+    for (auto &r : roots) for (const wchar_t *sub : { L"\\missions\\", L"\\mpmissions\\" }) for (auto &l : leaves) c.push_back(r + sub + widen(l));
+    return c;
+}
+static void mfBind() {
+    m_folder.clear(); m_scan.clear();
+    std::vector<std::wstring> cand = mfCandidates();
+    std::vector<std::string> leaves = { lowerA(m_name + "." + m_world) };
+    int tried = 0;
+    if (m_name.empty() || m_world.empty() || lowerA(m_name).rfind("tempmission", 0) == 0) {
+        m_bindDetail = "the mission is not saved yet";
+        logLine("MFILE", "bind: no saved mission (name='" + m_name + "' world='" + m_world + "')");
+        return;
+    }
+    for (auto &w : cand) {
+        tried++;
+        DWORD a = GetFileAttributesW(w.c_str());
+        std::string why;
+        if (a == INVALID_FILE_ATTRIBUTES || !(a & FILE_ATTRIBUTE_DIRECTORY)) why = "missing";
+        else if (a & FILE_ATTRIBUTE_REPARSE_POINT) why = "reparse point";
+        else {
+            std::wstring leaf = w.substr(w.find_last_of(L"\\/") + 1);
+            std::string ll = lowerA(narrow(leaf));
+            bool leafOk = false;
+            for (auto &l : leaves) if (ll == l) leafOk = true;
+            // the URL-encoded spelling of the same name is accepted too (unmeasured which one Eden uses)
+            if (!leafOk) { std::string dec; for (size_t k = 0; k < ll.size(); k++) { if (ll[k] == '%' && k + 2 < ll.size()) { dec += (char)strtol(ll.substr(k + 1, 2).c_str(), nullptr, 16); k += 2; } else dec += ll[k]; } leafOk = (dec == leaves[0]); }
+            uint64_t mt, sz;
+            if (!leafOk) why = "folder name is not <mission>.<world>";
+            else if (!statW(w + L"\\mission.sqm", mt, sz)) why = "no mission.sqm";
+            else { m_folder = w; while (!m_folder.empty() && (m_folder.back() == L'\\' || m_folder.back() == L'/')) m_folder.pop_back(); }
+        }
+        logLine("MFILE", "bind candidate " + narrow(w) + " -> " + (m_folder.empty() ? why : "BOUND"));
+        if (!m_folder.empty()) break;
+    }
+    if (m_folder.empty()) { m_bindDetail = "no saved mission folder found (" + std::to_string(tried) + " places tried)"; return; }
+    m_bindDetail = narrow(m_folder);
+    {
+        std::string leaf = narrow(m_folder.substr(m_folder.find_last_of(L"\\/") + 1));
+        std::string suf = "." + lowerA(m_world);
+        if (leaf.size() > suf.size() && lowerA(leaf.substr(leaf.size() - suf.size())) == suf) m_name = leaf.substr(0, leaf.size() - suf.size());
+    }
+    idxLoad();
+    mfAdoptIndex();
+    mfNote("bound", "", "", narrow(m_folder));
+}
+
+static void mfThread() {
+    m_lastScan = std::chrono::steady_clock::now();
+    for (;;) {
+        std::deque<std::string> frames;
+        std::deque<std::vector<std::string>> cmds;
+        {
+            std::unique_lock<std::mutex> lk(g_mfQMu);
+            g_mfCv.wait_for(lk, std::chrono::milliseconds(250), [] { return !g_mfFrames.empty() || !g_mfCmds.empty(); });
+            frames.swap(g_mfFrames); cmds.swap(g_mfCmds);
+        }
+        for (auto &c : cmds) {
+            if (c.empty()) continue;
+            if (c[0] == "bind" && c.size() >= 6) {
+                const std::string oldName = m_name, oldWorld = m_world;
+                m_name = c[1]; m_world = c[2]; m_profile = c[3]; m_rawPath = c[4]; m_isHost = c[5] == "1"; m_bindAsked = true;
+                {
+                    // getMissionPath ends in <name>.<world> for a saved mission: that name wins over missionName,
+                    // whose value in Eden is unmeasured (it may be the briefing name, or tempMissionSP).
+                    std::string r = m_rawPath;
+                    while (!r.empty() && (r.back() == '\\' || r.back() == '/')) r.pop_back();
+                    if (r.size() > 12 && lowerA(r.substr(r.size() - 11)) == "mission.sqm") { r = r.substr(0, r.size() - 11); while (!r.empty() && (r.back() == '\\' || r.back() == '/')) r.pop_back(); }
+                    size_t sl = r.find_last_of("\\/");
+                    std::string leaf = sl == std::string::npos ? r : r.substr(sl + 1);
+                    std::string suf = "." + lowerA(m_world);
+                    if (!m_world.empty() && leaf.size() > suf.size() && lowerA(leaf.substr(leaf.size() - suf.size())) == suf) {
+                        std::string nm = leaf.substr(0, leaf.size() - suf.size());
+                        if (nm != m_name) { logLine("MFILE", "mission name from getMissionPath: '" + nm + "' (missionName said '" + m_name + "')"); m_name = nm; }
+                    }
+                }
+                bool same = sameMission(oldName, oldWorld, m_name, m_world) && !m_folder.empty();
+                logLine("MFILE", "bind request name='" + m_name + "' world='" + m_world + "' profile='" + m_profile + "' getMissionPath='" + m_rawPath + "' host=" + c[5]);
+                if (!same) { m_missionSent = false; m_missionLocked = false; m_upQ.clear(); m_downQ.clear(); m_upBusy = false; m_downBusy = false; mfBind(); }
+                if (m_haveManifest) { mfMaybeAnnounceMission(); if (mfActive()) { mfScan(); mfReconcileAll(false); } }
+                else if (!m_sid.empty() && g_wsUp.load()) mfSendFrame("{\"v\":1,\"kind\":\"mfile.list\",\"sessionId\":\"" + jsonEscape(m_sid) + "\"}");
+            } else if (c[0] == "unbind") {
+                m_folder.clear(); m_scan.clear(); m_idx.clear(); m_upQ.clear(); m_downQ.clear(); m_upBusy = false; m_downBusy = false; m_bindAsked = false;
+                m_bindDetail = c.size() > 1 ? c[1] : "";
+                logLine("MFILE", "unbind " + m_bindDetail);
+            } else if (c[0] == "reset") {
+                mfResetSession();
+            } else if (c[0] == "enable") {
+                if (g_mfEnabled.load() && m_haveManifest) mfSendFrame("{\"v\":1,\"kind\":\"mfile.list\",\"sessionId\":\"" + jsonEscape(m_sid) + "\"}");
+                if (!g_mfEnabled.load()) { m_upQ.clear(); m_downQ.clear(); m_upBusy = false; m_downBusy = false; }
+            } else if (c[0] == "resolve" && c.size() >= 3) {
+                std::string p = c[2];
+                if (p.empty()) for (auto &r : m_remote) if (r.second.conflicted && !r.second.deleted) { p = r.second.path; break; }
+                if (!p.empty() && m_haveManifest) mfSendFrame("{\"v\":1,\"kind\":\"mfile.resolve\",\"sessionId\":\"" + jsonEscape(m_sid) + "\",\"path\":\"" + jsonEscape(p) + "\",\"choice\":\"" + jsonEscape(c[1]) + "\"}");
+            }
+        }
+        {
+            // A dropped socket loses the server side of any transfer in flight: start over from the next manifest.
+            static bool wasUp = false;
+            bool up = g_wsUp.load();
+            if (wasUp && !up) { m_upQ.clear(); m_downQ.clear(); m_upBusy = false; m_downBusy = false; m_up = MfUp(); m_down = MfDown(); m_haveManifest = false; logLine("MFILE", "socket down: transfers reset"); }
+            wasUp = up;
+        }
+        for (auto &f : frames) mfOnFrame(f);
+        if (g_mfEnabled.load() && mfActive()) {
+            auto now = std::chrono::steady_clock::now();
+            if (now - m_lastScan > std::chrono::seconds(2)) {
+                m_lastScan = now;
+                mfScan();
+                for (auto &p : m_scan) {
+                    MfLocal &L = p.second;
+                    if (!L.present) {
+                        // gone for two scans: a local delete of a synced file
+                        if (L.missing == 2 && m_idx.count(p.first) && !queuedUp(p.first)) enqUp(p.first);
+                        continue;
+                    }
+                    if (L.seen < 2 || queuedUp(p.first) || queuedDown(p.first)) continue;
+                    if (!mfHash(L)) continue;
+                    auto ii = m_idx.find(p.first);
+                    if (ii != m_idx.end() && ii->second == L.sha) continue;
+                    auto ri = m_remote.find(p.first);
+                    if (ri != m_remote.end() && !ri->second.deleted && ri->second.sha == L.sha) { m_idx[p.first] = L.sha; idxSave(); continue; }
+                    auto rf = m_refused.find(p.first);
+                    if (rf != m_refused.end() && rf->second == L.sha) continue;
+                    if (mfValidatePath(L.path).code && !m_allowCode) continue;
+                    enqUp(p.first);
+                }
+            }
+            // stalled transfers (60 s): dropped, picked up again by the next scan or manifest
+            if (m_upBusy && now - m_up.at > std::chrono::seconds(60)) { logLine("MFILE", "upload timed out " + m_up.path); m_upBusy = false; }
+            if (m_downBusy && now - m_down.at > std::chrono::seconds(60)) { logLine("MFILE", "download timed out " + m_down.path); m_downBusy = false; }
+            mfStartDownload();
+            mfStartUpload();
+        }
+        mfStatusUpdate();
+    }
+}
+static void mfEnsureThread() {
+    bool expected = false;
+    if (g_mfStarted.compare_exchange_strong(expected, true)) std::thread(mfThread).detach();
+}
+static void mfCmd(std::vector<std::string> c) {
+    mfEnsureThread();
+    { std::lock_guard<std::mutex> lk(g_mfQMu); g_mfCmds.push_back(std::move(c)); }
+    g_mfCv.notify_all();
+}
+// Called by the socket worker for every inbound frame: true = it was an mfile.* frame, consumed here.
+static bool mfIntercept(const std::string &msg) {
+    if (frameKind(msg).compare(0, 6, "mfile.") != 0) return false;
+    mfEnsureThread();
+    {
+        std::lock_guard<std::mutex> lk(g_mfQMu);
+        if (g_mfFrames.size() < 4096) g_mfFrames.push_back(msg);
+        else logLine("DROP", "mfile frame queue full");
+    }
+    g_mfCv.notify_all();
+    // A short trace only: a data frame carries up to 171 KiB of base64.
+    std::string k = frameKind(msg);
+    size_t pp = msg.find("\"path\":\"");
+    std::string p = pp == std::string::npos ? "" : msg.substr(pp + 8, std::min<size_t>(120, msg.find('"', pp + 8) - pp - 8));
+    logLine("RECV", k + " " + p + " bytes=" + std::to_string(msg.size()));
+    return true;
+}
+// Position just after `"key"` + optional spaces + `:` + optional spaces (join frames are flat objects).
+static size_t jsonKeyValueAt(const std::string &f, const char *key) {
+    std::string k = std::string("\"") + key + "\"";
+    size_t a = 0;
+    while ((a = f.find(k, a)) != std::string::npos) {
+        size_t i = a + k.size();
+        while (i < f.size() && (f[i] == ' ' || f[i] == '\t' || f[i] == '\r' || f[i] == '\n')) i++;
+        if (i < f.size() && f[i] == ':') {
+            i++;
+            while (i < f.size() && (f[i] == ' ' || f[i] == '\t' || f[i] == '\r' || f[i] == '\n')) i++;
+            return i;
+        }
+        a += k.size();
+    }
+    return std::string::npos;
+}
+// The join SQF sent, with "mfile" added to its caps: the server then sends mfile.* frames to this client.
+static std::string withMfileCap(const std::string &f) {
+    if (f.size() > 16384 || f.empty() || f[0] != '{') return f;
+    size_t kv = jsonKeyValueAt(f, "kind");
+    if (kv == std::string::npos || (f.compare(kv, 14, "\"session.join\"") != 0 && f.compare(kv, 16, "\"session.create\"") != 0)) return f;
+    size_t c = jsonKeyValueAt(f, "caps");
+    if (c == std::string::npos) return "{\"caps\":[\"mfile\"]," + f.substr(1);
+    if (c >= f.size() || f[c] != '[') return f;
+    size_t close = f.find(']', c);
+    if (close != std::string::npos && f.substr(c, close - c).find("\"mfile\"") != std::string::npos) return f;
+    size_t at = c + 1;
+    while (at < f.size() && (f[at] == ' ' || f[at] == '\t')) at++;
+    return f.substr(0, at) + (at < f.size() && f[at] == ']' ? "\"mfile\"" : "\"mfile\",") + f.substr(at);
+}
+
+// SEND trace: an mfile.put carries up to 171 KiB of base64, only its kind and size are logged.
+static void logSend(const std::string &f) {
+    if (frameKind(f).compare(0, 6, "mfile.") == 0) logLine("SEND", frameKind(f) + " bytes=" + std::to_string(f.size()));
+    else logLine("SEND", f);
+}
+
 static void workerMain(unsigned gen) {
     // connect() no longer waits for the previous worker (that wait blocked the game
     // thread for up to 2 s: callExtension err 301). The new worker waits HERE, on its
@@ -619,7 +1592,7 @@ static void workerMain(unsigned gen) {
             else if (firstConn && replay.empty() && !cfg.sessionId.empty())
                 join = "{\"v\":1,\"kind\":\"session.join\",\"sessionId\":\"" + jsonEscape(cfg.sessionId) +
                     "\",\"clientId\":\"" + jsonEscape(cfg.clientId) + "\",\"name\":\"" + jsonEscape(cfg.name) +
-                    "\",\"caps\":[\"frag\"],\"since\":0}";
+                    "\",\"caps\":[\"frag\",\"mfile\"],\"since\":0}";
             firstConn = false;
             if (!join.empty()) {
                 if (tc) tlsSend(tc, join); else wsSendText(s, join);
@@ -651,7 +1624,7 @@ static void workerMain(unsigned gen) {
                     logLine("INFO", "send failed, frame kind=" + frameKind(frame) + " kept for the next socket");
                     drop = true; break;
                 }
-                logLine("SEND", frame);
+                logSend(frame);
             }
             if (drop || !live()) break;
             if (!tc && std::chrono::steady_clock::now() - lastPing > std::chrono::seconds(25)) {
@@ -670,8 +1643,7 @@ static void workerMain(unsigned gen) {
                 int tr = tlsRecv(tc, tmsg, 200);
                 if (tr < 0) break;
                 if (tr == 0) continue;
-                pushInbox(tmsg);
-                logLine("RECV", tmsg);
+                if (!mfIntercept(tmsg)) { pushInbox(tmsg); logLine("RECV", tmsg); }
                 continue;
             }
             // wait for inbound with short timeout, then loop (flush outbox again)
@@ -683,8 +1655,7 @@ static void workerMain(unsigned gen) {
             std::string msg;
             if (!wsRecvText(s, msg, g_run)) break;
             if (msg.empty()) continue;   // a control frame: back to the outbox flush
-            pushInbox(msg);
-            logLine("RECV", msg);
+            if (!mfIntercept(msg)) { pushInbox(msg); logLine("RECV", msg); }
         }
         if (tc) tlsClose(tc); else closesocket(s);
         g_wsUp.store(false);
@@ -1947,7 +2918,7 @@ extern "C" {
 
 __declspec(dllexport) void __stdcall RVExtensionVersion(char *output, int outputSize) {
     markerStart();
-    copyOut(output, outputSize < 32 ? outputSize : 32, "1.4.0");
+    copyOut(output, outputSize < 32 ? outputSize : 32, "1.5.0");
 }
 
 __declspec(dllexport) int __stdcall RVExtensionArgs(char *output, int outputSize,
@@ -1979,6 +2950,7 @@ __declspec(dllexport) int __stdcall RVExtensionArgs(char *output, int outputSize
         { std::lock_guard<std::mutex> lk(g_mu);
           g_cfg = c; g_inbox.clear(); g_inboxBytes = 0; g_ckEnds.clear(); g_ckIdx = 0;
           g_joinFrame.clear(); g_resumeToken.clear(); /* keep outbox across reconnects */ }
+        mfCmd({"reset"});
         g_run.store(true);
         { unsigned gen = g_gen.load(); std::thread(workerMain, gen).detach(); }
         logLine("INFO", std::string("connect ") + arg(0) + " session=" + c.sessionId);
@@ -2089,6 +3061,7 @@ __declspec(dllexport) int __stdcall RVExtensionArgs(char *output, int outputSize
             frame = un;
         }
         if (!g_run.load()) logLine("INFO", "send while the transport is stopped, frame kind=" + frameKind(frame) + " queued (dropped if no connect comes within its age limit)");
+        frame = withMfileCap(frame);   // the server sends mfile.* frames only to a client that announces the cap
         if (!pushOutbox(frame)) { copyOut(output, outputSize, "outbox full"); return 4; }
         copyOut(output, outputSize, "ok");
         return 0;
@@ -2153,13 +3126,54 @@ __declspec(dllexport) int __stdcall RVExtensionArgs(char *output, int outputSize
     if (fn == "server.status") { copyOut(output, outputSize, srvStatus()); return 0; }
     if (fn == "server.token") { std::string t = srvToken(); copyOut(output, outputSize, t.empty() ? "error:no-token" : t); return 0; }
     if (fn == "server.addrs") { copyOut(output, outputSize, srvAddrs()); return 0; }
+    // ---- mission files (0.4.8) ----
+    if (fn == "mfile.bind") {
+        // [missionName, worldName, profileName, getMissionPath "", isHost 0|1]
+        if (argc < 5) { copyOut(output, outputSize, "usage: mfile.bind name world profile missionPath isHost"); return 1; }
+        mfCmd({"bind", trimQ(arg(0)), trimQ(arg(1)), trimQ(arg(2)), trimQ(arg(3)), trimQ(arg(4)) == "1" || trimQ(arg(4)) == "true" ? "1" : "0"});
+        copyOut(output, outputSize, "requested");
+        return 0;
+    }
+    if (fn == "mfile.unbind") { mfCmd({"unbind", trimQ(arg(0))}); copyOut(output, outputSize, "requested"); return 0; }
+    if (fn == "mfile.enable") {
+        std::string v = trimQ(arg(0));
+        g_mfEnabled.store(!(v == "0" || v == "false"));
+        mfCmd({"enable"});
+        copyOut(output, outputSize, g_mfEnabled.load() ? "on" : "off");
+        return 0;
+    }
+    if (fn == "mfile.status") {
+        mfEnsureThread();
+        std::string st; { std::lock_guard<std::mutex> lk(g_mfQMu); st = g_mfStatus; }
+        copyOut(output, outputSize, st);
+        return 0;
+    }
+    if (fn == "mfile.resolve") {
+        std::string ch = trimQ(arg(0));
+        if (ch != "ours" && ch != "theirs" && ch != "both") { copyOut(output, outputSize, "usage: mfile.resolve ours|theirs|both [path]"); return 1; }
+        mfCmd({"resolve", ch, trimQ(arg(1))});
+        copyOut(output, outputSize, "requested");
+        return 0;
+    }
+    if (fn == "mfile.check") {
+        // test hook: the path rules alone (no disk access) -> "ok|<ext>|code|merge" or "<error>"
+        MfPath v = mfValidatePath(rpUnwrap(arg(0)));
+        copyOut(output, outputSize, v.err.empty() ? "ok|" + v.ext + "|" + (v.code ? "1" : "0") + "|" + (v.mergeable ? "1" : "0") : v.err);
+        return 0;
+    }
+    if (fn == "mfile.sha256") {
+        // test hook: SHA-256 (CNG) of the argument string
+        copyOut(output, outputSize, sha256hex(rpUnwrap(arg(0))));
+        return 0;
+    }
     if (fn == "disconnect") {
         g_run.store(false);
         g_gen.fetch_add(1);
+        mfCmd({"reset"});
         copyOut(output, outputSize, "ok");
         return 0;
     }
-    copyOut(output, outputSize, "EEM v1: connect|poll|send|resume|state|instance|intent|openConsole|server.start|server.stop|server.status|server.token|server.addrs|app.open|export.start|export.status|export.open|export.dir|report.bundle|report.status|report.open|report.dir|crash.pending|crash.ack|disconnect");
+    copyOut(output, outputSize, "EEM v1: connect|poll|send|resume|state|instance|intent|openConsole|server.start|server.stop|server.status|server.token|server.addrs|app.open|export.start|export.status|export.open|export.dir|report.bundle|report.status|report.open|report.dir|crash.pending|crash.ack|mfile.bind|mfile.unbind|mfile.enable|mfile.status|mfile.resolve|mfile.check|disconnect");
     return 3;
 }
 

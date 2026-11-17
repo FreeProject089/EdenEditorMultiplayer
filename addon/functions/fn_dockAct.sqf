@@ -290,6 +290,17 @@
         case "console": { ["git"] call EEM_fnc_openWebUi; };
         case "copyInfo": { [] call EEM_fnc_menuCopyInfo; };
         case "syncCheck": { [] call EEM_fnc_syncCheck; };
+        // ---- mission files (0.4.8)
+        case "mfToggle": { [] call EEM_fnc_mfileToggle; };
+        case "mfOurs": { ["ours"] call EEM_fnc_mfileResolve; };
+        case "mfTheirs": { ["theirs"] call EEM_fnc_mfileResolve; };
+        case "mfBoth": { ["both"] call EEM_fnc_mfileResolve; };
+        case "mfStatus": {
+            _t = [] call EEM_fnc_mfileDockLine;
+            if (_t == "") then { _t = ["mfile.status.off"] call EEM_fnc_tr; };
+            diag_log text format ["[EEM] mission files status: %1 (raw %2)", _t, missionNamespace getVariable ["EEM_mfStatus", ""]];
+            [_t] call EEM_fnc_dockNote;
+        };
         case "openApp": {
             if (isNil "EEM_fnc_openApp") then {
                 ["The EEM app opener is not installed in this build", 1] call EEM_fnc_dockNote;

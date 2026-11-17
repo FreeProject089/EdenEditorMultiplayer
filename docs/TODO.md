@@ -65,6 +65,17 @@ ignoré), pas de renommage.
 
 ---
 
+### Fichiers de mission (0.4.8) : jamais vus dans Arma
+
+**Statut : code et tests hors moteur verts ; rien n'a tourné dans Eden ni entre deux PC.**
+
+À mesurer d'abord (une session) : ce que `getMissionPath ""` et `missionName` renvoient dans Eden pour
+une mission enregistrée et pour une mission neuve (`AT105`, lignes `[EEM] mfileBind raw:`), et si
+l'événement `OnMissionSave` existe sous ce nom (sinon le guetteur de 3 s le remplace). Puis la procédure
+à deux PC de `docs/TESTING.md` (« Mission files »). Limites connues : un seul dossier lié par PC, pas de
+`.p3d`, 512 fichiers / 64 Mo par branche, pas d'historique de fichiers dans l'interface (il existe sur
+le serveur : 20 versions par chemin).
+
 ## 2. Ce qui manque vraiment comme fonctionnalité
 
 ### Voir qui a bougé quoi

@@ -104,6 +104,12 @@ main ──┬── night-operation
   only the branch's author or a host/admin may delete it. Clients sitting on a deleted branch fall back to
   `main`.
 - Branching requires the `edit` permission.
+- **Mission files (0.4.8).** Each branch also has its own table of mission-folder files: `branch.create`
+  forks the parent's table (and remembers it as the merge base), `branch.switch` answers with that
+  branch's `mfile.manifest` and the extension rewrites the folder (unsynced local versions are copied to
+  `.eem-backup` first), `branch.delete` drops the table and moves its members' folders back to main's
+  files, and `branch.merge` merges the files three-way after the ops (`fileConflicts` in
+  `branch.merged`, nothing merged when the op merge failed). See `docs/CONFLICTS.md` section 4.
 
 ## merge
 

@@ -139,7 +139,10 @@ const t0 = [
   btn('EEM_SessLeave', 313889, C2, 45, CW, 5, 'Leave session', 'Leave the current session (a local backup is kept)', 'leave'),
   // D1: shown only while a join was refused for another terrain, or while detached.
   btn('EEM_SessSwitch', 313966, C1, 51, CW, 5, 'Switch map', 'Close Eden and reopen it on the terrain of the session', 'worldSwitch', { show: 0, props: [TF] }),
-  btn('EEM_SessStay', 313967, C2, 51, CW, 5, 'Stay here', 'Stay here, work locally: you see the session (people, presence) but nothing is sent or applied', 'worldStay', { show: 0, props: [TF] })
+  btn('EEM_SessStay', 313967, C2, 51, CW, 5, 'Stay here', 'Stay here, work locally: you see the session (people, presence) but nothing is sent or applied', 'worldStay', { show: 0, props: [TF] }),
+  // 0.4.8: mission files status, on the D1 row (fn_dockRefresh hides it while the D1 buttons show).
+  // Dynamic text (names, counts): dock_geometry cannot measure it, so it wraps on two lines of a smaller font.
+  txt('EEM_SessFiles', 313978, 1, 51, 58, 5, '', { show: 0, props: ['style = "0x10 + 0x200";', FONT(2.4)] })
 ];
 const t1 = [
   n('EEM_PeopleLb', 'ctrlListbox', 313890, 1, 0, 58, 44, { props: small }),
@@ -307,6 +310,14 @@ const menu = [
     SEP,
     I('EEM_MDisk', 'Save mission to disk...', 'Eden Save As with the name EEM_<session>_r<version> on the clipboard', 'saveDisk', pic(VAN + 'saveas_ca.paa')),
     I('EEM_MBackup', 'Local backup now', 'Keep a local copy in your profile', 'backup')
+  ]),
+  S('EEM_MFiles', 'Mission files', 'Scripts, images and sounds of the saved mission folder, synced (never mission.sqm)', [
+    I('EEM_MFStatus', 'Mission files status', 'Say what the mission file sync is doing (synced, waiting for a save, conflicts)', 'mfStatus'),
+    I('EEM_MFToggle', 'Sync mission files on / off', 'Your setting: off = nothing of your mission folder is sent or written', 'mfToggle'),
+    SEP,
+    I('EEM_MFOurs', 'Conflict: keep the first version', 'For the first conflicted file: keep the version the session had first (git --ours)', 'mfOurs'),
+    I('EEM_MFTheirs', 'Conflict: keep the second version', 'For the first conflicted file: keep the version that arrived second (git --theirs)', 'mfTheirs'),
+    I('EEM_MFBoth', 'Conflict: keep both', 'Text: both edits one after the other. Image or sound: both files kept', 'mfBoth')
   ]),
   S('EEM_MExport', 'Export', 'History as a file', [
     I('EEM_MExportHist', 'Export history...', 'Save copies, versions and who changed what to a file (Ctrl+Shift+X)', 'exportHistory', key(0x2D)),
