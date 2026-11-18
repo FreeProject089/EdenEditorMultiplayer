@@ -203,6 +203,10 @@ t4.unshift(hr(1, 23.4, 58), hr(1, 29.4, 58), hr(1, 47.4, 58));
 
 const dock = n('EEM_Dock', 'ctrlControlsGroupNoScrollbars', 313850, 0, 0, W, H, {
   special: 'dock',
+  // 0.4.9: display 313 is created again after an Eden preview, and Eden does not run init3DEN
+  // then (RPT 0.4.8). The dock's onLoad is a hook that does not depend on the mission namespace:
+  // fn_previewEnsure waits for Eden, then re-arms EEM only when a preview was seen.
+  props: ["onLoad = \"['dockLoad'] spawn EEM_fnc_previewEnsure;\";"],
   kids: [
     n('EEM_Bg', 'ctrlStaticBackground', 313851, 0, 0, W, H, {}),
     n('EEM_TitleBar', 'ctrlStaticTitle', 313852, 0, 0, W, 5, { text: '', props: ['moving = 0;'] }),
@@ -263,7 +267,8 @@ const VAN = '\\a3\\3DEN\\Data\\Displays\\Display3DEN\\ToolBar\\';
 const EEMI = '\\eem\\data\\';
 const menu = [
   S('EEM_MSession', 'Session', 'Connect, host, join, invite', [
-    I('EEM_MConnect', 'Connect', 'Connect to the EEM server', 'connect'),
+    I('EEM_MConnect', 'Connect', 'Connect to the EEM server (rejoins the session this game was in, if any)', 'connect'),
+    I('EEM_MRejoin', 'Rejoin last session', 'Join again the session you were in, on the same server. No password when this game still holds its resume token', 'rejoin'),
     I('EEM_MDisconnect', 'Disconnect', 'Leave the server; local objects are kept', 'disconnect'),
     SEP,
     I('EEM_MHost', 'Host session...', 'Create a session from this mission and get an invite code', 'host'),

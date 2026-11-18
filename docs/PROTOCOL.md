@@ -206,6 +206,13 @@ that has not joined that session is answered `error { code: "not-joined" }`.
 - To re-adopt that `clientId` (reconnect, new socket) the client sends
   `resumeToken` in `session.join`. The previous connection is sent
   `error { code: "replaced" }` and closed.
+- (0.4.9, server only) A join that presents the valid token of a `clientId`
+  that still has a record in the session skips the session password: the
+  token was issued after a join that passed it. A member that was kicked or
+  left has no record any more and needs the password again. A second
+  `session.join` on the connection that already holds the slot is answered
+  like a reconnect (`session.state` with the ops after `since`): the addon
+  uses it after an Eden preview and for "Rejoin".
 - Without the token: a **new** `clientId` works exactly as before (old clients
   keep working). An existing `clientId` that is currently connected is refused
   (`clientid-in-use`); a wrong token is refused (`bad-resume-token`); a

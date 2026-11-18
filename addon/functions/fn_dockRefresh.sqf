@@ -60,8 +60,26 @@
     if (_sid == "") then { _t = format ["Server: %1%3Not in a session%3You: %2", missionNamespace getVariable ["EEM_menuUrl", "-"], call EEM_fnc_myName, _nl]; };
     _c = [313880] call EEM_fnc_dockCtrl;
     if (!isNull _c) then { _c ctrlSetText _t; };
+    // 0.4.9: not in a session but this game process knows the last one: Connect becomes
+    // "Rejoin <title>" and stays clickable even while the socket is up (listen mode used to
+    // disable it, and the only way back was Disconnect + Connect, which lost the session).
+    private _ls = [] call EEM_fnc_lastSession;
+    private _canRejoin = (!_joined) && {((_ls getOrDefault ["from", ""]) in ["eden", "process"])};
+    private _lt = "";
+    _lt = _ls getOrDefault ["title", ""];
+    if (_lt == "") then { _lt = _ls getOrDefault ["sid", ""]; };
+    // The button keeps a short fixed word (dock_geometry width); the session name is in the
+    // info block above it, which wraps.
+    _t = ["dock.connect"] call EEM_fnc_tr;
+    if (_canRejoin) then { _t = ["dock.rejoin"] call EEM_fnc_tr; };
     _c = [313881] call EEM_fnc_dockCtrl;
-    if (!isNull _c) then { _c ctrlEnable (!_on); };
+    if (!isNull _c) then { _c ctrlSetText _t; };
+    if (!isNull _c) then { _c ctrlEnable ((!_on) || _canRejoin); };
+    if (_canRejoin && {(_sid == "")}) then {
+        _t = format [(["dock.lastSession"] call EEM_fnc_tr), missionNamespace getVariable ["EEM_menuUrl", "-"], _lt, _nl];
+        _c = [313880] call EEM_fnc_dockCtrl;
+        if (!isNull _c) then { _c ctrlSetText _t; };
+    };
     _c = [313882] call EEM_fnc_dockCtrl;
     if (!isNull _c) then { _c ctrlEnable _on; };
 

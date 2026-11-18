@@ -540,6 +540,30 @@ normal), champs **`role`** et **`serverUrl`**. Les noms `action` et `url`
 l'intention mais journalisait `role=join server=(none)`. Un nom de champ ecrit
 par un outil et lu par un autre est un contrat : le tester des deux cotes.
 
+### 4.26 Un apercu Eden (« Jouer ») remplace l'espace de mission
+
+Mesure dans le RPT d'un rapport 0.4.8 (2026-11-18, deux joueurs) :
+
+- au lancement de l'apercu, `preInit` imprime sa ligne de premier passage (`language=...`) : la
+  mission d'apercu a un `missionNamespace` **neuf** ;
+- au retour dans Eden, **aucune** ligne `init3DEN` : l'evenement `init` de `Cfg3DEN` ne se
+  redeclenche pas ; la boucle `while {true}` du menu principal s'est arretee a `Starting mission`
+  (les `spawn` meurent), et le panneau lisait `EEM_connected = false` ;
+- l'extension, elle, restait dans la session (aucune coupure dans `EEM_traffic.log`) ; c'est le clic
+  sur Connexion, qui appelait `connect` avec une session vide, qui la fermait.
+
+Le log ne permet pas de dire si l'Eden du retour a un espace neuf ou celui de l'apercu ; le correctif
+marche dans les deux cas (`fn_previewResume`). Regles :
+
+- tout ce qui doit survivre a un apercu va dans `uiNamespace` (`fn_previewMirror`, 1 Hz + au
+  `OnMissionPreview`), jamais une poignee d'objet : un identifiant numerique Eden, verifie au retour
+  contre la classe et la position (`fn_previewRestore`) ;
+- ne jamais appeler `connect` sur un retour : lire `"state"` de l'extension et renvoyer le join sur la
+  socket (`fn_netConnect` mode reuse) ;
+- un gestionnaire qui peut exister en double passe par `EEM_fnc_ehOnce` ;
+- un `CONTROL` ou un `DISPLAY` ne va **jamais** dans `missionNamespace` : Eden affiche une fenetre
+  modale `Variable 'eem_mapctrl' does not support serialization` a chaque demarrage. `uiNamespace`.
+
 ## 6. Mesurer avant de conclure
 
 `fn_autotest.sqf` couvre AT1 → AT41. Chaque test écrit son résultat dans le
@@ -614,6 +638,12 @@ Etat a la version **0.4.5** (tag `v0.4.5` publie le 2026-11-11 ; la 0.4.4 n'a ja
 ### Ce qui a ete fait recemment (pour ne pas le refaire)
 
 - **0.4.8** : fichiers du dossier de mission synchronises (scripts, `description.ext`, `stringtable.xml`, images, sons ; jamais `mission.sqm`, deja synchronise en direct) avec une semantique git : blobs par sha256, diff3 a trois voies, marqueurs de conflit, `mfile.resolve`, fichiers par branche. Serveur `server/src/mfiles.ts`, extension 1.5.0 (guetteur 2 s, ecriture atomique, `.eem-backup`), cas `AT102` a `AT105` jamais tournes dans Arma. Selftest extension : `python extension/mfile_selftest.py`.
+
+- **0.4.9** (brouillon, rien n'a tourne dans Arma) : aller-retour d'apercu Eden (§4.26 : miroir
+  `uiNamespace`, reprise par `fn_previewResume` depuis `onMissionPreviewEnd` config + script, le
+  `onLoad` du panneau et le haut de `fn_dockAct`), bouton Rejoindre (`fn_rejoinLast`), le serveur
+  admet sans mot de passe un membre qui presente son jeton de reprise (`tests/preview_resume.test.ts`),
+  `EEM_mapCtrl` en `uiNamespace`. Cas `AT106` a `AT111`.
 
 - **0.4.7** : mode public du serveur (`--public`, jeton admin obligatoire, `PORT`, `server/Dockerfile`, `docs/HOSTING.md`) et reglage « serveur EEM partage » dans l'appli (`publicServerUrl`) ; site restyle (sobre-ui), anglais par defaut, captures en visite guidee. Netlify ne peut pas heberger le serveur (pas de WebSocket) : le choix de l'hebergeur reste a l'utilisateur.
 

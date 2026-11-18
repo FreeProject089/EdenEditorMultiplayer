@@ -106,8 +106,16 @@ if (isNil "EEM_resumeToken") then { missionNamespace setVariable ["EEM_resumeTok
 
 // Main-menu entry: EEM is otherwise reachable only from Eden's Tools menu, so
 // quitting the editor lost it. The watcher adds a button to the main menu.
-if ((diag_tickTime - (uiNamespace getVariable ["EEM_mainBeat", -100])) > 3) then {
-    [] spawn EEM_fnc_mainButton;
+// 0.4.9: inside an Eden preview (Play), EEM stays passive. This preInit is the preview mission's
+// (measured in 0.4.8: it ran at "Starting mission: tempMissionSP" in a fresh namespace). It only
+// fills defaults there; nothing connects, captures, sends or prompts (init3DEN does not run outside
+// Eden), and the main-menu watcher, which can act on a launch order, is not started.
+if (((uiNamespace getVariable ["EEM_previewActive", false]) isEqualTo true) && {!is3DEN}) then {
+    diag_log "[EEM] preview: preInit inside the preview mission, EEM stays passive (the Eden session is mirrored in uiNamespace)";
+} else {
+    if ((diag_tickTime - (uiNamespace getVariable ["EEM_mainBeat", -100])) > 3) then {
+        [] spawn EEM_fnc_mainButton;
+    };
 };
 if (isNil "EEM_extState") then { missionNamespace setVariable ["EEM_extState", "unknown"]; };
 diag_log "[EEM] preInit: defaults ready";

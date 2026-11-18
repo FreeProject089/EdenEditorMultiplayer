@@ -17,8 +17,9 @@
     [] spawn {
         waitUntil { !isNull (findDisplay 313) };
         private _d = findDisplay 313;
-        _d displayAddEventHandler ["KeyDown", { call EEM_fnc_pingKey }];
-        _d displayAddEventHandler ["MouseButtonDown", { call EEM_fnc_pingMouse }];
+        // ehOnce: if display 313 outlived a preview, the handler of the first Eden is still there.
+        _d displayAddEventHandler ["KeyDown", { if ([format ["EEM_f_pingKey%1", _this select 1]] call EEM_fnc_ehOnce) then { _this call EEM_fnc_pingKey } else { false } }];
+        _d displayAddEventHandler ["MouseButtonDown", { if ([format ["EEM_f_pingMouse%1", _this select 1]] call EEM_fnc_ehOnce) then { _this call EEM_fnc_pingMouse } else { false } }];
         private _map = _d displayCtrl 51;
         private _ix = -1;
         if (isNull _map) then {
@@ -29,7 +30,9 @@
             diag_log "[EEM] pingInit: no map control found in display 313, map overlay not installed";
         };
         _map ctrlAddEventHandler ["Draw", { call EEM_fnc_drawMap }];
-        missionNamespace setVariable ["EEM_mapCtrl", _map];
+        // uiNamespace, never missionNamespace: a CONTROL cannot be serialized, and Eden showed a
+        // modal "Variable 'eem_mapctrl' does not support serialization" at every start (RPT 0.4.8).
+        uiNamespace setVariable ["EEM_mapCtrl", _map];
         diag_log text format ["[EEM] pingInit: map overlay on control type %1 idc %2", ctrlType _map, ctrlIDC _map];
     };
     diag_log "[EEM] pingInit: installed (Draw3D, Alt+Q, Shift+middle click)";

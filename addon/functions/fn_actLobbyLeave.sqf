@@ -12,6 +12,9 @@
     // A local copy of the session before it is forgotten (kept: the last 5, see backupNow).
     isNil { ["leave"] call EEM_fnc_backupNow; };
     uiNamespace setVariable ["EEM_panelJoinedSid", ""];
+    // Left on purpose: never offered again as "Rejoin" (fn_lastSession).
+    uiNamespace setVariable ["EEM_leftSid", _sid];
+    profileNamespace setVariable ["EEM_lastSession", []];
     ["session.leave", createHashMap] call EEM_fnc_actSend;
     ["session"] call EEM_fnc_resetSessionState;
     // Mission files (0.4.8): nothing more is read from or written to the folder for this session.

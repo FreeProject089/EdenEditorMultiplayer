@@ -219,7 +219,8 @@ Cliquer sur **Signaler un probleme** puis envoyer le zip, au lieu de chercher le
 | Eden | panneau EEM > Reglages > **Report problem**, ou menu EEM > Aide > **Report a problem...** (la seconde entree ajoute les dumps de plantage) |
 | App | Journaux > **Signaler un probleme** > **Collecter les journaux** ; boutons **Copier le chemin**, **Ouvrir le dossier**, **Ticket GitHub** (titre et environnement seulement, jamais de journal dans l'URL) |
 
-Resultat : `%LOCALAPPDATA%\EEMeports\EEM-report-<date>.zip` (les 10 derniers sont gardes).
+Resultat : `%LOCALAPPDATA%\EEM
+eports\EEM-report-<date>.zip` (les 10 derniers sont gardes).
 
 ```
 README.txt  REDACTION.txt  summary.txt  version.json  mods.txt  settings.json
@@ -286,6 +287,26 @@ un clientId deja connu est refuse (et un slot hote/admin ne peut pas etre repris
    recu par `callExtension ["resume", [jeton]]`. Une DLL anterieure a la version 1.2.0 ne
    connait pas `resume` : reconstruire (`extension/`, voir docs/BUILD.md).
 4. Le jeton n'est jamais journalise. Ne pas chercher sa valeur dans le RPT.
+
+## Apres « Jouer » dans Eden, la session est perdue (`dockQuery: not connected`)
+
+Mesure dans un rapport 0.4.8 (2026-11-18) : l'apercu demarre une autre mission. Le RPT montre
+`Starting mission: tempMissionSP`, puis `preInit: language=...` (un espace de mission neuf), puis,
+de retour dans Eden, plus aucune ligne `init3DEN`, plus de boucle EEM, et `dockQuery: not connected`.
+L'extension, elle, etait toujours dans la session ; c'est le clic sur Connexion qui la fermait
+(`connect argv` puis `disconnected, retry` dans `EEM_traffic.log`) et repartait en mode ecoute.
+
+Depuis 0.4.9 :
+
+1. Le RPT doit contenir `[EEM] preview: start ...` au lancement de l'apercu et `[EEM] preview: back in
+   Eden ...` au retour. Si la seconde manque, un clic sur n'importe quel bouton du panneau relance
+   EEM (`(dock)` dans la ligne).
+2. `[EEM] preview: restore: identities kept=... dropped: ...` dit combien d'objets ont garde leur lien ;
+   les autres sont repares depuis le serveur (`heal: N entities repaired`).
+3. Toujours hors session ? Le bouton Connexion affiche `Rejoindre` : un clic remet dans la derniere
+   session, sans mot de passe tant que ce jeu garde son jeton de reprise. Menu EEM > Session > Rejoin
+   last session fait de meme.
+4. `Variable 'eem_mapctrl' does not support serialization` au demarrage : addon anterieur a 0.4.9.
 
 ## Le bouton de la console ne fait rien, ou affiche une erreur
 

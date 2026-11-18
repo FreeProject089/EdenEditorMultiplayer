@@ -6,7 +6,7 @@
         // (server/src/protocol.ts): the join handshake reports this string and
         // the server rejects a mismatched MAJOR (docs/COMPAT.md). Bump both
         // together, or every client gets incompatible-eem.
-        versionStr = "0.4.8";
+        versionStr = "0.4.9";
         requiredVersion = 2.22;
         requiredAddons[] = {"3DEN"}; // per Eden Editor: Modding guide — load after the 3DEN addon
         is3DENmod = 1; // marks missions saved with this editor mod (warns on unmodded Eden)
@@ -480,6 +480,23 @@ class CfgFunctions {
             class jpArray {};
             class jsonParse {};
         };
+        // 0.4.9: an Eden preview (Play) and back. See fn_previewResume.
+        class Preview {
+            file = "\eem\functions";
+            class ehOnce {};
+            class previewMirror {};
+            class previewSave {};
+            class previewExtState {};
+            class previewFingerprint {};
+            class previewRestore {};
+            class previewResume {};
+            class previewEnsure {};
+            class previewTick {};
+            class lastSession {};
+            class lastSessionNote {};
+            class rejoinLast {};
+            class atPreview {};
+        };
         class Net {
             file = "\eem\functions";
             class opToJson {};
@@ -526,6 +543,11 @@ class Cfg3DEN {
     class EventHandlers {
         class EEM {
             init = "call compile preprocessFileLineNumbers '\eem\scripts\init3DEN.sqf'";
+            // 0.4.9: the preview round trip. Declared here AND added by script in init3DEN: a
+            // config handler does not depend on a mission namespace the preview replaces. Both
+            // paths are idempotent (fn_previewSave, fn_previewEnsure).
+            onMissionPreview = "['configStart'] call EEM_fnc_previewSave;";
+            onMissionPreviewEnd = "['configEnd'] spawn EEM_fnc_previewEnsure;";
         };
     };
 };
@@ -600,6 +622,7 @@ class display3DEN {
             y = "safezoneY + 12.5 * (pixelH * pixelGrid * 0.50)";
             w = "60 * (pixelW * pixelGrid * 0.50)";
             h = "91 * (pixelH * pixelGrid * 0.50)";
+            onLoad = "['dockLoad'] spawn EEM_fnc_previewEnsure;";
             class Controls {
                 class EEM_Bg : ctrlStaticBackground {
                     idc = 313851;
@@ -2036,12 +2059,17 @@ class display3DEN {
                 class EEM_MSession {
                     text = "Session";
                     tooltip = "Connect, host, join, invite";
-                    items[] = { "EEM_MConnect", "EEM_MDisconnect", "Separator", "EEM_MHost", "EEM_MJoinCode", "EEM_MSessions", "EEM_MInvite", "Separator", "EEM_MLeave", "EEM_MLocal" };
+                    items[] = { "EEM_MConnect", "EEM_MRejoin", "EEM_MDisconnect", "Separator", "EEM_MHost", "EEM_MJoinCode", "EEM_MSessions", "EEM_MInvite", "Separator", "EEM_MLeave", "EEM_MLocal" };
                 };
                 class EEM_MConnect {
                     text = "Connect";
-                    tooltip = "Connect to the EEM server";
+                    tooltip = "Connect to the EEM server (rejoins the session this game was in, if any)";
                     action = "['connect'] call EEM_fnc_dockAct;";
+                };
+                class EEM_MRejoin {
+                    text = "Rejoin last session";
+                    tooltip = "Join again the session you were in, on the same server. No password when this game still holds its resume token";
+                    action = "['rejoin'] call EEM_fnc_dockAct;";
                 };
                 class EEM_MDisconnect {
                     text = "Disconnect";

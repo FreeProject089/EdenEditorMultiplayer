@@ -279,6 +279,31 @@ Two PCs (A hosts, B joins), both on the same saved mission name `<name>.<world>`
 7. B: EEM > Mission files > Sync mission files on / off: off, edits of B are no longer sent and nothing is
    written into B's folder.
 
+### Eden preview round trip (0.4.9): what the next Arma run must settle
+
+Out of engine, already green: `node tests/run.ts --only=preview_resume` (a member silent during the
+preview gets the ops made meanwhile from a second `session.join` on the same socket; a new socket with
+the resume token re-enters the slot without the password; no token, a wrong token, another clientId or
+a kicked member still need it). In-engine, the autotest covers what can be checked without leaving
+Eden: `AT106` (map control not in the mission namespace), `AT107` (mirror), `AT108a/b` (restore keeps
+a matching identity, drops a mismatched one), `AT109` (decision inert in a normal Eden), `AT110`
+(Rejoin finds the session, never a left one), `AT111` (extension socket state). Cases in
+`fn_atPreview.sqf`, called by `fn_atCoverage`.
+
+A real Play and return cannot be autotested (the test runs inside the Eden it would close). Manual run,
+two players in one session (or one player and `tools\test_live.bat`'s scripted peer), then in the RPT:
+
+| Step | Lines to look for |
+|---|---|
+| Eden start | no `Variable 'eem_mapctrl' does not support serialization`; `[EEM] init3DEN: OnMissionPreview handler id=N, OnMissionPreviewEnd handler id=M` (N, M >= 0: the event names exist) |
+| Play | `[EEM] preview: start (scriptStart|configStart) session=... joined=true ...`; then the preview's `[EEM] preview: preInit inside the preview mission, EEM stays passive` |
+| the peer edits during the preview | nothing applied in the preview (no `apply rev=` between `Starting mission` and the return) |
+| back in Eden | `[EEM] preview: back in Eden (configEnd|scriptEnd|dockLoad|dock), ...`; then either `the EEM runtime is gone ... running init3DEN in resume mode` (namespace replaced) or `the Eden state survived` (namespace kept): this line settles which one Eden does |
+| identity | `[EEM] preview: restore: identities kept=K dropped: gone=G mismatched=X (of which no baseline record=U)` (X > 0 means Eden renumbered entities or an id had no baseline record; the heal repairs them) |
+| transport | `[EEM] transport kept: the extension socket is up, no connect` (no `connect argv` in `EEM_traffic.log` at that time) |
+| catch-up | `session.state ... lastApplied=<rev before the preview>`, then `apply rev=` for the peer's edits, then `[EEM] preview: resumed and drained at rev R, verify sent`; a `mismatch` is followed by `heal: N entities repaired` |
+| Rejoin | Disconnect, then the dock button reads `Rejoin`; one click: `[EEM] rejoin (connect): session=... token=true` and the session again, no password prompt |
+
 ## 3. Manual Eden runtime (requires Arma 3)
 
 Checklist + snippets: `tests/eden_manual/EDEN_MANUAL_TESTS.md`.

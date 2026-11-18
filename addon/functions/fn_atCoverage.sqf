@@ -225,4 +225,6 @@
     _pm101 deleteAt "at101_mis";
     // AT102-AT105 (0.4.8 mission files) live in fn_atMfile, so a compile failure there cannot take out the cases above.
     [] call EEM_fnc_atMfile;
+    // AT106-AT111 (0.4.9 Eden preview round trip, Rejoin) in fn_atPreview, same reason.
+    [] call EEM_fnc_atPreview;
     true

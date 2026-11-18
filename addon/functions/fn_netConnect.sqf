@@ -1,4 +1,13 @@
-    params ["_url", "_sessionId", "_clientId", "_name"];
+    params ["_url", "_sessionId", "_clientId", "_name", ["_reuse", false]];
+    // _reuse (0.4.9, return from an Eden preview, Rejoin on a live socket): when the extension's
+    // socket is up (or reconnecting by itself), it is KEPT and only the join is sent on it.
+    // Calling connect there tore the session down (RPT 0.4.8: the Connect click after a preview
+    // closed the socket that was still in the session and reopened it in listen mode).
+    private _keep = "";
+    if (_reuse isEqualTo true) then {
+        _keep = [] call EEM_fnc_previewExtState;
+        if (!(_keep in ["up", "down"])) then { _keep = ""; };
+    };
     // Never connect as "default" and never without a clientId: see fn_connectArgs.
     private _ca = [_sessionId, _clientId] call EEM_fnc_connectArgs;
     _sessionId = _ca select 0;
@@ -24,7 +33,12 @@
     missionNamespace setVariable ["EEM_wsConfirmed", false];
     missionNamespace setVariable ["EEM_wsStateAt", -10];
     missionNamespace setVariable ["EEM_wsErr", ""];
-    private _res = "EEM" callExtension ["connect", [_url, _sessionId, _clientId, _name]];
+    private _res = ["ok", 0, 0];
+    if (_keep == "") then {
+        _res = "EEM" callExtension ["connect", [_url, _sessionId, _clientId, _name]];
+    } else {
+        diag_log text format ["[EEM] transport kept: the extension socket is %1, no connect (session=%2)", _keep, _sessionId];
+    };
     // Is the extension even loaded? ["",-1,403] is the BattlEye block (measured
     // 2026-10-01): nothing below can work, so say why and stop, instead of a bare
     // OFFLINE. No retry timer exists; the user presses Connect again.

@@ -3,6 +3,32 @@
 // ENGINE-VERIFIED 2026-09-27: manual-compile assignment files only define
 // scope-local globals, which silently breaks spawns and display EHs).
 if (!is3DEN) exitWith {};
+// 0.4.9: init3DEN may now run twice for one Eden: from Eden's init event, and from
+// fn_previewResume when Eden comes back from a preview without running it (measured in the RPT
+// of 0.4.8: no init3DEN line after the preview, and the EEM runtime was gone). The marker lives in
+// the mission namespace, so a second call in the SAME namespace is refused, and a namespace Eden
+// handed back new gets a full init. A marker alone is not proof of a runtime: a namespace kept
+// across a preview whose frame handler died still has it, so the call is refused only while the
+// pump beats (uiNamespace EEM_pumpBeat, fn_previewTick) or the marker is under 5 s old.
+if (((missionNamespace getVariable ["EEM_edenInitAt", -1]) isEqualType 0) && {((missionNamespace getVariable ["EEM_edenInitAt", -1]) >= 0)} && {(((diag_tickTime - (uiNamespace getVariable ["EEM_pumpBeat", -100])) < 5) || {((diag_tickTime - (missionNamespace getVariable ["EEM_edenInitAt", -1])) < 5)})}) exitWith {
+    diag_log "[EEM] init3DEN: already ran in this mission namespace and its pump is beating, second call skipped";
+};
+if (((missionNamespace getVariable ["EEM_edenInitAt", -1]) isEqualType 0) && {((missionNamespace getVariable ["EEM_edenInitAt", -1]) >= 0)}) then {
+    diag_log "[EEM] init3DEN: this namespace ran init3DEN before but its pump is silent (dead runtime), initialising again";
+};
+missionNamespace setVariable ["EEM_edenInitAt", diag_tickTime];
+// Resume mode: set by fn_previewResume, or found here when Eden's own init event runs after a
+// preview (unmeasured, handled the same way).
+private _rs = uiNamespace getVariable ["EEM_resumeNow", createHashMap];
+if (!(_rs isEqualType createHashMap)) then { _rs = createHashMap; };
+if (((count _rs) == 0) && {((uiNamespace getVariable ["EEM_previewActive", false]) isEqualTo true)}) then {
+    _rs = uiNamespace getVariable ["EEM_resume", createHashMap];
+    if (!(_rs isEqualType createHashMap)) then { _rs = createHashMap; };
+    _rs set ["src", "init3DEN"];
+    diag_log "[EEM] preview: init3DEN runs after a preview, resume mode";
+};
+private _resuming = (count _rs) > 0;
+if (!_resuming) then { uiNamespace setVariable ["EEM_previewActive", false]; };
 // preInit does not fire when the game goes straight into Eden with -editor:
 // no RPT of 2026-10-06 has a preInit line, and EEM_kindsList was unset, so
 // groups and markers were skipped silently. fn_preInit only fills what is
@@ -49,6 +75,12 @@ private _url = [] call EEM_fnc_serverUrl;
 // the one that must keep working.
 private _sessionId = "Scenario" get3DENMissionAttribute "EEM_session";
 if (isNil "_sessionId" || {_sessionId == ""}) then { _sessionId = ""; };
+// Resume: the session and the server of before the preview, not the mission attribute.
+if (_resuming) then {
+    _sessionId = _rs getOrDefault ["sid", ""];
+    if (!(_sessionId isEqualType "")) then { _sessionId = ""; };
+    if (((_rs getOrDefault ["url", ""]) isEqualType "") && {((_rs getOrDefault ["url", ""]) != "")}) then { _url = _rs getOrDefault ["url", ""]; };
+};
 // Stored for the sync menu (reconnect reuses them).
 missionNamespace setVariable ["EEM_menuUrl", _url];
 missionNamespace setVariable ["EEM_menuSession", _sessionId];
@@ -73,8 +105,9 @@ missionNamespace setVariable ["EEM_baseline", createHashMap];
 };
 
 // Event handlers (coarse notifications; diffs do the rest — see 3DEN_API_AUDIT.md)
-missionNamespace setVariable ["EEM_ehHistory", add3DENEventHandler ["OnHistoryChange", { call EEM_fnc_liveEnd; call EEM_fnc_captureOnHistory; call EEM_fnc_drainInbox; }]];
+missionNamespace setVariable ["EEM_ehHistory", add3DENEventHandler ["OnHistoryChange", { if (["EEM_f_hist"] call EEM_fnc_ehOnce) then { call EEM_fnc_liveEnd; call EEM_fnc_captureOnHistory; call EEM_fnc_drainInbox; }; }]];
 missionNamespace setVariable ["EEM_ehSelection", add3DENEventHandler ["OnSelectionChange", {
+    if (!(["EEM_f_sel"] call EEM_fnc_ehOnce)) exitWith { false };
     private _sel = call EEM_fnc_selectedAll;
     missionNamespace setVariable ["EEM_selectionCache", _sel];
     // presenceTick turns the selection into uuids only when this flag is up.
@@ -91,11 +124,13 @@ missionNamespace setVariable ["EEM_ehSelection", add3DENEventHandler ["OnSelecti
     call EEM_fnc_drainInbox;
 }]];
 missionNamespace setVariable ["EEM_ehUndo", add3DENEventHandler ["OnUndo", {
+    if (!(["EEM_f_undo"] call EEM_fnc_ehOnce)) exitWith { false };
     // Eden's own Ctrl+Z: whatever the engine reverted is a local edit like any other and
     // is captured (diff + attribute sweep) and sent. Nothing here swallows it.
     call EEM_fnc_captureOnHistory;
 }]];
 missionNamespace setVariable ["EEM_ehRedo", add3DENEventHandler ["OnRedo", {
+    if (!(["EEM_f_redo"] call EEM_fnc_ehOnce)) exitWith { false };
     call EEM_fnc_captureOnHistory;
 }]];
 // Close events of Arsenal / garage / ACE Arsenal and a display watcher: immediate capture.
@@ -107,6 +142,13 @@ call EEM_fnc_hookEvents;
 // watermark is kept for a load (it tracks the session, not the mission) and
 // reset for a new mission, which then resyncs from scratch.
 missionNamespace setVariable ["EEM_ehMissionNew", add3DENEventHandler ["OnMissionNew", {
+    if (!(["EEM_f_mnew"] call EEM_fnc_ehOnce)) exitWith { false };
+    // A preview round trip is not a new mission: the identity and the watermark are kept
+    // (fn_previewResume re-baselines). Whether Eden fires this on the way back is unmeasured.
+    if ((uiNamespace getVariable ["EEM_previewActive", false]) isEqualTo true) exitWith {
+        diag_log "[EEM] preview: OnMissionNew during a preview round trip, identity and watermark kept";
+        missionNamespace setVariable ["EEM_rebaselinePending", true];
+    };
     diag_log "[EEM] OnMissionNew - identity, undo stacks and watermark reset";
     // Mission files (0.4.8): a new mission has no folder yet; the binder says so in the dock.
     "EEM" callExtension ["mfile.unbind", ["new mission (not saved yet)"]];
@@ -117,6 +159,11 @@ missionNamespace setVariable ["EEM_ehMissionNew", add3DENEventHandler ["OnMissio
     missionNamespace setVariable ["EEM_selDirty", true];
 }]];
 missionNamespace setVariable ["EEM_ehMissionLoad", add3DENEventHandler ["OnMissionLoad", {
+    if (!(["EEM_f_mload"] call EEM_fnc_ehOnce)) exitWith { false };
+    if ((uiNamespace getVariable ["EEM_previewActive", false]) isEqualTo true) exitWith {
+        diag_log "[EEM] preview: OnMissionLoad during a preview round trip, identity kept, re-baselining";
+        missionNamespace setVariable ["EEM_rebaselinePending", true];
+    };
     diag_log "[EEM] OnMissionLoad - identity and undo stacks reset, re-baselining";
     // Mission files (0.4.8): another folder; bound again once the load has settled.
     "EEM" callExtension ["mfile.unbind", ["mission loaded"]];
@@ -130,10 +177,22 @@ missionNamespace setVariable ["EEM_ehMissionLoad", add3DENEventHandler ["OnMissi
 // OnMissionSave event name is unmeasured in this engine build, so a watcher of getMissionPath /
 // missionName every 3 s covers the same case; both only call the (idempotent) binder.
 missionNamespace setVariable ["EEM_ehMissionSave", add3DENEventHandler ["OnMissionSave", {
+    if (!(["EEM_f_msave"] call EEM_fnc_ehOnce)) exitWith { false };
     diag_log "[EEM] OnMissionSave - mission files: bind the saved folder";
     [] spawn { sleep 1; [] call EEM_fnc_mfileBind; };
 }]];
 diag_log text format ["[EEM] init3DEN: OnMissionSave handler id=%1", missionNamespace getVariable ["EEM_ehMissionSave", -1]];
+// 0.4.9: an Eden preview (Play) starts another mission. Before it, the session state is mirrored to
+// uiNamespace; after it, EEM is re-armed and the session resumed (fn_previewSave / fn_previewEnsure).
+// The same two events are also declared in config (Cfg3DEN >> EventHandlers >> EEM): whichever
+// exists fires, both are idempotent. The ids are logged so the next RPT says whether the names exist.
+missionNamespace setVariable ["EEM_ehPreview", add3DENEventHandler ["OnMissionPreview", {
+    if (["EEM_f_prev"] call EEM_fnc_ehOnce) then { ["scriptStart"] call EEM_fnc_previewSave; };
+}]];
+missionNamespace setVariable ["EEM_ehPreviewEnd", add3DENEventHandler ["OnMissionPreviewEnd", {
+    if (["EEM_f_prevEnd"] call EEM_fnc_ehOnce) then { ["scriptEnd"] spawn EEM_fnc_previewEnsure; };
+}]];
+diag_log text format ["[EEM] init3DEN: OnMissionPreview handler id=%1, OnMissionPreviewEnd handler id=%2", missionNamespace getVariable ["EEM_ehPreview", -1], missionNamespace getVariable ["EEM_ehPreviewEnd", -1]];
 [] spawn {
     private _k = "";
     sleep 5;
@@ -161,9 +220,24 @@ diag_log text format ["[EEM] init3DEN: OnMissionSave handler id=%1", missionName
 // this with canSuspend.
 // Native EEM UI: restore preferences, place the dock, start its refresh loop.
 [] call EEM_fnc_dockInit;
-[_url, _sessionId, _clientId, _name] call EEM_fnc_netConnect;
+// Resume (0.4.9): the session of before the preview goes back in, then the join is sent on the
+// socket the extension kept (or after a connect when it has none); fn_previewTick verifies once
+// the answer is applied. No intent is applied again: it was consumed by the first Eden.
+if (_resuming) then {
+    missionNamespace setVariable ["EEM_menuSession", _sessionId];
+    [_rs] call EEM_fnc_previewRestore;
+    missionNamespace setVariable ["EEM_resumeVerifyAt", diag_tickTime + 3];
+};
+[_url, _sessionId, _clientId, _name, _resuming] call EEM_fnc_netConnect;
 // The launcher asked for a session (host or join): do it as soon as the socket is up.
-[] spawn EEM_fnc_intentApply;
+if (_resuming) then {
+    diag_log text format ["[EEM] preview: resume mode (%1), launch intent not applied again", _rs getOrDefault ["src", "?"]];
+    // The round trip is over: the flag must not outlive it (OnMissionNew / OnMissionLoad read it
+    // to skip their identity reset, and a stale flag would skip the reset of a real new mission).
+    uiNamespace setVariable ["EEM_previewActive", false];
+} else {
+    [] spawn EEM_fnc_intentApply;
+};
 // A launch order written while Eden is already open (Retry in the launcher) is picked up here.
 [] spawn EEM_fnc_intentPoll;
 // Periodic local backup of the session (every 2 min, last 5 kept).
@@ -172,7 +246,7 @@ diag_log text format ["[EEM] init3DEN: OnMissionSave handler id=%1", missionName
 missionNamespace setVariable ["EEM_lastPresence", diag_tickTime];
 addMissionEventHandler ["EachFrame", {
     missionNamespace setVariable ["EEM_eachFrameFires", true];
-    call EEM_fnc_pump;
+    if (["EEM_f_pump"] call EEM_fnc_ehOnce) then { call EEM_fnc_pump; };
 }];
 [] spawn {
     sleep 3;
@@ -201,8 +275,10 @@ addMissionEventHandler ["EachFrame", {
 };
 // Collaborator visualization (Draw3D; presence-driven, throttled inside).
 addMissionEventHandler ["Draw3D", {
-    call EEM_fnc_drawPresence;
-    call EEM_fnc_drawGhosts;
+    if (["EEM_f_draw"] call EEM_fnc_ehOnce) then {
+        call EEM_fnc_drawPresence;
+        call EEM_fnc_drawGhosts;
+    };
 }];
 // Pings and the 2D map overlay (its own Draw3D, key and map hooks).
 [] call EEM_fnc_pingInit;
@@ -225,6 +301,7 @@ if (uiNamespace getVariable ["EEM_intentPending", false]) exitWith { diag_log "[
 // Engine autotest hook. Production: only when mission attr EEM_autotest == 1
 // (shipped inert otherwise). Test builds force it via --force-autotest.
 private _at = "Scenario" get3DENMissionAttribute "EEM_autotest";
+if (_resuming) then { _at = 0; diag_log "[EEM] preview: resume mode, autotest not started again"; };
 if (!isNil "_at" && {_at isEqualTo 1}) then {
     // EEM_fnc_autotest is a CfgFunctions global; call directly (UNSCHEDULED:
     // collect3DENHistory inside AT6 requires it).

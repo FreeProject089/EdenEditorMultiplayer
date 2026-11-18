@@ -14,6 +14,11 @@
     params [["_id", "", [""]], ["_arg", "", [""]]];
     missionNamespace setVariable ["EEM_dockActAt", diag_tickTime];
     diag_log text format ["[EEM] dockAct: %1", _id];
+    // 0.4.9: a click in an Eden that came back from a preview without EEM re-arms it first
+    // (the only hook measured to run after a preview in 0.4.8). Returns at once otherwise.
+    if ((["dock"] call EEM_fnc_previewEnsure) && {(_id in ["connect", "rejoin"])}) exitWith {
+        diag_log text format ["[EEM] dockAct: %1 answered by the preview resume (the session is rejoined)", _id];
+    };
     private _r = createHashMap;
     private _a = createHashMap;
     private _k = "";
@@ -53,7 +58,21 @@
             };
         };
         // ---- session
-        case "connect": { [] call EEM_fnc_menuConnect; };
+        case "connect": {
+            // 0.4.9: not in a session, and this game process knows the session it was in (a
+            // Disconnect, a dropped join, an Eden preview): the dock's Connect (labelled Rejoin
+            // then) rejoins it. Only here: fn_menuConnect also serves a server change
+            // (fn_actServerSet), which must not rejoin anything. A session remembered only by the
+            // profile (an earlier game) is offered by the EEM menu, never by Connect.
+            _r = [] call EEM_fnc_lastSession;
+            _b = ((missionNamespace getVariable ["EEM_joined", false]) isEqualTo true);
+            if ((!_b) && {((_r getOrDefault ["from", ""]) in ["eden", "process"])}) then {
+                ["connect"] call EEM_fnc_rejoinLast;
+            } else {
+                [] call EEM_fnc_menuConnect;
+            };
+        };
+        case "rejoin": { ["menu"] call EEM_fnc_rejoinLast; };
         case "disconnect": {
             [] call EEM_fnc_menuDisconnect;
             missionNamespace setVariable ["EEM_sessionId", ""];
