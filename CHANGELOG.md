@@ -5,6 +5,7 @@ New release: `node tools/new_release_notes.cjs <version>`, edit the two files, b
 
 | Version | Français | Date | Summary |
 |---|---|---|---|
+| [0.4.9](docs/releases/v0.4.9.md) | [FR](docs/releases/v0.4.9.fr.md) | 2026-11-18 | Playing the mission from Eden (Play / preview) no longer drops you out of the session. Back in Eden, EEM picks the session up where it was, without a password and without a reconnect; and when you are out of a session, one click (Rejoin) puts you back. |
 | [0.4.8](docs/releases/v0.4.8.md) | [FR](docs/releases/v0.4.8.fr.md) | 2026-11-18 | Mission files travel: the scripts, `description.ext`, string tables, images and sounds of the saved mission folder are synced between every editor of a session, with git-style merges and conflicts. `mission.sqm` itself is never synced: Eden rewrites it on every save, and its content already syncs live. |
 | [0.4.7](docs/releases/v0.4.7.md) | [FR](docs/releases/v0.4.7.fr.md) | 2026-11-13 | Hosting without a tunnel: the server gets a public mode that can run once on any host, and the app can join that shared server in one click. The website is restyled, English by default, and its screenshots now form a guided tour. |
 | [0.4.6](docs/releases/v0.4.6.md) | [FR](docs/releases/v0.4.6.fr.md) | 2026-11-12 | A sync-gap release: a waypoint inserted in the middle of a route now ends up in the right place on the other players' Eden while they are connected, the seat of a unit in a vehicle is synced, undo restores more of what a deletion took, and three more kinds of change can be undone. |

@@ -15,9 +15,9 @@
     "protocol is NOT here. It is a compatibility promise, not a release: it only",
     "changes when the wire format does, and a patch release does not touch it."
   ],
-  "addon": "0.4.8",
-  "server": "0.4.8",
-  "launcher": "0.4.8",
+  "addon": "0.4.9",
+  "server": "0.4.9",
+  "launcher": "0.4.9",
   "protocol": 1,
   "label": {
     "$comment": "How the dialog prints the addon version. 'EEM Addon', not 'addon v'.",

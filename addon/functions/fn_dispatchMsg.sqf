@@ -30,6 +30,7 @@
     // The session settings carry the code gate (allowInit): applied on every frame that
     // announces them, before any op of the same frame is looked at.
     if (_kind in ["session.state", "session.created", "lobby.state"]) then { [_m] call EEM_fnc_applySessionSettings; };
+    if (_kind == "session.state") then { [_m] call EEM_fnc_lastSessionNote; };
     switch (_kind) do {
         case "op.broadcast": {
             private _op = _m getOrDefault ["op", nil];

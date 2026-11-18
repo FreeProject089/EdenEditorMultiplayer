@@ -17,6 +17,15 @@
     if (!(_ops isEqualType [])) then { _ops = []; };
     private _last = missionNamespace getVariable ["EEM_lastApplied", 0];
     diag_log text format ["[EEM] session.state rev=%1 snapRev=%2 ops=%3 lastApplied=%4", _rev, _snapRev, count _ops, _last];
+    // 0.4.9: the answer to a preview resume / Rejoin is BEHIND what this client applied: the
+    // session vanished on the server meanwhile (restart) and the join made a new empty one. The
+    // verify would "heal" the scene against nothing: skip it, drop the resume record, say so.
+    if ((_kind == "session.state") && {(_rev < _last)} && {((missionNamespace getVariable ["EEM_resumeVerifyAt", -1]) >= 0)}) then {
+        missionNamespace setVariable ["EEM_resumeVerifyAt", -1];
+        uiNamespace setVariable ["EEM_resume", nil];
+        diag_log text format ["[EEM] preview: the session came back at rev %1, below lastApplied %2 (it vanished on the server); verify skipped, resume record dropped", _rev, _last];
+        [(["msg.resumeGone", _rev, _last] call EEM_fnc_tr), 1] call EEM_fnc_menuSay;
+    };
 
     // First op of the tail, if any.
     private _first = -1;

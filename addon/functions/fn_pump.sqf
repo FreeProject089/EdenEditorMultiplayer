@@ -9,7 +9,16 @@
     // a local create. Now there is one caller at a time (EachFrame when it
     // fires; otherwise a fallback that wraps this in isNil{} to force an
     // unscheduled context) and the whole diff is atomic against apply.
-    call EEM_fnc_captureTick;
+    // 0.4.9: during an Eden preview EEM is passive. Should an Eden frame handler survive into
+    // the preview mission, it does nothing there (logged once per preview).
+    if (!is3DEN) exitWith {
+        if (!((uiNamespace getVariable ["EEM_pumpOutLogged", false]) isEqualTo true)) then {
+            uiNamespace setVariable ["EEM_pumpOutLogged", true];
+            diag_log "[EEM] preview: the pump fired outside Eden (preview mission), passive until Eden is back";
+        };
+        false
+    };
+    uiNamespace setVariable ["EEM_pumpOutLogged", false];
     // Mission attributes (Environment, Scenario, Multiplayer) on their own clock, every 2 s.
     call EEM_fnc_missionPoll;
     call EEM_fnc_netPollTick;
@@ -29,3 +38,5 @@
     // A group announced by a peer that no unit adopted is created here after 3 s.
     call EEM_fnc_groupSweep;
     call EEM_fnc_missingNotify;
+    // 0.4.9: heartbeat, the 1 Hz mirror for an Eden preview, and the verify after a resume.
+    call EEM_fnc_previewTick;

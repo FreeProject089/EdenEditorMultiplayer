@@ -10,7 +10,7 @@
     if (!is3DEN) exitWith { false };
     private _mouse = getMousePosition;
     if (_mode == "center") then { _mouse = [0.5, 0.5]; };
-    private _map = missionNamespace getVariable ["EEM_mapCtrl", controlNull];
+    private _map = uiNamespace getVariable ["EEM_mapCtrl", controlNull];
     private _pos = [0, 0, 0];
     private _w = [0, 0];
     if ((!isNull _map) && {ctrlShown _map}) then {

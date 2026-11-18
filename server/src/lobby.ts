@@ -135,7 +135,14 @@ function checkJoin(store: { get(id: string): SessionState | undefined; getByCode
 
   if (session) {
     // Password gate.
-    if (session.settings.password) {
+    // A member coming back with the resume token this server issued to its clientId (after an
+    // Eden preview, a dropped socket, a Rejoin click) was admitted with the password already:
+    // the 256-bit token is the proof, so the password is not asked again. A kicked member has
+    // no record any more, so this never re-admits one.
+    const back = typeof msg.clientId === 'string' ? session.clients.get(msg.clientId) : undefined;
+    const { tokenMatches }: { tokenMatches(token: unknown, tokenHash: string | undefined): boolean } = require('./limits.ts');
+    const resumed = !!(back && tokenMatches(msg.resumeToken, back.tokenHash));
+    if (session.settings.password && !resumed) {
       const { verifyPassword }: { verifyPassword(password: string, material: { salt: string; hash: string }): boolean } = require('./session.ts');
       const attempt = typeof msg.password === 'string' ? msg.password.slice(0, 128) : '';
       if (!verifyPassword(attempt, session.settings.password)) {
