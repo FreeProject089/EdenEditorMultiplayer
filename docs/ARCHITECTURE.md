@@ -16,8 +16,9 @@ Design rule borrowed from the reference project (tpf2-multiplayer): keep a
 single authoritative ordering point (the server), keep game-specific knowledge
 at the edges (the 3DEN adapters). Unlike the reference project, EEM needs no
 native hooks: Arma 3 exposes a public 3DEN scripting API (see
-`docs/3DEN_API_AUDIT.md`). The only native code is a transport-only
-`callExtension` bridge (no memory access, no hooks).
+`docs/3DEN_API_AUDIT.md`). The only native code is the `callExtension` bridge
+(no memory access, no hooks): transport, plus, since 0.4.8, the sync of the saved
+mission folder's files (never `mission.sqm`).
 
 ## Layers
 

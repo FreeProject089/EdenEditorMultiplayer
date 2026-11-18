@@ -21,7 +21,7 @@ const { listLobbies, versionInfo }: {
 /** Server build version. Distinct from EEM_VERSION, which is the ADDON version
  *  the wire protocol expects: the two move independently, and the launcher
  *  shows both so a mismatch is diagnosable without a RPT. */
-const SERVER_VERSION = '0.4.7';
+const SERVER_VERSION = '0.4.8';
 
 const { SessionStore, publicSettings, applySettings, sessionMeta, applyMeta, rebuildBranchRefs }: {
   SessionStore: new () => SessionStoreLike;
@@ -95,6 +95,32 @@ const { updatePresence, presenceList, FANOUT_INTERVAL_MS, sanitizeHexColor, clie
 const { FileLogStore }: {
   FileLogStore: new (dir?: string) => FileLogStoreLike;
 } = require('./store.ts');
+// Mission files (0.4.8): pure logic + blob directory, wired below (handleMfile).
+const MF: {
+  MFILE_MAX_BYTES: number; MFILE_MAX_FILES: number; MFILE_MAX_TOTAL: number; MFILE_CHUNK: number;
+  validatePath(p: unknown): { ok: true; path: string; key: string; code: boolean; mergeable: boolean } | { ok: false; error: string; detail: string };
+  sha256(b: Buffer): string;
+  BlobStore: new (dir: string) => MfBlobs;
+  newSession(): MFileSession;
+  tableOf(ms: MFileSession, branch: string): import('./types.ts').MFileTable;
+  commitPut(ms: MFileSession, blobs: MfBlobs, branch: string, req: { path: string; data: Buffer; baseSha: string; allowCode: boolean }, who: MfActor): MfResult;
+  commitDel(ms: MFileSession, branch: string, req: { path: string; baseSha: string; allowCode: boolean }, who: MfActor): MfResult;
+  resolveConflict(ms: MFileSession, blobs: MfBlobs, branch: string, req: { path: string; choice: string; allowCode: boolean }, who: MfActor): MfResult;
+  forkTable(ms: MFileSession, parent: string, child: string): void;
+  mergeTables(ms: MFileSession, blobs: MfBlobs, from: string, into: string, who: MfActor, allowCode: boolean): { changed: MFileEntry[]; conflicts: string[]; skipped: string[] };
+  tableFiles(ms: MFileSession, branch: string): Record<string, { path: string; sha256: string }>;
+  restoreTable(ms: MFileSession, blobs: MfBlobs, branch: string, want: Record<string, { path: string; sha256: string }>, who: MfActor, allowCode: boolean): { changed: MFileEntry[]; skipped: string[] };
+  revertTable(ms: MFileSession, blobs: MfBlobs, branch: string, to: number, who: MfActor, allowCode: boolean): { changed: MFileEntry[]; skipped: string[] };
+  entryWire(e: MFileEntry): Record<string, unknown>;
+  manifestFiles(ms: MFileSession, branch: string): Record<string, unknown>[];
+  gcStore(ms: MFileSession, blobs: MfBlobs, extra?: string[]): number;
+  toJSON(ms: MFileSession): Record<string, unknown>;
+  fromJSON(raw: unknown): MFileSession;
+  validMissionName(name: unknown, world: unknown): boolean;
+} = require('./mfiles.ts');
+interface MfBlobs { has(sha: string): boolean; get(sha: string): Buffer | null; put(b: Buffer): string; gc(keep: Set<string>): number }
+interface MfActor { id: string; name: string; opRev: number }
+interface MfResult { ok: boolean; error?: string; detail?: string; changed: MFileEntry[]; rev?: number; sha256?: string; merged?: boolean; conflicted?: boolean }
 const { createAdmin }: {
   createAdmin(deps: AdminDeps): {
     handleAdmin(req: import('http').IncomingMessage, res: import('http').ServerResponse, url: URL): Promise<boolean>;
@@ -147,6 +173,7 @@ const { safeEqual, newToken, hashToken, tokenMatches, FailLimiter, TokenBucket, 
   reallyLocal(req: unknown): boolean;
   clientKey(req: unknown): string;
 } = require('./limits.ts');
+import type { MFileEntry, MFileSession } from './types.ts';
 import type {
   ClientRecord, EventLogEntry, MissionState, ModEntry, Op, Permissions, PresenceEntry, PublicLobby,
   Role, SessionState, SessionStoreLike, SettingsInput, Snapshot, SocketLike,
@@ -164,6 +191,9 @@ interface FileLogStoreLike {
   saveMeta(sessionId: string, meta: Record<string, unknown>): void;
   loadMeta(sessionId: string): Record<string, unknown> | null;
   listMetas(): { sessionId: string; code: string }[];
+  mfDirFor(sessionId: string): string;
+  saveMfiles(sessionId: string, index: Record<string, unknown>): void;
+  loadMfiles(sessionId: string): Record<string, unknown> | null;
   remove(sessionId: string): void;
   flush(sessionId?: string): void;
   close(): void;
@@ -313,6 +343,10 @@ class Peer {
   pdBase = -1;
   /** The request really came from this PC (loopback socket and Host, no proxy header), see limits.reallyLocal. */
   local = false;
+  /** Client advertised caps:["mfile"] (mission files, 0.4.8): it receives mfile.* frames, never fragmented. */
+  mfile = false;
+  /** The one upload in flight on this connection (mission files). */
+  mfUp: { key: string; path: string; sha: string; size: number; baseSha: string; n: number; next: number; parts: Buffer[]; bytes: number; at: number } | null = null;
 
   constructor(socket: SocketLike) {
     this.socket = socket;
@@ -533,6 +567,9 @@ function createServer(opts?: ServerOpts): {
   function takeSnapshot(session: SessionState, label?: string, byId?: string): Snapshot {
     const rec = byId ? session.clients.get(byId) : undefined;
     const snap = buildSnapshot(session, label, byId ? { id: byId, name: rec ? rec.name : byId } : undefined);
+    // Mission files of main at this point (0.4.8): restore brings them back, the blobs stay pinned.
+    const mfs = mfLoaded(session);
+    if (mfs) snap.files = MF.tableFiles(mfs, MAIN);
     saveSnapshots(session);
     broadcast(session, {
       v: 1, kind: 'snapshot.saved', sessionId: session.sessionId, revision: snap.revision, label: snap.label, digest: snap.digest,
@@ -630,8 +667,9 @@ function createServer(opts?: ServerOpts): {
 
   /** D1: a detached member's local mission is a different map: it never receives frames that
    *  describe or move the mission, and everything it sends that would change it is refused. */
-  const DETACHED_NO_FRAMES = new Set(['op.broadcast', 'live.state', 'ping.state', 'branch.state', 'snapshot.state', 'resync.required', 'lock.state', 'test.started']);
-  const DETACHED_DENY = new Set(['op.submit', 'live.update', 'ping.add', 'lock.request', 'lock.release', 'sync.request', 'snapshot.request', 'snapshot.create', 'snapshot.restore',
+  const DETACHED_NO_FRAMES = new Set(['op.broadcast', 'live.state', 'ping.state', 'branch.state', 'snapshot.state', 'resync.required', 'lock.state', 'test.started',
+    'mfile.manifest', 'mfile.changed', 'mfile.data']);
+  const DETACHED_DENY = new Set(['mfile.mission', 'mfile.put', 'mfile.del', 'mfile.get', 'mfile.resolve', 'mfile.list', 'op.submit', 'live.update', 'ping.add', 'lock.request', 'lock.release', 'sync.request', 'snapshot.request', 'snapshot.create', 'snapshot.restore',
     'sync.verify', 'sync.digests', 'sync.entities', 'sync.full', 'branch.create', 'branch.switch', 'branch.delete', 'branch.merge', 'session.revert', 'test.propose', 'test.vote', 'test.start', 'test.return']);
   function isDetachedPeer(session: SessionState, peer: Peer): boolean {
     const rec = peer.clientId ? session.clients.get(peer.clientId) : null;
@@ -685,7 +723,9 @@ function createServer(opts?: ServerOpts): {
       armaVersions,
       // resumeToken is a per-client secret: it is in THIS frame only, never in
       // any broadcast. It is required to re-adopt this clientId later.
-      you: { clientId, role: roleOf(session, clientId), resumeToken: resumeToken || undefined, detached: (session.clients.get(clientId) || {} as any).detached ? true : undefined }
+      you: { clientId, role: roleOf(session, clientId), resumeToken: resumeToken || undefined, detached: (session.clients.get(clientId) || {} as any).detached ? true : undefined },
+      // Additive server features (0.4.8): a client syncs mission files only when 'mfile' is listed.
+      features: ['mfile']
     };
   }
 
@@ -988,6 +1028,184 @@ function createServer(opts?: ServerOpts): {
     return { clientId: id, name: c.name, role: c.role, connected: !!c.connected, branch: c.branch || MAIN, sessionId: session.sessionId };
   }
 
+  // ---- Mission files (0.4.8) --------------------------------------------------------------------
+  // docs/PROTOCOL.md "Mission files". Not ops: separate per-branch tables, persisted under
+  // <data>/mfiles-<id>/, written to disk by the extension. mission.sqm is never one of them.
+  const mfBlobCache = new Map<string, MfBlobs>();
+  function mfBlobs(session: SessionState): MfBlobs {
+    let b = mfBlobCache.get(session.sessionId);
+    if (!b) {
+      if (mfBlobCache.size > 256) mfBlobCache.clear();
+      b = new MF.BlobStore(require('path').join(fileLog.mfDirFor(session.sessionId), 'blobs'));
+      mfBlobCache.set(session.sessionId, b);
+    }
+    return b;
+  }
+  /** The session's file tables, loaded from disk on first use; never null. */
+  function mfOf(session: SessionState): MFileSession {
+    if (!session.mfiles) {
+      const raw = fileLog.loadMfiles(session.sessionId);
+      session.mfiles = raw ? MF.fromJSON(raw) : MF.newSession();
+      for (const name of session.branches.keys()) MF.tableOf(session.mfiles, name);
+    }
+    return session.mfiles;
+  }
+  /** Only when the session has (or had) files: snapshots and branches must not create an empty index. */
+  function mfLoaded(session: SessionState): MFileSession | null {
+    if (session.mfiles) return session.mfiles;
+    return fileLog.loadMfiles(session.sessionId) ? mfOf(session) : null;
+  }
+  function mfSave(session: SessionState): void {
+    const ms = session.mfiles;
+    if (!ms) return;
+    try {
+      const pinned: string[] = [];
+      for (const sn of session.snapshots || []) if (sn.files) for (const k of Object.keys(sn.files)) pinned.push(sn.files[k].sha256);
+      MF.gcStore(ms, mfBlobs(session), pinned);
+      fileLog.saveMfiles(session.sessionId, MF.toJSON(ms));
+    } catch (e) { log.warn('mfile.save_failed', { sessionId: session.sessionId, detail: e instanceof Error ? e.message : String(e) }); }
+  }
+  function mfActor(session: SessionState, me: string): MfActor {
+    const rec = session.clients.get(me);
+    return { id: me, name: (rec && rec.name) || me, opRev: session.revision };
+  }
+  /** mfile.* frames are never fragmented: the extension consumes them before SQF sees anything. */
+  function mfSend(peer: Peer, obj: WsMessage): void {
+    if (!peer.alive || !peer.isWs) return;
+    try { peer.sendFrame(encodeServerFrame(JSON.stringify(obj))); } catch (_) {}
+  }
+  function mfManifest(session: SessionState, branch: string): WsMessage {
+    const ms = mfOf(session);
+    return {
+      v: 1, kind: 'mfile.manifest', sessionId: session.sessionId, branch, mission: ms.mission,
+      allowCode: !!session.settings.allowInit,
+      limits: { fileBytes: MF.MFILE_MAX_BYTES, files: MF.MFILE_MAX_FILES, totalBytes: MF.MFILE_MAX_TOTAL, chunkBytes: MF.MFILE_CHUNK },
+      files: MF.manifestFiles(ms, branch)
+    };
+  }
+  function mfSendManifest(session: SessionState, peer: Peer): void {
+    if (!peer.mfile || isDetachedPeer(session, peer)) return;
+    mfSend(peer, mfManifest(session, branchOfClient(session, peer.clientId)));
+  }
+  /** Every mfile peer of a branch (detached members never). */
+  function mfPeers(session: SessionState, branch: string): Peer[] {
+    const out: Peer[] = [];
+    for (const p of Array.from(peersOf(session.sessionId))) {
+      if (!p.alive || !p.mfile || isDetachedPeer(session, p)) continue;
+      if (branchOfClient(session, p.clientId) === branch) out.push(p);
+    }
+    return out;
+  }
+  function mfManifestToBranch(session: SessionState, branch: string): void {
+    const ps = mfPeers(session, branch);
+    if (!ps.length) return;
+    const m = mfManifest(session, branch);
+    for (const p of ps) mfSend(p, m);
+  }
+  function mfChanged(session: SessionState, branch: string, entries: MFileEntry[]): void {
+    const ps = mfPeers(session, branch);
+    for (const e of entries) {
+      const f = Object.assign({ v: 1, kind: 'mfile.changed', sessionId: session.sessionId, branch }, MF.entryWire(e)) as WsMessage;
+      for (const p of ps) mfSend(p, f);
+    }
+  }
+  function mfRefuse(peer: Peer, session: SessionState | null, pathv: unknown, code: string, detail: string): void {
+    mfSend(peer, { v: 1, kind: 'mfile.refused', sessionId: session ? session.sessionId : '', path: typeof pathv === 'string' ? pathv.slice(0, 200) : '', code, detail });
+    if (session) logEvent('mfile-refused', `${code} ${typeof pathv === 'string' ? pathv.slice(0, 120) : ''} ${detail}`, session.sessionId, peer.clientId);
+  }
+  const HEX64 = /^[0-9a-f]{64}$/;
+  function handleMfile(peer: Peer, msg: any, sessionsMap: SessionStoreLike): void {
+    const sc = scoped(peer, msg, sessionsMap); if (!sc) return;
+    const { session, me } = sc;
+    const ms = mfOf(session);
+    const branch = branchOfClient(session, me);
+    const allowCode = !!session.settings.allowInit;
+    switch (msg.kind) {
+      case 'mfile.list': mfSend(peer, mfManifest(session, branch)); return;
+      case 'mfile.mission': {
+        if (!isPrivileged(session, me)) { mfRefuse(peer, session, '', 'mfile-denied', 'the mission folder is set by the host or an admin'); return; }
+        if (!MF.validMissionName(msg.name, msg.world)) { mfRefuse(peer, session, '', 'mfile-bad-mission', 'name: 1-120 characters without control characters or any of the nine Windows-reserved ones; world: [A-Za-z0-9_-]'); return; }
+        const want = { name: msg.name as string, world: msg.world as string };
+        const cur = ms.mission;
+        const same = !!cur && cur.name.toLowerCase() === want.name.toLowerCase() && cur.world.toLowerCase() === want.world.toLowerCase();
+        if (!same && cur) {
+          let live = 0;
+          for (const t of ms.tables.values()) for (const e of t.files.values()) if (!e.deleted) live += 1;
+          if (live > 0) { mfRefuse(peer, session, '', 'mfile-mission-locked', `the files of this session belong to ${cur.name}.${cur.world}`); return; }
+        }
+        if (!same) { ms.mission = want; mfSave(session); logEvent('mfile-mission', `${want.name}.${want.world}`, session.sessionId, me); }
+        for (const b of session.branches.keys()) mfManifestToBranch(session, b);
+        if (!peer.mfile) mfSend(peer, mfManifest(session, branch));
+        return;
+      }
+      case 'mfile.get': {
+        const v = MF.validatePath(msg.path);
+        if (!v.ok) { mfRefuse(peer, session, msg.path, v.error, v.detail); return; }
+        if (v.code && !allowCode) { mfRefuse(peer, session, msg.path, 'mfile-code-off', 'code files need the session setting allowInit'); return; }
+        const e = MF.tableOf(ms, branch).files.get(v.key);
+        if (!e) { mfRefuse(peer, session, msg.path, 'mfile-not-found', v.path); return; }
+        let sha = e.sha256;
+        if (typeof msg.sha256 === 'string' && HEX64.test(msg.sha256) && msg.sha256 !== sha) {
+          const c = e.conflict;
+          const known = e.history.some((h) => h.sha256 === msg.sha256) || (!!c && (c.ours === msg.sha256 || c.theirs === msg.sha256 || c.base === msg.sha256));
+          if (known) sha = msg.sha256;
+        }
+        if (!sha) { mfRefuse(peer, session, msg.path, 'mfile-not-found', 'deleted'); return; }
+        const buf = mfBlobs(session).get(sha);
+        if (!buf) { mfRefuse(peer, session, msg.path, 'mfile-not-found', 'content missing on the server'); return; }
+        const n = Math.max(1, Math.ceil(buf.length / MF.MFILE_CHUNK));
+        const i = Number.isInteger(msg.i) ? msg.i as number : 0;
+        if (i < 0 || i >= n) { mfRefuse(peer, session, msg.path, 'mfile-bad-chunk', `i must be 0..${n - 1}`); return; }
+        mfSend(peer, { v: 1, kind: 'mfile.data', sessionId: session.sessionId, branch, path: e.path, sha256: sha, size: buf.length, i, n,
+          data: buf.subarray(i * MF.MFILE_CHUNK, (i + 1) * MF.MFILE_CHUNK).toString('base64') });
+        return;
+      }
+      default: break;
+    }
+    // Writes: put, del, resolve.
+    if (!canDo(session, me, 'edit')) { peer.mfUp = null; mfRefuse(peer, session, msg.path, 'mfile-denied', 'writing mission files needs the edit permission'); return; }
+    const v = MF.validatePath(msg.path);
+    if (!v.ok) { peer.mfUp = null; mfRefuse(peer, session, msg.path, v.error, v.detail); return; }
+    if (v.code && !allowCode) { peer.mfUp = null; mfRefuse(peer, session, msg.path, 'mfile-code-off', 'code files need the session setting allowInit'); return; }
+    const who = mfActor(session, me);
+    let r: MfResult;
+    if (msg.kind === 'mfile.del') {
+      r = MF.commitDel(ms, branch, { path: v.path, baseSha: typeof msg.baseSha === 'string' ? msg.baseSha : '', allowCode }, who);
+    } else if (msg.kind === 'mfile.resolve') {
+      r = MF.resolveConflict(ms, mfBlobs(session), branch, { path: v.path, choice: String(msg.choice || ''), allowCode }, who);
+    } else {
+      // mfile.put, chunked: one upload in flight per connection, in order, bounded.
+      const n = msg.n, i = msg.i, size = msg.size;
+      const maxN = Math.ceil(MF.MFILE_MAX_BYTES / MF.MFILE_CHUNK);
+      if (!Number.isInteger(n) || n < 1 || n > maxN || !Number.isInteger(i) || i < 0 || i >= n) { peer.mfUp = null; mfRefuse(peer, session, msg.path, 'mfile-bad-chunk', `i/n out of range (n <= ${maxN})`); return; }
+      if (!Number.isInteger(size) || size < 0 || size > MF.MFILE_MAX_BYTES) { peer.mfUp = null; mfRefuse(peer, session, msg.path, 'mfile-too-large', `a file is at most ${MF.MFILE_MAX_BYTES} bytes`); return; }
+      if (typeof msg.sha256 !== 'string' || !HEX64.test(msg.sha256)) { peer.mfUp = null; mfRefuse(peer, session, msg.path, 'mfile-bad-sha', 'sha256: 64 lower-case hex'); return; }
+      const baseSha = typeof msg.baseSha === 'string' && HEX64.test(msg.baseSha) ? msg.baseSha : '';
+      if (typeof msg.data !== 'string' || msg.data.length > MF.MFILE_CHUNK * 2) { peer.mfUp = null; mfRefuse(peer, session, msg.path, 'mfile-bad-chunk', 'data missing or too long'); return; }
+      const part = msg.enc === 'utf8' ? Buffer.from(msg.data, 'utf8') : Buffer.from(msg.data, 'base64');
+      if (part.length > MF.MFILE_CHUNK) { peer.mfUp = null; mfRefuse(peer, session, msg.path, 'mfile-bad-chunk', `a chunk is at most ${MF.MFILE_CHUNK} bytes`); return; }
+      if (i === 0) peer.mfUp = { key: v.key, path: v.path, sha: msg.sha256, size, baseSha, n, next: 0, parts: [], bytes: 0, at: Date.now() };
+      const up = peer.mfUp;
+      if (!up || up.key !== v.key || up.sha !== msg.sha256 || up.n !== n || up.next !== i) { peer.mfUp = null; mfRefuse(peer, session, msg.path, 'mfile-bad-chunk', 'chunks must arrive in order, one upload at a time (restart at i=0)'); return; }
+      up.parts.push(part); up.bytes += part.length; up.next += 1; up.at = Date.now();
+      if (up.bytes > up.size) { peer.mfUp = null; mfRefuse(peer, session, msg.path, 'mfile-bad-size', 'more bytes than announced'); return; }
+      if (i < n - 1) { mfSend(peer, { v: 1, kind: 'mfile.ack', sessionId: session.sessionId, path: v.path, i, n }); return; }
+      peer.mfUp = null;
+      const data = Buffer.concat(up.parts);
+      if (data.length !== up.size) { mfRefuse(peer, session, msg.path, 'mfile-bad-size', `${data.length} bytes, ${up.size} announced`); return; }
+      if (MF.sha256(data) !== up.sha) { mfRefuse(peer, session, msg.path, 'mfile-bad-sha', 'content does not match sha256'); return; }
+      r = MF.commitPut(ms, mfBlobs(session), branch, { path: v.path, data, baseSha: up.baseSha, allowCode }, who);
+    }
+    if (!r.ok) { mfRefuse(peer, session, msg.path, r.error || 'mfile-refused', r.detail || ''); return; }
+    if (r.changed.length) mfSave(session);
+    mfSend(peer, { v: 1, kind: 'mfile.ack', sessionId: session.sessionId, path: v.path, i: msg.i, n: msg.n, done: true, rev: r.rev, sha256: r.sha256 || '',
+      merged: r.merged ? true : undefined, conflicted: r.conflicted ? true : undefined, deleted: msg.kind === 'mfile.del' ? true : undefined });
+    if (r.changed.length) {
+      mfChanged(session, branch, r.changed);
+      logEvent('mfile', `${String(msg.kind).slice(6)} ${v.path}${r.merged ? ' (merged)' : ''}${r.conflicted ? ' (CONFLICT)' : ''}`, session.sessionId, me);
+    }
+  }
+
   /**
    * Handle one incoming wire message for peer. Runtime-validated
    * (validateEnvelope + per-kind guards); intentionally typed as
@@ -1072,7 +1290,7 @@ function createServer(opts?: ServerOpts): {
     const bad = validateEnvelope(msg);
     if (bad) { peer.send({ v: 1, kind: 'error', code: bad }); return; }
     // Capability negotiation (contract C2): `caps` may ride any message.
-    if (Array.isArray(msg.caps)) { peer.frag = msg.caps.includes('frag'); peer.pdelta = msg.caps.includes('presence-delta'); }
+    if (Array.isArray(msg.caps)) { peer.frag = msg.caps.includes('frag'); peer.pdelta = msg.caps.includes('presence-delta'); peer.mfile = msg.caps.includes('mfile'); }
     // A listening client (connected, not in a session) is addressable by the
     // launcher so it can be placed. That identity carries no authority (see
     // memberId) and it never displaces an identity another live peer holds.
@@ -1262,7 +1480,8 @@ function createServer(opts?: ServerOpts): {
             creatorToken: creatorToken || undefined,
             world: sess.settings.world || sess.settings.map || '',
             requiredMods: (sess.settings.requiredMods || []).map((m) => Object.assign({}, m)),
-            settings: publicSettings(sess)
+            settings: publicSettings(sess),
+            features: ['mfile']
           });
         }
         logEvent(firstJoin ? 'join-host' : 'join', `${name} as ${role}`, sess.sessionId, clientId);
@@ -1292,11 +1511,13 @@ function createServer(opts?: ServerOpts): {
           // session.state (no ops) closes the handshake and carries you.resumeToken,
           // which this path used to drop.
           peer.send(extendedSessionState(sess, clientId, [], chk.missing || [], resumeToken));
+          mfSendManifest(sess, peer);
           broadcastLobby(sess);
           if (sess.presence.size) broadcastPresence(sess);
           break;
         }
         peer.send(extendedSessionState(sess, clientId, ops, chk.missing || [], resumeToken));
+        mfSendManifest(sess, peer);
         broadcastLobby(sess);
         // The joiner learns where everybody already is without waiting for them to move.
         if (sess.presence.size) broadcastPresence(sess);
@@ -1555,6 +1776,8 @@ function createServer(opts?: ServerOpts): {
         };
         session.branches.set(b.name, b);
         persistMeta(session);
+        // Mission files: the new branch starts with the parent's files, which are also its fork point.
+        { const mfs = mfLoaded(session); if (mfs) { MF.forkTable(mfs, parentName, b.name); mfSave(session); } }
         logEvent('branch-create', `${b.name} from ${parentName}@${b.base}`, session.sessionId, me);
         peer.send({
           v: 1, kind: 'branch.state', sessionId: session.sessionId, branch: b.name,
@@ -1593,6 +1816,8 @@ function createServer(opts?: ServerOpts): {
           state: st, base: br.base, revision: br.head, seq: br.seq, switched: true
         });
         logEvent('branch-switch', `${me} -> ${name}`, session.sessionId, me);
+        // Mission files of that branch: the extension rewrites the folder (backing up unsynced changes).
+        mfSendManifest(session, peer);
         sendBranchLists(session, null);
         // Presence names the branch of every member: tell the room who moved.
         if (leaving !== name && session.presence.size) broadcastPresence(session);
@@ -1629,7 +1854,9 @@ function createServer(opts?: ServerOpts): {
         if (!session.deletedBranches) session.deletedBranches = new Set();
         session.deletedBranches.add(name);
         persistMeta(session);
+        { const mfs = mfLoaded(session); if (mfs && mfs.tables.delete(name)) mfSave(session); }
         logEvent('branch-delete', name, session.sessionId, me);
+        for (const p of peersOf(session.sessionId)) if (p.clientId && moved.includes(p.clientId)) mfSendManifest(session, p);
         for (const cid of moved) {
           for (const p of peersOf(session.sessionId)) {
             if (p.clientId === cid && p.alive) {
@@ -1695,6 +1922,14 @@ function createServer(opts?: ServerOpts): {
           const r = submitOp(session, op, (sid, o2) => fileLog.append(sid, o2), { synthesised: true });
           if (r.status === 'applied') applied.push(r.op);
         }
+        // Mission files: same three-way merge, base = the source's fork point, after the op merge.
+        let fileConflicts: string[] = [];
+        let fileSkipped: string[] = [];
+        { const mfs = mfLoaded(session); if (mfs && mfs.tables.has(fromName)) {
+          const mrf = MF.mergeTables(mfs, mfBlobs(session), fromName, intoName, mfActor(session, me), !!session.settings.allowInit);
+          fileConflicts = mrf.conflicts; fileSkipped = mrf.skipped;
+          if (mrf.changed.length) { mfSave(session); mfManifestToBranch(session, intoName); }
+        } }
         // submitOp already advanced the target's head ref and seq for these.
         if (fromName !== MAIN) br.merged = true;
         persistMeta(session);
@@ -1706,7 +1941,7 @@ function createServer(opts?: ServerOpts): {
         broadcast(session, {
           v: 1, kind: 'branch.merged', sessionId: session.sessionId, branch: fromName, from: fromName, into: intoName, strategy,
           applied: applied.length, conflicts: mr.conflicts, conflictedEntities: mr.conflictedEntities, report, summary,
-          revision: session.revision
+          revision: session.revision, fileConflicts, fileSkipped
         }, null);
         sendBranchLists(session, null);
         break;
@@ -1764,8 +1999,15 @@ function createServer(opts?: ServerOpts): {
           if (r.status === 'applied') applied.push(r.op);
         }
         // submitOp already advanced this branch's head ref and seq.
-        logEvent('revert', `to rev ${to}: ${applied.length} op(s)`, session.sessionId, me);
-        peer.send({ v: 1, kind: 'revert.done', sessionId: session.sessionId, to, applied: applied.length, branch: onBranch });
+        // Mission files: each back to its latest version at or before op revision `to`.
+        let filesReverted = 0, filesSkipped = 0;
+        { const mfs = mfLoaded(session); if (mfs) {
+          const rv = MF.revertTable(mfs, mfBlobs(session), onBranch, to, mfActor(session, me), !!session.settings.allowInit);
+          filesReverted = rv.changed.length; filesSkipped = rv.skipped.length;
+          if (rv.changed.length) { mfSave(session); mfManifestToBranch(session, onBranch); }
+        } }
+        logEvent('revert', `to rev ${to}: ${applied.length} op(s), ${filesReverted} file(s)`, session.sessionId, me);
+        peer.send({ v: 1, kind: 'revert.done', sessionId: session.sessionId, to, applied: applied.length, branch: onBranch, filesReverted, filesSkipped });
         // unlike op.submit, the requester did NOT apply these locally (the
         // server synthesised them), so the sender is NOT excluded here.
         for (const o2 of applied) broadcastBranch(session, opFrame(session, o2), onBranch, null);
@@ -2018,6 +2260,11 @@ function createServer(opts?: ServerOpts): {
         }
         // Everybody on that line, the requester included, applies the ops.
         for (const o2 of applied) broadcastBranch(session, opFrame(session, o2), onBranch, null);
+        // Mission files recorded with the snapshot (0.4.8): the caller's branch goes back to them.
+        if (snap.files) { const mfs = mfOf(session);
+          const rs = MF.restoreTable(mfs, mfBlobs(session), onBranch, snap.files, mfActor(session, me), !!session.settings.allowInit);
+          if (rs.changed.length) { mfSave(session); mfManifestToBranch(session, onBranch); }
+        }
         const after = onBranch === MAIN ? foldToRevision(session, session.revision, MAIN) : null;
         const rrec = session.clients.get(me);
         logEvent('snapshot-restore', `${snap.id || snap.revision} (${snap.label}): ${applied.length} op(s) on ${onBranch}`, session.sessionId, me);
@@ -2133,10 +2380,13 @@ function createServer(opts?: ServerOpts): {
         if (s.strictLocks !== undefined && roleOf(session, me) !== 'host') { delete s.strictLocks; peer.send({ v: 1, kind: 'error', code: 'lobby-denied', detail: 'strictLocks is host only' }); }
         // allowInit decides whether SQF written by one member runs on every machine: host only.
         if (s.allowInit !== undefined && roleOf(session, me) !== 'host') { delete s.allowInit; peer.send({ v: 1, kind: 'error', code: 'lobby-denied', detail: 'allowInit is host only' }); }
+        const codeWas = !!session.settings.allowInit;
         applySettingsCapped(session, s);
         persistMeta(session);
         logEvent('lobby-settings', `by ${me}`, session.sessionId, me);
         broadcastLobby(session);
+        // Mission files: code files become (un)available with allowInit.
+        if (codeWas !== !!session.settings.allowInit && mfLoaded(session)) for (const b of session.branches.keys()) mfManifestToBranch(session, b);
         break;
       }
 
@@ -2361,6 +2611,16 @@ function createServer(opts?: ServerOpts): {
         // that, on its own copy, may not be where the dragger thinks it is.
         const liveBranch = branchOfClient(session, me);
         broadcastBranch(session, { v: 1, kind: 'live.state', sessionId: session.sessionId, clientId: me, name: rec ? rec.name : me, color: clientColor(session, me), items, phase, branch: liveBranch }, liveBranch, peer);
+        break;
+      }
+
+      case 'mfile.mission':
+      case 'mfile.put':
+      case 'mfile.del':
+      case 'mfile.get':
+      case 'mfile.resolve':
+      case 'mfile.list': {
+        handleMfile(peer, msg, sessionsMap);
         break;
       }
 
@@ -3116,6 +3376,7 @@ function createServer(opts?: ServerOpts): {
       const pingNow = now - lastPingAt >= PING_MS;
       if (pingNow) lastPingAt = now;
       for (const p of Array.from(peers)) {
+        if (p.mfUp && now - p.mfUp.at > 60000) p.mfUp = null;
         if (!p.isWs || !p.alive) continue;
         if (now - p.lastRx > PING_MS * 2.5) { detachPeer(p); p.close(); continue; }
         if (pingNow) { try { p.socket.write(Buffer.from([0x89, 0x00])); } catch (_) {} }
