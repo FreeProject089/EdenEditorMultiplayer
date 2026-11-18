@@ -79,7 +79,7 @@ interface LauncherModState {
 }
 
 /** Launcher build version, independent from the addon and the server versions. */
-const LAUNCHER_VERSION = '0.4.8';
+const LAUNCHER_VERSION = '0.4.9';
 /** Changes on every process start: a page whose build differs from the process serving it reloads. */
 const UI_BUILD = LAUNCHER_VERSION + '-' + Date.now().toString(36);
 
