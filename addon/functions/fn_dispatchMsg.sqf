@@ -124,6 +124,8 @@
         case "session.state";
         case "snapshot.state": {
             if (_detSt) then { [_m] call EEM_fnc_detachedEnter; } else { [_m] call EEM_fnc_onSessionState; };
+            // Mission files (0.4.8): bind the saved mission folder once the server has accepted us.
+            if ((_kind == "session.state") && {!_detSt}) then { [_m] call EEM_fnc_mfileOnJoin; };
         };
         case "presence.state": { [_m getOrDefault ["clients", []]] call EEM_fnc_onPresenceState; };
         case "live.state": { [_m] call EEM_fnc_onLiveState; };
@@ -285,5 +287,7 @@
                 if (is3DEN) then { [_wtxt, 2] call BIS_fnc_3DENNotification; };
             };
         };
+        // Mission files (0.4.8): a summary from the extension (the transfers never reach SQF).
+        case "mfile.note": { [_m] call EEM_fnc_mfileNote; };
         default {};
     };

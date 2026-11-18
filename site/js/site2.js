@@ -133,7 +133,7 @@ var FR = {
 "q1": "Faut-il désactiver BattlEye ?",
 "a1": "Oui. EEM utilise une extension native que BattlEye bloque. Lancez Arma 3 sans BattlEye pour éditer. Éditer dans Eden ne touche pas les serveurs publics.",
 "q2": "Pare-feu et port ?",
-"a2": "Le serveur écoute sur le port TCP 8090. Autorisez-le dans le pare-feu Windows : Windows affiche sa propre fenêtre « Autoriser l’accès » la première fois (EEM n’ajoute aucune règle depuis la 0.4.5). Pour des amis sur Internet, redirigez le port sur votre box, ou passez par un tunnel. L’appli intègre un tunnel cloudflared dans Réglages &gt; Réseau.",
+"a2": "Le serveur écoute sur le port TCP 8090. Autorisez-le dans le pare-feu Windows : Windows affiche sa propre fenêtre « Autoriser l’accès » la première fois (EEM n’ajoute aucune règle depuis la 0.4.5). Pour des amis sur Internet, redirigez le port sur votre box, ou passez par un tunnel. L’appli intègre un tunnel cloudflared dans Réglages &gt; Réseau. Ou évitez tout cela : rejoignez un serveur EEM partagé, hébergé une fois pour le groupe (voir le guide Serveur partagé).",
 "q3": "Quels mods pour tout le monde ?",
 "a3": "La même liste de mods dans chaque Eden, plus le mod EEM. Si quelqu’un n’a pas un mod utilisé par la mission, ses objets n’apparaîtront pas chez lui.",
 "q4": "Est-ce gratuit ?",

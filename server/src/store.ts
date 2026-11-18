@@ -153,7 +153,9 @@ class FileLogStore {
       const slim = (snapshots || []).map((s) => ({
         revision: s.revision, createdAt: s.createdAt, label: s.label,
         digest: s.digest, state: s.state,
-        id: s.id, by: s.by, byName: s.byName
+        id: s.id, by: s.by, byName: s.byName,
+        // Mission files of main at that point (0.4.8): key -> {path, sha256}; the blobs stay pinned.
+        files: s.files
       }));
       this.writeAtomic(this.snapFileFor(sessionId), JSON.stringify(slim));
     } catch (_) {}
@@ -176,6 +178,28 @@ class FileLogStore {
   loadMeta(sessionId: string): Record<string, unknown> | null {
     try {
       const m: unknown = JSON.parse(fs.readFileSync(this.metaFileFor(sessionId), 'utf8'));
+      return m && typeof m === 'object' ? m as Record<string, unknown> : null;
+    } catch (_) { return null; }
+  }
+
+  /** Mission files (0.4.8): `mfiles-<id>/index.json` + content-addressed `mfiles-<id>/blobs/<sha256>`.
+   *  Kept out of the meta file, which is rewritten on every join and leave. */
+  mfDirFor(sessionId: string): string {
+    return path.join(this.dir, `mfiles-${safeName(sessionId)}`);
+  }
+
+  saveMfiles(sessionId: string, index: Record<string, unknown>): void {
+    const d = this.mfDirFor(sessionId);
+    fs.mkdirSync(d, { recursive: true });
+    const file = path.join(d, 'index.json');
+    const tmp = file + '.tmp-' + process.pid;
+    fs.writeFileSync(tmp, JSON.stringify(index), 'utf8');
+    fs.renameSync(tmp, file);
+  }
+
+  loadMfiles(sessionId: string): Record<string, unknown> | null {
+    try {
+      const m: unknown = JSON.parse(fs.readFileSync(path.join(this.mfDirFor(sessionId), 'index.json'), 'utf8'));
       return m && typeof m === 'object' ? m as Record<string, unknown> : null;
     } catch (_) { return null; }
   }
@@ -204,6 +228,7 @@ class FileLogStore {
     for (const f of [this.fileFor(sessionId), this.snapFileFor(sessionId), this.metaFileFor(sessionId)]) {
       try { fs.unlinkSync(f); } catch (_) {}
     }
+    try { fs.rmSync(this.mfDirFor(sessionId), { recursive: true, force: true }); } catch (_) {}
   }
 }
 

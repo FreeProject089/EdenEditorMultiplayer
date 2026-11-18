@@ -227,6 +227,8 @@ export interface Snapshot {
   /** clientId / display name of whoever saved it ('' = server autosave). */
   by?: string;
   byName?: string;
+  /** Mission files of main when the snapshot was taken: key -> {path, sha256} (0.4.8). */
+  files?: Record<string, { path: string; sha256: string }>;
 }
 
 /** Branch head pointer, conceptually a movable Git ref.
@@ -309,6 +311,69 @@ export interface MergeResult {
 }
 
 /** Authoritative in-memory session state. */
+/** Mission files (0.4.8): one version of one path. `sha256` '' with `deleted` = a tombstone. */
+export interface MFileVersion {
+  rev: number;
+  sha256: string;
+  size: number;
+  /** sha of the version this one replaced ('' = none). */
+  parent: string;
+  by: string;
+  byName: string;
+  at: number;
+  /** Op revision of the session when it was written (session.revert maps op revisions to files). */
+  opRev: number;
+  deleted?: boolean;
+}
+
+/** The two sides of a conflict, kept until it is resolved. '' = that side deleted the file. */
+export interface MFileConflict {
+  base: string;
+  ours: string;
+  theirs: string;
+  oursBy: string;
+  theirsBy: string;
+  /** Binary conflict: key of the `.conflict-<who>-<rev>` sibling entry. */
+  sibling?: string;
+}
+
+export interface MFileEntry {
+  path: string;
+  /** Lower-cased path: one entry per path, case-insensitively. */
+  key: string;
+  sha256: string;
+  size: number;
+  rev: number;
+  by: string;
+  byName: string;
+  at: number;
+  deleted: boolean;
+  code: boolean;
+  mergeable: boolean;
+  conflicted: boolean;
+  conflictWith: string[];
+  /** For a binary conflict sibling: the path it is a conflicting version of. */
+  conflictOf: string;
+  conflict: MFileConflict | null;
+  history: MFileVersion[];
+  createdOpRev: number;
+}
+
+export interface MFileTable {
+  files: Map<string, MFileEntry>;
+  /** key -> sha of the parent's live files when the branch was created (merge base). */
+  fork: Record<string, string> | null;
+}
+
+export interface MFileSession {
+  /** The Eden mission folder `<name>.<world>` the files belong to (set by the host). */
+  mission: { name: string; world: string } | null;
+  /** File revision counter, independent of op revisions. */
+  rev: number;
+  /** One table per branch. */
+  tables: Map<string, MFileTable>;
+}
+
 export interface SessionState {
   sessionId: string;
   code: string | null;
@@ -336,6 +401,8 @@ export interface SessionState {
   creatorHash?: string;
   /** Last time anybody was connected (ms epoch), for idle-session GC. */
   lastActive?: number;
+  /** Mission files (0.4.8), loaded lazily from disk. */
+  mfiles?: MFileSession;
 }
 
 /** Active multiplayer test proposal. */

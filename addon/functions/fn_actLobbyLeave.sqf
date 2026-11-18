@@ -14,6 +14,8 @@
     uiNamespace setVariable ["EEM_panelJoinedSid", ""];
     ["session.leave", createHashMap] call EEM_fnc_actSend;
     ["session"] call EEM_fnc_resetSessionState;
+    // Mission files (0.4.8): nothing more is read from or written to the folder for this session.
+    "EEM" callExtension ["mfile.unbind", ["left the session"]];
     missionNamespace setVariable ["EEM_joined", false];
     missionNamespace setVariable ["EEM_sessionId", ""];
     missionNamespace setVariable ["EEM_menuSession", ""];

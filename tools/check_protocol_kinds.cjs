@@ -87,7 +87,22 @@ for (const k of deadArms) {
 //   - `docs.open` is an EXTENSION verb, delivered by callExtension, not a
 //     protocol message. It never reaches the server and must not be checked
 //     against the server's switch.
+//   - an EXTENSION frame (below) is never sent to the server; a test that feeds one
+//     to the dispatcher is not a send.
 const NOT_PROTOCOLS = new Set(['docs.open']);
+// Frames the EXTENSION itself pushes into the SQF inbox (0.4.8: mfile.note, the short summary of a
+// mission-file transfer; the mfile.* frames of the server stop in the extension). They are not server
+// kinds, so they are checked against the extension source instead: a handler for an extension frame
+// the DLL never emits is as dead as one for a kind the server never sends.
+const extSrc = fs.readFileSync(path.join('extension', 'eem_extension.cpp'), 'utf8');
+const EXTENSION_FRAMES = new Set(['mfile.note']);
+for (const k of EXTENSION_FRAMES) {
+  if (!extSrc.includes('\\"kind\\":\\"' + k + '\\"')) {
+    console.error(`extension/eem_extension.cpp never builds a "${k}" frame, but the checker lists it as an extension frame`);
+    process.exitCode = 1;
+  }
+  NOT_PROTOCOLS.add(k);
+}
 for (const [name, text] of sqf) {
   if (name === 'fn_autotest.sqf') continue;
   const lines = text.split('\n');
@@ -123,7 +138,7 @@ for (const [name, text] of sqf) {
     const m = line.match(/^\s*case\s+"([a-z]+\.[a-z.]+)"\s*;?\s*\{?/);
     if (!m) return;
     const k = m[1];
-    if (!sent.has(k)) {
+    if (!sent.has(k) && !EXTENSION_FRAMES.has(k)) {
       console.error(`${name}:${i + 1} handles kind "${k}" but the server never sends it - that branch can never run`);
       bad++;
     }
@@ -132,4 +147,4 @@ for (const [name, text] of sqf) {
 
 console.log(`kinds: ${accepted.size} accepted, ${sent.size} sent by the server, ${deadArms.length} unreachable switch arm(s), ${sqfFiles.length} addon files scanned`);
 if (bad === 0) console.log('all message kinds line up');
-process.exit(bad === 0 ? 0 : 1);
+process.exit(bad === 0 && !process.exitCode ? 0 : 1);

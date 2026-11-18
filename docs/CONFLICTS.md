@@ -72,7 +72,42 @@ Implemented (`addon/functions/fn_undoMyLast.sqf`, ENGINE-VERIFIED):
    exactly that op — which the `OnUndo` path then publishes as the user's own
    inverse op. Consistent.
 
-## 4. What is NOT attempted
+## 4. Mission files: git semantics (0.4.8)
+
+The files of the saved mission folder (scripts, `description.ext`, `stringtable.xml`, images, sounds;
+never `mission.sqm`) are not ops, so locks and op-level undo do not apply to them. They follow git
+instead. Wire details: `docs/PROTOCOL.md`, "Mission files"; implementation: `server/src/mfiles.ts`.
+
+**Content-addressed history.** Each version is a blob named by its SHA-256 on the server; each path keeps
+its last 20 versions. Every upload carries `baseSha`, the version the uploader last synced (the
+extension keeps it per file in its index).
+
+| Situation on the server | Result |
+|---|---|
+| current == `baseSha` | fast-forward: the upload becomes the new version |
+| current != `baseSha`, text or code file | three-way line merge (diff3 in plain TypeScript; base = the blob of `baseSha`). Clean: a new version holding both edits, sent to everybody, the author included. Overlap: a version with git markers `<<<<<<< <author A>` / `=======` / `>>>>>>> <author B>`, flagged `conflicted` with both authors |
+| current != `baseSha`, binary (image, sound, `.sqfc`) | the current version stays; the upload is stored next to it as `<name>.conflict-<author>-<rev>.<ext>`, both flagged |
+| delete vs modify (either order) | the modified version is kept, flagged |
+
+**Resolving.** Either save the file without the markers (the next upload clears the flag), or use
+EEM menu > Mission files > Conflict: keep the first version (`ours`: what the session had first),
+keep the second version (`theirs`: what arrived second), keep both (`both`: text = the two edits one
+after the other, no markers; binary = both files kept). The dock line says `CONFLICT` and names the
+first conflicted file and its two authors.
+
+**Never silent.** Neither side is dropped: both stay in the path's history on the server, and on disk
+the extension copies a local version that differs from the last sync into `.eem-backup\<time>\` before
+it replaces it (a remote delete moves the file there). A conflicted **code** file is broken SQF until it
+is resolved: the extension sends a `conflict` note with `code file`, the dock shows an error toast
+(`mfile.note.conflictCode`) and the RPT has `[EEM] mission file conflict: <path>`.
+
+**Branches.** Each branch has its own file table (forked with the branch). Switching branch makes the
+folder take that branch's files (local unsynced versions backed up first). `branch.merge` merges the
+files with the same three-way merge, base = the fork point of the source, and lists `fileConflicts` in
+`branch.merged`. A snapshot records the files of main; restore and revert bring them back when the
+history still holds them (`filesSkipped` otherwise).
+
+## 5. What is NOT attempted
 
 - Operational transformation of 3D drags (overkill for commit-granularity sync).
 - Hard write locks by default (would freeze collaborators on network partition). Locks are advisory: automatic soft locks, a warning when you edit what someone else holds, and `op.overridden` to the author who lost a conflict. The host may turn on the session setting `strictLocks` to make the server refuse such edits (`op.rejected`).

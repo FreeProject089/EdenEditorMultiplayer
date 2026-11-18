@@ -6,7 +6,7 @@
         // (server/src/protocol.ts): the join handshake reports this string and
         // the server rejects a mismatched MAJOR (docs/COMPAT.md). Bump both
         // together, or every client gets incompatible-eem.
-        versionStr = "0.4.7";
+        versionStr = "0.4.8";
         requiredVersion = 2.22;
         requiredAddons[] = {"3DEN"}; // per Eden Editor: Modding guide — load after the 3DEN addon
         is3DENmod = 1; // marks missions saved with this editor mod (warns on unmodded Eden)
@@ -37,6 +37,17 @@ class CfgFunctions {
         // every scope — scheduled spawns, display EHs, menu actions).
         // ENGINE-VERIFIED 2026-09-27: manual `call compile` assignment files
         // only define scope-local globals, which silently breaks spawns/EHs.
+        class MissionFiles {
+            // 0.4.8: sync of the saved mission folder (the extension does the disk work).
+            file = "\eem\functions";
+            class mfileBind {};
+            class mfileOnJoin {};
+            class mfileNote {};
+            class mfileStatusText {};
+            class mfileDockLine {};
+            class mfileResolve {};
+            class mfileToggle {};
+        };
         class Core {
             file = "\eem\functions";
             class preInit { preInit = 1; };
@@ -403,6 +414,7 @@ class CfgFunctions {
             class reportCrashOffer {};
             class atSaves {};
             class atCoverage {};
+            class atMfile {};
         };
         // Implemented by the launcher/extension and sync work (fn_openApp, fn_localServer,
         // fn_resync). Declared here so the dock buttons and the EEM menu can call them;
@@ -1136,6 +1148,18 @@ class display3DEN {
                             colorBackgroundDisabled[] = {0.098, 0.11, 0.078, 1};
                             colorText[] = {1, 0.973, 0.933, 1};
                             colorDisabled[] = {0.561, 0.549, 0.486, 1};
+                        };
+                        class EEM_SessFiles : ctrlStatic {
+                            idc = 313978;
+                            text = "";
+                            show = 0;
+                            x = "1 * (pixelW * pixelGrid * 0.50)";
+                            y = "51 * (pixelH * pixelGrid * 0.50)";
+                            w = "58 * (pixelW * pixelGrid * 0.50)";
+                            h = "5 * (pixelH * pixelGrid * 0.50)";
+                            style = "0x10 + 0x200";
+                            sizeEx = "2.4 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            colorText[] = {0.902, 0.886, 0.827, 1};
                         };
                     };
                 };
@@ -2007,7 +2031,7 @@ class display3DEN {
                 class EEM_Top {
                     text = "EEM";
                     tooltip = "Eden Multiplayer";
-                    items[] = { "EEM_MSession", "EEM_MPeople", "EEM_MBranch", "EEM_MSaves", "EEM_MExport", "EEM_MEdit", "EEM_MView", "EEM_MHelp" };
+                    items[] = { "EEM_MSession", "EEM_MPeople", "EEM_MBranch", "EEM_MSaves", "EEM_MFiles", "EEM_MExport", "EEM_MEdit", "EEM_MView", "EEM_MHelp" };
                 };
                 class EEM_MSession {
                     text = "Session";
@@ -2206,6 +2230,36 @@ class display3DEN {
                     text = "Local backup now";
                     tooltip = "Keep a local copy in your profile";
                     action = "['backup'] call EEM_fnc_dockAct;";
+                };
+                class EEM_MFiles {
+                    text = "Mission files";
+                    tooltip = "Scripts, images and sounds of the saved mission folder, synced (never mission.sqm)";
+                    items[] = { "EEM_MFStatus", "EEM_MFToggle", "Separator", "EEM_MFOurs", "EEM_MFTheirs", "EEM_MFBoth" };
+                };
+                class EEM_MFStatus {
+                    text = "Mission files status";
+                    tooltip = "Say what the mission file sync is doing (synced, waiting for a save, conflicts)";
+                    action = "['mfStatus'] call EEM_fnc_dockAct;";
+                };
+                class EEM_MFToggle {
+                    text = "Sync mission files on / off";
+                    tooltip = "Your setting: off = nothing of your mission folder is sent or written";
+                    action = "['mfToggle'] call EEM_fnc_dockAct;";
+                };
+                class EEM_MFOurs {
+                    text = "Conflict: keep the first version";
+                    tooltip = "For the first conflicted file: keep the version the session had first (git --ours)";
+                    action = "['mfOurs'] call EEM_fnc_dockAct;";
+                };
+                class EEM_MFTheirs {
+                    text = "Conflict: keep the second version";
+                    tooltip = "For the first conflicted file: keep the version that arrived second (git --theirs)";
+                    action = "['mfTheirs'] call EEM_fnc_dockAct;";
+                };
+                class EEM_MFBoth {
+                    text = "Conflict: keep both";
+                    tooltip = "Text: both edits one after the other. Image or sound: both files kept";
+                    action = "['mfBoth'] call EEM_fnc_dockAct;";
                 };
                 class EEM_MExport {
                     text = "Export";
