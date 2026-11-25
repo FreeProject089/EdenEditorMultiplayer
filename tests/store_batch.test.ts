@@ -1,8 +1,8 @@
 'use strict';
 // Op-log appends are batched per event-loop turn (server/src/store.ts). The batching is
 // invisible to every reader: load() and remove() flush first, and the file keeps one line
-// per op in submission order. Found by bench/capacity.mjs: a sync mkdir + append per op was
-// ~58% of the server's CPU at 192 editors.
+// per op in submission order. (A sync mkdir + append per op cost ~58% of the server's CPU at
+// 192 editors in bench/capacity.mjs.)
 import type { Op } from '../server/src/types.ts';
 const assert = require('node:assert');
 const fs = require('node:fs');

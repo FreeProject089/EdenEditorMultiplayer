@@ -1,6 +1,6 @@
     // Turn "delete old id + create new id at the same place with another class"
-    // (what a local class swap looks like after Eden replaced the object) into ONE
-    // entity.type op for the EXISTING uuid, which is moved onto the new Eden id.
+    // (a local class swap: Eden replaces the object) into one entity.type op for the
+    // existing uuid, which is moved onto the new Eden id.
     // Mutates _ops, _now and _base in place; returns the number of swaps merged.
     //   [ops, now, base, createdKeys, deletedRecs] call EEM_fnc_coalesceSwaps
     params ["_ops", "_now", "_base", "_cKeys", "_dRecs"];

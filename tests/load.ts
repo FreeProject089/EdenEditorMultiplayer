@@ -1,32 +1,8 @@
 'use strict';
-// A load harness, shared by tests/stress.test.ts and bench/bench.mjs.
-//
-// WHY A SEPARATE FILE
-// The assertions belong in the test suite, because a suite that can fail is what
-// runs in CI. The numbers belong here, because "how many clients converge in
-// how long" is a measurement, not a verdict, and the same measurement is wanted
-// by the benchmark with a baseline to compare against. One implementation, so
-// the two can never disagree about what "converged" means.
-//
-// WHAT IS MEASURED, AND WHAT IS NOT
-// Convergence: every client's view of the mission identical, and nothing still
-// pending. Throughput: operations applied per second of wall clock. Fanout: how
-// many client-frames one operation costs, which is the number that decides
-// whether a 40-player session is viable - the server sends each op to everyone,
-// so the bytes grow with the square of the room if every client is mutating.
-//
-// WHAT IS DELIBERATELY NOT SIMULATED
-// Rendering, and the Eden engine. A SimEden is a client of the protocol, not
-// Arma: it does no 3den work, so these numbers say nothing about whether the
-// editor stays responsive at 40 people. They say the SERVER converges, and they
-// are labelled that way everywhere they are printed.
-//
-// The relay is a test instrument and it is on the critical path, so a number
-// measured through it is the server PLUS the relay. That is why the scale
-// measurements connect directly and only the network-profile measurements go
-// through a relay: with 96 clients the relay's own single-threaded event loop
-// would be what got measured, and the result would be a number about the test
-// rather than about EEM.
+// Load harness shared by tests/stress.test.ts (assertions) and bench/bench.mjs (numbers),
+// so both agree on what "converged" means. Measures convergence, throughput and fanout
+// (client-frames per op); server only, not Eden rendering.
+// Scale runs connect directly: through a relay, its single-threaded loop would be measured.
 import type { Op, SimEdenLike } from '../server/src/types.ts';
 import type { MakeOpOpts } from './helpers.ts';
 
@@ -44,15 +20,10 @@ export interface Workload {
   opsPerClient: number;
   /**
    * How much the clients fight over the same thing.
-   *
-   * 0 - disjoint: every client owns its own entities. The easy case, and the one
-   *     a real session spends most of its time in.
-   * 1 - same entity, different fields: two people move and rename the same
-   *     object. The merge has to combine them, which is the case that breaks.
-   * 2 - same entity, same field: a genuine last-write-wins race on one value.
-   *     Order decides the winner and everyone must agree on it.
-   * 3 - same entity, create and delete: the nastiest, because delete wins over
-   *     an in-flight create and the clients must not disagree about existence.
+   * 0 - disjoint: every client owns its own entities (the common case).
+   * 1 - same entity, different fields: the merge has to keep both.
+   * 2 - same entity, same field: a last-write-wins race everyone must agree on.
+   * 3 - same entity, create and delete: delete wins over an in-flight create.
    */
   contention: 0 | 1 | 2 | 3;
   /** Inter-op pause per client, ms. 0 means "as fast as the socket takes". */
@@ -124,12 +95,8 @@ function payloadFor(contention: number, clientIdx: number, opIdx: number, entity
 }
 
 /**
- * Create a session over HTTP with a chosen capacity.
- *
- * Uses the same route a host does, so the harness exercises the real path rather
- * than a test-only shortcut. Returns the failure instead of throwing: "the
- * server would not make the room" is a result this file wants to report, not an
- * exception to escape past the assertions.
+ * Create a session over HTTP with a chosen capacity, through the host's route.
+ * Returns the failure instead of throwing, so it is reported as a result.
  */
 async function createSession(port: number, sessionId: string, maxPlayers: number): Promise<{ ok: true } | { ok: false; detail: string }> {
   try {
@@ -174,17 +141,8 @@ async function runLoad(port: number, w: Workload): Promise<LoadResult> {
   const thinkMs = w.thinkMs ?? 0;
   const timeout = w.convergeTimeoutMs ?? 20000;
 
-  // The session is CREATED, not merely joined into.
-  //
-  // A session that only exists because somebody sent session.join gets the
-  // default capacity, and that default is 16 (server/src/session.ts, maxPlayers).
-  // Joining 32 clients into an implicit session therefore fails with session-full
-  // at the seventeenth, which looks exactly like a scaling bug and is not one. A
-  // real session is created by a host who chose a size, so the harness does the
-  // same and the ceiling stops being an accident of the test.
-  //
-  // That 16 is worth knowing on its own: it is the room size EEM promises by
-  // default, and the HOST tab's "MAX PLAYERS" field is how a host goes past it.
+  // Created with a size, not joined implicitly: an implicit session gets the default
+  // capacity of 16 (session.ts maxPlayers) and the 17th join would fail with session-full.
   const created = await createSession(port, sessionId, w.clients + 2);
   if (!created.ok) {
     return {
@@ -205,21 +163,17 @@ async function runLoad(port: number, w: Workload): Promise<LoadResult> {
   const shared = newEntId();
   const mine = clients.map(() => newEntId());
 
-  // A round-trip sample, taken before any load, so the reported RTT is not the
-  // RTT of a saturated server.
+  // Round-trip sample taken before any load.
   const rtt0 = Date.now();
   clients[0].local(makeOp({ sessionId, entityId: mine[0], type: 'entity.attribute', payload: { key: 'probe', value: 'x' } }));
   await sleep(60);
   const sampleRttMs = Date.now() - rtt0;
 
-  // Counted from entities, not from the object: MissionState has no size, and
-  // a .size on an object is undefined, which silently makes the fanout zero.
+  // Counted from entity keys: MissionState has no .size.
   const before = clients.map((c) => Object.keys(c.state.entities || {}).length);
   const t0 = Date.now();
 
-  // Every client issues its ops. Deliberately NOT staggered: the point of the
-  // contention levels is that the ops overlap, and serialising them would measure
-  // a room where nobody talks at the same time.
+  // Not staggered: the contention levels rely on overlapping ops.
   await Promise.all(clients.map(async (c, ci) => {
     for (let o = 0; o < w.opsPerClient; o += 1) {
       const entityId = w.contention === 0 ? mine[ci] : shared;
@@ -233,9 +187,7 @@ async function runLoad(port: number, w: Workload): Promise<LoadResult> {
   const convergeMs = Date.now() - t0;
   const opsSent = w.clients * w.opsPerClient;
 
-  // Fanout, measured rather than assumed: how much did every client RECEIVE,
-  // beyond what it sent. Each client also received the other clients' probe and
-  // the ops of everyone else, which is the cost the server actually pays.
+  // Fanout, measured: what each client received beyond what it sent.
   let received = 0;
   for (let i = 0; i < clients.length; i += 1) {
     received += Math.max(0, Object.keys(clients[i].state.entities || {}).length - before[i]);
@@ -274,9 +226,7 @@ function scaleWorkloads(): Workload[] {
     { clients: 4, opsPerClient: 10, contention: 0 },
     { clients: 16, opsPerClient: 8, contention: 0 },
     { clients: 32, opsPerClient: 6, contention: 0 },
-    // 56, not 64: MAX_PLAYERS_PER_SESSION is the ceiling, and the harness leaves
-    // room to spare under it on purpose. A test that sits exactly on a limit is a
-    // test whose failure is a coin toss.
+    // 56, not 64: stays clear of the MAX_PLAYERS_PER_SESSION ceiling.
     { clients: 56, opsPerClient: 4, contention: 0 }
   ];
 }
@@ -286,12 +236,9 @@ function contentionWorkloads(): Workload[] {
 }
 
 /**
- * The relayed control run. Only the FAST link is here: the bad link is a
- * scenario (tests/scenarios.ts, 'bad-link'), because expressing it needs a
- * per-client policy and an explicit recovery phase, which this harness has
- * neither of. (This function used to return the same object for 'good' and
- * 'bad', so the two profiles differed only by what the caller put in front of
- * them; the parameter is kept for callers, the duplication is gone.)
+ * The relayed control run. Only the fast link lives here; the bad link is the
+ * 'bad-link' scenario in tests/scenarios.ts, which needs per-client policies and a
+ * recovery phase.
  */
 function networkWorkload(profile: 'good' | 'bad'): Workload {
   return profile === 'good'

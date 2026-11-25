@@ -1,18 +1,14 @@
 'use strict';
 // cloudflared quick tunnel: download (explicit click only), verify, start, stop.
 //
-// WHAT THIS IS FOR. A tester outside your network cannot reach http://<your LAN IP>:8090. A Cloudflare "quick
-// tunnel" gives the local EEM server a public https/wss address without opening a router port. cloudflared only
-// makes OUTBOUND connections, so no Windows Firewall permission is involved at all.
+// A quick tunnel gives the local server a public https/wss address without opening a router port; cloudflared
+// only connects outbound, so no firewall permission is involved.
 //
-// WHAT IT NEVER DOES
-//   * download without being asked (download() is only called by POST /api/tunnel/download);
-//   * run a binary whose SHA-256 is not the pinned one (checked again before EVERY spawn);
-//   * take a URL, a path or an argument from a request: the pin comes from cloudflared.json (one source of truth,
-//     shared with setup/get-cloudflared.ps1), the argv is fixed, the port is validated by the caller.
+// It never downloads unasked (only POST /api/tunnel/download), never runs a binary whose SHA-256 is not the
+// pinned one (rechecked before every spawn), and takes no URL, path or argument from a request: the pin comes
+// from cloudflared.json (shared with setup/get-cloudflared.ps1), the argv is fixed, the caller validates the port.
 //
-// Module shape (AGENTS.md section 3): CJS at run time, `import type` for types. The bundle (tools/lib/bundle.cjs)
-// cannot carry a JSON `require`, so the pin is read with fs and validated here.
+// The bundle (tools/lib/bundle.cjs) cannot carry a JSON `require`, so the pin is read with fs (AGENTS.md §3).
 import type { IncomingMessage } from 'http';
 
 const fs: typeof import('fs') = require('fs');

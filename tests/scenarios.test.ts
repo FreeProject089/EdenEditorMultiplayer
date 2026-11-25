@@ -3,10 +3,9 @@
 // a few seconds. The same scenarios at full size are in stress.test.ts (slow) and
 // bench/scenarios.mjs (measured, compared with the previous run).
 //
-// Each scenario has its own verdict (see tests/scenarios.ts): convergence with
-// the SERVER digest, no lost op, no duplicate op, bounded time. This file also
-// checks that the injected faults really happened, so a scenario cannot pass by
-// silently degenerating into a clean-network run.
+// Verdict per scenario (tests/scenarios.ts): converges to the server digest, no
+// lost or duplicate op, bounded time. The injected faults must really happen, so a
+// scenario cannot pass as a clean-network run.
 const assert = require('assert');
 import type { ScenarioResult } from './scenarios.ts';
 const { runScenario, buildScenarios, startEnv }: {

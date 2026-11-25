@@ -1,15 +1,9 @@
-    // Reassembly of split messages. Two producers, one buffer:
-    //   kind "frag"       server -> client (contract C2):
-    //                     {v:1,kind:"frag",fragId,i,n,part}
-    //   kind "ext.chunk"  extension -> SQF, for a frame larger than the
-    //                     callExtension output buffer:
-    //                     {v:1,kind:"ext.chunk",id,i,n,d}
-    // Concatenating the parts in i order yields the original JSON text.
-    //
-    // Returns the rebuilt text when the last part arrives, "" otherwise.
-    //
-    // BOUNDED: at most 16 messages in flight, 8 MiB of text per message, and a
-    // buffer that is not completed within 30 s is dropped (fragSweep).
+    // Reassemble split messages; returns the rebuilt JSON text when the last part
+    // arrives, "" otherwise. Two producers share the buffer:
+    //   "frag"       server -> client: {v:1,kind:"frag",fragId,i,n,part}
+    //   "ext.chunk"  extension -> SQF, for frames larger than the callExtension
+    //                output buffer: {v:1,kind:"ext.chunk",id,i,n,d}
+    // Bounded: 16 messages in flight, 8 MiB each, incomplete ones dropped after 30 s.
     params ["_m"];
     if (!(_m isEqualType createHashMap)) exitWith { "" };
     private _kind = _m getOrDefault ["kind", ""];

@@ -1,11 +1,9 @@
-    // Autotest cases AT102-AT105: 0.4.8 mission files. Called by fn_atCoverage. In a function of its
-    // own (every local declared at the top, assigned below) so that a form the preprocessor refuses
-    // here can only take these four cases out, never the rest of the coverage run.
-    //
-    // The disk work is in the extension (proved out of engine by extension/mfile_selftest.py). Here:
-    // the same path rules through callExtension, the status contract, the dock text, the note
-    // dispatch, and the raw getMissionPath of THIS Eden (measured and logged, never asserted: what
-    // Eden returns is the open question). Nothing here writes to the mission or sends to a server.
+    // Autotest cases AT102-AT105: mission-folder file sync, called by fn_atCoverage.
+    // A separate function so a compile failure only loses these cases; locals are
+    // declared at the top and assigned below (AGENTS.md §4.15).
+    // The disk work is in the extension (extension/mfile_selftest.py). This checks the
+    // path rules, status contract, dock text and note dispatch, and logs getMissionPath
+    // without asserting it. Nothing is written to the mission or sent to a server.
     private _r = [];
     private _sqm = "";
     private _sqf = "";

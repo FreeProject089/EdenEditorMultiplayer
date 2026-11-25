@@ -1,17 +1,7 @@
 'use strict';
-// Where everything is written, in one answer.
-//
-// The question "where does the log save" came up more than once, and the honest
-// answer was "you have to know the layout": the server log in the data dir, the
-// launcher log next to it, crash dumps in a subfolder, and the game itself in
-// Arma's own RPT, which is somewhere else entirely and is the one that matters
-// for addon problems. Four places, three of them inside the game folder, and no
-// single place that said so.
-//
-// This module is that single place. It is read-only: it stats and tails, it
-// never writes, and it refuses to follow a symlink out of the directories it was
-// asked about. Everything it returns is a path, a size, a time, or a bounded
-// number of already-written lines.
+// Where every log lives (server log, launcher log, crash dumps, Arma's RPT), in one answer.
+// Read-only: it stats and tails, never writes, and does not follow a symlink out of
+// the directories it was asked about. Returns paths, sizes, times and bounded tails.
 const fs = require('node:fs');
 const path = require('node:path');
 const log = require('./logging.ts');
@@ -175,7 +165,7 @@ function collect(opts?: { dataDir?: string; armaDir?: string; serverUrl?: string
   };
 }
 
-/** Tail a specific file, by name, for the panel's "voir" button. */
+/** Tail a specific file, by name, for the panel's "view" button. */
 function readOne(name: string, dataDir: string) {
   // Only the four names this module defines. A path parameter here would be a
   // file-read primitive on a launcher that serves a browser page, so the RPT -
@@ -192,13 +182,8 @@ function readOne(name: string, dataDir: string) {
   return tail(file);
 }
 
-// `export type`, never `export {}`.
-//
-// The empty export would make TypeScript treat this as a module, which is what
-// it must be - but it is a RUNTIME export, so Node then loads the file as ESM
-// and the two `require` calls above throw "require is not defined in ES module
-// scope". A type export is erased by the type stripping and emits nothing.
-// launcher/src/logging.ts carries the same note.
+// `export type`, never `export {}`: a runtime export makes Node load this file as
+// ESM, where `require` is undefined. See AGENTS.md §3.
 export type DiagnosticsFile = ReturnType<typeof describe>;
 export type Diagnostics = ReturnType<typeof collect>;
 

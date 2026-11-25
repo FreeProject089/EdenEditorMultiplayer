@@ -1,6 +1,6 @@
+    // Rebuild the Eden mission from a server snapshot: delete everything, then recreate.
+    //   [{state, revision[, branch, seq]}] call EEM_fnc_restoreSnapshot
     params ["_snap"];
-    // Wrapper shape: {state, revision[, branch, seq]}. Anything else (e.g. a
-    // bare folded state) has no `state` key and is refused below, loudly.
     if (!(_snap isEqualType createHashMap)) exitWith {
         diag_log "[EEM] restoreSnapshot: argument is not a snapshot wrapper map, refused";
     };
@@ -12,20 +12,21 @@
     private _depth0 = missionNamespace getVariable ["EEM_applyDepth", 0];
     if (_depth0 <= 0) then { missionNamespace setVariable ["EEM_applyDepthSince", diag_tickTime]; };
     missionNamespace setVariable ["EEM_applyDepth", _depth0 + 1];
-    // Step 1: delete everything (non-groups first, groups last), one undo step.
+    // Delete everything, groups last, as one undo step.
     collect3DENHistory {
         private _all = all3DENEntities;
         for "_pass" from 0 to 1 do {
             private _del = [];
             private _wantGroups = (_pass == 1);
             for "_ci" from 0 to ((count _all) - 1) do {
-                private _isGroup = (_ci == 0);
+                // Index 1 is groups, 0 is objects (AGENTS.md §4.20).
+                private _isGroup = (([_ci] call EEM_fnc_kindAt) == "Group");
                 if ((_wantGroups && {_isGroup}) || {(!_wantGroups) && {!_isGroup}}) then {
                     {
                         if ((_x isEqualType objNull) || {(_x isEqualType grpNull)}) then {
                             if (!isNull _x) then { _del pushBack _x; };
                         };
-                        // Waypoints (arrays) and markers (strings) are entities too.
+                        // Waypoints are arrays and markers are strings.
                         if ((_x isEqualType []) && {((count _x) == 2)}) then { _del pushBack _x; };
                         if ((_x isEqualType "") && {(_x != "")}) then { _del pushBack _x; };
                     } forEach (_all select _ci);
@@ -34,15 +35,12 @@
             if ((count _del) > 0) then { delete3DENEntities _del; };
         };
     };
-    // Step 2: reset identity/watermark/stacks BEFORE recreating (applyCreate
-    // registers UUIDs as it goes; pre-restore ops no longer describe this
-    // mission, so undo stacks reset too).
-    // One shared reset (identity, pending, seen, undo stacks, touched-set...);
-    // "restore" keeps the inbox, which already holds the ops that follow the
-    // snapshot.
+    // Reset before recreating: applyCreate registers uuids as it goes, and pre-restore
+    // ops no longer describe this mission. "restore" keeps the inbox, which already holds
+    // the ops that follow the snapshot.
     ["restore"] call EEM_fnc_resetSessionState;
     missionNamespace setVariable ["EEM_lastApplied", _rev];
-    // Step 3: recreate live entities + mission attrs, one undo step.
+    // Recreate entities and mission attributes as one undo step.
     collect3DENHistory {
         private _ents = (_state getOrDefault ["entities", createHashMap]);
         if (!(_ents isEqualType createHashMap)) then { _ents = createHashMap; };
@@ -61,8 +59,8 @@
                         ["rotation", _rec getOrDefault ["rotation", [0, 0, 0]]],
                         ["attrs", _rec getOrDefault ["attrs", createHashMap]]
                     ];
-                    // 0.4.6: a waypoint needs the uuid of its group (applyCreateWaypoint refuses it otherwise) and
-                    // is created AFTER the rest, in route order (wpIndex), so the route comes out as the server has it.
+                    // A waypoint needs its group's uuid, and waypoints are created after everything
+                    // else in route order (wpIndex), so the route matches the server's.
                     if ((_rec getOrDefault ["kind", "Object"]) isEqualTo "Waypoint") then {
                         private _rg = _rec getOrDefault ["group", ""];
                         if ((_rg isEqualType "") && {(_rg != "")}) then { _cp set ["group", _rg]; };
@@ -87,15 +85,9 @@
         {
             private _dot = _x find ".";
             if (_dot > 0) then {
-                // Mission attributes are remote input as well: same allowlist
-                // as fn_applyMissionAttr (section, EEM_* and code-bearing names).
-                //
-                // set3DENMissionAttribute takes a section STRING on the left and
-                // [class, value] on the right (AGENTS 4.6). The previous code took
-                // `_x select [_dot+1]`, which on a string is a substring, and then
-                // gated the write on `isEqualType []`, so it looks like it never
-                // wrote an attribute. NOT verified in-engine (the engine does not
-                // persist mission attributes in an unsaved session, AGENTS 4.9).
+                // Remote input: same allowlist as fn_applyMissionAttr.
+                // Section string on the left, [key, value] on the right (AGENTS.md §4.6).
+                // Unverified in-engine: unsaved sessions do not persist these (AGENTS.md §4.9).
                 private _rkey = _x select [_dot + 1];
                 private _rsec = _x select [0, _dot];
                 if ([_rkey, _y, _rsec] call EEM_fnc_attrAllowed) then {
@@ -109,8 +101,8 @@
     missionNamespace setVariable ["EEM_rebaselinePending", false];
     missionNamespace setVariable ["EEM_applyDepth", (missionNamespace getVariable ["EEM_applyDepth", 0]) - 1];
     missionNamespace setVariable ["EEM_captureSuspendUntil", diag_tickTime + 0.5];
-    // A branch handover (branch.state) rides on this wrapper: the client only
-    // counts as being on the new branch once the state has really been rebuilt.
+    // A branch switch rides on this wrapper: the client is on the new branch only once
+    // the state has been rebuilt.
     private _bn = _snap getOrDefault ["branch", nil];
     if (!isNil "_bn") then {
         missionNamespace setVariable ["EEM_branch", _bn];

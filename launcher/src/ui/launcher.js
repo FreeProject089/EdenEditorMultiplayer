@@ -1,14 +1,11 @@
 /* EEM launcher UI (ACETATE).
  *
- * Rule for this file: never invent state. Every value shown is fetched from the
- * launcher API, and every failure is shown as a failure. A launcher that lies
- * about what is installed or how many players are in a session is worse than no
- * launcher, because the user trusts it.
+ * Never invent state: every value shown is fetched from the launcher API, and
+ * every failure is shown as a failure.
  *
  * Every visible string goes through t() (EN/FR, launcher.* keys in
- * i18n/strings.json). Every declaration sits ABOVE init(), which is the last
- * statement of the file: init() used to run before `const git` / `const act`
- * were evaluated and only avoided a ReferenceError by luck of an await.
+ * i18n/strings.json). Every declaration sits above init(), the last statement
+ * of the file, so no `const` is read before it is initialised.
  *
  * One flow: pick the server (one selector, on Play) -> Join, Host or Solo ->
  * one big button. Four primary views (Play, Sessions, Mods, Settings) and a Help
@@ -1827,8 +1824,7 @@ async function loadLogs() {
 /** One log line as columns: time, level, event (bold), then the remaining
  *  key/value pairs, muted and on the same line. The launcher and the server both
  *  write one JSON object per line (or the same fields as `ts LEVEL event k=v`);
- *  the Arma report is free text and is shown as it is. A 300-character JSON
- *  string used to wrap in the middle of its own timestamp. */
+ *  the Arma report is free text and is shown as it is. */
 const LOG_KNOWN = ['ts', 'time', 't', 'level', 'lvl', 'event', 'msg', 'message'];
 const LOG_HUMAN = /^(\d{4}-\d\d-\d\dT[\d:.]+Z)\s+([A-Za-z]+)\s+(\S+)\s*(.*)$/;
 function logLevelKey(v) {

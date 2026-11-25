@@ -1,8 +1,4 @@
-    // Assemble the fields a bug report actually needs, and put them on the
-    // clipboard. A user reporting "it desyncs" should not have to open three
-    // dialogs to find out what version they are on.
-    // getText on the leaf. The old `isText` test was applied to the CLASS path, which
-    // is never text, so the version silently stayed at its default.
+    // Copy the fields a bug report needs (versions, server, session, branch) to the clipboard.
     private _ver = getText (configFile >> "CfgPatches" >> "EEM" >> "versionStr");
     if (_ver == "") then { _ver = "unknown"; };
 
@@ -12,8 +8,8 @@
     private _branch = missionNamespace getVariable ["EEM_branch", "main"];
     private _on = missionNamespace getVariable ["EEM_connected", false];
     if !(_on isEqualType false) then { _on = false };
-    // An OFFLINE caused by the extension not loading (BattlEye, or the DLL absent
-    // from @EEM) is not a server problem: the report must say so, and say what to do.
+    // Offline because the extension did not load (BattlEye, missing DLL) is not a server
+    // problem, so the report names the cause and the fix.
     private _off = "OFFLINE";
     private _es = missionNamespace getVariable ["EEM_extState", "unknown"];
     private _m1 = "";

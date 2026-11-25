@@ -1,22 +1,12 @@
 'use strict';
-// EEM PAIR TEST — one real Arma 3 Eden instance + one real Node client.
-//
-// This is the missing half of the engine verification. The in-engine autotest
-// (fn_autotest.sqf, AT1..AT16) drives remote ops SYNTHETICALLY through crafted
-// snapshots, so it never proves that a genuine client, over a genuine socket,
-// can change the engine's mission and have the engine accept it. AT17 closes
-// that gap: this script acts as the second client, drives a real create, and
-// reads the engine's verdict back over the mission-attribute channel.
+// Pair test (AT17): one real Eden instance plus this Node client. The autotest
+// only feeds the engine synthetic snapshots; this drives a real create over a real
+// socket and reads the engine's verdict back over the mission-attribute channel.
 //
 //   node tests/eden_pair.ts --port 8090 --session sess_pair
 //
-// It prints PASS/FAIL and exits non-zero on failure, so it can be pasted into
-// a PR as evidence. Requires a human to launch Arma (Eden) with @EEM loaded
-// and the SAME session id — see docs/PAIR_TEST.md.
-//
-// UNVERIFIED in this environment: Arma 3 needs a display and a real Eden
-// session, so the engine half of this test has not been executed here. The
-// server/protocol half is exercised continuously by the rest of tests/.
+// Needs Arma (Eden) launched by hand with @EEM and the same session id, see
+// docs/PAIR_TEST.md. Prints PASS/FAIL and exits non-zero on failure.
 const assert = require('assert');
 import type { SimEdenLike, WsMessage } from '../server/src/types.ts';
 const { SimEden, makeOp, newEntId, sleep }: {

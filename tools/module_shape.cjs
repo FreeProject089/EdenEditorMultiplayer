@@ -1,26 +1,10 @@
-// Module shape check for the executable TypeScript sources.
-//
-// THE TRAP
-// --------
-// Node >= 22.18 strips types instead of transpiling. In a module that Node
-// executes directly that has two consequences that `tsc --noEmit` does NOT
-// catch, because tsc is happy with all of them:
-//
-//   1. `import x from 'y'` makes Node treat the file as ESM. A `require()` of
-//      it from a CJS module then throws
-//      "Cannot use import statement outside a module".
-//      -> values must be `require`. Only `import type` is allowed.
-//   2. `export const/function/class` throws "Unexpected token 'export'": a
-//      module containing a runtime export is not stripped at all.
-//      -> values must be `module.exports`. `export type` / `export interface`
-//         are fine, because they erase to nothing.
-//
-// Both were hit three times in a single session (logging.ts, discover.ts,
-// armamods.ts), each time costing a confusing failure. A rule broken three
-// times in one afternoon is a rule that needs a check, not a paragraph.
-//
-// NOT flagged: `launcher/src/ui/*` is not a module, `tests/*` may use either
-// form, and `import type` / `export type` / `export interface` are correct.
+// Module shape check for the executable TypeScript sources (AGENTS.md §3).
+// Node strips types instead of transpiling, and tsc accepts both of these:
+//   1. `import x from 'y'` makes the file ESM, so a CJS require() of it throws;
+//      values must be `require`d, only `import type` is allowed.
+//   2. `export const/function/class` throws "Unexpected token 'export'"; values
+//      go through module.exports. `export type` / `export interface` erase fine.
+// Not checked: launcher/src/ui/* (not modules) and tests/* (either form).
 //
 // Run: node tools/module_shape.cjs
 

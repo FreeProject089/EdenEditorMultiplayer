@@ -1,5 +1,5 @@
-    // Show / hide the dock.   [true] [false] ["toggle"] call EEM_fnc_dockShow  ->  new state
-    // The state is kept in the profile, so Eden reopens the way it was left.
+    // Shows, hides or toggles the dock and saves the state in the profile.
+    //   [true | false | "toggle"] call EEM_fnc_dockShow  ->  new visibility
     params [["_mode", "toggle"]];
     private _g = [313850] call EEM_fnc_dockCtrl;
     if (isNull _g) exitWith {

@@ -1,8 +1,5 @@
-    // Parse and validate the launcher's intent JSON (pure: no extension, no state).
-    //
+    // Parses and whitelists the launcher's intent JSON; an invalid field is dropped, the rest kept.
     //   [rawJson] call EEM_fnc_intentParse  ->  HashMap (empty when refused)
-    //
-    // Every field is whitelisted; a field that fails is dropped and the rest kept.
     params [["_raw", "", [""]]];
     if ((_raw select [0, 1]) != "{") exitWith {
         diag_log text format ["[EEM] intent: ignored, not a JSON object (%1)", _raw select [0, 40]];

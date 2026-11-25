@@ -1,11 +1,8 @@
-    // K5 snapshot.list {}
+    // Panel action `snapshot.list`.
     //   [args] call EEM_fnc_actSnapshotList
     //       -> {ok, data:{snapshots:[{revision,label,digest}], requested:true}} | {ok:false, error, message}
-    //
-    // Answers at once with the list this client already knows (kept by dispatchMsg
-    // from snapshot.list / snapshot.saved) and asks the server for a fresh one; the
-    // fresh list lands in the same cache and the panel is told by its usual
-    // "dirty" push (any snapshot.* frame), so the page can simply call again.
+    // Answers at once from the cached list (kept by dispatchMsg) and asks the server
+    // for a fresh one; the page is told by the usual "dirty" push and calls again.
     params [["_a", createHashMap, [createHashMap]]];
     private _g = [true] call EEM_fnc_actGuard;
     if (_g isEqualType createHashMap) exitWith { _g };

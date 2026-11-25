@@ -1,11 +1,8 @@
-    // A ping.state frame in: someone (maybe me) placed a ping. Keep it for ~8 s.
-    //
+    // A ping.state frame: someone (maybe me) placed a ping. Kept for about 8 s.
     //   [msg] call EEM_fnc_onPingState  ->  bool
-    //
     // EEM_pings = [[id, clientId, name, rgba, pos, pingKind, tStart, tEnd], ...] in local
-    // diag_tickTime. Bounded: 5 per member, 40 in all (oldest dropped). The server already scoped
-    // the frame to my branch and rate-limited it; the checks here only keep a malformed frame
-    // from throwing. A ping of someone else also gives a short toast and a soft UI sound.
+    // diag_tickTime, 5 per member and 40 in all. The server already scopes and rate-limits;
+    // the checks here only stop a malformed frame from throwing. Others' pings also toast.
     params [["_m", createHashMap, [createHashMap]]];
     private _cid = _m getOrDefault ["clientId", ""];
     private _pos = _m getOrDefault ["pos", []];

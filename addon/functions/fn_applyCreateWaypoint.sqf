@@ -1,9 +1,6 @@
-    // entity.create of kind Waypoint. A waypoint only exists inside a group, so the
-    // create needs the group: payload "group" is the group uuid (captured by
-    // makeCreateOp from the waypoint Group link). The group is resolved, or
-    // materialised when it is only wanted; if it is still unresolved the create is
-    // PARKED (EEM_parkedWps) and replayed by replayParked after the next remote
-    // create. Created with the binary form (fn_createWaypoint).
+    // entity.create of kind Waypoint. A waypoint lives in a group, given by the
+    // payload's "group" uuid. A wanted group is materialised first; if the group is
+    // still unresolved the create is parked (EEM_parkedWps) and replayed later.
     //   [uuid, payload] call EEM_fnc_applyCreateWaypoint
     params ["_uuid", "_payload"];
     private _gu = _payload getOrDefault ["group", ""];
@@ -37,13 +34,12 @@
     if (_attrs isEqualType createHashMap) then {
         {
             if ((_x select [0, 2]) == "x.") then { [_wp, "Waypoint", _x, _y] call EEM_fnc_extWrite; };
-            // Generic attributes (0.4.4): the create op carries them as "a." keys (fn_genForCreate);
-            // only the "x." ones were applied, so a waypoint arrived without them.
+            // Generic attributes travel as "a." keys (fn_genForCreate).
             if ((_x select [0, 2]) == "a.") then { [_uuid, _wp, "Waypoint", (_x select [2]), _y] call EEM_fnc_genWrite; };
         } forEach _attrs;
     };
     [_uuid, "Waypoint"] call EEM_fnc_baselineSet;
     diag_log text format ["[EEM] applyCreateWaypoint ok uuid=%1 group=%2 class=%3 id=%4", _uuid, _gu, _class, get3DENEntityID _wp];
-    // 0.4.6: Eden appended it; put it where the server says (rebuilds the tail of the route if needed).
+    // Eden appends the waypoint; move it to the server's rank (may rebuild the route's tail).
     private _wpr = _payload getOrDefault ["wpIndex", nil];
     if (!isNil "_wpr") then { [_uuid, _wpr] call EEM_fnc_wpEnsureRank; };

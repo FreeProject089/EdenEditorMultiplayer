@@ -4,21 +4,10 @@
 //   node tools/check_idc.cjs              check addon/config.cpp
 //   node tools/check_idc.cjs --selftest   prove a duplicate is reported
 //
-// A duplicate idc is invisible in a screenshot and ambiguous in the engine:
-// displayCtrl 100 returns ONE of the two, so localising a label writes it into
-// whichever control the engine picked, the other keeps the config default, and
-// the two fight over the same handle for the life of the dialog. The repo had
-// exactly this once (the accent rule and a line of the About tab both on 100).
-//
-// TWO PARSING TRAPS, both hit by earlier versions of this file:
-//   * a class body contains `{...}` in every colour array, so a regex like
-//     /class X : Y \{[^}]*\}/ stops at the first colour and reads the NEXT
-//     class's header as this one's idc. Braces are counted instead.
-//   * a container class (`Controls`, the display itself) CONTAINS the idcs of its
-//     children. Only the direct properties of a class are read, so the container
-//     is not credited with the first child's id.
-// And since the web panel (type 106) has no base class, a class with NO `: Base`
-// is a control too; requiring a base silently skipped it.
+// A duplicate idc is ambiguous in the engine: displayCtrl returns one of the two.
+// Parsing: braces are counted (colour arrays contain `{}`), only a class's direct
+// properties are read (a container holds its children's idcs), and a class with
+// no `: Base` is still a control (AGENTS.md §4.13).
 const fs = require('fs');
 const path = require('path');
 

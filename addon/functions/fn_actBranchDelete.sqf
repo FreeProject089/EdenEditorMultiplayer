@@ -1,9 +1,7 @@
-    // K5 branch.delete {name}
+    // Panel action `branch.delete` {name}.
     //   [args] call EEM_fnc_actBranchDelete  ->  {ok, data:{name, requested}} | {ok:false, error, message}
-    //
-    // main cannot be deleted, and neither can the branch this client is on (the
-    // mission would be left describing a branch that no longer exists). Whether the
-    // caller may delete at all is the server's decision.
+    // main and the branch this client is on are refused locally (the mission would
+    // describe a branch that no longer exists). Permission is the server's decision.
     params [["_a", createHashMap, [createHashMap]]];
     private _g = [true] call EEM_fnc_actGuard;
     if (_g isEqualType createHashMap) exitWith { _g };

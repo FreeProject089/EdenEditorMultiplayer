@@ -1,10 +1,9 @@
+    // callExtension wrapper that fails soft when the extension is missing, so offline
+    // editing still works. A missing extension yields [] or "", never assume select 0.
+    //   [ext, function, args] call EEM_fnc_extCall  ->  raw result
     params ["_ext", "_fn", "_args"];
-    // Wrapper so missing extension fails soft (offline editing still works).
-    // Array-form callExtension on a missing extension yields [] (or ""), so
-    // normalize defensively instead of assuming select 0 exists.
     private _res = _ext callExtension [_fn, _args];
-    // Test hook and evidence: the last frames handed to the extension. AT65 reads them to
-    // prove that an action really produced a send (a join by id once vanished with no trace).
+    // The last frames sent, kept so the autotest can prove an action really sent something.
     private _sent0 = "";
     if ((_args isEqualType []) && {(count _args) > 0}) then { _sent0 = _args select 0; };
     private _ring = missionNamespace getVariable ["EEM_sentRing", []];
@@ -26,7 +25,7 @@
     };
     if (_res isEqualType "") then { _r0 = _res; };
     if ((_r0 isEqualType "") && {_r0 == ""}) then {
-        // Extension absent: queue for later (outbox replay on connect)
+        // Extension absent: mark disconnected.
         missionNamespace setVariable ["EEM_connected", false];
     };
     _res

@@ -1,21 +1,9 @@
-    // Draw3D: what the other Eden users are doing, live (K3).
-    //
-    // Runs EVERY frame inside the Draw3D event (unscheduled), so it does no lookups
-    // and no config reads: fn_presenceBuild resolved everything into positions when
-    // the presence frame arrived. Per peer, all in that peer's colour (K6):
-    //   * a camera marker at their eye, the name label and a view cone
-    //   * a bounding-box outline (or, past the box budget, a ring) on every entity
-    //     they have selected, with a small name tag on the first one
-    //   * an "editing" badge on the entity they are editing
-    // and all of it fades out when the peer has been silent for more than 5 s, BUT ONLY with
-    // the setting EEM_presenceActiveOnly ("Show others only while they edit"). By default
-    // fn_presenceBuild keeps `seen` fresh, so every peer of the frame is drawn all the time.
-    //
-    // Cheap by construction: at most EEM_peerMaxBoxes outlines (12 lines each) per
-    // frame across all peers, the rest degrade to one icon; boxes further than
-    // EEM_peerMaxDist are skipped. EEM_showPeers = false draws nothing at all.
-    // The throttle this function used to have (one draw per 0.5 s) made every
-    // marker flicker at 2 Hz, because a Draw3D primitive lives for one frame only.
+    // Draw3D: what the other Eden users are doing, in each peer's colour: camera marker,
+    // name and view cone, outlines on their selection, an "editing" badge, lock badges.
+    // Runs every frame, so no lookups: fn_presenceBuild resolved positions beforehand.
+    // Do not throttle it: a Draw3D primitive lasts one frame, so skipping frames flickers.
+    // Fading after 5 s of silence only happens with EEM_presenceActiveOnly; otherwise
+    // presenceBuild keeps `seen` fresh. Outlines are capped by EEM_peerMaxBoxes and EEM_peerMaxDist.
     if (!(missionNamespace getVariable ["EEM_showPeers", true])) exitWith { false };
     private _peers = missionNamespace getVariable ["EEM_peerDraw", createHashMap];
     private _lockDraw = missionNamespace getVariable ["EEM_lockDraw", []];
@@ -73,14 +61,12 @@
             };
         };
     } forEach _peers;
-    // Lock badges: an entity another user holds a lock on, in the OWNER's colour
-    // (EEM_lockDraw is built once per lock.state by fn_onLockState). A hash lookup and
-    // one position read per lock, capped at 16 per frame.
+    // Lock badges in the owner's colour (EEM_lockDraw, built by fn_onLockState), 16 per frame.
     private _lockLeft = 16;
     {
         if (_lockLeft > 0) then {
             private _le = [(_x select 0)] call EEM_fnc_edenOfUuid;
-            if ((!isNull _le) && {_le isEqualType objNull}) then {
+            if ((_le isEqualType objNull) && {!isNull _le}) then {
                 private _lp = ASLToAGL (getPosWorld _le);
                 if ((_eye distance _lp) < _maxDist) then {
                     _lockLeft = _lockLeft - 1;

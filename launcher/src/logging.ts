@@ -1,27 +1,13 @@
 'use strict';
-// A log file for the launcher, which had none.
+// Launcher log file, same shape as server/src/logging.ts.
 //
-// The launcher was the only part of EEM that told the user nothing after the
-// fact. A failed install, a rejected preset, a server that would not answer -
-// all of it appeared as a toast that vanished with the window, and the next
-// thing anyone could do was reproduce it and hope. The server has logged to disk
-// for a while (server/src/logging.ts); this is the same discipline applied here,
-// and deliberately the same shape so there is one thing to learn.
+// Logged: paths, sizes, counts, event names, status codes, error messages. The
+// admin token, session password and join code are never passed in; redact() is
+// the guard against a caller passing one by accident. A log file gets pasted
+// into forums, so treat it as public.
 //
-// WHAT IS AND IS NOT LOGGED
-// Paths, sizes, counts, event names, status codes, error messages. The admin
-// token, the session password and the join code are never passed in, and
-// redact() is the guard against a future caller pasting one in by accident. A
-// log file gets pasted into a forum, so it is treated as public.
-//
-// SIZE IS BOUNDED TWICE: the file rotates at 4 MiB keeping 2, and every caller
-// truncates what it is about to write. An unbounded message - a whole HTML preset
-// that failed to parse, say - is how a log becomes the problem.
-//
-// `export {}` at the bottom makes this a MODULE. Without it TypeScript treats a
-// file with no import/export as a global script, and its top-level `fs` and
-// `path` collide with every other such file in the project - which is how
-// `server/src/logging.ts` avoids it, via `export type`.
+// Size is bounded twice: the file rotates at 4 MiB keeping 2, and every message
+// is truncated before it is written.
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -161,20 +147,9 @@ function installCrashHandlers(): void {
   });
 }
 
-// MODULE, without becoming ESM
-// ----------------------------
-// This file needs to be a TypeScript MODULE so that its top-level `fs` and
-// `path` do not collide with every other global script in the project - and the
-// obvious way to do that, `export {}`, BREAKS IT AT RUN TIME:
-//
-//   ReferenceError: require is not defined in ES module scope
-//
-// `export {}` is a runtime export, so Node loads the file as ESM and there is
-// no `require`. Only `export type` is safe here, because type stripping ERASES
-// it and nothing is emitted. This is AGENTS section 3 exactly: `export const`,
-// `export class` and `export {}` all turn a directly-executed file into a
-// module the engine refuses to run, and `tsc --noEmit` accepts every one of
-// them. The only difference between "compiles" and "runs" is this line.
+// `export type` makes this a TypeScript module (so its top-level `fs`/`path` do
+// not collide with other files) without a runtime export: `export {}` would make
+// Node load it as ESM, where `require` is undefined. See AGENTS.md §3.
 export type LogLevel = Level;
 
 module.exports = {

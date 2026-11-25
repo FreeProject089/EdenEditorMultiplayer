@@ -1,12 +1,8 @@
-    // "Save the mission to disk": Eden Save As, named for the version.
-    //
+    // "Save the mission to disk": open Eden's Save As with a name for this revision.
     //   [args] call EEM_fnc_saveDisk  ->  {ok, data:{name, backup}} | {ok:false, error, message}
-    //
-    // Eden has no scripted "save under this name" (do3DENAction "MissionSave" writes over the
-    // user's own mission file and is never used here), so this puts the name
-    // EEM_<session>_r<version> on the clipboard and opens the Eden Save As: the user pastes it and
-    // presses Save, and gets a mission folder with an .sqm in the profile missions folder.
-    // A local backup of the session is stored first, so the version also exists in the profile.
+    // Eden cannot save under a given name from script ("MissionSave" would overwrite the
+    // user's own mission file), so EEM_<session>_r<revision> goes on the clipboard for the
+    // user to paste. A local backup is stored first.
     params [["_a", createHashMap, [createHashMap]]];
     private _name = "";
     private _sid = "";

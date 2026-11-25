@@ -1,7 +1,6 @@
-    // Autotest cases AT95-AT105: 0.4.4 sync coverage (mission attributes, waypoint type, links), 0.4.6 live
-    // waypoint order, crew and the new undo inverses (AT98-AT101), 0.4.8 mission files (AT102-AT105).
-    // Called once by fn_autotest before its summary. Reads and checks only: nothing here writes
-    // to the mission or sends to a server. A case that needs a live engine object is a SKIP with
+    // Autotest cases AT95-AT101: mission attributes, waypoint type and order, crew, undo
+    // inverses; then the mission-file and preview cases in their own functions.
+    // Nothing is sent to a server. A case that needs a live engine object is a SKIP with
     // the reason, never a PASS.
     private _list = call EEM_fnc_missionAttrList;
     private _snap0 = call EEM_fnc_missionAttrSnap;
@@ -14,16 +13,16 @@
     } forEach _live;
     ["AT95a.missionListAnswered", _hasDate && _hasEnv && {((count _list) >= 60)}, format ["candidates=%1 answered=%2 date/time=%3 weather/fog/wind=%4", count _list, count _live, _hasDate, _hasEnv]] call EEM_fnc_atCheck;
 
-    // AT95b - the gate: an array (date) passes, a nested one with an object-like value does not,
-    // a section the config knows passes, Preferences never does, EEM_* never does.
+    // AT95b: the gate. An array (date) passes, a nested one with an object-like value does
+    // not; a known section passes; Preferences and EEM_* never do.
     private _okArr = ["IntelStartDate", [2035, 6, 24, 12, 30], "Intel"] call EEM_fnc_attrAllowed;
     private _okPref = ["Anything", 1, "Preferences"] call EEM_fnc_attrAllowed;
     private _okEem = ["EEM_url", "x", "Scenario"] call EEM_fnc_attrAllowed;
     private _okSec = ["X", 1, "Scenario"] call EEM_fnc_attrAllowed;
     ["AT95b.missionGate", (_okArr isEqualTo true) && {(_okPref isEqualTo false)} && {(_okEem isEqualTo false)} && {(_okSec isEqualTo true)}, format ["array=%1 prefs=%2 eem=%3 scenario=%4", _okArr, _okPref, _okEem, _okSec]] call EEM_fnc_atCheck;
 
-    // AT95c - code-bearing mission attribute names are refused while code sync is off (same words as the
-    // server gate), and accepted while it is on; the previous state is restored.
+    // AT95c: code-like mission attribute names are refused with code sync off and accepted
+    // with it on; the previous state is restored.
     private _ai95 = missionNamespace getVariable ["EEM_allowInit", false];
     missionNamespace setVariable ["EEM_allowInit", false];
     private _offCond = ["ModCondition", "true", "Scenario"] call EEM_fnc_attrAllowed;
@@ -33,8 +32,8 @@
     missionNamespace setVariable ["EEM_allowInit", _ai95];
     ["AT95c.missionCodeGate", (_offCond isEqualTo false) && {(_offStmt isEqualTo false)} && {(_onCond isEqualTo true)}, format ["off: condition=%1 statements=%2, on: condition=%3", _offCond, _offStmt, _onCond]] call EEM_fnc_atCheck;
 
-    // AT96 - the snapshot only holds plain data, and what it reads equals what it reads next time
-    // (a poll that compared unequal on every pass would send the whole list every 2 s).
+    // AT96: the snapshot holds plain data and is stable between reads (otherwise the 2 s
+    // poll would resend the whole list every time).
     private _s1 = call EEM_fnc_missionAttrSnap;
     private _s2 = call EEM_fnc_missionAttrSnap;
     private _stable = true;
@@ -44,12 +43,13 @@
     } forEach _s1;
     ["AT96a.missionSnapStable", _stable && {((count _s1) > 0)}, format ["attributes=%1 stable=%2", count _s1, _stable]] call EEM_fnc_atCheck;
 
-    // AT97 - a waypoint type change reaches applyWpType and an unresolved waypoint is refused loudly.
+    // AT97: a waypoint type change on an unresolved waypoint is refused.
     private _r97 = ["ent_at97_missing", "SAD"] call EEM_fnc_applyWpType;
     ["AT97a.wpTypeUnresolved", (_r97 isEqualTo false), format ["result=%1", _r97]] call EEM_fnc_atCheck;
     ["AT97b.wpTypeLive", true, "needs a waypoint placed in Eden and a type change: see docs/GUIDE.md manual steps", "needs a placed waypoint (manual check)"] call EEM_fnc_atCheck;
 
-    // atCheck treats ANY string 4th argument as a skip, whatever the condition: this wrapper skips only when it fails.
+    // atCheck skips on any string 4th argument even when the condition holds (AGENTS.md §4.8),
+    // so pass the skip reason only on failure.
     private _chkIf = {
         params ["_n", "_c", "_d", "_r"];
         if (_c) then {
@@ -59,10 +59,9 @@
         };
     };
 
-    // AT98 - 0.4.6 live waypoint order. Three waypoints in a group, then wpEnsureRank moves one and the
-    // route is read back: the uuids must survive, the order must be the wanted one, nothing is echoed.
-    // Everything the engine may refuse (creating the waypoints, the order of their index) is a SKIP with
-    // the reason, never a PASS. The scene is cleaned at the end.
+    // AT98: waypoint order. wpEnsureRank moves one of three waypoints; uuids must survive,
+    // the order must match and nothing is echoed. Whatever the engine refuses is a SKIP.
+    // The scene is cleaned at the end.
     private _p98 = [98] call EEM_fnc_atPos;
     private _u98 = create3DENEntity ["Object", "B_Soldier_F", _p98];
     private _g98 = grpNull;
@@ -103,7 +102,7 @@
             private _after98b = [];
             { _after98b pushBack (_x select 0); } forEach ([_g98] call EEM_fnc_wpOrder);
             ["AT98d.wpMoveLater", (_after98b isEqualTo [_first98, _mid98, _last98]), format ["want=%1 got=%2 result=%3", [_first98, _mid98, _last98], _after98b, _res98b], "the engine does not order waypoints as wpOrder reads them: see the wpEnsureRank lines"] call _chkIf;
-            // No echo: a reorder done by a remote apply is adopted, and a second pass sees nothing.
+            // No echo: a reorder done by a remote apply is adopted; a second pass sees nothing.
             private _ops98 = [] call EEM_fnc_wpOrderOps;
             ["AT98e.wpNoEcho", ((count _ops98) == 0), format ["ops after a rebuild=%1", count _ops98]] call EEM_fnc_atCheck;
             // A delete closes the gap and is not a reorder.
@@ -122,9 +121,8 @@
     };
     if (!isNil "_u98") then { if (_u98 isEqualType objNull) then { if (!isNull _u98) then { delete3DENEntities [_u98]; }; }; };
 
-    // AT99 - 0.4.6 crew. Not in a vehicle reads as []; a seat in a vehicle that is not here yet is
-    // parked, never lost; a seat that the engine accepts reads back. What needs the engine to seat an
-    // editor unit (moveInDriver in Eden) is a SKIP with the reason when it does not.
+    // AT99: crew. No vehicle reads as []; a seat in a vehicle not here yet is parked; an
+    // accepted seat reads back. SKIP if the engine will not seat an Eden unit.
     private _p99 = [99] call EEM_fnc_atPos;
     private _man99 = create3DENEntity ["Object", "B_Soldier_F", _p99];
     private _veh99 = create3DENEntity ["Object", "B_MRAP_01_F", [(_p99 select 0) + 8, (_p99 select 1), 0]];
@@ -149,7 +147,7 @@
         private _rb = [_man99] call EEM_fnc_crewRead;
         if (_ra isEqualTo true) then {
             ["AT99d.crewSeated", (_rb isEqualTo [_vu99, "driver", -1, ""]), format ["read back=%1", _rb]] call EEM_fnc_atCheck;
-            // The seat is part of the capture dump (a unit that sits somewhere is not the same as one that does not).
+            // The seat is part of the capture dump.
             private _ext99 = [_man99, "Object"] call EEM_fnc_extRead;
             private _hasCrew99 = false;
             { if ((_x select 0) == "crew") then { _hasCrew99 = true; }; } forEach _ext99;
@@ -164,7 +162,7 @@
     if (!isNil "_man99") then { if (_man99 isEqualType objNull) then { delete3DENEntities [_man99]; }; };
     if (!isNil "_veh99") then { if (_veh99 isEqualType objNull) then { delete3DENEntities [_veh99]; }; };
 
-    // AT100 - 0.4.6 pure state: the update op of a unit that LEFT its vehicle is an explicit empty seat.
+    // AT100: a unit that left its vehicle produces an explicit empty seat.
     private _dumpA = [[0, 0, 0], [0, 0, 0], "B_Soldier_F", [], [], [], [["crew", ["ent_v", "driver", -1, ""]]]];
     private _dumpB = [[0, 0, 0], [0, 0, 0], "B_Soldier_F", [], [], [], []];
     private _recA = ["ent_at100", "a", _dumpA, objNull, 0];
@@ -182,7 +180,7 @@
     if ((count _ops100b) == 1) then { _k100b = ((_ops100b select 0) get "payload") getOrDefault ["key", ""]; };
     ["AT100b.crewEnteredVehicleOp", (_k100b == "x.crew"), format ["ops=%1 key=%2", count _ops100b, _k100b]] call EEM_fnc_atCheck;
 
-    // AT101 - 0.4.6 pure state: undo of a delete, of a type change and of a mission attribute.
+    // AT101: undo of a delete, a type change and a mission attribute.
     private _pm101 = missionNamespace getVariable ["EEM_myPreimages", createHashMap];
     missionNamespace setVariable ["EEM_myPreimages", _pm101];
     private _dd = createHashMap;
@@ -223,8 +221,10 @@
     _pm101 deleteAt "at101_del";
     _pm101 deleteAt "at101_type";
     _pm101 deleteAt "at101_mis";
-    // AT102-AT105 (0.4.8 mission files) live in fn_atMfile, so a compile failure there cannot take out the cases above.
+    // Separate functions, so a compile failure there cannot take out the cases above.
     [] call EEM_fnc_atMfile;
-    // AT106-AT111 (0.4.9 Eden preview round trip, Rejoin) in fn_atPreview, same reason.
     [] call EEM_fnc_atPreview;
+    [] call EEM_fnc_atLaunch;
+    [] call EEM_fnc_atReview;
+    [] call EEM_fnc_atDigest;
     true

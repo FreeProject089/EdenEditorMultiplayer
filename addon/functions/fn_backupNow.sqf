@@ -1,13 +1,9 @@
-    // Store one local backup of the session in the profile. Keeps the last 5.
-    //
+    // Store one local backup of the session in the profile, keeping the last 5.
     //   [why] call EEM_fnc_backupNow  ->  Boolean (true = stored)
-    //
-    // why: "timer" | "leave" | "manual". The record is [id, session, branch, revision,
-    // timeString, world, count, total, entities] in profileNamespace "EEM_backups",
-    // oldest first. A timer backup is SKIPPED when nothing moved since the last one
-    // (same session, branch and revision): an idle Eden does not rewrite the profile.
-    // profileNamespace is small-data storage, hence the 1500-object cap and 5 slots;
-    // the real .sqm comes from "Save as .sqm" (EEM_fnc_saveSqm).
+    // why: "timer" | "leave" | "manual". Record: [id, session, branch, revision,
+    // timeString, world, count, total, entities] in "EEM_backups", oldest first.
+    // A timer backup is skipped when session, branch and revision are unchanged.
+    // The profile is small-data storage, hence the 1500-object cap and 5 slots.
     params [["_why", "timer", [""]]];
     private _sid = "";
     private _br = "main";
@@ -60,7 +56,7 @@
     _mi = [_st select 4] call EEM_fnc_backupPad;
     _yy = _st select 0;
     _ts = format ["%1-%2-%3 %4:%5", _yy, _mo, _dd, _hh, _mi];
-    // A per-run counter keeps ids unique even for backups taken in the same second at the same revision.
+    // The counter keeps ids unique for backups taken in the same second at the same revision.
     _seq = (missionNamespace getVariable ["EEM_backupSeq", 0]) + 1;
     missionNamespace setVariable ["EEM_backupSeq", _seq];
     _id = format ["b%1_%2_%3", round diag_tickTime, _rev, _seq];

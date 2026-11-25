@@ -1,24 +1,22 @@
+    // Digest of the local state (entities and connections), compared by the server on
+    // sync.verify. Must stay canonical with the server's fold: sorted, deduped.
     private _base = missionNamespace getVariable ["EEM_baseline", createHashMap];
     private _uuids = [];
     {
         private _rec = _y;
         if ((_rec isEqualType []) && {(count _rec) >= 1}) then {
             private _u = _rec select 0;
-            // Manual dedupe (no pushBackUnique: it threw here in-engine with
-            // no diagnostic beyond the statement — ENGINE-VERIFIED 2026-09-27).
+            // Manual dedupe: pushBackUnique threw here in-engine.
             if ((_u isEqualType "") && {_u != ""}) then {
                 if (!(_u in _uuids)) then { _uuids pushBack _u; };
             };
         };
     } forEach _base;
-    // Parked missing-content entities (K2) are part of the state the server folds,
-    // so they are part of the digest; dumpOfUuid answers for them.
+    // Parked missing-content entities are in the server's state too; dumpOfUuid answers for them.
     {
         if (!(_x in _uuids)) then { _uuids pushBack _x; };
     } forEach (keys (missionNamespace getVariable ["EEM_missing", createHashMap]));
-    // ENGINE-VERIFIED 2026-09-27: `sort _uuids;` is Command Script, not SQF,
-    // and made this whole function fail to compile (so the digest — and with
-    // it sync.verify — was dead). The SQF form applies sort TO the array.
+    // `_array sort true`, never `sort _array` (AGENTS.md §4).
     _uuids sort true;
     private _lines = [];
     {
@@ -33,7 +31,7 @@
                 {
                     private _av = _dump select (_x select 1);
                     if (!(_av isEqualTo [])) then {
-                        _ap pushBack ((_x select 0) + "=" + ([_av] call EEM_fnc_valToJson));
+                        _ap pushBack ((_x select 0) + "=" + ([_av] call EEM_fnc_digestJson));
                     };
                 } forEach [["description", 4], ["name", 3]];
                 _ap sort true;
@@ -42,9 +40,7 @@
         };
     } forEach _uuids;
     private _cl = [];
-    // Connections are enumerated HERE, once per digest (every 25 revs), instead
-    // of on every snapshotLocal call (every capture tick and once per applied op)
-    // where the result was thrown away 24 times out of 25.
+    // Connections are enumerated here, once per digest, not in snapshotLocal.
     private _seenConn = createHashMap;
     private _connsRaw = call EEM_fnc_connRaw;
     {
@@ -53,15 +49,14 @@
         {
             // Engine connection entry: [type, toEntity]
             if ((_x isEqualType []) && {(count _x) >= 2}) then {
-                // resolveAny, not resolveEnt: the target of a link can be a waypoint (array) or a marker (string).
+                // resolveAny: a link target can be a waypoint (array) or a marker (string).
                 private _toRa = [_x select 1] call EEM_fnc_resolveAny;
                 private _toEnt = _toRa select 1;
                 private _toUuid = "";
                 if ([_toEnt] call EEM_fnc_entAlive) then { _toUuid = [get3DENEntityID _toEnt] call EEM_fnc_uuidOfEden; };
                 if ((_fromUuid != "") && {_toUuid != ""}) then {
-                    // Same canonical key as captureConns (Sync endpoints sorted) and
-                    // deduped: a Sync link listed from both ends is ONE link, like the
-                    // server's fold, or every verify reports a desync.
+                    // Same canonical key as captureConns, deduped: a Sync link listed from
+                    // both ends is one link, as in the server's fold.
                     private _kv = [(_x select 0), _fromUuid, _toUuid] call EEM_fnc_connKey;
                     if (!((_kv select 0) in _seenConn)) then {
                         _seenConn set [(_kv select 0), true];

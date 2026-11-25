@@ -1,11 +1,7 @@
-    // "EEM detected a crash last time, collect logs?"
-    //
+    // Offer to collect logs when the previous game did not end cleanly.
     //   [] call EEM_fnc_reportCrashOffer  ->  Boolean (true = an offer was made)
-    //
-    // The extension writes a session marker at start and removes it at a clean exit. A marker
-    // that is still there at the next start becomes crash-pending.txt (crash.pending). The
-    // answer is handled by fn_dockAct "reportCrashGo". A kill from the Task Manager looks the
-    // same as a crash; the offer is only an offer.
+    // The extension's session marker survives an unclean exit (a Task Manager kill counts
+    // too) and is reported by crash.pending. The answer goes to fn_dockAct "reportCrashGo".
     if (!is3DEN) exitWith { false };
     private _res = [];
     private _out = "";
@@ -13,8 +9,7 @@
     if ((_res isEqualType []) && {(count _res) > 0}) then { _out = _res select 0; };
     if !(_out isEqualType "") then { _out = ""; };
     if (_out == "") exitWith { false };
-    // Once per game process: a return from an Eden preview re-runs dockInit (0.4.9) and must not
-    // ask again a question already on screen or already answered.
+    // Once per game process: returning from an Eden preview re-runs dockInit (AGENTS.md §4.26).
     if ((uiNamespace getVariable ["EEM_crashOffered", false]) isEqualTo true) exitWith {
         diag_log "[EEM] reportCrashOffer: already offered in this game, not asked again";
         false

@@ -1,17 +1,10 @@
-    // Stream the transform of the objects the local user is dragging (K7).
-    //
+    // Stream the transform of the objects the local user is dragging.
     //   call EEM_fnc_liveTick        every frame from the pump; throttles itself
-    //
-    // A drag is: the left mouse button is down (EEM_mouseDown, set by the Eden
-    // display handlers in init3DEN) AND a selected object has moved from where it
-    // was when the button went down. That does not depend on any Eden "is dragging"
-    // flag. Positions are read from the live entity (getPosATL / getDir), which
-    // follows the gizmo before Eden commits history.
-    //
-    // At most 10 Hz (0.1 s) and 32 objects. While dragging, an unchanged frame is
-    // repeated every 0.5 s so receivers (1.5 s stale timeout) keep the ghost.
-    // Released button -> liveEnd (phase "end"). Own edits only: while a remote op
-    // is being applied (EEM_applyDepth) nothing is read.
+    // A drag is: left button down (EEM_mouseDown, set in init3DEN) and a selected object
+    // moved since the press. Eden has no reliable "is dragging" flag. getPosATL / getDir
+    // follow the gizmo before Eden commits history.
+    // At most 10 Hz and 32 objects. An unchanged frame is resent every 0.5 s so receivers
+    // (1.5 s stale timeout) keep the ghost. Nothing is read while a remote op is applied.
     if (!(missionNamespace getVariable ["EEM_joined", false])) exitWith { false };
     if (call EEM_fnc_applyBusy) exitWith { false };
     private _down = missionNamespace getVariable ["EEM_mouseDown", false];
@@ -20,7 +13,7 @@
         false
     };
     private _now = diag_tickTime;
-    // Arm: remember the selected objects and where they are, once per press.
+    // Once per press: remember the selected objects and where they are.
     if (!(missionNamespace getVariable ["EEM_liveArmed", false])) exitWith {
         private _l0 = [];
         {

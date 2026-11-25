@@ -13,9 +13,8 @@ function makeCode(): string {
   return s;
 }
 
-/** Password hash: scrypt (built into Node, so no dependency), salted per
- *  session. A fast unsalted-cost hash made offline guessing of a leaked
- *  session.meta.json cheap; scrypt makes each guess cost real memory and time. */
+/** Password hash: scrypt, salted per session, so offline guessing against a
+ *  leaked session.meta.json costs real memory and time. */
 function hashPassword(password: string, salt: string): string {
   return crypto.scryptSync(String(password), String(salt), 32, { N: 4096, r: 8, p: 1 }).toString('hex');
 }
@@ -35,9 +34,8 @@ function defaultSettings(): SessionSettings {
     permissions: Object.assign({}, DEFAULT_PERMISSIONS),
     requiredMods: [],
     enforceMods: false,
-    // Default 'public': a v1 client that never sends `visibility` gets a
-    // discoverable lobby, which matches the pre-discovery behaviour where
-    // every session was listed. Hosts who want privacy set it explicitly.
+    // Default 'public': a client that never sends `visibility` gets a
+    // discoverable lobby. Hosts who want privacy set it explicitly.
     visibility: 'public',
     title: '',
     topic: '',
@@ -190,16 +188,9 @@ class SessionStore {
 }
 
 /**
- * Apply a sanitized SettingsInput to a session, in ONE place.
- *
- * This used to be copy-pasted at three call sites (WS session.create, WS
- * settings update, HTTP POST /v1/session). That duplication had already
- * drifted: the HTTP path silently ignored `visibility`, so a lobby created
- * private over HTTP was still advertised. Three copies of "which fields are
- * settable" is a bug waiting to happen, so there is one now.
- *
- * The password is hashed here, never stored in the clear, and an empty string
- * clears it.
+ * Apply a sanitized SettingsInput to a session. The single place that decides
+ * which fields are settable (WS create, WS settings, HTTP POST /v1/session).
+ * The password is hashed here; an empty string clears it.
  */
 function applySettings(session: SessionState, s: SettingsInput): void {
   if (s.password !== undefined) {
@@ -223,10 +214,8 @@ function applySettings(session: SessionState, s: SettingsInput): void {
     if (s.world !== undefined) session.settings.world = s.world;
   }
 
-/** Durable, non-op state of a session: everything the JSONL log cannot rebuild.
- *  Without it a restart forgot the password, the host, every role and every
- *  branch, and the first stranger to join became host of the restored mission.
- *  Branch head/seq are NOT stored: they are rebuilt from the ops. */
+/** Durable, non-op state of a session (password, host, roles, branches): what the
+ *  JSONL log cannot rebuild. Branch head/seq are rebuilt from the ops instead. */
 function sessionMeta(session: SessionState): Record<string, unknown> {
   const clients: Record<string, unknown>[] = [];
   for (const [id, c] of session.clients) {

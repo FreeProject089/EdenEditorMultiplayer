@@ -1,12 +1,8 @@
-    // Drop ghosts nobody has refreshed for 1.5 s (K7), and the ghosts of peers that
-    // are no longer in the session.
-    //
-    //   [now?, members?] call EEM_fnc_liveSweep      -> number of ghost sets dropped
-    //       now      defaults to diag_tickTime (a test passes a later time)
-    //       members  clientIds still present, or nil = do not check membership
-    //
-    // Called from the pump (cheap: returns at once when nothing is shown) and by
-    // presenceBuild with the clientIds of the frame.
+    // Drop ghosts not refreshed for 1.5 s, and those of peers no longer in the session.
+    //   [now?, members?] call EEM_fnc_liveSweep  ->  number of ghost sets dropped
+    //       now      defaults to diag_tickTime (tests pass a later time)
+    //       members  clientIds still present, or nil to skip the membership check
+    // Called every frame from the pump, and by presenceBuild with the frame's clientIds.
     params [["_now", diag_tickTime, [0]], ["_members", nil, [[]]]];
     private _g = missionNamespace getVariable ["EEM_ghosts", createHashMap];
     if ((count _g) == 0) exitWith { 0 };

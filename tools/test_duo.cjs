@@ -1,8 +1,7 @@
 'use strict';
-// TWO-instance test with the REAL game: one EEM server (scratch data), two
-// arma3_x64.exe (@EEM, profiles EEMDUO_A / EEMDUO_B, -editor -window), A hosts, B joins,
-// a scripted scenario runs in both, and this script tails both RPTs + the server
-// and prints a verdict. Front end: tools\test_duo.bat.
+// Two-instance test with the real game: a scratch EEM server and two Arma instances
+// (profiles EEMDUO_A / EEMDUO_B); A hosts, B joins, both run a scripted scenario and
+// the RPTs are tailed into a verdict. Front end: tools\test_duo.bat. See AGENTS.md §4.24.
 //
 //   node tools/test_duo.cjs                 start everything, wait for both DONE lines
 //   node tools/test_duo.cjs --dry-run       NO Arma: two SimEden stand-ins play A and B and
@@ -15,19 +14,19 @@
 //            --pos (pass -posX/-posY/-resX/-resY to tile the two windows, default on; --no-pos)
 //
 // ---------------------------------------------------------------------------
-// THE CONTRACT with the addon / launcher (write it down once, here and in docs/TESTING.md)
+// Contract with the addon / launcher (also in docs/TESTING.md)
 //
 // 1. Launch intent: one JSON file PER PROFILE, <intent-dir>\<profileName>.json, where
 //    profileName is SQF `profileName` (= the -name= argument, so EEMDUO_A / EEMDUO_B). Two
-//    instances on one PC must NOT share one intent file nor one clientId.
+//    instances on one PC must not share one intent file nor one clientId.
 //      { "v":1, "action":"host"|"join", "url":"ws://127.0.0.1:PORT",
 //        "sessionId":"<id>",          // join: the session to enter; host: preferred id (hint)
 //        "title":"EEM duo xxxx", "visibility":"public", "world":"VR",
 //        "name":"EEMDUO_A", "color":"#e8590c", "openEden":true,
-//        "scenario":"duo-a"|"duo-b",  // ONLY these two make the addon run the script below
+//        "scenario":"duo-a"|"duo-b",  // only these two make the addon run the script below
 //        "createdAt":<ms>, "ttlSec":600 }
 //    "nonce":"<per-run hex>" is echoed by the addon in its [EEM-DUO] lines (nonce=...), the verdict
-//    checks it. The addon reader MUST: enforce createdAt+ttlSec, delete the file after reading it,
+//    checks it. The addon reader must: enforce createdAt+ttlSec, delete the file after reading it,
 //    and sanitise profileName (no path separators / ".."). Profile names are EEMDUO_A / EEMDUO_B so
 //    this script never touches a real user's intent file.
 //    This script deletes both files at start and at exit: a stale intent must never
@@ -50,9 +49,7 @@
 //      both : <r>.DONE ok=1|0           (last line; ok=0 when a step timed out, with <r>.FAIL step=...)
 //    Each wait inside the scenario has a 60 s timeout and then logs <r>.FAIL step=<name>.
 //
-// If the addon does not implement the scenario yet the script still works as a MANUAL
-// test: it prints what to do and the verdict then reports "no [EEM-DUO] lines" per
-// instance, but the RPT checks (joined, no load errors, no script errors) still run.
+// Without [EEM-DUO] lines the RPT checks (joined, no load or script errors) still run.
 // ---------------------------------------------------------------------------
 const fs = require('node:fs');
 const os = require('node:os');
@@ -203,11 +200,9 @@ function armaExe() {
   if (!fs.existsSync(exe)) exe = path.join(dir, 'arma3.exe');
   return { dir, exe };
 }
-// -profiles gives every instance its OWN profile dir AND its own RPT: that is also what
-// stops two instances from sharing profileNamespace (clientId / resume token collisions).
-// -posX/-posY/-resX/-resY: tiling is UNVERIFIED (not exercised from here), Arma ignores unknown flags.
-// The profile dirs are PERSISTENT (%LOCALAPPDATA%\EEM\duo-profiles\a|b), not scratch: a fresh
-// -profiles dir makes Arma show its first-run Welcome/CONTINUE screen, which blocks Eden.
+// -profiles gives each instance its own RPT and profileNamespace (no clientId / resume token
+// collisions). The dirs are persistent: a fresh one shows the Welcome screen, which blocks
+// -editor (AGENTS.md §4.24). -posX/-posY tiling is unverified; Arma ignores unknown flags.
 function armaArgs(r, profDir) {
   const a = ['-mod=@EEM', `-name=${r.profile}`, `-profiles=${profDir}`,
     '-noSplash', '-skipIntro', '-world=VR', '-editor', '-noPause', '-noPauseAudio', '-window', '-showScriptErrors'];
@@ -383,7 +378,7 @@ Sans lecteur d'intent dans l'addon : Outils > EEM, adresse ci-dessus, A heberge 
       };
       spawnArma(ROLES[0]);
     }
-    // wait for A's lobby, then hand its REAL id to B's intent and start B
+    // wait for A's lobby, then hand its real id to B's intent and start B
     const t0 = Date.now(); let lobby = null;
     while (Date.now() - t0 < Math.min(TIMEOUT_S, 180) * 1000 && !lobby) {
       const j = await pollServer();
@@ -398,10 +393,8 @@ Sans lecteur d'intent dans l'addon : Outils > EEM, adresse ci-dessus, A heberge 
       const fb = writeIntent(ROLES[1], intentFor(ROLES[1], port, lobby.sessionId, title));
       console.log(`intent B   : ${fb}`);
       if (!manual) {
-        // Arma kills a second instance started from the SAME executable name: it
-        // dies right after "Initializing stats manager", 54 RPT lines, no error.
-        // Measured 2026-10-06. -client survives but runs without an interface.
-        // A copy of the exe under another name runs with its full UI.
+        // A second instance of the same exe name dies after "Initializing stats manager";
+        // a renamed copy runs with its UI (AGENTS.md §4.24).
         const exeB = path.join(arma.dir, 'arma3_x64_eem2.exe');
         try {
           const src = fs.statSync(arma.exe);

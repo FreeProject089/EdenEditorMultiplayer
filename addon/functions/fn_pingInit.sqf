@@ -1,15 +1,8 @@
-    // Install the ping and map-presence hooks (once per Eden session).
-    //
+    // Install the ping and map-presence hooks, once per Eden session.
     //   [] call EEM_fnc_pingInit  ->  bool
-    //
-    //   * Draw3D            -> EEM_fnc_drawPings  (pulsing ring + icon3D + name + distance)
-    //   * Display 313 keys  -> Alt+Q places a ping at the cursor (KeyDown)
-    //   * Display 313 mouse -> Shift+middle click places a ping at the cursor
-    //   * the Eden 2D map   -> ctrlAddEventHandler "Draw": EEM_fnc_drawMap
-    //
-    // The map control is looked up as idc 51 (the one Eden's own scripts use), then by TYPE
-    // (101 = CT_MAP_MAIN), so a change of idc does not silently drop the overlay.
-    // Everything is installed once: EEM_pingInstalled guards a second call.
+    // Draw3D -> EEM_fnc_drawPings; display 313 Alt+Q and Shift+middle click -> ping at the
+    // cursor; the Eden 2D map's Draw -> EEM_fnc_drawMap.
+    // The map is found by idc 51, then by type 101 (CT_MAP_MAIN) in case the idc changes.
     if (!is3DEN) exitWith { false };
     if (missionNamespace getVariable ["EEM_pingInstalled", false]) exitWith { true };
     missionNamespace setVariable ["EEM_pingInstalled", true];
@@ -17,7 +10,7 @@
     [] spawn {
         waitUntil { !isNull (findDisplay 313) };
         private _d = findDisplay 313;
-        // ehOnce: if display 313 outlived a preview, the handler of the first Eden is still there.
+        // Display 313 can outlive a preview with its first handlers still attached (AGENTS.md §4.26).
         _d displayAddEventHandler ["KeyDown", { if ([format ["EEM_f_pingKey%1", _this select 1]] call EEM_fnc_ehOnce) then { _this call EEM_fnc_pingKey } else { false } }];
         _d displayAddEventHandler ["MouseButtonDown", { if ([format ["EEM_f_pingMouse%1", _this select 1]] call EEM_fnc_ehOnce) then { _this call EEM_fnc_pingMouse } else { false } }];
         private _map = _d displayCtrl 51;
@@ -30,8 +23,7 @@
             diag_log "[EEM] pingInit: no map control found in display 313, map overlay not installed";
         };
         _map ctrlAddEventHandler ["Draw", { call EEM_fnc_drawMap }];
-        // uiNamespace, never missionNamespace: a CONTROL cannot be serialized, and Eden showed a
-        // modal "Variable 'eem_mapctrl' does not support serialization" at every start (RPT 0.4.8).
+        // A control cannot go in missionNamespace: Eden shows a serialization error (AGENTS.md §4.26).
         uiNamespace setVariable ["EEM_mapCtrl", _map];
         diag_log text format ["[EEM] pingInit: map overlay on control type %1 idc %2", ctrlType _map, ctrlIDC _map];
     };

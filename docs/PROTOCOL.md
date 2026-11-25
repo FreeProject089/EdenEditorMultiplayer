@@ -52,7 +52,12 @@ All messages: `{ "v": 1, "kind": "<kind>", ... }`. Unknown fields are ignored
 ### `snapshot.create { label? }` → `snapshot.saved { revision, label, digest }` (broadcast)
 ### `snapshot.list` → `snapshot.list { snapshots: [{ revision, createdAt, label, digest }] }` (ring of 10)
 ### `snapshot.restore { revision? }` → `snapshot.state { ..., restore: true }` (explicit wipe+rebuild, never automatic)
-### `sync.verify { revision, digest }` → `sync.ok { revision }` or `sync.mismatch { revision, expected }`
+### `sync.verify { revision, digest, attrs? }` → `sync.ok { revision }` or `sync.mismatch { revision, expected }`
+
+`attrs` (0.5.0, additive): the attribute keys the client digests, as in `sync.digests`. The Eden
+client sends `["name", "description"]`; without it the server digests every attribute except
+`init`, `x.*` and `a.*`, as before.
+
 ### `presence.update` (ephemeral, throttled ≤ 4 Hz):
 ```json
 { "v": 1, "kind": "presence.update", "clientId": "cli_alice",
@@ -216,9 +221,10 @@ that has not joined that session is answered `error { code: "not-joined" }`.
 - Without the token: a **new** `clientId` works exactly as before (old clients
   keep working). An existing `clientId` that is currently connected is refused
   (`clientid-in-use`); a wrong token is refused (`bad-resume-token`); a
-  host/admin slot is refused (`resume-token-required`); a non-privileged slot
-  nobody holds may be re-taken by a legacy client, which is then issued a fresh
-  token.
+  host/admin slot is refused (`resume-token-required`), and so is any slot
+  that was already issued a token (`resume-token-required`: client ids are
+  visible to every member). Only a slot with no token on record (an old
+  client) may be re-taken by a bare `clientId`, which is then issued one.
 - The token also authorises `POST /v1/send` (`clientId` + `resumeToken` in the
   body, or `x-eem-token` header; `401` otherwise, except for the join/list/ping/
   `ui.query` kinds) and `GET /v1/poll` of a password-protected session
@@ -262,7 +268,7 @@ nests deeper than 32 levels is refused with `too-deep` before anything else is r
 | `entity.delete` | `{}` | idempotent |
 | `entity.transform` | `{ position?, rotation?, scale? }` | any subset; coalesced per capture window |
 | `entity.attribute` | `{ key, value }` | verbatim 3DEN attribute name; unknown keys round-trip |
-| `entity.type` | `{ objectType?, logicType?, waypointType? }` (`waypointType`, 0.4.4: a waypoint class such as `SAD`, folded into the waypoint class) | side/type swap |
+| `entity.type` | `{ objectType?, logicType?, waypointType? }` (`waypointType`, 0.4.4: a waypoint class such as `SAD`, folded into the waypoint class; 0.5.0: a non-empty `objectType` (not on a waypoint) or `logicType` (on a Logic) also replaces the folded `class`, as the swap does in Eden) | side/type swap |
 | `connection.add` / `connection.remove` | `{ connection, from, to }` `connection ∈ Sync\|Group\|TriggerOwner\|WaypointActivation\|RandomStart` `from/to` = entity UUIDs | park if endpoint unknown |
 | `mission.attribute` | `{ section, key, value }` (`section` is any `Cfg3DEN >> Mission` section except `Preferences`, which is never synced; since 0.4.4 `value` may be a scalar or an array of plain data, nested at most 7 deep, at most 6000 values; binary engine form `section set3DENMissionAttribute [key, value]`) | per `section.key` last-writer-wins |
 | `undo.inverse` | `{ undoes, inverseOf }` | collaborative undo wrapper (see CONFLICTS.md) |
@@ -275,6 +281,36 @@ nests deeper than 32 levels is refused with `too-deep` before anything else is r
 Both sides fold state to the same canonical string and compare DJB2 hex digests:
 - entities: live only, sorted by UUID, `id|kind|class|posMilli|rotMilli|sorted-k=v`
   (`;`-joined); positions/rotations as milli-integers (no float-format hazards).
+
+Canonical form, field by field (0.5.0; the digest kind and the message shapes are unchanged):
+
+| Field | Server (`snapshots.ts` `entityLine`) | Eden client (`fn_healLine`, `fn_stateDigest`) |
+|---|---|---|
+| order | live entities sorted by UUID, `;`-joined, then `#`, then the connections | same |
+| `id`, `kind` | as folded | UUID, kind of the category index |
+| `class` | effective class: an `entity.type` `objectType` (any kind but a waypoint) or `logicType` (a Logic) replaces the create's class; a waypoint's class is its `waypointType` | `itemClass` read back from Eden |
+| `posMilli`, `rotMilli` | integer thousandths, `,`-joined: the text of `Math.fround(x).toFixed(3)`, sign kept, dot removed, leading zeros stripped, `-0` written `0` | the same text from `x toFixed 3` of the float32 it holds (`fn_milliStr`); never `x * 1000` in float32 |
+| attributes | `k=` + `JSON.stringify(v)`, keys sorted; `init`, `x.*`, `a.*` excluded; only the `attrs` keys of `sync.verify` / `sync.digests` when given | `name` / `description` when not `[]`, `k=` + `fn_digestJson` (JSON.stringify's escapes) |
+| connections | type, from, to joined by `\|`, sorted, no revision | same (`fn_connKey`, Sync endpoints sorted) |
+| hash | DJB2-32, lowercase hex8, over UTF-16 code units | `fn_djb2hex`, 16-bit limbs, over `toArray` (the same below U+10000) |
+
+Why the numbers agree: every client writes a position or rotation on the wire with exactly
+3 decimals (`fn_vecToJson` -> `fn_fixed3`; any other number goes through `fn_numToJson`:
+integers without decimals, no exponent, non-finite as `null`). The server stores that 3-decimal
+value; its float32 is the sender's own value or rounds back to the same 3-decimal text (below
+8192 m float32 values are less than 0.001 apart, above it the nearest float32 is the sender's own
+value), and a receiver holds exactly that float32. Rounding the float32 on the server, rather than
+`Math.round(x * 1000)` of the stored double, also agrees with clients on values an older client
+stored with 4 to 6 decimals.
+`tests/digest_canon.test.ts` checks this over 20000 values up to 100 km with a float32 model of
+the SQF code. The one engine-dependent case is a value that is exactly an odd multiple of 1/16
+(an exact tie for `toFixed 3`); the autotest logs how Arma rounds it (`measure: 0.0625`). Before
+0.5.0 the client wrote `str` (6 significant digits, `1.23457e+007`), so no entity past 1 km
+ever matched, and the server hashed the create's class after a type change.
+
+Old clients: their digest still mismatches and they heal as before; nothing else changes. An
+archive whose `headDigest` was written before 0.5.0 (old class rule, `Math.round(x * 1000)`) is still accepted on import.
+
 - connections: `type|from|to` sorted (no revisions — SQF doesn't track them).
 - the `init` attribute is **excluded** from the entity attribute list: the addon
   refuses remote init text unless `EEM_allowInit` is on, so a peer that refused

@@ -1,16 +1,8 @@
 'use strict';
-// The terminal command line (tools/eem.cjs) against a REAL EEM server and a REAL launcher.
-//
-// What this proves, end to end:
-//   * the command line reaches the same handlers the buttons do: branch new / switch /
-//     merge, save, restore, who, versions, sessions, status;
-//   * `branch switch` moves only the member it is run for, and presence says so;
-//   * a destructive command without --yes changes nothing;
-//   * a command that only makes sense inside the game is refused with the way to do it;
-//   * `host` / `join` write the launch order for the Eden that is running, and never start Arma;
-//   * the --server mode (no launcher) works from the admin API, with the token from the
-//     environment only;
-//   * no token (admin, CSRF) ever appears in anything the program prints.
+// tools/eem.cjs against a real EEM server and launcher: commands reach the same handlers
+// as the buttons, `branch switch` moves only its member, destructive commands need --yes,
+// in-game-only commands are refused with a hint, host/join write the launch order without
+// starting Arma, --server mode uses the environment token, and no token is ever printed.
 process.env.EEM_MOD_SOURCES = 'none';
 const assert = require('assert');
 const fs = require('fs');

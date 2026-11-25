@@ -1,5 +1,4 @@
     // Open the exports folder (%LOCALAPPDATA%\EEM\exports) in the file explorer.
-    //
     //   [] call EEM_fnc_exportOpen  ->  Boolean
     private _res = [];
     private _out = "";

@@ -1,5 +1,5 @@
-    // onLoad of RscDisplayEEMInput: the display is a PARAMETER (findDisplay does not resolve
-    // inside onLoad, AGENTS 4.11).
+    // onLoad of RscDisplayEEMInput. Uses the display parameter: findDisplay does not
+    // resolve inside onLoad (AGENTS.md §4.11).
     params [["_d", displayNull, [displayNull]]];
     if (isNull _d) exitWith { diag_log "[EEM] dockPromptLoad: no display"; };
     private _t = _d displayCtrl 313942;
@@ -13,7 +13,6 @@
     } else {
         diag_log "[EEM] dockPromptLoad: the edit box (idc 313944) is missing";
     };
-    // Outside Eden (main-menu command prompt) the transport is started here in listen mode,
-    // and polled while the prompt is open (fn_mainStart).
+    // On the main-menu command prompt, start the transport in listen mode (fn_mainStart).
     if ((!is3DEN) && {(uiNamespace getVariable ["EEM_promptAction", ""]) == "cmd"}) then { [_d] call EEM_fnc_mainStart; };
     diag_log "[EEM] dockPromptLoad: prompt ready";

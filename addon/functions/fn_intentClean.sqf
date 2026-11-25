@@ -1,6 +1,5 @@
     // Whitelist filter for one text field of the launch intent.
-    //
-    //   [value, maxLength, allowedChars] call EEM_fnc_intentClean  ->  value, or "" when anything is off
+    //   [value, maxLength, allowedChars] call EEM_fnc_intentClean  ->  value, or "" when rejected
     params [["_v", "", [""]], ["_max", 64, [0]], ["_allowed", "", [""]]];
     if (_v == "") exitWith { "" };
     if ((count _v) > _max) exitWith { "" };

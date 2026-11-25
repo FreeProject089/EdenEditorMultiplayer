@@ -1,5 +1,6 @@
+    // Applies a remote mission attribute change.
     params ["_payload"];
-    // BINARY form: section set3DENMissionAttribute [class, value]
+    // Binary form: section set3DENMissionAttribute [class, value] (AGENTS.md §4.6).
     private _section = _payload getOrDefault ["section", "Scenario"];
     private _key = _payload getOrDefault ["key", nil];
     private _val = _payload getOrDefault ["value", nil];
@@ -10,8 +11,8 @@
         diag_log text format ["[EEM] applyMissionAttr REFUSED section=%1 key=%2", _section, _key];
     };
     _section set3DENMissionAttribute [_key, _val];
-    // Refresh this attribute in the mission baseline (re-read: the engine may
-    // normalise the value) so captureMission does not echo the remote write.
+    // Re-read into the mission baseline (the engine may normalise the value) so
+    // captureMission does not echo the remote write.
     if (missionNamespace getVariable ["EEM_missionReady", false]) then {
         private _rv = _section get3DENMissionAttribute _key;
         if (isNil "_rv") then { _rv = _val; };

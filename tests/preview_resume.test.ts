@@ -1,10 +1,7 @@
 'use strict';
-// 0.4.9: an Eden preview (Play) and back, and the one-click Rejoin.
-//
-// What the addon does after a preview (fn_previewResume / fn_rejoinLast): it sends a second
-// session.join with since=lastApplied and the resume token, either on the socket the extension
-// kept (it stayed in the session the whole time, RPT 0.4.8) or on a new one. This proves, through
-// the real server on real sockets:
+// An Eden preview (Play) and back, and the one-click Rejoin (AGENTS.md §4.26). After a preview
+// the addon (fn_previewResume / fn_rejoinLast) sends a second session.join with since=lastApplied
+// and the resume token, on the socket the extension kept or on a new one. Through the real server:
 //   * ops made by a peer while the member was silent (the preview) come back in the join answer;
 //   * a second join on the SAME connection is answered (no clientid-in-use, no password asked);
 //   * a join on a NEW connection with the token re-enters the slot, role kept, no password;
@@ -126,10 +123,9 @@ async function test(port: number): Promise<string> {
   assert.strictEqual(e6.kind, 'error'); assert.strictEqual(e6.code, 'wrong-password', 'kicked: the old token is worthless');
   b6.close();
 
-  // The session vanished meanwhile (server restarted, store dropped): the rejoin is answered by a
-  // NEW empty session whose revision is below the client's lastApplied. fn_onSessionState relies
-  // on exactly that (revision < lastApplied after a resume) to skip the verify, drop the resume
-  // record and tell the user, instead of "healing" the scene against an empty session.
+  // The session vanished meanwhile (server restarted, store dropped): the rejoin gets a NEW empty
+  // session whose revision is below lastApplied. fn_onSessionState relies on that to skip the
+  // verify and tell the user, instead of "healing" the scene against an empty session.
   const g = new WsClient();
   await g.connect(port);
   g.send({ v: 1, kind: 'session.join', sessionId: 'sess_prev_gone', clientId: 'cli_pg', name: 'G', resumeToken: tok, since: 4 } as WsMessage);

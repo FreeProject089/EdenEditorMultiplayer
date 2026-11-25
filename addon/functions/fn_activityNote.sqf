@@ -1,18 +1,12 @@
-    // Remember that another author just did something (K4), for a coalesced toast.
-    //
+    // Record that another author did something, for a coalesced toast (fn_activityFlush).
     //   [op, by] call EEM_fnc_activityNote      called for every op.broadcast
-    //   by = the frame's {clientId,name,color} attribution (K4), optional
-    //
-    // Deliberately tiny: this is on the network hot path. It only counts DISTINCT
-    // entities per author and category (a drag is dozens of transform ops on one
-    // object and must read "moved 1 object", not "moved 40"). fn_activityFlush
-    // turns the buffer into text at most once per author per 2 s.
-    // Own ops are ignored: nobody needs a toast for what they just did.
+    //   by = the frame's {clientId,name,color} attribution, optional
+    // On the network hot path, so it only counts distinct entities per author and
+    // category: a drag is dozens of transforms on one object and reads "moved 1 object".
     params [["_op", createHashMap, [createHashMap]], ["_by", createHashMap, [createHashMap]]];
     private _cid = _op getOrDefault ["clientId", ""];
     if (!(_cid isEqualType "") || {_cid == ""}) exitWith { false };
     if (_cid == (missionNamespace getVariable ["EEM_clientId", ""])) exitWith { false };
-    // Who to call them: the name the server attributed, remembered for the flush.
     private _byName = _by getOrDefault ["name", ""];
     if ((_byName isEqualType "") && {_byName != ""}) then {
         private _pn = missionNamespace getVariable ["EEM_peerNames", createHashMap];
@@ -21,7 +15,7 @@
     };
     private _type = _op getOrDefault ["type", ""];
     if (_type == "undo.inverse") then {
-        // The effect the others see is the inner one.
+        // Peers see the effect of the inner op.
         private _pl = _op getOrDefault ["payload", createHashMap];
         if (_pl isEqualType createHashMap) then {
             private _inv = _pl getOrDefault ["inverse", createHashMap];

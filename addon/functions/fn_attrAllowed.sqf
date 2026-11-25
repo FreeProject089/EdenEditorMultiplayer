@@ -1,17 +1,10 @@
-    // Allowlist for attributes that arrive from the network.
-    //
-    // A remote op is server-relayed but authored by another player. The init
-    // attribute holds SQF that runs on every machine when the mission is
-    // previewed or hosted, so an unrestricted set3DENAttribute is a remote code
-    // path. A mission attribute can also rewrite this addon's own settings
-    // (EEM_url redirects the client to another server, EEM_autotest arms the
-    // test hook). So: entity attributes are limited to a short list, init is
-    // refused unless EEM_allowInit is explicitly true, and mission attributes
-    // are limited to a few sections with EEM_* and code-bearing names blocked.
-    //
-    // Returns true when the write may proceed. Every refusal is logged.
-    //   entity attribute:  [key, value]
+    // Allowlist for attributes that arrive from the network; every refusal is logged.
+    //   entity attribute:  [key, value]           -> true when the write may proceed
     //   mission attribute: [key, value, section]
+    // Remote ops are authored by another player: init and other code attributes run
+    // SQF on every machine that previews the mission, and EEM_* mission attributes
+    // would rewrite this addon's settings (EEM_url, EEM_autotest). Code is refused
+    // unless EEM_allowInit is true; EEM_* names are always refused.
     params ["_key", "_val", ["_section", ""]];
     if (!(_key isEqualType "")) exitWith {
         diag_log "[EEM] attrAllowed: refused, attribute name is not a string";
@@ -28,8 +21,8 @@
         private _lk = toLower _key;
         private _okSec = false;
         if (_section in ["Scenario", "Intel", "Multiplayer"]) then { _okSec = true; };
-        // 0.4.4: every section of Cfg3DEN >> Mission is mission data (a mod can add one), except
-        // Preferences, which is the user's own editor settings and never travels.
+        // Any section of Cfg3DEN >> Mission is mission data (a mod can add one), except
+        // Preferences, which holds the user's own editor settings.
         if (!_okSec) then {
             if (((toLower _section) != "preferences") && {((count _section) <= 64)} && {(isClass (configFile >> "Cfg3DEN" >> "Mission" >> _section))}) then { _okSec = true; };
         };
@@ -46,8 +39,8 @@
             if ((_lk find "code") >= 0) then { _bad = true; };
             if ((_lk find "expression") >= 0) then { _bad = true; };
             if ((_lk find "script") >= 0) then { _bad = true; };
-            // The server gate (isCodeKey, protocol.ts) is word based: it also covers statement(s), condition,
-            // onActivation, onLoad ... which the substrings above miss. Same rule on both sides.
+            // Same word-based rule as the server's isCodeKey (protocol.ts): it also catches
+            // statement, condition, onActivation... which the substrings above miss.
             if ([_key] call EEM_fnc_isCodeKey) then { _bad = true; };
         };
         _res = (_okSec && {_okVal} && {!_bad});

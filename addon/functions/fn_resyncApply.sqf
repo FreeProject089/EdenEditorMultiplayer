@@ -1,26 +1,15 @@
-    // RESYNC, step 2: diff the server state against this Eden BY UUID and queue the work.
-    //
-    //   [msg] call EEM_fnc_resyncApply          UNSCHEDULED (called by drainInbox)
-    //
-    // msg = sync.full.state {revision, state:{entities, connections}}. Nothing is
-    // applied here: the work is queued in EEM_resyncQueue as [type, uuid, payload] and
-    // fn_resyncStep applies it in time-sliced pieces through applySingle (the path a
-    // remote op takes: one history step each, capture suspended, baseline refreshed per
-    // entity, nothing echoed). Order: creates (objects, markers, groups, waypoints),
-    // patches, connections, deletes - so a structure exists before it is linked and a
-    // delete never removes something a link still needs.
-    //
-    //   create   the server has it, this Eden does not (a parked class stays parked and the
-    //            missing mod is named, exactly like a remote create)
-    //   patch    position/rotation, name, description, init, x.* and a.* attributes that
-    //            differ (numbers within a tolerance). Only what the server HAS is written.
-    //   link     a connection the server has and this Eden lacks, or the reverse when the
-    //            server knows both ends
-    //   delete   a local entity the server does not have. Never a group (an emptied group
-    //            vanishes by itself) and never an entity this client touched in the last 6 s
-    //            (its create may still be in flight).
-    // The watermark moves to the state revision, so the ops the state already contains
-    // are dropped as stale when they arrive.
+    // Resync step 2: diff the server state against this Eden by uuid and queue the work
+    // in EEM_resyncQueue as [type, uuid, payload]; fn_resyncStep applies it.
+    //   [sync.full.state msg] call EEM_fnc_resyncApply          unscheduled, from drainInbox
+    // Order: creates (objects, markers, groups, waypoints), patches, connections, deletes,
+    // so a structure exists before it is linked and a delete never removes a link target.
+    //   create   the server has it, this Eden does not (missing mods park, as for a remote create)
+    //   patch    transform and name/description/init/x.*/a.* values that differ; only what
+    //            the server has is written
+    //   link     a connection missing here, or a local one the server lacks when both ends exist there
+    //   delete   a local entity the server lacks; never a group (an empty group vanishes by
+    //            itself), never one this client touched in the last 6 s (create in flight)
+    // The revision watermark moves to the state revision so ops it contains arrive as stale.
     params [["_m", createHashMap, [createHashMap]]];
     private _state = _m getOrDefault ["state", nil];
     private _rev = _m getOrDefault ["revision", 0];
@@ -31,7 +20,7 @@
     private _conns = _state getOrDefault ["connections", []];
     if (!(_conns isEqualType [])) then { _conns = []; };
     private _allow = missionNamespace getVariable ["EEM_allowInit", false];
-    // Buckets by phase: 0 object creates, 1 markers, 2 groups, 3 waypoints, 4 patches,
+    // Buckets: 0 object creates, 1 markers, 2 groups, 3 waypoints, 4 patches,
     // 5 connections, 6 deletes.
     private _b = [[], [], [], [], [], [], []];
     private _alive = createHashMap;
@@ -67,7 +56,7 @@
                     if (_kind == "Group") then { _bi = 2; };
                     if (_kind == "Waypoint") then { _bi = 3; };
                     if (_kind == "Waypoint") then {
-                        // Route order (0.4.5): the server keeps a dense rank per group; sorted below.
+                        // The server keeps a dense route rank per group; sorted below.
                         private _wi = _rec getOrDefault ["wpIndex", 9999];
                         if (!(_wi isEqualType 0)) then { _wi = 9999; };
                         _wps pushBack [_wi, _nCreate, ["entity.create", _uuid, _pl]];
@@ -76,7 +65,7 @@
                     };
                     _nCreate = _nCreate + 1;
                 } else {
-                    // Present: transform, then each attribute that differs.
+                    // Present here: patch the transform, then each attribute that differs.
                     private _patched = false;
                     private _spos = _rec getOrDefault ["position", []];
                     private _srot = _rec getOrDefault ["rotation", []];
@@ -159,13 +148,13 @@
         };
     } forEach _ents;
 
-    // Waypoints go in route order (each carries a unique counter, so the sort never compares the entries).
+    // Route order; the unique counter keeps the sort from comparing the payload maps.
     _wps sort true;
     {
         (_b select 3) pushBack (_x select 2);
     } forEach _wps;
 
-    // Connections. The server list is [{connection, from, to}]; this Eden list is connKeys.
+    // Server connections are [{connection, from, to}]; local ones come from connKeys.
     private _srv = createHashMap;
     {
         if (_x isEqualType createHashMap) then {
@@ -196,7 +185,6 @@
         };
     } forEach _loc;
 
-    // Deletes: local entities the server does not have.
     private _base = missionNamespace getVariable ["EEM_baseline", createHashMap];
     private _mine = missionNamespace getVariable ["EEM_myOps", []];
     {
@@ -219,7 +207,7 @@
 
     private _q = [];
     { _q append _x; } forEach _b;
-    // The watermark: ops up to this revision are inside the state just diffed.
+    // Ops up to this revision are already in the state just diffed.
     if (_rev > (missionNamespace getVariable ["EEM_lastApplied", 0])) then {
         missionNamespace setVariable ["EEM_lastApplied", _rev];
         missionNamespace setVariable ["EEM_pendingOps", createHashMap];

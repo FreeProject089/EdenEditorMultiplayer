@@ -1,9 +1,6 @@
-    // K5 branch.switch {name}
+    // Panel action `branch.switch` {name}: rebuild the mission from that branch's
+    // state (the server answers branch.state). The page confirms with the user first.
     //   [args] call EEM_fnc_actBranchSwitch  ->  {ok, data:{name, requested|unchanged}} | {ok:false, error, message}
-    //
-    // Rebuilds the mission from the branch's state (server answers branch.state,
-    // handled by dispatchMsg). There is NO two-press arm here: the page asked the
-    // user to confirm before calling, and this is the entry point the page uses.
     params [["_a", createHashMap, [createHashMap]]];
     private _g = [true] call EEM_fnc_actGuard;
     if (_g isEqualType createHashMap) exitWith { _g };

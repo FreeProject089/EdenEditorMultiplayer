@@ -1,22 +1,9 @@
-    // Autotest cases AT77-AT84: the USER's path, not a direct function call.
-    //
-    // Why this exists. AT70-AT76 called genWrite / makeCreateOp directly and were green
-    // while a real two-instance session could not copy-paste a vehicle, sync an Arsenal or
-    // garage edit, or undo (AGENTS 4.11: a test that calls a function proves nothing about
-    // the wiring). Here an edit is made the way Eden makes it (set3DENAttribute, or
-    // do3DENAction "Copy" / "Paste" / "Undo" / "Redo"), then the test WAITS for the
-    // engine event and the per-frame pump to do their work, and only then reads what was
-    // captured:
-    //   * EEM_myOps  - the ops the pump captured and sent (sendOp records every one);
-    //   * EEM_sentRing - the frames handed to the extension;
-    // and finally feeds a captured op to a SECOND entity through applyRemoteOp, which is
-    // exactly the receive path of another client ("peer").
-    //
-    // A case whose PRECONDITION is missing (the engine did not keep the value, an Eden
-    // action did nothing because the display has no focus) is a SKIP with the measured
-    // reason. A precondition that holds and no op emitted is a FAIL: that is the defect.
-    //
-    // Scheduled: started by fn_autotest with spawn, sets EEM_atActionDone when finished.
+    // Autotest cases AT77-AT88: edits made the way Eden makes them (set3DENAttribute,
+    // do3DENAction), then checked in what the capture pump sent (EEM_myOps, EEM_sentRing)
+    // and replayed on a second entity through applyRemoteOp, the receive path of a peer.
+    // Calling the capture functions directly proves nothing about the wiring (AGENTS.md §4.11).
+    // A missing precondition (e.g. an Eden action ignored without focus) is a SKIP; a held
+    // precondition with no op is a FAIL. Spawned by fn_autotest; sets EEM_atActionDone.
     private _made = [];
     private _svJoined = missionNamespace getVariable ["EEM_joined", false];
     private _svSid = missionNamespace getVariable ["EEM_sessionId", ""];
@@ -91,8 +78,7 @@
         (_op getOrDefault ["payload", createHashMap]) getOrDefault ["value", nil]
     };
 
-    // The session the pump needs in order to capture: joined, with a session id. Nothing
-    // is connected; the extension only queues what is sent.
+    // The pump only captures in a joined session; nothing is connected, the extension just queues.
     missionNamespace setVariable ["EEM_joined", true];
     missionNamespace setVariable ["EEM_sessionId", "sess_at77"];
     missionNamespace setVariable ["EEM_connected", true];
@@ -261,7 +247,7 @@
         };
     };
 
-    // AT82 - Eden's OWN Ctrl+Z / Ctrl+Y: the reverted state is a local edit, captured and sent.
+    // AT82 - Eden's own Ctrl+Z / Ctrl+Y: the reverted state is a local edit, captured and sent.
     sleep 1;
     call _arm;
     _src set3DENAttribute ["skill", 0.2];
@@ -311,9 +297,8 @@
         ["AT83c.dockRedoResends", false, "no undo.inverse was sent"] call EEM_fnc_atCheck;
     };
 
-    // AT84 - transport: a string with quotes and a trailing backslash survives the JSON
-    // writer and the reader, and the written frame has no backslash-quote pair (the
-    // extension unwrap bug of 2026-10-20 lost the backslash of exactly that pair).
+    // AT84 - a string with quotes and a trailing backslash survives JSON write + read, and the
+    // frame has no backslash-quote pair, which the extension's unwrap would corrupt.
     private _s84 = toString [113, 34, 120, 34, 92, 110, 92, 3, 92];
     private _j84 = [_s84] call EEM_fnc_valToJson;
     private _bad84 = toString [92, 34];
@@ -324,8 +309,8 @@
     private _noPair84 = !(_bad84 in _inner84);
     ["AT84.jsonQuoteRoundTrip", (_back84 isEqualTo _s84) && _noPair84, format ["roundTrip=%1 noBackslashQuotePair=%2 length=%3", _back84 isEqualTo _s84, _noPair84, count _j84]] call EEM_fnc_atCheck;
 
-    // AT85 - Arsenal path: loadout set + save3DENInventory (what buttonOK does), then the
-    // arsenalClosed scripted event; the hook must fire and the op must follow.
+    // AT85 - Arsenal path: loadout + save3DENInventory (as its OK button does), then the
+    // arsenalClosed event; the hook must fire and an op must follow.
     private _hooks85 = missionNamespace getVariable ["EEM_hooks", []];
     call _arm;
     private _n85 = missionNamespace getVariable ["EEM_hookFired", 0];
@@ -390,7 +375,7 @@
         ["AT88b.groupMembershipEmits", ((count _op88) > 0) && {((_pl88 getOrDefault ["connection", ""]) isEqualTo "Group")} && {((_pl88 getOrDefault ["to", ""]) isEqualTo _ug1)}, format ["op=%1 to=%2 want=%3", (count _op88) > 0, _pl88 getOrDefault ["to", "?"], _ug1]] call EEM_fnc_atCheck;
     };
 
-    // Cleanup, then restore the session flags the other tests left.
+    // Cleanup, then restore the session flags saved at the start.
     private _del = _made select { [_x] call EEM_fnc_entAlive };
     if ((count _del) > 0) then { isNil { delete3DENEntities _del; }; };
     sleep 0.5;

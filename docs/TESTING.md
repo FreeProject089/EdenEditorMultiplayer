@@ -304,6 +304,37 @@ two players in one session (or one player and `tools\test_live.bat`'s scripted p
 | catch-up | `session.state ... lastApplied=<rev before the preview>`, then `apply rev=` for the peer's edits, then `[EEM] preview: resumed and drained at rev R, verify sent`; a `mismatch` is followed by `heal: N entities repaired` |
 | Rejoin | Disconnect, then the dock button reads `Rejoin`; one click: `[EEM] rejoin (connect): session=... token=true` and the session again, no password prompt |
 
+### Launch watchdog, main-menu screen, credits (0.5.0): what the next Arma run must settle
+
+Autotest `AT112` to `AT116` (`fn_atLaunch.sqf`, called by `fn_atCoverage`): `intentRequest` and
+`launchWatch` do nothing when no intent is pending, the main-menu screen refuses an empty or missing
+terrain and leaves no intent, `RscDisplayEEMMain` (idd 313834) and `RscDisplayEEMAbout` (idd 313833)
+exist, and the credits version has a source in `CfgPatches`. None of it has run in Arma.
+
+Manual runs, then the RPT (AGENTS.md §4.27):
+
+| Run | Lines to look for |
+|---|---|
+| Launcher Host / Join | `[EEM] intentRequest (apply): role=...` a few seconds after Eden opens; or `[EEM] stall: launch intent still pending ...` then `[EEM] intentRequest (watchdog): ...` |
+| Main menu > EEM | `[EEM] mainOpen: EEM screen opened=true`; the status line goes from offline to connected; sessions listed with their terrain |
+| Main menu > Host / Join / Open in Eden | `[EEM] main screen: ...`, then the same `intentEden` / `intentApply` lines as a launcher start |
+| Help > About / Credits | the version line reads `Version <versionStr> - Early Access` (`[EEM] dockAboutLoad: ...`) |
+
+### Addon review fixes: what the next Arma run must settle
+
+Autotest `AT117` to `AT122` (`fn_atReview.sqf`, called by `fn_atCoverage`): `djb2hex` gives the
+server's `djb2` values (it now works on 16-bit limbs, since SQF numbers are 32-bit floats), kind index
+1 is `Group` (the restore deletes groups last), a parked waypoint follows a `waypointType` change,
+`prefs.set` answers `mapMembers` and `pingSound`, a terrain refusal decided by the client keeps the
+session id and credentials for "Stay here", and a "keep mine / theirs" merge with nothing pending
+stops before sending. None of it has run in Arma.
+
+Before the hash fix any digest line longer than three characters hashed differently from the server.
+A matching hash is not yet a matching digest: `fn_milliStr` and `fn_valToJson` format numbers with
+`str` (6 significant digits), so a coordinate of 1000 m or more is written `1.23457e+006` by the client
+while the server writes `1234567`. Expect `[EEM] verify ok rev=...` only on a mission kept near the
+origin until that is settled.
+
 ## 3. Manual Eden runtime (requires Arma 3)
 
 Checklist + snippets: `tests/eden_manual/EDEN_MANUAL_TESTS.md`.

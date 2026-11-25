@@ -4,11 +4,8 @@ import type { MissionEntity, MissionState, Op, SessionState, Snapshot } from './
 
 const { FORBIDDEN_KEYS }: { FORBIDDEN_KEYS: Set<string> } = require('./protocol.ts');
 
-/** A prototype-less map. Entity ids and attribute keys come from clients, and a
- *  plain `{}` answers `map['toString']` / `map['hasOwnProperty']` with an
- *  inherited function: a transform on an id that was never created then found a
- *  "live entity" and wrote onto Object.prototype's method. With no prototype,
- *  the only keys are the ones somebody stored. */
+/** A prototype-less map. Ids and attribute keys come from clients, and a plain
+ *  `{}` would answer `map['toString']` with an inherited function. */
 function nullMap<T>(src?: unknown): Record<string, T> {
   const m: Record<string, T> = Object.create(null);
   if (src && typeof src === 'object') {
@@ -24,28 +21,46 @@ function asState(s: MissionState | null | undefined): MissionState {
   for (const id of Object.keys(out.entities)) {
     const e = out.entities[id];
     if (e && e.attrs) e.attrs = nullMap(e.attrs);
+    // A state folded before 0.5.0 kept the old class next to objectType / logicType.
+    // Lift it here, so a restore or a diff of such a state does not undo the type change.
+    if (e && !e.deleted && typeof e.class === 'string' && effClass(e) !== e.class) out.entities[id] = Object.assign({}, e, { class: effClass(e) });
   }
   return out;
 }
+
+function nonEmpty(v: unknown): v is string {
+  return typeof v === 'string' && v.length > 0;
+}
+
+/** The class an Eden client reads back for this entity. An entity.type swaps the class in
+ *  Eden (fn_applyType), so a type set by objectType (logicType for a Logic) wins over the
+ *  create's class. A waypoint's class already follows waypointType in the fold. */
+function effClass(e: MissionEntity): string {
+  const c = typeof e.class === 'string' ? e.class : '';
+  if (e.kind === 'Waypoint') return c;
+  if (e.kind === 'Logic' && nonEmpty(e.logicType)) return e.logicType;
+  if (nonEmpty(e.objectType)) return e.objectType;
+  return c;
+}
+
+// Archive import checks a headDigest written by an older server, whose fold left the class
+// alone on entity.type. Only foldOpsLegacy sets this, for the duration of one fold.
+let legacyTypeFold = false;
 
 function emptyMissionState(): MissionState {
   return { entities: nullMap(), mission: nullMap() };
 }
 
 /** A well-formed 3-vector (copied), else the fallback. The fold must never
- *  throw on a bad log entry: one poisoned op used to make every later
- *  snapshot, diff, verify and join throw for the life of the session. */
+ *  throw on a bad log entry, or one poisoned op breaks the session for good. */
 function vec3(v: unknown, fallback: number[] | null): number[] | null {
   if (Array.isArray(v) && v.length === 3 && v.every((n) => typeof n === 'number' && Number.isFinite(n))) return (v as number[]).slice();
   return fallback;
 }
 
-/** Route order of a group's waypoints (additive, 0.4.5). Eden creates a waypoint at the END of a
- *  route but lets the user insert one in the middle; the create op then carries `wpIndex` (the
- *  position the author saw) and the fold keeps a DENSE rank `wpIndex` 0..n-1 on every live waypoint
- *  of the group. A joiner or a resync creates waypoints in that order, so the route is rebuilt the
- *  way the author has it even though a remote Eden can only append. Missing, negative or too large
- *  asks mean "append". */
+/** Route order of a group's waypoints. A create may carry `wpIndex` (the position the author
+ *  saw); the fold keeps a dense rank 0..n-1 on every live waypoint of the group, so a remote Eden
+ *  (which can only append) rebuilds the route in order. A missing or out-of-range ask appends. */
 function placeWaypoint(state: MissionState, id: string, group: string, want: unknown): void {
   const route: MissionEntity[] = [];
   for (const k of Object.keys(state.entities)) {
@@ -68,13 +83,9 @@ function renumberRoute(state: MissionState, group: string): void {
   for (let i = 0; i < route.length; i++) route[i].wpIndex = i;
 }
 
-/** Authoritative route rank (additive, 0.4.6). The author of a waypoint create (or of a route reorder)
- *  sends the position it SAW; two authors inserting at the same index at the same time both saw a
- *  different route. The server orders them, so before an op is stored its `wpIndex` is replaced by the
- *  rank the fold gives the waypoint at that revision. Every client then applies the rank the server
- *  decided (an own echo included), not its own guess, and a late joiner replaying the tail gets the same
- *  ranks. The fold of the stamped op yields the same route, so nothing else changes. Only the ops of
- *  the group concerned are folded, and only for a waypoint create or a reorder (rare ops). */
+/** Authoritative route rank. Concurrent authors each send the position they saw, so before an op
+ *  is stored its `wpIndex` is replaced by the rank the fold gives the waypoint at that revision;
+ *  every client (own echo included) and every late joiner then applies the same rank. */
 const WP_STAMP_MAX_LOG = 50000;
 function stampWaypointRank(session: SessionState, op: Op): void {
   const p = op.payload;
@@ -95,9 +106,7 @@ function stampWaypointRank(session: SessionState, op: Op): void {
   if (!isCreate && !isMove) return;
   const branch = typeof op.branch === 'string' && op.branch ? op.branch : 'main';
   if (branch !== 'main' && !(session.branches && session.branches.has(branch))) return;
-  // Bound: a waypoint op folds the op log of its group, so a log that was never compacted is not scanned for
-  // every submit (a flood of reorders of unknown waypoints must not become a flood of full scans). Past the
-  // bound the op keeps the rank its author sent, as before 0.4.6.
+  // Bound the scan: past it (an uncompacted, huge log) the op keeps the rank its author sent.
   if (session.ops.length > WP_STAMP_MAX_LOG) return;
   const log = lineageOps(session, branch);
   const unwrap = (o: Op): { type: unknown; id: string; pl: Record<string, unknown> } => {
@@ -167,7 +176,7 @@ function applyOpToState(state: MissionState, op: Op): MissionState {
         attrs: Object.assign(nullMap<unknown>(), (p.attrs && typeof p.attrs === 'object' && !Array.isArray(p.attrs) ? p.attrs : {}) as Record<string, unknown>),
         deleted: false, rev: op.revision
       };
-      // K2: keep the source mod of the class so a joiner (or a restore) can
+      // Keep the source mod of the class so a joiner (or a restore) can
       // tell "missing content" from "unknown class". Absent stays absent.
       if (typeof p.mod === 'string') state.entities[id].mod = p.mod;
       if (typeof p.group === 'string' && p.group.length <= 128) state.entities[id].group = p.group;
@@ -186,7 +195,7 @@ function applyOpToState(state: MissionState, op: Op): MissionState {
       if (p.rotation) state.entities[id].rotation = vec3(p.rotation, state.entities[id].rotation || [0, 0, 0]) as number[];
       if (typeof p.scale === 'number' && Number.isFinite(p.scale)) state.entities[id].scale = p.scale;
       state.entities[id].rev = op.revision;
-      // A route reorder (0.4.6): only a waypoint that belongs to a group has a route.
+      // A route reorder: only a waypoint that belongs to a group has a route.
       if (state.entities[id].kind === 'Waypoint' && typeof state.entities[id].group === 'string' && typeof p.wpIndex === 'number' && Number.isInteger(p.wpIndex) && p.wpIndex >= 0) {
         placeWaypoint(state, id, state.entities[id].group as string, p.wpIndex);
       }
@@ -194,9 +203,7 @@ function applyOpToState(state: MissionState, op: Op): MissionState {
     case 'entity.attribute':
       if (!state.entities[id] || state.entities[id].deleted) break;
       state.entities[id].attrs = state.entities[id].attrs || nullMap<unknown>();
-      // { key, remove: true } clears an attribute. Needed so a revert can
-      // reproduce "absent" exactly — setting a value can never remove a key,
-      // which would otherwise leave a phantom attribute in the fold.
+      // { key, remove: true } clears an attribute, so a revert can reproduce "absent" exactly.
       if (typeof p.key !== 'string' || FORBIDDEN_KEYS.has(p.key)) break;
       if (p.remove === true) delete state.entities[id].attrs![p.key];
       else state.entities[id].attrs![p.key] = p.value;
@@ -206,6 +213,9 @@ function applyOpToState(state: MissionState, op: Op): MissionState {
       if (!state.entities[id] || state.entities[id].deleted) break;
       if (p.objectType !== undefined) state.entities[id].objectType = p.objectType;
       if (p.logicType !== undefined) state.entities[id].logicType = p.logicType;
+      // The swap changes the class in Eden, so it changes the class here: a joiner, a heal and
+      // the digest all read `class` (missingApply does the same for a parked entity).
+      if (!legacyTypeFold && state.entities[id].kind !== 'Waypoint') state.entities[id].class = effClass(state.entities[id]);
       // A waypoint type change IS a class change for a waypoint (its class is its type), so the
       // digest line (which carries the class) follows what every client reads back.
       if (typeof p.waypointType === 'string' && p.waypointType.length > 0 && state.entities[id].kind === 'Waypoint') {
@@ -267,6 +277,24 @@ function foldOps(ops: Op[], fromRevision?: number): MissionState {
   return state;
 }
 
+/** The fold as it was before 0.5.0 (entity.type left `class` alone), digested with the raw
+ *  class. Only for checking an archive's headDigest written by an older server. */
+function digestLegacyOps(ops: Op[]): string {
+  legacyTypeFold = true;
+  try {
+    const st = foldOps(ops, 0);
+    const parts: string[] = [];
+    for (const id of Object.keys(st.entities || {}).sort()) {
+      const e = st.entities[id];
+      if (e && !e.deleted) parts.push(entityLine(id, e, undefined, true));
+    }
+    const conns = (st.connections || []).map((c) => `${c.connection}|${c.from}|${c.to}`).sort();
+    return djb2(parts.join(';') + '#' + conns.join(';'));
+  } finally {
+    legacyTypeFold = false;
+  }
+}
+
 function isMainOp(o: Op): boolean {
   return !(typeof o.branch === 'string' && o.branch) || o.branch === 'main';
 }
@@ -299,40 +327,53 @@ function buildSnapshot(session: SessionState, label?: string, by?: { id: string;
 }
 
 // Canonical encoding for the convergence digest. Rules (mirrored EXACTLY by
-// SQF EEM_fnc_stateDigest — read both when changing either):
+// SQF EEM_fnc_stateDigest / EEM_fnc_healLine — read both when changing either;
+// docs/PROTOCOL.md "Convergence digest" has the field-by-field table):
 // - entities: live only, sorted by UUID,
-//   `id|kind|class|posMilli|rotMilli|sorted-k=v` (; joined). Positions and
-//   rotations use MILLI-INTEGERS (Math.round(x*1000)) so SQF (double-only,
-//   no bitwise ops) computes the identical digest — DJB2 needs no XOR.
+//   `id|kind|class|posMilli|rotMilli|sorted-k=v` (; joined).
+// - class: effClass (the type an entity.type set wins over the create's class),
+// - posMilli / rotMilli: each number as integer thousandths, comma joined, taken
+//   from the text of fround(x).toFixed(3) exactly as EEM_fnc_milliStr does it
+//   (sign kept, dot dropped, leading zeros stripped, -0 -> 0). A client holds the
+//   float32 of what the server stores, so rounding that float32 is the only rule
+//   that agrees with it for every stored value, including the 4-6 decimal `str`
+//   values written before 0.5.0 (Math.round(x*1000) disagreed on ~11% of those).
+//   For the 3-decimal values clients now send, both rules give the same integer.
+// - k=v: `k=` + JSON.stringify(v); SQF encodes strings the same way (EEM_fnc_digestJson).
 // - connections: `type|from|to` sorted (NO revision: SQF doesn't track them).
-// - the `init` attribute and every extension attribute `x.*` are EXCLUDED (see
-//   entityLine; SQF only digests name/description),
+// - the `init` attribute and every `x.*` / `a.*` attribute are EXCLUDED (see
+//   entityLine; SQF only digests name/description, and says so on sync.verify),
 // - Group / Waypoint / Marker entities are plain lines: `id|kind|class|pos|rot|`
 //   (a group has zero position and rotation and its side as class), and a group
 //   or waypoint link is an ordinary `Group|from|to` connection line,
-// - mission attributes EXCLUDED (SQF doesn't baseline them in M1).
-function entityLine(id: string, e: MissionEntity, onlyAttrs?: string[]): string {
-  const q = (v: unknown): string => (Array.isArray(v) ? v.map((n) => Math.round(Number(n) * 1000)).join(',') : '');
-  const attrs = e.attrs || {};
-  // `init` is EXCLUDED from the digest: the addon refuses remote init text
-  // unless EEM_allowInit is on, so a peer that refused it can never agree with
-  // one that did. Digest = what every peer is guaranteed to hold.
-  // Extension attributes ("x." + Eden attribute name: group callsign, trigger
-  // area, marker text, statements...) are folded and relayed but are NOT part of the
-  // digest, for the same reason as init: a peer may legitimately hold a different
-  // value (code refused by policy, an attribute this build cannot write), so the
-  // digest only covers what every peer is guaranteed to hold.
-  const ak = Object.keys(attrs).filter((k) => k !== 'init' && !k.startsWith('x.') && !k.startsWith('a.') && (!onlyAttrs || onlyAttrs.includes(k))).sort().map((k) => `${k}=${JSON.stringify(attrs[k])}`).join(';');
-  return [id, e.kind || '', e.class || '', q(e.position), q(e.rotation), ak].join('|');
+// - mission attributes EXCLUDED (SQF doesn't baseline them).
+function milli(n: unknown): string {
+  let s = Math.fround(Number(n)).toFixed(3);
+  const neg = s.charAt(0) === '-';
+  s = s.replace(/[-.]/g, '').replace(/^0+(?=.)/, '');
+  return neg && s !== '0' ? '-' + s : s;
 }
 
-function canonicalState(state: MissionState): string {
+/** `legacy`: the pre-0.5.0 line (create's class, Math.round(x*1000)), for old archives only. */
+function entityLine(id: string, e: MissionEntity, onlyAttrs?: string[], legacy?: boolean): string {
+  const q = (v: unknown): string => (!Array.isArray(v) ? '' : legacy ? v.map((n) => Math.round(Number(n) * 1000)).join(',')
+    : v.some((n) => !Number.isFinite(Math.fround(Number(n)))) ? '' : v.map(milli).join(','));
+  const attrs = e.attrs || {};
+  // The digest covers only what every peer is guaranteed to hold: `init` (refused
+  // unless EEM_allowInit) and `x.` / `a.` attributes (code refused by policy, an
+  // attribute a build cannot write) may legitimately differ between peers.
+  const ak = Object.keys(attrs).filter((k) => k !== 'init' && !k.startsWith('x.') && !k.startsWith('a.') && (!onlyAttrs || onlyAttrs.includes(k))).sort().map((k) => `${k}=${JSON.stringify(attrs[k])}`).join(';');
+  return [id, e.kind || '', legacy ? (e.class || '') : effClass(e), q(e.position), q(e.rotation), ak].join('|');
+}
+
+/** `onlyAttrs`: the attribute keys the caller digests (sync.verify `attrs`), all of them when absent. */
+function canonicalState(state: MissionState, onlyAttrs?: string[]): string {
   const parts: string[] = [];
   const ids = Object.keys(state.entities || {}).sort();
   for (const id of ids) {
     const e = state.entities[id];
     if (!e || e.deleted) continue;
-    parts.push(entityLine(id, e));
+    parts.push(entityLine(id, e, onlyAttrs));
   }
   const conns = (state.connections || []).map((c) => `${c.connection}|${c.from}|${c.to}`).sort();
   return parts.join(';') + '#' + conns.join(';');
@@ -349,8 +390,8 @@ function djb2(str: string): string {
 }
 
 /** DJB2-32 digest of a mission state (matches SQF EEM_fnc_stateDigest). */
-function digestState(state: MissionState): string {
-  return djb2(canonicalState(state));
+function digestState(state: MissionState, onlyAttrs?: string[]): string {
+  return djb2(canonicalState(state, onlyAttrs));
 }
 
 /** One page of per-entity digests (desync auto-heal). Each digest is the DJB2
@@ -367,11 +408,8 @@ function entityDigests(state: MissionState, offset: number, limit: number, onlyA
   return { total: ids.length, entries };
 }
 
-/** Metadata-only view of the snapshot ring (no folded state). */
-// Exported through the module.exports block below, for the same reason
-// branchList is: an `export` keyword is a SyntaxError in a file this loader
-// requires. The web view and the Eden dialog must read the identical list, and
-// one function is the only way to guarantee it.
+/** Metadata-only view of the snapshot ring (no folded state). Shared by the
+ *  web view and the Eden dialog so both read the identical list. */
 function snapshotList(session: SessionState): { id: string; revision: number; createdAt: number; at: string; label: string; digest: string; by: string; byName: string }[] {
   return (session.snapshots || []).map((s) => ({
     id: s.id || '', revision: s.revision, createdAt: s.createdAt, at: snapshotAt(s.createdAt), label: s.label, digest: s.digest,
@@ -379,7 +417,7 @@ function snapshotList(session: SessionState): { id: string; revision: number; cr
   }));
 }
 
-/** '2026-10-21 14:32' (UTC). Additive field `at` of snapshot.list / snapshot.saved: the game
+/** 'YYYY-MM-DD HH:MM' (UTC), field `at` of snapshot.list / snapshot.saved: the game
  *  reads numbers as 32-bit floats, so a millisecond `createdAt` cannot be shown as a time there. */
 function snapshotAt(ms: number): string {
   return new Date(Number.isFinite(ms) ? ms : 0).toISOString().slice(0, 16).replace('T', ' ');
@@ -450,5 +488,5 @@ function compact(session: SessionState, keepTail?: number): { compacted: number;
 module.exports = {
   emptyMissionState, nullMap, asState, applyOpToState, foldOps, stampWaypointRank,
   buildSnapshot, validateSnapshot, compact,
-  canonicalState, entityLine, entityDigests, djb2, digestState, snapshotList, snapshotAt, foldToRevision, lineageOps, newSnapshotId
+  canonicalState, entityLine, effClass, entityDigests, djb2, digestState, digestLegacyOps, snapshotList, snapshotAt, foldToRevision, lineageOps, newSnapshotId
 };

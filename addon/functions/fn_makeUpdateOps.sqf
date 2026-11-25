@@ -1,5 +1,6 @@
+    // Diff two snapshot records of one entity into transform / attribute / type ops.
+    //   [tag, oldRec, newRec] call EEM_fnc_makeUpdateOps  ->  [op, ...]
     params ["_tag", "_old", "_new"];
-    // Compare dump arrays field-by-field; emit transform vs attribute ops.
     private _out = [];
     private _oldDump = (_old select 2);
     private _newDump = (_new select 2);
@@ -14,17 +15,15 @@
         _op set ["entityId", _uuid];
         _op set ["baseRevision", _baseRev];
         _op set ["type", "entity.transform"];
-        _op set ["timestamp", floor diag_tickTime * 1000];
+        _op set ["timestamp", floor (diag_tickTime * 1000)];
         _op set ["payload", createHashMapFromArray [["position", _newDump select 0], ["rotation", _newDump select 1]]];
-        // Preimage for per-user undo: the pre-edit dump (pos/rot at 0/1).
+        // Undo preimage: the pre-edit dump.
         _op set ["_pre", _oldDump];
         _out pushBack _op;
     };
-    // name/description/init as attribute ops (first differing key; rest next window).
-    // A new [] value means "removed" — not representable as set-attribute: skip.
-    // init is only sent when the session allows it: receivers refuse a
-    // non-empty init unless EEM_allowInit is on (fn_attrAllowed), so sending it
-    // would only produce a permanent digest mismatch on their side.
+    // A new [] value means "removed", which a set-attribute op cannot express: skipped.
+    // init is only sent when EEM_allowInit is on: receivers refuse it otherwise
+    // (fn_attrAllowed) and the digests would never match again.
     private _allowInit = missionNamespace getVariable ["EEM_allowInit", false];
     private _keys = ["name", "description", "init"];
     {
@@ -39,16 +38,15 @@
             _op set ["entityId", _uuid];
             _op set ["baseRevision", _baseRev];
             _op set ["type", "entity.attribute"];
-            _op set ["timestamp", floor diag_tickTime * 1000];
+            _op set ["timestamp", floor (diag_tickTime * 1000)];
             _op set ["payload", createHashMapFromArray [["key", _x], ["value", _newDump select _i]]];
             _op set ["_pre", _oldDump];
             _out pushBack _op;
         };
       };
     } forEach _keys;
-    // Extension attributes (dump element 6): one entity.attribute op per changed
-    // key, named "x." + attribute. A key that disappeared is not representable
-    // as a set and is skipped, like the [] rule above.
+    // Extension attributes (dump element 6): one op per changed key, as "x." + name.
+    // A key that disappeared is skipped, like the [] rule above.
     if (((count _oldDump) >= 7) && {((count _newDump) >= 7)}) then {
         private _oe = _oldDump select 6;
         private _ne = _newDump select 6;
@@ -69,14 +67,14 @@
                     _op set ["entityId", _uuid];
                     _op set ["baseRevision", _baseRev];
                     _op set ["type", "entity.attribute"];
-                    _op set ["timestamp", floor diag_tickTime * 1000];
+                    _op set ["timestamp", floor (diag_tickTime * 1000)];
                     _op set ["payload", createHashMapFromArray [["key", ("x." + _ek)], ["value", _ev]]];
                     _op set ["_pre", _oldDump];
                     _out pushBack _op;
                 };
             } forEach _ne;
-            // 0.4.6: "crew" is the one extension attribute whose disappearance means something: the unit left
-            // its vehicle. It is sent as an explicit empty seat (a vehicle uuid of "").
+            // Except "crew": its disappearance means the unit left its vehicle, sent
+            // as an explicit empty seat (vehicle uuid "").
             private _nm = createHashMapFromArray _ne;
             {
                 if (((_x select 0) == "crew") && {!("crew" in _nm)}) then {
@@ -88,7 +86,7 @@
                     _op set ["entityId", _uuid];
                     _op set ["baseRevision", _baseRev];
                     _op set ["type", "entity.attribute"];
-                    _op set ["timestamp", floor diag_tickTime * 1000];
+                    _op set ["timestamp", floor (diag_tickTime * 1000)];
                     _op set ["payload", createHashMapFromArray [["key", "x.crew"], ["value", ["", "", -1, ""]]]];
                     _op set ["_pre", _oldDump];
                     _out pushBack _op;
@@ -96,14 +94,13 @@
             } forEach _oe;
         };
     };
-    // Class changed in place (Attributes > type swap, ItemClass): one
-    // entity.type op. Logic entities carry it as logicType, everything else as
-    // objectType. Both classes must be non-empty strings (no type is "removed").
+    // Class changed in place (type swap in Attributes): one entity.type op, as
+    // logicType for a logic, objectType otherwise. A type is never "removed".
     private _oc = _oldDump select 2;
     private _nc = _newDump select 2;
     private _typeChanged = false;
-    // Only an object (or logic/trigger) can change type in place: a group class is
-    // its side, a waypoint or marker class is not swapped by a type change.
+    // Only objects, logics and triggers: a group class is its side, and waypoints
+    // are handled below.
     if ((_oc isEqualType "") && {(_nc isEqualType "")} && {((_new select 3) isEqualType objNull)}) then {
         _typeChanged = ((_oc != "") && {(_nc != "")} && {(_oc != _nc)});
     };
@@ -120,13 +117,12 @@
         _op set ["entityId", _uuid];
         _op set ["baseRevision", _baseRev];
         _op set ["type", "entity.type"];
-        _op set ["timestamp", floor diag_tickTime * 1000];
+        _op set ["timestamp", floor (diag_tickTime * 1000)];
         _op set ["payload", createHashMapFromArray [[_tk, _nc]]];
         _op set ["_pre", _oldDump];
         _out pushBack _op;
     };
-    // Waypoint type (Move, SAD, Hold, ...): its class. The block above only handles objects, so a
-    // type change of a waypoint was never sent (0.4.4). entity.type carries it as waypointType.
+    // A waypoint's type (Move, SAD, Hold...) is its class: entity.type with waypointType.
     if ((count _new) >= 5) then {
         if (([(_new select 4)] call EEM_fnc_kindAt) == "Waypoint") then {
             if ((_oc isEqualType "") && {(_nc isEqualType "")} && {(_oc != "")} && {(_nc != "")} && {(_oc != _nc)}) then {
@@ -138,7 +134,7 @@
                 _wop set ["entityId", _uuid];
                 _wop set ["baseRevision", _baseRev];
                 _wop set ["type", "entity.type"];
-                _wop set ["timestamp", floor diag_tickTime * 1000];
+                _wop set ["timestamp", floor (diag_tickTime * 1000)];
                 _wop set ["payload", createHashMapFromArray [["waypointType", _nc]]];
                 _wop set ["_pre", _oldDump];
                 _out pushBack _wop;

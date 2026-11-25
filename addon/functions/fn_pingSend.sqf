@@ -1,7 +1,7 @@
-    // Send a ping.add for a world position. Rate-limited here too (1 per second) so a held key
-    // does not fill the outbox; the server enforces the same limit and a cap of 5 active.
-    //
+    // Send a ping.add for a world position.
     //   [pos] call EEM_fnc_pingSend  ->  bool
+    // Rate-limited to 1 per second here too so a held key does not fill the outbox; the
+    // server enforces the same limit and a cap of 5 active pings.
     params [["_pos", [], [[]]]];
     if ((count _pos) < 3) exitWith { false };
     private _now = diag_tickTime;

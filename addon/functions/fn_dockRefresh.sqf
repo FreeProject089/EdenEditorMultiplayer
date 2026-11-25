@@ -1,8 +1,6 @@
-    // Repaint the dock from the addon state: LED and status word, session text, the labels of
-    // the toggles, and the list of the page that is showing.   [] call EEM_fnc_dockRefresh
-    //
-    // Called twice a second by the loop of fn_dockInit and after every action. It returns at
-    // once when the dock is hidden, and each list is rewritten only when its content changed.
+    // Repaints the dock from addon state: status LED, session info, toggle labels and the
+    // visible page's list.   [] call EEM_fnc_dockRefresh
+    // Runs twice a second (fn_dockInit) and after each action, so it returns early while hidden.
     private _g = [313850] call EEM_fnc_dockCtrl;
     if (isNull _g) exitWith { false };
     if (!(ctrlShown _g)) exitWith { false };
@@ -42,7 +40,7 @@
     _c = [313854] call EEM_fnc_dockCtrl;
     if (!isNull _c) then { _c ctrlSetText _word; };
 
-    // who is here: the presence frame lists everybody, me included
+    // The presence frame includes me.
     private _others = 0;
     {
         if (_x isEqualType createHashMap) then {
@@ -54,22 +52,19 @@
     _c = [313855] call EEM_fnc_dockCtrl;
     if (!isNull _c) then { _c ctrlSetText _t; };
 
-    // session page
-    // compact info block, one fact per line
+    // Session page.
     _t = format ["Server: %1%5Session: %2   Branch: %4%5You: %3", missionNamespace getVariable ["EEM_menuUrl", "-"], _sid, call EEM_fnc_myName, _cur, _nl];
     if (_sid == "") then { _t = format ["Server: %1%3Not in a session%3You: %2", missionNamespace getVariable ["EEM_menuUrl", "-"], call EEM_fnc_myName, _nl]; };
     _c = [313880] call EEM_fnc_dockCtrl;
     if (!isNull _c) then { _c ctrlSetText _t; };
-    // 0.4.9: not in a session but this game process knows the last one: Connect becomes
-    // "Rejoin <title>" and stays clickable even while the socket is up (listen mode used to
-    // disable it, and the only way back was Disconnect + Connect, which lost the session).
+    // When this game process knows the last session, Connect becomes Rejoin and stays enabled
+    // while the socket is up; Disconnect + Connect would lose the session (AGENTS.md §4.26).
     private _ls = [] call EEM_fnc_lastSession;
     private _canRejoin = (!_joined) && {((_ls getOrDefault ["from", ""]) in ["eden", "process"])};
     private _lt = "";
     _lt = _ls getOrDefault ["title", ""];
     if (_lt == "") then { _lt = _ls getOrDefault ["sid", ""]; };
-    // The button keeps a short fixed word (dock_geometry width); the session name is in the
-    // info block above it, which wraps.
+    // Fixed short label to fit the button width (tools/dock_geometry.cjs); the name is in the info block.
     _t = ["dock.connect"] call EEM_fnc_tr;
     if (_canRejoin) then { _t = ["dock.rejoin"] call EEM_fnc_tr; };
     _c = [313881] call EEM_fnc_dockCtrl;
@@ -83,13 +78,13 @@
     _c = [313882] call EEM_fnc_dockCtrl;
     if (!isNull _c) then { _c ctrlEnable _on; };
 
-    // quick row: a copy and a merge only make sense in a session
+    // Copy and merge only make sense in a session.
     _c = [313860] call EEM_fnc_dockCtrl;
     if (!isNull _c) then { _c ctrlEnable (_sid != ""); };
     _c = [313861] call EEM_fnc_dockCtrl;
     if (!isNull _c) then { _c ctrlEnable ((_sid != "") && {_cur != "main"}); };
 
-    // branch page header and the buttons that depend on it
+    // Branch page header and dependent buttons.
     private _snaps = missionNamespace getVariable ["EEM_snapshots", []];
     private _nv = count _snaps;
     _t = format ["Copy: %1 (from %2)   Versions: %3", _cur, _from, _nv];
@@ -106,7 +101,7 @@
     _c = [313903] call EEM_fnc_dockCtrl;
     if (!isNull _c) then { _c ctrlSetText _t; };
 
-    // settings labels: the state is in the label, so a click is never ambiguous
+    // Settings labels carry the current state so a click is never ambiguous.
     _t = "[ ] Show the other users";
     if (missionNamespace getVariable ["EEM_showPeers", true]) then { _t = "[X] Show the other users"; };
     _c = [313912] call EEM_fnc_dockCtrl;
@@ -142,7 +137,7 @@
     _c = [313968] call EEM_fnc_dockCtrl;
     if (!isNull _c) then { _c ctrlSetText _t; };
 
-    // D1: "Not synced: different map" banner, and the two ways out
+    // "Not synced: different map" banner and its two actions.
     private _det = (missionNamespace getVariable ["EEM_detached", false]) isEqualTo true;
     private _ref = missionNamespace getVariable ["EEM_worldRefusal", createHashMap];
     private _hasRef = false;
@@ -162,13 +157,13 @@
     if (!isNull _c) then { _c ctrlSetText _t; };
     _c = [313967] call EEM_fnc_dockCtrl;
     if (!isNull _c) then { _c ctrlShow _hasRef; };
-    // Mission files (0.4.8): one line on the row the D1 buttons use only while they show.
+    // Mission files status shares the banner row, shown only while the banner is hidden.
     _t = [] call EEM_fnc_mfileDockLine;
     _c = [313978] call EEM_fnc_dockCtrl;
     if (!isNull _c) then { _c ctrlShow ((!_showSw) && {_t != ""}); };
     if (!isNull _c) then { _c ctrlSetText _t; };
 
-    // the list of the page that is showing
+    // List of the visible page.
     if (_tab == 0) then {
         _rows = missionNamespace getVariable ["EEM_dockLobbies", []];
         [313887, _rows] call EEM_fnc_dockLists;
@@ -212,7 +207,7 @@
                 if (_bn isEqualTo _cur) then { _mk = " * "; };
                 private _md = "";
                 if ((_x select 3) isEqualTo true) then { _md = " (merged)"; };
-                // who is on this copy (the presence frame lists everybody, me included)
+                // Who is on this branch (the presence frame includes me).
                 private _who = "";
                 {
                     if (_x isEqualType createHashMap) then {

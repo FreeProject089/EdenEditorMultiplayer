@@ -1,16 +1,8 @@
-    // Create the parked entities whose class has become available (K2).
-    //
-    //   call EEM_fnc_missingMaterialize     UNSCHEDULED only (collect3DENHistory)
-    //
-    // Each record is turned back into an ordinary entity.create and sent through
-    // applySingle, i.e. the SAME path a remote create takes. That is deliberate:
-    // applyDispatch then registers the identity, refreshes the baseline for that
-    // one entity and never announces it, so materialising does not echo a create
-    // back to the server. The record is dropped by applyCreate on success.
-    //
-    // Bounded per call (40) so a large batch does not stall a frame; the rest is
-    // retried on the next trigger. A record that fails 3 times is left parked
-    // instead of being retried for ever.
+    // Create the parked entities whose class has become available.
+    //   call EEM_fnc_missingMaterialize     unscheduled only (collect3DENHistory)
+    // Each record goes through applySingle as an ordinary entity.create, the same path as a
+    // remote create, so it is registered and baselined without echoing a create to the server.
+    // 40 per call so a large batch does not stall a frame. A record failing 3 times stays parked.
     if (canSuspend) exitWith { 0 };
     private _map = missionNamespace getVariable ["EEM_missing", createHashMap];
     if ((count _map) == 0) exitWith { 0 };

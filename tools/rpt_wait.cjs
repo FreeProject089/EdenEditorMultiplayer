@@ -24,16 +24,9 @@
 //   3  Arma exited before printing DONE (crash, or a compile error killed the file)
 //   4  usage / environment error
 //
-// WHY THE RPT AND NOT THE WINDOW
-// The autotest writes its verdict with diag_log; the RPT is the only channel that
-// survives a focus steal (Discord, a browser) and a headless session. AGENTS.md
-// 6c: "DONE pass=... n'apparait que sur un run complet"; without it the only
-// thing proven is that the addon loads.
-//
-// WHY ERRORS FAIL THE RUN
-// AGENTS.md: a DONE line WITHOUT an engine error is the only valid "it works".
-// A run can print DONE pass=31 fail=0 while an XML/expression error scrolls past
-// (that is exactly how a stale PBO passed once), so the RPT is scanned too.
+// The verdict is read from the RPT (diag_log): it survives a focus steal and a
+// headless session. Without a DONE line only "the addon loads" is proven (AGENTS.md §6c).
+// Engine errors fail the run even with DONE fail=0: a stale PBO once passed that way.
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -60,9 +53,8 @@ function parseArgs(argv) {
   return o;
 }
 
-/** Launch flags. -editor goes straight into 3DEN (no menu, island or world
- *  composition screens: nothing to click). -world=empty makes that load fast.
- *  -noLogs is deliberately NOT here: without it there is no RPT to read. */
+/** Launch flags. -editor skips the menu screens, -world=empty loads fast.
+ *  Never -noLogs: the RPT is the verdict. */
 function launchArgs(o) {
   const a = [`-mod=${o.mod}`, '-noSplash', '-skipIntro', '-world=empty', '-editor', '-noPause', '-noPauseAudio', '-window', '-showScriptErrors'];
   if (o.profiles) a.push(`-profiles=${o.profiles}`, '-name=eemtest');
@@ -92,8 +84,7 @@ function newestRpt(dir, since) {
 }
 
 const DONE_RE = /DONE\s+pass=(\d+)\s+fail=(\d+)\s+skip=(\d+)(?:\s+failed=(\[[^\]]*\]))?/;
-// Engine-side script failures. "Error in expression" and "Undefined variable" are
-// the two that AGENTS.md 4.15 / 4.7 say mean a file did not load or did not run.
+// Engine-side script failures: a file that did not compile or did not run (AGENTS.md §4.7, §4.15).
 const ERR_RE = /(Error in expression|Error Undefined variable|Error Type |Error Zero divisor|Error Missing|XML parsing error|Error position:|Error Generic error|Error Foreign error)/;
 
 /** Pure: judge an RPT text. Exported for the self-test. */

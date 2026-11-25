@@ -1,20 +1,8 @@
-    // K5 dispatcher: one panel action -> the EEM_fnc_act* function that does it.
-    //
+    // Dispatch one panel action to the EEM_fnc_act* function that does it.
     //   [_name, _argsHashMap] call EEM_fnc_panelAct   -> HashMap {ok, data | error, message}
-    //
-    // The act functions belong to the addon core (each is called as
-    // [argsHashMap] call EEM_fnc_actX and answers a HashMap with ok / data /
-    // error / message). This file only finds the function, refuses politely when
-    // it does not exist, and makes sure what goes back to the page is a HashMap
-    // with a boolean "ok".
-    //
-    // A function that is not there is NOT a silent no-op (AGENTS 4.7): the page
-    // is told {ok:false, error:"not-implemented"} with a message, and the RPT
-    // gets a line, so a button wired to something that has not landed yet says
-    // so on screen.
-    //
-    // The name of the function is looked up as a string constant chosen HERE,
-    // never assembled from the page's text: the page picks a case, not a name.
+    // Guarantees the page gets a HashMap with a boolean "ok". A missing function answers
+    // "not-implemented" and logs, never a silent no-op (AGENTS.md §4.7).
+    // Function names are constants chosen here, never built from page text.
     params [["_name", "", [""]], ["_a", createHashMap, [createHashMap]]];
     private _fn = "";
     private _code = 0;
@@ -45,9 +33,8 @@
         diag_log text format ["[EEM] panelAct: unknown action %1", _name];
         createHashMapFromArray [["ok", false], ["error", "unknown-method"], ["message", (["panel.err.unknownMethod"] call EEM_fnc_tr)]]
     };
-    // Outside Eden (main-menu window) there is no 3DEN world: anything that reads or
-    // writes one is refused with the reason. Leaving a lobby, the identity and the
-    // listing views stay available.
+    // Outside Eden (main menu) there is no 3DEN world: only actions that do not touch
+    // one are allowed.
     if (!is3DEN && {!(_name in ["lobby.leave", "identity.set", "snapshot.list", "save.list"])}) exitWith {
         diag_log text format ["[EEM] panelAct: %1 refused, not in Eden", _name];
         createHashMapFromArray [["ok", false], ["error", "needs-eden"], ["message", (["panel.msg.needsEden"] call EEM_fnc_tr)]]
@@ -70,10 +57,9 @@
     if (!(_r getOrDefault ["ok", true])) then {
         diag_log text format ["[EEM] panelAct: %1 failed: %2", _name, _r getOrDefault ["error", "?"]];
     };
-    // A mutation changes what the views show: stamp the panel dirty NOW, so the page
-    // re-queries even if the server's own event is late, lost or never sent (an act
-    // answers "requested" at once; the data lands later). The read-only ones do not
-    // stamp: the content view calls content.missing on every draw, which would loop.
+    // A mutation marks the panel dirty now, so the page re-queries even if the server's
+    // event is late or lost. Read-only actions do not: content.missing runs on every
+    // draw and would loop.
     if ((_r getOrDefault ["ok", true]) && {_name in ["lobby.create", "lobby.join", "lobby.leave", "branch.create", "branch.switch", "branch.merge", "branch.delete", "snapshot.save", "snapshot.restore", "identity.set"]}) then {
         uiNamespace setVariable ["EEM_panelDirtyAt", diag_tickTime];
     };

@@ -1,9 +1,9 @@
+    // The Eden object or group of a uuid, objNull when unresolved (waypoints and
+    // markers too: use EEM_fnc_edenAny for those).
+    //   [uuid] call EEM_fnc_edenOfUuid
     params ["_uuid"];
-    // Verbose lines are debug-only: this is called for every op, every own-create
-    // check and every presence tick, and each RPT line is a synchronous disk write
-    // on the frame thread. Decisions that matter are logged by the callers
-    // (applyTransform SKIP, applyDelete SKIP, ...). The old isNil guard on the
-    // map could never fire (getVariable with a default never returns nil).
+    // Logs are debug-only: this runs for every op and presence tick, and each RPT
+    // line is a synchronous disk write on the frame thread.
     private _dbg = missionNamespace getVariable ["EEM_debug", false];
     private _u2e = missionNamespace getVariable ["EEM_uuidToEden", createHashMap];
     private _edenId = _u2e getOrDefault [_uuid, nil];

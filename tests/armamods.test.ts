@@ -2,11 +2,8 @@
 // Arma 3 mod preset: read the launcher's export, write one back, scan the
 // game folder, build the -mod= line.
 //
-// The fixture is a REAL export from the Arma 3 launcher, trimmed to four rows.
-// The user was explicit that the file NAME must not be trusted, so the tests
-// assert content-based identification: same bytes, wrong name, still a preset;
-// a launcher-looking file with a random name, still a preset; an HTML file that
-// is not a preset, rejected.
+// The fixture is a real launcher export trimmed to four rows. A preset is
+// identified by content, never by file name.
 import type { PresetMod } from '../server/src/armamods.ts';
 const assert = require('assert');
 const fs = require('fs');
@@ -100,8 +97,7 @@ async function test(_port: number): Promise<string> {
   const fake = inspectModPreset(FIXTURE.replace('content="list"', 'content="profile"'));
   assert.ok(!fake.isPreset, 'a list-less launcher file is not treated as a mod preset');
 
-  // The same bytes under any name/extension still parse. This is the explicit
-  // requirement: never trust the file name.
+  // The same bytes under any name/extension still parse.
   const weird = path.join(os.tmpdir(), 'not-a-preset.txt');
   fs.writeFileSync(weird, FIXTURE);
   const fromDisk = readModPreset(fs.readFileSync(weird, 'utf8'));

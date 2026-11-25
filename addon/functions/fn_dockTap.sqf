@@ -1,11 +1,6 @@
-    // Server frames the native UI cares about. Called by fn_panelTap for EVERY decoded
-    // message, so it must stay cheap: it looks at the kind first and returns at once for
-    // the high-rate ones (presence, ops).
-    //
-    //   ui.result (reqId 4242)           the public sessions list      -> EEM_dockLobbies
-    //   session.created                  the invite code               -> clipboard + footer
-    //   branch.merged / mergeFailed      the merge verdict, conflicts  -> footer, Branch page
-    //   error                            a refusal of something the user just clicked
+    // Handles the server frames the dock cares about (lobby list, invite code, merge verdict,
+    // restore preview, export, errors). fn_panelTap calls it for every decoded message, so
+    // high-rate kinds return immediately.
     params [["_m", createHashMap, [createHashMap]]];
     private _kind = _m getOrDefault ["kind", ""];
     if ((_kind == "") || {_kind == "presence.state"} || {_kind == "op.broadcast"} || {_kind == "live.state"}) exitWith { false };
@@ -27,7 +22,7 @@
                                 };
                                 private _line = "";
                                 _line = format ["%1 - %2 - %3/%4 - %5%6", _x getOrDefault ["title", "?"], _x getOrDefault ["hostName", "?"], _x getOrDefault ["players", 0], _x getOrDefault ["maxPlayers", 0], _x getOrDefault ["world", ""], _lock];
-                                _rows pushBack [_line, [], (_x getOrDefault ["sessionId", ""]), _pw];
+                                _rows pushBack [_line, [], (_x getOrDefault ["sessionId", ""]), _pw, (_x getOrDefault ["world", ""])];
                             };
                         } forEach _lobbies;
                     };
@@ -70,7 +65,7 @@
                 missionNamespace setVariable ["EEM_dockMergeMine", false];
                 [_into] spawn {
                     params ["_back"];
-                    sleep 1.5;
+                    uiSleep 1.5;
                     private _msg2 = format ["Going back to %1 to show the merged result", _back];
                     [_msg2] call EEM_fnc_dockNote;
                     [createHashMapFromArray [["name", _back]]] call EEM_fnc_actBranchSwitch;

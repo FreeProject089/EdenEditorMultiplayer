@@ -1,25 +1,6 @@
-// Generate the theme artefacts from theme/tokens.json.
-//
-//   node tools/gen_theme.cjs
-//
-// WHY A GENERATOR
-// ---------------
-// The colour and size values used to live in three places: addon/config.cpp
-// (SQF colour arrays), launcher/src/ui/launcher.css (CSS custom properties) and
-// nothing at all on the server. Three copies drift. They HAD drifted: the Eden
-// dialog was using 0.019/0.020 while the launcher used 14-17px for the same
-// concept, and the Eden side was measured unreadable in a real screenshot on
-// 2026-09-27.
-//
-// SQF cannot read CSS at runtime, so the SQF constants have to be generated.
-// That is the whole reason for this file.
-//
-// OUTPUTS (both committed, so a normal build needs no step):
-//   addon/functions/fn_themeColor.sqf     hex -> SQF colour arrays, one function
-//   launcher/src/ui/theme.css        :root custom properties
-//
-// THEME.REGISTRY is the first name of the generated SQF function. The menu
-// calls EEM_fnc_theme, which is declared in CfgFunctions like any other.
+// Generate the theme artefacts from theme/tokens.json: node tools/gen_theme.cjs
+// SQF cannot read CSS, so one token file feeds every surface. Outputs (committed):
+// addon/functions/fn_themeColor.sqf, launcher/src/ui/theme.css, server/src/palette.ts.
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -60,14 +41,8 @@ const layout = Object.entries(t.layout).filter(([, v]) => typeof v === 'number')
 
 // ---------------------------------------------------------------- the picker
 //
-// The colour picker is 8 hues x 5 tones. The 40 values are DERIVED here rather
-// than listed in tokens.json, because a list of 40 hexes is a list of 40 things
-// to keep in step across the config, the CSS and the server - and the config
-// already went wrong that way once, when the swatch classes copied a generator
-// loop variable instead of carrying their own value.
-//
-// Deriving it means adding a tone is one line in tokens.json and everything
-// downstream follows.
+// The picker is hues x tones, derived here rather than listed in tokens.json, so
+// the CSS and the server copy cannot drift apart.
 const hsvToRgb = (h, s, v) => {
   const c = v * s;
   const hp = (((h % 360) + 360) % 360) / 60;
@@ -94,8 +69,7 @@ for (const hue of t.picker.hues) {
 }
 const PICKER_HEX = PICKER.map((p) => hex(p.rgb));
 
-// The server validates a claimed marker colour against a closed set, so it needs
-// the same 40. It cannot read this file, so the list is emitted next to it.
+// The server validates a claimed marker colour against this closed set.
 const OUT_PALETTE = path.join(ROOT, 'server', 'src', 'palette.ts');
 const paletteTs = [
   '// GENERATED FILE - do not edit.',
@@ -128,8 +102,6 @@ const paletteTs = [
 fs.mkdirSync(path.dirname(OUT_PALETTE), { recursive: true });
 fs.writeFileSync(OUT_PALETTE, paletteTs, 'utf8');
 
-// The alpha placeholder has to become a runtime expression, not a literal.
-// Simpler and clearer: emit each entry with a small runtime alpha fix instead.
 const sqfReal = [
   '// GENERATED FILE - do not edit.',
   '// Source: theme/tokens.json   Regenerate: node tools/gen_theme.cjs',
@@ -147,11 +119,8 @@ const sqfReal = [
   'params ["_name"];',
   'if !(_name isEqualType "") then { _name = "" };',
   'private _t = createHashMapFromArray [',
-  // Every entry needs a trailing comma except the last: the file is read line
-  // by line, and a missing one is a syntax error that kills the whole
-  // function, which is the same silent-death class as everywhere else in SQF.
-  // The spread matters: without it join() flattens the array into one line and
-  // the entries end up separated by a stray comma.
+  // A comma after every entry but the last: one SQF syntax error kills the whole
+  // function (AGENTS.md §4.7). The spread keeps one entry per line.
   ...colors.map(([k, v], i) => `    [${JSON.stringify(k)}, ${toSqfColor(v)}]${i < colors.length - 1 ? ',' : ''}`),
   '];',
   'if (_name != "") exitWith { _t getOrDefault [_name, [1, 1, 1, 1]] };',
@@ -164,46 +133,24 @@ fs.writeFileSync(OUT_SQF, sqfReal, 'utf8');
 
 // ---------------------------------------------------------------- CSS
 //
-// The CSS side needs its OWN numbers, not the SQF ones with a unit swapped in.
-// Two unit systems describe two different coordinate spaces:
-//
-//   sizeEx 0.028   a fraction of screen HEIGHT  (Arma config / draw space)
-//   17px           a pixel on a desktop app     (CSS space)
-//
-// The first version of this file emitted the SQF fractions with a 'rem' suffix,
-// which produced --type-display: 0.042rem - a font size of essentially zero,
-// since rem resolves against the root font size rather than the screen height.
-// A token shared across two spaces has to be a shared ROLE, not a shared
-// number, so type (SQF) and typeCssPx (CSS) are separate blocks and each is
-// emitted with the unit its space actually uses.
+// CSS needs its own numbers: sizeEx 0.028 is a fraction of screen height, 17px a
+// pixel. Emitting SQF fractions as rem gives near-zero type, so type (SQF) and
+// typeCssPx (CSS) are separate token blocks.
 const kebab = (k) => k.replace(/([A-Z])/g, '-$1').toLowerCase();
 
-// A CSS value can start with a digit (20px), a dot (.92em), a minus, or a
-// function name (clamp(38px, 6.2vw, 78px)). The first version of this line
-// required a leading digit or dot, which silently dropped --type-display: the
-// hero ended up referencing a custom property that was never emitted, and the
-// hero is the first thing anyone sees.
+// A CSS value may start with a function name (clamp(...)), not only a digit.
 const cssPx = Object.entries(t.typeCssPx).filter(([k, v]) => !k.startsWith('$') && typeof v === 'string' && v.trim() !== '');
-// $comment is a documentation key living beside the real values, so it has to
-// be filtered out of every group. The first version of this file did not, and
-// emitted `--sp-$comment: Spacing steps, px. Same reasoning as shape.px;` into
-// the stylesheet: a custom property whose name is not a valid identifier, from a
-// comment. Nothing failed, the CSS simply had one more junk declaration.
+// $-prefixed keys are documentation, never values.
 const shape = Object.entries(t.shape).filter(([k, v]) => !k.startsWith('$') && typeof v === 'number');
 const space = Object.entries(t.space).filter(([k, v]) => !k.startsWith('$') && typeof v === 'number');
 const shadow = Object.entries(t.shadow).filter(([k, v]) => !k.startsWith('$') && typeof v === 'string');
-// The olive-era effect and backdrop values are for the Eden dialog and the
-// legacy surface; the ACETATE launcher reads one of them.
+// The only effect token the launcher reads.
 const LAUNCHER_EFFECTS = ['scrollThumbHover'];
 
 // ---------------------------------------------------------------- ACETATE
 //
-// The launcher identity: a dark chart table, printed map-paper sheets on it,
-// collaborators as grease-pencil acetate overlays. The colours, fonts, motion
-// and textures live in tokens.json (acetate, acetateAux, textTable, textPaper,
-// alpha, acetateFonts, acetateMotion, texture); this section only emits them.
-// Names use the same kebab rule as tools/gen_panel.cjs (a digit starts a new
-// segment: sheet2 -> --sheet-2) so the launcher and the in-game panel agree.
+// Launcher identity tokens (acetate*, text*, alpha, texture). Names use the same
+// kebab rule as gen_panel.cjs (sheet2 -> --sheet-2) so both surfaces agree.
 const kebabD = (k) => k.replace(/([A-Z0-9])/g, '-$1').toLowerCase();
 const hexes = (obj) => Object.entries(obj)
   .filter(([k, v]) => !k.startsWith('$') && typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v));

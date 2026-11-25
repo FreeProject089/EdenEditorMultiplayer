@@ -1,13 +1,9 @@
-    // Where, and how big, is one entity a peer has selected?
-    //
-    //   [uuid, wantBox] call EEM_fnc_peerItem  ->  [posAGL, corners]   corners = 8 AGL points or []
-    //                                          ->  []                  unresolved / not drawable
-    //
-    // Runs when a presence frame arrives (about 2 Hz), NEVER per draw frame: the
-    // draw side reads the result. The model-space bounding box is cached per class
-    // (EEM_bbCache), so the per-entity cost is one lookup and eight modelToWorld.
-    // Corner order is x-major, then y, then z (index = xi*4 + yi*2 + zi), which is
-    // what EEM_boxEdges assumes.
+    // Position and bounding box of an entity a peer has selected.
+    //   [uuid, wantBox] call EEM_fnc_peerItem  ->  [posAGL, corners] (corners = 8 AGL points or [])
+    //                                          ->  []  when unresolved / not drawable
+    // Runs per presence frame (about 2 Hz), not per draw frame. Bounding boxes are cached
+    // per class. Corner order is x, then y, then z (index = xi*4 + yi*2 + zi), as
+    // EEM_boxEdges expects.
     params [["_uuid", "", [""]], ["_wantBox", false, [false]]];
     private _ent = [_uuid] call EEM_fnc_edenOfUuid;
     if (isNull _ent) exitWith { [] };

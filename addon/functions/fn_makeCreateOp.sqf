@@ -1,10 +1,10 @@
     params ["_kind", "_rec"];
-    // _rec: [uuid, hash, dump, entity]; dump: [pos, rot, class, name, desc, init]
+    // _rec: [uuid, hash, dump, entity, catIndex?]; dump: [pos, rot, class, name, desc, init, xAttrs?]
     private _uuid = _rec select 0;
     private _dump = _rec select 2;
     private _entity = _rec select 3;
-    // Real kind from the snapshot category index (digest + replay fidelity for
-    // markers/triggers/etc. depend on it — no more hardcoded "Object").
+    // The kind comes from the category index; the digest and replay of markers,
+    // triggers etc. depend on it.
     private _edenKind = "Object";
     if ((count _rec) >= 5) then { _edenKind = [(_rec select 4)] call EEM_fnc_kindAt; };
     private _op = createHashMap;
@@ -15,23 +15,21 @@
     _op set ["entityId", _uuid];
     _op set ["baseRevision", missionNamespace getVariable ["EEM_lastApplied", 0]];
     _op set ["type", "entity.create"];
-    _op set ["timestamp", floor diag_tickTime * 1000];
+    _op set ["timestamp", floor (diag_tickTime * 1000)];
     private _payload = createHashMap;
     _payload set ["kind", _edenKind];
     _payload set ["class", _dump select 2];
     _payload set ["position", _dump select 0];
     _payload set ["rotation", _dump select 1];
-    // K2: which mod defines the class ('' for vanilla, and then the key is left
-    // out). A client without the class parks the create and can say WHICH content
-    // is missing instead of only "unknown class".
+    // The mod defining the class (omitted for vanilla), so a client without it can
+    // name the missing content when it parks the create.
     private _cmod = [_edenKind, _dump select 2] call EEM_fnc_classMod;
     if (_cmod != "") then { _payload set ["mod", _cmod]; };
-    // Digest rule: [] means "absent" on both sides — never send it as a value
-    // (server would fold name=[] while SQF skips it → permanent mismatch).
+    // [] means absent on both sides of the digest: never send it as a value, or the
+    // server folds name=[] while SQF skips it and the digests never match.
     private _attrs = createHashMap;
-    // The init is SQF: while the code gate (EEM_allowInit) is closed the server refuses a create
-    // that carries one AS A WHOLE (code-disabled), so the unit would never exist for the others and
-    // every later edit of it (loadout, skin) would be dropped. Leave it out; it is not synced then.
+    // With the code gate closed the server refuses a create carrying init as a whole,
+    // and every later edit of that unit would be dropped too. So init is left out.
     private _allowCode = (missionNamespace getVariable ["EEM_allowInit", false]) isEqualTo true;
     {
         private _v = _dump select (_x select 1);
@@ -39,22 +37,21 @@
             if (((_x select 0) != "init") || {_allowCode}) then { _attrs set [_x select 0, _v]; };
         };
     } forEach [["name", 3], ["description", 4], ["init", 5]];
-    // Extension attributes (group callsign, trigger area, marker text, ...) ride as
-    // "x." + name. The server folds them but keeps them out of the digest.
+    // Extension attributes (group callsign, trigger area, marker text...) travel as
+    // "x." + name; the server folds them but keeps them out of the digest.
     if ((count _dump) >= 7) then {
         {
             _attrs set [("x." + (_x select 0)), (_x select 1)];
         } forEach (_dump select 6);
     };
-    // Generic attributes (inventory, loadout, vehicle appearance, module settings, layer):
-    // every syncable Eden attribute of the entity, "a." + name, so a paste or a
-    // duplicate reaches the others complete. Bounded in genForCreate; what does not fit
-    // follows as attribute ops (fn_genCapture).
+    // Generic attributes (inventory, loadout, appearance, module settings, layer) as
+    // "a." + name, so a paste or duplicate arrives complete. genForCreate bounds the
+    // size; the rest follows as attribute ops (fn_genCapture).
     {
         _attrs set [_x, _y];
     } forEach ([_entity, _edenKind, (_dump select 2), _uuid] call EEM_fnc_genForCreate);
-    // A waypoint is created inside its group: carry the group uuid so a receiver
-    // can create it there (applyCreateWaypoint) without waiting for the Group link.
+    // A waypoint is created inside its group: carry the group uuid so the receiver
+    // (applyCreateWaypoint) does not wait for the Group link.
     if (_edenKind == "Waypoint") then {
         private _wcc = get3DENConnections _entity;
         if (!isNil "_wcc") then {
@@ -67,12 +64,12 @@
                 };
             } forEach _wcc;
         };
-        // 0.4.5: where in the route the waypoint sits (an insert in the middle of a route), see fn_wpRouteIndex.
+        // Its place in the route, for an insert in the middle (fn_wpRouteIndex).
         private _wpi = [_entity] call EEM_fnc_wpRouteIndex;
         if (_wpi >= 0) then { _payload set ["wpIndex", _wpi]; };
     };
     _payload set ["attrs", _attrs];
     _op set ["payload", _payload];
-    // Preimage for per-user undo: a create has none (did not exist before).
+    // A create has no undo preimage.
     _op set ["_pre", []];
     _op

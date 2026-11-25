@@ -1,5 +1,5 @@
 'use strict';
-// 0.4.6 live waypoint order. The server replaces the `wpIndex` an author sends with the rank its own
+// Live waypoint order. The server replaces the `wpIndex` an author sends with the rank its own
 // fold gives the waypoint at that revision (stampWaypointRank), so every client applies the rank the
 // server decided: two authors inserting at the same index at the same time, an own echo, a late joiner
 // replaying the tail. A waypoint can also be moved inside its route with entity.transform { wpIndex }.

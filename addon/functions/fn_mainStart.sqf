@@ -1,14 +1,10 @@
-    // Called from fn_menuOnLoad when the window opens OUTSIDE Eden. init3DEN never
-    // ran, so the transport has to be started here, in LISTEN mode (connected,
-    // not in a session): the panel can then list sessions and show the server.
-    //
-    // The extension is probed first. If it is not loaded there is nothing to
-    // connect and the panel says why (EEM_extState), instead of a bare OFFLINE.
-    // A frame pump runs only while the window is open; it polls and never
-    // drains, because applying a remote op needs a 3DEN world.
+    // Outside Eden (main-menu screen or command prompt): connect in listen mode and poll while the
+    // display is open, so sessions can be listed. Nothing is applied here: that needs a 3DEN world.
+    //   [display] call EEM_fnc_mainStart
     params [["_d", displayNull, [displayNull]]];
-    if (is3DEN) exitWith {};
+    if (is3DEN) exitWith { false };
     private _st = [] call EEM_fnc_extProbe;
+    uiNamespace setVariable ["EEM_mmExt", _st];
     diag_log text format ["[EEM] mainStart: extension state %1", _st];
     private _url = [] call EEM_fnc_serverUrl;
     missionNamespace setVariable ["EEM_menuUrl", _url];
@@ -18,13 +14,17 @@
     if ((_st == "ok") && {!(missionNamespace getVariable ["EEM_connected", false])}) then {
         [_url, "", _cid, (call EEM_fnc_myName)] call EEM_fnc_netConnect;
     };
-    [_d] spawn {
-        params ["_disp"];
-        while { !isNull _disp } do {
-            if (missionNamespace getVariable ["EEM_connected", false]) then {
-                isNil { call EEM_fnc_netPollTick; };
+    // One poller per display; uiSleep because sim-time sleep can stall (AGENTS.md §4.27).
+    if ((!isNull _d) && {!((_d getVariable ["EEM_polling", false]) isEqualTo true)}) then {
+        _d setVariable ["EEM_polling", true];
+        [_d] spawn {
+            params ["_disp"];
+            while { !isNull _disp } do {
+                if (missionNamespace getVariable ["EEM_connected", false]) then {
+                    isNil { call EEM_fnc_netPollTick; };
+                };
+                uiSleep 0.2;
             };
-            sleep 0.2;
         };
     };
     true

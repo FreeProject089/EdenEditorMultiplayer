@@ -1,3 +1,5 @@
+    // get3DENAttribute with nil turned into [] and a one-element array unwrapped.
+    //   [entity, attribute] call EEM_fnc_getAttr  ->  value | []
     params ["_entity", "_attr"];
     private _v = _entity get3DENAttribute _attr;
     if (isNil "_v") exitWith { [] };

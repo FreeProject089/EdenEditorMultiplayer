@@ -1,14 +1,9 @@
-    // Position of a waypoint in the route of its group, as a DENSE rank.
-    //
+    // Dense rank of a waypoint in its group's route, sent as wpIndex on its create op.
     //   [waypoint] call EEM_fnc_wpRouteIndex  ->  rank (0 = first), or -1 when it cannot be told
-    //
-    // A waypoint is the array [group, index] (fn_resolveAny, fn_edenAny). The rank is its place
-    // among the waypoints of the same group sorted by that index (fn_wpOrder), so it does not
-    // depend on whether Eden counts from 0 or 1. The create op carries it as payload wpIndex; the
-    // server turns it into the authoritative rank (docs/PROTOCOL.md, 0.4.6).
-    // The raw shape is logged ONCE (AGENTS 4.20: an index read from an engine is measured before it
-    // is trusted). If the waypoint is not that shape, the old enumeration is used and logged: the
-    // waypoints of the Group link in all3DENEntities select 4 that come before it.
+    // The rank is its place in fn_wpOrder, so it does not matter whether Eden counts from 0 or 1;
+    // the server turns it into the authoritative rank (docs/PROTOCOL.md).
+    // The raw shape is logged once, to be measured (AGENTS.md §4.20). A waypoint that is not a
+    // [group, index] pair falls back to counting earlier waypoints with the same Group link.
     params ["_wp"];
     if (!(missionNamespace getVariable ["EEM_wpShapeLogged", false])) then {
         missionNamespace setVariable ["EEM_wpShapeLogged", true];

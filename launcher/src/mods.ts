@@ -47,16 +47,10 @@ interface ModState {
   /** Arguments appended to the Arma command line (profiles, debug flags). */
   extraArgs: string[];
   /**
-   * Named activation sets.
+   * Named activation sets: a name and a list of enabled mod keys. Not Arma
+   * launcher presets (those are imported into `mods`).
    *
-   * Not "presets" in the Arma sense - those are imported from the game's
-   * launcher and live in `mods`. This is the other thing people asked for: with
-   * forty discovered mods, ticking the twelve you actually use is a chore worth
-   * saving once. A name and the list of enabled keys, nothing else, so applying
-   * one is a state change like any other.
-   *
-   * Optional on purpose: a state file written by an older build has no such
-   * field, and readState must keep working rather than demanding a migration.
+   * Optional: older state files have no such field.
    */
   activationSets?: ActivationSet[];
 }
@@ -101,16 +95,10 @@ function sanitiseEntry(raw: unknown): EnabledMod | null {
 
 /** Read the persisted state. Never throws: a bad file means "nothing enabled". */
 /**
- * Read activation sets out of untrusted JSON.
- *
- * Same treatment as every other field on this file, and the reason is not
- * paranoia: this file is a user-writable document that the launcher reads back
- * and writes into a command line. A name is displayed, so it is length-capped
- * and stripped of control characters; a key is compared against discovered mods,
- * so it is capped and filtered rather than trusted.
- *
- * An older state file has no `activationSets` at all, which is why this is a
- * function returning an empty list rather than a required field.
+ * Read activation sets out of untrusted JSON (the file is user-writable and
+ * feeds a command line). Names are displayed, so they are length-capped and
+ * stripped of control characters; keys are capped and filtered. A missing
+ * `activationSets` yields an empty list.
  */
 function readSets(raw: unknown): ActivationSet[] {
   if (!Array.isArray(raw)) return [];
@@ -123,8 +111,7 @@ function readSets(raw: unknown): ActivationSet[] {
       ? rec.name.replace(/[\x00-\x1f\x7f]/g, '').trim().slice(0, MAX_SET_NAME)
       : '';
     if (!name) continue;
-    // Two sets with the same name would make "apply by name" ambiguous, and the
-    // first one silently winning is the kind of ambiguity nobody reports.
+    // Two sets with the same name would make "apply by name" ambiguous.
     const key = name.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
@@ -221,13 +208,9 @@ function writeState(dataDir: string, st: ModState): { ok: boolean; error?: strin
     fs.mkdirSync(dataDir, { recursive: true });
     const target = stateFile(dataDir);
     const tmp = target + '.tmp';
-      // Every persisted field is named here, so adding one to ModState without
-      // adding it here is a silent data loss: the save returned ok:true with the
-      // set in it, the file had no set, and applying it 404'd. That is exactly
-      // what happened, and the reason this list is written out longhand instead
-      // of as `JSON.stringify(st)`: st carries functions-free runtime fields
-      // from mergeDiscovered, and writing the whole object would persist those
-      // too. The named list is the contract.
+      // The persisted fields are listed by name (st also carries runtime fields
+      // from mergeDiscovered). A field added to ModState must be added here too,
+      // or it is silently dropped on save.
       fs.writeFileSync(tmp, JSON.stringify({
         v: 1,
         updatedAt: Date.now(),
@@ -266,9 +249,7 @@ function mergeDiscovered(state: ModState, discovered: { folder: string; name: st
       name: d.name,
       workshopId: d.workshopId,
       source: d.source,
-      // New discoveries are OFF by default. Enabling 52 Workshop mods behind
-      // the user's back is exactly the kind of surprise that makes someone
-      // uninstall the launcher.
+      // New discoveries are off by default: never enable mods behind the user's back.
       enabled: false
     };
     byKey.set(key, entry);
@@ -345,22 +326,16 @@ function describe(dataDir: string, armaDir: string, eemFolder: string, more?: Mo
       });
     }),
     enabledCount: enabled.length,
-    // The value that actually goes on the command line.
     modArg: args.join(';'),
-    // HONEST COUNTING: an enabled mod with no path on this machine cannot be on
-    // the -mod= line, and the UI says so rather than pretending it is complete.
+    // An enabled mod with no path on this machine cannot be on the -mod= line.
     onCommandLine: onCli,
     needsPreset,
     extraArgs: state.extraArgs,
-    // How many mods each saved set would enable RIGHT NOW. A set that names a
-    // mod which has since been uninstalled still applies, it just enables fewer
-    // things - and the button saying "12" when it will enable 9 is the kind of
-    // small lie that makes someone stop trusting a launcher.
     activationSets: (state.activationSets || []).map((s) => ({
       name: s.name,
       updatedAt: s.updatedAt,
       size: s.keys.length,
-      // Intersection with what is actually installed right now.
+      // How many mods the set would enable now (uninstalled ones are skipped).
       applicable: s.keys.filter((k) => state.mods.some((m) => (m.workshopId || m.folder || m.name) === k)).length
     })),
     persistNote: state.updatedAt ? new Date(state.updatedAt).toISOString() : null
@@ -393,10 +368,9 @@ function exportPreset(mods: { name: string; workshopId: string; source: string }
  * Parse an uploaded preset. Named `preset` (not `parsePreset`) so the caller
  * reads as mods.preset(text).
  *
- * The file is identified by CONTENT, never by name: the user was explicit that
- * the file name must not be trusted, because a launcher export is renamed by
- * whatever produced it. A non-preset is rejected with a reason the UI shows,
- * rather than silently importing zero mods.
+ * The file is identified by content, never by name (exports get renamed). A
+ * non-preset is rejected with a reason the UI shows, rather than importing
+ * zero mods.
  */
 function preset(content: string): { ok: boolean; mods: PresetMod[]; reason?: string; modCount?: number } {
   if (typeof content !== 'string' || content.length === 0) {

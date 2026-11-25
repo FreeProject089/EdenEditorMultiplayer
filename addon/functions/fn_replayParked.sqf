@@ -1,10 +1,7 @@
-    // Connections whose endpoint had not arrived yet are parked by applyConnAdd.
-    // Nothing ever read them back, so a connection whose endpoint was created
-    // later was lost. Called after every remote create: each parked connection
-    // is retried, and applyConnAdd re-parks the ones still unresolved.
-    // Parked waypoint creates (their group had not arrived): retried first, then
-    // dropped after 60 s so a group that never comes cannot pile up forever.
-    // Seats waiting for their vehicle (crewApply parks them): retried now, dropped after 60 s.
+    // Retry what was parked because its target had not arrived yet. Called after every
+    // remote create. Crew seats (from crewApply) and waypoint creates (from
+    // applyCreateWaypoint) are dropped after 60 s; connections (from applyConnAdd) are
+    // retried and re-parked by applyConnAdd while still unresolved.
     private _pc = missionNamespace getVariable ["EEM_parkedCrew", []];
     if ((count _pc) > 0) then {
         missionNamespace setVariable ["EEM_parkedCrew", []];

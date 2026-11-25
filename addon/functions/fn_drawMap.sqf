@@ -1,12 +1,7 @@
-    // Draw event of the Eden 2D map (installed by pingInit): the other members and the pings.
-    //
-    //   members: an arrow at the camera position pointing where they look, their name in their
-    //            colour, their selection as small dots. Grey when on another branch / detached.
-    //            Switch: "Show members on map" (EEM_mapMembers).
-    //   pings:   a pulsing circle in the sender's colour and the sender's name, always drawn.
-    //
-    // Cheap: the members are resolved by mapBuild at most twice a second; per frame this only
-    // issues draw calls (<= 16 arrows + 192 dots + <= 12 circles).
+    // Draw event of the Eden 2D map (installed by pingInit): other members and pings.
+    // Members (EEM_mapMembers): an arrow at their camera, their name, their selection as dots.
+    // Pings: a pulsing circle and the sender's name, always drawn.
+    // mapBuild resolves members at most twice a second; per frame this only draws.
     params [["_map", controlNull, [controlNull]]];
     if (isNull _map) exitWith { false };
     private _now = diag_tickTime;

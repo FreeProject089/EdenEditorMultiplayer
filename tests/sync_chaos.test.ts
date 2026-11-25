@@ -1,15 +1,10 @@
 'use strict';
-// Sync correctness under chaos: out-of-order delivery, duplicated frames and
-// delete-vs-modify races, each run through per-client relays and judged against
-// the SERVER's own state (not against "the clients agree with each other", which
-// two equally wrong clients would satisfy).
-//
-// tests/chaos.test.ts proves single mechanisms with hand-built frames. This
-// proves the mechanisms together, with concurrent writers, several seeds each:
-// a race that loses once in twenty runs is still a race that loses.
-//
+// Sync under chaos: out-of-order delivery, duplicated frames and delete-vs-modify
+// races through per-client relays, judged against the server's own state (two
+// equally wrong clients would still agree with each other). Unlike chaos.test.ts,
+// the mechanisms run together with concurrent writers and several seeds each.
 // Faults are synthetic (TCP never reorders or duplicates); see tests/relay.ts and
-// docs/TESTING.md for what each one is a stand-in for.
+// docs/TESTING.md.
 const assert = require('assert');
 import type { ScenarioResult, ScenarioSpec } from './scenarios.ts';
 const { runScenario, startEnv }: {

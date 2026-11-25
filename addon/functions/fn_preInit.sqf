@@ -1,19 +1,11 @@
-// EEM preInit (auto-run at game start): missionNamespace defaults.
-// Functions themselves are engine-managed CfgFunctions (globally resolvable
-// from every scope — scheduled spawns, display EHs, menu actions).
+// preInit: fills missionNamespace defaults and starts the main-menu watcher.
+// The engine runs it when a world loads (including an Eden preview); preStart and init3DEN also
+// call it, since it is not guaranteed to have run (AGENTS.md §4.22). Every default is guarded by isNil.
 if (isNil "EEM_uuidToEden") then { missionNamespace setVariable ["EEM_uuidToEden", createHashMap]; };
 if (isNil "EEM_edenToUuid") then { missionNamespace setVariable ["EEM_edenToUuid", createHashMap]; };
 if (isNil "EEM_lang") then {
-    // Default to the language Arma is running in, so a French install gets
-    // French without anyone opening a setting.
-    //
-    // `language` does NOT return a bare ISO code. Measured 2026-09-27 on a
-    // French install: it returns "French", not "FR" and not "fr-FR". A first
-    // attempt split on "-" and looked for a "fr" prefix, which therefore never
-    // matched, and the whole dialog rendered in English inside a French game
-    // with no error anywhere. Two chars of that string are the language, so the
-    // first two are the test, lowercased, and anything unrecognised falls back
-    // to English rather than to a key name.
+    // Follow the game language. `language` returns a name ("French"), not an ISO code,
+    // so test its lowercased prefix; anything unrecognised falls back to English.
     private _l = language;
     if !(_l isEqualType "") then { _l = "" };
     private _low = toLower _l;
@@ -36,9 +28,8 @@ if (isNil "EEM_connected") then { missionNamespace setVariable ["EEM_connected",
 if (isNil "EEM_inbox") then { missionNamespace setVariable ["EEM_inbox", []]; };
 if (isNil "EEM_running") then { missionNamespace setVariable ["EEM_running", true]; };
 if (isNil "EEM_kindsList") then { missionNamespace setVariable ["EEM_kindsList", ["Object", "Group", "Trigger", "Logic", "Waypoint", "Marker", "Layer"]]; };
-// Verbose per-call tracing (edenOfUuid, setAttrSafe, applyTransform, register,
-// applySingle push/pop). Off in production: each line is a synchronous RPT write
-// on the frame thread. The test build turns it on (init3DEN, autotest hook).
+// Verbose per-call tracing. Off by default: each line is a synchronous RPT write on the
+// frame thread. The test build turns it on.
 if (isNil "EEM_debug") then { missionNamespace setVariable ["EEM_debug", false]; };
 // Remote `init` attributes carry SQF that runs on every collaborator's machine,
 // so they are refused unless a session explicitly opts in (fn_attrAllowed).
@@ -50,15 +41,12 @@ if (isNil "EEM_rebaselinePending") then { missionNamespace setVariable ["EEM_reb
 if (isNil "EEM_effectOps") then { missionNamespace setVariable ["EEM_effectOps", createHashMap]; };
 if (isNil "EEM_entTouched") then { missionNamespace setVariable ["EEM_entTouched", createHashMap]; };
 if (isNil "EEM_frags") then { missionNamespace setVariable ["EEM_frags", createHashMap]; };
-// Identity chosen in the panel survives a restart: the display name and the
-// marker colour live in the profile. Read here, once; the panel writes them.
+// Display name and colour live in the profile so they survive a restart; the panel writes them.
 if (isNil "EEM_displayName") then {
     private _pn = profileNamespace getVariable ["EEM_displayName", ""];
     if (_pn isEqualType "") then { if (_pn != "") then { missionNamespace setVariable ["EEM_displayName", _pn]; }; };
 };
-// K6: the colour is stored as '#rrggbb' (or '#rrggbbaa'). A profile written by an
-// older build holds [r,g,b]; it is converted once here, and every reader
-// (colorParse) accepts both forms anyway.
+// The colour is stored as '#rrggbb' or '#rrggbbaa'; an [r,g,b] profile value is converted here.
 if (isNil "EEM_myColor") then {
     private _pc = profileNamespace getVariable ["EEM_myColor", []];
     if (_pc isEqualType "") then {
@@ -72,8 +60,7 @@ if (isNil "EEM_myColor") then {
         };
     };
 };
-// Live view of the other Eden users, and the toasts (both user-toggleable).
-// Persisted by fn_actPrefsSet; only a real boolean is honoured.
+// User preferences persisted by fn_actPrefsSet; only a real boolean is honoured.
 if (isNil "EEM_showPeers") then {
     private _pp = profileNamespace getVariable ["EEM_showPeers", true];
     if !(_pp isEqualType true) then { _pp = true; };
@@ -100,16 +87,12 @@ if (isNil "EEM_peerMaxDist") then { missionNamespace setVariable ["EEM_peerMaxDi
 if (isNil "EEM_boxEdges") then {
     missionNamespace setVariable ["EEM_boxEdges", [[0,1],[2,3],[4,5],[6,7],[0,2],[1,3],[4,6],[5,7],[0,4],[1,5],[2,6],[3,7]]];
 };
-// Parked missing-content entities (K2), uuid -> record.
+// Entities parked because their content (mod) is missing: uuid -> record.
 if (isNil "EEM_missing") then { missionNamespace setVariable ["EEM_missing", createHashMap]; };
 if (isNil "EEM_resumeToken") then { missionNamespace setVariable ["EEM_resumeToken", ""]; };
 
-// Main-menu entry: EEM is otherwise reachable only from Eden's Tools menu, so
-// quitting the editor lost it. The watcher adds a button to the main menu.
-// 0.4.9: inside an Eden preview (Play), EEM stays passive. This preInit is the preview mission's
-// (measured in 0.4.8: it ran at "Starting mission: tempMissionSP" in a fresh namespace). It only
-// fills defaults there; nothing connects, captures, sends or prompts (init3DEN does not run outside
-// Eden), and the main-menu watcher, which can act on a launch order, is not started.
+// Inside an Eden preview EEM stays passive (AGENTS.md §4.26): only defaults are filled, and the
+// main-menu watcher, which can act on a launch intent, is not started.
 if (((uiNamespace getVariable ["EEM_previewActive", false]) isEqualTo true) && {!is3DEN}) then {
     diag_log "[EEM] preview: preInit inside the preview mission, EEM stays passive (the Eden session is mirrored in uiNamespace)";
 } else {

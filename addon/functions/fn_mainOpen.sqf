@@ -1,6 +1,6 @@
-    // EEM from the MAIN MENU (no Eden): the dock lives in Eden's display, so here there is a
-    // native prompt that runs the same commands as the dock's command line (connect, sessions,
-    // host, join <code> ...). Actions that need a 3DEN world answer that they need Eden.
-    private _ok = ["EEM command", "connect, sessions, join <code>, help ...", "", "cmd"] call EEM_fnc_dockPrompt;
-    diag_log text format ["[EEM] mainOpen: command prompt opened=%1", _ok];
+    // Opens the EEM screen of the main menu (sessions, terrain, host / join / open in Eden).
+    //   [] call EEM_fnc_mainOpen -> true when the dialog opened
+    if (is3DEN) exitWith { diag_log "[EEM] mainOpen: Eden is open, the dock is the EEM window there"; false };
+    private _ok = createDialog "RscDisplayEEMMain";
+    diag_log text format ["[EEM] mainOpen: EEM screen opened=%1", _ok];
     _ok

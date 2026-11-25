@@ -1,6 +1,6 @@
 'use strict';
-// Every version that has notes has BOTH languages with the same section structure, and the version in
-// version.json has notes (AGENTS.md section 8). Also exercises the scaffold's keyword grouping.
+// Every version that has notes has both languages with the same section structure, and the version in
+// version.json has notes (AGENTS.md §8). Also exercises the scaffold's keyword grouping.
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert');

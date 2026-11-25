@@ -564,6 +564,31 @@ marche dans les deux cas (`fn_previewResume`). Regles :
 - un `CONTROL` ou un `DISPLAY` ne va **jamais** dans `missionNamespace` : Eden affiche une fenetre
   modale `Variable 'eem_mapctrl' does not support serialization` a chaque demarrage. `uiNamespace`.
 
+### 4.27 Dans Eden, un `sleep` peut rester immobile pendant que les frames tournent
+
+Rapports RPT des 2026-11-09, 11-10 et 11-18 (intention de lancement `host`/`join`, `-editor -world=...`) :
+
+- 11-09 : Eden ouvert a 14:40:56, `baseline ready` a 14:41:00, puis **plus rien** de scheduled jusqu'a
+  la fermeture a 14:45:14 ; `intentApply` n'a jamais envoye la demande ;
+- 11-10 : Eden ouvert a 19:07:51, `launch: eden-open` seulement a 19:12:24 ;
+- 11-18 : trous de 12 s puis 63 s dans les lignes scheduled, alors que `socket up` et `missionAttrList`
+  (pompe EachFrame, non schedulee) s'impriment **au milieu** du trou.
+
+Explication la plus coherente, non mesuree : `sleep` compte en temps de simulation, et ces boucles
+(`intentApply`, battement du menu, `dockInit`) attendaient pendant que l'interface vivait. Le
+garde-fou de la pompe couvre le cas quelle que soit la cause. Regles :
+
+- dans Eden et dans les ecrans, attendre avec `uiSleep` (temps reel), jamais `sleep` ;
+- ce qui ne doit pas attendre un thread schedule passe par la pompe : `fn_launchWatch` (appele par
+  `fn_pump`) journalise `[EEM] stall: ...` et affiche `launch.stalled` apres 8 s d'intention en
+  attente dans Eden, puis envoie lui-meme la demande (`fn_intentRequest`, sans suspension) apres 15 s
+  si la socket est confirmee et le terrain est le bon ;
+- l'envoi passe par un seul chemin (`fn_intentRequest`) qui consomme l'intention : la pompe et
+  `intentApply` ne peuvent pas l'envoyer deux fois.
+
+Le correctif n'a pas encore tourne dans Arma : un RPT qui montre `intentRequest (apply)` ou
+`intentRequest (watchdog)` peu apres l'ouverture d'Eden est la preuve attendue.
+
 ## 6. Mesurer avant de conclure
 
 `fn_autotest.sqf` couvre AT1 → AT41. Chaque test écrit son résultat dans le
@@ -636,6 +661,12 @@ Etat a la version **0.4.5** (tag `v0.4.5` publie le 2026-11-11 ; la 0.4.4 n'a ja
    BetterInstaller demande de la memoire : voir `tools/lib/bi_env.cjs`.
 
 ### Ce qui a ete fait recemment (pour ne pas le refaire)
+
+- **0.5.0** (publiee le 2026-11-25, premiere Early Access ; rien de l'addon n'a tourne dans Arma) : audit de securite EEM-S14 a S26 ; empreinte d'etat canonique cote client et serveur (`tests/digest_canon.test.ts`, AT123 a AT127) ; 15 bugs SQF corriges (AT117 a AT122) ; `uiSleep` au lieu de `sleep` dans les boucles
+  d'Eden et des ecrans, garde-fou de lancement dans la pompe (§4.27) ; ecran EEM du menu principal
+  (`RscDisplayEEMMain` : etat, sessions, terrain, heberger / rejoindre / reprendre / ouvrir dans Eden,
+  par le meme chemin d'intention que le launcher) ; page Credits ; commentaires du SQF nettoyes,
+  fonctions mortes retirees. Cas `AT112` a `AT116`.
 
 - **0.4.8** : fichiers du dossier de mission synchronises (scripts, `description.ext`, `stringtable.xml`, images, sons ; jamais `mission.sqm`, deja synchronise en direct) avec une semantique git : blobs par sha256, diff3 a trois voies, marqueurs de conflit, `mfile.resolve`, fichiers par branche. Serveur `server/src/mfiles.ts`, extension 1.5.0 (guetteur 2 s, ecriture atomique, `.eem-backup`), cas `AT102` a `AT105` jamais tournes dans Arma. Selftest extension : `python extension/mfile_selftest.py`.
 

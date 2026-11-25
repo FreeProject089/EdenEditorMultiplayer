@@ -1,16 +1,8 @@
-    // "Report a problem": ONE zip with everything needed to understand a crash.
-    //
-    //   [includeDumps] call EEM_fnc_reportProblem  ->  Boolean (true = started)
-    //
-    // The extension (report.bundle) writes %LOCALAPPDATA%\EEM\reports\EEM-report-<date>.zip:
-    // the 3 newest Arma RPTs in full, the EEM logs, the versions, the mod list and the EEM
-    // settings, with admin tokens, resume tokens and passwords masked and the Windows user name
-    // replaced by %USER% (REDACTION.txt inside says what was masked). Crash dumps are listed by
-    // name only unless includeDumps is true.
-    //
-    // SQF only supplies TEXT that ends up inside files (versions, settings, mod list). The zip is
-    // too big to pass through SQF, so a spawn polls report.status and then opens Explorer on the
-    // zip. Never report success on the acknowledgement: only "done" counts (AGENTS 4.21).
+    // "Report a problem": the extension writes one redacted zip (RPTs, EEM logs, versions, mods,
+    // settings) to %LOCALAPPDATA%\EEM\reports; crash dumps are included only on request.
+    //   [includeDumps] call EEM_fnc_reportProblem  ->  true when started
+    // SQF only supplies the text parts. A spawn polls report.status; only "done" counts as
+    // success, never the acknowledgement (AGENTS.md §4.21).
     params [["_dumps", false, [false]]];
     private _nl = "";
     private _res = [];
@@ -96,7 +88,7 @@
         private _parts = [];
         private _end = false;
         while { (!_end) && {(diag_tickTime - _t) < 300} } do {
-            sleep 0.5;
+            uiSleep 0.5;
             _r = "EEM" callExtension ["report.status", []];
             _st = "";
             if ((_r isEqualType []) && {(count _r) > 0}) then { _st = _r select 0; };

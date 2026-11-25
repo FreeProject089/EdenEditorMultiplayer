@@ -63,7 +63,15 @@ function testLimits(): void {
   try {
     assert.strictEqual(limits.reallyLocal(fake('127.0.0.1', { host: 'localhost', 'x-forwarded-for': '203.0.113.9' })), false, 'trusting the proxy never makes a request local');
     assert.strictEqual(limits.clientKey(fake('172.17.0.1', { host: 'eem.example.org', 'x-forwarded-for': '6.6.6.6, 203.0.113.9' })), 'tun:203.0.113.9', 'the last X-Forwarded-For entry (the proxy\'s own) keys the limiter');
-    assert.strictEqual(limits.clientKey(fake('172.17.0.1', { host: 'x', 'x-real-ip': '198.51.100.4' })), 'tun:198.51.100.4', 'X-Real-IP');
+    assert.strictEqual(limits.clientKey(fake('172.17.0.1', { host: 'x', 'x-real-ip': '198.51.100.4' })), 'tun:unknown', 'X-Real-IP is not read unless EEM_PROXY_HEADER names it');
+    // A client-chosen header that the proxy passes through must not pick the limiter key (EEM-S17).
+    const keys = new Set<string>();
+    for (let i = 0; i < 5; i++) keys.add(limits.clientKey(fake('172.17.0.1', { host: 'x', 'x-forwarded-for': '203.0.113.9', 'cf-connecting-ip': '9.9.9.' + i, 'x-real-ip': '8.8.8.' + i })));
+    assert.deepStrictEqual([...keys], ['tun:203.0.113.9'], 'spoofed cf-connecting-ip / X-Real-IP do not change the key');
+    process.env.EEM_PROXY_HEADER = 'X-Real-IP';
+    try {
+      assert.strictEqual(limits.clientKey(fake('172.17.0.1', { host: 'x', 'x-real-ip': '198.51.100.4', 'x-forwarded-for': '6.6.6.6' })), 'tun:198.51.100.4', 'EEM_PROXY_HEADER=X-Real-IP (nginx recipe)');
+    } finally { delete process.env.EEM_PROXY_HEADER; }
     assert.strictEqual(limits.clientKey(fake('172.17.0.1', { host: 'x', 'x-forwarded-for': 'not-an-ip' })), 'tun:unknown', 'garbage is not an address');
     assert.strictEqual(limits.clientKey(fake('172.17.0.1', { host: 'x' })), '172.17.0.1', 'no proxy header: the socket');
   } finally { delete process.env.EEM_TRUST_PROXY; }

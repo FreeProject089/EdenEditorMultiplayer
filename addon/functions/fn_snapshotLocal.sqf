@@ -1,4 +1,6 @@
-    // Eden-only: outside Eden all3DENEntities has no defined shape.
+    // Map of every Eden entity: str edenId -> [uuid, hash, dump, entity, catIndex].
+    // Unregistered entities are adopted with a new uuid. Eden only: elsewhere
+    // all3DENEntities has no defined shape.
     if (!is3DEN) exitWith {
         diag_log "[EEM] snapshotLocal called outside Eden — returning empty map";
         createHashMap
@@ -6,12 +8,9 @@
     private _map = createHashMap;
     private _all = all3DENEntities;
     private _kinds = missionNamespace getVariable ["EEM_kindsList", ["Object", "Group", "Trigger", "Logic", "Waypoint", "Marker", "Layer"]];
-    // Indexed loop: the category index rides along in the rec so undo can
-    // recreate the right kind (rec = [uuid, hash, dump, entity, catIndex]).
-    // Objects keep the category they were listed under (measured: 0 = objects,
-    // 1 = groups); a group, waypoint or marker takes the index of its kind in
-    // EEM_kindsList, because its SHAPE (grpNull, [group, index], string) is what
-    // identifies it, not a category order that was only measured for 0 and 1.
+    // catIndex lets undo recreate the right kind. Objects keep the category they were
+    // listed under (AGENTS.md §4.20); other kinds take their EEM_kindsList index, since
+    // their shape identifies them and only categories 0 and 1 were measured.
     // Layers, comments and stale ids resolve to kind "" and are skipped.
     for "_ci" from 0 to ((count _all) - 1) do {
         {
@@ -23,16 +22,14 @@
             if ((_k != "") && {_rci >= 0}) then {
                 private _edenId = get3DENEntityID _ent;
                 private _uuid = [_edenId] call EEM_fnc_uuidOfEden;
-                // The auto group of a unit a REMOTE create just placed belongs to
-                // the sender group, which has not been linked yet (groupAdopt).
-                // Announcing it now would echo a second group back.
+                // The auto group of a unit a remote create just placed is waiting for
+                // groupAdopt; announcing it would echo a second group back.
                 private _skip = false;
                 if ((_uuid == "") && {_k == "Group"}) then {
                     if ([_ent] call EEM_fnc_groupPending) then { _skip = true; };
                 };
                 if (!_skip) then {
-                    // Unregistered local entity (placed before EEM init or by undo):
-                    // adopt it with a fresh uuid so it can be announced.
+                    // Unregistered (placed before EEM init, or by undo): adopt it.
                     if (_uuid == "") then {
                         _uuid = call EEM_fnc_newUuid;
                         [_uuid, _edenId] call EEM_fnc_registerEntity;
@@ -43,6 +40,5 @@
             };
         } forEach (_all select _ci);
     };
-    // Connections are NOT enumerated here any more: only stateDigest needs them
-    // (every 25 revs), and this runs on every capture tick.
+    // Connections are left to stateDigest: this runs on every capture tick.
     _map

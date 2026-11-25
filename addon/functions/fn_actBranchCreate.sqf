@@ -1,10 +1,7 @@
-    // K5 branch.create {name, from?}
+    // Panel action `branch.create` {name, from?}.
     //   [args] call EEM_fnc_actBranchCreate  ->  {ok, data:{name, requested}} | {ok:false, error, message}
-    //
-    // `from` is optional and is a REVISION number on main (the server forks from
-    // main's head when it is absent). A branch name in `from` is refused with
-    // "unsupported-from": the server can only fork from main, and pretending
-    // otherwise would put the new branch on a base the user did not choose.
+    // `from` is a revision number on main (absent: main's head). A branch name in
+    // `from` is refused: the server only forks from main.
     params [["_a", createHashMap, [createHashMap]]];
     private _g = [true] call EEM_fnc_actGuard;
     if (_g isEqualType createHashMap) exitWith { _g };

@@ -12,14 +12,9 @@ const { createServer }: {
 } = require('../server/src/server.ts');
 
 // ---- hang protection -------------------------------------------------------
-// Two distinct ways a test run used to "never finish":
-//  (a) an ASYNC hang (a promise that never settles, a socket left open): caught
-//      by the per-file timeout below, which FAILs the file and lists what still
-//      holds the process open;
-//  (b) a SYNCHRONOUS spin (a microtask livelock in SimEden.connect froze
-//      sync/chaos/scenarios): no timer on the main thread can fire while the
-//      thread is blocked, so only another thread can notice. A worker watches a
-//      heartbeat and kills the process, naming the file that was running.
+// An async hang (unsettled promise, open socket) is caught by the per-file timeout, which
+// fails the file and lists the open handles. A synchronous spin blocks every main-thread
+// timer, so a worker thread watches a heartbeat and kills the process, naming the file.
 const FILE_TIMEOUT_MS = Number(process.env.EEM_TEST_FILE_TIMEOUT_MS) || 120000;
 const SLOW_FILE_TIMEOUT_MS = Number(process.env.EEM_TEST_SLOW_TIMEOUT_MS) || 900000;
 const STALL_MS = Number(process.env.EEM_TEST_STALL_MS) || 20000;
@@ -88,19 +83,11 @@ function freePort(): Promise<number> {
 }
 
 async function main() {
-  // Fresh data dir per run: FileLog persistence must not leak between runs. It is
-  // UNIQUE per run (os.tmpdir), not tests/.tmp-data: two runs at the same time
-  // (a second terminal, CI shards, several people on one box) used to rmSync each
-  // other's directory in the middle of the run.
+  // A unique data dir per run (os.tmpdir): persistence never leaks between runs, and
+  // concurrent runs never delete each other's directory.
   const dataDir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'eem-tests-'));
-  // The shared server sees every connection of every test from one address
-  // (127.0.0.1), and the server now caps connections per IP (512 by default).
-  // Observed: sync.test.ts, run fifteenth in the alphabetical order, timed out
-  // waiting for session.state; alone it passes, and with the cap raised the whole
-  // tier passed. The exact cause was NOT isolated (the machine was also loaded by
-  // other runs), so this is a precaution, not a diagnosis. The cap itself is
-  // exercised by security_server.test.ts and security/pentest.mjs on servers of
-  // their own, so lifting it here hides nothing.
+  // Every test connects from 127.0.0.1, so the per-IP connection cap is lifted on this
+  // shared server; the cap itself is tested by security_server.test.ts and pentest.mjs.
   const { httpServer } = createServer({ dataDir, maxConnectionsPerIp: 1000000 });
   await new Promise<void>((r) => httpServer.listen(0, () => r()));
   const addr = httpServer.address();
@@ -111,9 +98,7 @@ async function main() {
     try { fs.rmSync(dataDir, { recursive: true, force: true }); } catch (_) {}
   };
 
-  // The file list is DERIVED, not written down: a hardcoded list meant a new
-  // tests/*.test.ts silently never ran. Every tests/*.test.ts is picked up.
-  //
+  // Every tests/*.test.ts is discovered, never listed by hand.
   // Two tiers. Fast (default) is what you run before every commit. Slow is the
   // long network/stress work (tens of seconds); a module opts in by exporting
   // `slow: true`, a self-contained child-process file by carrying the marker
@@ -141,8 +126,7 @@ async function main() {
   const tier = wantAll ? 'all' : wantSlow ? 'slow' : 'fast';
 
   const discovered: string[] = fs.readdirSync(__dirname).filter((f: string) => f.endsWith('.test.ts')).sort();
-  // Every --only / --skip token must match at least one test file. A typo used
-  // to be ignored as long as ANOTHER token matched.
+  // Every --only / --skip token must match at least one test file, so a typo is caught.
   for (const [label, toks] of [['--only', only], ['--skip', skip]] as [string, string[]][]) {
     const bad = toks.filter((t) => !discovered.some((f) => f.includes(t)));
     if (bad.length) {
@@ -166,8 +150,7 @@ async function main() {
     plan.push({ file: f, slow, child, mod });
   }
   if (plan.length === 0 && flag('--list') === null) {
-    // A filter that selects nothing used to report "0 file(s), 0 failing" and
-    // exit 0: success while testing nothing.
+    // Selecting nothing is an error, not a pass.
     console.error(`[EEM tests] no test file selected (tier=${tier}, only=${only.join(',') || '-'}, skip=${skip.join(',') || '-'}); a slow file needs --slow or --all`);
     cleanup();
     process.exit(2);

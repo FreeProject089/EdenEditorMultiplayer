@@ -1,13 +1,9 @@
-    // Build (do not send) one live.update frame (K7).
-    //
+    // Build (not send) one live.update frame: object transforms while the mouse still holds them.
     //   [items, phase] call EEM_fnc_liveMsg  ->  HashMap
-    //       items = [[uuid, [x,y,z], [rx,ry,rz]], ...]   (max 32; extra ones dropped)
+    //       items = [[uuid, [x,y,z], [rx,ry,rz]], ...]   (max 32, extra ones dropped)
     //       phase = "drag" | "end"                       (anything else becomes "drag")
-    //
-    // The transform of an object WHILE the mouse still holds it, before Eden
-    // commits any history. The server relays it as live.state and never stores it.
-    // Every number is rounded to 0.01 and must be a number; an item with a bad
-    // uuid or a malformed vector is dropped here, the server sanitises again.
+    // The server relays it as live.state and never stores it. Numbers are rounded to
+    // 0.01; malformed items are dropped here and the server sanitises again.
     params [["_items", [], [[]]], ["_phase", "drag", [""]]];
     if ((_phase != "drag") && {_phase != "end"}) then { _phase = "drag"; };
     private _out = [];

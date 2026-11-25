@@ -1,40 +1,11 @@
-// Arma 3 mod list: read the launcher's preset export, and write one back.
+// Arma 3 mod list: read the launcher's preset export (HTML with
+// <meta name="arma:Type" content="list"> and one <tr data-type="ModContainer"> per mod),
+// write one back, scan local @folders and build the -mod= argument.
 //
-// WHAT THE FILE ACTUALLY IS
-// -------------------------
-// The Arma 3 launcher exports a preset as an HTML file that you import by
-// dragging it onto the launcher window. The identifying marks are:
-//     <meta name="arma:Type" content="list" />
-//     <meta name="generator" content="Arma 3 Launcher - https://arma3.com" />
-// and the payload is a <table> of rows, each row being one mod:
-//     <tr data-type="ModContainer">
-//       <td data-type="DisplayName">ace</td>
-//       <td><span class="from-steam">Steam</span></td>   (or .from-local)
-//       <td><a href=".../filedetails/?id=463939057" data-type="Link">...</a></td>
-//     </tr>
-//
-// So this is an EXPORT/IMPORT format, not a readback of what is currently
-// active in the launcher. That distinction matters and is easy to get wrong:
-// we can read a preset, and we can write a preset the launcher will import, but
-// we cannot learn from this file which mods the user has enabled right now.
-// That state lives in an undocumented binary store (see docs/LAUNCHER.md).
-//
-// NOTHING IS TRUSTED FROM THE FILE
-// ---------------------------------
-// The input is an arbitrary local file, so: the file is identified by its
-// CONTENT markers and never by its name or extension, HTML entities are
-// decoded, tags are stripped with a small state machine rather than a regex,
-// and every extracted field is length-capped. A "mod name" ends up in a
-// command line, so it is treated as untrusted text.
-//
-// WHAT WE DO WITH IT
-//   - readModPreset()  : a preset -> [{name, workshopId, source}]
-//   - writeModPreset() : that list -> a file the Arma launcher will import
-//   - scanLocalMods()  : the @folders next to arma3_x64.exe
-//   - buildModArgument(): the list -> the -mod= value Arma takes on the CLI
-//
-// Zero dependencies, and the same CJS + import type rules as the rest of the
-// server (AGENTS.md section 3).
+// A preset is an export format: it does not say which mods are enabled right now
+// (that lives in an undocumented binary store, see docs/LAUNCHER.md).
+// Nothing in the file is trusted: it is identified by content, never by name, and
+// every field is decoded and length-capped, since a mod name ends up on a command line.
 
 import type { ModEntry } from './types.ts';
 
@@ -94,8 +65,7 @@ export interface PresetMeta {
 }
 
 /**
- * Identify a file by CONTENT, never by name.
- * The user was explicit about this: do not trust the file name.
+ * Identify a file by its content, never by its name.
  */
 function inspectModPreset(content: string): PresetMeta {
   const isPreset =
@@ -128,9 +98,8 @@ function readModPreset(content: string): { mods: PresetMod[]; meta: PresetMeta }
   const rows = content.split(/<tr\b/i).slice(1);
   for (const row of rows) {
     if (!/data-type\s*=\s*["']ModContainer["']/i.test(row)) continue;
-    // Split on the opening <td ...> TAG, not on the literal "<td": the cells
-    // carry attributes (data-type="DisplayName"), and leaving them in the
-    // value produced names like `data-type="DisplayName">ace`.
+    // Split on the whole opening <td ...> tag: cells carry attributes that
+    // would otherwise leak into the value.
     const cells: string[] = [];
     const cellRe = /<td\b([^>]*)>/gi;
     let m: RegExpExecArray | null;
@@ -169,9 +138,7 @@ function esc(s: string): string {
 /**
  * Build a preset file the Arma 3 launcher will accept.
  *
- * The structure mirrors what the launcher itself writes, because that is the
- * contract: the launcher does not care about the CSS, only about the meta
- * markers and the row shape. Kept byte-compatible in the parts that matter.
+ * Mirrors what the launcher writes: it only checks the meta markers and the row shape.
  */
 function writeModPreset(mods: PresetMod[], opts: { title?: string } = {}): string {
   const rows = mods
@@ -317,16 +284,11 @@ function scanLocalMods(armaDir: string): LocalMod[] {
 /**
  * Turn a mod list into the -mod= command line value.
  *
- * Only the FOLDER is passed, never a name: Arma resolves -mod entries against
- * @folders in the game root (or -mod=a;b;c). EEM itself is always included
- * first, because a preset that silently omits it is a preset that produces a
- * game with no EEM, and the user will not know why the menu is missing.
+ * Only folders are passed: Arma resolves -mod entries against @folders in the
+ * game root. EEM is always included first, so a preset cannot drop it silently.
  *
- * `@EEM-TEST` is DROPPED when `@EEM` is present. They hold the same PBO, so
- * loading both makes Arma initialise the addon twice: two identity maps, two
- * capture loops, two sockets. The test build exists to run the autotest; it is
- * not something to enable alongside the normal one. A user who genuinely wants
- * the test build passes `{ includeEem: false }`.
+ * `@EEM-TEST` is dropped when `@EEM` is present: same PBO, and loading both
+ * initialises the addon twice. To run the test build, pass `{ includeEem: false }`.
  */
 function buildModArgument(
   mods: { folder?: string; name?: string }[],
@@ -335,9 +297,8 @@ function buildModArgument(
   const out: string[] = [];
   const eem = opts.eemFolder || '@EEM';
   const addEem = opts.includeEem !== false;
-  // Only seed `seen` with the EEM folder when it was actually added. Seeding it
-  // unconditionally made `includeEem:false` swallow the very folder the caller
-  // had just nominated, producing an empty -mod= line.
+  // Seed `seen` only when EEM was added, or `includeEem:false` would swallow the
+  // caller's own EEM folder.
   if (addEem) out.push(eem);
   const seen = new Set<string>(addEem ? [eem.toLowerCase()] : []);
 

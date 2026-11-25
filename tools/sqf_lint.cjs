@@ -1,31 +1,7 @@
-// SQF structural checker for addon/.
-//
-// WHY THIS EXISTS
-// ---------------
-// In SQF, one malformed statement makes the WHOLE function file fail to
-// compile. There is no partial load and no "function X is broken": every
-// statement in the file is simply gone. Measured 2026-09-27 -- a stray
-// three-element set3DENMissionAttribute killed all of fn_autotest.sqf, and the
-// engine reported it as an RPT error at MOD LOAD time, ~20s before Eden even
-// opened, with the suite then producing no output at all. No FAIL line, no
-// count, nothing to notice. A missing closing paren did exactly the same thing
-// later in the same session.
-//
-// In other words: a typo can look like "the test suite is broken" or "the
-// engine is flaky", when the real answer is "this file does not compile".
-// That misdiagnosis cost a full run cycle, so it gets a mechanical guard.
-//
-// WHAT IT CHECKS
-//   1. balance of () {} [] outside strings and comments
-//   2. `private _x` declared and then read on a LATER line, which the engine
-//      has been observed to lose (see fn_setAttrSafe.sqf history). Reported
-//      as a warning, since the codebase uses this pattern legitimately in
-//      several places; the point is to make it visible in review.
-//
-// It is NOT a parser. It cannot tell you whether a command exists, whether
-// types match, or whether an argument order is right -- only the engine does
-// that, which is what the autotest is for.
-//
+// SQF structural checker for addon/. One malformed statement makes the whole
+// function file fail to compile, with the error only at mod load (AGENTS.md §4.7).
+// Checks: () {} [] balance outside strings and comments; `$name` typos; and, as a
+// warning, a `private _x` read on a later line. Not a parser: only the engine is.
 // Run: node tools/sqf_lint.cjs
 
 const fs = require('node:fs');
@@ -43,12 +19,8 @@ function walk(dir) {
   return out;
 }
 
-// Strip comments and string literals so their contents cannot confuse the
-// balance check. SQF accepts BOTH quote styles -- a single-quoted string may
-// contain a double quote and vice versa -- and it has no backslash escape, so
-// the delimiter is closed by a doubled delimiter ('x''x', "x""x"). Handling
-// only one style produces false positives on the first single-quoted string
-// that contains a brace, e.g. ['{oops'] in fn_autotest.sqf.
+// Strip comments and strings before counting. SQF has both quote styles and no
+// backslash escape: a doubled delimiter ('x''x', "x""x") stays inside the string.
 function strip(line) {
   let out = '';
   let i = 0;
@@ -81,12 +53,8 @@ function strip(line) {
   let warnings = 0;
   const files = walk(root).sort();
 
-  // The $-typo rule below is worth nothing if its pattern silently stops
-  // matching, and a linter that reports nothing looks exactly like a clean
-  // file. So the rule is exercised on a string it cannot reach by accident.
-  // The negative test that first tried to prove this used a shell -e argument,
-  // and PowerShell plus JavaScript ate the dollar signs, so the "probe" tested
-  // clean text and the rule looked broken. Written here instead.
+  // Prove the $-typo rule still matches: a silent linter looks like a clean file.
+  // Kept in-file because shells eat the dollar signs of a -e probe.
   if (process.argv.includes('--selftest')) {
     const RE = /(?<![$\w])\$([A-Za-z_]\w*)/g;
     const cases = [
@@ -140,19 +108,8 @@ for (const file of files) {
       const priv = code.match(/\bprivate\s+(\w+)\s*=/);
       if (priv) privateAt.set(priv[1], (privateAt.get(priv[1]) || 0) + 1);
 
-      // A `$name` reference where this repository writes `_name`.
-      //
-      // Every local in this codebase is `private _x`, so a bare `$x` is a typo
-      // and a fatal one: the engine reports "Error in expression" and refuses to
-      // compile THAT WHOLE FILE, which leaves every other function in it dead
-      // while the rest of the addon keeps working. Measured twice in one
-      // session, both times in fn_menuWire.sqf, both times with everything green
-      // on the command line: the four dialog panels stayed stacked on top of
-      // each other because the wiring function did not exist as far as the
-      // engine was concerned, and a "$" is invisible in a screenshot.
-      //
-      // It is reported as an ERROR, not a warning, because the failure it causes
-      // is not a style problem: it is a file that does not load.
+      // A `$name` where this repository writes `_name`: the engine refuses to
+      // compile the whole file ("Error in expression"), so it is an error.
       const dollars = code.match(/(?<![$\w])\$([A-Za-z_]\w*)/g);
       if (dollars) {
         for (const d of dollars) {

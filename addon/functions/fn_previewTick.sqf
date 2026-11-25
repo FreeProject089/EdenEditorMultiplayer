@@ -1,12 +1,6 @@
-    // Per-frame part of the preview round trip (called by fn_pump, unscheduled).
-    //
-    //   call EEM_fnc_previewTick
-    //
-    // * a heartbeat of the pump in uiNamespace (evidence: a beat that stops is a dead runtime);
-    // * the 1 Hz mirror of the session state (fn_previewMirror);
-    // * after a resume: once joined and the inbox is drained, ONE verify (digest at
-    //   lastApplied). A mismatch starts the existing heal (fn_healStart via sync.mismatch), so
-    //   the scene converges to the server even if frames were dropped while nobody polled.
+    // Per-frame preview bookkeeping, called by fn_pump: pump heartbeat (a stopped beat means a
+    // dead runtime), 1 Hz session mirror, and one verify after a resume once joined and drained.
+    // A digest mismatch starts the heal, so frames dropped during the preview are recovered.
     uiNamespace setVariable ["EEM_pumpBeat", diag_tickTime];
     [false] call EEM_fnc_previewMirror;
     private _va = missionNamespace getVariable ["EEM_resumeVerifyAt", -1];

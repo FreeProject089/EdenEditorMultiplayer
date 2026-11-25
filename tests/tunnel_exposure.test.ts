@@ -1,8 +1,7 @@
 'use strict';
-// CWE-290 / CWE-306 (2026-11-11): a tunnel (cloudflared) to the loopback server reaches it from 127.0.0.1, so a
-// server with NO admin token treated every internet client as its operator ("no token: already fully open").
-// With no token, admin is now granted only to a request that is really local: loopback socket AND loopback Host
-// AND no proxy header. Per-client limiters key on the forwarded client IP behind a local tunnel.
+// CWE-290 / CWE-306: a tunnel (cloudflared) reaches the loopback server from 127.0.0.1. With no admin token,
+// admin is granted only to a really local request: loopback socket AND loopback Host AND no proxy header.
+// Per-client limiters key on the forwarded client IP behind a local tunnel.
 const assert = require('assert');
 const http = require('http');
 const fs = require('fs');

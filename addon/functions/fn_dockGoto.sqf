@@ -1,7 +1,5 @@
-    // Move the Eden camera to where a person is looking.   [clientId] call EEM_fnc_dockGoto  ->  bool
-    //
-    // The position comes from their last presence frame (EEM_presenceCache, camera =
-    // [positionASL, direction]). Nothing is written or sent; only MY camera moves.
+    // Moves the local Eden camera to a peer's last known camera (from EEM_presenceCache).
+    //   [clientId] call EEM_fnc_dockGoto  ->  bool
     params [["_cid", "", [""]]];
     if (!is3DEN) exitWith { false };
     if (_cid == "") exitWith {

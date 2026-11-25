@@ -1,12 +1,7 @@
-    // Run one panel action (the same K5 actions the old HTML panel used) and tell the user
-    // what happened.
-    //
-    //   [name, args, okText] call EEM_fnc_dockCall   ->  the action's answer (HashMap)
-    //
-    // name   "lobby.create", "branch.switch", "snapshot.save", ... (fn_panelAct)
-    // args   HashMap for the action
-    // okText what to say when the server was ASKED (the verdict arrives later as a server
-    //        frame and fn_dockTap reports it). A refusal is reported at once, with its message.
+    // Runs one panel action (fn_panelAct) and tells the user the outcome.
+    //   [name, args, okText] call EEM_fnc_dockCall  ->  the action's answer (HashMap)
+    // okText only means the request was sent; the server's verdict arrives later and is
+    // reported by fn_dockTap. A local refusal is reported at once.
     params [["_name", "", [""]], ["_args", createHashMap, [createHashMap]], ["_okText", "", [""]]];
     missionNamespace setVariable ["EEM_dockActAt", diag_tickTime];
     private _r = [_name, _args] call EEM_fnc_panelAct;

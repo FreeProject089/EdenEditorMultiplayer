@@ -1,8 +1,4 @@
-// Every place Arma 3 gets mods from, read into ONE list.
-//
-// The launcher used to look only at @folders in the game directory, which on a
-// machine with 52 Workshop mods showed two entries (@EEM and @EEM-TEST). Arma
-// itself takes mods from four places, and so does this scan:
+// Every place Arma 3 gets mods from, read into one list:
 //
 //   1. @folders in the game directory                      source 'local'
 //   2. <game>/!Workshop/@Name  (the links the BI launcher
@@ -14,17 +10,15 @@
 //      with names and sizes), UGC.json (their install dirs), Local.json (user
 //      directories and local mods added by hand)           source 'launcher'
 //
-// Everything is READ-ONLY and tolerant: a missing file, a truncated JSON or an
-// unreadable folder yields fewer entries, never a throw.
+// Read-only and tolerant: a missing file, truncated JSON or unreadable folder
+// yields fewer entries, never a throw.
 //
-// SECURITY: the `arg` of an entry (the value that goes into -mod=) is derived
-// here from the disk scan and nowhere else. A request can toggle an entry by key
-// but can never supply its path.
+// Security: an entry's `arg` (the value that goes into -mod=) comes from the disk
+// scan only. A request can toggle an entry by key but never supply its path.
 //
-// Format of the BI launcher files was read from a real machine (Steam.json,
-// UGC.json). Local.json was EMPTY on that machine, so the shapes accepted for
-// userDirectories / knownLocalMods / autodetectionDirectories are a tolerant
-// guess (strings, or objects with a Path/path/Directory field): unverified.
+// Steam.json and UGC.json shapes come from a real install. Local.json shapes
+// (userDirectories / knownLocalMods / autodetectionDirectories) are unverified,
+// so strings and objects with a Path/path/Directory field are all accepted.
 'use strict';
 
 const fs = require('node:fs');

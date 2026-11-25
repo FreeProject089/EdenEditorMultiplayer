@@ -390,6 +390,21 @@ En mode LAN, lancer le serveur avec le mode LAN activé.
 
 ---
 
+## Eden est ouvert mais la session ne demarre pas (lancement Host / Join)
+
+Dans le RPT, `[EEM] stall: launch intent still pending N s after Eden opened (stage=..., socket=...,
+world ok=...)`. Les scripts schedules peuvent rester immobiles dans Eden alors que les frames
+tournent (AGENTS.md §4.27). Apres 15 s, si `socket=true` et `world ok=true`, EEM envoie la demande
+depuis la pompe : `[EEM] intentRequest (watchdog): ...`. Sinon :
+
+- `socket=false` : le serveur n'est pas joignable (voir la section precedente) ;
+- `world ok=false` : Eden est sur un autre terrain que la session ; laisser EEM rouvrir Eden ou
+  utiliser *Switch map* dans le dock ;
+- `intentRequest (...): refused: ...` : le serveur a refuse (mot de passe, session pleine ou
+  fermee) ; le message s'affiche aussi dans Eden.
+
+---
+
 ## Le lancement automatique n'ouvre pas Eden / mauvais terrain
 
 1. Aucune ligne `[EEM]` dans le RPT et le jeu reste au menu : le hook du menu doit

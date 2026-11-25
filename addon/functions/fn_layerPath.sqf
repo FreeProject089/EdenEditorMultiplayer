@@ -1,10 +1,6 @@
-    // The name of the Eden layer an object is in, "" for none.
-    //
+    // The name of the Eden layer an object is in, "" for none (synced as attribute "a._layer").
     //   [entity] call EEM_fnc_layerPath  ->  string
-    //
-    // Layers travel as the generic attribute "a._layer". get3DENLayer returns the layer
-    // id (-1 = none) and the layer own "name" attribute gives its name.
-    // UNVERIFIED without an Arma run: that get3DENAttribute accepts a layer id.
+    // Unverified in Arma: that get3DENAttribute accepts a layer id.
     params ["_ent"];
     if (!(_ent isEqualType objNull)) exitWith { "" };
     if (isNull _ent) exitWith { "" };

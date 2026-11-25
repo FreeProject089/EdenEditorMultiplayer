@@ -1,13 +1,8 @@
-    // The extra content this mission needs, for K1 (session.create requiredMods).
-    //
+    // Non-vanilla mods this mission needs, for session.create requiredMods.
     //   [] call EEM_fnc_requiredMods  ->  [ {mod:"rhsusf", classes:12}, ... ]
-    //
-    // Walks the Object and Logic entities of the mission, groups the distinct
-    // CfgVehicles classes by configSourceMod and drops vanilla. `classes` is the
-    // number of DISTINCT classes, not of placed entities: "12 rifle classes" is
-    // what a player needs to know, "3000 trees" is not.
-    // Sorted by mod name so two hosts describing the same mission send the same
-    // list, and bounded (64 mods) because the server bounds it too.
+    // Groups the distinct classes of Object and Logic entities by source mod. `classes`
+    // counts distinct classes, not placed entities. Sorted so two hosts of the same mission
+    // send the same list; capped at 64 mods, as on the server.
     if (!is3DEN) exitWith { [] };
     private _by = createHashMap;
     private _all = all3DENEntities;

@@ -1,5 +1,4 @@
     // Is this an EEM server address?  [url] call EEM_fnc_urlValid -> bool
-    //
     // ws:// or wss://, host (letters, digits, dot, dash, brackets for IPv6),
     // optional :port and /path. Nothing else is ever handed to the extension.
     params [["_u", "", [""]]];

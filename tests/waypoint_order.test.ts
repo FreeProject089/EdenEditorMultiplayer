@@ -1,8 +1,8 @@
 'use strict';
-// 0.4.5 waypoint route order: entity.create (Waypoint) may carry `wpIndex`, the position in the
+// Waypoint route order: entity.create (Waypoint) may carry `wpIndex`, the position in the
 // route of its group at which the author inserted it. The folded state keeps a dense rank per
 // group so a resync / restore recreates the route in the author's order. Additive: a create without
-// wpIndex appends, exactly as before; the digest is untouched (a client cannot read the order back
+// wpIndex appends; the digest is untouched (a client cannot read the order back
 // reliably, see docs/SYNC.md).
 const assert = require('assert');
 import type { MakeOpOpts } from './helpers.ts';

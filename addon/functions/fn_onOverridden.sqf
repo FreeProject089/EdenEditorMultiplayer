@@ -1,11 +1,7 @@
-    // The server tells me my change lost a conflict.
-    //
+    // Tell the user their change lost a conflict ("your change to X was overridden by Y").
     //   [_m] call EEM_fnc_onOverridden       from op.overridden
-    //
-    // Before this, losing meant silence: my edit was in the log, somebody else's
-    // later edit replaced it, and the object just moved. Now: "Your change to X was
-    // overridden by Y". The state itself needs no repair: the winning op arrives as
-    // an ordinary op.broadcast. One toast per entity per 3 s.
+    // No state repair: the winning op arrives as an ordinary op.broadcast.
+    // One toast per entity per 3 s.
     params [["_m", createHashMap, [createHashMap]]];
     private _uuid = _m getOrDefault ["entityId", ""];
     private _by = _m getOrDefault ["byName", _m getOrDefault ["by", "?"]];

@@ -1,16 +1,10 @@
-    // Send this client's presence (K3): camera, selection, entity under edit.
-    //
+    // Send this client's presence: camera, selection, entity under edit.
     //   call EEM_fnc_presenceTick      from the pump, about every 0.25 s
-    //
-    // At most 4 Hz, and only ON CHANGE: a camera that moved more than half a metre
-    // or turned more than about a degree, a different selection, a different
-    // entity under edit, a new name or colour. An idle client still sends one
-    // frame every 2 s, because receivers fade a peer out after 5 s of silence
-    // (fn_presenceBuild) and an idle collaborator must not look like a departed one.
-    //
-    // The selection is not re-read every tick: the OnSelectionChange handler sets
-    // EEM_selDirty, and only then are the entities turned into uuids (capped at 64).
-    // applyBusy, not the raw counter: it resets a depth stranded by an apply that threw.
+    // At most 4 Hz and only on change (camera moved > 0.5 m or turned about a degree,
+    // selection, edited entity, name or colour). An idle client still sends every 2 s,
+    // because receivers fade a peer after 5 s of silence.
+    // The selection is re-read only when OnSelectionChange has set EEM_selDirty.
+    // applyBusy rather than the raw counter: it resets a depth stranded by an apply that threw.
     if (call EEM_fnc_applyBusy) exitWith { false };
     private _now = diag_tickTime;
     if ((_now - (missionNamespace getVariable ["EEM_presSentAt", -10])) < 0.25) exitWith { false };
@@ -27,10 +21,9 @@
         } forEach _sel;
         missionNamespace setVariable ["EEM_selUuids", _uuids];
     };
-    // Soft locks: let go of what is no longer selected (fn_lockSweep).
+    // Release soft locks on what is no longer selected.
     [_uuids] call EEM_fnc_lockSweep;
-    // get3DENCamera returns the camera OBJECT, not an array: position and
-    // direction are read from it.
+    // get3DENCamera returns the camera object, not a position.
     private _camObj = get3DENCamera;
     private _cp = getPosASL _camObj;
     private _vd = vectorDir _camObj;
@@ -59,11 +52,11 @@
     if (!_changed) exitWith { false };
     missionNamespace setVariable ["EEM_presSentAt", _now];
     missionNamespace setVariable ["EEM_presLast", [_cp, _vd, +_uuids, _editing, _name, _colHex]];
-    // Rounded before sending: the frame goes to every peer on every fan-out.
+    // Rounded to keep the frame small: it fans out to every peer.
     private _cpR = _cp apply { (round (_x * 100)) / 100 };
     private _vdR = _vd apply { (round (_x * 1000)) / 1000 };
     [_uuids, [_cpR, _vdR], _editing] call EEM_fnc_sendPresence;
-    // For the Sync check (dock, Settings): when and how often this client sent presence.
+    // Read by the Sync check (dock, Settings).
     missionNamespace setVariable ["EEM_presTxAt", _now];
     missionNamespace setVariable ["EEM_presTxCount", (missionNamespace getVariable ["EEM_presTxCount", 0]) + 1];
     true

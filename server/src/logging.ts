@@ -1,30 +1,10 @@
-// Structured logging and crash capture for the EEM server. Zero dependencies.
-//
-// WHY NOT console.log
-// ------------------
-// A server that only writes human text to stdout cannot answer the three
-// questions that matter when something breaks at 2am: what happened, in what
-// order, and with which session/client attached. So every record is a single
-// JSON object on one line, with a level, a timestamp, and a stable `event` name
-// you can grep for.
-//
-// Three sinks, all optional and all off-switchable:
-//   - console   (human line, unless EEM_LOG_JSON=1)
-//   - file      (one JSON per line, appended; rotate at 8 MiB, keep 3)
-//   - crash dir (a full dump per crash, see dumpCrash)
-//
-// PRIVACY: session and client ids are recorded because they are the only way
-// to correlate a crash with a session. Password material is never passed here,
-// and `redact()` is the belt-and-braces guard against a future caller pasting
-// one in by accident.
+// Structured logging and crash capture: one JSON record per line with a stable
+// `event` name. Sinks: console (human line unless EEM_LOG_JSON=1), file (rotated
+// at 8 MiB, keep 3), crash dumps. Session/client ids are logged; secrets go through redact().
 
-// Loaded via CJS require, so VALUES must be require, never import. Only
-// `import type` is allowed in an executable module (AGENTS.md section 3):
-// `import fs from 'node:fs'` makes Node treat the file as ESM and the require
-// from server.ts throws "Cannot use import statement outside a module".
+// Values via require, never import (AGENTS.md §3).
 const fs = require('node:fs');
 const path = require('node:path');
-// `import os = require('node:os')` is forbidden for the same reason.
 const os = require('node:os');
 
 export type Level = 'debug' | 'info' | 'warn' | 'error';
@@ -167,10 +147,8 @@ function stackOf(err: unknown): string {
 /**
  * Write a full crash dump and return its path.
  *
- * A dump is a JSON file containing the error, its stack, the process/host
- * identity, uptime, and whatever context the caller attaches (session id, last
- * op, request, ...). One file per crash, named by timestamp, so a series of
- * crashes is a series of files rather than one overwritten blob.
+ * One JSON file per crash, named by timestamp: error, stack, host identity,
+ * uptime and the caller's context.
  */
 function dumpCrash(err: unknown, context: Record<string, unknown> = {}): string {
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
@@ -209,10 +187,8 @@ let handlersInstalled = false;
 /**
  * Install process-level crash handlers. Idempotent.
  *
- * `uncaughtException` and `unhandledRejection` are not recoverable in a
- * server that owns a linear op log: continuing after an unknown throw risks
- * applying ops out of order. So this logs, dumps, and exits non-zero, and says
- * so, rather than pretending to keep running.
+ * Continuing after an unknown throw risks applying ops out of order, so these
+ * log, dump and exit non-zero.
  */
 function installCrashHandlers(getContext?: () => Record<string, unknown>): void {
   if (handlersInstalled) return;
@@ -232,10 +208,7 @@ function installCrashHandlers(getContext?: () => Record<string, unknown>): void 
     process.exit(1);
   });
 
-  // A client disconnecting mid-write is routine, not a crash: that path is
-  // handled where it happens (socket 'error' / write-after-destroy), not here.
-  // Deliberately NO second uncaughtException handler: registering a second one
-  // here would be dead code that looks like a safety net.
+  // A client disconnecting mid-write is routine and handled at the socket, not here.
 }
 
 function safe(fn?: () => Record<string, unknown>): Record<string, unknown> {

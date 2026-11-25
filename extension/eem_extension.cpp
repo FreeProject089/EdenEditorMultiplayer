@@ -155,25 +155,60 @@ static std::string jsonEscape(const std::string &in) {
         else if (ch == '\n') o += "\\n";
         else if (ch == '\r') o += "\\r";
         else if (ch == '\t') o += "\\t";
+        else if ((unsigned char)ch < 0x20) { char b[8]; sprintf_s(b, "\\u%04x", (unsigned char)ch); o += b; }
         else o += ch;
     }
     return o;
 }
 
+// Frames carry the session password, the admin token, the resume token and join codes; the traffic
+// log keeps the frame but never those values (EEM-S22).
+static void logRedact(std::string &s) {
+    static const char *keys[] = { "password", "adminToken", "resumeToken", "token", "code", "ticket" };
+    const bool errorFrame = s.find("\"kind\":\"error\"") != std::string::npos;
+    for (const char *k : keys) {
+        if (errorFrame && strcmp(k, "code") == 0) continue;   // an error code is not a secret
+        const std::string pat = std::string("\"") + k + "\"";
+        size_t at = 0;
+        while ((at = s.find(pat, at)) != std::string::npos) {
+            size_t v = at + pat.size();
+            while (v < s.size() && s[v] == ' ') v++;
+            if (v >= s.size() || s[v] != ':') { at = v; continue; }
+            v++;
+            while (v < s.size() && s[v] == ' ') v++;
+            if (v >= s.size() || s[v] != '"') { at = v; continue; }
+            v++;
+            size_t e = v;
+            while (e < s.size() && s[e] != '"') { if (s[e] == '\\' && e + 1 < s.size()) e++; e++; }
+            if (e > v) s.replace(v, e - v, "***");
+            at = v + 3;
+        }
+    }
+}
 static FILE *g_log = nullptr;
 static std::mutex g_logMu;
+static const long LOG_ROTATE_BYTES = 10L * 1024 * 1024;
 static void logLine(const char *kind, const std::string &msg) {
     std::lock_guard<std::mutex> lk(g_logMu);
+    char tmp[MAX_PATH] = {0};
+    GetTempPathA(MAX_PATH, tmp);
+    const std::string p = std::string(tmp) + "EEM_traffic.log";
     if (!g_log) {
-        char tmp[MAX_PATH] = {0};
-        GetTempPathA(MAX_PATH, tmp);
-        std::string p = std::string(tmp) + "EEM_traffic.log";
+        g_log = fopen(p.c_str(), "a");
+        if (!g_log) return;
+    }
+    // Bounded: one line per inbound frame, so a chatty server could otherwise fill the disk.
+    if (ftell(g_log) > LOG_ROTATE_BYTES) {
+        fclose(g_log);
+        const std::string old = p + ".1";
+        MoveFileExA(p.c_str(), old.c_str(), MOVEFILE_REPLACE_EXISTING);
         g_log = fopen(p.c_str(), "a");
         if (!g_log) return;
     }
     // One line per frame: strip CR/LF from payload.
     std::string one;
     for (char c : msg) { if (c != '\r' && c != '\n') one += c; }
+    logRedact(one);
     if (one.size() > 2000) one = one.substr(0, 2000) + "...[truncated]";
     fprintf(g_log, "%s %s\n", kind, one.c_str());
     fflush(g_log);
@@ -255,10 +290,9 @@ static bool pushOutbox(const std::string &s) {
     logLine("DROP", "outbox full (1000), frame kind=" + frameKind(s) + " bytes=" + std::to_string(s.size()) + " dropped");
     return false;
 }
-// A frame that asks the server for something and sat in the outbox while it was
-// unreachable is STALE: its caller timed out long ago. Replaying it at the next
-// reconnect created a session 11 minutes after the click (measured 2026-10-04).
-// ui.open/ui.query: 5 s ; session.create/session.join: 10 s.
+// A request that sat in the outbox while the server was unreachable is stale: its caller gave up
+// long ago, and replaying it created a session minutes after the click (AGENTS.md 4.21).
+// ui.open/ui.query: 5 s; session.create/session.join: 10 s.
 static bool isStaleUiOpen(const std::string &f, std::chrono::steady_clock::time_point t) {
     if (f.size() > 8192) return false;
     auto age = std::chrono::steady_clock::now() - t;
@@ -285,8 +319,8 @@ static std::string trimQ(const std::string &s) {
 }
 
 static bool parseUrl(const std::string &urlIn, Config &c) {
-    // ws://host[:port][/path] only in v1. Tolerant: trims wrapping quotes /
-    // whitespace (ENGINE-VERIFIED 2026-09-27: array-args arrive decorated).
+    // ws:// or wss://host[:port][/path]. Wrapping quotes and whitespace are trimmed: Arma passes
+    // array arguments decorated.
     std::string url = trimQ(urlIn);
     const std::string pre = "ws://", pres = "wss://";
     std::string rest;
@@ -318,10 +352,7 @@ static bool sendAll(SOCKET s, const char *buf, int len) {
     return true;
 }
 
-// recv exactly len bytes; aborts when runFlag clears. Returns false on error/stop.
-// runFlag: true = keep running (g_run). NOTE: an earlier revision checked
-// `if (stopFlag.load()) return false` — inverted semantics that failed every
-// receive instantly. The flag means RUN, so absence of it must abort.
+// recv exactly len bytes; false on error, or as soon as runFlag (g_run: true = keep running) clears.
 static bool recvAll(SOCKET s, char *buf, int len, const std::atomic<bool> &runFlag) {
     int got = 0;
     while (got < len) {
@@ -381,6 +412,11 @@ static bool wsRecvText(SOCKET s, std::string &out, const std::atomic<bool> &runF
             for (int i = 0; i < 8; i++) len = (len << 8) | e[i];
         }
         if (len > 8 * 1024 * 1024) return false;
+        // RFC 6455 5.5: control frames are final and carry <= 125 bytes.
+        if ((opcode & 0x8) && (len > 125 || !(h[0] & 0x80))) return false;
+        // The 8 MiB cap is on the whole message, not per frame: a server sending endless
+        // non-final fragments would otherwise grow `out` until bad_alloc aborts the game (EEM-S20).
+        if ((opcode == 0x1 || opcode == 0x0) && out.size() + (size_t)len > 8u * 1024 * 1024) return false;
         uint8_t mask[4] = {0,0,0,0};
         if (masked && !recvAll(s, (char*)mask, 4, runFlag)) return false;
         std::string chunk;
@@ -399,10 +435,8 @@ static bool wsRecvText(SOCKET s, std::string &out, const std::atomic<bool> &runF
             for (size_t i = 0; i < chunk.size(); i++) chunk[i] ^= ((char*)&pm)[i % 4];
             pong += chunk;
             sendAll(s, pong.data(), (int)pong.size());
-            // Return (empty out) when no data message is half-received: the caller must
-            // get back to its outbox flush. Looping here waited for the NEXT data frame
-            // and stalled every outbound frame behind an idle socket (measured
-            // 2026-10-06: a session.join queued after our 25 s ping's pong never left).
+            // Return when no data message is half-received: the caller must get back to its
+            // outbox flush, or outbound frames wait behind an idle socket.
             if (out.empty()) return true;
             continue;
         }
@@ -527,7 +561,7 @@ static int tlsRecv(TlsConn *c, std::string &out, int waitMs) {
 
 static std::mutex g_workerMu;   // held for the whole life of a worker: one socket at a time
 // ============================================================================
-// Mission files (0.4.8) - docs/PROTOCOL.md "Mission files"
+// Mission files - docs/PROTOCOL.md "Mission files"
 // ============================================================================
 // The extension is the component that touches the disk: it binds ONE saved mission folder, watches it
 // (every 2 s: mtime + size, then SHA-256 once a change has been stable for two scans), uploads local
@@ -550,7 +584,7 @@ struct Jv {
     bool flag(const char *k) const { const Jv *v = get(k); return v && v->t == Bool && v->b; }
 };
 struct JParser {
-    const std::string &s; size_t i = 0; int depth = 0; bool bad = false;
+    const std::string &s; size_t i = 0; int depth = 0; size_t nodes = 0; bool bad = false;
     explicit JParser(const std::string &x) : s(x) {}
     void ws() { while (i < s.size() && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r')) i++; }
     static void utf8(std::string &o, unsigned cp) {
@@ -580,7 +614,7 @@ struct JParser {
                 case 'b': o += '\b'; break; case 'f': o += '\f'; break; case 'n': o += '\n'; break;
                 case 'r': o += '\r'; break; case 't': o += '\t'; break;
                 case 'u': { unsigned v; if (!hex4(v)) return false;
-                    if (v >= 0xD800 && v < 0xDC00 && i + 6 <= s.size() && s[i] == '\\' && s[i + 1] == 'u') { i += 2; unsigned w; if (!hex4(w)) return false; v = 0x10000 + ((v - 0xD800) << 10) + (w - 0xDC00); }
+                    if (v >= 0xD800 && v < 0xDC00 && i + 6 <= s.size() && s[i] == '\\' && s[i + 1] == 'u') { i += 2; unsigned w; if (!hex4(w)) return false; v = (w >= 0xDC00 && w < 0xE000) ? 0x10000 + ((v - 0xD800) << 10) + (w - 0xDC00) : 0xFFFD; }
                     utf8(o, v); break; }
                 default: return false;
             }
@@ -588,7 +622,9 @@ struct JParser {
         return false;
     }
     bool value(Jv &v) {
-        if (++depth > 32) { bad = true; return false; }
+        // Depth and node budget: a Jv is ~100 bytes, so an 8 MiB frame of "0," would otherwise
+        // become ~400 MB of nodes (EEM-S21). No legitimate mfile frame comes near 200 000 values.
+        if (++depth > 32 || ++nodes > 200000) { bad = true; return false; }
         ws();
         bool ok = false;
         if (i >= s.size()) ok = false;
@@ -729,6 +765,7 @@ struct MfDown { std::string key, path, sha, data; size_t n = 1, next = 0; bool f
 
 static std::mutex g_mfQMu;                      // guards the three queues below and g_mfStatus
 static std::deque<std::string> g_mfFrames;      // inbound mfile.* frames (socket worker -> mfile thread)
+static size_t g_mfFrameBytes = 0;               // bytes held in g_mfFrames (bounded: EEM-S21)
 static std::deque<std::vector<std::string>> g_mfCmds;   // commands (game thread -> mfile thread)
 static std::string g_mfStatus = "off|0|0|0|-|-|0|0|-|0";
 static std::condition_variable g_mfCv;
@@ -836,11 +873,14 @@ static bool mkdirsUnder(const std::wstring &dirAbs) {
 // Copy (keep=true) or move the local file into .eem-backup\<stamp>\<rel>.
 static bool mfBackup(const std::string &rel, bool keep) {
     std::wstring src = mfAbs(rel);
-    std::wstring dst = m_folder + L"\\.eem-backup\\" + widen(stampNow()) + L"\\" + widen(rel);
+    // One folder per backup (stamp + counter): two backups of one path in the same second must not
+    // overwrite each other, or the older local version is lost (EEM-S24).
+    static unsigned seq = 0;
+    std::wstring dst = m_folder + L"\\.eem-backup\\" + widen(stampNow()) + L"-" + std::to_wstring(++seq) + L"\\" + widen(rel);
     for (auto &c : dst) if (c == L'/') c = L'\\';
     std::wstring dir = dst.substr(0, dst.find_last_of(L'\\'));
     if (!mkdirsUnder(dir)) return false;
-    BOOL ok = keep ? CopyFileW(src.c_str(), dst.c_str(), FALSE) : MoveFileExW(src.c_str(), dst.c_str(), MOVEFILE_COPY_ALLOWED | MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+    BOOL ok = keep ? CopyFileW(src.c_str(), dst.c_str(), TRUE) : MoveFileExW(src.c_str(), dst.c_str(), MOVEFILE_COPY_ALLOWED | MOVEFILE_WRITE_THROUGH);
     if (ok) m_backups++;
     return ok != 0;
 }
@@ -1145,6 +1185,8 @@ static void mfApplyEntry(const Jv &e) {
     r.deleted = e.flag("deleted"); r.conflicted = e.flag("conflicted"); r.code = v.code;
     const Jv *cw = e.get("conflictWith");
     if (cw && cw->t == Jv::Arr) for (auto &x : cw->a) if (x.t == Jv::Str) r.conflictWith += (r.conflictWith.empty() ? "" : ", ") + x.s;
+    // The sha is echoed back into outbound JSON unescaped: lowercase hex only.
+    if (r.sha.find_first_not_of("0123456789abcdef") != std::string::npos) r.sha.clear();
     if (r.sha.size() != 64 && !r.deleted) return;
     m_remote[v.key] = r;
 }
@@ -1348,7 +1390,7 @@ static void mfThread() {
         {
             std::unique_lock<std::mutex> lk(g_mfQMu);
             g_mfCv.wait_for(lk, std::chrono::milliseconds(250), [] { return !g_mfFrames.empty() || !g_mfCmds.empty(); });
-            frames.swap(g_mfFrames); cmds.swap(g_mfCmds);
+            frames.swap(g_mfFrames); cmds.swap(g_mfCmds); g_mfFrameBytes = 0;
         }
         for (auto &c : cmds) {
             if (c.empty()) continue;
@@ -1445,8 +1487,8 @@ static bool mfIntercept(const std::string &msg) {
     mfEnsureThread();
     {
         std::lock_guard<std::mutex> lk(g_mfQMu);
-        if (g_mfFrames.size() < 4096) g_mfFrames.push_back(msg);
-        else logLine("DROP", "mfile frame queue full");
+        if (g_mfFrames.size() < 4096 && g_mfFrameBytes + msg.size() <= 64u * 1024 * 1024) { g_mfFrames.push_back(msg); g_mfFrameBytes += msg.size(); }
+        else logLine("DROP", "mfile frame queue full bytes=" + std::to_string(msg.size()));
     }
     g_mfCv.notify_all();
     // A short trace only: a data frame carries up to 171 KiB of base64.
@@ -1629,9 +1671,8 @@ static void workerMain(unsigned gen) {
             if (drop || !live()) break;
             if (!tc && std::chrono::steady_clock::now() - lastPing > std::chrono::seconds(25)) {
                 lastPing = std::chrono::steady_clock::now();
-                // Masked empty ping (RFC6455 §5.3: client MUST mask; an
-                // unmasked ping got this connection killed by the server —
-                // ENGINE-VERIFIED 2026-09-27 via 'unmasked-client-frame').
+                // Masked empty ping: a client frame must be masked (RFC 6455 5.3), the
+                // server closes the connection on an unmasked one.
                 uint32_t pm2 = xrnd();
                 char ping[6] = {(char)0x89, (char)0x80,
                     (char)(pm2 & 0xFF), (char)((pm2 >> 8) & 0xFF),
@@ -2940,16 +2981,29 @@ __declspec(dllexport) int __stdcall RVExtensionArgs(char *output, int outputSize
           logLine("DBG", dbg); }
         Config c;
         if (!parseUrl(arg(0), c)) { copyOut(output, outputSize, "bad url (want ws://host:port/path or wss://host/path)"); return 2; }
-        // ENGINE-VERIFIED: array-args arrive quoted — trim all identity fields
-        // or the server echoes quoted ids and own-op matching breaks (echo loop).
+        // Array arguments arrive quoted: untrimmed ids come back quoted from the server and
+        // own-op matching breaks (echo loop).
         c.sessionId = trimQ(arg(1)); c.clientId = trimQ(arg(2)); c.name = trimQ(arg(3));
         ensureWSA();
         g_run.store(false);
         g_gen.fetch_add(1);
         g_wsUp.store(false);
         { std::lock_guard<std::mutex> lk(g_mu);
+          // The outbox survives a reconnect to the same server. On a switch to another server, frames
+          // that waited for the old one (ops, file chunks, a join with its password) are dropped (EEM-S23);
+          // only those queued in the last 2 s, i.e. by the script that is calling connect now, are kept.
+          if (!g_cfg.host.empty() && (g_cfg.host != c.host || g_cfg.port != c.port || g_cfg.tls != c.tls || g_cfg.path != c.path)) {
+              const auto now = std::chrono::steady_clock::now();
+              std::deque<std::string> keep; std::deque<std::chrono::steady_clock::time_point> keepT;
+              for (size_t i = 0; i < g_outbox.size(); i++) {
+                  const auto t = i < g_outboxT.size() ? g_outboxT[i] : now;
+                  if (now - t <= std::chrono::seconds(2)) { keep.push_back(g_outbox[i]); keepT.push_back(t); }
+              }
+              if (keep.size() != g_outbox.size()) logLine("DROP", "server changed, " + std::to_string(g_outbox.size() - keep.size()) + " queued frame(s) for the old server dropped");
+              g_outbox.swap(keep); g_outboxT.swap(keepT);
+          }
           g_cfg = c; g_inbox.clear(); g_inboxBytes = 0; g_ckEnds.clear(); g_ckIdx = 0;
-          g_joinFrame.clear(); g_resumeToken.clear(); /* keep outbox across reconnects */ }
+          g_joinFrame.clear(); g_resumeToken.clear(); }
         mfCmd({"reset"});
         g_run.store(true);
         { unsigned gen = g_gen.load(); std::thread(workerMain, gen).detach(); }
@@ -2958,14 +3012,10 @@ __declspec(dllexport) int __stdcall RVExtensionArgs(char *output, int outputSize
         return 0;
     }
     if (fn == "poll") {
-        // The output buffer is outputSize bytes INCLUDING the terminator. The old
-        // code popped frames while `bytes < 9000` (so the first frame was taken
-        // whole however large it was and the last could overshoot), then copyOut
-        // cut the joined array at the buffer size: the cut frames were already
-        // popped, i.e. lost, and the SQF parser turned the cut JSON into a
-        // shorter valid-looking array. Now: a frame is popped only if it FITS,
-        // and one that can never fit is handed out in chunks and popped only
-        // after its last chunk.
+        // The output buffer is outputSize bytes including the terminator. A frame is popped only
+        // if it fits; one that can never fit is handed out in ext.chunk parts and popped after
+        // its last part. Cutting the joined array instead lost frames and gave SQF a shorter,
+        // valid-looking array.
         size_t budget = outputSize > 64 ? (size_t)outputSize - 2 : 0;
         std::string arr = "[";
         size_t used = 2;  // the two brackets
@@ -3042,20 +3092,16 @@ __declspec(dllexport) int __stdcall RVExtensionArgs(char *output, int outputSize
     }
     if (fn == "send") {
         if (argc < 1) { copyOut(output, outputSize, "usage: send json"); return 1; }
-        // ENGINE-VERIFIED: Arma marshals string args SQF-literal-style —
-        // wrapped in "..." with inner quotes DOUBLED ("{""v"":1}"). Unwrap to
-        // raw JSON, otherwise the server rejects every frame (bad-json) and
-        // NO Eden submission ever lands. (The return path needs no inverse:
-        // output buffers arrive verbatim, proven by live op.decode.)
+        // Arma passes string arguments SQF-literal style: wrapped in "..." with inner quotes
+        // doubled ("{""v"":1}"). Unwrap to raw JSON or the server answers bad-json to every
+        // frame. The output buffer needs no inverse: SQF receives it verbatim.
         std::string frame = arg(0);
         if (frame.size() >= 2 && frame.front() == '"' && frame.back() == '"') {
             std::string un;
             std::string inner = frame.substr(1, frame.size() - 2);
             for (size_t i = 0; i < inner.size(); i++) {
                 if (inner[i] == '"' && i + 1 < inner.size() && inner[i+1] == '"') { un += '"'; i++; }
-                // Only a doubled quote collapses. A JSON \" arrives as \"" and must come out
-                // as \" : the old branch that ate the backslash broke every frame with a
-                // quote inside a string (bad-json, 2026-10-20).
+                // Only a doubled quote collapses: a JSON \" arrives as \"" and must stay \".
                 else un += inner[i];
             }
             frame = un;
@@ -3126,7 +3172,7 @@ __declspec(dllexport) int __stdcall RVExtensionArgs(char *output, int outputSize
     if (fn == "server.status") { copyOut(output, outputSize, srvStatus()); return 0; }
     if (fn == "server.token") { std::string t = srvToken(); copyOut(output, outputSize, t.empty() ? "error:no-token" : t); return 0; }
     if (fn == "server.addrs") { copyOut(output, outputSize, srvAddrs()); return 0; }
-    // ---- mission files (0.4.8) ----
+    // ---- mission files ----
     if (fn == "mfile.bind") {
         // [missionName, worldName, profileName, getMissionPath "", isHost 0|1]
         if (argc < 5) { copyOut(output, outputSize, "usage: mfile.bind name world profile missionPath isHost"); return 1; }

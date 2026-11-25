@@ -1,10 +1,7 @@
-    // Desync auto-heal, step 2: a page of the server's per-entity digests.
-    //
-    //   [_m] call EEM_fnc_healOnDigests      from sync.digests.page
-    //
-    // Collects pages until `done`, then compares with this client's own digests
-    // (healLocal). Divergent or missing-here ids are fetched; ids here but not on
-    // the server are the "extra" list, handled in healFinish.
+    // Desync heal, step 2: a page of the server's per-entity digests (sync.digests.page).
+    //   [_m] call EEM_fnc_healOnDigests
+    // Collects pages until `done`, then compares with healLocal. Divergent or missing ids
+    // are fetched; ids only present here become the "extra" list for healFinish.
     params [["_m", createHashMap, [createHashMap]]];
     private _st = missionNamespace getVariable ["EEM_heal", createHashMap];
     private _sid = missionNamespace getVariable ["EEM_sessionId", ""];
@@ -42,8 +39,7 @@
         ["EEM", "send", [([createHashMapFromArray [["v", 1], ["kind", "sync.digests"], ["sessionId", _sid], ["revision", _rev], ["offset", _next], ["limit", 200], ["attrs", _attrs]]] call EEM_fnc_msgToJson)]] call EEM_fnc_extCall;
         true
     };
-    // Last page. The client must still be AT the revision the digests describe:
-    // an op applied in between would make a perfectly good entity look divergent.
+    // Last page. Abort if an op was applied meanwhile: the digests would no longer match.
     if ((missionNamespace getVariable ["EEM_lastApplied", 0]) != _rev) exitWith {
         diag_log text format ["[EEM] heal: aborted, client moved on (rev %1 -> %2); the next verify retries", _rev, missionNamespace getVariable ["EEM_lastApplied", 0]];
         _st set ["busy", false];
@@ -56,7 +52,7 @@
     {
         if (!(_x in _srv)) then { _extra pushBack _x; };
     } forEach (keys _local);
-    // Entities this client has an own op on may be creates still in flight: kept.
+    // An entity with an own op may be a create still in flight: keep it.
     {
         private _ex = _x;
         private _own = false;

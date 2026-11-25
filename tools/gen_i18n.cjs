@@ -1,28 +1,6 @@
-// Generate the translation artefacts from i18n/strings.json.
-//
-//   node tools/gen_i18n.cjs
-//
-// WHY A GENERATOR, AND WHY IT LOOKS LIKE gen_theme.cjs
-// ------------------------------------------------------
-// SQF cannot read JSON at runtime, and the Eden dialog needs the strings while it
-// is being built, with no filesystem. So the table has to be generated into a
-// CfgFunction exactly the way the palette is.
-//
-// The same two mistakes are available here, and both were made while writing it:
-//
-//   * One map per language, generated twice. 90 entries instead of 45, and the
-//     two copies can disagree. Instead ONE map is emitted, keyed
-//     "<lang>.<key>", and the lookup picks the active language, falls back to
-//     English, then to the key itself. A missing translation shows the key,
-//     which is debuggable; a missing map shows nothing at all.
-//   * A placeholder that differs between translations. "%1 op(s)" translated as
-//     "%1 operation(s)" is fine; "op(s) : %1" is not, and the failure is a
-//     format ["", ...] error at runtime with no line number. tools/i18n.test.mjs
-//     compares the placeholder SETS, so that is caught before it ships.
-//
-// OUTPUTS (both committed, so a normal build needs no step):
-//   addon/functions/fn_tr.sqf   ["some.key"] call EEM_fnc_tr
-//   launcher/src/i18n.js        t('some.key')  and  t('some.key', a, b)
+// Generate the translation tables from i18n/strings.json: node tools/gen_i18n.cjs
+// SQF cannot read JSON, so one map keyed "<lang>.<key>" is emitted (fallback: English,
+// then the key). Outputs (committed): addon/functions/fn_tr.sqf, launcher/src/i18n.js.
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -59,10 +37,7 @@ for (const l of LANGS) {
     if (!base.has(k)) throw new Error(`${l}.${k} has no English counterpart`);
   }
 }
-// ...and the other direction, which the loop above does not cover and which
-// crashed the placeholder check below with a bare "cannot read properties of
-// undefined". Both directions matter: a key present only in English means the
-// French build silently falls back for that one string.
+// ...and the other direction: a key only English has would silently fall back.
 for (const l of LANGS.filter((x) => x !== 'en')) {
   const have = new Set(tables[l].map(([k]) => k));
   const missing = [...base].filter((k) => !have.has(k));
@@ -71,8 +46,7 @@ for (const l of LANGS.filter((x) => x !== 'en')) {
   }
 }
 
-// Placeholder parity, checked HERE as well as in the test, because a generator
-// that can produce a broken file should refuse to.
+// Placeholder parity: a mismatch is a runtime format error with no line number.
 for (const [k, v] of tables.en) {
   const want = placeholders(v);
   for (const l of LANGS.filter((x) => x !== 'en')) {
@@ -84,35 +58,12 @@ for (const [k, v] of tables.en) {
 }
 
 // ------------------------------------------------------------------ SQF
-// A createHashMap literal is the cheapest lookup SQF has and cannot go stale.
-// One entry per line, trailing comma on all but the last: the file is read line
-// by line, and a missing comma is a syntax error that kills the whole function.
+// One entry per line, a comma on all but the last: one syntax error kills the
+// whole function. No `params`: an 11-element params left _lang unbound in the
+// engine, so arguments are read from _this by index (AGENTS.md §4.7).
 //
-// NO `params` STATEMENT, DELIBERATELY.
-//
-// The obvious form is
-//     params ["_key", "_arg1", ... "_arg9", "_lang"];
-// and it fails at runtime. The CfgFunctions preprocessor compiles the file
-// differently from how it is written on disk - comment lines are consumed, so
-// the line numbers in an error do not match the source - and an 11-element
-// params left _lang unbound, giving:
-//
-//     Error Variable indfinie dans une expression: _lang
-//     File eem\functions\fn_tr.sqf..., line 18
-//
-// which cost a full engine run to read. Reading `this` by index has no such
-// boundary to disagree about, and it is also how the rest of this repo handles
-// the same problem. Nine arguments is the most any string in the table uses.
-//
-// WHAT THE SQF TABLE DOES NOT CARRY
-// launcher.*  the launcher is a browser page; launcher/src/i18n.js is its only
-//             consumer, and 236 keys x 2 languages of dead weight would be built
-//             into the HashMap of every Eden session.
-// panel.*     the in-game page has its own table (embedded by gen_panel.cjs), so a
-//             panel.* key reaches SQF only when an .sqf file (or config.cpp) names
-//             it literally - panel.msg.*, panel.fb.*, panel.state.*. Derived from
-//             the sources, not listed, so a new SQF use is picked up and a removed
-//             one drops out. tools/i18n.test.mjs applies the same rule.
+// Not in the SQF table: launcher.* (only the browser reads it) and panel.* keys
+// that no .sqf or config.cpp names literally. tools/i18n.test.mjs uses the same rule.
 const sqfSources = [];
 {
   const dirs = [path.join(ROOT, 'addon', 'functions'), path.join(ROOT, 'addon', 'scripts')];
@@ -195,9 +146,7 @@ fs.mkdirSync(path.dirname(OUT_SQF), { recursive: true });
 fs.writeFileSync(OUT_SQF, sqf, 'utf8');
 
 // ------------------------------------------------------------------- JS
-// The launcher has the opposite problem: it CAN read the file, but it is bundled
-// from TypeScript and should not reach for the filesystem at runtime. The same
-// table is emitted, so both surfaces are provably in sync by the test.
+// The launcher gets the same table, so it never reads the filesystem at runtime.
 const js = [
   '// GENERATED FILE - do not edit.',
   '// Source: i18n/strings.json   Regenerate: node tools/gen_i18n.cjs',

@@ -1,6 +1,5 @@
-    // Mission files (0.4.8): a session.state was accepted (not detached): note whether I am the
-    // host (the host's folder name becomes the session's mission name) and bind the folder.
-    //
+    // Mission files: on an accepted session.state, note whether I am the host (whose folder
+    // name becomes the session's mission name) and bind the folder.
     //   [msg] call EEM_fnc_mfileOnJoin  ->  bool
     params [["_m", createHashMap, [createHashMap]]];
     private _me = "";

@@ -10,7 +10,7 @@
 //   --skip-nsis  --skip-msi  --skip-bi  --skip-linux  --skip-win  --skip-zip     passed to tools/build_all.cjs
 //                     (bi = the BetterInstaller setup, dist/EEM-<v>-installer.exe; first build needs git + Rust/cargo)
 //   --skip-tauri      keep dist/tauri (do not rebuild the Tauri desktop app: first build needs Rust + cargo-tauri, see docs/LAUNCHER.md)
-//   --sea-app         ship the old Node single executable EEM.exe instead of the Tauri app (fallback; implies --skip-tauri)
+//   --sea-app         ship the Node single executable EEM.exe instead of the Tauri app (fallback; implies --skip-tauri)
 //   --skip-workshop   do not assemble build/@EEM-workshop (lean) and build/@EEM-workshop-full
 //   --skip-verify     do not run tools/verify_release.cjs (the install/uninstall + WSL checks)
 //   --no-wsl          verify without the Linux/WSL part
@@ -104,7 +104,7 @@ function pythonCmd() {
 }
 function git(a) { const r = sh('git', a); return r.ok ? r.out.trim() : null; }
 
-// Every version needs docs/releases/v<V>.md and .fr.md (AGENTS.md section 8). Missing = the release stops,
+// Every version needs docs/releases/v<V>.md and .fr.md (AGENTS.md §8). Missing = the release stops,
 // unless --allow-missing-notes, which only warns. A draft still carries its template placeholders: warn.
 function notesCheck(v) {
   const files = ['v' + v + '.md', 'v' + v + '.fr.md'].map((n) => path.join(root, 'docs', 'releases', n));

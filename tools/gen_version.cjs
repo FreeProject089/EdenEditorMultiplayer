@@ -1,15 +1,9 @@
 'use strict';
 // Write version.json's numbers into the four places that need them.
 //
-// The point is not to be tidy, it is to make a version bump a one-line diff in
-// one file. Before this, `versionStr`, `EEM_VERSION`, `SERVER_VERSION` and
-// `LAUNCHER_VERSION` were four literals in four languages, and a release meant
-// finding all four by hand - which is why the dialog could print an addon
-// version that disagreed with the server it was talking to.
-//
-// Every rewrite is checked: if the expected pattern is not found, this exits
-// non-zero rather than writing a file it did not fully understand. A generator
-// that silently no-ops on a rename is the same bug as a silent no-op in SQF.
+// A version bump is a one-line diff in version.json. Every rewrite is checked:
+// if the expected pattern is missing, this exits non-zero instead of silently
+// doing nothing.
 const fs = require('fs');
 const path = require('path');
 
@@ -65,8 +59,7 @@ patch(
   'LAUNCHER_VERSION'
 );
 
-// 5. the label, in the i18n source, because "addon v%1" is what the About tab
-//    printed and it read like a third-party dependency's version line.
+// 5. the label, in the i18n source
 const stringsPath = path.join(root, 'i18n', 'strings.json');
 const s = JSON.parse(fs.readFileSync(stringsPath, 'utf8'));
 for (const lang of ['en', 'fr']) {
@@ -79,10 +72,8 @@ fs.writeFileSync(stringsPath, JSON.stringify(s, null, 2) + '\n');
 
 console.log(`gen_version: addon ${v.addon} | server ${v.server} | launcher ${v.launcher} | protocol v${v.protocol}`);
 
-// 6. The generated artefacts that embed a version or the label. The panel prints
-//    "EEM Addon <version>" from version.json, and fn_tr.sqf carries the label, so
-//    a bump that stopped at step 5 would leave both stale until somebody noticed
-//    the title reading the old number. Chained here so a bump is one command.
+// 6. the generated artefacts that embed a version or the label (the panel and
+//    fn_tr.sqf), so a bump is one command.
 const { execFileSync } = require('child_process');
 for (const gen of ['gen_i18n.cjs', 'gen_panel.cjs']) {
   const p = path.join(__dirname, gen);

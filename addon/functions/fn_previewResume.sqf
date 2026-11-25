@@ -1,22 +1,11 @@
-    // The return-from-preview decision (UNSCHEDULED: called through fn_previewEnsure).
-    //
+    // Decide how to bring EEM back after an Eden preview (AGENTS.md §4.26). Unscheduled, called
+    // through fn_previewEnsure.
     //   [source] call EEM_fnc_previewResume  ->  true when something was re-armed
     //
-    // Measured in the RPT of 0.4.8 (two players, 2026-11-18): after Play, the preview mission
-    // ran preInit in a FRESH namespace; back in Eden nothing of EEM ran (no init3DEN line, the
-    // EachFrame pump and every spawned loop were gone, EEM_connected read false), while the
-    // extension's socket was still in the session. The Connect click that followed opened
-    // listen mode and that is what dropped the session. Whether the Eden namespace is wiped or
-    // is the preview's own is not distinguishable from that log; both are handled here:
-    //
-    //   Eden runtime present (EEM_edenInitAt set in THIS namespace)
-    //     - no preview seen  -> nothing (the hot path of every dock click; nothing logged)
-    //     - preview seen     -> light resume: re-baseline (entity handles are new), rejoin on
-    //                           the same socket when not joined, verify once the inbox is drained
-    //   Eden runtime absent (init3DEN did not run in this namespace)
-    //     - a mirrored record or a preview flag -> full resume: init3DEN again in resume
-    //       mode (fn_previewRestore puts the session back, the transport is kept if it is up)
-    //     - neither -> nothing; Eden's own init event will run init3DEN
+    //   runtime alive, no preview seen   -> nothing (hot path of every dock click)
+    //   runtime alive, preview seen      -> re-baseline, rejoin on the same socket if needed, verify
+    //   runtime gone, record or flag     -> run init3DEN again in resume mode
+    //   runtime gone, neither            -> nothing; Eden's own init event runs init3DEN
     params [["_src", "?", [""]]];
     private _init = missionNamespace getVariable ["EEM_edenInitAt", -1];
     private _flag = (uiNamespace getVariable ["EEM_previewActive", false]) isEqualTo true;
@@ -28,9 +17,8 @@
     private _rs = createHashMap;
     if (!(_r isEqualType createHashMap)) then { _r = createHashMap; };
     _hasRec = (count _r) > 0;
-    // A marker is not proof of a live runtime: a namespace kept across a preview may hold it while
-    // its frame handler is gone. Live = the marker AND (the pump beat in the last 5 s, or the
-    // marker itself is under 5 s old: init3DEN just ran and the pump has not beaten yet).
+    // The init marker alone is not proof: a namespace kept across a preview may hold it after its
+    // frame handler died. Alive = marker plus a pump beat in the last 5 s (or a marker under 5 s old).
     if (_init isEqualType 0) then { _live = (_init >= 0) && {(((diag_tickTime - (uiNamespace getVariable ["EEM_pumpBeat", -100])) < 5) || {((diag_tickTime - _init) < 5)})}; };
     if ((_init isEqualType 0) && {(_init >= 0)} && {!_live}) then {
         diag_log text format ["[EEM] preview: %1 finds an init marker but a silent pump (last beat %2 s ago): the runtime is treated as gone", _src, round (diag_tickTime - (uiNamespace getVariable ["EEM_pumpBeat", -100]))];
@@ -61,7 +49,9 @@
         diag_log "[EEM] preview: dock loaded without a preview flag, left to Eden's init event";
         false
     };
-    _rs = _r;
+    // A shallow copy: hashmaps are references, and the mirrored record must not pick up
+    // this call's keys.
+    { _rs set [_x, _y]; } forEach _r;
     _rs set ["src", _src];
     _rs set ["previewSeen", _flag];
     uiNamespace setVariable ["EEM_resumeNow", _rs];

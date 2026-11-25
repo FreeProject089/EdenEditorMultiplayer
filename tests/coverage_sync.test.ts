@@ -1,5 +1,5 @@
 'use strict';
-// 0.4.4 sync coverage: mission attributes that are arrays (date, time) or nested lists,
+// Sync coverage: mission attributes that are arrays (date, time) or nested lists,
 // every mission section, waypoint type changes (entity.type waypointType) and waypoint links,
 // through the real server on real sockets. Additive protocol: v:1 unchanged.
 const assert = require('assert');

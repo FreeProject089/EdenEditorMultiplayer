@@ -1,20 +1,14 @@
-    // "Merge my copy back", and the explicit merges of the Branch page.
-    //
-    //   ["fail"] call EEM_fnc_dockMerge             my branch -> the branch I came from (or main);
-    //                                               refuses on conflict and lists them
-    //   ["ours"] / ["theirs"] call ...              resolve the merge that was just refused:
-    //                                               ours = the target keeps its version of each
-    //                                               conflicting object, theirs = my copy wins
-    //   [from, into, strategy] call ...             an explicit merge (Branch page, Merge into...)
-    //
-    // The verdict is a server frame (branch.merged / branch.mergeFailed); fn_dockTap turns it
-    // into a clear summary. Who may merge into what is the SERVER's decision (main: host/admin).
+    // Requests a branch merge; the server decides permissions and fn_dockTap reports the verdict.
+    //   ["fail"]                 my branch into the one I came from (or main), refuse on conflict
+    //   ["ours"] / ["theirs"]    retry the last refused merge keeping the target's / my version
+    //   [from, into, strategy]   explicit merge from the Branch page
     private _from = "";
     private _into = "";
     private _strat = "fail";
     private _mine = false;
     private _cur = missionNamespace getVariable ["EEM_branch", "main"];
     private _pend = missionNamespace getVariable ["EEM_dockPending", []];
+    private _noPend = false;
     if ((count _this) >= 3) then {
         _from = _this select 0;
         _into = _this select 1;
@@ -22,11 +16,13 @@
     } else {
         _strat = _this param [0, "fail", [""]];
         if (_strat != "fail") then {
-            if ((count _pend) != 2) exitWith {
-                ["There is no refused merge to resolve", 1] call EEM_fnc_dockNote;
+            // A flag, not exitWith: exitWith would only leave this inner block.
+            if ((count _pend) == 2) then {
+                _from = _pend select 0;
+                _into = _pend select 1;
+            } else {
+                _noPend = true;
             };
-            _from = _pend select 0;
-            _into = _pend select 1;
         } else {
             _from = _cur;
             _into = missionNamespace getVariable ["EEM_dockFrom", "main"];
@@ -34,7 +30,12 @@
         };
         _mine = (_from == _cur);
     };
-    if (_from == "") exitWith { false };
+    if (_noPend) exitWith {
+        diag_log text format ["[EEM] dockMerge: %1 asked with no refused merge pending", _strat];
+        ["There is no refused merge to resolve", 1] call EEM_fnc_dockNote;
+        false
+    };
+    if (_from == "") exitWith { diag_log "[EEM] dockMerge: no source branch, nothing sent"; false };
     if (_from == "main") exitWith {
         ["You are on main: there is no copy to merge. Click Work on my own copy first", 1] call EEM_fnc_dockNote;
         false

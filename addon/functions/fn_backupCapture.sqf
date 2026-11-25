@@ -1,10 +1,7 @@
-    // One compact record of the current scene, for a local backup.
-    //
+    // Compact record of the current scene for a local backup.
     //   [] call EEM_fnc_backupCapture  ->  [[class, position, rotation, name], ...]
-    //
-    // Objects only (all3DENEntities index 0, AGENTS 4.20), at most 1500 of them:
-    // the record lives in the profile, so it is bounded on purpose. backupNow
-    // stores the real object count next to the captured count, so a cut is visible.
+    // Objects only (all3DENEntities index 0, AGENTS.md §4.20), at most 1500: the
+    // record lives in the profile. backupNow stores the real count so a cut is visible.
     private _out = [];
     private _all = [];
     private _objs = [];

@@ -1,37 +1,16 @@
-    // The page's whole vocabulary, in one place, checked by name.
-    //
-    //   [_name, _args] call EEM_fnc_panelCall   -> a HashMap (or a value) that is
-    //                                              sent back as the call's answer
-    //
-    // This is NOT a place where the page is trusted. Anyone who can run
-    // JavaScript in the page can call every name below with any arguments, so
-    // each handler re-checks the types it reads, validates what it forwards,
-    // and asks the SERVER for anything that matters: the server decides. The
-    // server is the authority (AGENTS 2); the page only expresses an intent.
-    //
-    // A name that is not in this switch is answered with {ok:false,
-    // error:"unknown-method"} and logged. Nothing here reaches the engine
-    // through a string built from page text: the few values that become part of
-    // a message go through EEM_fnc_valToJson, which escapes them.
-    //
-    // Two vocabularies live here.
-    //   * The plain ones (connect, verify, copy, view, close, query ...): one small
-    //     handler each, below.
-    //   * K5, the actions of the panel's views (lobby.*, branch.*, snapshot.*,
-    //     identity.set, content.missing, camera.goto, console.open). Each takes ONE
-    //     HashMap and answers {ok:true,data} or {ok:false,error,message}; the page
-    //     shows the message as it is. The work is done by EEM_fnc_act*, owned by
-    //     the addon core; EEM_fnc_panelAct calls them and answers "not-implemented"
-    //     for one that does not exist, so a missing function is a visible error and
-    //     never a silent button. The page has already asked the user to confirm the
-    //     destructive ones (branch.switch, branch.delete, snapshot.restore).
+    // Every call the panel page can make, dispatched by name.
+    //   [_name, _args] call EEM_fnc_panelCall   -> the call's answer (usually a HashMap)
+    // The page is not trusted: any script in it can call any name with any arguments.
+    // Handlers re-check types and leave decisions to the server. Unknown names answer
+    // "unknown-method". Page text never reaches the engine unescaped (EEM_fnc_valToJson).
+    // View actions (lobby.*, branch.*, snapshot.*...) take one HashMap and go through
+    // EEM_fnc_panelAct. The page confirms destructive ones before calling.
     params [["_name", "", [""]], ["_args", [], [[]]]];
     private _ok = createHashMapFromArray [["ok", true]];
     private _res = createHashMapFromArray [["ok", false], ["error", "unknown-method"]];
     private _connected = missionNamespace getVariable ["EEM_connected", false];
     if !(_connected isEqualType false) then { _connected = false; };
-    // Transport started but the socket is down (no server): the page must see
-    // "offline" and draw its retry state, not wait 10 s for an answer that cannot come.
+    // Socket down: report offline at once rather than let the page wait for a timeout.
     if ((missionNamespace getVariable ["EEM_wsUp", true]) isEqualTo false) then { _connected = false; };
 
     switch (_name) do {
@@ -51,9 +30,8 @@
             _res = [] call EEM_fnc_panelInfo;
         };
         case "view": {
-            // The page tells SQF which view it is on (so a reopen and the autotest
-            // can see it). It does not go through menuTab: that pushes "nav" back
-            // to the page, which would navigate to the view it is already on.
+            // Records the page's current view. Not via menuTab, which would push
+            // "nav" back to the page.
             private _v = _args param [0, 0, [0]];
             if ((_v < 0) || {_v > 9}) then { _v = 0; };
             missionNamespace setVariable ["EEM_menuTab", _v];
@@ -63,7 +41,7 @@
             [] call EEM_fnc_menuClose;
             _res = _ok;
         };
-        // ---- data: forwarded as contract C1 ui.query -------------------------
+        // Data, forwarded as ui.query.
         case "query": {
             private _view = _args param [0, "", [""]];
             private _prm = _args param [1, createHashMap, [createHashMap]];
@@ -87,8 +65,7 @@
             private _qp = createHashMap;
             if (_qs != "") then { _qp set ["sessionId", _qs]; };
             _qp set ["limit", _lim];
-            // history only: which branch, and which entity. Both are optional strings;
-            // the server validates them and answers unknown-branch / bad-request.
+            // History only: optional branch and entity, validated by the server.
             private _qb = _prm getOrDefault ["branch", ""];
             if !(_qb isEqualType "") then { _qb = ""; };
             if (_qb != "") then { _qp set ["branch", _qb]; };
@@ -100,10 +77,8 @@
             ["EEM", "send", [([_qm] call EEM_fnc_msgToJson)]] call EEM_fnc_extCall;
             _res = createHashMapFromArray [["ok", true], ["sent", true]];
         };
-        // ---- read-only: what Eden has selected, as EEM uuids -------------------
-        // The History view asks "who changed the object I am looking at". The
-        // selection never leaves the machine: only the page reads it, and the page
-        // then queries the SERVER with one uuid. Nothing is selected, written or sent.
+        // Read-only: the Eden selection as EEM uuids, for the History view.
+        // Nothing is written or sent.
         case "selection": {
             if (!is3DEN) exitWith {
                 _res = createHashMapFromArray [["ok", false], ["error", "needs-eden"], ["message", (["panel.msg.needsEden"] call EEM_fnc_tr)]];
@@ -120,10 +95,8 @@
             private _d = createHashMapFromArray [["uuids", _uuids], ["selected", _n]];
             _res = createHashMapFromArray [["ok", true], ["data", _d]];
         };
-        // ---- Versions: a click on a change shows that object in Eden ---------------
-        // Selects the object and moves the Eden camera 14 m behind and 9 m above it, looking at
-        // it. Nothing is written and nothing is sent. UNVERIFIED in Arma: set3DENSelected and
-        // the camera move follow panelGoto, which has not been run either (AGENTS 6).
+        // Select an object and put the camera 14 m behind and 9 m above it. Nothing is sent.
+        // Unverified in Arma (same calls as panelGoto).
         case "entity.focus": {
             private _fa = _args param [0, createHashMap, [createHashMap]];
             private _fe = _fa getOrDefault ["entityId", ""];
@@ -143,7 +116,7 @@
             set3DENSelected _fsel;
             private _fp = getPosASL _fo;
             private _foff = [0, -14, 9];
-            // compute on one line, use on the next (AGENTS 4.15): no private on a two-operand command
+            // No private on a two-operand command: see AGENTS.md §4.15.
             private _fc = [0, 0, 0];
             _fc = _fp vectorAdd _foff;
             private _fd = [0, 1, 0];
@@ -155,7 +128,6 @@
             diag_log text format ["[EEM] entity.focus: selected and framed %1", _fe];
             _res = createHashMapFromArray [["ok", true], ["data", createHashMapFromArray [["entityId", _fe]]]];
         };
-        // ---- connection ---------------------------------------------------------
         case "connect": {
             [] call EEM_fnc_menuConnect;
             _res = _ok;
@@ -169,9 +141,8 @@
             missionNamespace setVariable ["EEM_sessionId", ""];
             _res = _ok;
         };
-        // ---- K5: the actions of the views ---------------------------------------
-        // Every one is answered by EEM_fnc_panelAct (see there). The argument is a
-        // HashMap; anything else becomes an empty one and the act function refuses it.
+        // View actions, answered by EEM_fnc_panelAct. A non-HashMap argument becomes
+        // an empty one, which the act function refuses.
         case "lobby.create": {
             _res = [_name, _args param [0, createHashMap, [createHashMap]]] call EEM_fnc_panelAct;
         };
@@ -223,12 +194,11 @@
         case "content.missing": {
             _res = [_name, _args param [0, createHashMap, [createHashMap]]] call EEM_fnc_panelAct;
         };
-        // Implemented here, not by the act functions: both are panel-only.
+        // Panel-only actions, handled here.
         case "camera.goto": {
             _res = [_args param [0, createHashMap, [createHashMap]]] call EEM_fnc_panelGoto;
         };
         case "console.open": {
-            // One implementation: actConsoleOpen validates the view and opens it.
             _res = [_args param [0, createHashMap, [createHashMap]]] call EEM_fnc_actConsoleOpen;
         };
         case "server.set": {
@@ -237,7 +207,6 @@
         case "prefs.set": {
             _res = [_args param [0, createHashMap, [createHashMap]]] call EEM_fnc_actPrefsSet;
         };
-        // ---- helpers and the plain vocabulary ---------------------------------
         case "verify": {
             if (!is3DEN) exitWith {
                 _res = createHashMapFromArray [["ok", false], ["error", "needs-eden"], ["message", (["panel.msg.needsEden"] call EEM_fnc_tr)]];
@@ -245,9 +214,8 @@
             [] call EEM_fnc_menuVerify;
             _res = _ok;
         };
-        // ---- Undo / Redo of MY changes: the Eden menu entries as panel buttons ------------
-        // menuUndo / menuRedo report their own outcome (an Eden notification and a panel
-        // toast), so the answer is a plain ok: the page adds no second message.
+        // Undo / redo of my own changes. menuUndo / menuRedo report their own outcome,
+        // so the answer is a plain ok.
         case "undo": {
             if (!is3DEN) exitWith {
                 _res = createHashMapFromArray [["ok", false], ["error", "needs-eden"], ["message", (["panel.msg.needsEden"] call EEM_fnc_tr)]];
@@ -262,16 +230,13 @@
             [] call EEM_fnc_menuRedo;
             _res = _ok;
         };
-        // ---- helpers --------------------------------------------------------------
         case "copyInfo": {
             [] call EEM_fnc_menuCopyInfo;
             _res = _ok;
         };
         case "copy": {
             private _tx = _args param [0, "", [""]];
-            // Second argument: the page saw a trusted click (a user gesture). A
-            // script that calls the bridge on its own cannot set it honestly, so
-            // the clipboard is never written without one.
+            // Second argument: the page saw a trusted user click. No gesture, no clipboard write.
             private _gesture = _args param [1, false, [true]];
             // The missing-content list is the one long text the page may copy; it has a fixed prefix.
             private _isList = false;
@@ -279,15 +244,14 @@
             private _cap = 300;
             if (_isList) then { _cap = 2000; };
             if ((count _tx) > _cap) then { _tx = _tx select [0, _cap]; };
-            // The page copies only what it shows (see the whitelist below); refuse anything else.
             if (!(_gesture isEqualTo true)) exitWith {
                 diag_log "[EEM] panelCall: copy refused, no user gesture";
                 _res = createHashMapFromArray [["ok", false], ["error", "no-gesture"]];
             };
-            // Allowed: an https URL, the repository address, the server start command
-            // and the server address the panel itself shows (EEM_menuUrl).
+            // Only text the panel itself shows may be copied: an https URL, the repository,
+            // the server start command, the server address, the missing-content list,
+            // and the invite (join code of the session I created, or the session id).
             private _shownUrl = missionNamespace getVariable ["EEM_menuUrl", ""];
-            // The invite: the join code of the session this client created, or the session id.
             private _mySid = missionNamespace getVariable ["EEM_sessionId", ""];
             private _joinCode = missionNamespace getVariable ["EEM_joinCode", ""];
             if !((missionNamespace getVariable ["EEM_joinCodeSid", ""]) isEqualTo _mySid) then { _joinCode = ""; };

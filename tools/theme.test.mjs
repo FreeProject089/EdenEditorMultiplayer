@@ -1,16 +1,7 @@
 'use strict';
-// The theme must not be able to drift.
-//
-// theme/tokens.json is the single source of truth for colour and size across the
-// Eden dialog (SQF), the launcher (CSS) and the server. tools/gen_theme.cjs
-// generates the two derived files. This test regenerates them into memory and
-// compares, so a hand-edit of a generated file fails here instead of quietly
-// shipping one surface with different colours from the others.
-//
-// It also guards the thing that actually happened: the Eden type scale was
-// 0.019/0.020 while the launcher used 14-17px for the same role, and the Eden
-// side was measured unreadable in a real screenshot on 2026-09-27. A floor is
-// asserted so that scale cannot drift back down.
+// theme/tokens.json is the single source of colour and size for Eden (SQF), the
+// launcher (CSS) and the server. Regenerates the derived files and fails on any
+// hand-edit or drift, and keeps a floor under the type scale.
 
 import fs from 'node:fs';
 import os from 'node:os';
@@ -47,17 +38,12 @@ const tokens = JSON.parse(fs.readFileSync(path.join(root, 'theme', 'tokens.json'
 const sqfPath = path.join(root, 'addon', 'functions', 'fn_themeColor.sqf');
 const cssPath = path.join(root, 'launcher', 'src', 'ui', 'theme.css');
 
-/** The committed content, not whatever is on disk right now. The in-sync tests
- *  call regenerate(), which rewrites both files, so a later test reading the path
- *  directly would be reading freshly generated output and could not detect a
- *  hand-edit. Reading the snapshot is what makes the negative tests possible. */
+/** The committed content: regenerate() rewrites the files, so reading the path
+ *  after it could not detect a hand-edit. */
 const committedCss = () => SNAPSHOT.get(cssPath);
 const committedSqf = () => SNAPSHOT.get(sqfPath);
 
-/** camelCase -> kebab-case, the same transform gen_theme.cjs applies. Kept in
- *  step with it deliberately: if the two disagree, a token in tokens.json is
- *  emitted under one name and looked for under another, and the test would
- *  report a missing token that is in fact present. */
+/** camelCase -> kebab-case; must match the transform in gen_theme.cjs. */
 const kebab = (k) => k.replace(/([A-Z])/g, '-$1').toLowerCase();
 
 console.log('theme: one source of truth, generated artefacts must match\n');
@@ -83,17 +69,9 @@ t('every colour is a valid #rrggbb', () => {
   for (const c of tokens.peerColors.list) assert(/^#[0-9a-fA-F]{6}$/.test(c), `bad peer colour ${c}`);
 });
 
-// The two "in sync" tests below regenerate, which WRITES the derived files. That
-// has a consequence which cost a whole debugging round here: the file on disk
-// after the run is the regenerated one, not the one that was committed. So every
-// later test in this file was reading freshly generated content, and a
-// hand-edited theme.css was silently reverted by running the tests instead of
-// being reported - the exact opposite of what the file header promises, and it
-// makes a negative test impossible to write against theme.css.
-//
-// So the snapshot is taken once, up front, and restored after regenerating. The
-// tree is left exactly as it was found, drift is still reported, and the later
-// tests read what is actually committed.
+// The in-sync tests below write the derived files. Snapshot them first and
+// restore on exit, so a hand-edit is reported rather than silently reverted and
+// later tests read what is committed.
 const SNAPSHOT = new Map();
 for (const p of [sqfPath, cssPath]) SNAPSHOT.set(p, fs.readFileSync(p, 'utf8'));
 process.on('exit', () => {
@@ -134,10 +112,8 @@ t('the CSS carries the tokens verbatim', () => {
 });
 
 t('theme.css carries no second (olive) palette', () => {
-  // The Eden dialog identity (accent/surface/text/status in tokens.json) is
-  // generated into fn_themeColor.sqf. It used to be emitted into theme.css as
-  // well (--accent #a3bf35, --bg-0 #08090a, ...), where nothing read it and
-  // where it sat one wrong var() away from being wired into the launcher.
+  // The Eden identity (accent/surface/text/status) belongs in fn_themeColor.sqf
+  // only; in theme.css it would be one wrong var() away from the launcher.
   const css = committedCss();
   for (const dead of ['--accent', '--accent-strong', '--bg-0', '--bg-1', '--fg-0', '--ok', '--warn', '--err', '--info', '--offline', '--online', '--hover-bg', '--bd-glow-a']) {
     assert(!new RegExp('^\s*' + dead + ':', 'm').test(css), `theme.css still emits ${dead}, a legacy olive-palette property`);
@@ -148,8 +124,7 @@ t('theme.css carries no second (olive) palette', () => {
 });
 
 t('the Eden type scale has a readable floor', () => {
-  // 0.019 was shipped and measured unreadable. These are floors, not targets:
-  // a future request for "smaller text" should have to argue with this test.
+  // 0.019 was measured unreadable in game. These are floors, not targets.
   assert(tokens.type.body >= 0.026, `body type ${tokens.type.body} is below the readable floor`);
   assert(tokens.type.label >= 0.024, `label type ${tokens.type.label} is below the readable floor`);
   assert(tokens.type.button >= 0.026 || tokens.type.body >= 0.026, 'no usable button size');
@@ -157,14 +132,10 @@ t('the Eden type scale has a readable floor', () => {
 });
 
 t('the dialog uses the generated palette, not inline colours', () => {
-  // config.cpp still hardcodes colour arrays, which is unavoidable: an Arma
-  // config cannot call SQF. What this checks is that the two agree.
-  //
-  // The two files use DIFFERENT delimiters on purpose, and that is a trap worth
-  // naming: SQF arrays are [r,g,b,a] while an Arma config value is {r,g,b,a},
-  // and the config parser rejects the bracket form outright (ENGINE-VERIFIED
-  // 2026-09-27: "Config: '[' encountered instead of '{'", and the addon does not
-  // load at all). So this compares the NUMBERS, not the punctuation.
+  // An Arma config cannot call SQF, so config.cpp hardcodes colours; check they
+  // agree. Compare numbers, not punctuation: SQF arrays are [r,g,b,a], config
+  // values {r,g,b,a}, and the config parser refuses the bracket form (the addon
+  // does not load).
   const cfg = fs.readFileSync(path.join(root, 'addon', 'config.cpp'), 'utf8');
   const sqf = fs.readFileSync(sqfPath, 'utf8');
   const hex = tokens.accent.base.replace('#', '');
@@ -177,9 +148,8 @@ t('the dialog uses the generated palette, not inline colours', () => {
       new RegExp(`${b}[,\\s*\\]]`).test(sqf),
     `fn_themeColor.sqf does not carry the accent rgb ${r},${g},${b}`
   );
-  // The Eden dock takes Eden's own colours on purpose (see the native-UI button test): the
-  // launcher accent is no longer expected in config.cpp.
-  // And the bracket form must NOT be used for a config colour value.
+  // The Eden dock takes Eden's own colours (see the native-UI button test), so the
+  // launcher accent is not expected in config.cpp; only the bracket form is checked.
   assert(
     !/color\w*\[\]\s*=\s*\[/.test(cfg),
     'config.cpp uses [r,g,b,a] for a colour; the Arma parser requires {r,g,b,a}'
@@ -188,19 +158,12 @@ t('the dialog uses the generated palette, not inline colours', () => {
 
 // ---------------------------------------------------------------- launcher CSS
 //
-// The generated theme.css was inert for its whole life: launcher.css declared
-// its own :root with the same 28 properties, and index.html loads theme.css
-// FIRST, so every hand-written value won. A token file that is generated, correct
-// and then overridden is worse than no token file, because the next person to
-// change a colour will edit the one that is actually in effect and wonder why
-// the other file did nothing.
-//
-// Each of these tests was verified to FAIL against the state that had the bug.
+// index.html loads theme.css first, so any :root or literal in launcher.css
+// silently overrides the generated tokens.
 
 t('launcher.css declares no :root of its own', () => {
   const css = fs.readFileSync(path.join(root, 'launcher', 'src', 'ui', 'launcher.css'), 'utf8');
-  // Ignore comments, since the file's header explains the rule in prose and
-  // mentions ":root" by name.
+  // Ignore comments: the file header mentions ":root" in prose.
   const code = css.replace(/\/\*[\s\S]*?\*\//g, '');
   assert(!/:root\b/.test(code), 'launcher.css re-declares :root, which overrides the generated theme.css');
 });
@@ -216,16 +179,9 @@ t('launcher.css hardcodes no colour', () => {
 });
 
 t('every var() in launcher.css is defined by the generated theme', () => {
-  // Three legitimate sources, and only these:
-  //   1. theme.css (generated from tokens.json): the identity, colours, type,
-  //      motion, textures. Everything a designer would change.
-  //   2. a component-local custom property declared in launcher.css itself
-  //      (--c on a chip, --b-bg on a button: a switch a component flips per
-  //      state). It is still colour-literal-free, by the test above, so it can
-  //      only ever point back at a token.
-  //   3. a property launcher.js sets inline from DATA (--au, the author's pencil
-  //      colour; --dot; --i, the ink-in stagger index).
-  // Anything else is a typo or a token that was never generated.
+  // Legitimate sources: theme.css (generated), a component-local property
+  // declared in launcher.css (--c, --b-bg; colour-free by the test above), or a
+  // property the UI scripts set from data (--au, --dot, --i).
   const raw = fs.readFileSync(path.join(root, 'launcher', 'src', 'ui', 'launcher.css'), 'utf8')
     .replace(/\/\*[\s\S]*?\*\//g, '');
   const used = new Set();
@@ -245,10 +201,8 @@ t('every var() in launcher.css is defined by the generated theme', () => {
 });
 
 t('ACETATE: every text/background pair meets WCAG AA', () => {
-  // Computed, not eyeballed. Text pairs need 4.5:1. Pairs marked LARGE are
-  // stamps, the display face and decorative marks (18px+ bold or non-text), for
-  // which AA asks 3:1. tokens.json documents why the raw accents are not in
-  // the text list: stamp red on paper is 3.8:1, amber on paper 1.3:1.
+  // Text pairs need 4.5:1; large/decorative pairs 3:1. tokens.json explains why
+  // the raw accents are not text colours (stamp red on paper is 3.8:1).
   const lum = (hex) => {
     const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
       .map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
@@ -287,9 +241,7 @@ t('ACETATE: every text/background pair meets WCAG AA', () => {
 });
 
 t('ACETATE: the panel group is only #rrggbb and carries the shared keys', () => {
-  // tools/gen_panel.cjs merges this over addon/ui-src/acetate.json and rejects
-  // anything that is not a colour, so a stray non-colour key would break the
-  // panel build.
+  // gen_panel.cjs rejects any non-colour value in this group.
   for (const k of ['table', 'sheet', 'sheet2', 'ink', 'grid', 'signal', 'stamp', 'fix']) {
     assert(/^#[0-9a-fA-F]{6}$/.test(tokens.acetate[k] || ''), `acetate.${k} is missing or not #rrggbb`);
   }
@@ -333,10 +285,8 @@ t('launcher.css never requests anything outside the origin', () => {
 });
 
 t('the picker palette is derived, and the server copy matches it', () => {
-  // The 40 picker colours are NOT listed in tokens.json - they come from
-  // picker.hues x picker.tones, and gen_theme.cjs emits them to the CSS and to
-  // server/src/palette.ts. A hand-written copy of 40 hexes is 40 things to keep
-  // in step, and the eight-colour version this replaced did drift silently.
+  // The picker colours are picker.hues x picker.tones, emitted by gen_theme.cjs
+  // to the CSS and to server/src/palette.ts; never a hand-written list.
   const css = committedCss();
   const hueN = tokens.picker.hues.length;
   const toneN = tokens.picker.tones.length;
@@ -362,18 +312,7 @@ t('the picker palette is derived, and the server copy matches it', () => {
     );
   }
 
-    // And the config's DEFAULTS must be the same values, since an Arma config
-    // cannot call SQF and the number is inlined there by the generator that
-    // writes it.
-    //
-    // This checked the forty grid cells. The grid is gone: the picker is a hex
-    // field, so the config carries eight remembered defaults instead, and the
-    // agreement that matters is "the eight buttons the dialog shows are the
-    // eight colours tokens.peerColors names". The forty-cell CSS/server
-    // agreement above is still checked, because the CSS and the server still
-    // generate the full palette - a smaller dialog does not make the generated
-    // table smaller, and silently narrowing that check would be the one way to
-    // make it pass while proving nothing.
+    // Any colour preset left in config.cpp must match tokens.peerColors.
     const cfg = fs.readFileSync(path.join(root, 'addon', 'config.cpp'), 'utf8');
     let checked = 0;
     const peer = tokens.peerColors.list;
@@ -389,27 +328,14 @@ t('the picker palette is derived, and the server copy matches it', () => {
       );
       checked++;
     }
-    // The eight in-game colour presets are gone with the panels: the picker lives
-  // in the web interface now, where a 40-cell grid is a CSS grid instead of 40
-  // hand-placed RscButtons. The palette itself is still generated and still
-  // checked above (the CSS and the server copy); only the config half of this
-  // assertion has nothing left to look at, and asserting 8 of them would be
-  // asserting that the panels come back.
-    // The eight in-game colour presets are gone with the panels: the picker
-    // lives in the web interface now, where a 40-cell grid is a CSS grid instead
-    // of 40 hand-placed RscButtons. The palette itself is still generated and
-    // still checked above - the CSS and the server copy - so the colour contract
-    // is intact; only the config half of this assertion has nothing left to
-    // look at, and requiring 8 of them would be requiring the panels to come
-    // back.
+    // The in-game presets went away with the old panels; the palette is still
+    // checked above through the CSS and the server copy.
     assert(checked === 0, `in-game colour presets should be gone with the panels, found ${checked}`);
 });
 
 t('every button of the native EEM UI inherits the Eden look (font, size, colours)', () => {
-  // The in-game UI is no longer a themed web page: it is Eden controls (ctrlButton and
-  // friends from the 3den config dump), generated by tools/gen_dock.cjs. The way to look
-  // like Eden is to NOT override what the Eden class sets, so this asserts the dock never
-  // re-introduces a font, a button colour or a hard-coded text colour of its own.
+  // The dock (tools/gen_dock.cjs) derives from Eden's ctrl* classes; it looks like
+  // Eden only if it never overrides their font or colours (AGENTS.md §4).
   const cfg = fs.readFileSync(path.join(root, 'addon', 'config.cpp'), 'utf8');
   const ui = cfg.slice(cfg.indexOf('// <<EEM-UI-BEGIN'), cfg.indexOf('// EEM-UI-END>>'));
   const buttons = [...ui.matchAll(/class\s+(\w+)\s*:\s*ctrlButton(?:Toolbar)?\s*\{([^}]*)\}/g)].map((m) => [m[1], m[2]]);
@@ -421,27 +347,14 @@ t('every button of the native EEM UI inherits the Eden look (font, size, colours
 });
 
 t('the generated CSS type scale is not carrying SQF sizeEx fractions', () => {
-  // This is a real bug that shipped once. gen_theme.cjs emitted the SQF
-  // sizeEx fractions with a 'rem' suffix, giving --type-display: 0.042rem - a
-  // font size of essentially zero, because rem resolves against the root font
-  // size rather than the screen height the way sizeEx does. Nothing errored; the
-  // launcher simply had no readable type.
-  //
-  // The check is that every value carries a unit, not that the unit is px: the
-  // hero is `clamp(38px, 6.2vw, 78px)` because it is sized to the window, and
-  // demanding px there would be demanding a worse design.
+  // SQF sizeEx fractions emitted as CSS (e.g. 0.042rem) render at near zero
+  // size without any error. Values need a unit, not necessarily px (the hero is a clamp()).
   const css = committedCss();
   const typeDecls = [...css.matchAll(/^\s*--type-[a-z]+:\s*([^;]+);/gm)].map((m) => m[1].trim());
   assert(typeDecls.length >= 5, `expected the whole type scale in theme.css, found ${typeDecls.length}`);
 
-  // Resolve each value to pixels and require it to be a size a human can read.
-  //
-  // Checking the UNIT is not enough, and that is the lesson: the original bug was
-  // `--type-display: 0.042rem`. A test that only asked "does it end in px?" passed
-  // it, and a test that asks "does it have any unit?" passes it too. The number
-  // is the problem - rem is root-relative, so 0.042rem is about 0.67px, which is
-  // not a small heading, it is nothing. A floor on the resolved size is the only
-  // check that actually catches it.
+  // A unit check alone passes 0.042rem (about 0.67px): put a floor on the
+  // resolved pixel size.
   const resolvePx = (v) => {
     const clamp = v.match(/clamp\(\s*([\d.]+)px/);
     if (clamp) return Number(clamp[1]);
@@ -464,16 +377,11 @@ t('the generated CSS type scale is not carrying SQF sizeEx fractions', () => {
 });
 
 t('the generated CSS has no comment key and no doubled prefix', () => {
-  // Two naming bugs from the same generator pass: $comment was not filtered out
-  // of the value groups, so `--sp-$comment: Spacing steps, px...;` was emitted -
-  // a custom property whose name is not a valid identifier, from a comment. And
-  // shape keys were rSm/rMd/rLg while the property is --r-<key>, producing
-  // --r-r-sm, which nothing referenced.
+  // Guards against a leaked $comment key (--sp-$comment) and a doubled prefix
+  // (rSm under --r-<key> giving --r-r-sm).
   const css = committedCss();
   const names = [...css.matchAll(/^\s*(--[^\s:]+):/gm)].map((m) => m[1]);
 
-  // Every name must be a valid CSS identifier, which also rules out a leaked
-  // $comment key.
   for (const n of names) {
     assert(/^--[a-z0-9-]+$/.test(n), `"${n}" is not a valid CSS custom property name`);
   }
@@ -481,9 +389,7 @@ t('the generated CSS has no comment key and no doubled prefix', () => {
   const dupes = names.filter((n, i) => names.indexOf(n) !== i);
   assert(dupes.length === 0, `duplicate custom properties: ${[...new Set(dupes)].join(', ')}`);
 
-  // A doubled prefix shows up as the same segment twice in a row: --r-r-sm is
-  // ["", "", "r", "r", "sm"]. Checking the segments is precise, unlike trying to
-  // spot repeated characters with a regex, which matches almost any real name.
+  // A doubled prefix is the same segment twice in a row (--r-r-sm).
   for (const n of names) {
     const seg = n.split('-');
     for (let i = 1; i < seg.length - 1; i++) {
@@ -496,19 +402,14 @@ t('the generated CSS has no comment key and no doubled prefix', () => {
 });
 
 t('the SQF sizeEx values are not emitted as CSS lengths at all', () => {
-  // t.layout is a fraction of the screen, because that is what an Arma config
-  // x/y/w/h is. As a CSS length 0.46em is 0.46 of the current font size and has
-  // nothing to do with the dialog width. A token that means one thing in SQF and
-  // another in CSS is two tokens sharing a name.
+  // t.layout is a screen fraction (Arma x/y/w/h); as a CSS length it means
+  // something else entirely.
   const css = committedCss();
   assert(!/--layout-/.test(css), 'theme.css emits --layout-* from SQF screen fractions; those are not CSS lengths');
 });
 
 t('launcher.css hardcodes no font size', () => {
-  // Same class as the colour literals, and it shipped the same way: typeCssPx
-  // existed, the file had 33 font-size declarations of its own, and every one of
-  // the 33 was a number the token file had never heard of. A scale nothing reads
-  // is documentation, not a token.
+  // Same rule as colour literals: sizes come from typeCssPx.
   const css = fs.readFileSync(path.join(root, 'launcher', 'src', 'ui', 'launcher.css'), 'utf8')
     .replace(/\/\*[\s\S]*?\*\//g, '');
   const found = [...css.matchAll(/font-size:\s*([^;]+)/g)]
@@ -522,11 +423,8 @@ t('launcher.css hardcodes no font size', () => {
 });
 
 t('every step of the CSS type scale is used', () => {
-  // Guards both directions at once. A dead step means someone added a token
-  // instead of using one; an undeclared value means gen_theme.cjs skipped it.
-  // The latter already happened: a filter that only accepted values starting
-  // with a digit dropped `clamp(38px, 6.2vw, 78px)`, so the hero referenced
-  // --type-display while the file never defined it.
+  // Both directions: a dead step, or a token gen_theme.cjs skipped (a clamp()
+  // value was once dropped this way).
   const css = committedCss();
   const launcher = fs.readFileSync(path.join(root, 'launcher', 'src', 'ui', 'launcher.css'), 'utf8');
   const declared = [...css.matchAll(/^\s*(--type-[a-z]+):/gm)].map((m) => m[1]);
@@ -542,12 +440,8 @@ t('every step of the CSS type scale is used', () => {
 });
 
 t('launcher.css: no comment swallows the rule after it', () => {
-  // The header comment once contained "--tx-*/--*-lit". "*/" ends a CSS comment,
-  // so the rest of the comment was parsed as a selector and the first real rule
-  // (`*, *::before { box-sizing: border-box }`) was thrown away. Every element
-  // was content-box for the whole life of the file: inputs overflowed their
-  // fields, the rail was taller than the window and pushed the language button
-  // out of view. Nothing errored. The fix is to look at what the parser sees.
+  // A "*/" inside a comment (e.g. "--tx-*/--*-lit") ends it early, and the
+  // next rule (the box-sizing reset) is silently dropped.
   const css = fs.readFileSync(path.join(root, 'launcher', 'src', 'ui', 'launcher.css'), 'utf8');
   let i = 0;
   for (;;) {

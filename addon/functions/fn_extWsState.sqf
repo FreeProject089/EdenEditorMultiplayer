@@ -1,17 +1,12 @@
-    // The truth about the SOCKET, once a second.
-    //
+    // The real state of the websocket, polled at most once a second.
     //   [] call EEM_fnc_extWsState  ->  true when the websocket is (or may be) up
-    //
-    // callExtension "connect" answers "ok" the moment the worker thread starts,
-    // whether or not a server exists, so EEM_connected only means "transport
-    // started". Measured 2026-10-04: with no server listening, a Host click was
-    // queued in the extension and went out 11 minutes later, after a reconnect.
-    // The extension now reports the socket ("state" -> "up|<queued>|<reason>") and
-    // this keeps three variables in step:
+    // "connect" answers ok as soon as its thread starts, so EEM_connected only means
+    // "transport started" (see AGENTS.md §4.21). The extension's "state" answers
+    // "up|<queued>|<reason>"; this keeps in step:
     //   EEM_wsUp         false only when the extension says down/stopped
-    //   EEM_wsConfirmed  true once the socket was seen up (waited on by intentApply)
-    //   EEM_wsErr        the extension's last reason, for the message shown to the person
-    // An older DLL without "state" answers a usage string: treated as up, as before.
+    //   EEM_wsConfirmed  true once the socket was seen up (intentApply waits on it)
+    //   EEM_wsErr        the extension's last reason, shown to the user
+    // An older DLL without "state" answers a usage string, treated as up.
     private _now = diag_tickTime;
     private _last = missionNamespace getVariable ["EEM_wsStateAt", -10];
     if ((_now - _last) < 1) exitWith { missionNamespace getVariable ["EEM_wsUp", true] };

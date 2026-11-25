@@ -1,10 +1,10 @@
+    // Autotest assertion: logs PASS, FAIL or SKIP and updates the counters.
+    //   [name, cond, detail, skipReason?] call EEM_fnc_atCheck
     params ["_name", "_cond", "_detail"];
     if (isNil "_detail") then { _detail = ""; };
     [_name] call EEM_fnc_atStep;
-    // Optional 4th param: a skip reason, and it must be a STRING. A boolean
-    // here is silently ignored, because the test is isEqualType "": passing
-    // `true` produces a FAIL that looks like a real defect. Cost a run cycle
-    // on 2026-09-27, so it is spelled out.
+    // The skip reason must be a string: a boolean is ignored and the check is
+    // judged on _cond instead (AGENTS.md §4.8).
     private _skip = "";
     if ((_this select 3) isEqualType "") then { _skip = _this select 3; };
     if (_skip != "") then {

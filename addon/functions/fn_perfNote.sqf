@@ -1,16 +1,10 @@
-    // Timing lines for the RPT, so "is Eden slow on a big mission?" has an answer
-    // measured in the engine instead of guessed.
-    //
+    // Timing lines for the RPT, to measure capture and apply cost on large missions.
     //   ["capture", seconds, entities] call EEM_fnc_perfNote;
     //   ["apply",   seconds, ops]      call EEM_fnc_perfNote;
-    //
-    // Accumulates per kind and prints ONE line every EEM_perfEvery notes (default
-    // 20):
+    // Accumulates per kind and logs one line every EEM_perfEvery notes (default 20):
     //   [EEM-PERF] capture n=20 avgMs=41.3 maxMs=88.1 items=1012 backlog=0 debounce=0.25
-    // "capture" is the whole captureDiff (snapshotLocal + diff + send), items is
-    // the baseline size. "apply" is one drainInbox frame, items the ops applied in
-    // it, backlog what was left in the inbox. Also stores the last capture time in
-    // EEM_perfDiffLast, which captureTick uses to widen its debounce.
+    // "capture" is one whole captureDiff, items the baseline size; "apply" is one drainInbox
+    // frame, items the ops applied. EEM_perfDiffLast feeds captureTick's adaptive debounce.
     params [["_kind", "", [""]], ["_sec", 0, [0]], ["_items", 0, [0]]];
     if (_kind == "") exitWith {
         diag_log "[EEM] perfNote: empty kind, ignored";
@@ -26,7 +20,8 @@
     missionNamespace setVariable ["EEM_perf", _st];
     if (_kind == "capture") then { missionNamespace setVariable ["EEM_perfDiffLast", _sec]; };
     private _every = missionNamespace getVariable ["EEM_perfEvery", 20];
-    if ((_row select 0) < _every) exitWith {};
+    // Not yet EEM_perfEvery notes: accumulate only, the summary line comes later.
+    if ((_row select 0) < _every) exitWith { true };
     private _n = _row select 0;
     private _avg = (round (((_row select 1) / _n) * 10)) / 10;
     private _max = (round ((_row select 2) * 10)) / 10;

@@ -1,16 +1,10 @@
     // Seat a unit in a vehicle: the "x.crew" attribute received from the network.
-    //
     //   [unit, value] call EEM_fnc_crewApply  ->  bool (true = the unit reads back that seat, or nothing was needed)
-    //
-    // value = [vehicleUuid, role, cargoIndex, turretPath] as fn_crewRead produces it. An empty
-    // vehicleUuid means "not in a vehicle": the unit is taken out. A vehicle that does not exist here
-    // yet PARKS the seat (EEM_parkedCrew, replayed by replayParked after every remote create, dropped
-    // after 60 s), so a unit created before its vehicle still ends up inside it.
-    // Moved with the script commands moveInDriver / moveInGunner / moveInCommander / moveInTurret /
-    // moveInCargo and read back with fn_crewRead; the result is logged either way.
-    // UNMEASURED in the engine (0.4.6): that these commands seat a unit of the EDITOR scene (Eden
-    // objects are simulation-less placeholders). If the read-back disagrees the line says so, and the
-    // unit keeps the seat it had: this is the first thing the next Arma run must look at.
+    // value = [vehicleUuid, role, cargoIndex, turretPath] as fn_crewRead produces it; an empty
+    // vehicleUuid takes the unit out. A vehicle not present yet parks the seat in EEM_parkedCrew
+    // (replayed after each remote create, dropped after 60 s), so creation order does not matter.
+    // Whether moveIn* seats an Eden placeholder unit has not been checked in the engine; the
+    // read-back is logged either way.
     params ["_unit", "_val"];
     if (!(_unit isEqualType objNull) || {isNull _unit}) exitWith {
         diag_log "[EEM] crewApply SKIP (the unit is not a live object)";
@@ -67,9 +61,9 @@
                 if (_role == "commander") then { _unit moveInCommander _veh; };
                 if (_role == "gunner") then { _unit moveInGunner _veh; };
                 if (_role == "turret") then { _unit moveInTurret [_veh, _path]; };
-                if (_role == "cargo") then {
-                    if (_ci >= 0) then { _unit moveInCargo [_veh, _ci]; } else { _unit moveInCargo _veh; };
-                };
+                // Two guarded ifs rather than an if/else around a write (AGENTS.md §4.7).
+                if ((_role == "cargo") && {_ci >= 0}) then { _unit moveInCargo [_veh, _ci]; };
+                if ((_role == "cargo") && {_ci < 0}) then { _unit moveInCargo _veh; };
                 private _now = [_unit] call EEM_fnc_crewRead;
                 _ok = (_now isEqualTo [_vu, _role, _ci, _tp]);
                 diag_log text format ["[EEM] crewApply unit=%1 want=%2 now=%3 ok=%4", _uid, _val, _now, _ok];

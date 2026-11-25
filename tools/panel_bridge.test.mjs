@@ -11,9 +11,8 @@
 //   3. every embedded document renders through the inlined markdown copy, and the
 //      generated page is not stale.
 //
-// What this does NOT prove: that the engine delivers SendAlert to the JSDialog
-// handler, that ExecJS reaches the page, or that CT_WEBBROWSER renders inside
-// Eden. That needs an engine run (AT21, docs/3DEN_API_AUDIT.md).
+// Not proven here: SendAlert / ExecJS delivery and CT_WEBBROWSER rendering in
+// Eden, which need an engine run (docs/3DEN_API_AUDIT.md).
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
@@ -343,10 +342,8 @@ t('panel.html exists, is generated and up to date', () => {
 
 t('static scan: no network, no storage, no external resource', () => {
   const whole = read(PANEL);
-  // The embedded documentation legitimately MENTIONS WebSocket, fetch and eval,
-  // so the API patterns are scanned in the code only. The URL and resource
-  // patterns are scanned everywhere: the generator writes every slash of the data
-  // as an escaped slash, so a scheme separator cannot appear even in a document.
+  // The embedded docs mention WebSocket, fetch and eval, so API patterns are scanned in
+  // code only. URL patterns are scanned everywhere: the generator escapes every slash.
   const code = whole.replace(/window\.EEM_DATA = [\s\S]*?;\n<\/script>/, '</script>');
   const forbidden = [
     [/\bfetch\s*\(/, 'fetch('],
@@ -488,17 +485,15 @@ t('the panel CHUNK store expires, the clipboard needs a user gesture, fragments 
 });
 
 t('the Eden config carries no web whitelist any more (the HTML panel left Eden)', () => {
-  // The panel was a CT_WEBBROWSER whose allowedHTMLLoadURIs entries were regexes (AGENTS 4.18).
-  // The Eden UI is native controls now, so neither the control nor the whitelist may be back.
+  // The Eden UI is native controls; the CT_WEBBROWSER whitelist (AGENTS.md §4.18) must stay gone.
   const cfg = read('addon/config.cpp');
   assert(!/allowedHTMLLoadURIs/.test(cfg), 'allowedHTMLLoadURIs is back in config.cpp');
   assert(!/\btype\s*=\s*106\s*;/.test(cfg), 'a CT_WEBBROWSER is back in config.cpp');
 });
 
 // ------------------------------------------- the page itself, in a node vm
-// The generated panel.html is run against a minimal fake DOM, so the tests below
-// exercise the code that ships (Esc, the X button, empty states, the hex field,
-// the font scale), not a copy of it.
+// The generated panel.html runs against a minimal fake DOM, so the tests below
+// exercise the code that ships, not a copy of it.
 class El {
   constructor(tag, text) { this.tag = tag; this.children = []; this.attrs = {}; this.listeners = {}; this.parentNode = null; this.className = ''; this.style = { setProperty(k, v) { this[k] = v; }, removeProperty(k) { delete this[k]; } }; this.hidden = false; this.value = ''; this.disabled = false; this._text = text || ''; }
   get textContent() { return this._text + this.children.map((c) => c.textContent).join(''); }
@@ -794,7 +789,7 @@ t('CSS: no root font clamp left, nav >= 1rem, no text below .85rem, no lime or o
   const nav = /\.nav button \{[^}]*font-size: ([\d.]+)rem/.exec(css);
   assert(nav && Number(nav[1]) >= 1, 'nav items are below 1rem');
   for (const m of css.matchAll(/font-size: ([\d.]+)rem/g)) assert(Number(m[1]) >= 0.85, `text at ${m[1]}rem is below 0.85rem`);
-  // sizes now come from four tokens (caption, body, strong, title); the floor applies to them too
+  // sizes come from four tokens (caption, body, strong, title); the floor applies to them too
   for (const m of css.matchAll(/--fs-(cap|body|strong|title): ([\d.]+)rem/g)) assert(Number(m[2]) >= 0.85, `--fs-${m[1]} is ${m[2]}rem, below 0.85rem`);
   assert(css.match(/--fs-[a-z]+:/g).length === 4, 'the type scale is four sizes');
   for (const m of css.matchAll(/font: (?:\d+ )?([\d.]+)rem/g)) assert(Number(m[1]) >= 0.85, `font shorthand at ${m[1]}rem is below 0.85rem`);
@@ -803,10 +798,8 @@ t('CSS: no root font clamp left, nav >= 1rem, no text below .85rem, no lime or o
   assert(/--amber: #ffb000/.test(html), 'the ACETATE amber is missing');
 });
 
-/* Every control of every view must DO something: send a CALL, change the view, open a
-   dialog or change what is on screen. A button that looks clickable and does nothing
-   fails here, by name. Each control is clicked in a fresh page, so one click cannot hide
-   another's failure. */
+/* Every control of every view must do something: send a CALL, change the view, open a
+   dialog or change the screen. Each is clicked in a fresh page so one cannot mask another. */
 const snapshot = (n) => JSON.stringify([n.tag, n.className, n.disabled, Object.entries(n.attrs).filter(([k]) => k !== 'style'), n.children.length ? n.children.map(snapshot) : n._text]);
 t('EVERY button in EVERY view does something (a CALL, a view change, a dialog or a visible change)', async () => {
   const states = ['#status', '#status!diag', '#status!empty', '#status!nosession', '#sessions', '#sessions!empty', '#sessions!nosession', '#git', '#git!merge', '#git!branches', '#git!saves', '#git!diff', '#git!obj', '#git!empty', '#git!viewer', '#content', '#content!none', '#you', '#docs', '#about', '#status!offline', '#git!nosession'];
@@ -977,7 +970,7 @@ t('Saves: SQF never overwrites the user scenario, keeps 5 backups, is registered
   assert(/in-session/.test(read('addon/functions/fn_saveRestore.sqf')), 'restore must refuse inside a session');
 });
 
-// ---------------------------------------------------------------- WP3: Now / Versions / header / rail
+// ---------------------------------------------------------------- Now / Versions / header / rail
 const textOf2 = (n) => (n.textContent || '').replace(/\s+/g, ' ');
 const lum = (hex) => {
   const lin = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };

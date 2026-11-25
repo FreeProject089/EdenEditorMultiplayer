@@ -1,9 +1,6 @@
     // This client's per-entity digests: uuid -> djb2 hex of the entity line.
-    //
     //   call EEM_fnc_healLocal   ->  HashMap
-    //
-    // The same entity set stateDigest walks (baseline + parked missing-content
-    // entities), so "present here" means the same thing in both.
+    // Walks the same set as stateDigest (baseline + parked missing-content entities).
     private _base = missionNamespace getVariable ["EEM_baseline", createHashMap];
     private _uuids = [];
     {

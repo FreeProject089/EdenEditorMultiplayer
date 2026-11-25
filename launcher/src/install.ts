@@ -1,18 +1,11 @@
 'use strict';
-// EEM installer — everything the launcher needs to put EEM on a machine.
-//
-// Pure-ish: no sockets, no UI. Every function returns a plain result object so
-// tests/launcher.test.ts can exercise it against a temp directory without
-// touching a real Arma install.
-//
-// The `import type` below is load-bearing for the module boundary: without any
-// import statement tsc treats this file as a GLOBAL SCRIPT and its `const fs`
-// collides with every other file's.
+// Installs the @EEM mod and the host's server data dir. No sockets, no UI: every
+// function returns a plain result object, so tests can run it against a temp dir.
+// A Workshop player only needs the mod; this path is for hosts (docs/WORKSHOP.md).
+
+// Without any import statement tsc treats this file as a global script and its
+// `const fs` collides with other files'.
 import type { Stats } from 'fs';
-//
-// Scope note: a Workshop-distributed PLAYER only needs the mod (subscribe, and
-// -mod=@EEM). The full install path below is for HOSTS, who also need the
-// server. See docs/WORKSHOP.md.
 const nodeFs: typeof import('fs') = require('fs');
 const nodePath: typeof import('path') = require('path');
 const nodeOs: typeof import('os') = require('os');
@@ -135,9 +128,8 @@ function installMod(gameRoot: string, srcPbo: string, modName?: string, srcDllAr
   }
   steps.push({ name: 'source-pbo', ok: true, detail: path.basename(srcPbo) + ' (' + fs.statSync(srcPbo).size + ' bytes)' });
 
-  // The extension is part of the mod. Without it every callExtension answers
-  // an error and the addon shows 'server OFFLINE' with the server running, so a
-  // missing DLL is a refusal, not a warning, and nothing is written.
+  // Without the extension every callExtension fails and the addon shows
+  // 'server OFFLINE' with the server running, so a missing DLL is a refusal.
   const srcDll = srcDllArg || srcDllFor(srcPbo);
   if (!fs.existsSync(srcDll)) {
     steps.push({ name: 'source-dll', ok: false, detail: 'missing: ' + srcDll + ' (run python tools/pack_pbo.py after building extension/)' });
@@ -210,10 +202,9 @@ type ModStat = {
 /**
  * Is the mod present, complete, and current? Drives "needs update".
  *
- * `installed` is true only when the PBO AND the extension DLL are both there:
- * a folder holding the PBO alone is exactly the broken state that made the
- * addon show 'server OFFLINE'. `outdated` covers either file being older than
- * its build (or the DLL differing in size).
+ * `installed` needs both the PBO and the extension DLL (a PBO alone makes the
+ * addon show 'server OFFLINE'). `outdated` covers either file being older than
+ * its build, or the DLL differing in size.
  */
 function modStatus(gameRoot: string, srcPbo: string, modName?: string, srcDllArg?: string): ModStat {
   const name = modName || '@EEM';

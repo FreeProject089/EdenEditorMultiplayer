@@ -1,27 +1,12 @@
-    // Hex <-> RGB, both directions, in one place.
-    //
-    // A picker has to read what the user typed and write what is currently
-    // selected, and those are the same conversion in reverse. Two
-    // implementations of a hex parser is two things to keep right, and the bug
-    // this replaces was exactly that: the readout and the parser were written
-    // separately and disagreed.
-    //
-    // Two modes, chosen by the first argument:
-    //
+    // Hex <-> RGB for the colour picker, both directions in one place so the readout
+    // and the parser cannot disagree.
     //   [ "toRgb", "#437A22" ] call EEM_fnc_colorHex  ->  [ true, [r,g,b] ]
     //   [ "toHex", [r,g,b] ]   call EEM_fnc_colorHex  ->  [ true, "#437A22" ]
-    //
-    // On failure both return [false, nil] rather than throwing, because the
-    // caller wants to REPORT the failure to the user, not crash on it.
+    // On failure both return [false, nil] so the caller can report it to the user.
     params ["_dir", "_value"];
 
-    // Copy the params into plain locals immediately, and use THOSE everywhere
-    // else. A name bound by `params` is not visible inside a nested block: the
-    // engine reported "Variable undefined: _value" at every use inside an
-    // `exitWith` block and inside the `for` loop, while plain locals declared
-    // here work fine in the same places. This is AGENTS 4.7 in its most literal
-    // form, and it is why the first version of this function failed on every
-    // input while the guards above it looked correct.
+    // Copy the params into plain locals and use only those: a `params` name read
+    // inside exitWith or the for loop gave "Variable undefined". See AGENTS.md §4.7.
     private _d = _dir;
     private _v = _value;
 
@@ -36,9 +21,7 @@
             diag_log text format ["[EEM] colorHex: toHex needs 3 components, got %1", count _v];
             [false, nil]
         };
-        // Every component must be a number before the loop below, because the
-        // loop deliberately does no checking and a non-number there is a parse
-        // level crash rather than a tidy failure.
+        // The loop below does no type checks, so reject non-numbers here.
         private _bad = false;
         {
             if !(_x isEqualType 0) then { _bad = true; };
@@ -47,15 +30,9 @@
             diag_log text format ["[EEM] colorHex: toHex got a non-number in %1", _v];
             [false, nil]
         };
-        // Clamp rather than reject: a colour that arrived from a peer is a
-        // floating point number that may have drifted a hair outside 0..1 after
-        // a few HSV round trips, and rendering "#FF" is a worse answer than
-        // rounding to "#FF".
-        // The three components were checked to be numbers above, so the loop does
-        // no type testing. The first version folded an if/then/else expression and
-        // a clamp into one 200-character line and the preprocessor split it:
-        // "Error ; manquant", reported on the SECOND line of a statement that
-        // looked like a single expression. Boring lines parse.
+        // Clamp rather than reject: a peer's colour may drift a hair outside 0..1
+        // after a few HSV round trips. Keep these lines simple: a long folded
+        // if/then/else here failed to compile (see AGENTS.md §4.15).
         private _hex = "#";
         for "_i" from 0 to 2 do {
             private _n = round (((((_v select _i) max 0)) min 1) * 255);
@@ -74,14 +51,8 @@
         [false, nil]
     };
 
-    // A leading # is optional: people paste "#437A22" and "437A22" equally, and
-    // rejecting one of them is a small rudeness for no security gain.
-    //
-    // find, not select 0. The guard-and-compare form threw a generic expression
-    // error at run time, because select 0 on a short string is a runtime failure
-    // and the branch that protects it is exactly the thing that breaks. find on
-    // an empty string returns -1 and cannot fail, so the question "is there a hash
-    // at the front" is asked in a form with no failure mode.
+    // A leading # is optional. Test it with find, not select 0: select on a short
+    // string fails at run time, find on an empty string just returns -1.
     private _s = toUpper (trim _v);
     if (_s find "#" == 0) then { _s = toString (toArray _s select [1]); };
 
@@ -90,10 +61,7 @@
         [false, nil]
     };
 
-    // Validate before converting. A hex parser that maps a bad character to 0
-    // turns "#GGGGGG" into black and reports success, which is worse than
-    // saying no: the user cannot tell the difference between "black" and
-    // "I typed nonsense".
+    // Validate before converting, or "#GGGGGG" would parse as black and succeed.
     private _bad = false;
     {
         private _code = _x;
@@ -105,14 +73,8 @@
         [false, nil]
     };
 
-    // Digits come from the table index, not from toNumber.
-    //
-    // toNumber "A" is 0, not 10: SQF has no notion of hex notation, so
-    // parseNumber reads the leading run of decimal digits and finds none. Every
-    // colour containing a letter - which is most of them, since they are usually
-    // lifted from a tool that prints uppercase - would have parsed as a
-    // half-black shade and been reported valid. find on the table is the only
-    // form that actually reads A as ten.
+    // Digits come from the table index: SQF has no hex notation, so toNumber "A"
+    // is 0, not 10.
     private _rgb = [];
     for "_i" from 0 to 2 do {
         private _pair = (_s select [_i * 2, 2]) splitString "";

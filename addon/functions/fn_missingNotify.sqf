@@ -1,10 +1,6 @@
-    // Tell the user, once in a while, that content is missing (K2).
-    //
+    // Tell the user that content is missing: one line per mod, the three largest.
     //   call EEM_fnc_missingNotify      from the pump, every frame; cheap
-    //
-    // Only when something changed (EEM_missingDirty) and at most every 3 s: a
-    // join that parks 800 objects would otherwise raise 800 toasts. One line per
-    // mod, the three largest, e.g. "12 object(s) from rhsusf missing".
+    // Only after a change and at most every 3 s, or a join parking 800 objects raises 800 toasts.
     if (!(missionNamespace getVariable ["EEM_missingDirty", false])) exitWith { false };
     if ((diag_tickTime - (missionNamespace getVariable ["EEM_missingNotifyAt", -10])) < 3) exitWith { false };
     missionNamespace setVariable ["EEM_missingDirty", false];

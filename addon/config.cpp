@@ -1,15 +1,14 @@
 ﻿class CfgPatches {
     class EEM {
         name = "Eden Editor Multiplayer";
-        author = "FreeProject089";
-        // SINGLE SOURCE OF TRUTH. Must equal the server's EEM_VERSION
-        // (server/src/protocol.ts): the join handshake reports this string and
-        // the server rejects a mismatched MAJOR (docs/COMPAT.md). Bump both
-        // together, or every client gets incompatible-eem.
-        versionStr = "0.4.9";
+        author = "FreeProject (FreeProject089)";
+        // Must equal EEM_VERSION in server/src/protocol.ts: the server refuses a join whose
+        // major version differs (docs/COMPAT.md).
+        versionStr = "0.5.0";
         requiredVersion = 2.22;
-        requiredAddons[] = {"3DEN"}; // per Eden Editor: Modding guide — load after the 3DEN addon
-        is3DENmod = 1; // marks missions saved with this editor mod (warns on unmodded Eden)
+        requiredAddons[] = {"3DEN"};
+        // Missions saved with EEM loaded say so, and an Eden without it warns.
+        is3DENmod = 1;
         units[] = {};
         weapons[] = {};
     };
@@ -18,27 +17,25 @@
 class CfgMods {
     class EEM {
         dir = "@EEM";
-        name = "Eden Editor Multiplayer (EEM)";
+        name = "Eden Editor Multiplayer (EEM) - Early Access";
         picture = "logo.paa";
         hidePicture = 0;
         hideName = 0;
         actionName = "GitHub";
         action = "https://github.com/FreeProject089/EdenEditorMultiplayer";
-        description = "Edit the same Eden mission together, in real time.";
-        author = "FreeProject089";
-        tooltip = "Eden Editor Multiplayer - by FreeProject089";
-        overview = "Edit the same Eden mission together, in real time. Credits: FreeProject089 (author). Components: Arma addon, Node.js server, native extension, desktop launcher.";
+        description = "Edit the same Eden mission together, in real time. Early Access.";
+        author = "FreeProject (FreeProject089)";
+        tooltip = "Eden Editor Multiplayer - Early Access - by FreeProject";
+        overview = "Edit the same Eden mission together, in real time. Early Access: features may still change. Created by FreeProject (FreeProject089). Free for personal, non-commercial use (see LICENSE). Arma 3 and Eden Editor are trademarks of Bohemia Interactive a.s.; EEM is not affiliated with Bohemia Interactive.";
     };
 };
 
 class CfgFunctions {
     class EEM {
-        // One class per function (engine-managed globals: resolvable from
-        // every scope — scheduled spawns, display EHs, menu actions).
-        // ENGINE-VERIFIED 2026-09-27: manual `call compile` assignment files
-        // only define scope-local globals, which silently breaks spawns/EHs.
+        // Engine-managed globals, visible from every scope. A manual `call compile` of an
+        // assignment file only defines scope-local globals, which breaks spawns and display EHs.
         class MissionFiles {
-            // 0.4.8: sync of the saved mission folder (the extension does the disk work).
+            // Sync of the saved mission folder; the extension does the disk work.
             file = "\eem\functions";
             class mfileBind {};
             class mfileOnJoin {};
@@ -60,7 +57,6 @@ class CfgFunctions {
             class forgetEntity {};
             class uuidOfEden {};
             class edenOfUuid {};
-            class rebuildIdentityFromSnapshot {};
             class dumpOfUuid {};
             class kindAt {};
             class resetSessionState {};
@@ -74,6 +70,8 @@ class CfgFunctions {
             class resolveEnt {};
             class snapshotLocal {};
             class milliStr {};
+            class fixed3 {};
+            class digestJson {};
             class djb2hex {};
             class stateDigest {};
         };
@@ -183,7 +181,6 @@ class CfgFunctions {
         };
         class Locks {
             file = "\eem\functions";
-            class lockRequest {};
             class lockRelease {};
             class onLockState {};
             class lockSweep {};
@@ -219,8 +216,6 @@ class CfgFunctions {
             class applySessionSettings {};
             class codeSyncSet {};
             class codeSweep {};
-            class actCodeSync {};
-            class actResync {};
             class resyncRecv {};
             class resyncApply {};
             class resyncStep {};
@@ -229,7 +224,7 @@ class CfgFunctions {
             class atAction {};
         };
         // Live view of the other Eden users, missing content, terrain check and
-        // the SQF entry points behind the in-game panel (K1-K6).
+        // the SQF entry points behind the in-game panel.
         class Collab {
             file = "\eem\functions";
             class colorParse {};
@@ -310,55 +305,30 @@ class CfgFunctions {
             class menuRedo {};
             class perfNote {};
             class menuArm {};
-
-
-
-
-
-
-              // Re-reports the terrain so a host who changes map after creating
-              // the room does not leave the lobby list claiming the old one.
-              class lobbyReportMap {};
-              class openWebUi {};
-
-            class menuOpenDocs {};
+            class openWebUi {};
             class menuCopyInfo {};
-
-
-
-    class colorHex {};
-
-    // Console-facing, not panel-facing: these are called from the Eden console
-    // ("[] call EEM_fnc_menuBranchMerge with (name)"), so removing the dialog
-    // did NOT remove them. They survived a first pass that assumed otherwise.
-    class undoMyLast {};
-    class redoMyLast {};
-    class batchTail {};
-    class menuBranchCreate {};
-    class menuBranchSwitch {};
-    class menuBranchMerge {};
-    class menuSaveSnapshot {};
-    class menuVerify {};
-    class menuClose {};
-
-
-
+            class colorHex {};
+            // Called from the Eden debug console ("[] call EEM_fnc_menuBranchMerge"), not from the UI.
+            class undoMyLast {};
+            class redoMyLast {};
+            class batchTail {};
+            class menuBranchCreate {};
+            class menuBranchSwitch {};
+            class menuBranchMerge {};
+            class menuSaveSnapshot {};
+            class menuVerify {};
+            class menuClose {};
             class tr {};
             class menuConnect {};
             class menuDisconnect {};
             class menuReconnect {};
-
-            class menuRestore {};
-
-            class menuSnapshots {};
             // Notification (BIS_fnc_3DENNotification, visible in Eden unlike
             // systemChat) and the hide/restore of the Eden icons and lines
             // behind the window.
             class menuSay {};
             class menuScene {};
         };
-        // The in-game HTML panel (addon/ui/panel.html). See docs/3DEN_API_AUDIT.md
-        // for what is verified and what is waiting for an engine run.
+        // Bridge of the HTML panel (addon/ui/panel.html), shared with the dock's actions.
         class Panel {
             file = "\eem\functions";
             class panelRecv {};
@@ -370,12 +340,11 @@ class CfgFunctions {
             class panelJoin {};
             class panelHost {};
             class panelInfo {};
-            class panelColor {};
             class panelAct {};
             class panelGoto {};
         };
-        // Native Eden UI (replaces the HTML panel): a compact dock in display 313,
-        // the EEM menu and the toolbar buttons. Layout: tools/gen_dock.cjs.
+        // Native Eden UI: the dock in display 313, the EEM menu, the toolbar buttons and the
+        // dialogs. Layout: tools/gen_dock.cjs.
         class Dock {
             file = "\eem\functions";
             class dockInit {};
@@ -416,9 +385,7 @@ class CfgFunctions {
             class atCoverage {};
             class atMfile {};
         };
-        // Implemented by the launcher/extension and sync work (fn_openApp, fn_localServer,
-        // fn_resync). Declared here so the dock buttons and the EEM menu can call them;
-        // dockAct checks the function exists and says so when it does not.
+        // fn_dockAct checks that these exist before calling them.
         class DockExternal {
             file = "\eem\functions";
             class openApp {};
@@ -428,21 +395,14 @@ class CfgFunctions {
         class Undo {
             file = "\eem\functions";
             class invertOp {};
-
-
-            class submitInverse {};
         };
-        // Phase 12: git-like history (docs/BRANCHES.md). Server + protocol
-        // side is done and tested; this is the Eden client plumbing.
+        // Branches and merges, Eden side (docs/BRANCHES.md).
         class Git {
             file = "\eem\functions";
             class sendCtrl {};
             class menuBranches {};
-
-
-
         };
-        // Extension diagnosis and the main-menu entry (outside Eden).
+        // Extension diagnosis, the main-menu screen and the launch intent (outside Eden).
         class Main {
             file = "\eem\functions";
             class extState {};
@@ -451,6 +411,11 @@ class CfgFunctions {
             class mainOpen {};
             class mainStart {};
             class mainStop {};
+            class mainScreenLoad {};
+            class mainScreenRefresh {};
+            class mainAct {};
+            class mainIntent {};
+            class mainNote {};
             class intentEden {};
             class intentEdenNext {};
             class welcomePlan {};
@@ -480,7 +445,7 @@ class CfgFunctions {
             class jpArray {};
             class jsonParse {};
         };
-        // 0.4.9: an Eden preview (Play) and back. See fn_previewResume.
+        // An Eden preview (Play) and back (AGENTS.md §4.26).
         class Preview {
             file = "\eem\functions";
             class ehOnce {};
@@ -496,12 +461,17 @@ class CfgFunctions {
             class lastSessionNote {};
             class rejoinLast {};
             class atPreview {};
+            class atLaunch {};
+            class atReview {};
+            class atDigest {};
         };
         class Net {
             file = "\eem\functions";
             class opToJson {};
             class hashToJson {};
             class valToJson {};
+            class numToJson {};
+            class vecToJson {};
             class msgToJson {};
             class sendOp {};
             class extCall {};
@@ -527,6 +497,8 @@ class CfgFunctions {
             class intentRead {};
             class intentApply {};
             class intentPoll {};
+            class intentRequest {};
+            class launchWatch {};
             class extWsState {};
         };
         class Test {
@@ -543,17 +515,15 @@ class Cfg3DEN {
     class EventHandlers {
         class EEM {
             init = "call compile preprocessFileLineNumbers '\eem\scripts\init3DEN.sqf'";
-            // 0.4.9: the preview round trip. Declared here AND added by script in init3DEN: a
-            // config handler does not depend on a mission namespace the preview replaces. Both
-            // paths are idempotent (fn_previewSave, fn_previewEnsure).
+            // Also added by script in init3DEN; a config handler survives the mission namespace
+            // a preview replaces. Both paths are idempotent.
             onMissionPreview = "['configStart'] call EEM_fnc_previewSave;";
             onMissionPreviewEnd = "['configEnd'] spawn EEM_fnc_previewEnsure;";
         };
     };
 };
 
-// Sync menu: Tools section (per Eden Editor: Configuring Menu Bar guide).
-// += extends the inherited arrays; class names are EEM_-tagged.
+// Base classes of the generated UI below.
 class ctrlMenuStrip;
 class ctrlControlsGroupNoScrollbars;
 class ctrlButtonToolbar;
@@ -2383,7 +2353,7 @@ class display3DEN {
                 };
                 class EEM_MAdmin {
                     text = "Admin console";
-                    tooltip = "Open the EEM app on its admin console (the app has no start-up argument for a page yet, so it opens normally)";
+                    tooltip = "Open the EEM desktop app to administer the server";
                     action = "['adminConsole'] call EEM_fnc_dockAct;";
                 };
                 class EEM_MConsole {
@@ -2423,39 +2393,57 @@ class RscDisplayEEMInput {
     class Controls {
         class EEM_PDim : ctrlStatic {
             idc = 313940;
-            x = "safezoneXAbs"; y = "safezoneY"; w = "safezoneWAbs"; h = "safezoneH";
+            x = "safezoneXAbs";
+            y = "safezoneY";
+            w = "safezoneWAbs";
+            h = "safezoneH";
             colorBackground[] = {0, 0, 0, 0.45};
         };
         class EEM_PBox : ctrlStaticBackground {
             idc = 313941;
-            x = "safezoneX + safezoneW / 2 - 40 * (pixelW * pixelGrid * 0.50) + 0 * (pixelW * pixelGrid * 0.50)"; y = "safezoneY + safezoneH / 2 - 15 * (pixelH * pixelGrid * 0.50) + 0 * (pixelH * pixelGrid * 0.50)"; w = "80 * (pixelW * pixelGrid * 0.50)"; h = "30 * (pixelH * pixelGrid * 0.50)";
+            x = "safezoneX + safezoneW / 2 - 40 * (pixelW * pixelGrid * 0.50) + 0 * (pixelW * pixelGrid * 0.50)";
+            y = "safezoneY + safezoneH / 2 - 15 * (pixelH * pixelGrid * 0.50) + 0 * (pixelH * pixelGrid * 0.50)";
+            w = "80 * (pixelW * pixelGrid * 0.50)";
+            h = "30 * (pixelH * pixelGrid * 0.50)";
             colorBackground[] = {0.098, 0.11, 0.078, 0.98};
         };
         class EEM_PTitle : ctrlStaticTitle {
             idc = 313942;
-            x = "safezoneX + safezoneW / 2 - 40 * (pixelW * pixelGrid * 0.50) + 0 * (pixelW * pixelGrid * 0.50)"; y = "safezoneY + safezoneH / 2 - 15 * (pixelH * pixelGrid * 0.50) + 0 * (pixelH * pixelGrid * 0.50)"; w = "80 * (pixelW * pixelGrid * 0.50)"; h = "5 * (pixelH * pixelGrid * 0.50)";
+            x = "safezoneX + safezoneW / 2 - 40 * (pixelW * pixelGrid * 0.50) + 0 * (pixelW * pixelGrid * 0.50)";
+            y = "safezoneY + safezoneH / 2 - 15 * (pixelH * pixelGrid * 0.50) + 0 * (pixelH * pixelGrid * 0.50)";
+            w = "80 * (pixelW * pixelGrid * 0.50)";
+            h = "5 * (pixelH * pixelGrid * 0.50)";
             text = "EEM";
             colorBackground[] = {0.071, 0.078, 0.059, 1};
             colorText[] = {1, 0.69, 0, 1};
         };
         class EEM_PRule : ctrlStatic {
             idc = -1;
-            x = "safezoneX + safezoneW / 2 - 40 * (pixelW * pixelGrid * 0.50) + 0 * (pixelW * pixelGrid * 0.50)"; y = "safezoneY + safezoneH / 2 - 15 * (pixelH * pixelGrid * 0.50) + 4.7 * (pixelH * pixelGrid * 0.50)"; w = "80 * (pixelW * pixelGrid * 0.50)"; h = "0.3 * (pixelH * pixelGrid * 0.50)";
+            x = "safezoneX + safezoneW / 2 - 40 * (pixelW * pixelGrid * 0.50) + 0 * (pixelW * pixelGrid * 0.50)";
+            y = "safezoneY + safezoneH / 2 - 15 * (pixelH * pixelGrid * 0.50) + 4.7 * (pixelH * pixelGrid * 0.50)";
+            w = "80 * (pixelW * pixelGrid * 0.50)";
+            h = "0.3 * (pixelH * pixelGrid * 0.50)";
             colorBackground[] = {1, 0.69, 0, 1};
         };
         class EEM_PHint : ctrlStatic {
             idc = 313943;
-            x = "safezoneX + safezoneW / 2 - 40 * (pixelW * pixelGrid * 0.50) + 2 * (pixelW * pixelGrid * 0.50)"; y = "safezoneY + safezoneH / 2 - 15 * (pixelH * pixelGrid * 0.50) + 6 * (pixelH * pixelGrid * 0.50)"; w = "76 * (pixelW * pixelGrid * 0.50)"; h = "5 * (pixelH * pixelGrid * 0.50)";
+            x = "safezoneX + safezoneW / 2 - 40 * (pixelW * pixelGrid * 0.50) + 2 * (pixelW * pixelGrid * 0.50)";
+            y = "safezoneY + safezoneH / 2 - 15 * (pixelH * pixelGrid * 0.50) + 6 * (pixelH * pixelGrid * 0.50)";
+            w = "76 * (pixelW * pixelGrid * 0.50)";
+            h = "5 * (pixelH * pixelGrid * 0.50)";
             text = "";
-            sizeEx = "4.32 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
             colorText[] = {0.902, 0.886, 0.827, 1};
         };
         class EEM_PEdit : ctrlEdit {
             idc = 313944;
-            x = "safezoneX + safezoneW / 2 - 40 * (pixelW * pixelGrid * 0.50) + 2 * (pixelW * pixelGrid * 0.50)"; y = "safezoneY + safezoneH / 2 - 15 * (pixelH * pixelGrid * 0.50) + 12 * (pixelH * pixelGrid * 0.50)"; w = "76 * (pixelW * pixelGrid * 0.50)"; h = "5 * (pixelH * pixelGrid * 0.50)";
+            x = "safezoneX + safezoneW / 2 - 40 * (pixelW * pixelGrid * 0.50) + 2 * (pixelW * pixelGrid * 0.50)";
+            y = "safezoneY + safezoneH / 2 - 15 * (pixelH * pixelGrid * 0.50) + 12 * (pixelH * pixelGrid * 0.50)";
+            w = "76 * (pixelW * pixelGrid * 0.50)";
+            h = "5 * (pixelH * pixelGrid * 0.50)";
             text = "";
             onKeyDown = "if ((_this select 1) == 28) then { [] call EEM_fnc_dockPromptOk; }; false";
-            sizeEx = "4.32 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
             colorBackground[] = {0.071, 0.078, 0.059, 0.95};
             colorText[] = {1, 0.973, 0.933, 1};
             colorDisabled[] = {0.561, 0.549, 0.486, 1};
@@ -2463,10 +2451,14 @@ class RscDisplayEEMInput {
         };
         class EEM_POk : ctrlButton {
             idc = 313945;
-            x = "safezoneX + safezoneW / 2 - 40 * (pixelW * pixelGrid * 0.50) + 2 * (pixelW * pixelGrid * 0.50)"; y = "safezoneY + safezoneH / 2 - 15 * (pixelH * pixelGrid * 0.50) + 21 * (pixelH * pixelGrid * 0.50)"; w = "36 * (pixelW * pixelGrid * 0.50)"; h = "6 * (pixelH * pixelGrid * 0.50)";
+            x = "safezoneX + safezoneW / 2 - 40 * (pixelW * pixelGrid * 0.50) + 2 * (pixelW * pixelGrid * 0.50)";
+            y = "safezoneY + safezoneH / 2 - 15 * (pixelH * pixelGrid * 0.50) + 21 * (pixelH * pixelGrid * 0.50)";
+            w = "36 * (pixelW * pixelGrid * 0.50)";
+            h = "6 * (pixelH * pixelGrid * 0.50)";
             text = "OK";
             action = "[] call EEM_fnc_dockPromptOk;";
             tooltip = "Confirm";
+            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
             colorBackground[] = {1, 0.69, 0, 1};
             colorBackgroundActive[] = {1, 0.776, 0.251, 1};
             colorBackgroundFocused[] = {1, 0.776, 0.251, 1};
@@ -2477,10 +2469,14 @@ class RscDisplayEEMInput {
         };
         class EEM_PCancel : ctrlButton {
             idc = 313946;
-            x = "safezoneX + safezoneW / 2 - 40 * (pixelW * pixelGrid * 0.50) + 42 * (pixelW * pixelGrid * 0.50)"; y = "safezoneY + safezoneH / 2 - 15 * (pixelH * pixelGrid * 0.50) + 21 * (pixelH * pixelGrid * 0.50)"; w = "36 * (pixelW * pixelGrid * 0.50)"; h = "6 * (pixelH * pixelGrid * 0.50)";
+            x = "safezoneX + safezoneW / 2 - 40 * (pixelW * pixelGrid * 0.50) + 42 * (pixelW * pixelGrid * 0.50)";
+            y = "safezoneY + safezoneH / 2 - 15 * (pixelH * pixelGrid * 0.50) + 21 * (pixelH * pixelGrid * 0.50)";
+            w = "36 * (pixelW * pixelGrid * 0.50)";
+            h = "6 * (pixelH * pixelGrid * 0.50)";
             text = "Cancel";
             action = "closeDialog 2;";
             tooltip = "Close without doing anything";
+            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
             colorBackground[] = {0.165, 0.18, 0.133, 1};
             colorBackgroundActive[] = {0.239, 0.271, 0.204, 1};
             colorBackgroundFocused[] = {0.239, 0.271, 0.204, 1};
@@ -2498,95 +2494,208 @@ class RscDisplayEEMAbout {
     class Controls {
         class EEM_ADim : ctrlStatic {
             idc = 313950;
-            x = "safezoneXAbs"; y = "safezoneY"; w = "safezoneWAbs"; h = "safezoneH";
+            x = "safezoneXAbs";
+            y = "safezoneY";
+            w = "safezoneWAbs";
+            h = "safezoneH";
             colorBackground[] = {0, 0, 0, 0.45};
         };
         class EEM_ABox : ctrlStaticBackground {
             idc = 313951;
-            x = "safezoneX + safezoneW / 2 - 45 * (pixelW * pixelGrid * 0.50) + 0 * (pixelW * pixelGrid * 0.50)"; y = "safezoneY + safezoneH / 2 - 35 * (pixelH * pixelGrid * 0.50) + 0 * (pixelH * pixelGrid * 0.50)"; w = "90 * (pixelW * pixelGrid * 0.50)"; h = "70 * (pixelH * pixelGrid * 0.50)";
+            x = "safezoneX + safezoneW / 2 - 45 * (pixelW * pixelGrid * 0.50) + 0 * (pixelW * pixelGrid * 0.50)";
+            y = "safezoneY + safezoneH / 2 - 48 * (pixelH * pixelGrid * 0.50) + 0 * (pixelH * pixelGrid * 0.50)";
+            w = "90 * (pixelW * pixelGrid * 0.50)";
+            h = "96 * (pixelH * pixelGrid * 0.50)";
             colorBackground[] = {0.098, 0.11, 0.078, 0.98};
         };
         class EEM_ATitle : ctrlStaticTitle {
             idc = 313952;
-            x = "safezoneX + safezoneW / 2 - 45 * (pixelW * pixelGrid * 0.50) + 0 * (pixelW * pixelGrid * 0.50)"; y = "safezoneY + safezoneH / 2 - 35 * (pixelH * pixelGrid * 0.50) + 0 * (pixelH * pixelGrid * 0.50)"; w = "90 * (pixelW * pixelGrid * 0.50)"; h = "5 * (pixelH * pixelGrid * 0.50)";
+            x = "safezoneX + safezoneW / 2 - 45 * (pixelW * pixelGrid * 0.50) + 0 * (pixelW * pixelGrid * 0.50)";
+            y = "safezoneY + safezoneH / 2 - 48 * (pixelH * pixelGrid * 0.50) + 0 * (pixelH * pixelGrid * 0.50)";
+            w = "90 * (pixelW * pixelGrid * 0.50)";
+            h = "5 * (pixelH * pixelGrid * 0.50)";
             text = "About EEM";
             colorBackground[] = {0.071, 0.078, 0.059, 1};
             colorText[] = {1, 0.69, 0, 1};
         };
         class EEM_ARule : ctrlStatic {
             idc = -1;
-            x = "safezoneX + safezoneW / 2 - 45 * (pixelW * pixelGrid * 0.50) + 0 * (pixelW * pixelGrid * 0.50)"; y = "safezoneY + safezoneH / 2 - 35 * (pixelH * pixelGrid * 0.50) + 4.7 * (pixelH * pixelGrid * 0.50)"; w = "90 * (pixelW * pixelGrid * 0.50)"; h = "0.3 * (pixelH * pixelGrid * 0.50)";
+            x = "safezoneX + safezoneW / 2 - 45 * (pixelW * pixelGrid * 0.50) + 0 * (pixelW * pixelGrid * 0.50)";
+            y = "safezoneY + safezoneH / 2 - 48 * (pixelH * pixelGrid * 0.50) + 4.7 * (pixelH * pixelGrid * 0.50)";
+            w = "90 * (pixelW * pixelGrid * 0.50)";
+            h = "0.3 * (pixelH * pixelGrid * 0.50)";
             colorBackground[] = {1, 0.69, 0, 1};
         };
         class EEM_ALine0 : ctrlStatic {
             idc = 313953;
-            x = "safezoneX + safezoneW / 2 - 45 * (pixelW * pixelGrid * 0.50) + 3 * (pixelW * pixelGrid * 0.50)"; y = "safezoneY + safezoneH / 2 - 35 * (pixelH * pixelGrid * 0.50) + 7 * (pixelH * pixelGrid * 0.50)"; w = "84 * (pixelW * pixelGrid * 0.50)"; h = "5 * (pixelH * pixelGrid * 0.50)";
-            text = "Eden Editor Multiplayer (EEM)";
-            sizeEx = "4.32 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+            x = "safezoneX + safezoneW / 2 - 45 * (pixelW * pixelGrid * 0.50) + 3 * (pixelW * pixelGrid * 0.50)";
+            y = "safezoneY + safezoneH / 2 - 48 * (pixelH * pixelGrid * 0.50) + 7 * (pixelH * pixelGrid * 0.50)";
+            w = "84 * (pixelW * pixelGrid * 0.50)";
+            h = "5 * (pixelH * pixelGrid * 0.50)";
+            text = "Eden Editor Multiplayer";
+            sizeEx = "3.8 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
             colorText[] = {1, 0.973, 0.933, 1};
         };
         class EEM_ALine1 : ctrlStatic {
             idc = 313954;
-            x = "safezoneX + safezoneW / 2 - 45 * (pixelW * pixelGrid * 0.50) + 3 * (pixelW * pixelGrid * 0.50)"; y = "safezoneY + safezoneH / 2 - 35 * (pixelH * pixelGrid * 0.50) + 12.5 * (pixelH * pixelGrid * 0.50)"; w = "84 * (pixelW * pixelGrid * 0.50)"; h = "5 * (pixelH * pixelGrid * 0.50)";
+            x = "safezoneX + safezoneW / 2 - 45 * (pixelW * pixelGrid * 0.50) + 3 * (pixelW * pixelGrid * 0.50)";
+            y = "safezoneY + safezoneH / 2 - 48 * (pixelH * pixelGrid * 0.50) + 12 * (pixelH * pixelGrid * 0.50)";
+            w = "84 * (pixelW * pixelGrid * 0.50)";
+            h = "5 * (pixelH * pixelGrid * 0.50)";
             text = "";
-            sizeEx = "4.32 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
-            colorText[] = {0.902, 0.886, 0.827, 1};
+            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+            colorText[] = {1, 0.69, 0, 1};
         };
         class EEM_ALine2 : ctrlStatic {
             idc = 313955;
-            x = "safezoneX + safezoneW / 2 - 45 * (pixelW * pixelGrid * 0.50) + 3 * (pixelW * pixelGrid * 0.50)"; y = "safezoneY + safezoneH / 2 - 35 * (pixelH * pixelGrid * 0.50) + 18 * (pixelH * pixelGrid * 0.50)"; w = "84 * (pixelW * pixelGrid * 0.50)"; h = "5 * (pixelH * pixelGrid * 0.50)";
-            text = "Author: FreeProject089";
-            sizeEx = "4.32 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+            x = "safezoneX + safezoneW / 2 - 45 * (pixelW * pixelGrid * 0.50) + 3 * (pixelW * pixelGrid * 0.50)";
+            y = "safezoneY + safezoneH / 2 - 48 * (pixelH * pixelGrid * 0.50) + 17 * (pixelH * pixelGrid * 0.50)";
+            w = "84 * (pixelW * pixelGrid * 0.50)";
+            h = "5 * (pixelH * pixelGrid * 0.50)";
+            text = "Created by FreeProject (FreeProject089)";
+            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
             colorText[] = {0.902, 0.886, 0.827, 1};
         };
         class EEM_ALine3 : ctrlStatic {
             idc = 313956;
-            x = "safezoneX + safezoneW / 2 - 45 * (pixelW * pixelGrid * 0.50) + 3 * (pixelW * pixelGrid * 0.50)"; y = "safezoneY + safezoneH / 2 - 35 * (pixelH * pixelGrid * 0.50) + 23.5 * (pixelH * pixelGrid * 0.50)"; w = "84 * (pixelW * pixelGrid * 0.50)"; h = "5 * (pixelH * pixelGrid * 0.50)";
-            text = "Components:";
-            sizeEx = "4.32 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
-            colorText[] = {0.902, 0.886, 0.827, 1};
+            x = "safezoneX + safezoneW / 2 - 45 * (pixelW * pixelGrid * 0.50) + 3 * (pixelW * pixelGrid * 0.50)";
+            y = "safezoneY + safezoneH / 2 - 48 * (pixelH * pixelGrid * 0.50) + 22 * (pixelH * pixelGrid * 0.50)";
+            w = "84 * (pixelW * pixelGrid * 0.50)";
+            h = "5 * (pixelH * pixelGrid * 0.50)";
+            text = "Early Access: features may still change.";
+            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+            colorText[] = {0.659, 0.643, 0.576, 1};
         };
         class EEM_ALine4 : ctrlStatic {
             idc = 313957;
-            x = "safezoneX + safezoneW / 2 - 45 * (pixelW * pixelGrid * 0.50) + 3 * (pixelW * pixelGrid * 0.50)"; y = "safezoneY + safezoneH / 2 - 35 * (pixelH * pixelGrid * 0.50) + 29 * (pixelH * pixelGrid * 0.50)"; w = "84 * (pixelW * pixelGrid * 0.50)"; h = "5 * (pixelH * pixelGrid * 0.50)";
-            text = "  Arma addon - Eden menu, side panel, presence, branches";
-            sizeEx = "4.32 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
-            colorText[] = {0.902, 0.886, 0.827, 1};
+            x = "safezoneX + safezoneW / 2 - 45 * (pixelW * pixelGrid * 0.50) + 3 * (pixelW * pixelGrid * 0.50)";
+            y = "safezoneY + safezoneH / 2 - 48 * (pixelH * pixelGrid * 0.50) + 27 * (pixelH * pixelGrid * 0.50)";
+            w = "84 * (pixelW * pixelGrid * 0.50)";
+            h = "5 * (pixelH * pixelGrid * 0.50)";
+            text = "COMPONENTS";
+            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+            colorText[] = {1, 0.69, 0, 1};
         };
         class EEM_ALine5 : ctrlStatic {
             idc = 313958;
-            x = "safezoneX + safezoneW / 2 - 45 * (pixelW * pixelGrid * 0.50) + 3 * (pixelW * pixelGrid * 0.50)"; y = "safezoneY + safezoneH / 2 - 35 * (pixelH * pixelGrid * 0.50) + 34.5 * (pixelH * pixelGrid * 0.50)"; w = "84 * (pixelW * pixelGrid * 0.50)"; h = "5 * (pixelH * pixelGrid * 0.50)";
-            text = "  Server - Node.js, authoritative, no runtime dependency";
-            sizeEx = "4.32 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+            x = "safezoneX + safezoneW / 2 - 45 * (pixelW * pixelGrid * 0.50) + 3 * (pixelW * pixelGrid * 0.50)";
+            y = "safezoneY + safezoneH / 2 - 48 * (pixelH * pixelGrid * 0.50) + 32 * (pixelH * pixelGrid * 0.50)";
+            w = "84 * (pixelW * pixelGrid * 0.50)";
+            h = "5 * (pixelH * pixelGrid * 0.50)";
+            text = "Arma addon: Eden menu, dock, presence";
+            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
             colorText[] = {0.902, 0.886, 0.827, 1};
         };
         class EEM_ALine6 : ctrlStatic {
             idc = 313959;
-            x = "safezoneX + safezoneW / 2 - 45 * (pixelW * pixelGrid * 0.50) + 3 * (pixelW * pixelGrid * 0.50)"; y = "safezoneY + safezoneH / 2 - 35 * (pixelH * pixelGrid * 0.50) + 40 * (pixelH * pixelGrid * 0.50)"; w = "84 * (pixelW * pixelGrid * 0.50)"; h = "5 * (pixelH * pixelGrid * 0.50)";
-            text = "  Extension - native WebSocket bridge";
-            sizeEx = "4.32 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+            x = "safezoneX + safezoneW / 2 - 45 * (pixelW * pixelGrid * 0.50) + 3 * (pixelW * pixelGrid * 0.50)";
+            y = "safezoneY + safezoneH / 2 - 48 * (pixelH * pixelGrid * 0.50) + 37 * (pixelH * pixelGrid * 0.50)";
+            w = "84 * (pixelW * pixelGrid * 0.50)";
+            h = "5 * (pixelH * pixelGrid * 0.50)";
+            text = "Server: Node.js, authoritative";
+            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
             colorText[] = {0.902, 0.886, 0.827, 1};
         };
         class EEM_ALine7 : ctrlStatic {
             idc = 313960;
-            x = "safezoneX + safezoneW / 2 - 45 * (pixelW * pixelGrid * 0.50) + 3 * (pixelW * pixelGrid * 0.50)"; y = "safezoneY + safezoneH / 2 - 35 * (pixelH * pixelGrid * 0.50) + 45.5 * (pixelH * pixelGrid * 0.50)"; w = "84 * (pixelW * pixelGrid * 0.50)"; h = "5 * (pixelH * pixelGrid * 0.50)";
-            text = "  Launcher - desktop app to host, join and run the server";
-            sizeEx = "4.32 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+            x = "safezoneX + safezoneW / 2 - 45 * (pixelW * pixelGrid * 0.50) + 3 * (pixelW * pixelGrid * 0.50)";
+            y = "safezoneY + safezoneH / 2 - 48 * (pixelH * pixelGrid * 0.50) + 42 * (pixelH * pixelGrid * 0.50)";
+            w = "84 * (pixelW * pixelGrid * 0.50)";
+            h = "5 * (pixelH * pixelGrid * 0.50)";
+            text = "Extension: native WebSocket bridge";
+            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
             colorText[] = {0.902, 0.886, 0.827, 1};
+        };
+        class EEM_ALine9 : ctrlStatic {
+            idc = 313979;
+            x = "safezoneX + safezoneW / 2 - 45 * (pixelW * pixelGrid * 0.50) + 3 * (pixelW * pixelGrid * 0.50)";
+            y = "safezoneY + safezoneH / 2 - 48 * (pixelH * pixelGrid * 0.50) + 47 * (pixelH * pixelGrid * 0.50)";
+            w = "84 * (pixelW * pixelGrid * 0.50)";
+            h = "5 * (pixelH * pixelGrid * 0.50)";
+            text = "Launcher: desktop app, runs the server";
+            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+            colorText[] = {0.902, 0.886, 0.827, 1};
+        };
+        class EEM_ALine10 : ctrlStatic {
+            idc = 313980;
+            x = "safezoneX + safezoneW / 2 - 45 * (pixelW * pixelGrid * 0.50) + 3 * (pixelW * pixelGrid * 0.50)";
+            y = "safezoneY + safezoneH / 2 - 48 * (pixelH * pixelGrid * 0.50) + 52 * (pixelH * pixelGrid * 0.50)";
+            w = "84 * (pixelW * pixelGrid * 0.50)";
+            h = "5 * (pixelH * pixelGrid * 0.50)";
+            text = "LICENCE AND THIRD PARTIES";
+            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+            colorText[] = {1, 0.69, 0, 1};
+        };
+        class EEM_ALine11 : ctrlStatic {
+            idc = 313981;
+            x = "safezoneX + safezoneW / 2 - 45 * (pixelW * pixelGrid * 0.50) + 3 * (pixelW * pixelGrid * 0.50)";
+            y = "safezoneY + safezoneH / 2 - 48 * (pixelH * pixelGrid * 0.50) + 57 * (pixelH * pixelGrid * 0.50)";
+            w = "84 * (pixelW * pixelGrid * 0.50)";
+            h = "5 * (pixelH * pixelGrid * 0.50)";
+            text = "Free for personal, non-commercial use.";
+            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+            colorText[] = {0.902, 0.886, 0.827, 1};
+        };
+        class EEM_ALine12 : ctrlStatic {
+            idc = 313982;
+            x = "safezoneX + safezoneW / 2 - 45 * (pixelW * pixelGrid * 0.50) + 3 * (pixelW * pixelGrid * 0.50)";
+            y = "safezoneY + safezoneH / 2 - 48 * (pixelH * pixelGrid * 0.50) + 62 * (pixelH * pixelGrid * 0.50)";
+            w = "84 * (pixelW * pixelGrid * 0.50)";
+            h = "5 * (pixelH * pixelGrid * 0.50)";
+            text = "Full terms: the LICENSE file of the project.";
+            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+            colorText[] = {0.659, 0.643, 0.576, 1};
+        };
+        class EEM_ALine13 : ctrlStatic {
+            idc = 313983;
+            x = "safezoneX + safezoneW / 2 - 45 * (pixelW * pixelGrid * 0.50) + 3 * (pixelW * pixelGrid * 0.50)";
+            y = "safezoneY + safezoneH / 2 - 48 * (pixelH * pixelGrid * 0.50) + 67 * (pixelH * pixelGrid * 0.50)";
+            w = "84 * (pixelW * pixelGrid * 0.50)";
+            h = "5 * (pixelH * pixelGrid * 0.50)";
+            text = "Arma 3 and Eden Editor are trademarks of";
+            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+            colorText[] = {0.902, 0.886, 0.827, 1};
+        };
+        class EEM_ALine14 : ctrlStatic {
+            idc = 313984;
+            x = "safezoneX + safezoneW / 2 - 45 * (pixelW * pixelGrid * 0.50) + 3 * (pixelW * pixelGrid * 0.50)";
+            y = "safezoneY + safezoneH / 2 - 48 * (pixelH * pixelGrid * 0.50) + 72 * (pixelH * pixelGrid * 0.50)";
+            w = "84 * (pixelW * pixelGrid * 0.50)";
+            h = "5 * (pixelH * pixelGrid * 0.50)";
+            text = "Bohemia Interactive a.s. (not affiliated).";
+            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+            colorText[] = {0.902, 0.886, 0.827, 1};
+        };
+        class EEM_ALine15 : ctrlStatic {
+            idc = 313985;
+            x = "safezoneX + safezoneW / 2 - 45 * (pixelW * pixelGrid * 0.50) + 3 * (pixelW * pixelGrid * 0.50)";
+            y = "safezoneY + safezoneH / 2 - 48 * (pixelH * pixelGrid * 0.50) + 77 * (pixelH * pixelGrid * 0.50)";
+            w = "84 * (pixelW * pixelGrid * 0.50)";
+            h = "5 * (pixelH * pixelGrid * 0.50)";
+            text = "Optional cloudflared keeps its own licence.";
+            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+            colorText[] = {0.659, 0.643, 0.576, 1};
         };
         class EEM_ALine8 : ctrlStatic {
             idc = 313961;
-            x = "safezoneX + safezoneW / 2 - 45 * (pixelW * pixelGrid * 0.50) + 3 * (pixelW * pixelGrid * 0.50)"; y = "safezoneY + safezoneH / 2 - 35 * (pixelH * pixelGrid * 0.50) + 51 * (pixelH * pixelGrid * 0.50)"; w = "84 * (pixelW * pixelGrid * 0.50)"; h = "5 * (pixelH * pixelGrid * 0.50)";
+            x = "safezoneX + safezoneW / 2 - 45 * (pixelW * pixelGrid * 0.50) + 3 * (pixelW * pixelGrid * 0.50)";
+            y = "safezoneY + safezoneH / 2 - 48 * (pixelH * pixelGrid * 0.50) + 82 * (pixelH * pixelGrid * 0.50)";
+            w = "84 * (pixelW * pixelGrid * 0.50)";
+            h = "5 * (pixelH * pixelGrid * 0.50)";
             text = "github.com/FreeProject089/EdenEditorMultiplayer";
-            sizeEx = "4.32 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+            sizeEx = "2.8 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
             colorText[] = {1, 0.69, 0, 1};
         };
         class EEM_ACopy : ctrlButton {
             idc = 313962;
-            x = "safezoneX + safezoneW / 2 - 45 * (pixelW * pixelGrid * 0.50) + 3 * (pixelW * pixelGrid * 0.50)"; y = "safezoneY + safezoneH / 2 - 35 * (pixelH * pixelGrid * 0.50) + 60 * (pixelH * pixelGrid * 0.50)"; w = "40 * (pixelW * pixelGrid * 0.50)"; h = "6 * (pixelH * pixelGrid * 0.50)";
-            text = "Copy link";
-            action = "copyToClipboard ('https://github.com/FreeProject089/EdenEditorMultiplayer');";
-            tooltip = "Copy the project address";
+            x = "safezoneX + safezoneW / 2 - 45 * (pixelW * pixelGrid * 0.50) + 3 * (pixelW * pixelGrid * 0.50)";
+            y = "safezoneY + safezoneH / 2 - 48 * (pixelH * pixelGrid * 0.50) + 88 * (pixelH * pixelGrid * 0.50)";
+            w = "40 * (pixelW * pixelGrid * 0.50)";
+            h = "6 * (pixelH * pixelGrid * 0.50)";
+            text = "Copy GitHub link";
+            action = "copyToClipboard 'https://github.com/FreeProject089/EdenEditorMultiplayer';";
+            tooltip = "Copy the project address to the clipboard";
+            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
             colorBackground[] = {0.165, 0.18, 0.133, 1};
             colorBackgroundActive[] = {0.239, 0.271, 0.204, 1};
             colorBackgroundFocused[] = {0.239, 0.271, 0.204, 1};
@@ -2597,10 +2706,326 @@ class RscDisplayEEMAbout {
         };
         class EEM_AClose : ctrlButton {
             idc = 313963;
-            x = "safezoneX + safezoneW / 2 - 45 * (pixelW * pixelGrid * 0.50) + 47 * (pixelW * pixelGrid * 0.50)"; y = "safezoneY + safezoneH / 2 - 35 * (pixelH * pixelGrid * 0.50) + 60 * (pixelH * pixelGrid * 0.50)"; w = "40 * (pixelW * pixelGrid * 0.50)"; h = "6 * (pixelH * pixelGrid * 0.50)";
+            x = "safezoneX + safezoneW / 2 - 45 * (pixelW * pixelGrid * 0.50) + 47 * (pixelW * pixelGrid * 0.50)";
+            y = "safezoneY + safezoneH / 2 - 48 * (pixelH * pixelGrid * 0.50) + 88 * (pixelH * pixelGrid * 0.50)";
+            w = "40 * (pixelW * pixelGrid * 0.50)";
+            h = "6 * (pixelH * pixelGrid * 0.50)";
             text = "Close";
             action = "closeDialog 2;";
             tooltip = "Close";
+            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+            colorBackground[] = {0.165, 0.18, 0.133, 1};
+            colorBackgroundActive[] = {0.239, 0.271, 0.204, 1};
+            colorBackgroundFocused[] = {0.239, 0.271, 0.204, 1};
+            colorFocused[] = {0.239, 0.271, 0.204, 1};
+            colorBackgroundDisabled[] = {0.098, 0.11, 0.078, 1};
+            colorText[] = {1, 0.973, 0.933, 1};
+            colorDisabled[] = {0.561, 0.549, 0.486, 1};
+        };
+    };
+};
+class RscDisplayEEMMain {
+    idd = 313834;
+    movingEnable = 0;
+    onLoad = "[_this select 0] call EEM_fnc_mainScreenLoad;";
+    onUnload = "[] call EEM_fnc_mainStop;";
+    class Controls {
+        class EEM_MMDim : ctrlStatic {
+            idc = 313986;
+            x = "safezoneXAbs";
+            y = "safezoneY";
+            w = "safezoneWAbs";
+            h = "safezoneH";
+            colorBackground[] = {0, 0, 0, 0.45};
+        };
+        class EEM_MMBox : ctrlStaticBackground {
+            idc = 313987;
+            x = "safezoneX + safezoneW / 2 - 52 * (pixelW * pixelGrid * 0.50) + 0 * (pixelW * pixelGrid * 0.50)";
+            y = "safezoneY + safezoneH / 2 - 44 * (pixelH * pixelGrid * 0.50) + 0 * (pixelH * pixelGrid * 0.50)";
+            w = "104 * (pixelW * pixelGrid * 0.50)";
+            h = "88 * (pixelH * pixelGrid * 0.50)";
+            colorBackground[] = {0.098, 0.11, 0.078, 0.98};
+        };
+        class EEM_MMTitle : ctrlStaticTitle {
+            idc = 313988;
+            x = "safezoneX + safezoneW / 2 - 52 * (pixelW * pixelGrid * 0.50) + 0 * (pixelW * pixelGrid * 0.50)";
+            y = "safezoneY + safezoneH / 2 - 44 * (pixelH * pixelGrid * 0.50) + 0 * (pixelH * pixelGrid * 0.50)";
+            w = "104 * (pixelW * pixelGrid * 0.50)";
+            h = "5 * (pixelH * pixelGrid * 0.50)";
+            text = "EEM - Eden Editor Multiplayer";
+            colorBackground[] = {0.071, 0.078, 0.059, 1};
+            colorText[] = {1, 0.69, 0, 1};
+        };
+        class EEM_MMRule : ctrlStatic {
+            idc = -1;
+            x = "safezoneX + safezoneW / 2 - 52 * (pixelW * pixelGrid * 0.50) + 0 * (pixelW * pixelGrid * 0.50)";
+            y = "safezoneY + safezoneH / 2 - 44 * (pixelH * pixelGrid * 0.50) + 4.7 * (pixelH * pixelGrid * 0.50)";
+            w = "104 * (pixelW * pixelGrid * 0.50)";
+            h = "0.3 * (pixelH * pixelGrid * 0.50)";
+            colorBackground[] = {1, 0.69, 0, 1};
+        };
+        class EEM_MMStatus : ctrlStatic {
+            idc = 313990;
+            x = "safezoneX + safezoneW / 2 - 52 * (pixelW * pixelGrid * 0.50) + 2 * (pixelW * pixelGrid * 0.50)";
+            y = "safezoneY + safezoneH / 2 - 44 * (pixelH * pixelGrid * 0.50) + 6 * (pixelH * pixelGrid * 0.50)";
+            w = "100 * (pixelW * pixelGrid * 0.50)";
+            h = "8 * (pixelH * pixelGrid * 0.50)";
+            text = "";
+            style = "0x10 + 0x200";
+            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+            colorText[] = {1, 0.973, 0.933, 1};
+        };
+        class EEM_MMSessHead : ctrlStatic {
+            idc = 313994;
+            x = "safezoneX + safezoneW / 2 - 52 * (pixelW * pixelGrid * 0.50) + 2 * (pixelW * pixelGrid * 0.50)";
+            y = "safezoneY + safezoneH / 2 - 44 * (pixelH * pixelGrid * 0.50) + 15 * (pixelH * pixelGrid * 0.50)";
+            w = "62 * (pixelW * pixelGrid * 0.50)";
+            h = "5 * (pixelH * pixelGrid * 0.50)";
+            text = "Sessions on the server";
+            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+            colorText[] = {1, 0.69, 0, 1};
+        };
+        class EEM_MMWorldHead : ctrlStatic {
+            idc = 313995;
+            x = "safezoneX + safezoneW / 2 - 52 * (pixelW * pixelGrid * 0.50) + 66 * (pixelW * pixelGrid * 0.50)";
+            y = "safezoneY + safezoneH / 2 - 44 * (pixelH * pixelGrid * 0.50) + 15 * (pixelH * pixelGrid * 0.50)";
+            w = "36 * (pixelW * pixelGrid * 0.50)";
+            h = "5 * (pixelH * pixelGrid * 0.50)";
+            text = "Terrain";
+            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+            colorText[] = {1, 0.69, 0, 1};
+        };
+        class EEM_MMSessLb : ctrlListbox {
+            idc = 313991;
+            x = "safezoneX + safezoneW / 2 - 52 * (pixelW * pixelGrid * 0.50) + 2 * (pixelW * pixelGrid * 0.50)";
+            y = "safezoneY + safezoneH / 2 - 44 * (pixelH * pixelGrid * 0.50) + 20 * (pixelH * pixelGrid * 0.50)";
+            w = "62 * (pixelW * pixelGrid * 0.50)";
+            h = "36 * (pixelH * pixelGrid * 0.50)";
+            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+            colorBackground[] = {0.071, 0.078, 0.059, 0.9};
+            colorText[] = {0.902, 0.886, 0.827, 1};
+            colorDisabled[] = {0.561, 0.549, 0.486, 1};
+            colorSelect[] = {0.106, 0.114, 0.09, 1};
+            colorSelect2[] = {0.106, 0.114, 0.09, 1};
+            colorSelectBackground[] = {0.71, 0.49, 0, 0.85};
+            colorSelectBackground2[] = {0.71, 0.49, 0, 0.85};
+        };
+        class EEM_MMWorldLb : ctrlListbox {
+            idc = 313992;
+            x = "safezoneX + safezoneW / 2 - 52 * (pixelW * pixelGrid * 0.50) + 66 * (pixelW * pixelGrid * 0.50)";
+            y = "safezoneY + safezoneH / 2 - 44 * (pixelH * pixelGrid * 0.50) + 20 * (pixelH * pixelGrid * 0.50)";
+            w = "36 * (pixelW * pixelGrid * 0.50)";
+            h = "36 * (pixelH * pixelGrid * 0.50)";
+            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+            colorBackground[] = {0.071, 0.078, 0.059, 0.9};
+            colorText[] = {0.902, 0.886, 0.827, 1};
+            colorDisabled[] = {0.561, 0.549, 0.486, 1};
+            colorSelect[] = {0.106, 0.114, 0.09, 1};
+            colorSelect2[] = {0.106, 0.114, 0.09, 1};
+            colorSelectBackground[] = {0.71, 0.49, 0, 0.85};
+            colorSelectBackground2[] = {0.71, 0.49, 0, 0.85};
+        };
+        class EEM_MMJoin : ctrlButton {
+            idc = 313996;
+            x = "safezoneX + safezoneW / 2 - 52 * (pixelW * pixelGrid * 0.50) + 2 * (pixelW * pixelGrid * 0.50)";
+            y = "safezoneY + safezoneH / 2 - 44 * (pixelH * pixelGrid * 0.50) + 58 * (pixelH * pixelGrid * 0.50)";
+            w = "32 * (pixelW * pixelGrid * 0.50)";
+            h = "5 * (pixelH * pixelGrid * 0.50)";
+            text = "Join selected";
+            action = "['mmJoin'] call EEM_fnc_dockAct;";
+            tooltip = "Open Eden on the terrain of the highlighted session and join it";
+            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+            colorBackground[] = {1, 0.69, 0, 1};
+            colorBackgroundActive[] = {1, 0.776, 0.251, 1};
+            colorBackgroundFocused[] = {1, 0.776, 0.251, 1};
+            colorFocused[] = {1, 0.776, 0.251, 1};
+            colorBackgroundDisabled[] = {0.71, 0.49, 0, 0.35};
+            colorText[] = {0.106, 0.114, 0.09, 1};
+            colorDisabled[] = {0.561, 0.549, 0.486, 1};
+        };
+        class EEM_MMJoinCode : ctrlButton {
+            idc = 313997;
+            x = "safezoneX + safezoneW / 2 - 52 * (pixelW * pixelGrid * 0.50) + 36 * (pixelW * pixelGrid * 0.50)";
+            y = "safezoneY + safezoneH / 2 - 44 * (pixelH * pixelGrid * 0.50) + 58 * (pixelH * pixelGrid * 0.50)";
+            w = "32 * (pixelW * pixelGrid * 0.50)";
+            h = "5 * (pixelH * pixelGrid * 0.50)";
+            text = "Join by code...";
+            action = "['mmJoinCode'] call EEM_fnc_dockAct;";
+            tooltip = "Open Eden on the chosen terrain and join with an invite code";
+            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+            colorBackground[] = {0.165, 0.18, 0.133, 1};
+            colorBackgroundActive[] = {0.239, 0.271, 0.204, 1};
+            colorBackgroundFocused[] = {0.239, 0.271, 0.204, 1};
+            colorFocused[] = {0.239, 0.271, 0.204, 1};
+            colorBackgroundDisabled[] = {0.098, 0.11, 0.078, 1};
+            colorText[] = {1, 0.973, 0.933, 1};
+            colorDisabled[] = {0.561, 0.549, 0.486, 1};
+        };
+        class EEM_MMRejoin : ctrlButton {
+            idc = 313998;
+            x = "safezoneX + safezoneW / 2 - 52 * (pixelW * pixelGrid * 0.50) + 70 * (pixelW * pixelGrid * 0.50)";
+            y = "safezoneY + safezoneH / 2 - 44 * (pixelH * pixelGrid * 0.50) + 58 * (pixelH * pixelGrid * 0.50)";
+            w = "32 * (pixelW * pixelGrid * 0.50)";
+            h = "5 * (pixelH * pixelGrid * 0.50)";
+            text = "Rejoin last";
+            action = "['mmRejoin'] call EEM_fnc_dockAct;";
+            tooltip = "Open Eden and join the session you were in last time";
+            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+            colorBackground[] = {0.165, 0.18, 0.133, 1};
+            colorBackgroundActive[] = {0.239, 0.271, 0.204, 1};
+            colorBackgroundFocused[] = {0.239, 0.271, 0.204, 1};
+            colorFocused[] = {0.239, 0.271, 0.204, 1};
+            colorBackgroundDisabled[] = {0.098, 0.11, 0.078, 1};
+            colorText[] = {1, 0.973, 0.933, 1};
+            colorDisabled[] = {0.561, 0.549, 0.486, 1};
+        };
+        class EEM_MMHost : ctrlButton {
+            idc = 313999;
+            x = "safezoneX + safezoneW / 2 - 52 * (pixelW * pixelGrid * 0.50) + 2 * (pixelW * pixelGrid * 0.50)";
+            y = "safezoneY + safezoneH / 2 - 44 * (pixelH * pixelGrid * 0.50) + 64 * (pixelH * pixelGrid * 0.50)";
+            w = "32 * (pixelW * pixelGrid * 0.50)";
+            h = "5 * (pixelH * pixelGrid * 0.50)";
+            text = "Host on terrain";
+            action = "['mmHost'] call EEM_fnc_dockAct;";
+            tooltip = "Open Eden on the chosen terrain and host a new public session";
+            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+            colorBackground[] = {1, 0.69, 0, 1};
+            colorBackgroundActive[] = {1, 0.776, 0.251, 1};
+            colorBackgroundFocused[] = {1, 0.776, 0.251, 1};
+            colorFocused[] = {1, 0.776, 0.251, 1};
+            colorBackgroundDisabled[] = {0.71, 0.49, 0, 0.35};
+            colorText[] = {0.106, 0.114, 0.09, 1};
+            colorDisabled[] = {0.561, 0.549, 0.486, 1};
+        };
+        class EEM_MMEden : ctrlButton {
+            idc = 314000;
+            x = "safezoneX + safezoneW / 2 - 52 * (pixelW * pixelGrid * 0.50) + 36 * (pixelW * pixelGrid * 0.50)";
+            y = "safezoneY + safezoneH / 2 - 44 * (pixelH * pixelGrid * 0.50) + 64 * (pixelH * pixelGrid * 0.50)";
+            w = "32 * (pixelW * pixelGrid * 0.50)";
+            h = "5 * (pixelH * pixelGrid * 0.50)";
+            text = "Open in Eden";
+            action = "['mmEden'] call EEM_fnc_dockAct;";
+            tooltip = "Open Eden on the chosen terrain without a session";
+            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+            colorBackground[] = {0.165, 0.18, 0.133, 1};
+            colorBackgroundActive[] = {0.239, 0.271, 0.204, 1};
+            colorBackgroundFocused[] = {0.239, 0.271, 0.204, 1};
+            colorFocused[] = {0.239, 0.271, 0.204, 1};
+            colorBackgroundDisabled[] = {0.098, 0.11, 0.078, 1};
+            colorText[] = {1, 0.973, 0.933, 1};
+            colorDisabled[] = {0.561, 0.549, 0.486, 1};
+        };
+        class EEM_MMRefresh : ctrlButton {
+            idc = 314001;
+            x = "safezoneX + safezoneW / 2 - 52 * (pixelW * pixelGrid * 0.50) + 70 * (pixelW * pixelGrid * 0.50)";
+            y = "safezoneY + safezoneH / 2 - 44 * (pixelH * pixelGrid * 0.50) + 64 * (pixelH * pixelGrid * 0.50)";
+            w = "32 * (pixelW * pixelGrid * 0.50)";
+            h = "5 * (pixelH * pixelGrid * 0.50)";
+            text = "Refresh";
+            action = "['mmRefresh'] call EEM_fnc_dockAct;";
+            tooltip = "Ask the server for its public sessions again";
+            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+            colorBackground[] = {0.165, 0.18, 0.133, 1};
+            colorBackgroundActive[] = {0.239, 0.271, 0.204, 1};
+            colorBackgroundFocused[] = {0.239, 0.271, 0.204, 1};
+            colorFocused[] = {0.239, 0.271, 0.204, 1};
+            colorBackgroundDisabled[] = {0.098, 0.11, 0.078, 1};
+            colorText[] = {1, 0.973, 0.933, 1};
+            colorDisabled[] = {0.561, 0.549, 0.486, 1};
+        };
+        class EEM_MMConnect : ctrlButton {
+            idc = 314002;
+            x = "safezoneX + safezoneW / 2 - 52 * (pixelW * pixelGrid * 0.50) + 2 * (pixelW * pixelGrid * 0.50)";
+            y = "safezoneY + safezoneH / 2 - 44 * (pixelH * pixelGrid * 0.50) + 70 * (pixelH * pixelGrid * 0.50)";
+            w = "32 * (pixelW * pixelGrid * 0.50)";
+            h = "5 * (pixelH * pixelGrid * 0.50)";
+            text = "Connect";
+            action = "['mmConnect'] call EEM_fnc_dockAct;";
+            tooltip = "Connect to the EEM server to list its sessions";
+            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+            colorBackground[] = {0.165, 0.18, 0.133, 1};
+            colorBackgroundActive[] = {0.239, 0.271, 0.204, 1};
+            colorBackgroundFocused[] = {0.239, 0.271, 0.204, 1};
+            colorFocused[] = {0.239, 0.271, 0.204, 1};
+            colorBackgroundDisabled[] = {0.098, 0.11, 0.078, 1};
+            colorText[] = {1, 0.973, 0.933, 1};
+            colorDisabled[] = {0.561, 0.549, 0.486, 1};
+        };
+        class EEM_MMServer : ctrlButton {
+            idc = 314003;
+            x = "safezoneX + safezoneW / 2 - 52 * (pixelW * pixelGrid * 0.50) + 36 * (pixelW * pixelGrid * 0.50)";
+            y = "safezoneY + safezoneH / 2 - 44 * (pixelH * pixelGrid * 0.50) + 70 * (pixelH * pixelGrid * 0.50)";
+            w = "32 * (pixelW * pixelGrid * 0.50)";
+            h = "5 * (pixelH * pixelGrid * 0.50)";
+            text = "Server...";
+            action = "['mmServer'] call EEM_fnc_dockAct;";
+            tooltip = "Change the address of the EEM server";
+            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+            colorBackground[] = {0.165, 0.18, 0.133, 1};
+            colorBackgroundActive[] = {0.239, 0.271, 0.204, 1};
+            colorBackgroundFocused[] = {0.239, 0.271, 0.204, 1};
+            colorFocused[] = {0.239, 0.271, 0.204, 1};
+            colorBackgroundDisabled[] = {0.098, 0.11, 0.078, 1};
+            colorText[] = {1, 0.973, 0.933, 1};
+            colorDisabled[] = {0.561, 0.549, 0.486, 1};
+        };
+        class EEM_MMCmd : ctrlButton {
+            idc = 314004;
+            x = "safezoneX + safezoneW / 2 - 52 * (pixelW * pixelGrid * 0.50) + 70 * (pixelW * pixelGrid * 0.50)";
+            y = "safezoneY + safezoneH / 2 - 44 * (pixelH * pixelGrid * 0.50) + 70 * (pixelH * pixelGrid * 0.50)";
+            w = "32 * (pixelW * pixelGrid * 0.50)";
+            h = "5 * (pixelH * pixelGrid * 0.50)";
+            text = "Command line...";
+            action = "['mmCmd'] call EEM_fnc_dockAct;";
+            tooltip = "Type an EEM command (help lists them)";
+            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+            colorBackground[] = {0.165, 0.18, 0.133, 1};
+            colorBackgroundActive[] = {0.239, 0.271, 0.204, 1};
+            colorBackgroundFocused[] = {0.239, 0.271, 0.204, 1};
+            colorFocused[] = {0.239, 0.271, 0.204, 1};
+            colorBackgroundDisabled[] = {0.098, 0.11, 0.078, 1};
+            colorText[] = {1, 0.973, 0.933, 1};
+            colorDisabled[] = {0.561, 0.549, 0.486, 1};
+        };
+        class EEM_MMFoot : ctrlStatic {
+            idc = 314005;
+            x = "safezoneX + safezoneW / 2 - 52 * (pixelW * pixelGrid * 0.50) + 2 * (pixelW * pixelGrid * 0.50)";
+            y = "safezoneY + safezoneH / 2 - 44 * (pixelH * pixelGrid * 0.50) + 76.5 * (pixelH * pixelGrid * 0.50)";
+            w = "66 * (pixelW * pixelGrid * 0.50)";
+            h = "10 * (pixelH * pixelGrid * 0.50)";
+            text = "";
+            style = "0x10 + 0x200";
+            sizeEx = "2.8 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+            colorText[] = {0.659, 0.643, 0.576, 1};
+        };
+        class EEM_MMAbout : ctrlButton {
+            idc = 314006;
+            x = "safezoneX + safezoneW / 2 - 52 * (pixelW * pixelGrid * 0.50) + 70 * (pixelW * pixelGrid * 0.50)";
+            y = "safezoneY + safezoneH / 2 - 44 * (pixelH * pixelGrid * 0.50) + 76.5 * (pixelH * pixelGrid * 0.50)";
+            w = "15.5 * (pixelW * pixelGrid * 0.50)";
+            h = "5 * (pixelH * pixelGrid * 0.50)";
+            text = "Credits";
+            action = "['about'] call EEM_fnc_dockAct;";
+            tooltip = "Version, author, licence";
+            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+            colorBackground[] = {0.165, 0.18, 0.133, 1};
+            colorBackgroundActive[] = {0.239, 0.271, 0.204, 1};
+            colorBackgroundFocused[] = {0.239, 0.271, 0.204, 1};
+            colorFocused[] = {0.239, 0.271, 0.204, 1};
+            colorBackgroundDisabled[] = {0.098, 0.11, 0.078, 1};
+            colorText[] = {1, 0.973, 0.933, 1};
+            colorDisabled[] = {0.561, 0.549, 0.486, 1};
+        };
+        class EEM_MMClose : ctrlButton {
+            idc = 314007;
+            x = "safezoneX + safezoneW / 2 - 52 * (pixelW * pixelGrid * 0.50) + 86.5 * (pixelW * pixelGrid * 0.50)";
+            y = "safezoneY + safezoneH / 2 - 44 * (pixelH * pixelGrid * 0.50) + 76.5 * (pixelH * pixelGrid * 0.50)";
+            w = "15.5 * (pixelW * pixelGrid * 0.50)";
+            h = "5 * (pixelH * pixelGrid * 0.50)";
+            text = "Close";
+            action = "['mmClose'] call EEM_fnc_dockAct;";
+            tooltip = "Close this window";
+            sizeEx = "3 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
             colorBackground[] = {0.165, 0.18, 0.133, 1};
             colorBackgroundActive[] = {0.239, 0.271, 0.204, 1};
             colorBackgroundFocused[] = {0.239, 0.271, 0.204, 1};

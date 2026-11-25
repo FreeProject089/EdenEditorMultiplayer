@@ -1,3 +1,5 @@
+    // Applies a remote entity.attribute: "x." extension attributes, "a." generic
+    // attributes, or a plain Eden attribute on an object.
     params ["_uuid", "_payload"];
     private _ent = [_uuid] call EEM_fnc_edenAny;
     if (!([_ent] call EEM_fnc_entAlive)) exitWith {
@@ -20,8 +22,8 @@
         private _xk = [_uuid] call EEM_fnc_kindOfUuid;
         [_ent, _xk, _key, _val] call EEM_fnc_extWrite;
     };
-    // Generic attribute ("a." + Eden name): any attribute of the entity spec, vanilla or
-    // modded. fn_genWrite holds every gate (bounds, spec, code gate).
+    // Generic attribute ("a." + Eden name), vanilla or modded. fn_genWrite holds
+    // every gate (bounds, spec, code gate).
     if ((_key isEqualType "") && {((_key select [0, 2]) == "a.")}) exitWith {
         if (_rem isEqualTo true) exitWith {
             diag_log text format ["[EEM] applyAttribute SKIP uuid=%1 key=%2 (a generic attribute cannot be removed)", _uuid, _key];

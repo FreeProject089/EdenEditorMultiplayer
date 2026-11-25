@@ -1,14 +1,9 @@
     // Read every syncable attribute of one entity: the capture side of generic sync.
-    //
     //   [entity, kind, class] call EEM_fnc_genRead  ->  HashMap  property -> value
-    //
-    // Only properties of the entity spec (fn_attrSpec), only values that are plain
-    // data (fn_genValid). [] is the "absent" sentinel of EEM_fnc_getAttr and is never
-    // sent. A code attribute is read only while EEM_allowInit is on. The key "_layer"
-    // carries the layer name (fn_layerPath). A group has the "x." attributes of fn_extRead
-    // (callsign, behaviour, leader, ...) AND the generic ones of Cfg3DEN >> Group (dynamic
-    // simulation, delete when empty, group init, and whatever a mod adds there). The switch
-    // EEM_genGroups (default true) turns the generic group read off if a mod breaks it.
+    // Only fn_attrSpec properties with plain-data values (fn_genValid); [] means absent
+    // and is never sent. Code attributes only while EEM_allowInit is on. "_layer" carries
+    // the layer path. Groups also have "x." attributes (fn_extRead); EEM_genGroups = false
+    // turns the generic group read off if a mod breaks it.
     params ["_ent", "_kind", ["_class", ""]];
     private _out = createHashMap;
     if ((_kind == "Group") && {!(missionNamespace getVariable ["EEM_genGroups", true])}) exitWith { _out };

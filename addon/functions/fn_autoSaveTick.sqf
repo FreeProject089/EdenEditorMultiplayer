@@ -1,10 +1,7 @@
     // One decision of the auto-save loop.
-    //
-    //   [] call EEM_fnc_autoSaveTick  ->  String
-    //
-    // "off" | "no-session" | "not-host" | "wait" | "unchanged" | "saved". A version is asked of
-    // the server only by the HOST game (it holds the join code of the session it created),
-    // when the interval has passed AND the mission moved since the last auto-save.
+    //   [] call EEM_fnc_autoSaveTick  ->  "off" | "no-session" | "not-host" | "wait" | "unchanged" | "saved"
+    // Only the host (it holds the join code) asks for a version, once the interval has
+    // passed and the mission changed since the last auto-save.
     private _min = 0;
     private _sid = "";
     private _due = 0;
