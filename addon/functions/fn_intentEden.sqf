@@ -1,17 +1,7 @@
-    // Main menu only: the launcher asked for Eden but the game is on the main menu.
-    //
-    //   [] spawn EEM_fnc_intentEden        (scheduled; fn_mainButton starts it)
-    //
-    // The launcher passes -world=<w> -editor, which Arma sometimes ignores (measured
-    // 2026-10-06, always after a first-run Welcome screen). This is the fallback: it
-    // presses the main menu's Editor entry (idc 142, text fallback), then,
-    // if the island selection screen appears, picks the intent's world and presses
-    // Continue. Step decisions come from EEM_fnc_intentEdenNext. At most 3 attempts,
-    // 20 s per step, 90 s overall; on failure a hint button is shown on the main menu
-    // (uiNamespace EEM_edenHint) whose click runs this again.
-    // Controls come from the game configs (docs/3DEN_API_AUDIT.md, "Read from the game configs"):
-    // Editor = idc 142 of display 0, island screen = list 101 + title 24691 + Continue idc 1.
-    // UNVERIFIED in the engine run: that ctrlActivate on idc 142 opens the island screen.
+    // Opens Eden from the main menu when the launcher's -world/-editor was ignored (it happens
+    // after a first-run Welcome screen). Scheduled: [] spawn EEM_fnc_intentEden.
+    // Presses Editor (idc 142), then picks the world and Continue on the island screen; steps
+    // come from EEM_fnc_intentEdenNext. On failure EEM_edenHint shows a retry hint on the menu.
     private _i = uiNamespace getVariable ["EEM_intent", createHashMap];
     if (!(_i isEqualType createHashMap)) exitWith { diag_log "[EEM] intentEden: no intent map"; };
     if (!(uiNamespace getVariable ["EEM_intentPending", false])) exitWith { diag_log "[EEM] intentEden: nothing pending"; };
@@ -51,8 +41,8 @@
         _isl = displayNull;
         private _m = findDisplay 0;
         private _eden = !(isNull (findDisplay 313));
-        // The first-launch Welcome display (idd 999999) sits on top of the main menu and eats
-        // clicks: do not spend steps or attempts while it is up (at most 60 s of waiting).
+        // The first-launch Welcome display (idd 999999) eats clicks; wait for it without
+        // spending attempts (at most 60 s).
         if ((!isNull (findDisplay 999999)) && {_wCnt < 40}) then {
             _wCnt = _wCnt + 1;
             _t0 = diag_tickTime;
@@ -61,9 +51,8 @@
             if (_wCnt == 1) then { diag_log "[EEM] intentEden: Welcome display is up, waiting for it to close"; };
         };
         if ((!_eden) && {!isNull _m}) then {
-            // FACT (ui_f config.bin, RscDisplayMain >> Controls >> GroupSingleplayer >> Controls >> Editor):
-            // idc 142. BI's own Editor spotlight does ctrlactivate (display displayctrl 142)
-            // (scripts\GUI\RscDisplayMain.sqf). So the idc is the route; the text scan is the fallback.
+            // Editor is idc 142 in RscDisplayMain (BI's own spotlight activates it the same way);
+            // the text scan is a fallback.
             _hit = _m displayCtrl 142;
             if (!isNull _hit) then {
                 if (_route != "idc142") then { _route = "idc142"; diag_log "[EEM] intentEden: route: Editor found by idc 142 (RscDisplayMain config)"; };
@@ -79,8 +68,7 @@
                     if (_route != "text") then { _route = "text"; diag_log "[EEM] intentEden: route: idc 142 absent, Editor found by TEXT (fallback)"; };
                 };
             };
-            // FACT (ui_f config.bin, RscDisplaySelectIsland): list idc 101 (lbData = world class),
-            // title idc 24691, Continue = RscButtonMenuOK idc 1. Display3DENNew (idd 316) has the same 101/1.
+            // RscDisplaySelectIsland: list idc 101 (lbData = world class), title 24691, Continue idc 1.
             {
                 private _d = _x;
                 if (!(_d isEqualTo _m)) then {
@@ -133,7 +121,7 @@
             _next = "pressEditor";
         };
         _step = _next;
-        if ((_step != "done") && {_step != "giveup"}) then { sleep 1.5; };
+        if ((_step != "done") && {_step != "giveup"}) then { uiSleep 1.5; };
     };
     if (isNull (findDisplay 313)) then {
         _msg = format ["Click Editor, choose %1, then Continue (automatic attempt failed).", _hintW];

@@ -1,13 +1,8 @@
-    // RESYNC, step 3: apply the queued work in time-sliced pieces.
-    //
+    // Resync step 3: apply the queued work in time slices.
     //   call EEM_fnc_resyncStep  ->  bool (true = work remains)
-    //
-    // Called by drainInbox while EEM_resyncQueue is not empty; the inbox waits until the
-    // queue is done, so a live remote op can never be overwritten by an older queued
-    // patch. At least one item per call, then up to EEM_resyncBudgetSec (0.02 s). Every
-    // item goes through applySingle, the path a remote op takes. The last call logs
-    //   [EEM] resync: done created=N patched=N links=N deleted=N rev=R
-    // and sends a sync.verify so the server digest confirms the result.
+    // Called by drainInbox, which holds the inbox until the queue is empty so an older
+    // queued patch cannot overwrite a newer remote op. At least one item per call, then up
+    // to EEM_resyncBudgetSec. The last call logs the totals and sends a sync.verify.
     if (canSuspend) exitWith { false };
     private _q = missionNamespace getVariable ["EEM_resyncQueue", []];
     private _st = missionNamespace getVariable ["EEM_resyncStats", createHashMap];

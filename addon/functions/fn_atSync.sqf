@@ -1,10 +1,9 @@
     // Autotest cases AT70-AT76: generic attribute sync, code gate, copy/paste, resync.
-    // Called once by fn_autotest before its summary. A case whose precondition does not
-    // exist in this installation (no such attribute, no mod) is a SKIP with the reason,
-    // never a PASS. Entities created here are deleted at the end.
+    // A case whose precondition is missing here (no such attribute, no mod) is a SKIP
+    // with the reason, never a PASS. Entities created here are deleted at the end.
     private _made = [];
 
-    // AT70 - pure logic: what counts as code, what counts as plain data.
+    // AT70: what counts as code, what counts as plain data.
     private _c1 = ([ "init" ] call EEM_fnc_isCodeKey) && {([ "onActivation" ] call EEM_fnc_isCodeKey)} && {([ "x.condition" ] call EEM_fnc_isCodeKey)} && {([ "a.unitInit" ] call EEM_fnc_isCodeKey)};
     private _c2 = !(([ "description" ] call EEM_fnc_isCodeKey)) && {!(([ "activationType" ] call EEM_fnc_isCodeKey))} && {!(([ "skill" ] call EEM_fnc_isCodeKey))};
     ["AT70a.isCodeKey", _c1 && _c2, format ["code=%1 notCode=%2", _c1, _c2]] call EEM_fnc_atCheck;
@@ -14,7 +13,7 @@
     private _v2 = !([createHashMap] call EEM_fnc_genValid) && {!([_deep] call EEM_fnc_genValid)} && {!([objNull] call EEM_fnc_genValid)} && {!([[1, createHashMap]] call EEM_fnc_genValid)};
     ["AT70b.genValid", _v1 && _v2, format ["plainOk=%1 hostileRefused=%2", _v1, _v2]] call EEM_fnc_atCheck;
 
-    // AT73 - the code gate on the receive side, both positions of the switch.
+    // AT73: the code gate on the receive side, in both positions.
     private _allow73 = missionNamespace getVariable ["EEM_allowInit", false];
     missionNamespace setVariable ["EEM_allowInit", false];
     private _off73 = ["init", "hint 'x'"] call EEM_fnc_attrAllowed;
@@ -32,8 +31,7 @@
     missionNamespace setVariable ["EEM_allowInit", _allow73];
     ["AT73b.hostSettingDrivesGate", (_got73 isEqualTo true) && {(_got73b isEqualTo false)}, format ["on=%1 off=%2", _got73, _got73b]] call EEM_fnc_atCheck;
 
-    // AT71 - inventory / loadout of a unit: the property exists, reads back and
-    // round-trips through genWrite.
+    // AT71: a unit's loadout reads back and round-trips through genWrite.
     private _u71 = create3DENEntity ["Object", "B_Soldier_F", [20] call EEM_fnc_atPos];
     _made pushBack _u71;
     private _spec71 = ["Object", "B_Soldier_F"] call EEM_fnc_attrSpec;
@@ -53,7 +51,7 @@
         ["AT71.inventory", _w71 && {([_before71, _after71] call EEM_fnc_valEq)} && {([_before71] call EEM_fnc_genValid)}, format ["prop=%1 wrote=%2 type=%3", _inv71, _w71, typeName _before71]] call EEM_fnc_atCheck;
     };
 
-    // AT72 - vehicle customisation / textures: same round trip on a vehicle.
+    // AT72: same round trip for vehicle customisation and textures.
     private _v72 = create3DENEntity ["Object", "B_MRAP_01_F", [21] call EEM_fnc_atPos];
     _made pushBack _v72;
     private _spec72 = ["Object", "B_MRAP_01_F"] call EEM_fnc_attrSpec;
@@ -77,8 +75,8 @@
         };
     };
 
-    // AT74 - copy / paste: a create op built from a live entity carries its attributes
-    // (a. keys, name) so the paste is complete on the other side.
+    // AT74: a create op built from a live entity carries its attributes (a. keys, name),
+    // so a paste is complete on the other side.
     _u71 set3DENAttribute ["name", "at74_unit"];
     private _snap74 = call EEM_fnc_snapshotLocal;
     private _rec74 = _snap74 getOrDefault [str (get3DENEntityID _u71), []];
@@ -89,8 +87,8 @@
         private _at74 = (_op74 get "payload") getOrDefault ["attrs", createHashMap];
         private _gen74 = (keys _at74) select { (_x select [0, 2]) == "a." };
         ["AT74.pasteCarriesAttributes", ((_at74 getOrDefault ["name", ""]) == "at74_unit") && {((count _gen74) > 0)}, format ["name=%1 generic=%2", _at74 getOrDefault ["name", "?"], count _gen74]] call EEM_fnc_atCheck;
-        // AT74b - the code gate: while code sync is off a create op must NOT carry the init (the server
-        // refuses such a create whole, and the unit would never exist for the others); with it on it does.
+        // AT74b: with code sync off a create op must not carry the init (the server would
+        // refuse the whole create); with it on, it does.
         private _allow74 = missionNamespace getVariable ["EEM_allowInit", false];
         _u71 set3DENAttribute ["init", "at74init = 1;"];
         private _rec74b = (call EEM_fnc_snapshotLocal) getOrDefault [str (get3DENEntityID _u71), []];
@@ -105,9 +103,8 @@
         ["AT74b.createInitGated", (!("init" in _aoff74)) && {("init" in _aon74)}, format ["gateOff has init=%1, gateOn has init=%2", "init" in _aoff74, "init" in _aon74]] call EEM_fnc_atCheck;
     };
 
-    // AT75 - resync plan: a server entity this Eden lacks is planned as a create, a local
-    // entity the server lacks as a delete. Only the PLAN is checked; the queue is dropped
-    // unapplied so the scene is untouched.
+    // AT75: resync plan. A server entity missing here is planned as a create, a local one
+    // the server lacks as a delete. Only the plan is checked; the queue is dropped unapplied.
     missionNamespace setVariable ["EEM_baseline", call EEM_fnc_snapshotLocal];
     private _last75 = missionNamespace getVariable ["EEM_lastApplied", 0];
     private _ghost75 = call EEM_fnc_newUuid;
@@ -125,7 +122,7 @@
     missionNamespace setVariable ["EEM_lastApplied", _last75];
     ["AT75.resyncPlan", _hasCreate75 && {_hasDelete75}, format ["create=%1 delete=%2 stats=%3", _hasCreate75, _hasDelete75, _stats75]] call EEM_fnc_atCheck;
 
-    // AT76 - a MODDED attribute: needs a mod that adds Eden attributes to a class.
+    // AT76: a modded attribute; needs a mod that adds Eden attributes to a class.
     private _modCls76 = "";
     private _modProp76 = "";
     {
@@ -151,7 +148,6 @@
         ["AT76.moddedAttribute", (_modProp76 in _nm76), format ["class=%1 property=%2 inSpec=%3", _modCls76, _modProp76, (_modProp76 in _nm76)]] call EEM_fnc_atCheck;
     };
 
-    // Cleanup.
     private _del = _made select { [_x] call EEM_fnc_entAlive };
     if ((count _del) > 0) then { delete3DENEntities _del; };
     missionNamespace setVariable ["EEM_baseline", call EEM_fnc_snapshotLocal];

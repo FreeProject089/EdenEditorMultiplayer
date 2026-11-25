@@ -1,9 +1,7 @@
-    // Every entity that can be the FROM end of a synced connection, with its raw
+    // Every entity that can be the source of a synced connection, with its raw
     // get3DENConnections list: [[edenId, [[type, other], ...]], ...].
-    // Objects and waypoints only. A group is never a source: its "Group" links to
-    // its units are the same links seen from the other side, and listing both
-    // directions would make one membership two links. A marker has no links.
-    // Shared by connKeys (capture) and stateDigest, so both see the same set.
+    // Objects and waypoints only: a group's "Group" links are its units' links seen
+    // from the other side. Shared by connKeys and stateDigest so both see one set.
     private _raw = [];
     if (!is3DEN) exitWith { _raw };
     private _allEnts = all3DENEntities;

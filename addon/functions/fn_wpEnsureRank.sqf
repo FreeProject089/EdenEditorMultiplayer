@@ -1,25 +1,15 @@
-    // Make the route of a waypoint's group put it at the rank the SERVER decided.
-    //
+    // Put a waypoint at the route rank the server decided.
     //   [uuid, rank] call EEM_fnc_wpEnsureRank  ->  bool (true = the route is as wanted, or nothing to do)
-    //
-    // Eden has no insert-at-index and no move-in-route call: a waypoint is created at the END of its
-    // route. So a waypoint that must sit in the middle is obtained by deleting what has to come after it
-    // and creating those again, in the order of the wanted route:
-    //   moving EARLIER (cur > rank, the normal insert: the new waypoint was just appended)
-    //       the waypoint stays; everything that must follow it is deleted and recreated;
-    //   moving LATER (cur < rank, a reorder)
-    //       it and everything after it are deleted and recreated, in the wanted order.
-    // Each recreated waypoint keeps its uuid (forgetEntity + registerEntity, so every later op still
-    // reaches it), its class, position, extension attributes (x.), generic attributes (a.) and its
-    // links other than Group (the Group link is made by the creation itself). Capture is suspended and
-    // the baseline of each recreated waypoint is re-read, so nothing is announced.
-    // Runs inside the history block of the op that asked for it (applyDispatch), never nested in
-    // applySingle. A rank past the end means "last". A waypoint that is not registered yet (placed
-    // locally, not captured) gets a fresh uuid first; the next capture announces it.
-    // GUARD: after a rebuild the order is read back. If it is not what was asked, Eden does not order
-    // waypoints the way fn_wpOrder reads them: EEM_wpRebuild is switched off and the failure is logged
-    // once, so a wrong assumption cannot delete and recreate waypoints on every op.
-    // UNMEASURED in the engine (0.4.6): delete / recreate of a waypoint, the [group, index] order.
+    // Eden can only append a waypoint to its route, so the tail is deleted and recreated in the
+    // wanted order: when moving earlier (a fresh insert) the waypoint stays and what must follow
+    // it is rebuilt; when moving later, it is rebuilt along with everything after it.
+    // Rebuilt waypoints keep their uuid, class, position, x./a. attributes and non-Group links;
+    // capture is suspended and baselines re-read, so nothing is announced. A rank past the end
+    // means last. Unregistered waypoints are adopted with a new uuid.
+    // Runs inside the history block of the requesting op (applyDispatch), never inside applySingle.
+    // The order is read back afterwards; on a mismatch EEM_wpRebuild is switched off so a wrong
+    // assumption about Eden's ordering cannot rebuild routes on every op.
+    // Unmeasured in the engine: waypoint delete/recreate and the [group, index] order.
     params ["_uuid", "_want"];
     if (!(_want isEqualType 0)) exitWith {
         diag_log text format ["[EEM] wpEnsureRank SKIP uuid=%1 (rank is not a number)", _uuid];
@@ -60,7 +50,6 @@
         if (missionNamespace getVariable ["EEM_debug", false]) then { diag_log text format ["[EEM] wpEnsureRank uuid=%1 already at %2", _uuid, _r]; };
         true
     };
-    // The wanted route.
     private _d = [];
     {
         if (_x != _uuid) then { _d pushBack _x; };
@@ -70,7 +59,7 @@
     if (_r < _cur) then { _q = _r + 1; };
     private _redo = _d select [_q, 9999];
     missionNamespace setVariable ["EEM_captureSuspendUntil", diag_tickTime + 1];
-    // 1. What each waypoint to rebuild holds, read BEFORE anything is deleted.
+    // Read every waypoint to rebuild before anything is deleted.
     private _recs = [];
     private _redoSet = createHashMap;
     {
@@ -84,8 +73,8 @@
         private _gen = [_e1, "Waypoint", _cls] call EEM_fnc_genRead;
         _recs pushBack [_u1, _cls, _ps, _ext, _gen, _oldId];
     } forEach _redo;
-    // Links other than the group link, in both directions (an inbound link, trigger to waypoint or
-    // waypoint to waypoint, is not in the get3DENConnections list of the waypoint itself).
+    // Non-Group links in both directions: an inbound link is not in the waypoint's own
+    // get3DENConnections list.
     private _links = [];
     {
         private _t = _y;
@@ -93,7 +82,7 @@
             if (((_t select 1) in _redoSet) || {((_t select 2) in _redoSet)}) then { _links pushBack _t; };
         };
     } forEach (call EEM_fnc_connKeys);
-    // 2. Delete, then recreate in the wanted order.
+    // Delete, then recreate in the wanted order.
     private _base = missionNamespace getVariable ["EEM_baseline", createHashMap];
     missionNamespace setVariable ["EEM_baseline", _base];
     private _built = 0;
@@ -120,7 +109,7 @@
             diag_log text format ["[EEM] wpEnsureRank: could not recreate waypoint %1 (the group %2 route is now short of it)", _u2, _gUuid];
         };
     } forEach _recs;
-    // 3. Links, once every endpoint exists again.
+    // Links, once every endpoint exists again.
     {
         private _fe = [(_x select 1)] call EEM_fnc_edenAny;
         private _te = [(_x select 2)] call EEM_fnc_edenAny;
@@ -130,12 +119,11 @@
             diag_log text format ["[EEM] wpEnsureRank: link %1 %2 -> %3 not restored (an endpoint is gone)", (_x select 0), (_x select 1), (_x select 2)];
         };
     } forEach _links;
-    // 4. Baselines of what was rebuilt, then the order store (the sender-side reorder detector).
-    // (An adopted waypoint gets no baseline: the next capture announces it as a create, with its rank.)
+    // Baselines of what was rebuilt. An adopted waypoint gets none: the next capture announces
+    // it as a create with its rank.
     {
         if (!((_x select 0) in _adopted)) then { [(_x select 0), "Waypoint"] call EEM_fnc_baselineSet; };
     } forEach _recs;
-    // 5. Read back.
     private _after = [];
     {
         _after pushBack (_x select 0);
@@ -146,5 +134,6 @@
         diag_log text format ["[EEM] wpEnsureRank READ-BACK MISMATCH wanted=%1 got=%2: rebuilding switched off for this session", _d, _after];
         missionNamespace setVariable ["EEM_wpRebuild", false];
     };
+    // Adopt the new order so the reorder detector does not report it as a local edit.
     ["sync"] call EEM_fnc_wpOrderOps;
     _good

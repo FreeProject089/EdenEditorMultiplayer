@@ -111,6 +111,17 @@ heberges ou rejoins, Arma s'ouvre directement dans Eden, sur le terrain de la
 session, et entre dans la session tout seul (decoche l'option dans Reglages > Reseau
 pour garder le menu).
 
+## Heberger ou rejoindre depuis le menu principal d'Arma
+
+Sans launcher, le bouton **EEM** du menu principal ouvre l'ecran EEM : etat du serveur, liste
+des sessions, choix du terrain, et les boutons *Join selected* (mot de passe demande si la
+session en a un), *Join by code...*, *Rejoin last* (la session et le serveur de votre
+derniere partie), *Host on terrain*, *Open in Eden* (seul), *Connect*, *Refresh*,
+*Server...*, *Command line...* et *Credits*. Le bouton choisi ouvre Eden sur le terrain puis heberge ou rejoint, par le
+meme chemin que le launcher. Sans serveur joignable, l'ecran le dit et seul *Open in
+Eden* reste utile. Si Eden est ouvert mais que la session ne demarre pas, EEM affiche
+apres quelques secondes que le lancement est en attente, puis envoie la demande lui-meme.
+
 ## Deux personnes
 
 Sur la machine A, créez une session **Publique** ou **Privée**.
@@ -305,8 +316,8 @@ mission folder. EEM > Mission files > "Sync mission files on / off" turns it off
 
 ```
 EEM
-+- Session  Connect / Disconnect | Host session... / Join by code... / Sessions list / Copy invite code | Leave session / Host on this PC
-+- People   Who is here / Go to selected person | Show-hide others / Others only while they edit
++- Session  Connect / Rejoin last session / Disconnect | Host session... / Join by code... / Sessions list / Copy invite code | Leave session / Host on this PC
++- People   Who is here / Go to selected person / Ping here | Show-hide others / Others only while they edit / Members on map / Ping sound
 +- Copies   Work on my own copy (Ctrl+Shift+C) / Merge my copy back (Ctrl+Shift+M) | Copies list / New copy... / Switch / Merge selected into... / Delete
 +- Saves    Save a version now (Ctrl+Shift+B) / Save a version with a name... / Versions list (Ctrl+Shift+H) / Restore / Preview
 |           | Auto-save > Off, 5, 10, 30 min | Save mission to disk... / Local backup now
@@ -314,7 +325,7 @@ EEM
 +- Export   Export history... (Ctrl+Shift+X) / Open exports folder
 +- Edit     Undo / Redo | Resync from server / Verify sync
 +- View     Show-hide panel (Ctrl+Shift+E) / Command line | Settings page / Notifications / My name... / Server...
-+- Help     Open EEM app / Admin console / Web console / Copy diagnostics | About
++- Help     Open EEM app / Admin console / Web console / Copy diagnostics / Report a problem... | About / Credits
 ```
 
 **Saves.** *Save now* stores a version on the server (list shows number, name, author, UTC time). *Preview* asks the server what Restore would change and prints the counts; *Restore* asks twice. *Auto-save* (off, 5, 10, 30 min, kept in your profile) is done by the HOST game only, and only when the mission changed. *Save to disk* puts `EEM_<session>_r<revision>` on the clipboard, keeps a local backup and opens Eden Save As: paste and press Save.

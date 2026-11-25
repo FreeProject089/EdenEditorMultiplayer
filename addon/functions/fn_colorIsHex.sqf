@@ -1,7 +1,6 @@
     // Strictly: is this '#rrggbb' or '#rrggbbaa'?   [text] call EEM_fnc_colorIsHex
-    // colorParse never fails (it falls back to a default), so it cannot tell the
-    // caller "you typed nonsense"; this can. The '#' is required, digits are 0-9
-    // a-f in either case.
+    // colorParse never fails (it falls back to a default), so it cannot reject bad
+    // input; this can. The '#' is required, hex digits in either case.
     params [["_s", "", [""]]];
     private _n = count _s;
     if !((_n == 7) || {_n == 9}) exitWith { false };

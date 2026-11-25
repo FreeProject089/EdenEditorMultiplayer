@@ -1,11 +1,7 @@
-    // Put an object into the layer called _name (created when it does not exist yet).
-    //
+    // Put an object into the top-level layer called _name, creating it if needed; "" removes it from any layer.
     //   [entity, name] call EEM_fnc_layerApply  ->  bool
-    //
-    // "" takes it out of any layer. Layers are matched by NAME: the ids differ between
-    // two Eden sessions. Only top level layers are addressed (a nested layer path is not
-    // synced). UNVERIFIED without an Arma run: all3DENEntities select 6 holding the layer
-    // ids, and the add3DENLayer syntax (parent id on the left, -1 = top level).
+    // Layers are matched by name because ids differ between Eden sessions.
+    // Unverified in Arma: layer ids at all3DENEntities select 6, and add3DENLayer taking the parent id (-1 = top level) on the left.
     params ["_ent", "_name"];
     if (!(_name isEqualType "")) exitWith { false };
     if (!(_ent isEqualType objNull)) exitWith { false };

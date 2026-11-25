@@ -1,33 +1,34 @@
+ // In-engine autotest, run only by the @EEM-TEST build when Eden opens.
+    // Each case reports through EEM_fnc_atCheck; the final DONE line holds the tally.
     missionNamespace setVariable ["EEM_atPass", 0];
     missionNamespace setVariable ["EEM_atFail", 0];
     missionNamespace setVariable ["EEM_atFailNames", []];
     diag_log "[EEM-AT] starting engine autotest";
     systemChat "[EEM-AT] starting engine autotest";
 
-    // AT1 — create + Eden ID (map-relative position: works on any terrain)
+    // AT1 - create + Eden ID (map-relative position, works on any terrain)
     private _p1 = [0] call EEM_fnc_atPos;
     private _e = create3DENEntity ["Object", "B_Soldier_F", _p1];
     private _eid = -1;
     if (!isNull _e) then { _eid = get3DENEntityID _e; };
     ["AT1.create", (!isNull _e) && {_eid isEqualType 0} && {_eid >= 0}, format ["id=%1 pos=%2", _eid, _p1]] call EEM_fnc_atCheck;
 
-    // AT2 — binary get + unwrap (EEM_fnc_getAttr)
+    // AT2 - get + unwrap (EEM_fnc_getAttr)
     private _pos = [_e, "position"] call EEM_fnc_getAttr;
     ["AT2.getAttr", (_pos isEqualType []) && {(count _pos) == 3} && {abs ((_pos select 0) - (_p1 select 0)) < 1}, format ["pos=%1", _pos]] call EEM_fnc_atCheck;
 
-    // AT3 — binary set + readback
+    // AT3 - set + readback
     _e set3DENAttribute ["rotation", [0, 0, 45]];
     private _rot = [_e, "rotation"] call EEM_fnc_getAttr;
     ["AT3.setAttr", (_rot isEqualTo [0, 0, 45]), format ["rot=%1", _rot]] call EEM_fnc_atCheck;
 
-    // AT4 — EEM snapshot contains the entity ('in' checks HashMap keys)
+    // AT4 - the EEM snapshot contains the entity ('in' checks HashMap keys)
     private _snap = call EEM_fnc_snapshotLocal;
     private _found = (str _eid) in _snap;
     ["AT4.snapshot", (count _snap) >= 1 && {_found}, format ["entries=%1 found=%2", count _snap, _found]] call EEM_fnc_atCheck;
 
-    // AT4b — all3DENEntities shape diagnostic (counts + element typeNames +
-    // raw values of non-object elements; ENGINE: 8 arrays, not 7, with a
-    // SCALAR in the 8th — str is safe on anything, log it verbatim)
+    // AT4b - all3DENEntities shape diagnostic, logged verbatim (str is safe on anything).
+ // The engine returns 8 arrays, with a scalar in the 8th.
     private _shape = [];
     {
         private _types = [];
@@ -43,9 +44,8 @@
     diag_log text format ["[EEM-AT] shape all3DENEntities=%1", _shape];
     ["AT4b.shape", true, format ["%1", _shape]] call EEM_fnc_atCheck;
 
-    // AT5 — delete. ENGINE-VERIFIED: get3DENEntity on a DELETED id does NOT
-    // return nil/objNull but an exotic value that crashes isNull — always
-    // route through EEM_fnc_resolveEnt first (same rule as production code).
+    // AT5 - delete. get3DENEntity on a deleted id returns a value that breaks isNull, so it
+    // always goes through EEM_fnc_resolveEnt first, as in production code.
     delete3DENEntities [_e];
     private _rawGone = get3DENEntity _eid;
     if (isNil "_rawGone") then { _rawGone = objNull; };
@@ -53,8 +53,8 @@
     private _gone = [_rawGone] call EEM_fnc_resolveEnt;
     ["AT5.delete", isNull _gone, format ["gone=%1", isNull _gone]] call EEM_fnc_atCheck;
 
-    // AT6 — ordered remote apply (real engine entities)
-    // reset watermark so crafted revisions are contiguous
+    // AT6 - ordered remote apply on real entities; the watermark is reset so crafted
+    // revisions are contiguous.
     missionNamespace setVariable ["EEM_lastApplied", 0];
     missionNamespace setVariable ["EEM_pendingOps", createHashMap];
     private _mkOp = {
@@ -80,10 +80,10 @@
     [_op1] call EEM_fnc_applyRemoteOp;
     private _cent = [_cuuid] call EEM_fnc_edenOfUuid;
     ["AT6a.applyCreate", (!isNull _cent), format ["mapped=%1", !isNull _cent]] call EEM_fnc_atCheck;
-    // duplicate re-apply must not duplicate
+    // A duplicate re-apply must not duplicate.
     [_op1] call EEM_fnc_applyRemoteOp;
     ["AT6b.idempotent", (missionNamespace getVariable ["EEM_lastApplied", 0]) == 1, format ["lastApplied=%1", missionNamespace getVariable ["EEM_lastApplied", 0]]] call EEM_fnc_atCheck;
-    // gap buffering: rev 3 parked until rev 2 arrives
+    // Gap buffering: rev 3 is parked until rev 2 arrives.
     private _op3 = ["op_at_3", "AT_PEER", _cuuid, 3, "entity.transform", createHashMapFromArray [["position", _p6c]]] call _mkOp;
     private _op2 = ["op_at_2", "AT_PEER", _cuuid, 2, "entity.transform", createHashMapFromArray [["position", _p6b]]] call _mkOp;
     [_op3] call EEM_fnc_applyRemoteOp;
@@ -91,39 +91,39 @@
     [_op2] call EEM_fnc_applyRemoteOp;
     private _cpos = [_cent, "position"] call EEM_fnc_getAttr;
     ["AT6c.gapOrder", _parked && {(missionNamespace getVariable ["EEM_lastApplied", 0]) == 3} && {abs ((_cpos select 0) - (_p6c select 0)) < 1}, format ["lastApplied=%1 pos=%2", missionNamespace getVariable ["EEM_lastApplied", 0], _cpos]] call EEM_fnc_atCheck;
-    // echo guard: remote apply must not grow own op stacks
+    // Echo guard: a remote apply must not grow my own op stacks.
     private _myOps = missionNamespace getVariable ["EEM_myOps", []];
     ["AT6d.noEcho", (count _myOps) == 0, format ["myOps=%1", count _myOps]] call EEM_fnc_atCheck;
-    // cleanup AT6 entity via real delete op
+    // Remove the AT6 entity through a real delete op.
     private _opDel = ["op_at_4", "AT_PEER", _cuuid, 4, "entity.delete", createHashMap] call _mkOp;
     [_opDel] call EEM_fnc_applyRemoteOp;
     ["AT6e.applyDelete", isNull ([_cuuid] call EEM_fnc_edenOfUuid), ""] call EEM_fnc_atCheck;
 
-    // AT7 — mission attribute section forms (bisected: one diag per step —
-    // the first missing dbg line pinpoints the throwing statement)
+    // AT7 - mission attribute section forms. One dbg line per step: the first missing line
+ // points at the statement that threw.
     diag_log "[EEM-AT] dbg AT7a before set";
     "Scenario" set3DENMissionAttribute ["EEM_probe", "hello"];
     diag_log "[EEM-AT] dbg AT7b after set";
     private _probe = "Scenario" get3DENMissionAttribute "EEM_probe";
     diag_log "[EEM-AT] dbg AT7c after get";
-    // typeName never throws: learn the exact shapes before comparing.
+    // typeName never throws, so log the shapes before comparing.
     diag_log text format ["[EEM-AT] dbg AT7c2 probeType=%1 probeStr=%2", typeName _probe, str _probe];
     private _probeEq = (_probe isEqualTo "hello");
     diag_log text format ["[EEM-AT] dbg AT7d eqType=%1 eq=%2", typeName _probeEq, _probeEq];
     private _probeOk = _probeEq || {_probe isEqualTo ["hello"]};
     diag_log text format ["[EEM-AT] dbg AT7e orType=%1 or=%2", typeName _probeOk, _probeOk];
-    // Throw-proof assert: compare via str (always a string, always safe).
+    // Compare through str, which is always a safe string.
     private _probeOkSafe = ((str _probe) == "hello") || ((str _probe) == "[hello]");
     ["AT7.missionAttr", _probeOkSafe, format ["probe=%1", _probe]] call EEM_fnc_atCheck;
 
-    // AT8 — selection filters return arrays
+    // AT8 - selection filters return arrays
     private _filtersOk = true;
     { private _r = get3DENSelected _x; if (!(_r isEqualType [])) then { _filtersOk = false; }; } forEach ["object", "group", "trigger", "waypoint", "logic", "marker", "comment"];
     ["AT8.selFilters", _filtersOk, ""] call EEM_fnc_atCheck;
     private _selAll = call EEM_fnc_selectedAll;
     ["AT8b.selAll", (_selAll isEqualType []), format ["count=%1", count _selAll]] call EEM_fnc_atCheck;
 
-    // AT9 — connections add/remove/round-trip (bisected the same way)
+    // AT9 - connections add / remove (same step-by-step logging)
     diag_log "[EEM-AT] dbg AT9a before creates";
     private _p9a = [4] call EEM_fnc_atPos;
     private _p9b = [5] call EEM_fnc_atPos;
@@ -136,23 +136,21 @@
     diag_log text format ["[EEM-AT] dbg AT9d conns=%1", _conns];
     private _connOk = (_made isEqualTo true) && {(_conns isEqualType [])} && {(count _conns) >= 1};
     diag_log text format ["[EEM-AT] dbg AT9e okType=%1 ok=%2", typeName _connOk, _connOk];
-    // Throw-proof assert: Sync present in connection types (add3DENConnection
-    // returns nil even on success — ENGINE-VERIFIED — so verify the effect).
+    // add3DENConnection returns nil even on success, so check the effect.
     private _types = _conns apply { _x select 0 };
     ["AT9.connAdd", ("Sync" in _types), format ["types=%1", _types]] call EEM_fnc_atCheck;
     remove3DENConnection ["Sync", [_a], _b];
     private _connsAfter = get3DENConnections _a;
-    // NOTE: removing Sync legitimately leaves the auto Group-membership link
-    // (ENGINE-VERIFIED: after=[["Group",B Alpha 1-1]]) — assert Sync is gone.
+    // Removing Sync leaves the automatic Group membership link, so only Sync must be gone.
     private _syncLeft = _connsAfter select { ((_x select 0) == "Sync") };
     ["AT9b.connRemove", (_syncLeft isEqualTo []), format ["after=%1", _connsAfter]] call EEM_fnc_atCheck;
     delete3DENEntities [_a, _b];
 
-    // AT10 — scripted edits fire OnHistoryChange (echo guard is load-bearing)
+    // AT10 - scripted edits fire OnHistoryChange (the echo guard depends on it)
     private _ct = missionNamespace getVariable ["EEM_captureTimer", -1];
     ["AT10.historyEvent", _ct > 0, format ["captureTimer=%1", _ct]] call EEM_fnc_atCheck;
 
-    // AT11 — JSON decoder round-trip on a canned server frame (no network).
+    // AT11 - JSON decoder round trip on a canned server frame (no network).
     private _frame = '[{"v":1,"kind":"op.broadcast","op":{"operationId":"op_at_9","clientId":"AT_PEER","sessionId":"autotest","revision":98,"entityId":"ent_at_9","baseRevision":5,"type":"entity.transform","payload":{"position":[11,22,33],"rotation":[0,0,7]},"timestamp":123456789}}]';
     private _dec = [_frame] call EEM_fnc_jsonParse;
     private _decOk = (_dec isEqualType []) && {(count _dec) == 1};
@@ -169,10 +167,8 @@
         _decOk = ((_dop getOrDefault ["revision", 0]) == 98) && {(_pos11 isEqualTo [11, 22, 33])} && {((_dop getOrDefault ["type", ""]) == "entity.transform")};
     };
     ["AT11.jsonDecode", _decOk, format ["rev=%1 pos=%2", _dop getOrDefault ["revision", -1], _pos11]] call EEM_fnc_atCheck;
-    // AT11b–d — malformed-input CONTRACT (behavioral): feeding garbage through
-    // the real dispatch path must drop it (no inbox growth, no abort). This
-    // avoids asserting on the engine's nil representation (isNil on
-    // parser-failure values proved unreliable — ENGINE-VERIFIED quirk).
+    // AT11b-d - garbage fed through the real dispatch path must be dropped (no inbox growth,
+    // no abort). Asserted on behaviour because isNil on parser-failure values is unreliable.
     private _inboxBefore = count (missionNamespace getVariable ["EEM_inbox", []]);
     ['{oops'] call EEM_fnc_onNetFrame;
     '{oops' call EEM_fnc_onNetFrame;
@@ -180,27 +176,19 @@
     private _inboxAfter = count (missionNamespace getVariable ["EEM_inbox", []]);
     ["AT11b.badFramesDropped", (_inboxAfter == _inboxBefore), format ["before=%1 after=%2", _inboxBefore, _inboxAfter]] call EEM_fnc_atCheck;
     private _enc = ([createHashMapFromArray [["a", "x y"], ["b", 2]]] call EEM_fnc_hashToJson);
-    // NOTE: HashMap forEach order is undefined — accept either key order.
+    // HashMap iteration order is undefined: accept either key order.
     private _encOk = ((_enc == '{"a":"x y","b":2}')) || {(_enc == '{"b":2,"a":"x y"}')};
     ["AT11e.encode", _encOk, format ["enc=%1", _enc]] call EEM_fnc_atCheck;
 
-    // AT12/AT13/AT20/AT21 - the native EEM UI (dock, command line, presence setting).
-    //
-    // The old HTML window is gone. The dock is a controls group of the Eden display itself
-    // (config.cpp, display3DEN >> Controls >> EEM_Dock), so these tests run against the REAL
-    // controls: they go through EEM_fnc_dockAct, which is what every button action calls, and
-    // read the controls back. A test that called the helper functions directly would not prove
-    // the buttons are wired (AGENTS 4.11); tools/check_dialog.cjs proves the wiring statically,
-    // these prove the engine accepted the config.
-    //
-    //   AT12  dock exists, opens, each page shows exactly one group, fold/unfold, hide/show,
-    //         and the Eden display stays the active one (nothing modal is left open)
-    //   AT13  the CONTRACT: every control listed in _want exists (layout-independent)
-    //   AT20  hide + show again brings the dock back in the same state (the "second open" case)
-    //   AT21  the command line: help, an unknown word, a preference toggled and restored
-    //   AT21b presence: with the default setting a silent peer stays visible; with
-    //         "show only while they edit" it fades. Same code path as a real presence frame.
-    //   AT21c the setting goes through the prefs action, is persisted and is validated
+    // AT12/AT13/AT20/AT21 - the native dock, driven through EEM_fnc_dockAct like a real click
+    // and read back from the controls; calling helpers directly would not prove the wiring
+ //. tools/check_dialog.cjs covers the wiring statically.
+    //   AT12  pages show one group each, fold / unfold, hide / show, Eden display stays active
+    //   AT13  every control in _want exists (layout-independent contract)
+    //   AT20  hide + show restores the same state
+    //   AT21  command line: help, unknown word, a preference toggled and restored
+    //   AT21b a silent peer stays visible by default and fades with "only while they edit"
+    //   AT21c the presence setting goes through the prefs action, is persisted and validated
     private _atDialogDone = false;
     [] spawn {
         waitUntil { !isNull (findDisplay 313) };
@@ -251,7 +239,7 @@
             ["AT12.dock", false, _res12] call EEM_fnc_atCheck;
         };
 
-        // AT13 - the contract. The idc list is what the dock promises (config.cpp), not a layout.
+        // AT13 - the idc list is what config.cpp promises, not a layout.
         private _want = [313850, 313851, 313853, 313854, 313855, 313856, 313857,
             313860, 313861, 313862, 313863, 313864, 313865, 313866, 313867, 313868, 313869,
             313870, 313871, 313872, 313873, 313874, 313880, 313881, 313882, 313883, 313884, 313887, 313888,
@@ -274,7 +262,7 @@
             ["AT13.dockContent", false, format ["missing %1", _missing]] call EEM_fnc_atCheck;
         };
 
-        // AT20 - hide, show, and the dock is back with the page it had.
+        // AT20 - hide, show, and the dock is back on the same page.
         private _r20 = "FAIL";
         private _gs = "null";
         if (!isNull _g) then {
@@ -317,8 +305,8 @@
         diag_log text format ["[EEM-AT] AT21 commandLine: %1", _r21];
         ["AT21.commandLine", _r21 == "cli-ok", _r21] call EEM_fnc_atCheck;
 
-        // AT21b - presence visibility. A peer whose presence has not CHANGED for 100 s is
-        // visible (seen refreshed) by default, and faded (seen left alone) with the setting on.
+        // AT21b - a peer whose presence has not changed for 100 s stays visible by default and
+        // fades with the setting on.
         private _savePD = missionNamespace getVariable ["EEM_peerDraw", createHashMap];
         private _saveAO = missionNamespace getVariable ["EEM_presenceActiveOnly", false];
         private _peer = createHashMapFromArray [["clientId", "at21-peer"], ["name", "AT21 peer"], ["color", [1, 0, 0, 1]], ["updatedAt", 1000], ["branch", missionNamespace getVariable ["EEM_branch", "main"]]];
@@ -356,11 +344,9 @@
         missionNamespace setVariable ["EEM_atDialogDone", true];
     };
 
-    // AT14 — per-user undo: capture a create as my own op, undo it (inverse
-    // delete submitted), apply the broadcast wrapper, entity is gone.
-    // Deterministic watermark (AT6 left it at 4): reset so revisions are exact.
-    // Also clear the remote-apply suspend window: the whole autotest runs in
-    // one millisecond, so AT6's suspendUntil would otherwise block capture.
+    // AT14 - per-user undo: capture a create as my op, undo it, apply the broadcast, the
+    // entity is gone. The watermark and the remote-apply suspend window are reset: the
+    // autotest runs within one frame, so AT6's suspendUntil would block capture.
     missionNamespace setVariable ["EEM_lastApplied", 0];
     missionNamespace setVariable ["EEM_captureSuspendUntil", 0];
     missionNamespace setVariable ["EEM_baseline", call EEM_fnc_snapshotLocal];
@@ -374,15 +360,14 @@
     private _nMy14 = count (missionNamespace getVariable ["EEM_myOps", []]);
     ["AT14a.captured", (_nMy14 >= 1), format ["myOps=%1", _nMy14]] call EEM_fnc_atCheck;
     [] call EEM_fnc_undoMyLast;
-    // One user action = one batch: undo submits one inverse per op of it, so the
-    // tail batch of myOps must be exactly as many undo.inverse as ops captured.
+    // One user action is one batch: undo submits one inverse per captured op.
     private _invs14 = call EEM_fnc_batchTail;
     private _isInv = ((count _invs14) == _nMy14);
     {
         if ((_x getOrDefault ["type", ""]) != "undo.inverse") then { _isInv = false; };
     } forEach _invs14;
     ["AT14b.inverseSubmitted", _isInv, format ["inverses=%1 captured=%2", count _invs14, _nMy14]] call EEM_fnc_atCheck;
-    // Emulate the server round-trip: stamp the next revisions, apply as broadcast.
+    // Emulate the server round trip: stamp the next revisions and apply as broadcast.
     private _r14 = missionNamespace getVariable ["EEM_lastApplied", 0];
     {
         _r14 = _r14 + 1;
@@ -391,19 +376,13 @@
     } forEach _invs14;
     ["AT14c.undone", isNull ([_uuid14] call EEM_fnc_edenOfUuid), ""] call EEM_fnc_atCheck;
 
-    // AT15 — redo: resubmit the original effect, apply, entity is back.
-    //
-    // This is the last failing test and the detail used to be `back=false`, which
-    // says nothing about WHY. Every intermediate state is now measured and
-    // reported, so the next run names the step that failed instead of making
-    // someone re-read four functions to guess. The whole point of a FAIL message
-    // is to be the diagnosis.
+    // AT15 - redo: resubmit the original effect and apply it. Each intermediate state is
+    // reported so a FAIL names the failing step.
     private _gone = isNull ([_uuid14] call EEM_fnc_edenOfUuid);
     ["AT15a.goneAfterUndo", _gone, format ["back-before-redo=%1", _gone]] call EEM_fnc_atCheck;
 
     [] call EEM_fnc_redoMyLast;
-    // The redo re-submits the whole batch; the create of the entity under test is
-    // looked up in it by uuid and type (it is not necessarily the last op).
+    // The redo resubmits the whole batch; find the unit's create by uuid and type.
     private _myRedo = call EEM_fnc_batchTail;
     private _re15 = createHashMap;
     {
@@ -421,52 +400,17 @@
 
     private _rev15 = (missionNamespace getVariable ["EEM_lastApplied", 0]) + 1;
     _re15 set ["revision", _rev15];
-    // Apply on a copy: the op under test is the one in EEM_myOps, and reading
-    // it back afterwards is part of the diagnosis.
     [_re15] call EEM_fnc_applyRemoteOp;
 
-    // Wait for the deferred history block before asserting.
-    //
-    // collect3DENHistory runs its code DEFERRED, so right after applyRemoteOp the
-    // operation is accepted and ordered - `appliedTo` is already correct - but
-    // the effect has not happened and there is no `applyCreate` line in the log
-    // yet. Asserting that synchronously reported a missing entity for an
-    // operation that was merely still in flight.
-    //
-    // No wait at all here, and that is the finding.
-    //
-    // sleep, uiSleep AND waitUntil are all refused in this context with
-    // "Suspending not allowed in this context" - three different commands, one
-    // answer. The autotest body is not a scheduled thread and not a UI callback,
-    // so it cannot yield at all, and a test that needs a scheduled dispatcher to
-    // run cannot wait for it here. The queue is expected to have applied by the
-    // time the next statement runs, and the assertions below are what say
-    // whether it did. That is the whole reason AT15c reports resolved=false
-    // rather than the test hanging: it never waited.
-
-    // The verdict is NOT taken here. It is taken just before the summary, and
-    // the reason is worth stating because it was the whole bug:
-    //
-    // collect3DENHistory runs its code DEFERRED, and registerEntity - the call
-    // that makes the uuid resolvable - lives INSIDE that deferred block
-    // (fn_applyCreate:11, reached from applyDispatch). So at this point the map
-    // is legitimately empty and the entity legitimately unresolvable: the
-    // operation has been ordered and accepted (appliedTo is already correct),
-    // and the effect has not happened yet. Asserting here reported a missing
-    // entity for a change that had not been made yet.
-    //
-    // It also deleted nothing: the cleanup ran before the create landed, so the
-    // @EEM-TEST build left a soldier in the operator's scenario on every run.
-    // A test that corrupts the thing it measures is worse than a red one.
-    //
-    // So: stash the uuid, and judge and clean it up at the end, after the
-    // summary's waitUntil has given the engine at least one real yield.
+    // collect3DENHistory runs its block deferred, and registerEntity happens inside it
+    // (fn_applyCreate), so the entity cannot resolve yet. This body is unscheduled and cannot
+ // wait (sleep / waitUntil are refused here,, so the uuid is stashed and
+    // judged and cleaned up later, after a real yield.
     missionNamespace setVariable ["EEM_at15cUuid", _uuid14];
     missionNamespace setVariable ["EEM_at15cRev", _rev15];
 
-    // AT16 — snapshot restore: wipe + rebuild from a crafted snapshot
-    // (one live soldier, one deleted, one mission attr). Runs synchronously:
-    // drainInbox is unscheduled here (canSuspend false in called code).
+    // AT16 - snapshot restore: wipe and rebuild from a crafted snapshot (one live soldier,
+    // one deleted, one mission attribute). Runs synchronously: drainInbox is unscheduled here.
     private _u16a = call EEM_fnc_newUuid;
     private _u16b = call EEM_fnc_newUuid;
     private _p16a = [7] call EEM_fnc_atPos;
@@ -487,40 +431,17 @@
     private _rb16 = [_u16b] call EEM_fnc_edenOfUuid;
     private _restOk = (!(isNull _ra16)) && {(isNull _rb16)} && {((missionNamespace getVariable ["EEM_lastApplied", -1]) == 900)};
     ["AT16.restore", _restOk, format ["a=%1 bGone=%2 last=%3", !isNull _ra16, isNull _rb16, missionNamespace getVariable ["EEM_lastApplied", -1]]] call EEM_fnc_atCheck;
-    // Throw-proof compare (never feed possibly-nil into isEqualTo/|| — the
-    // exotic-bool trap, and `private _x = nil` makes _x UNDEFINED so a bare
-    // isEqualType on it throws). Narrow with isNil, then compare strings.
-    // PROVEN, two real Eden runs on 2026-09-27: set3DENMissionAttribute does
-    // NOT persist a custom attribute in an unsaved Eden session. AT16c wrote
-    // with a literal section and with a variable one; both returned ret=<null>
-    // and read back empty. It is not our restore path.
-    //
-    // So this step cannot be judged here, and it is reported as SKIP with the
-    // reason. It is deliberately UNCONDITIONAL: two earlier versions derived
-    // the verdict from a control write, and in both the atCheck call never ran
-    // -- the step number simply vanished from the log (25, then 27) with no
-    // error anywhere. A step that disappears is worse than a step that reports
-    // a limitation. The measurement lives in AT16c, which does run.
+    // AT16b is an unconditional SKIP: set3DENMissionAttribute does not persist in an unsaved
+ // Eden session, so the restore path cannot be judged. Deriving the verdict
+    // from a probe write made the check vanish silently (§4.7); AT16c holds the measurement.
     ["AT16b.missionRestore", false, "AT16c measured: engine does not persist set3DENMissionAttribute in an unsaved Eden session", "not measurable here: set3DENMissionAttribute does not persist in an unsaved Eden session"] call EEM_fnc_atCheck;
-    // Cleanup: remove the restored soldier + probe attr, leave no residue.
+    // Cleanup: remove the restored soldier and the probe attribute.
     private _ca = [_u16a] call EEM_fnc_edenOfUuid;
     if (!isNull _ca) then { delete3DENEntities [_ca]; };
     "Scenario" set3DENMissionAttribute ["EEM_probe16", ""];
 
-    // AT16c -- ISOLATE the set3DENMissionAttribute forms.
-    //
-    // AT16b fails with probe=<null>: the attribute is written through the
-    // restore path but reads back as nil. Reading works -- init3DEN reads
-    // EEM_url from the same "Scenario" section and the addon connects -- so it
-    // is the WRITE that is not binding. Measure the forms instead of guessing,
-    // the same way AT18c did for set3DENAttribute:
-    //   A. "Scenario" set3DENMissionAttribute [key, value]     (literal section)
-    //   B. sectionVar set3DENMissionAttribute [keyVar, valueVar]
-    //   C. REMOVED -- a three-element form
-    //      set3DENMissionAttribute [section, key, value] does not exist: it
-    //      is a COMPILE error, and one bad statement makes the whole
-    //      fn_autotest.sqf fail to compile, so the entire suite silently stops
-    //      running with no FAIL line anywhere. Measured 2026-09-27.
+    // AT16c - set3DENMissionAttribute with a literal section vs a variable section (§4.6, §4.9).
+    // A three-element form does not exist and would stop this whole file compiling (§4.7).
     private _ra = "Scenario" set3DENMissionAttribute ["EEM_pA", "vA"];
     private _ba = "Scenario" get3DENMissionAttribute "EEM_pA";
     private _secB = "Scenario";
@@ -532,13 +453,9 @@
     diag_log text format ["[EEM-AT] AT16c B ret=%1 back=%2", _rb, str _bb];
     ["AT16c.missionAttrForm", ((_ba isEqualTo "vA") && {(_bb isEqualTo "vB")}), format ["A=%1 B=%2", str _ba, str _bb]] call EEM_fnc_atCheck;
 
-    // AT22 - jsonParse rejects truncated and malformed input.
-    //
-    // The transport can cut a frame anywhere and a truncated payload must come
-    // back as nil, never as a shorter, apparently valid value. The trailing
-    // comma case matters too: the inner array fails, the outer one has already
-    // consumed input, and only the failure flag tells the two apart. The valid
-    // control proves the parser was not simply refusing everything.
+    // AT22 - jsonParse returns nil for truncated input (a frame can be cut anywhere) and for a
+    // trailing comma, where only the failure flag separates inner and outer arrays. The valid
+    // control proves the parser is not refusing everything.
     private _j22a = ['{"a":[1,2'] call EEM_fnc_jsonParse;
     private _j22b = ['[[1,2,]'] call EEM_fnc_jsonParse;
     private _j22c = ['{"a":[1,2]}'] call EEM_fnc_jsonParse;
@@ -550,11 +467,9 @@
     };
     ["AT22.jsonTruncated", _nil22a && {_nil22b} && {_ok22c}, format ["truncatedObject=%1 trailingComma=%2 validControl=%3", _nil22a, _nil22b, _ok22c]] call EEM_fnc_atCheck;
 
-    // AT_EXT - the extension-state classifier, on SYNTHETIC results (no state is
-    // written: the second argument is false). ["",-1,403] is what the engine
-    // answered for every call when BattlEye blocked the DLL (measured 2026-10-01).
-    // An extension that IS loaded and refuses an argument answers a non-empty
-    // message, which must stay "ok": that is a bad request, not a missing DLL.
+    // AT_EXT - extension-state classifier on synthetic results (second argument false: no state
+    // written). ["",-1,403] is what every call returns when BattlEye blocks the DLL; a loaded
+    // extension refusing an argument returns a message and must still classify as "ok".
     private _x1 = [["", -1, 403], false] call EEM_fnc_extState;
     private _x2 = [["", -1, 0], false] call EEM_fnc_extState;
     private _x3 = [[], false] call EEM_fnc_extState;
@@ -562,10 +477,9 @@
     private _x5 = [["bad url (want ws://host:port/path)", 2, 0], false] call EEM_fnc_extState;
     ["AT_EXT.extState", ((_x1 isEqualTo "blocked") && {(_x2 isEqualTo "missing")} && {(_x3 isEqualTo "missing")} && {(_x4 isEqualTo "ok")} && {(_x5 isEqualTo "ok")}), format ["403=%1 rc-1=%2 empty=%3 ok=%4 badurl=%5", _x1, _x2, _x3, _x4, _x5]] call EEM_fnc_atCheck;
 
-    // AT23 - fragFeed: a valid 2-part reassembly (parts out of order), a fragment
-    // whose n disagrees with the first one, and one whose index is outside n.
-    // n is fixed by the FIRST fragment: a later one that disagrees could complete
-    // the message early with holes, so it must be dropped and must not be stored.
+    // AT23 - fragFeed: a 2-part reassembly out of order, a fragment whose n disagrees with the
+    // first, and one with an index outside n. n is fixed by the first fragment, otherwise a
+    // disagreeing one could complete the message early with holes.
     private _ff23 = {
         params ["_id", "_i", "_n", "_part"];
         [createHashMapFromArray [["v", 1], ["kind", "frag"], ["fragId", _id], ["i", _i], ["n", _n], ["part", _part]]] call EEM_fnc_fragFeed
@@ -582,11 +496,9 @@
     private _idxOk = (_r23e isEqualTo "") && {(!("frag:at23c" in _left23))} && {(!("frag:at23a" in _left23))} && {(!("frag:at23b" in _left23))};
     ["AT23.fragFeed", _asmOk && {_mmOk} && {_idxOk}, format ["reassembly=%1 (%2) mismatchedNDropped=%3 (%4) indexOutOfRangeRejected=%5", _asmOk, _r23b, _mmOk, _r23d, _idxOk]] call EEM_fnc_atCheck;
 
-    // AT26 - a session.state for a reconnect to the SAME session must not
-    // rebaseline: the baseline is what makes edits made while offline show up in
-    // the next diff, and rebuilding it would absorb them unsent. The capture
-    // timer is armed instead, because nothing else would trigger the diff. A
-    // DIFFERENT session must rebaseline. State is saved and restored around it.
+    // AT26 - a session.state for a reconnect to the same session must not rebaseline: the
+    // baseline is what makes offline edits show up in the next diff. The capture timer is
+    // armed instead. A different session must rebaseline. State is restored afterwards.
     private _sid26 = missionNamespace getVariable ["EEM_sessionId", ""];
     private _bf26 = missionNamespace getVariable ["EEM_baselineFor", ""];
     private _rb26 = missionNamespace getVariable ["EEM_rebaselinePending", false];
@@ -613,9 +525,8 @@
     private _ok26 = (_rbSame isEqualTo false) && {(_ctSame >= 0)} && {(_jnSame isEqualTo true)} && {(_rbOther isEqualTo true)};
     ["AT26.sameSessionNoRebaseline", _ok26, format ["sameSession: rebaseline=%1 timerArmed=%2 joined=%3; otherSession: rebaseline=%4", _rbSame, _ctSame >= 0, _jnSame, _rbOther]] call EEM_fnc_atCheck;
 
-    // AT27 - identity on the join: the resume token is kept per (session,
-    // clientId) and travels only to that pair; name and colour ride along.
-    // The extension token is put back afterwards (a mismatch clears it there).
+    // AT27 - the resume token is kept per (session, clientId) and sent only to that pair; name
+    // and colour ride along. The extension token is put back afterwards.
     private _names27 = ["EEM_resumeToken", "EEM_resumeSid", "EEM_resumeCid", "EEM_clientId", "EEM_displayName", "EEM_sessionId"];
     private _sv27 = [];
     { _sv27 pushBack (missionNamespace getVariable [_x, ""]); } forEach _names27;
@@ -644,27 +555,14 @@
     ["EEM", "resume", [_tk27]] call EEM_fnc_extCall;
     ["AT27.identityAttach", _okTok && {_okId}, format ["tokenScopedToSessionAndClient=%1 nameAndColour=%2", _okTok, _okId]] call EEM_fnc_atCheck;
 
-    // AT17 — PAIR TEST: convergence with a REAL second client.
-    //
-    // Everything above drives remote ops synthetically, through a crafted
-    // snapshot. This step is different: it waits for a genuine networked peer
-    // (tests/eden_pair.ts acting as a real client through the real server) to
-    // publish a command, then proves the engine applied that client's op and
-    // reports the verdict back over the mission-attribute channel — the same
-    // channel the peer is watching. So one Eden instance + one Node peer
-    // exercises the full round trip: peer -> server -> engine.
-    //
-    // Solo runs (no peer) must SKIP, never FAIL. See EEM_fnc_atCheck's 4th arg.
-    //
-    // It runs in a SPAWNED SCHEDULED thread: the autotest body is UNSCHEDULED
-    // (AT6 needs collect3DENHistory), and `sleep` is illegal there —
-    // "Suspending not allowed in this context" (ENGINE-VERIFIED 2026-09-27).
-    // The summary moves in with it so DONE is still the last line.
+    // AT17 - convergence with a real second client (tests/eden_pair.ts through the real
+    // server): wait for its command, check the engine applied its op, and report back on the
+ // mission-attribute channel it polls. Solo runs SKIP.
+    // Runs in a spawn because sleep is refused in the unscheduled body (§4.5); the rest of the
+    // autotest, summary included, runs in it so DONE stays the last line.
     [] spawn {
-    // The peer's ops are real ops with REAL (low) revisions. AT16 just left
-    // EEM_lastApplied at 900, so every incoming peer op would be dropped as
-    // "stale" and AT17 could never pass. Reset the ordering state to match a
-    // fresh client before waiting for the peer.
+    // The peer sends low revisions and AT16 left lastApplied at 900: reset the ordering state
+    // like a fresh client, or every peer op would be dropped as stale.
     missionNamespace setVariable ["EEM_lastApplied", 0];
     missionNamespace setVariable ["EEM_pendingOps", createHashMap];
     missionNamespace setVariable ["EEM_seenOpIds", []];
@@ -673,11 +571,7 @@
     private _wait17 = time + 25;
     while {time < _wait17} do {
         private _probe = "Scenario" get3DENMissionAttribute "EEM_pair_cmd";
-        // ENGINE-VERIFIED 2026-09-27: get3DENMissionAttribute returns nil for
-        // an UNKNOWN attribute, and `private _x = nil` leaves _x UNDEFINED in
-        // SQF — so `_probe isEqualType ""` then throws
-        // "Variable undefined in expression". Must test isNil first; this is
-        // the same guard init3DEN uses for EEM_url.
+ // get3DENMissionAttribute returns nil for an unknown attribute: test isNil first.
         private _got = false;
         if (!isNil "_probe") then {
             if (_probe isEqualType "") then {
@@ -690,9 +584,7 @@
     if (_cmd17 == "") then {
         ["AT17.pair", false, "no peer published EEM_pair_cmd within 25s", "no second client attached (solo run)"] call EEM_fnc_atCheck;
     } else {
-        // The peer publishes its target position too: we cannot guess
-        // worldSize from here (fn_atPos is engine-side), and the round trip
-        // must be compared against what the peer actually sent.
+        // The peer also publishes the position it sent; worldSize cannot be guessed here.
         private _want17 = [];
         private _wprobe = "Scenario" get3DENMissionAttribute "EEM_pair_pos";
         if (!isNil "_wprobe") then {
@@ -705,7 +597,7 @@
         };
         if (!(_want17 isEqualType []) || {(count _want17) != 3}) then { _want17 = [0, 0, 0]; };
 
-        // Let the capture/debounce pump deliver the peer's create op.
+        // Let the capture pump deliver the peer's create op.
         private _deadline17 = time + 15;
         private _ent17 = objNull;
         while {time < _deadline17} do {
@@ -713,12 +605,11 @@
             if (!isNull _ent17) then { break; };
             sleep 0.25;
         };
-        // A non-null entity proves create3DENEntity ran for a FOREIGN client.
+        // A resolved entity proves create3DENEntity ran for a foreign client's op.
         private _pairCreate = !isNull _ent17;
         ["AT17.pairApply", _pairCreate, format ["cmd=%1 resolved=%2", _cmd17, _pairCreate]] call EEM_fnc_atCheck;
 
-        // Round-trip fidelity: the position the engine holds must equal the
-        // position the peer sent (millimetre integers, so compare loosely).
+        // The engine position must match what the peer sent (millimetre integers, compared loosely).
         private _posOk = false;
         private _got = [];
         if (_pairCreate) then { _got = [_ent17, "position"] call EEM_fnc_getAttr; };
@@ -731,35 +622,24 @@
         };
         ["AT17.pairPos", _posOk, format ["want=%1 got=%2", _want17, _got]] call EEM_fnc_atCheck;
 
-        // Cross-network echo guard: applying a peer's op must not push it back
-        // out. The outbox must stay empty and applyDepth must be back to 0
-        // after the drain — same invariant as AT6d, but across a real socket.
+        // Echo guard across a real socket (same invariant as AT6d): outbox empty, applyDepth 0.
         private _ob17 = count (missionNamespace getVariable ["EEM_outbox", []]);
         private _ad17 = missionNamespace getVariable ["EEM_applyDepth", 0];
         ["AT17.pairNoEcho", (_ob17 == 0) && {_ad17 == 0}, format ["outbox=%1 applyDepth=%2", _ob17, _ad17]] call EEM_fnc_atCheck;
 
-        // Report the verdict back on the channel the peer is polling. The
-        // engine's capture pump turns this into a mission.attribute op.
-        // Format: apply=<bool>,pos=<bool>,noEcho=<bool>|rev=<n>  (keep the
-        // key=value shape: the peer parses keys, not positions).
+        // Report on the channel the peer polls; the capture pump turns it into a mission.attribute op.
+        // The peer parses key=value pairs, not positions.
         private _res17 = format ["apply=%1,pos=%2,noEcho=%3|rev=%4", _pairCreate, _posOk, (_ob17 == 0) && {_ad17 == 0}, missionNamespace getVariable ["EEM_lastApplied", -1]];
         "Scenario" set3DENMissionAttribute ["EEM_pair_result", _res17];
 
-        // Cleanup so the peer's object does not linger in the mission.
+        // Do not leave the peer's object in the mission.
         if (_pairCreate) then { delete3DENEntities [_ent17]; };
         "Scenario" set3DENMissionAttribute ["EEM_pair_cmd", ""];
         "Scenario" set3DENMissionAttribute ["EEM_pair_pos", ""];
     };
 
-    // AT18 — ISOLATION: is set3DENAttribute ["position", ...] effective at
-    // all, or is it EEM_fnc_setAttrSafe / the apply path at fault?
-    //
-    // AT6c fails with "lastApplied=3 but the position never moved", and the
-    // applyTransform diagnostic shows want=[4126,4096,0] now=[4111,4096,0]
-    // (the create position). The BI documentation states setting the position
-    // attribute DOES move the entity, so this runs the raw command with no
-    // EEM wrapper at all: if AT18 passes the engine is fine and the bug is in
-    // our path; if it fails, the command genuinely does not apply here.
+    // AT18 - raw set3DENAttribute ["position", ...] with no EEM wrapper, to tell an engine
+ // limitation from a fault in our apply path.
     private _e18 = create3DENEntity ["Object", "B_Soldier_F", [10] call EEM_fnc_atPos];
     private _p18 = [11] call EEM_fnc_atPos;
     private _ret18 = false;
@@ -771,7 +651,7 @@
         _rawOk = (abs ((_got18 select 0) - (_p18 select 0)) < 1);
     };
     ["AT18.rawSetPosition", _rawOk, format ["ret=%1 want=%2 got=%3", _ret18, _p18, _got18]] call EEM_fnc_atCheck;
-    // Same entity, now through the EEM wrapper, to separate the two paths.
+    // Same entity through the EEM wrapper, to separate the two paths.
     private _want18b = [12] call EEM_fnc_atPos;
     private _wOk = false;
     if (!isNull _e18) then {
@@ -785,16 +665,8 @@
     ["AT18b.wrapperSetPosition", _wOk, format ["want=%1", _want18b]] call EEM_fnc_atCheck;
     if (!isNull _e18) then { delete3DENEntities [_e18]; };
 
-    // AT18c -- ISOLATE literal-array vs variable-array.
-    //
-    // Result of the first run of this test (real Eden, 2026-09-27):
-    //   literal  ret=true  moved   <-- the good case
-    //   variable ret=true  moved   <-- so a variable array IS equivalent
-    //   (a third probe with set3DENAttributes was removed: wrong signature,
-    //    it expects an array of attributes, not (entity, array))
-    // Conclusion: the wrapper does not need to build a literal array, and the
-    // AT18b no-op was NOT a variable-vs-literal problem. Kept as a regression
-    // guard so that if the two forms ever diverge, the engine is told, not us.
+    // AT18c - a literal array and a variable array must behave the same in set3DENAttribute.
+    // Both move the entity; kept as a regression guard.
     private _e18c = create3DENEntity ["Object", "B_Soldier_F", [13] call EEM_fnc_atPos];
     if (!isNull _e18c) then {
         private _pA = [14] call EEM_fnc_atPos;
@@ -815,28 +687,13 @@
           ["AT18c.varArrayMatchesLiteral", true, "entity creation failed, skipped"] call EEM_fnc_atCheck;
       };
 
-      // ---------------------------------------------------------------- AT19
-      // The hex parser, in game.
-      //
-      // fn_colorHex is the only place a user's typed colour becomes numbers, and
-      // it had a bug that no linter and no reading could catch: it used
-      // toNumber on each hex digit, and SQF's toNumber "A" is 0, not 10. Every
-      // colour containing a letter - which is most of them, because tools print
-      // uppercase - would have parsed as a half-black shade and been reported
-      // VALID. A wrong answer marked as a right one is worse than a refusal,
-      // because the user has no way to notice.
-      //
-      // So the test checks the letters specifically, the round trip, and that the
-      // bad inputs are actually refused.
+      // AT19 - colour hex parser: letters, round trip, and refusals. SQF's toNumber "A" is 0,
+      // not 10, which silently turned lettered colours into wrong shades.
       private _hexCases = [
           ["#437A22", [0.263, 0.478, 0.133]],
           ["#FFFFFF", [1, 1, 1]],
           ["#000000", [0, 0, 0]],
-          // lower case must work too. The expected triple is 0xab,0xcd,0xef over
-          // 255, and 205/255 is 0.804 - not 0.733, which is what this line said
-          // until the engine contradicted it. The engine was right and the
-          // constant was wrong, which is the only acceptable direction for a
-          // test constant to be wrong in.
+          // Lower case: 0xab, 0xcd, 0xef over 255.
           ["#abcdef", [0.671, 0.804, 0.937]]
       ];
       private _hexBad = ["", "437A2", "437A222", "GGGGGG", "#437A2Z", "#12 456"];
@@ -845,10 +702,8 @@
           private _hexIn = _x select 0;
           private _r = ["toRgb", _hexIn] call EEM_fnc_colorHex;
           private _ok = _r select 0;
-          // Every channel compared in ONE expression and no local for the
-          // expected triple. A `private _want = _x select 1` followed by a for
-          // loop that reads it is the exact shape that reports "Variable
-          // undefined", and the difference is invisible in a screenshot.
+          // Compare each channel in one expression, without a local for the expected triple:
+ // that local read in a later loop reports "Variable undefined".
           if !(_ok) then {
               _hexFails pushBack (format ["%1 rejected, should parse", _x]);
           } else {
@@ -857,23 +712,14 @@
               if (abs (((_r select 1) select 2) - ((_x select 1) select 2)) > 0.005) then { _hexFails pushBack (format ["%1 blue got %2 want %3", _x, (_r select 1) select 2, (_x select 1) select 2]); };
           };
       } forEach _hexCases;
-      // The rejection cases, and why this is a `for` and not a second `forEach`.
-      //
-      // Two loops with the same opening statement, back to back, make the
-      // preprocessor report the SECOND one's failure on the FIRST one's closing
-      // line. The error text pointed at `} forEach _hexCases;` - three lines
-      // above the line that was actually wrong - and hoisting the operand did
-      // not help, so the shape itself is the problem, not the expression in it.
-      //
-      // `for "_i" from` is already the proven iterator in this file (the
-      // ctrlAddEventHandler loops), so the second pass uses it and the first
-      // loop stays byte-identical. A refusal is asserted here, not inferred.
+      // A second forEach right after the first made the preprocessor report an error on the
+ // first loop's closing line, so the refusal pass uses a for loop.
       for "_i" from 0 to (count _hexBad) - 1 do {
           private _badIn = _hexBad select _i;
           private _r2 = ["toRgb", _badIn] call EEM_fnc_colorHex;
           if (_r2 select 0) then { _hexFails pushBack (format ["%1 accepted, should be refused", _badIn]); };
       };
-      // Round trip: toHex(toRgb(x)) must be x, upper case, with the hash.
+      // Round trip: toHex(toRgb(x)) must return x in upper case, with the hash.
       {
           private _back = ["toHex", (["toRgb", _x] call EEM_fnc_colorHex) select 1] call EEM_fnc_colorHex;
           if ((_back select 0) && {!((_back select 1) isEqualTo (toUpper _x))}) then {
@@ -884,32 +730,9 @@
       diag_log text format ["[EEM-AT] AT19 colorHex letters, rejections and round trip, %1 problem(s)", count _hexFails];
 
 
-    // ---- AT15c, judged at last, and reported as SKIP -------------------
-    // MEASURED 2026-09-28, two real runs. This is not a product verdict and it
-    // is not a test bug either; it is a limit of running redo inside a long
-    // autotest, and the two numbers below are why.
-    //
-    // The redo is correct in the source: fn_redoMyLast line 12 does
-    // `_op set ["entityId", _orig get "entityId"]`, so the resubmitted op keeps
-    // the original identity. What the log shows is a DIFFERENT uuid reaching
-    // applyCreate - ent_2da8424c... while the entity under test is
-    // ent_0f7eeb36... - and the queue is FIFO, one entry consumed per history
-    // block, over a run that has already pushed creates from AT6 and AT14.
-    // So the block that ran applied an earlier op, not the redo. Whether the
-    // mismatch is a queue-depth problem, an ordering problem, or the product
-    // being right and the autotest being unable to isolate one op, cannot be
-    // decided from inside a run that shares the queue with five other tests.
-    //
-    // The second number: AT16 restores a snapshot between the redo and this
-    // check, and fn_restoreSnapshot line 30 replaces EEM_uuidToEden with a fresh
-    // map. So this check could not resolve the uuid even if the redo were
-    // perfect and isolated. It would have reported a failure either way.
-    //
-    // Hence no verdict from THIS run, only the measurement. A FAIL would claim a
-    // product defect I cannot demonstrate, and a PASS would require believing
-    // something the log contradicts. The focused reproduction (one session, one
-    // entity, one undo, one redo, drained queue, own identity maps) is the
-    // AT15c block further down, and that one decides.
+    // AT15 leftover: the shared-queue run cannot judge the redo (AT16 replaced the uuid map in
+ // between,, so it is only logged and cleaned up. The isolated AT15c below
+    // gives the verdict.
     private _u15c = missionNamespace getVariable ["EEM_at15cUuid", ""];
     if (_u15c != "") then {
         missionNamespace setVariable ["EEM_at15cUuid", ""];
@@ -917,26 +740,15 @@
         private _has15c = false;
         if (!isNull _e15c) then { _has15c = true; };
         diag_log text format ["[EEM-AT] AT15c uuidUnderTest=%1 resolved=%2 (measurement only: shared apply queue, and AT16 reset the uuid map; the verdict is the isolated AT15c below)", _u15c, _has15c];
-        // No verdict from the shared-queue run: AT15c below reproduces the redo in isolation.
-        // Clean up whatever landed, whenever it landed. The old inline cleanup
-        // ran BEFORE the deferred create, so it deleted nothing and left a
-        // soldier in the operator's scenario on every run.
+        // Cleanup runs here, after the deferred create has landed.
         if (!isNull _e15c) then { delete3DENEntities [_e15c]; [_u15c] call EEM_fnc_forgetEntity; };
     };
 
     // ---- AT15c (isolated), AT24, AT25 ----------------------------------------
-    // These three drive the real apply path, which needs an UNSCHEDULED context
-    // (collect3DENHistory), and they need the deferred history blocks to have
-    // landed before they read anything back. This is a scheduled thread, so each
-    // apply runs inside isNil { } (unscheduled) and is followed by _settle, which
-    // waits for EEM_applyQueue to drain.
-    //
-    // AT15c used to be a SKIP: run inside the long shared autotest it could not
-    // tell a redo defect from a queue that still held earlier tests' ops, and
-    // AT16 replaced the uuid map before it was read. Here the queue is drained
-    // first, ONE entity is created, undone and redone, and the identity maps are
-    // swapped for empty ones for the duration (and put back), so the verdict is
-    // about the redo alone. PASS or FAIL is now the measurement.
+    // The apply path needs an unscheduled context (collect3DENHistory), so each apply runs in
+    // isNil { } and _settle then waits for EEM_applyQueue to drain. The queue is drained first
+    // and the identity maps are swapped for empty ones (and restored), so AT15c judges the
+    // redo alone.
     private _settle = {
         private _t0 = diag_tickTime;
         waitUntil {
@@ -990,16 +802,14 @@
         call EEM_fnc_captureDiff;
     };
     private _my15 = missionNamespace getVariable ["EEM_myOps", []];
-    // The create of the unit must be among the ops of the last batch (a unit also
-    // brings its auto group and a link in the same window).
+    // The unit's create must be in the last batch (its auto group and link come with it).
     private _cap15 = false;
     {
         if (((_x getOrDefault ["type", ""]) isEqualTo "entity.create") && {((_x getOrDefault ["entityId", ""]) isEqualTo _u15)}) then { _cap15 = true; };
     } forEach (call EEM_fnc_batchTail);
     private _nCap15 = count (call EEM_fnc_batchTail);
     isNil { [] call EEM_fnc_undoMyLast; };
-    // One inverse per captured op, and the one that undoes the create is a delete
-    // of the unit's uuid.
+    // One inverse per captured op; the one for the create is a delete of the unit's uuid.
     private _invs15 = call EEM_fnc_batchTail;
     private _invOk15 = ((count _invs15) == _nCap15) && {(_nCap15 > 0)};
     private _invDel15 = false;
@@ -1017,8 +827,7 @@
     private _left15a = call _settle;
     private _gone15 = isNull ([_u15] call EEM_fnc_edenOfUuid);
     isNil { [] call EEM_fnc_redoMyLast; };
-    // The redo re-submits the whole batch in its original order; the unit's create
-    // is in it and keeps the uuid.
+    // The redo resubmits the whole batch in order; the unit's create keeps its uuid.
     private _my15c = call EEM_fnc_batchTail;
     private _re15 = createHashMap;
     private _reOk15 = false;
@@ -1042,10 +851,9 @@
     if (!isNull _back15) then { isNil { delete3DENEntities [_back15]; }; };
     [_u15] call EEM_fnc_forgetEntity;
 
-    // --- AT24: two creates with the same entity id leave ONE entity -----------
-    // Two ops with different operationIds and the same entityId, ordered one
-    // after the other (a retransmitted create, or a redo racing its own echo).
-    // applyCreate checks at EXECUTION time, so the second must be a no-op.
+    // --- AT24: two creates with the same entity id leave one entity -----------
+    // Different operationIds, same entityId (a retransmitted create, or a redo racing its echo).
+    // applyCreate checks at execution time, so the second must be a no-op.
     private _cnt24a = 0;
     private _u24 = call EEM_fnc_newUuid;
     private _pl24 = createHashMapFromArray [["kind", "Object"], ["class", "B_Soldier_F"], ["position", [20] call EEM_fnc_atPos], ["rotation", [0, 0, 0]], ["attrs", createHashMap]];
@@ -1081,8 +889,7 @@
     [_u24] call EEM_fnc_forgetEntity;
 
     // --- AT25: undo -> redo -> undo of a transform restores the original -----
-    // Same emulation of the server round trip as AT14/AT15: each submission is
-    // stamped with the next revision and applied as the broadcast.
+    // Server round trip emulated as in AT14/AT15: stamp the next revision, apply as broadcast.
     private _u25 = call EEM_fnc_newUuid;
     private _e25 = objNull;
     private _p25a = [21] call EEM_fnc_atPos;
@@ -1095,15 +902,13 @@
         _e25 = create3DENEntity ["Object", "B_Soldier_F", _p25a];
         if (!isNull _e25) then { [_u25, get3DENEntityID _e25] call EEM_fnc_registerEntity; };
         missionNamespace setVariable ["EEM_baseline", call EEM_fnc_snapshotLocal];
-        // The create above (and its link to the auto group) is the baseline; only
-        // the move is the edit under test.
+        // The create and its auto-group link are the baseline; only the move is under test.
         missionNamespace setVariable ["EEM_connBaseline", call EEM_fnc_connKeys];
         missionNamespace setVariable ["EEM_connReady", true];
         if (!isNull _e25) then { _e25 set3DENAttribute ["position", _p25b]; };
         call EEM_fnc_captureDiff;
     };
-    // The move must be captured as a transform of the unit, and nothing else: a
-    // group or link op riding along a pure transform is noise.
+    // The move must be captured as one transform of the unit, with no group or link op.
     private _tr25 = false;
     private _noise25 = 0;
     {
@@ -1111,8 +916,7 @@
     } forEach (call EEM_fnc_batchTail);
     _tr25 = _tr25 && {(_noise25 == 0)};
     private _step25 = {
-        // Submit the last batch (already pushed by undo/redo) as the broadcast,
-        // in order, one revision per op.
+        // Apply the last batch (pushed by undo / redo) as the broadcast, one revision per op.
         {
             [_x] call _stamp;
             isNil { [_x] call EEM_fnc_applyRemoteOp; };
@@ -1137,7 +941,7 @@
     if (!isNull _end25) then { isNil { delete3DENEntities [_end25]; }; };
     [_u25] call EEM_fnc_forgetEntity;
 
-    // Put the shared state back for what follows.
+    // Restore the shared state for the remaining cases.
     missionNamespace setVariable ["EEM_uuidToEden", _sv40 select 0];
     missionNamespace setVariable ["EEM_edenToUuid", _sv40 select 1];
     missionNamespace setVariable ["EEM_baseline", _sv40 select 2];
@@ -1145,7 +949,7 @@
     missionNamespace setVariable ["EEM_myOps", []];
     missionNamespace setVariable ["EEM_redoStack", []];
 
-    // AT30 - presence.update shape (K3): bounded selection, name, hex colour.
+    // AT30 - presence.update shape: bounded selection, name, hex colour.
     private _uu30 = [];
     for "_i30" from 1 to 70 do { _uu30 pushBack (format ["at30_%1", _i30]); };
     private _cam30 = [[100, 200, 30], [0, 1, 0]];
@@ -1155,8 +959,8 @@
     private _okShape30 = ((_m30 getOrDefault ["kind", ""]) isEqualTo "presence.update") && {((count (_m30 getOrDefault ["selection", []])) == 64)} && {((_m30 getOrDefault ["camera", []]) isEqualTo _cam30)} && {((_m30 getOrDefault ["editing", ""]) isEqualTo "at30_1")} && {((count (_m30 getOrDefault ["name", ""])) <= 32)};
     ["AT30.presenceShape", _okCol30 && {_okShape30}, format ["colour=%1 shape=%2 selection=%3", _col30, _okShape30, count (_m30 getOrDefault ["selection", []])]] call EEM_fnc_atCheck;
 
-    // AT31 - presence.state in (K3): self skipped, peer recorded with a colour
-    // and a view cone, name bounded. Live state is put back afterwards.
+    // AT31 - presence.state in: self skipped, peer recorded with a colour and a view cone, name
+    // bounded. Live state is restored afterwards.
     private _svPd31 = missionNamespace getVariable ["EEM_peerDraw", createHashMap];
     private _svPn31 = missionNamespace getVariable ["EEM_peerNames", createHashMap];
     private _svCid31 = missionNamespace getVariable ["EEM_clientId", ""];
@@ -1174,9 +978,9 @@
     missionNamespace setVariable ["EEM_clientId", _svCid31];
     ["AT31.presenceBuild", _okBuild31, format ["peers=%1 selfSkipped=%2 record=%3", count _d31, !("at31-me" in _d31), keys _r31]] call EEM_fnc_atCheck;
 
-    // AT32 - missing content (K2): park a create of a class nobody has, fold a
-    // later transform and attribute into the record, and check the uuid never
-    // reaches Eden or the baseline (so captureDiff cannot echo a delete).
+    // AT32 - missing content: park a create of a class nobody has, fold a later transform and
+    // attribute into the record, and check the uuid never reaches Eden or the baseline (so
+    // captureDiff cannot echo a delete).
     private _svMi32 = missionNamespace getVariable ["EEM_missing", createHashMap];
     missionNamespace setVariable ["EEM_missing", createHashMap];
     private _u32 = "at32_missing_uuid";
@@ -1195,11 +999,10 @@
     missionNamespace setVariable ["EEM_missing", _svMi32];
     ["AT32.missingParked", _okPark32 && {_delOp32} && {_gone32}, format ["parked=%1 again=%2 transformFolded=%3 inEden=%4 inBaseline=%5 remoteDeleteDropsRecord=%6", _parked32, _again32, _apT32, _inEden32, _inBase32, _gone32]] call EEM_fnc_atCheck;
 
-    // AT32b - the same K2 rule through the REAL path: applyCreate of a class this
-    // install lacks parks the record, and a captureDiff run afterwards emits no
-    // entity.delete for it. The baseline is reset to the current world first so
-    // nothing else can be emitted, and the guards that make captureDiff exit
-    // silently are cleared and reported, so a vacuous pass is visible in the log.
+    // AT32b - the same rule through the real path: applyCreate of a missing class parks the
+    // record and a later captureDiff emits no entity.delete for it. The baseline is reset first,
+    // and the guards that make captureDiff exit silently are cleared and logged, so a vacuous
+    // pass is visible.
     private _svMi32b = missionNamespace getVariable ["EEM_missing", createHashMap];
     private _svBase32b = missionNamespace getVariable ["EEM_baseline", createHashMap];
     missionNamespace setVariable ["EEM_missing", createHashMap];
@@ -1225,8 +1028,8 @@
     missionNamespace setVariable ["EEM_myOps", []];
     ["AT32b.missingNoDeleteEcho", _park32b && {(_del32b == 0)} && {(!_inEden32b)} && {(!_busy32b)}, format ["parkedViaApplyCreate=%1 deletesEmitted=%2 inEden=%3 applyBusy=%4", _park32b, _del32b, _inEden32b, _busy32b]] call EEM_fnc_atCheck;
 
-    // AT33 - world check (K1): another terrain refuses (message names it), the
-    // same terrain and an absent world are accepted.
+    // AT33 - world check: another terrain is refused (the message names it); the same terrain
+    // and an absent world are accepted.
     private _mm33 = createHashMapFromArray [["kind", "session.state"], ["world", "EEM_AT_OtherTerrain"], ["requiredMods", []]];
     private _wc33 = [_mm33] call EEM_fnc_worldCheck;
     private _msg33 = _wc33 getOrDefault ["message", ""];
@@ -1237,9 +1040,8 @@
     private _okW33 = ((_wc33 getOrDefault ["ok", true]) isEqualTo false) && {((_msg33 find "EEM_AT_OtherTerrain") >= 0)} && {((_wc33b getOrDefault ["ok", false]) isEqualTo true)} && {((_wc33c getOrDefault ["ok", false]) isEqualTo true)};
     ["AT33.worldMismatch", _okW33, format ["message=%1 same=%2 none=%3", _msg33, _wc33b getOrDefault ["ok", "?"], _wc33c getOrDefault ["ok", "?"]]] call EEM_fnc_atCheck;
 
-    // AT34 - K1 join frame carries the terrain (both join paths build it with
-    // joinMsg), and a password is passed through actArg untouched (no trim, no
-    // 128 cut) so a correct password is never turned into "wrong password".
+    // AT34 - the join frame carries the terrain (both join paths use joinMsg), and actArg passes
+    // a password through untouched (no trim, no 128 cut).
     private _jm34 = ["at34_sid", "", "", 0] call EEM_fnc_joinMsg;
     private _jm34b = ["", "ABCD", " p w ", 3] call EEM_fnc_joinMsg;
     private _long34 = "";
@@ -1251,9 +1053,8 @@
     private _okP34 = ((count _pr34) == 204) && {((count _pt34) == 128)};
     ["AT34.joinFrameWorld", _okJ34 && {_okP34}, format ["world=%1 frameOk=%2 rawPasswordLen=%3 trimmedLen=%4", _jm34 getOrDefault ["world", "?"], _okJ34, count _pr34, count _pt34]] call EEM_fnc_atCheck;
 
-    // AT35 - K1 refusal wiring: a session.state for another terrain, fed through
-    // dispatchMsg, leaves the session (EEM_joined false, EEM_refusedSid set, no
-    // session id kept) and frames still in flight for it are dropped.
+    // AT35 - a session.state for another terrain, through dispatchMsg, leaves the session
+    // (EEM_joined false, EEM_refusedSid set, no session id) and drops frames still in flight.
     private _sv35 = [
         missionNamespace getVariable ["EEM_sessionId", ""],
         missionNamespace getVariable ["EEM_joined", false],
@@ -1293,9 +1094,9 @@
     private _okPr36 = ((_bad36 getOrDefault ["ok", true]) isEqualTo false) && {((_emp36 getOrDefault ["ok", true]) isEqualTo false)} && {((_ok36 getOrDefault ["ok", false]) isEqualTo true)} && {(_after36 isEqualTo [false, false])} && {((missionNamespace getVariable ["EEM_showPeers", false]) isEqualTo _svPs36)};
     ["AT36.prefsSet", _okPr36, format ["badString=%1 empty=%2 set=%3 after=%4", _bad36 getOrDefault ["error", "?"], _emp36 getOrDefault ["error", "?"], _ok36 getOrDefault ["ok", "?"], _after36]] call EEM_fnc_atCheck;
 
-    // AT37 - K2 park applies the attribute allowlist: a parked record must not
-    // carry an init (code) attribute that would run when the class appears. A
-    // raw password over 256 characters is cut to 256, never trimmed.
+    // AT37 - parking applies the attribute allowlist: a parked record must not carry an init
+    // (code) attribute that would run when the class appears. A raw password over 256
+    // characters is cut to 256, never trimmed.
     private _svMi37 = missionNamespace getVariable ["EEM_missing", createHashMap];
     missionNamespace setVariable ["EEM_missing", createHashMap];
     private _pl37 = createHashMapFromArray [["kind", "Object"], ["class", "EEM_AT_NoSuchClass"], ["attrs", createHashMapFromArray [["name", "at37"], ["init", "hint 'x'"]]]];
@@ -1320,10 +1121,9 @@
     private _okRt38 = ((_r38 getOrDefault ["ok", false]) isEqualTo true) && {(_v38 isEqualTo false)} && {((_c38 getOrDefault ["error", ""]) isEqualTo "bad-view")} && {((_b38 getOrDefault ["ok", true]) isEqualTo false)};
     ["AT38.panelRoutesToActs", _okRt38, format ["prefs=%1 after=%2 badView=%3 badPref=%4", _r38 getOrDefault ["ok", "?"], _v38, _c38 getOrDefault ["error", "?"], _b38 getOrDefault ["ok", "?"]]] call EEM_fnc_atCheck;
 
-    // AT39 - live edit stream (K7). A synthetic live.state frame must populate the
-    // ghost list, must NOT move the local entity, 'end' must clear it, and a ghost
-    // nobody refreshed for 1.5 s must be swept. Also the outgoing shape: 32 items
-    // at most, phase kept, junk dropped. Live state is put back afterwards.
+    // AT39 - live edit stream. A synthetic live.state frame populates the ghost list without
+    // moving the local entity, 'end' clears it, and a ghost not refreshed for 1.5 s is swept.
+    // Outgoing shape: at most 32 items, phase kept, junk dropped. Live state is restored.
     private _svG39 = missionNamespace getVariable ["EEM_ghosts", createHashMap];
     private _svCid39 = missionNamespace getVariable ["EEM_clientId", ""];
     private _svU39 = missionNamespace getVariable ["EEM_uuidToEden", createHashMap];
@@ -1385,11 +1185,10 @@
     missionNamespace setVariable ["EEM_clientId", _svCid39];
     _svU39 deleteAt _uu39;
 
-    // AT40 - launch intent, server address, per-process id (2026-10-06).
-    // 40a: the URL gate. 40b: a hostile intent is cut down field by field.
-    // 40c: one client id per process, not from the profile. 40d: a down socket
-    // refuses an action with a visible error. 40e: session.created WITHOUT an
-    // `ok` field (an older server) still records the session.
+    // AT40 - launch intent, server address, per-process id.
+    // 40a URL gate; 40b a hostile intent is cut down field by field; 40c one client id per
+    // process, not from the profile; 40d a down socket refuses an action with a visible error;
+    // 40e session.created without an `ok` field (older servers) still records the session.
     private _okU40 = ([("ws://192.168.1.20:8090")] call EEM_fnc_urlValid) && {([("wss://eem.example.org/ws")] call EEM_fnc_urlValid)} && {(!([("http://x.y:80")] call EEM_fnc_urlValid))} && {(!([("ws://a b:80")] call EEM_fnc_urlValid))} && {(!([("ws://x:1/""q")] call EEM_fnc_urlValid))} && {(!([("")] call EEM_fnc_urlValid))};
     ["AT40a.urlValid", _okU40, "ws/wss accepted; http, space, quote and empty refused"] call EEM_fnc_atCheck;
 
@@ -1589,9 +1388,8 @@
     delete3DENEntities [_a50, _b50];
     call EEM_fnc_connRebase;
 
-    // AT51 - outbound capture of a mission attribute. The name is from Cfg3DEN >>
-    // Mission >> Scenario (3den.pbo config.bin): Scenario / IntelBriefingName. The
-    // first version asked Intel / briefingName, which this build does not have.
+    // AT51 - outbound capture of a mission attribute (Cfg3DEN >> Mission >> Scenario >>
+    // IntelBriefingName).
     private _sec51 = "Scenario";
     private _key51 = "IntelBriefingName";
     private _old51 = _sec51 get3DENMissionAttribute _key51;
@@ -1621,11 +1419,9 @@
         call EEM_fnc_connRebase;
     };
 
-    // AT52 - class change in place yields entity.type (makeUpdateOps, pure diff).
-    // The swap is written the way the Attributes dialog does it: attribute
-    // ItemClass (Cfg3DEN >> Object >> Type, data = "ItemClass"). set3DENObjectType
-    // alone left the class read back unchanged (measured 2026-10-06); it is tried
-    // second so the log says which form this build honours.
+    // AT52 - an in-place class change yields entity.type (makeUpdateOps, pure diff). The swap is
+    // written as the Attributes dialog does (ItemClass); set3DENObjectType alone leaves the class
+    // unchanged, and is tried second so the log shows which form this build honours.
     private _p52 = [52] call EEM_fnc_atPos;
     private _o52all = all3DENEntities select 0;
     private _g52all = all3DENEntities select 1;
@@ -1639,11 +1435,8 @@
     private _cur52 = _e52;
     private _cls52 = [];
     private _bef52 = all3DENEntities select 0;
-    // Eden REPLACES the object on a class change (measured 2026-10-06: the old id
-    // stops resolving, the old handle keeps the old type). The replacement is the
-    // entity of all3DENEntities select 0 that was not there before the write.
-    // Forms in order: ItemClass (what the Attributes dialog writes), then
-    // set3DENObjectType; the first one that leaves O_Soldier_F in place wins.
+    // Eden replaces the object on a class change: the old id stops resolving and the old handle
+    // keeps the old type. The replacement is the new entry of all3DENEntities select 0.
     for "_pass52" from 0 to 1 do {
         if (_form52 == "none") then {
             if (_pass52 == 0) then { _e52 set3DENAttribute ["ItemClass", "O_Soldier_F"]; };
@@ -1683,7 +1476,7 @@
         } forEach _o52;
         ["AT52.entityTypeCaptured", (_ty52 == "entity.type"), format ["form=%1 class=%2 ops=%3 sameHandle=%4 idKept=%5", _form52, _cls52, count _o52, _same52, (_newId52 == _id52)]] call EEM_fnc_atCheck;
         // The replaced case through the real coalescing: baseline holds the old
-        // id, the live scene holds the new one -> ONE entity.type for the old uuid,
+        // id, the live scene holds the new one -> one entity.type for the old uuid,
         // no create, no delete, and the uuid now resolves to the new entity.
         if (_same52) then {
             ["AT52b.swapCoalesced", false, "the entity was changed in place, nothing was replaced", "no replacement in this build: nothing to coalesce"] call EEM_fnc_atCheck;
@@ -1714,7 +1507,7 @@
                 ["AT52b.swapCoalesced", (_n52 == 1) && {(_nt52 == 1)} && {(_nx52 == 0)} && {(_idr52 == _newId52)} && {(_back52 == _u52)}, format ["merged=%1 entity.type=%2 create/delete=%3 uuid->id=%4 (new %5) id->uuid=%6 (adopted=%7)", _n52, _nt52, _nx52, _idr52, _newId52, _back52, _nu52]] call EEM_fnc_atCheck;
             };
         };
-        // applyType (remote entity.type) re-registers the SAME uuid on the new Eden
+        // applyType (remote entity.type) re-registers the same uuid on the new Eden
         // id when the engine replaces the entity.
         private _e52c = create3DENEntity ["Object", "B_Soldier_F", _p52];
         call EEM_fnc_snapshotLocal;
@@ -1744,9 +1537,8 @@
         if (!(_x in _g52all)) then { delete3DENEntities [_x]; };
     } forEach (all3DENEntities select 1);
 
-    // AT60..AT64 - groups, waypoints, markers, triggers: identity, kind, links,
-    // extension attributes, no echo. Local capture only (nothing is sent). Every
-    // entity created here is deleted again (AGENTS 4.17).
+    // AT60..AT64 - groups, waypoints, markers, triggers: identity, kind, links, extension
+    // attributes, no echo. Local capture only; every entity created here is deleted again.
     private _cnt60 = [];
     private _pos60 = [60] call EEM_fnc_atPos;
     private _u60 = create3DENEntity ["Object", "B_Soldier_F", _pos60];
@@ -1813,11 +1605,9 @@
     private _w61 = objNull;
     private _wc61 = "";
     private _wlist61 = ["Move", "MOVE", ""];
-    // BINARY form (group create3DENEntity ["Waypoint", class, position]); the unary
-    // and [group, ...] forms are measured dead/invalid (2026-10-06). Tried in order,
-    // each logged with its return (type, value) and the waypoint count of
-    // all3DENEntities (index 4) before/after. A create that returns nothing but adds
-    // one counts: the new entry is the one that was not listed before.
+    // Only the binary form (group create3DENEntity ["Waypoint", class, position]) works; the
+    // unary and [group, ...] forms do not. Each class is tried and logged with the waypoint count
+    // (all3DENEntities index 4); a create that returns nothing but adds an entry still counts.
     if (!isNull _g60) then {
         {
             private _wcl61 = _x;
@@ -1876,7 +1666,7 @@
         private _wo61c = [];
         if (((count _wr61b) >= 5) && {((count _wr61c) >= 5)}) then { _wo61c = ["t", _wr61b, _wr61c] call EEM_fnc_makeUpdateOps; };
         ["AT61d.waypointNoEcho", ((count _wr61c) >= 5) && {((count _wo61c) == 0)}, format ["ops on a second pass=%1", count _wo61c]] call EEM_fnc_atCheck;
-        // The create op must carry the group uuid, and the APPLY path must rebuild a
+        // The create op must carry the group uuid, and the apply path must rebuild a
         // waypoint from it (a remote create): same payload, new uuid, then delete it.
         private _wop61 = ["entity.create", _wr61] call EEM_fnc_makeCreateOp;
         private _wpl61 = _wop61 get "payload";
@@ -2012,9 +1802,8 @@
     call EEM_fnc_connRebase;
 
     // AT65 - a join by session id reaches the extension's send call, and no connect carries
-    // "default" or an empty clientId. Measured 2026-10-06: the join by id left no trace in the
-    // extension and the intent timed out after 15 s. The send is captured through the
-    // EEM_lastSent / EEM_sentRing hook of fn_extCall (nothing here depends on a server).
+    // "default" or an empty clientId. Captured through the EEM_lastSent / EEM_sentRing hook of
+    // fn_extCall; no server needed.
     private _sv65c = missionNamespace getVariable ["EEM_connected", false];
     private _sv65w = missionNamespace getVariable ["EEM_wsUp", true];
     private _sv65s = missionNamespace getVariable ["EEM_sessionId", ""];
@@ -2056,24 +1845,18 @@
     [] call EEM_fnc_atDetach;
     [] call EEM_fnc_atSync;
 
-    // AT77-AT84: the user's path (Eden actions and engine events, then the pump), scheduled.
+    // AT77-AT88: the user's path (Eden actions and engine events, then the pump), scheduled.
     missionNamespace setVariable ["EEM_atActionDone", false];
     [] spawn EEM_fnc_atAction;
 
     // AT90-AT93: versions, auto-save setting, export calls (fn_atSaves).
     [] call EEM_fnc_atSaves;
 
-    // AT95-AT97: 0.4.4 coverage (mission attribute list and gate, waypoint type).
+    // AT95+: mission attribute list and gate, waypoint type, and later cases (fn_atCoverage).
     [] call EEM_fnc_atCoverage;
 
-    // Summary
-    //
-    // Wait for the dialog test first. AT12/AT13 run in a spawn because the Eden
-    // display is not ready during init, so the summary used to be printed while
-    // they were still pending: their result landed in the log AFTER the DONE
-    // line and outside the tally, which is how a failing contract could be
-    // reported on every run while the summary claimed fail=1. Reading the tally
-    // is only meaningful if it includes everything.
+    // Summary. Wait for the spawned dock cases first, or their results land after DONE and
+    // outside the tally.
     private _t = diag_tickTime;
     waitUntil {
         diag_tickTime - _t > 60 || {(missionNamespace getVariable ["EEM_atDialogDone", false])};
@@ -2095,8 +1878,6 @@
     private _sk = missionNamespace getVariable ["EEM_atSkipNames", []];
     diag_log text format ["[EEM-AT] DONE pass=%1 fail=%2 skip=%3 failed=%4", _p, _f, count _sk, _fn];
     systemChat format ["[EEM-AT] DONE pass=%1 fail=%2", _p, _f];
-    // Leave the sync dialog on screen at the end. This is the @EEM-TEST build
-    // only, and it means the redesigned layout is rendered (and screenshotable)
-    // on every automated run instead of needing menu navigation by hand.
+    // Leave the dock open at the end so each automated run shows the layout.
     [] spawn { sleep 1; [true] call EEM_fnc_dockShow; };
     };

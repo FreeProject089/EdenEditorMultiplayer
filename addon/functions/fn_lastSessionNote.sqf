@@ -1,10 +1,7 @@
-    // Remember the session this client is in, for "Rejoin" (dock, EEM menu, Connect).
-    //
+    // Remember the session this client is in, for "Rejoin".
     //   [session.state message] call EEM_fnc_lastSessionNote  ->  true when noted
-    //
-    // missionNamespace EEM_sessionTitle (the dock label) and profileNamespace EEM_lastSession =
-    // [url, sessionId, title, world]. The profile is on disk, so it never holds the resume token:
-    // that one is bound to this process's clientId and stays in uiNamespace (fn_previewMirror).
+    // The profile record is [url, sessionId, title, world]. It is on disk, so it never holds the
+    // resume token, which is bound to this process's clientId and stays in uiNamespace.
     params [["_m", createHashMap, [createHashMap]]];
     private _sid = _m getOrDefault ["sessionId", ""];
     private _title = "";

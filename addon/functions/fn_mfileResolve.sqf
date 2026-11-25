@@ -1,11 +1,8 @@
-    // Mission files (0.4.8): resolve the first conflicted file, like git checkout --ours / --theirs.
-    //
+    // Mission files: resolve the first conflicted file, like git checkout --ours / --theirs.
     //   ["ours" | "theirs" | "both"] call EEM_fnc_mfileResolve  ->  bool (true = asked)
-    //
-    // ours = the version the session had first, theirs = the version that arrived second, both =
-    // the two edits one after the other (text) or the two files kept (image, sound). The server
-    // decides and broadcasts the result to everybody; editing the file and saving it without the
-    // <<<<<<< / >>>>>>> markers resolves it too.
+    // ours = the version the session had first, theirs = the one that arrived second, both =
+    // both edits in sequence (text) or both files kept (binary). The server broadcasts the result.
+    // Saving the file without the conflict markers resolves it too.
     params [["_choice", "", [""]]];
     private _r = [];
     private _s = "";

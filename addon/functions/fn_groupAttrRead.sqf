@@ -1,9 +1,7 @@
-    // Read one group attribute with the SCRIPT command that mirrors it, never
-    // get3DENAttribute: that call throws on an Eden group for attributes it does
-    // not have (position, itemClass), which aborts a whole snapshot. The Cfg3DEN
-    // expression of each attribute is the matching setter (groupID calls
-    // setGroupIdGlobal, ...), so these are the values the Attributes dialog shows.
-    // [] = unreadable.
+    // Read one group attribute with its mirroring script command, never get3DENAttribute:
+    // that throws on a group for attributes it lacks and aborts a whole snapshot.
+    // Each Cfg3DEN expression calls the matching setter, so these are the dialog's values.
+    //   [group, name] call EEM_fnc_groupAttrRead  ->  value | [] when unreadable
     params ["_g", "_n"];
     private _r = [];
     if (isNull _g) exitWith { _r };

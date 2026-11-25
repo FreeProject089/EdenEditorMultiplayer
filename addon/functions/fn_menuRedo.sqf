@@ -1,4 +1,4 @@
-    // Tools > History > Redo my last change, with a visible result (see menuUndo).
+    // Redo my last change and tell the user whether anything happened.
     // A submitted redo pops one entry off the redo stack; a refusal does not.
     if (!(missionNamespace getVariable ["EEM_connected", false])) exitWith {
         diag_log "[EEM] menuRedo: refused, not connected";

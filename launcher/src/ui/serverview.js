@@ -182,7 +182,8 @@ async function toggle() {
   await load();
 }
 
-/* Admin console: one click. The launcher proxies it and adds the token itself; a remote server without a known token asks once. */
+/* Admin console: a local server's console is proxied with the token added by the launcher. A remote one
+   opens on its own origin; its token is asked once and kept for the launcher's own server views. */
 async function openAdminConsole() {
   try {
     const st = await api('/api/admin-console');

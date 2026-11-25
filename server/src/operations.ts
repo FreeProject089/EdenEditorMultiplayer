@@ -10,11 +10,8 @@ export type SubmitResult =
   | { status: 'duplicate'; revision: number }
   | { status: 'invalid'; reason: string };
 
-/** Key under which an op's "last touching revision" is tracked. Branches are
- *  isolated, so an edit on branch B must not be flagged against main's history
- *  of the same entity; connection and mission ops share one entityId each
- *  ('connection'/'mission'), which made every such op conflict with every
- *  other, so they are keyed by what they actually touch. */
+/** Key under which an op's "last touching revision" is tracked: per branch, and
+ *  connection / mission ops keyed by what they touch (they share one entityId). */
 function headKey(op: Op): string {
   const b = typeof op.branch === 'string' && op.branch ? op.branch : 'main';
   const p: Record<string, unknown> = (op.payload && typeof op.payload === 'object' && !Array.isArray(op.payload)
@@ -47,11 +44,9 @@ function detectConflict(session: SessionState, op: Op): { withRevision: number }
 /** Submit a client op: returns { status: 'applied', op } |
  *  { status: 'duplicate', revision } | { status: 'invalid', reason }.
  *
- *  This is the single choke point where authority is stamped, so it is also
- *  where the per-branch dense sequence (`seq`) and the branch head ref are
- *  advanced. `revision` stays globally monotonic (history order) while `seq`
- *  is dense per branch (the client's gap-buffer watermark) — see
- *  docs/BRANCHES.md.
+ *  The single point where authority is stamped: `revision` is globally
+ *  monotonic, `seq` is dense per branch (the client's gap-buffer watermark),
+ *  see docs/BRANCHES.md.
  *
  *  `opts.synthesised` marks ops the SERVER generated (merge / revert replays):
  *  they carry no baseRevision, so conflict tagging would stamp every one of them. */
@@ -63,9 +58,7 @@ function submitOp(session: SessionState, op: Op, logFn?: (sessionId: string, op:
   }
   session.revision += 1;
   // Whitelist, not Object.assign: validateOp bounds the known fields only, so an
-  // unknown top-level field (up to the 96 KB op cap, nested as deep as JSON allows)
-  // used to be persisted and rebroadcast verbatim (CWE-770 / CWE-674 on every
-  // client's parser). Unknown fields are ignored, as the v:1 contract says.
+  // unknown field would be persisted and rebroadcast unbounded (CWE-770 / CWE-674).
   const stamped: Op = { operationId: op.operationId, clientId: op.clientId, sessionId: op.sessionId, revision: session.revision, entityId: op.entityId, type: op.type, timestamp: op.timestamp };
   if (op.payload !== undefined) stamped.payload = op.payload;
   if (op.baseRevision !== undefined) stamped.baseRevision = op.baseRevision;
@@ -86,7 +79,7 @@ function submitOp(session: SessionState, op: Op, logFn?: (sessionId: string, op:
   } else {
     delete stamped.seq;
   }
-  // 0.4.6: the rank the server gives a waypoint at this revision replaces the one the author guessed.
+  // The rank the server gives a waypoint at this revision replaces the one the author guessed.
   try { stampWaypointRank(session, stamped); } catch (_) { /* a stamp that cannot be computed leaves the op as sent */ }
   const conflict = (opts && opts.synthesised) ? null : detectConflict(session, stamped);
   if (conflict) stamped.conflict = conflict;

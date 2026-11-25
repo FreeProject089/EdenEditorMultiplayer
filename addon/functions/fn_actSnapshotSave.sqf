@@ -1,7 +1,6 @@
-    // K5 snapshot.save {label}
+    // Panel action `snapshot.save` {label}: ask the server to save a version.
     //   [args] call EEM_fnc_actSnapshotSave  ->  {ok, data:{label, requested}} | {ok:false, error, message}
-    // The label is optional (at most 80 characters); without one the snapshot is
-    // named after the author and the time. The server answers snapshot.saved.
+    // The label is optional and cut to 80 characters. The server answers snapshot.saved.
     params [["_a", createHashMap, [createHashMap]]];
     private _g = [true] call EEM_fnc_actGuard;
     if (_g isEqualType createHashMap) exitWith { _g };

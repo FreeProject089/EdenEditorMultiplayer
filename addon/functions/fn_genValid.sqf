@@ -1,15 +1,10 @@
     // Is this value plain data that may travel as a generic ("a.") attribute?
-    //
     //   [value] call EEM_fnc_genValid  ->  bool
-    //
-    // Same bounds as genValueOk in server/src/protocol.ts, so what the client sends
-    // is what the server accepts and what a receiver will write: boolean, finite
-    // number below 1e12, string of at most 20000 characters, or an array of those
-    // nested at most 7 deep with at most 6000 values in all (3000 before 2026-10-21: a
-    // big ACE loadout or an arsenal box list is a few thousand strings), and whose JSON
-    // text stays under 90000 characters (estimated while walking), so the op fits the
-    // server limit of 96 KB. An object, a group, a HashMap, nil or a code value is
-    // refused. Iterative (a stack), so a hostile depth cannot overflow the script stack.
+    // Must match genValueOk in server/src/protocol.ts: boolean, finite number below 1e12,
+    // string up to 20000 chars, or arrays of those at most 7 deep with at most 6000 values
+    // (a big ACE loadout is a few thousand strings) and an estimated JSON size under 90000
+    // chars, so the op fits the server's 96 KB limit. Iterative, so hostile depth cannot
+    // overflow the script stack.
     params ["_v"];
     if (isNil {_v}) exitWith { false };
     private _ok = true;

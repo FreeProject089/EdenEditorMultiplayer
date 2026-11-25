@@ -1,8 +1,6 @@
-    // Is this a usable Eden entity of ANY shape (object, group, waypoint array,
-    // marker string)? isNull throws on an array or a string, so the type is
-    // tested first. objNull / grpNull / [] / "" / a number are all "not alive".
-    // A nil argument ([_x] where _x is nothing, e.g. a failed create3DENEntity)
-    // is "not alive" too: params would leave _e undefined, `param` does not.
+    // Is this a usable Eden entity of any shape (object, group, waypoint array,
+    // marker string)? isNull throws on arrays and strings, so the type is tested first.
+    // `param` rather than `params` so a nil argument (a failed create) reads as not alive.
     private _e = objNull;
     _e = _this param [0, objNull];
     private _r = false;

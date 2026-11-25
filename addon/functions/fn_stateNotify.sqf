@@ -1,12 +1,8 @@
-    // ONE on-screen line per state transition, never the same one twice.
-    //
+    // One on-screen line per state transition, never the same one twice.
     //   ["listening"|"session", text, key] call EEM_fnc_stateNotify  ->  true when shown
-    //
-    // systemChat lines cannot be withdrawn, so staleness is prevented instead of
-    // cleaned: the same key within 60 s is dropped (session.created and the intent's
-    // own report both announce the same session), and "listening" is dropped once a
-    // session is already announced. Measured 2026-10-06: "Session created" twice and a
-    // stale "listening" line next to it.
+    // systemChat lines cannot be withdrawn, so duplicates are prevented up front: the same
+    // key within 60 s is dropped (session.created and the launch intent both announce a
+    // session), and "listening" is dropped once a session has been announced.
     params [["_state", "", [""]], ["_text", "", [""]], ["_key", "", [""]]];
     if (_text == "") exitWith { diag_log "[EEM] stateNotify: empty text, nothing shown"; false };
     private _last = uiNamespace getVariable ["EEM_notifyKey", ""];

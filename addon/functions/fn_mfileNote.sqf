@@ -1,8 +1,5 @@
-    // Mission files (0.4.8): a short summary the extension pushed through poll (mfile.note).
-    // The transfers themselves never reach SQF; this only tells the user what changed on disk.
-    //
+    // Mission files: tell the user what changed on disk, from an mfile.note the extension pushed.
     //   [msg] call EEM_fnc_mfileNote  ->  bool
-    //
     // actions: bound, written, backed-up, deleted, conflict, refused, sent, sent-delete.
     params [["_m", createHashMap, [createHashMap]]];
     private _a = "";
@@ -35,7 +32,7 @@
         };
         case "refused": { _t = ["mfile.note.refused", _p, _why] call EEM_fnc_tr; _ty = 1; };
         case "written": {
-            // a file landed: the dock line counts them; a toast per file would flood the screen
+            // Counted in the dock line; a toast per file would flood the screen.
             missionNamespace setVariable ["EEM_mfWritten", (missionNamespace getVariable ["EEM_mfWritten", 0]) + 1];
             if (_code) then { _t = ["mfile.note.conflictCode", _p] call EEM_fnc_tr; _ty = 2; };
         };

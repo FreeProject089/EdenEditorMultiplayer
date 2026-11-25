@@ -1,15 +1,9 @@
     // Make the unit with this uuid the leader of an Eden group, or remember the wish.
-    //
     //   [group, unitUuid] call EEM_fnc_groupLeader  ->  true when the leader is that unit now
-    //
-    // The leader of a group is not an Eden attribute (3den.pbo has "SelectLeader" only as an
-    // entity-menu action, and the executable attribute table has no leader entry), so it
-    // travels as the group attribute "x.leader" = uuid of the leading unit. A leader change
-    // usually arrives BEFORE the Group link that puts the unit into the group (entity ops
-    // precede link ops in one capture window), so when the unit is not a member yet the
-    // wish is parked in EEM_leaderWants and fn_groupLeaderSweep retries it until the unit
-    // is in (60 s at most). selectLeader on an Eden group is UNVERIFIED without an Arma run:
-    // the result is read back and logged either way.
+    // The leader is not an Eden attribute, so it travels as "x.leader" = unit uuid. It
+    // usually arrives before the Group link that puts the unit in the group, so the wish is
+    // parked in EEM_leaderWants and retried by fn_groupLeaderSweep for up to 60 s.
+    // selectLeader on an Eden group has not been checked in the engine; the result is logged.
     params ["_g", "_unitUuid"];
     if (isNull _g) exitWith { false };
     if (!(_unitUuid isEqualType "")) exitWith { false };

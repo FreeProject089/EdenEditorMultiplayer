@@ -1,3 +1,5 @@
+    // Applies a remote connection.add. Links whose endpoints are not here yet are
+    // parked and replayed after the next remote create (fn_replayParked).
     params ["_payload"];
     private _ctype = _payload get "connection";
     private _fromU = _payload get "from";
@@ -5,10 +7,9 @@
     private _from = [_fromU] call EEM_fnc_edenAny;
     private _to = [_toU] call EEM_fnc_edenAny;
     private _adopted = false;
-    // A Group link whose group is only WANTED here (applyCreateGroup): the unit
-    // auto group is the sender group (groupAdopt), or the group is created now
-    // (groupMaterialize). Waypoints join a group by the same link, but their group
-    // is never an auto group, so they only get the second path.
+    // A Group link to a group that is only wanted (applyCreateGroup): adopt the
+    // unit's auto group (groupAdopt), or create the group now (groupMaterialize).
+    // A waypoint's group is never an auto group, so waypoints only take the second path.
     if ((_ctype == "Group") && {!([_to] call EEM_fnc_entAlive)} && {([_from] call EEM_fnc_entAlive)}) then {
         if (_from isEqualType objNull) then {
             _adopted = [_toU, _from] call EEM_fnc_groupAdopt;
@@ -19,15 +20,11 @@
         _to = [_toU] call EEM_fnc_edenAny;
     };
     if (!([_from] call EEM_fnc_entAlive) || {!([_to] call EEM_fnc_entAlive)}) exitWith {
-        // Park until endpoints arrive
-        // (replayed by fn_replayParked after every remote create; bounded)
         private _parked = missionNamespace getVariable ["EEM_parkedConns", []];
         if ((count _parked) < 200) then { _parked pushBack _payload; };
         missionNamespace setVariable ["EEM_parkedConns", _parked];
     };
-    // An adopted auto group already holds the unit: the link exists, adding it
-    // again is not needed.
-    // A waypoint created in its group (binary create) already holds the link.
+    // An adopted auto group, or a waypoint created inside its group, already has the link.
     private _have = false;
     if (_ctype == "Group") then {
         private _hc = get3DENConnections _from;
@@ -43,8 +40,7 @@
     if (!_adopted) then {
         add3DENConnection [_ctype, [_from], _to];
     };
-    // Account for the link in the connection baseline so captureConns does not
-    // echo it back (same key shape as connKeys).
+    // Record the link in the connection baseline so captureConns does not echo it.
     if (missionNamespace getVariable ["EEM_connReady", false]) then {
         private _kv = [_ctype, _fromU, _toU] call EEM_fnc_connKey;
         private _cb = missionNamespace getVariable ["EEM_connBaseline", createHashMap];

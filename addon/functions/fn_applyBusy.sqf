@@ -1,11 +1,7 @@
-    // True while a remote apply is really in progress.
-    //
-    // SELF-HEALING. EEM_applyDepth is a counter, and SQF has no try/finally: a
-    // script error between the +1 and the -1 strands it above zero, which then
-    // silently disables capture, drainInbox and presence for the rest of the
-    // session. A depth older than 5 s cannot be a real apply (every apply is
-    // one unscheduled slice), so it is reset here - loudly, because a reset
-    // means an earlier apply threw.
+    // True while a remote apply is in progress.
+    // SQF has no try/finally: a script error between the +1 and -1 of EEM_applyDepth
+    // strands it above zero and would silently disable capture, inbox and presence.
+    // Every apply is one unscheduled slice, so a depth older than 5 s is reset (and logged).
     private _d = missionNamespace getVariable ["EEM_applyDepth", 0];
     if (_d <= 0) exitWith { false };
     private _since = missionNamespace getVariable ["EEM_applyDepthSince", -1];

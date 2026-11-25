@@ -1,36 +1,11 @@
-    // Hide the Eden 3D icons and lines while the EEM window is open, and put them
-    // back afterwards.
-    //
+    // Hide the Eden 3D icons, lines and location labels while the EEM window is open, and
+    // restore them afterwards.
     //   [true]   remember the current state, then hide
-    //   [false]  restore exactly what was remembered (a no-op if nothing was)
-    //
-    // WHAT WAS WRONG. The first version read get3DENIconsVisible as a list of
-    // [type, state] pairs and wrote back pairs. Measured in a real run
-    // (2026-09-29): "hid 0 icon group(s) and 0 line group(s)", nothing hid, and
-    // the terrain location name ("Camp Rogain", white text, map pin) still drew
-    // ON TOP of the panel.
-    //
-    // THE REAL SHAPE (BIKI data, acemod/arma3-wiki dist): the getter returns TWO
-    // booleans, [shownInMap, shownInScene], and the setter takes the same two:
-    //     set3DENIconsVisible [showMap, showScene];   // same for lines
-    // So hiding the scene overlay is [oldMap, false] and restoring is the array
-    // the getter returned, unchanged. UNVERIFIED in an engine run: that these
-    // two flags also cover the terrain location labels; the log line below
-    // prints what the getter returned so the next run settles it.
-    //
-    // LOCATION LABELS (measured cause, game config 2026-10-06): see the
-    // bis_fnc_3DENDrawLocations_show lever below, it is always applied.
-    // OTHER LEVER, off by default: EEM_hideActions (missionNamespace), a list of
-    // do3DENAction ids. do3DENAction on a toggle action FLIPS an unknown state, so
-    // nothing is toggled unless the tester puts a name in the list, and the same
-    // list is run again on restore to flip it back. Candidates to try, none
-    // verified for location labels:
-    //     ["ToggleMapIDs"]      known to exist; toggles the map object IDs
-    //     names in the View menu of Display3DEN (config: display3DEN >> Controls
-    //     >> MenuStrip >> Items >> View >> Items, each item's `action`)
-    // Set it from the debug console before opening the window, e.g.
-    //     missionNamespace setVariable ["EEM_hideActions", ["ToggleMapIDs"]];
-    // and read the "menuScene:" lines of the RPT.
+    //   [false]  restore what was remembered (no-op if nothing was)
+    // get3DENIconsVisible / get3DENLinesVisible return [shownInMap, shownInScene] and the setters
+    // take the same pair, so hiding the scene is [oldMap, false].
+    // EEM_hideActions (off by default) is a list of do3DENAction toggles to flip on hide and
+    // flip back on restore; a toggle flips an unknown state, so nothing runs unless it is set.
     params [["_hide", false, [false]]];
     if (!is3DEN) exitWith {
         diag_log "[EEM] menuScene: not in Eden, nothing to do";
@@ -68,12 +43,8 @@
             set3DENIconsVisible _offIcons;
             set3DENLinesVisible _offLines;
             diag_log text format ["[EEM] menuScene: set icons=%1 lines=%2, now icons=%3 lines=%4", _offIcons, _offLines, get3DENIconsVisible, get3DENLinesVisible];
-            // FACT (3den.pbo Functions\fn_3DENDrawLocations.sqf, read 2026-10-06): the white
-            // "Camp Rogain" text and the map pin are a draw3D handler (View > Locations,
-            // action "[] call bis_fnc_3DENDrawLocations;", data "ToggleLocations") that draws
-            // drawIcon3D with location_ca.paa + text _x while uiNamespace
-            // bis_fnc_3DENDrawLocations_show is true. That flag is the lever: remember it,
-            // set it false, put it back on close. No blind do3DENAction toggle needed.
+            // Location labels are drawn by BI's fn_3DENDrawLocations while this uiNamespace flag
+            // is true; turning the flag off hides them without a blind do3DENAction toggle.
             _locOn = uiNamespace getVariable ["bis_fnc_3DENDrawLocations_show", false];
             missionNamespace setVariable ["EEM_sceneLoc", _locOn];
             uiNamespace setVariable ["bis_fnc_3DENDrawLocations_show", false];

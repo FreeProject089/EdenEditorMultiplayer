@@ -1,12 +1,10 @@
-    // Create a waypoint in an existing group with the BINARY form of
-    // create3DENEntity (group create3DENEntity [mode, class, position], Bohemia
-    // wiki, since 1.56). The unary forms were measured 2026-10-06 to create
-    // nothing (AT61), the [group, ...] third-argument forms raise type errors.
+    // Create a waypoint in an existing group.
     //   [group, class, position] call EEM_fnc_createWaypoint -> waypoint or objNull
-    // Classes tried in order: the wire class, "Move", "MOVE", "". AT61 stores the
-    // class that worked in EEM_wpClass; once set it is the only one tried. A
-    // create that returns nothing but adds a waypoint to all3DENEntities (index 4)
-    // counts: the new one is the entry that was not in the list before.
+    // Only the binary form `group create3DENEntity [mode, class, pos]` works: the unary
+    // forms create nothing and the [group, ...] forms raise type errors.
+    // Classes tried in order: the wire class, "Move", "MOVE", "", unless EEM_wpClass
+    // already holds one that worked. A create that returns nothing but adds an entry
+    // to all3DENEntities (index 4) still counts: the new entry is the waypoint.
     params ["_grp", "_class", "_pos"];
     private _res = objNull;
     if (!(_grp isEqualType grpNull)) exitWith {

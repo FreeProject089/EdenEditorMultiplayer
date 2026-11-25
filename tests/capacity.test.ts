@@ -17,7 +17,9 @@ async function until(f: () => boolean, ms?: number): Promise<void> {
   while (!f()) { if (Date.now() > end) throw new Error('timeout'); await sleep(25); }
 }
 async function start(o: Record<string, unknown>): Promise<{ srv: ReturnType<typeof createServer>; port: number }> {
-  const srv = createServer(o);
+  // A fresh data folder: the default one keeps sessions (and their member slots) from earlier runs.
+  const dataDir = require('fs').mkdtempSync(require('path').join(require('os').tmpdir(), 'eem-cap-'));
+  const srv = createServer(Object.assign({ dataDir }, o));
   await new Promise<void>((r) => srv.httpServer.listen(0, '127.0.0.1', () => r()));
   const a = srv.httpServer.address();
   return { srv, port: typeof a === 'object' && a ? a.port : 0 };

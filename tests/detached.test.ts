@@ -1,6 +1,6 @@
 'use strict';
 // D1: joining a session while a different terrain is loaded. Without `detached` the join is
-// refused (world-mismatch, as before). With `detached: true` the member stays in the lobby and
+// refused (world-mismatch). With `detached: true` the member stays in the lobby and
 // the presence list but the SERVER keeps it out of the mission: its ops are rejected
 // (op.rejected code 'detached'), it receives no op.broadcast, and re-joining without the flag
 // puts the terrain check back.

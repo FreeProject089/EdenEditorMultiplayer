@@ -1,7 +1,6 @@
-    // Diff the allowlisted mission attributes against EEM_missionBaseline and
-    // return the mission.attribute ops. The first call after a (re)baseline adopts
-    // the current values and emits nothing. Remote applies refresh their own key
-    // (applyMissionAttr), so they are not echoed.
+    // Diff the allowlisted mission attributes against EEM_missionBaseline and return
+    // the mission.attribute ops. The first call after a (re)baseline only adopts the
+    // current values. Remote applies refresh their own key, so they are not echoed.
     private _out = [];
     if (!is3DEN) exitWith { _out };
     if (!(missionNamespace getVariable ["EEM_missionReady", false])) exitWith {
@@ -21,7 +20,7 @@
         if (_changed) then {
             if ([(_rec select 1), (_rec select 2), (_rec select 0)] call EEM_fnc_attrAllowed) then {
                 private _mop = [_rec] call EEM_fnc_makeMissionOp;
-                // 0.4.6: the value before the change, so undo can put it back (fn_invertOp).
+                // Previous value, so undo can restore it (fn_invertOp).
                 if (!isNil "_old") then { _mop set ["_pre", ["m", (_old select 2)]]; };
                 _out pushBack _mop;
             } else {

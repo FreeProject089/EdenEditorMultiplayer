@@ -1,5 +1,5 @@
 'use strict';
-// Where the admin token lives. Self-contained (child process): it spawns its OWN servers.
+// Where the admin token lives. Self-contained (child process): it spawns its own servers.
 //   1. the .env parser and the precedence of the places a value can come from
 //   2. the generated token file: location in each mode, permissions, reuse, never logged in full
 //   3. a real server process: generates on first start, reads on the second, honours .env and

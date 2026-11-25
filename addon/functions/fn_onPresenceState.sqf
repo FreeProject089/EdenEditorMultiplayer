@@ -1,15 +1,15 @@
+    // presence.state: keep the raw list (the panel reads it) and precompute the draw data.
+    //   [clients] call EEM_fnc_onPresenceState
     params ["_clients"];
-    // The raw list stays available (the panel reads it as-is)...
     missionNamespace setVariable ["EEM_presenceCache", _clients];
-    // ...and the draw side gets its precomputed form (K3). A malformed list is
-    // ignored rather than allowed to throw inside the network handler.
+    // A malformed list is ignored rather than allowed to throw in the network handler.
     if (_clients isEqualType []) then {
         [_clients] call EEM_fnc_presenceBuild;
     } else {
         diag_log "[EEM] onPresenceState: clients is not a list, ignored";
     };
-    // Sync check (dock, Settings): what presence this client really received, per member,
-    // and one RPT line per member every 10 s so a one-way presence shows in the log.
+    // Sync check (dock, Settings): what this client really received per member, logged
+    // every 10 s so a one-way presence shows in the RPT.
     if (_clients isEqualType []) then {
         private _rx = missionNamespace getVariable ["EEM_presRx", createHashMap];
         private _meRx = missionNamespace getVariable ["EEM_clientId", ""];

@@ -1,8 +1,7 @@
-    // A Group link [unit -> groupUuid] arrived and the group is only WANTED here (its
-    // entity.create was deferred, see applyCreateGroup). If the unit auto group is
-    // still pending (created by the remote create that preceded), that group IS the
-    // sender group: give it the sender uuid, apply the sender group attributes,
-    // refresh its baseline. No second group is created, no echo is produced.
+    // A Group link [unit -> groupUuid] arrived for a group that is only wanted here (its
+    // create was deferred, see applyCreateGroup). If the unit's auto group is still
+    // pending, it is the sender's group: give it the sender uuid and attributes, so no
+    // second group is created and nothing echoes.
     //   [groupUuid, unit] call EEM_fnc_groupAdopt  ->  true when adopted
     params ["_gUuid", "_unit"];
     private _wants = missionNamespace getVariable ["EEM_groupWants", createHashMap];

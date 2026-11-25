@@ -1,5 +1,5 @@
-    // Drop reassembly buffers that never completed. A fragment set whose last
-    // part was lost would otherwise sit in memory for the rest of the session.
+    // Drop reassembly buffers not completed within 30 s (a lost part would otherwise
+    // keep them for the whole session).
     private _frags = missionNamespace getVariable ["EEM_frags", createHashMap];
     missionNamespace setVariable ["EEM_frags", _frags];
     if ((count _frags) == 0) exitWith { true };

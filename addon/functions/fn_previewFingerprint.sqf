@@ -1,11 +1,7 @@
-    // What identifies an Eden entity across a preview round trip: [class, position].
-    //
+    // Identify an Eden entity across a preview round trip.
     //   [entity, kind] call EEM_fnc_previewFingerprint  ->  [class, position]
-    //
-    // The same fields the baseline dump holds at index 2 and 0 (fn_hashEntity for objects,
-    // fn_hashAny for groups, waypoints and markers), read the same way, so a restored identity
-    // can be compared with the baseline the Eden of before the preview kept. Six attribute
-    // reads at most, never the full attribute sweep: this runs for every known entity at once.
+    // Same fields, read the same way, as the baseline dump (index 2 and 0), so the two compare.
+    // Only a few attribute reads: this runs for every known entity at once.
     params ["_ent", ["_k", "", [""]]];
     private _cls = "";
     private _pos = [0, 0, 0];

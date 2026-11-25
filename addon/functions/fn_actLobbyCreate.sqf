@@ -1,11 +1,7 @@
-    // K5 lobby.create {title, visibility, password, maxPlayers}
-    //
+    // Panel action `lobby.create` {title, visibility, password, maxPlayers}.
     //   [args] call EEM_fnc_actLobbyCreate  ->  {ok:true, data:{requested, world, mods}} | {ok:false, error, message}
-    //
-    // Sends session.create with K1 metadata: the terrain this Eden is on (worldName)
-    // and the extra content the mission uses (requiredMods, computed from the
-    // classes actually placed, vanilla excluded). The server answers session.created
-    // {sessionId, code}, which fn_panelTap records; nothing is assumed here.
+    // session.create carries the terrain and the mods the placed classes need
+    // (vanilla excluded). The server answers session.created, recorded by fn_panelTap.
     params [["_a", createHashMap, [createHashMap]]];
     private _g = [false] call EEM_fnc_actGuard;
     if (_g isEqualType createHashMap) exitWith { _g };
@@ -15,7 +11,7 @@
     if !(_vis in ["public", "private"]) exitWith {
         ["bad-visibility", (["act.badVisibility"] call EEM_fnc_tr)] call EEM_fnc_actErr
     };
-    // Raw: a password is never trimmed or cut silently (see actLobbyJoin).
+    // Raw: a password is never trimmed or cut (see actLobbyJoin).
     private _pass = [_a, "password", "", true] call EEM_fnc_actArg;
     if ((count _pass) > 128) exitWith {
         ["bad-password", (["act.passwordTooLong"] call EEM_fnc_tr)] call EEM_fnc_actErr
@@ -37,7 +33,7 @@
         ["world", _world], ["requiredMods", _mods]
     ];
     if (_pass != "") then { _m set ["password", _pass]; };
-    // The lobby list of older servers reads `map`; kept in step with `world`.
+    // Older servers read `map` in the lobby list; kept equal to `world`.
     _m set ["settings", createHashMapFromArray [["map", _world], ["world", _world]]];
     uiNamespace setVariable ["EEM_panelJoinedSid", ""];
     _m set ["reqId", (call EEM_fnc_actReqId)];

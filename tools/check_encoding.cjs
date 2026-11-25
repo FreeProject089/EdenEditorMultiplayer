@@ -1,31 +1,6 @@
-// Encoding and line-ending check.
-//
-// WHY
-// ---
-// Two defects in this repository were invisible to every other check:
-//
-//   * A stray full-width character in a config or SQF file. The file parses, the
-//     label renders as a box or nothing, and no linter says anything, because
-//     the bytes are legal UTF-8 and the brackets still balance.
-//   * CRLF introduced by a PowerShell rewrite, on a file .gitattributes pins to
-//     LF. Git normalises it on commit, so the file looks right in the repository
-//     and wrong in the working tree, and `git status` is dirty for no reason
-//     anyone can see.
-//
-// Both are the kind of thing that arrives with an edit, and both cost a
-// "mysterious" debugging round.
-//
-// WHAT IS REJECTED, AND WHY NOT MORE
-// ---------------------------------
-// Only two classes, both measured in this repository:
-//
-//   * CJK ideographs and the replacement character, anywhere. There is no
-//     French or English text that needs one, and each was a typo that a
-//     keyboard layout produced.
-//   * CRLF, on the file types .gitattributes pins to LF.
-//
-// Accented Latin characters are FINE and are used throughout the French strings,
-// so this does not touch encoding: it looks for a script that cannot be meant.
+// Encoding and line-ending check. Rejects CJK ideographs and the replacement
+// character anywhere (both were keyboard-layout typos that render as boxes and no
+// linter sees), and CRLF on file types .gitattributes pins to LF. Accented Latin is fine.
 'use strict';
 
 const fs = require('node:fs');

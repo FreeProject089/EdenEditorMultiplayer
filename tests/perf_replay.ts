@@ -6,10 +6,9 @@
 // Shared by tests/perf_session.test.ts (small, asserts convergence and a loose
 // floor) and bench/session.mjs (1000 entities, budgets in bench/perf-budget.json).
 //
-// WHAT THIS IS NOT: Eden. SimEden does no 3DEN work, so these numbers say the
-// SERVER and the protocol keep up; they say nothing about the cost of
-// snapshotLocal / apply inside the engine. That is measured in the RPT by the
-// "[EEM-PERF]" lines (fn_perfNote.sqf).
+// SimEden does no 3DEN work: these numbers cover the server and the protocol,
+// not snapshotLocal / apply in the engine (that is the RPT's "[EEM-PERF]" lines,
+// fn_perfNote.sqf).
 import type { Op, SimEdenLike } from '../server/src/types.ts';
 import type { MakeOpOpts } from './helpers.ts';
 
@@ -21,9 +20,8 @@ const { SimEden, makeOp, newEntId, sleep }: {
 } = require('./helpers.ts');
 
 // The server drops messages past a token bucket (200 msg/s sustained, burst 1500,
-// server.ts MSG_PER_SEC / MSG_BURST). A replay that ignores it measures the
-// limiter, not the session: 229 of 2000 ops were dropped in the first version.
-// So the replay paces itself like a well-behaved client: a burst, then a rate
+// server.ts MSG_PER_SEC / MSG_BURST); a replay that ignored it would measure the
+// limiter. So it paces itself like a well-behaved client: a burst, then a rate
 // under the sustained limit.
 interface ReplayOpts { entities: number; moves: number; sessionId?: string; burst?: number; ratePerSec?: number; timeoutMs?: number }
 interface ReplayResult {

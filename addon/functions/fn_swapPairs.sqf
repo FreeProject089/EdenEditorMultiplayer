@@ -1,9 +1,9 @@
-    // Which (deleted, created) record pairs are ONE class swap? Eden replaces the
-    // object when its class changes (AT52, 2026-10-06: the old id stops resolving),
-    // so a local swap reads as a delete of the old id plus a create of a new one.
-    // A pair is: same category, both objects (or logics), same position (< 0.5 m),
-    // both classes non-empty strings and different. Each record is used once.
+    // Find (deleted, created) record pairs that are one class swap.
     //   [createdRecs, deletedRecs] call EEM_fnc_swapPairs -> [[deletedIdx, createdIdx], ...]
+    // Eden replaces the object when its class changes (the old id stops resolving), so a
+    // swap reads as a delete plus a create. A pair has the same category, both objects or
+    // logics, positions within 0.5 m, and two different non-empty classes. Each record is
+    // used once.
     params ["_cRecs", "_dRecs"];
     private _out = [];
     private _used = [];

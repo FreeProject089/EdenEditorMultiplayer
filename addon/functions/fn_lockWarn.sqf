@@ -1,14 +1,12 @@
-    // I edited something another user holds a lock on: say so, clearly.
-    //
+    // Tell the user they edited something another user holds a lock on.
     //   [_m] call EEM_fnc_lockWarn      from lock.warning and op.rejected
-    //
-    // lock.warning (advisory lock): the edit WENT THROUGH, it may override theirs.
-    // op.rejected  (session strictLocks): the edit was REFUSED by the server.
-    // One toast per entity per 3 s (a drag is many ops).
+    // lock.warning (advisory lock): the edit went through and may override theirs.
+    // op.rejected (strictLocks): the server refused the edit.
+    // One toast per entity per 3 s, since a drag is many ops.
     params [["_m", createHashMap, [createHashMap]]];
     private _uuid = _m getOrDefault ["entityId", ""];
-    // The server refuses SQF (init, conditions, scripts) while the host has code sync off. That is not
-    // a lock: say so, once in a while, and do not "heal" the entity back (the text stays local).
+    // code-disabled is not a lock: the host has code sync off. Warn now and then, and do not
+    // heal the entity back, since the code stays local.
     if ((_m getOrDefault ["code", ""]) isEqualTo "code-disabled") exitWith {
         private _nowC = diag_tickTime;
         if ((_nowC - (missionNamespace getVariable ["EEM_codeWarnAt", -100])) > 10) then {
@@ -52,7 +50,6 @@
     if (is3DEN) then {
         [_txt, 1] call EEM_fnc_menuSay;
     };
-    // A rejected edit was applied locally before the server answered: put the
-    // entity back to the server's truth (rate-limited like any heal).
+    // A rejected edit was already applied locally: restore the server's state.
     if (_rejected) then { [] call EEM_fnc_healStart; };
     true

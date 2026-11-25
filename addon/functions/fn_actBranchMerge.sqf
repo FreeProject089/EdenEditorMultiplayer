@@ -1,11 +1,8 @@
-    // K5 branch.merge {from, into, strategy}
+    // Panel action `branch.merge` {from, into, strategy}.
     //   [args] call EEM_fnc_actBranchMerge  ->  {ok, data:{from, into, strategy, requested}} | {ok:false, error, message}
-    //
-    // `into` defaults to "main". Who may merge where is the SERVER's decision
-    // (main: host/admin; another branch: its author or host/admin) and its refusal
-    // (role-denied, unknown-branch, ...) is shown as it comes. strategy: 'fail' (default: refuse on conflict, main
-    // untouched), 'ours' (main wins) or 'theirs' (the branch wins). The outcome
-    // arrives as branch.merged / branch.mergeFailed.
+    // `into` defaults to "main". strategy: 'fail' (default, refuse on conflict),
+    // 'ours' (target wins) or 'theirs' (source wins). Who may merge is the server's
+    // decision; the outcome arrives as branch.merged / branch.mergeFailed.
     params [["_a", createHashMap, [createHashMap]]];
     private _g = [true] call EEM_fnc_actGuard;
     if (_g isEqualType createHashMap) exitWith { _g };
@@ -15,8 +12,7 @@
     if (!([_from] call EEM_fnc_actValidName)) exitWith {
         ["bad-name", (["act.badBranchName"] call EEM_fnc_tr)] call EEM_fnc_actErr
     };
-    // Any branch may be merged into any other (main into a branch included); only
-    // from == into is refused, below. The server decides who may.
+    // Any branch may be merged into any other, main included; only from == into is refused.
     if (!([_into] call EEM_fnc_actValidName)) exitWith {
         ["bad-name", (["act.badBranchName"] call EEM_fnc_tr)] call EEM_fnc_actErr
     };

@@ -1,9 +1,7 @@
-    // Mission files (0.4.8): the one dock line, from the extension's mfile.status string.
-    //
+    // Mission files: the dock line text, from the extension's mfile.status string.
     //   [status] call EEM_fnc_mfileStatusText  ->  string
-    //
     // status = state|synced|pending|conflicts|mission|firstConflict|conflictIsCode|allowCode|detail|total
-    // (no field is ever empty: the extension writes "-" so that splitString keeps the positions).
+    // An empty field is written "-", since splitString drops empty fields.
     params [["_s", "", [""]]];
     private _f = [];
     private _st = "";

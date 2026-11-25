@@ -1,6 +1,6 @@
     // The ops of the most recent batch in EEM_myOps (one user action), in
     // submission order. An op with no batch is a batch of one.
-    //   private _ops = call EEM_fnc_batchTail;
+    //   call EEM_fnc_batchTail -> [op, ...]
     private _l = missionNamespace getVariable ["EEM_myOps", []];
     private _out = [];
     private _b = "";

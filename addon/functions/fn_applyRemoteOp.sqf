@@ -1,9 +1,8 @@
+    // Entry point for an op.broadcast: validate, then apply in revision order,
+    // buffering ops that arrive ahead of a gap.
     params ["_op"];
-    // Shape validation FIRST (ENGINE-VERIFIED 2026-09-27: malformed inbound
-    // ops - e.g. decoded with missing keys - must never touch the watermark,
-    // the depth counter, or the applier; a throw inside applySingle would
-    // otherwise strand EEM_applyDepth > 0 and silently kill all capture).
-    // _op must be a HashMap here; anything else is dropped unseen.
+    // Validate the shape first: a malformed op must not touch the watermark or the
+    // applier, where a throw would strand EEM_applyDepth (see fn_applyBusy).
     if (!(_op isEqualType createHashMap)) exitWith {
         diag_log "[EEM] skip non-map op";
     };
@@ -21,10 +20,8 @@
         if (!("malformed-seen" in _seenX)) then { _seenX pushBack "malformed-seen"; };
         missionNamespace setVariable ["EEM_seenOpIds", _seenX];
     };
-    // The payload must be a HashMap too: every applier reads it with
-    // getOrDefault, which throws on anything else (and a throw inside
-    // applySingle strands the depth counter). A missing or mistyped payload
-    // becomes an empty one; the applier then logs why it did nothing.
+    // Every applier reads the payload with getOrDefault, which throws on a non-map,
+    // so a missing or mistyped payload becomes an empty map.
     private _pl = _op getOrDefault ["payload", nil];
     if (isNil "_pl") then { _op set ["payload", createHashMap]; };
     if (!isNil "_pl") then {
@@ -35,21 +32,16 @@
     };
     private _opId = _op get "operationId";
     private _isOwn = ((_op get "clientId") == (missionNamespace getVariable ["EEM_clientId", ""]));
-    // Uniform ordered apply (incl. own ops): the author's watermark must NOT
-    // jump over unseen remote revisions, or the earlier remote op would be
-    // dropped as stale and the clients would diverge. Own ops are therefore
-    // gap-buffered exactly like remote ones; what an own op then DOES when its
-    // turn comes is decided in fn_applyOrdered.
-    // Seen-set: only remote arrivals are checked and recorded (own ids are
-    // recorded at send time; own broadcasts must flow through ordering).
+    // Own ops are ordered like remote ones: the watermark must not jump over unseen
+    // remote revisions, or those would be dropped as stale. What an own op does on
+    // its turn is decided in fn_applyOrdered. Only remote ids are checked against
+    // the seen set (own ids are recorded at send time).
     private _seen = missionNamespace getVariable ["EEM_seenOpIds", []];
     if ((!_isOwn) && {(_opId in _seen)}) exitWith {
         diag_log text format ["[EEM] duplicate op %1 ignored (already applied)", _opId];
     };
 
-    // Gap buffering: only apply lastApplied+1; else park and request sync.
-    // Observable: every decision is diag-logged (apply/park/stale) so live
-    // sessions can be audited from the RPT.
+    // Only lastApplied+1 is applied; a later revision is parked and a sync requested.
     private _last = missionNamespace getVariable ["EEM_lastApplied", 0];
     private _rev = _op get "revision";
     if (_rev > _last + 1) exitWith {
@@ -65,9 +57,7 @@
 
     [_op] call EEM_fnc_applyOrdered;
 
-    // Drain buffered contiguous ops through the SAME path (own-op handling and
-    // idempotency included). NOTE: isNil (value) is illegal - isNil takes a
-    // variable NAME (string) or code; use the HashMap 'in' operator.
+    // Drain buffered contiguous ops through the same path.
     private _pending = missionNamespace getVariable ["EEM_pendingOps", createHashMap];
     private _next = _rev + 1;
     while { (str _next) in _pending } do {
@@ -77,8 +67,8 @@
         _next = _next + 1;
     };
 
-    // Housekeeping: pending entries at or below the watermark can never apply
-    // (a resync replays them), and the buffer must not grow without bound.
+    // Pending entries at or below the watermark can never apply (a resync replays
+    // them), and the buffer is bounded.
     private _lastNow = missionNamespace getVariable ["EEM_lastApplied", 0];
     if ((count _pending) > 0) then {
         private _stale = [];
@@ -93,9 +83,7 @@
     };
     missionNamespace setVariable ["EEM_pendingOps", _pending];
 
-    // Convergence watchdog: verify against the server fold every 25 revs.
+    // Verify convergence against the server every 25 revisions.
     if (_lastNow - (missionNamespace getVariable ["EEM_lastVerifyRev", 0]) >= 25) then {
         [] call EEM_fnc_sendVerify;
     };
-    // No baseline refresh here: the entity each op touched is re-read in
-    // applyDispatch, where the mutation actually runs (fn_baselineSet).

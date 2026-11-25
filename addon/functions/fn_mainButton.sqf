@@ -1,39 +1,21 @@
-    // Puts an EEM button on the main menu (display 0) and keeps it there.
-    //
-    // No CBA and no config patch of RscDisplayMain: a wrong base class in a patched
-    // display breaks the whole mod at load, while a script that fails only loses
-    // the button. The main menu is rebuilt each time the player comes back to it,
-    // so this is a loop that decorates the display it finds, once per instance.
-    // It never stops: while Eden (display 313) is up it idles, and it decorates
-    // the next main menu after Eden exits. It writes a heartbeat in uiNamespace;
-    // preInit (which reruns on every mission start) respawns it only if the
-    // heartbeat is stale, i.e. the engine killed the script with the mission.
-    //
-    // Spawned from preInit (fn_preInit). Scheduled, UI only.
+    // Main-menu watcher: keeps an EEM button on display 0, handles the first-launch Welcome
+    // screen and the launch intent. Spawned from preStart/preInit; scheduled, never returns.
+    // A script rather than a config patch of RscDisplayMain: a wrong base class there would
+    // break the whole mod at load, a failing script only loses the button.
+    // The uiNamespace heartbeat lets preInit respawn it only if the engine killed it.
     if (!hasInterface) exitWith {
         diag_log "[EEM] mainButton: no interface, nothing to decorate";
     };
-    // The launcher's launch intent is read here, once per process, as early as
-    // the first script slice (the extension deletes the file on read).
+    // Read once per process, as early as possible: the extension deletes the intent file on read.
     diag_log text format ["[EEM] main: hook ready (profile=%1, scheduled thread is running)", profileName];
     private _intent = [] call EEM_fnc_intentRead;
     diag_log text format ["[EEM] main: intent read, pending=%1 keys=%2", uiNamespace getVariable ["EEM_intentPending", false], count _intent];
     if (uiNamespace getVariable ["EEM_intentPending", false]) then {
-        // The game is on the main menu with a session to open: try to press Editor.
         [] spawn EEM_fnc_intentEden;
     };
-    // Z-ORDER (facts from the game config, docs/3DEN_API_AUDIT.md): RscDisplayMain draws
-    // ControlsBackground, then Controls in config order (BackgroundSpotlight, Spotlight1-3,
-    // Title*, Group*, Exit, Info*, Footer, AllMissions), then whatever its onLoad script
-    // ctrlCreates (custom spotlight groups, warning panels). A control we ctrlCreate on the
-    // display is appended after all of those, so it draws on top, until the engine or BI
-    // scripts create something later; hence the re-create below.
-    // Z-ORDER. Controls of a display draw in creation order, so a button created
-    // once at start sat UNDER everything the main menu added afterwards (spotlight
-    // tiles, news, the BI buttons it rebuilds). Measured by the person: the entry
-    // was hidden behind other buttons. So it is created last and RE-created
-    // (delete, create) whenever the display's control count changed after ours,
-    // at most once every 2 s, which puts it back on top of whatever was added.
+    // Controls draw in creation order, and the main menu keeps adding its own (spotlight tiles,
+    // news, rebuilt buttons) that would cover ours. So the buttons are re-created whenever the
+    // display's control count changes, at most every 2 s, to stay on top.
     private _last = displayNull;
     private _btn = controlNull;
     private _cnt = -1;
@@ -59,15 +41,14 @@
     private _i0 = createHashMap;
     while { true } do {
         uiNamespace setVariable ["EEM_mainBeat", diag_tickTime];
-        // "Open Eden at start" (profile option): decided by edenStartPlan, once per game process.
         [] call EEM_fnc_edenStartApply;
-        // Waiting state, every 5 s, so an idle hook is never silent in the RPT.
+        // Log the waiting state every 5 s so an idle hook is never silent in the RPT.
         if ((diag_tickTime - _lastWait) > 5) then {
             _lastWait = diag_tickTime;
             diag_log text format ["[EEM] mainButton: waiting display0=%1 eden=%2 welcome=%3 pending=%4 running=%5", !isNull (findDisplay 0), !isNull (findDisplay 313), !isNull (findDisplay 999999), uiNamespace getVariable ["EEM_intentPending", false], uiNamespace getVariable ["EEM_intentEdenRunning", false]];
         };
-        // First-launch Welcome display (RscDisplayWelcome, idd 999999, Continue idc 1). Touched ONLY
-        // when a launch intent with autoEden is pending; the decision is EEM_fnc_welcomePlan.
+        // First-launch Welcome display (idd 999999): closed only for a pending autoEden intent
+        // (see fn_welcomePlan).
         _wd = findDisplay 999999;
         if (isNull _wd) then {
             if (_wSeen >= 0) then {
@@ -131,10 +112,8 @@
                     _last = _m;
                     _nullLogged = false;
                     _btn = _m ctrlCreate ["RscButtonMenu", -1];
-                    // FACT (ui_f RscDisplayMain config): the BI top row (TitleSingleplayer..., Exit idc 106,
-                    // TitleSession idc 1015) sits at y = safezoneY + 2u, h = 2u, u = pixelH * pixelGrid * 2,
-                    // and the Profile/Session dropdown group (idc 1005) hangs below it. Our button takes
-                    // the free strip ABOVE that row (y = safezoneY, h = 2u - 2 px), right aligned.
+                    // The BI top row sits at y = safezoneY + 2u (u = pixelH * pixelGrid * 2), so the
+                    // free strip above it (h = 2u - 2 px, right aligned) is ours.
                     _uh = pixelH * pixelGrid * 2;
                     _btnH = (2 * _uh) - (2 * pixelH);
                     _btn ctrlSetPosition [safeZoneX + safeZoneW - 0.33, safeZoneY + pixelH, 0.31, _btnH];
@@ -146,9 +125,8 @@
                     _btn ctrlEnable true;
                     _btn ctrlShow true;
                     _btn ctrlCommit 0;
-                    // The logo, left inside the button. A separate RscPicture: RscButtonMenu takes no
-                    // image. Created AFTER the button so it draws above it; disabled so a click goes
-                    // through to the button.
+                    // RscButtonMenu takes no image, so the logo is a separate picture created after
+                    // the button (draws above it) and disabled (clicks go through to the button).
                     _picH = _btnH * 0.8;
                     _picW = _picH * pixelH / pixelW;
                     _pic = _m ctrlCreate ["RscPicture", -1];
@@ -156,7 +134,7 @@
                     _pic ctrlSetText "\eem\data\logo_ca.paa";
                     _pic ctrlEnable false;
                     _pic ctrlCommit 0;
-                    // The "Open Eden at start" switch, right under the EEM button. Off by default.
+                    // "Open Eden at start" toggle, under the EEM button.
                     _btn3 = _m ctrlCreate ["RscButtonMenu", -1];
                     _btn3 ctrlSetPosition [safeZoneX + safeZoneW - 0.33, safeZoneY + pixelH + _btnH + (2 * pixelH), 0.31, _btnH * 0.8];
                     _btn3 ctrlSetText ([] call EEM_fnc_edenStartLabel);
@@ -167,8 +145,7 @@
                     _btn3 ctrlCommit 0;
                     if (_hint != "") then {
                         _btn2 = _m ctrlCreate ["RscButtonMenu", -1];
-                        // Hint: bottom centre, just above the BI "All missions" button (idc 104,
-                        // y = safezoneY + safezoneH - 2.5u), clear of the spotlight tiles.
+                        // Bottom centre, above the BI "All missions" button and clear of the spotlight tiles.
                         _hintY = safeZoneY + safeZoneH - (5 * _uh);
                         _btn2 ctrlSetPosition [0.5 - 0.405, _hintY, 0.81, 2 * _uh];
                         _btn2 ctrlSetText _hint;
@@ -184,5 +161,5 @@
                 };
             };
         };
-        sleep 0.5;
+        uiSleep 0.5;
     };

@@ -1,11 +1,6 @@
-    // Say something where the user looks: the footer of the dock, an Eden toast and the RPT.
-    //
-    //   [text]          information
-    //   [text, 1]       warning
-    //   [text, 2]       error
-    //
-    // menuSay does the Eden notification and the RPT line; the footer keeps the last
-    // message visible after the toast is gone.
+    // Shows a message in the dock footer, as an Eden toast and in the RPT.
+    //   [text, type]   type 0 info (default), 1 warning, 2 error
+    // The footer keeps the message visible after the toast fades.
     params [["_text", "", [""]], ["_type", 0, [0]]];
     if (_text == "") exitWith {
         diag_log "[EEM] dockNote: empty text, nothing shown";
@@ -15,6 +10,6 @@
     if (!isNull _f) then { _f ctrlSetText _text; };
     uiNamespace setVariable ["EEM_dockNoteText", _text];
     [_text, _type] call EEM_fnc_menuSay;
-    // Outside Eden there is no Eden toast: the main-menu prompt reports with a hint.
+    // No Eden toast outside Eden (main-menu prompt), so fall back to a hint.
     if (!is3DEN) then { hint _text; };
     true

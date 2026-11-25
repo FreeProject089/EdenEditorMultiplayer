@@ -1,34 +1,30 @@
-    // Polls the extension inbox and hands the frames to onNetFrame, which QUEUES
-    // decoded messages. Never applies here - remote apply is drainInbox's job.
-    //
-    // UNSCHEDULED ONLY. The extension poll is a destructive read and the JSON
-    // parser keeps its cursor in missionNamespace (EEM_jp / EEM_jpPos), so it is
-    // not reentrant: a scheduled caller preempted mid-parse while the per-frame
-    // handler started a second parse would corrupt both. fn_pump is the one
-    // caller and it is always unscheduled.
-    //
-    // THROTTLED TO 10 Hz, which is the second measurable win in this file.
-    //
-    // It used to poll on every frame - 60 extension round-trips a second, plus
-    // four missionNamespace reads and writes each - for a payload that is a
-    // presence frame at 2 Hz and a revision at the user's own typing speed.
-    // Nobody can see 100 ms, and the extension call is the most expensive thing
-    // the addon does per frame. The guard is the same shape drawPresence already
-    // uses, for the same reason.
-    if (canSuspend) exitWith {};
+    // Poll the extension inbox and hand the frames to onNetFrame, which queues them;
+    // drainInbox applies them.
+    // Unscheduled only: the poll is a destructive read and the JSON parser is not
+    // reentrant. fn_pump is the only caller.
+    // Throttled to 10 Hz: the extension call is the most expensive per-frame work,
+    // and the traffic is a 2 Hz presence frame plus edits.
+    // Guards on this per-frame path: a normal skip (throttle, empty poll) returns false without
+    // a log line; a wrong context logs once, so the RPT shows it without being flooded.
+    if (canSuspend) exitWith {
+        if (!(missionNamespace getVariable ["EEM_onceNetPollSched", false])) then { missionNamespace setVariable ["EEM_onceNetPollSched", true]; diag_log "[EEM] netPollTick: called from a scheduled context, skipped (logged once)"; };
+        false
+    };
     private _last = missionNamespace getVariable ["EEM_lastPoll", -1];
     private _now = diag_tickTime;
-    if (_last >= 0 && {_now - _last < 0.1}) exitWith {};
+    if (_last >= 0 && {_now - _last < 0.1}) exitWith { false };
     missionNamespace setVariable ["EEM_lastPoll", _now];
 
     // Not connected means not joined: capture and presence key off EEM_joined.
     if !(missionNamespace getVariable ["EEM_connected", false]) exitWith {
         missionNamespace setVariable ["EEM_joined", false];
     };
-    // Is the socket really up? (1 Hz inside; see fn_extWsState.) Done here, in the
-    // one place that already talks to the extension on a timer.
+    // Check the real socket state (1 Hz inside, fn_extWsState).
     call EEM_fnc_extWsState;
-    if (missionNamespace getVariable ["EEM_polling", false]) exitWith {};
+    if (missionNamespace getVariable ["EEM_polling", false]) exitWith {
+        if (!(missionNamespace getVariable ["EEM_onceNetPollBusy", false])) then { missionNamespace setVariable ["EEM_onceNetPollBusy", true]; diag_log "[EEM] netPollTick: a poll is already in progress (EEM_polling stuck true?), skipped (logged once)"; };
+        false
+    };
     missionNamespace setVariable ["EEM_polling", true];
     private _res = "EEM" callExtension ["poll", ["100"]];
     missionNamespace setVariable ["EEM_polling", false];
@@ -39,6 +35,10 @@
         if ((count _res) > 0) then { _raw = _res select 0; };
     };
     if (_res isEqualType "") then { _raw = _res; };
-    if (!(_raw isEqualType "")) exitWith {};
-    if (_raw == "") exitWith {};
+    if (!(_raw isEqualType "")) exitWith {
+        if (!(missionNamespace getVariable ["EEM_onceNetPollType", false])) then { missionNamespace setVariable ["EEM_onceNetPollType", true]; diag_log "[EEM] netPollTick: the extension poll returned a non-string, dropped (logged once)"; };
+        false
+    };
+    // Nothing received this tick.
+    if (_raw == "") exitWith { false };
     [_raw] call EEM_fnc_onNetFrame;

@@ -1,16 +1,7 @@
-    // Refresh ONE entity's baseline record after a remote op mutated it.
-    //
-    // This replaces the whole-mission refresh (EEM_baseline = snapshotLocal)
-    // that used to run after every remote op. That refresh re-read the live
-    // mission, so anything the user did locally during the debounce window (an
-    // edit, a create, a delete) was folded into the baseline and never
-    // announced, and snapshotLocal even adopted unregistered entities inside
-    // it. Only the entity the op touched is re-read here; every other
-    // difference stays visible to the next captureDiff.
-    //
-    // Runs where the mutation actually ran (applyDispatch), not where it was
-    // queued, so it is correct whether collect3DENHistory runs its block
-    // synchronously or deferred.
+    // Refresh one entity's baseline record after a remote op changed it.
+    // Only that entity is re-read: refreshing the whole mission would fold local
+    // edits made meanwhile into the baseline, and they would never be sent.
+    // Called where the change actually ran (applyDispatch), not where it was queued.
     params ["_uuid", ["_kind", ""]];
     private _ent = [_uuid] call EEM_fnc_edenAny;
     if (!([_ent] call EEM_fnc_entAlive)) exitWith {
@@ -20,7 +11,7 @@
     private _key = str _edenId;
     private _base = missionNamespace getVariable ["EEM_baseline", createHashMap];
     missionNamespace setVariable ["EEM_baseline", _base];
-    private _ci = 0; // all3DENEntities index 0 = OBJECTS (measured, RPT shape line), not 6
+    private _ci = 0; // all3DENEntities index 0 = objects (AGENTS.md §4.20)
     private _old = _base getOrDefault [_key, nil];
     if (!isNil "_old") then {
         if ((count _old) >= 5) then { _ci = _old select 4; };
@@ -32,7 +23,7 @@
         };
     };
     // A group, waypoint or marker is identified by its shape, not by the kind the
-    // caller named (applyDispatch passes the payload kind, which may be absent).
+    // caller passed (the payload kind may be absent).
     private _ra = [_ent] call EEM_fnc_resolveAny;
     if ((_ra select 0) != "Object") then {
         private _sk = (missionNamespace getVariable ["EEM_kindsList", ["Object", "Group", "Trigger", "Logic", "Waypoint", "Marker", "Layer"]]) find (_ra select 0);

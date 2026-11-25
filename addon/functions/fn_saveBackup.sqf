@@ -1,5 +1,4 @@
-    // K5 save.backup {}   "Back up now": one local backup, immediately.
-    //
+    // save.backup {}: "Back up now", one local backup immediately.
     //   [args] call EEM_fnc_saveBackup  ->  {ok, data:{count}} | {ok:false, error, message}
     params [["_a", createHashMap, [createHashMap]]];
     private _done = false;

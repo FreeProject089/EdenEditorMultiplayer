@@ -1,22 +1,10 @@
-    // Move Eden to the intent's terrain.
-    //
+    // Switches Eden to the intent's terrain. Scheduled only (it waits); called on an empty
+    // scenario only (fn_intentWorldPlan), so nothing unsaved is lost.
     //   [] call EEM_fnc_edenLeave  ->  true when a terrain change was started
-    //
-    // Must run in a scheduled script (it waits). Called from fn_intentApply (spawned).
-    //
-    // 1. SCRIPTED (preferred). Display3DEN's menu strip item "MissionNew" has
-    //    data = "MissionNew" and opensNewWindow = 1 (3den config.bin, Display3DEN >>
-    //    Controls >> MenuStrip >> Items >> MissionNew). do3DENAction "MissionNew" is
-    //    the File > New action; it opens Display3DENNew (idd 316: list idc 101,
-    //    Continue idc 1, lbData = world class). We pick the intent's world there
-    //    and press Continue, so Eden is NOT closed and the main-menu path is skipped.
-    // 2. FALLBACK. If display 316 does not show within 8 s (a prompt in between, or
-    //    the action did nothing), close Eden (closeDisplay 2) and let the main-menu
-    //    watcher (fn_mainButton, EEM_worldSwitch) reopen it on the right world.
-    // Only called on an EMPTY scenario (fn_intentWorldPlan), so nothing unsaved is lost.
-    // The intent stays in uiNamespace (EEM_intent, EEM_intentPending).
-    // UNVERIFIED in an engine run: that do3DENAction "MissionNew" opens display 316
-    // without a save prompt on an empty scenario, and what Eden does after Continue.
+    // Preferred path: File > New (do3DENAction "MissionNew") opens Display3DENNew (idd 316),
+    // where fn_intentEdenPick picks the world. If 316 does not appear within 8 s, Eden is
+    // closed and the main-menu watcher (fn_mainButton, EEM_worldSwitch) reopens it.
+    // Not yet confirmed in the engine: that 316 opens without a save prompt.
     private _d = findDisplay 313;
     if (isNull _d) exitWith { diag_log "[EEM] edenLeave: Eden display not found, nothing to close"; false };
     private _i = uiNamespace getVariable ["EEM_intent", createHashMap];

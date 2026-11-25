@@ -27,12 +27,12 @@
 //   logs/eem-launcher.log     launcher log (+ .1 rotation)
 //   logs/eem-server.log.tail  last SERVER_TAIL_LINES lines
 //   logs/launcher-crash/*.json   newest launcher crash records
+//   dumps/*                   only with includeDumps (cannot be redacted)
 //
-// ORDER AND LIMITS. The Arma and EEM logs are taken newest first. The total of
-// the uncompressed bytes of those logs is capped at TOTAL_CAP_BYTES (512 MB); the
-// first file that does not fit, and every older one, is left out and listed in
-// SKIPPED.txt. A single file is still capped at MAX_FILE_BYTES (the END is kept).
-//   dumps/*                   ONLY with includeDumps (cannot be redacted)
+// ORDER AND LIMITS. The Arma and EEM logs are taken newest first. Their total
+// uncompressed size is capped at TOTAL_CAP_BYTES (512 MB); the first file that
+// does not fit, and every older one, is listed in SKIPPED.txt instead. A single
+// file is capped at MAX_FILE_BYTES (the end is kept).
 //
 // REDACTION (always on, text files only; see REDACT_RULES)
 //   1. secret keys   token / password / passwd / passphrase / secret / ticket /

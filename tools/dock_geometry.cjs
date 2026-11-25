@@ -3,12 +3,10 @@
 //
 //   node tools/dock_geometry.cjs
 //
-// WHY. The dock once shipped with Eden's default button font (as tall as the 5-unit button), so
-// "MY COPY", "SAVE VER", "BRANCH" and "SETTINGS" were cut off, and nothing in the repo could
-// tell (check_dialog.cjs checks wiring, not size). tools/config_geometry.py does the same for
-// the old fallback dialog; this one reads the dock block of addon/config.cpp.
+// check_dialog.cjs checks wiring, not size; this one catches labels that are cut off
+// (a control with Eden's default font is as tall as the button itself).
 //
-// MODEL (an estimate, not the engine's text layout: it is conservative on purpose):
+// Model (a conservative estimate, not the engine's text layout):
 //   unit        one grid unit = pixelW * pixelGrid * 0.5 (what x / w are written in)
 //   font        sizeEx N means a glyph row N units high (sizeEx = "N * (1/(getResolution select 3)) * pixelGrid * 0.5")
 //   char width  0.52 * font on average for Eden's Roboto Condensed; ALL CAPS counts 0.62

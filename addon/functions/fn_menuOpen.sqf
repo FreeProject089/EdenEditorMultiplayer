@@ -1,12 +1,7 @@
-    // Compatibility entry point of the old Tools menu and of the console:
-    //
-    //   [view]            show the dock on the page of that view
-    //   [view, action]    ... and run `action` (connect | disconnect | save)
-    //
-    // view : status | sessions | git | activity | snapshots | people | you | docs | about | content
-    // The HTML window is gone; the native dock (fn_dockShow, fn_dockTab) replaces it. The
-    // menu and the toolbar call fn_dockAct directly; this stays so that a console line such
-    // as   ["git"] call EEM_fnc_menuOpen   keeps working.
+    // Console entry point: show the dock on a given page, optionally running an action.
+    //   [view]          view: status | sessions | git | activity | snapshots | people | you | docs | about | content
+    //   [view, action]  action: connect | disconnect | save
+    // The menu and toolbar call fn_dockAct directly.
     params [["_view", "status", [""]], ["_action", "", [""]]];
     private _tab = 0;
     if (_view == "people") then { _tab = 1; };

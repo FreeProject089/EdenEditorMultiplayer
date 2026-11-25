@@ -1,13 +1,7 @@
 'use strict';
-// Phase 12: git-like history — diff, revert, branches, 3-way merge.
-// Real server, real sockets. Covers:
-//  - diff.get between two revisions
-//  - session.revert (state-diff revert, not op inversion)
-//  - branch isolation: a branch's ops never reach main's clients
-//  - branch.switch hands over that branch's whole folded state
-//  - clean merge replays onto main and both sides converge
-//  - conflicting merge is reported, and 'fail' leaves main untouched
-//  - branch name validation, delete rules, role gating
+// Git-like history over real sockets: diff.get, session.revert (state diff, not op
+// inversion), branch isolation and switch, clean and conflicting merges ('fail' leaves
+// main untouched), branch names, delete rules and role gating.
 const assert = require('assert');
 import type { MissionState, Op, SimEdenLike, WsClientLike, WsMessage } from '../server/src/types.ts';
 const { SimEden, WsClient, makeOp, newEntId, sleep }: {
@@ -179,9 +173,8 @@ async function test(port: number): Promise<string> {
     assert.ok(sw.state && sw.state.entities[shared], 'switch: alice received the branch state including shared history');
     adopt(alice, sw);
 
-    // Alice edits ON THE BRANCH. The host (on main) must NOT see it — which
-    // means the host's lastApplied must NOT advance either, because revisions
-    // are global but delivery is branch-scoped.
+    // Alice edits on the branch. The host (on main) does not see it, and its
+    // lastApplied does not advance: revisions are global, delivery is branch-scoped.
     const branchOnly = newEntId();
     const hostRevBefore = host.lastApplied;
     alice.local(makeOp({ sessionId: sid, entityId: branchOnly, type: 'entity.create',
@@ -220,7 +213,7 @@ async function test(port: number): Promise<string> {
     assert.ok(merged.applied > 0, 'clean merge: replayed ops onto main');
     assert.strictEqual(merged.conflictedEntities.indexOf(shared), -1, 'clean merge: untouched entity is not a conflict');
 
-    // The host (on main) must now have BOTH entities.
+    // The host (on main) now has both entities.
     await host.waitForRevision(hostRevBefore + 2 + merged.applied, 8000);
     assert.ok(host.state.entities[branchOnly] && !host.state.entities[branchOnly].deleted,
       'after merge: the host has the branch entity');
@@ -283,12 +276,12 @@ async function test(port: number): Promise<string> {
       'strict merge: main was left untouched');
     assert.strictEqual(host.lastApplied, back.revision, 'strict merge: no new revisions were stamped');
 
-    // A real merge with the default strategy resolves to OURS and succeeds.
+    // A real merge with the default strategy resolves to ours and succeeds.
     host.broadcasts.length = 0; // only frames from the merge onwards
     host.ws.send({ v: 1, kind: 'branch.merge', sessionId: sid, name: 'exp' });
     const okMerge = await waitBroadcast(host, 'branch.merged', (m) => m.branch === 'exp') as WsMessage & { conflicts: unknown[] };
     assert.ok(okMerge.conflicts.length > 0, 'default merge: still REPORTS the conflict it resolved');
-    // Resolving to OURS means the merged content equals main: no state change
+    // Resolving to ours means the merged content equals main: no state change
     // is replayed, so the client must simply not have moved.
     await sleep(800);
     assert.deepStrictEqual((host.state.entities[contested].position || []).slice(), mainPosBefore,

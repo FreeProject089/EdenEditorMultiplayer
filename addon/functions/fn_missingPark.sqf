@@ -1,18 +1,9 @@
-    // Park an entity.create whose class this installation does not have (K2).
-    //
+    // Park an entity.create whose class this installation does not have.
     //   [uuid, payload] call EEM_fnc_missingPark  ->  true when newly parked
-    //
-    // The op is NOT dropped: the server has it, so every other client shows the
-    // object, and dropping it here would leave this client permanently one entity
-    // short with nothing saying so. It is kept as a RECORD, and later
-    // transform/attribute/type/delete ops for the same uuid are folded into it
-    // (fn_missingApply), so when the class becomes available the object appears
-    // where the others left it, not where it was first placed.
-    //
-    // The record is never registered in Eden, so it is never in the baseline, so
-    // captureDiff can never see it "disappear" and emit a delete: that is the
-    // K2 rule "never re-emit them as local deletes", and it holds by construction
-    // rather than by a check that could be forgotten.
+    // Kept as a record rather than dropped, and later ops on the uuid are folded into it
+    // (fn_missingApply), so the object appears where the others left it once the class exists.
+    // The record is never in Eden nor in the baseline, so captureDiff can never turn it into
+    // a local delete.
     params [["_uuid", "", [""]], ["_payload", createHashMap, [createHashMap]]];
     if (_uuid == "") exitWith {
         diag_log "[EEM] missingPark: empty uuid, nothing parked";
@@ -21,7 +12,7 @@
     private _map = missionNamespace getVariable ["EEM_missing", createHashMap];
     missionNamespace setVariable ["EEM_missing", _map];
     if (_uuid in _map) exitWith {
-        // Already parked: keep the record, it holds the ops folded in since.
+        // Keep the record: it holds the ops folded in since.
         diag_log text format ["[EEM] missingPark: %1 already parked, kept as is", _uuid];
         false
     };
@@ -35,13 +26,13 @@
     if !(_class isEqualType "") then { _class = ""; };
     private _mod = _payload getOrDefault ["mod", ""];
     if !(_mod isEqualType "") then { _mod = ""; };
-    // A class we do not have has no config to ask; the host's word is all there is.
+    // A missing class has no config to ask, so the sender's mod name is trusted, truncated.
     if ((count _mod) > 64) then { _mod = _mod select [0, 64]; };
     private _attrs = createHashMap;
     private _srcAttrs = _payload getOrDefault ["attrs", createHashMap];
     if (_srcAttrs isEqualType createHashMap) then {
-        // Same allowlist as a live attribute op: a parked record is applied later
-        // by set3DENAttribute, so a refused key (init, code...) must not wait there.
+        // Same allowlist as a live attribute op: the record is applied later by
+        // set3DENAttribute, so a refused key (init, code...) must not wait there.
         {
             private _pk = _x;
             private _pv = _y;

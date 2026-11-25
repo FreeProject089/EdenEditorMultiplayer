@@ -1,6 +1,5 @@
-    // Autotest cases AT90-AT93: versions, auto-save setting, export calls.
-    // Called once by fn_autotest before its summary. A case that needs the engine UI or a live
-    // session is a SKIP with the reason, never a PASS.
+    // Autotest cases AT90-AT93: auto-save setting, export calls.
+    // A case that needs the engine UI or a live session is a SKIP with the reason, never a PASS.
     private _prev = profileNamespace getVariable ["EEM_autoSaveMin", 0];
     private _r1 = false;
     private _r2 = false;

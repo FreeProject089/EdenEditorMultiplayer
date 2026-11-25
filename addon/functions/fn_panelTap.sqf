@@ -1,31 +1,17 @@
-    // Contract C3: fn_dispatchMsg calls this for EVERY decoded server message,
-    //
-    //     if (!isNil "EEM_fnc_panelTap") then { [_msg] call EEM_fnc_panelTap; };
-    //
-    // so it runs on the hot path (presence at 2 Hz per peer, every op) and has to
-    // cost close to nothing. Three rules follow:
-    //   * the first thing after the two state updates is "is a panel open and
-    //     ready?", and the answer is usually no, which returns immediately;
-    //   * high-rate kinds only set a timestamp; a pump in fn_panelInit turns that
-    //     into at most two "dirty" pushes a second, and the page re-queries what
-    //     it is showing. Nothing is serialised per message;
-    //   * only ui.result, session.created, error, the merge verdict and the git confirmations are forwarded as content.
-    //
-    // The two updates before the panel check are NOT panel work. They keep
-    // addon state right even when the window is closed:
-    //   session.created / session.state   which session this client is in. Set
-    //                                     here, on the server's word, so a join
-    //                                     that was refused never leaves the
-    //                                     client believing it is in a room.
+    // Called by fn_dispatchMsg for every decoded server message, so it is on the hot path
+    // (presence at 2 Hz per peer, every op) and must stay cheap. High-rate kinds only set a
+    // timestamp that the pump in fn_panelInit turns into at most two "dirty" pushes a second;
+    // only results, errors, the merge verdict and git confirmations are forwarded as content.
+    // The session updates at the top run even with no panel open: the session id is set here,
+    // on the server's word, so a refused join never leaves the client thinking it is in.
     params [["_m", createHashMap, [createHashMap]]];
     private _kind = _m getOrDefault ["kind", ""];
     if (_kind == "") exitWith { false };
-    // The request id the server echoed (empty on frames that are not direct replies).
+    // Request id echoed by the server; empty on frames that are not direct replies.
     private _rq = _m getOrDefault ["reqId", ""];
     if !(_rq isEqualType "") then { _rq = ""; };
 
-    // The native EEM UI (dock) listens to the same frames: sessions list, invite code, merge
-    // verdict. It does its own cheap filtering and does not need the web panel to be open.
+    // The native dock listens to the same frames and does its own filtering.
     if (!isNil "EEM_fnc_dockTap") then { [_m] call EEM_fnc_dockTap; };
 
     if ((_kind == "session.state") || {_kind == "snapshot.state"} || {_kind == "session.created"}) then {
@@ -35,8 +21,7 @@
                 missionNamespace setVariable ["EEM_sessionId", _sid];
                 missionNamespace setVariable ["EEM_menuSession", _sid];
                 missionNamespace setVariable ["EEM_listening", false];
-                // The code of a session this client CREATED, bound to that session: the panel
-                // offers it as "copy join code" and never shows it for another session.
+                // Join code of a session this client created, bound to that session id.
                 if (_kind == "session.created") then {
                     missionNamespace setVariable ["EEM_joinCode", _m getOrDefault ["code", ""]];
                     missionNamespace setVariable ["EEM_joinCodeSid", _sid];
@@ -65,10 +50,8 @@
         true
     };
 
-    // The outcome of a merge. fn_actBranchMerge only SENT the request and answered
-    // "requested"; the verdict is these two frames, and the page waits for it on the
-    // merge.result channel (it used to show "merged" at once, then never learn that the
-    // server had refused). Conflicts are capped: the page lists at most 40.
+    // Merge verdict. fn_actBranchMerge only answers "requested"; the page waits for this
+    // on merge.result before showing success. The conflict list is capped.
     if ((_kind == "branch.merged") || {_kind == "branch.mergeFailed"}) then {
         private _mok = (_kind == "branch.merged");
         private _mcf = _m getOrDefault ["conflicts", []];
@@ -78,19 +61,16 @@
         ["merge.result", _mr] call EEM_fnc_panelPush;
     };
 
-    // The confirmation of a branch create / switch / delete and of a snapshot save /
-    // restore. The act answered "requested" at once; these frames are the server's
-    // word, and the page matches them on name / label / revision (git.ack channel)
-    // before it shows any success. A refusal arrives as `error` (server.error above).
+    // Server confirmation of a branch create / switch / delete or snapshot save / restore.
+    // The page matches these on name / label / revision before it shows success; a refusal
+    // arrives as `error` (server.error above).
     if ((_kind == "branch.state") || {_kind == "branch.deleted"} || {_kind == "snapshot.saved"} || {_kind == "snapshot.restored"}) then {
         private _ga = createHashMapFromArray [["kind", _kind], ["branch", _m getOrDefault ["branch", ""]], ["label", _m getOrDefault ["label", ""]], ["revision", _m getOrDefault ["revision", -1]], ["created", _m getOrDefault ["created", false]], ["switched", _m getOrDefault ["switched", false]], ["reqId", _rq]];
         ["git.ack", _ga] call EEM_fnc_panelPush;
     };
 
-    // The first session.state of a join: tell the page, so a Host / Join request
-    // ends in a visible success (session id, branch, number of players) instead
-    // of a message that says "request sent" forever. Once per session id;
-    // lobby.create / join / leave clear the memory so a rejoin tells it again.
+    // First session.state of a join: tell the page so Host / Join ends in a visible success.
+    // Once per session id; lobby.create / join / leave reset it so a rejoin is reported again.
     if (_kind == "session.state") then {
         private _sid2 = _m getOrDefault ["sessionId", ""];
         if (_sid2 isEqualType "") then {

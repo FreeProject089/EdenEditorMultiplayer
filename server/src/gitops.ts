@@ -1,15 +1,8 @@
 'use strict';
-// Phase 12 (git-like): state diff, revert, branches, 3-way merge. Pure logic,
-// no sockets, no I/O — everything here is a deterministic function of the op
-// log so it can be unit-tested without a server.
-//
-// Design constraints this respects:
-// - The op log stays LINEAR and APPEND-ONLY. A branch is a label on a subset
-//   of ops, never a rewritten history. Revisions stay globally monotonic.
-// - A merge REPLAYS a branch's ops onto main as fresh revisions (the same
-//   trick as a state-diff revert). Nothing is ever deleted from the log.
-// - A branch's folded state = main ops up to the fork point, then its own ops.
-// That is what makes a branch state well defined without duplicating the log.
+// Git-like operations on the op log: state diff, revert, branches, 3-way merge.
+// Pure functions, no I/O. The log stays linear and append-only: a branch is a label
+// on a subset of ops, and a merge or revert replays ops as fresh revisions.
+// A branch's state = its parent's ops up to the fork point, then its own ops.
 import type {
   Branch, ConnectionDiff, EntityDiff, MergeConflict, MergeResult,
   MissionAttrDiff, MissionEntity, MissionState, Op, SessionState, StateDiff
@@ -157,19 +150,24 @@ function revertOps(from: MissionState, to: MissionState, entityId = 'mission'): 
       const keys = Array.from(new Set([...Object.keys(ba), ...Object.keys(aa)])).sort();
       for (const k of keys) {
         if (sameValue(ba[k], aa[k])) continue;
-        // An attribute that exists in `from` but not in `to` must be REMOVED,
-        // not set to "" — otherwise the fold keeps a phantom key and the state
-        // can never converge back on the target.
+        // Removed, not set to "": a phantom key would keep the state from converging.
         if (aa[k] === undefined) push('entity.attribute', e.entityId, { key: k, remove: true });
         else push('entity.attribute', e.entityId, { key: k, value: aa[k] });
       }
     }
-    if (fields.indexOf('kind') >= 0 || fields.indexOf('class') >= 0) {
+    // A type swap moves the class with it (the fold sets class from objectType / logicType).
+    // Replay it as one entity.type naming the target class, either way: a create would
+    // rebuild the unit in Eden, and a type op naming no type is refused.
+    const typeSwap = fields.indexOf('kind') < 0 && (fields.indexOf('objectType') >= 0 || fields.indexOf('logicType') >= 0) &&
+      e.after.kind !== 'Waypoint' && typeof e.after.class === 'string' && e.after.class.length > 0;
+    if ((fields.indexOf('kind') >= 0 || fields.indexOf('class') >= 0) && !typeSwap) {
       // The fold has no "change class" op, so a class/kind change is replayed
       // as a create (same UUID), which the fold treats as an overwrite.
       push('entity.create', e.entityId, entityPayloadOf(e.after));
     }
-    if (fields.indexOf('objectType') >= 0 || fields.indexOf('logicType') >= 0) {
+    if (typeSwap) {
+      push('entity.type', e.entityId, e.after.kind === 'Logic' ? { logicType: e.after.class } : { objectType: e.after.class });
+    } else if (fields.indexOf('objectType') >= 0 || fields.indexOf('logicType') >= 0) {
       const p: Record<string, unknown> = {};
       if (fields.indexOf('objectType') >= 0) p.objectType = e.after.objectType;
       if (fields.indexOf('logicType') >= 0) p.logicType = e.after.logicType;
@@ -193,10 +191,9 @@ function entityPayloadOf(e: MissionEntity): Record<string, unknown> {
     position: (e.position || [0, 0, 0]).slice(),
     rotation: (e.rotation || [0, 0, 0]).slice(),
     attrs: Object.assign({}, e.attrs || {}),
-    // K2: a replayed create keeps the mod the class came from.
+    // A replayed create keeps the mod the class came from, its group and route rank.
     ...(typeof e.mod === 'string' ? { mod: e.mod } : {}),
     ...(typeof e.group === 'string' ? { group: e.group } : {}),
-    // 0.4.6: a replayed waypoint create keeps its place in the route.
     ...(e.kind === 'Waypoint' && typeof e.wpIndex === 'number' ? { wpIndex: e.wpIndex } : {})
   };
 }
@@ -216,18 +213,12 @@ function validBranchName(name: unknown): name is string {
   return typeof name === 'string' && name !== MAIN && BRANCH_RE.test(name) && name.toLowerCase() !== MAIN;
 }
 
-// Exported through the module.exports block at the bottom, which is how this
-// file has to expose a symbol: `export function` is a SyntaxError here, because
-// Node strips types rather than transpiling and nothing is removed from an
-// `export` - a CJS module cannot have one. The admin HTTP API reaches this
-// function by injection, not by import, so the projection the browser shows and
-// the one `v:1` sends are the same function by construction.
+// Shared by `v:1` and the admin API (injected there), so both show the same list.
 function branchList(session: SessionState): {
   name: string; parent: string; base: number; head: number; seq: number; merged: boolean; commits: number; createdAt: number; by: string; label: string;
 }[] {
   const out: ReturnType<typeof branchList> = [];
-  // One pass over the log for every branch's commit count (this ran a full
-  // filter per branch on every branch event).
+  // Commit counts for every branch in one pass over the log.
   const counts = new Map<string, number>();
   for (const o of session.ops) { const n = branchOf(o); counts.set(n, (counts.get(n) || 0) + 1); }
   for (const b of session.branches.values()) {
@@ -373,8 +364,7 @@ function mergeStates(base0: MissionState, ours0: MissionState, theirs0: MissionS
       const w = policy === 'theirs' ? tM[k] : oM[k];
       if (w !== undefined) merged.mission[k] = w;
     } else {
-      // An attribute absent on the winning side stays absent: writing
-      // `undefined` used to leave a phantom key that later diffs as a change.
+      // Absent on the winning side stays absent (no phantom `undefined` key).
       const w = (tChanged && !oChanged) ? tM[k] : oM[k];
       if (w !== undefined) merged.mission[k] = w;
     }

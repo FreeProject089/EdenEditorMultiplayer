@@ -1,14 +1,7 @@
-    // Diagnostic: write to the RPT what generic sync sees on the SELECTED entities.
-    //
+    // Diagnostic, run from the debug console: logs what generic sync sees on the
+    // selected entities (up to 3), one RPT line per property that reads back a value.
     //   call EEM_fnc_attrAudit  ->  number of attributes that read back a value
-    //
-    // For every selected entity (up to 3): its kind and class, how many properties the
-    // config spec lists, then one line per property that reads back a value:
-    //   [EEM] attrAudit <uuid> <class> <property> code=<bool> type=<kind of value> size=<chars>
-    // plus the layer. This is how to settle, in a real Eden, which property names carry
-    // the inventory (ammoBox / unitLoadout), the vehicle appearance and a mod attributes:
-    // select the entity, run `call EEM_fnc_attrAudit` from the debug console, read the RPT.
-    // Values themselves are not logged (a loadout or an init text can be large or private).
+    // Values are not logged: a loadout or an init text can be large or private.
     private _n = 0;
     private _seen = 0;
     {

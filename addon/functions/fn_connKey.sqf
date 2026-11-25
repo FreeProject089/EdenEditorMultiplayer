@@ -1,8 +1,6 @@
     // Canonical identity of one connection: [key, type, fromUuid, toUuid].
-    // Sync is symmetric in Eden (the order the user linked in is not state), so
-    // its endpoints are sorted: otherwise a link seen from both ends, or applied
-    // remotely in the other order, would read as two different links and echo.
-    // Every other type keeps its direction (Group, TriggerOwner, ...).
+    // Sync is symmetric in Eden, so its endpoints are sorted; otherwise a link seen
+    // from both ends would read as two links and echo. Other types keep their direction.
     params ["_type", "_from", "_to"];
     private _f = _from;
     private _t = _to;

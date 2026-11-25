@@ -1,16 +1,9 @@
-    // Desync auto-heal: make ONE local entity match the server's authoritative state.
-    //
+    // Desync heal: make one local entity match the server's state.
     //   [entityMap] call EEM_fnc_healApplyEntity    ->  true when something was queued
-    //
-    // entityMap is one element of sync.entities.page: {entityId, kind, class,
-    // position, rotation, attrs}. Everything goes through EEM_fnc_applySingle, the
-    // same path a remote op takes: one history block per op, capture suspended, the
-    // baseline refreshed where the mutation runs. So nothing is echoed to the
-    // server, and idempotent create/delete rules still hold.
-    //   * absent here          -> entity.create (a parked missing-content class is
-    //                             parked again, exactly like a remote create)
-    //   * present, diverged    -> entity.transform + entity.attribute per key, and
-    //                             a remove for name/description the server lacks.
+    // entityMap is one sync.entities.page element {entityId, kind, class, position,
+    // rotation, attrs}. Every change goes through EEM_fnc_applySingle like a remote op,
+    // so nothing echoes. Absent here: entity.create. Present: transform, one attribute
+    // op per key, and a remove for a name/description the server lacks.
     params [["_e", createHashMap, [createHashMap]]];
     private _uuid = _e getOrDefault ["entityId", ""];
     if (!(_uuid isEqualType "")) then { _uuid = ""; };
@@ -64,7 +57,6 @@
             [_op] call EEM_fnc_applySingle;
         };
     } forEach _attrs;
-    // name / description the server does not have but this client does: remove them.
     _dc = [_uuid] call EEM_fnc_dumpOfUuid;
     if ((count _dc) >= 2) then {
         _dump = _dc select 0;

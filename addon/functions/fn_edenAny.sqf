@@ -1,6 +1,6 @@
-    // edenOfUuid for every entity shape. edenOfUuid keeps returning objNull for a
-    // waypoint or a marker (callers do isNull on it, which throws on those), so the
-    // code that must reach them asks here and tests the answer with entAlive.
+    // edenOfUuid for every entity shape. edenOfUuid returns objNull for waypoints and
+    // markers because its callers use isNull, which throws on those; test this
+    // function's answer with entAlive instead.
     //   [uuid] call EEM_fnc_edenAny  ->  entity, or objNull when unresolved
     params ["_uuid"];
     private _u2e = missionNamespace getVariable ["EEM_uuidToEden", createHashMap];

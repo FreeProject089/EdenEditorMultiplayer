@@ -97,7 +97,7 @@ try {
     pg.close();
   }
 
-// Hero must never clip or cover its content (regression: the facts line was cut by the bottom fade).
+// The hero must never clip or cover its content (the bottom fade once cut the facts line).
 {
   const pg = await browser.newPage(1280, 800);
   for (const [w, h] of [[1280, 600], [1280, 700], [1366, 768], [1600, 800], [1920, 900], [1920, 1080], [1665, 1217]]) {

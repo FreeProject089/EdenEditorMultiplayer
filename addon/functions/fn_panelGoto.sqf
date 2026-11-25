@@ -1,19 +1,11 @@
-    // camera.goto {clientId}: move the Eden camera to where a collaborator last
-    // said their camera was.
-    //
-    //   [argsHashMap] call EEM_fnc_panelGoto  -> {ok:true, data:{clientId,name}}
-    //                                            {ok:false, error, message}
-    //
-    // The position comes from the last presence.state the client received
-    // (EEM_presenceCache, set by fn_onPresenceState), so this asks the server for
-    // nothing. Two camera shapes are accepted, because both exist on the wire:
-    //   [[x,y,z],[dx,dy,dz]]   position (ASL) and a direction vector (K3)
-    //   [[x,y,z], heading]     position and a compass heading in degrees (older)
-    // The numbers are checked here: a peer sends them, a peer is not trusted.
-    //
-    // UNVERIFIED in Arma: that get3DENCamera answers setPosASL / setVectorDirAndUp
-    // inside Eden. It is the documented way to place the camera object; it has
-    // not been run.
+    // camera.goto {clientId}: move the Eden camera to where a collaborator's camera last was.
+    //   [argsHashMap] call EEM_fnc_panelGoto  -> {ok:true, data:{clientId,name}} | {ok:false, error, message}
+    // Reads the last presence.state (EEM_presenceCache); nothing is asked of the server.
+    // Both camera shapes on the wire are accepted:
+    //   [[x,y,z],[dx,dy,dz]]   position (ASL) and a direction vector
+    //   [[x,y,z], heading]     position and a compass heading in degrees (older clients)
+    // The values come from a peer, so they are checked here.
+    // Unverified in Arma: that the get3DENCamera object honours setPosASL / setVectorDirAndUp.
     params [["_a", createHashMap, [createHashMap]]];
     private _cid = _a getOrDefault ["clientId", ""];
     if !(_cid isEqualType "") then { _cid = ""; };
@@ -40,8 +32,7 @@
     if ((count _cam) > 0) then { _pos = _cam select 0; };
     if !(_pos isEqualType []) then { _pos = []; };
     private _posOk = ((count _pos) == 3) && {_pos isEqualTypeAll 0};
-    // A peer is not trusted: NaN and absurd coordinates would throw the Eden
-    // camera off the map. Reject out of range instead of clamping silently.
+    // NaN or absurd coordinates would throw the camera off the map: reject, do not clamp.
     if (_posOk) then { _posOk = ((abs (_pos select 0)) < 100000) && {(abs (_pos select 1)) < 100000} && {(abs (_pos select 2)) < 100000}; };
     if (!_posOk) exitWith {
         diag_log text format ["[EEM] panelGoto: no usable camera for %1", _cid];
@@ -53,8 +44,7 @@
         if ((_d isEqualType []) && {(count _d) == 3} && {_d isEqualTypeAll 0}) then { _dir = _d; };
         if (_d isEqualType 0) then { _dir = [sin _d, cos _d, 0]; };
     };
-    // A degenerate direction (near-zero length, or NaN which fails the compare)
-    // falls back to north instead of an undefined orientation.
+    // A degenerate direction (near-zero length, or NaN, which fails the compare) falls back to north.
     private _len = sqrt (((_dir select 0) ^ 2) + ((_dir select 1) ^ 2) + ((_dir select 2) ^ 2));
     if (!(_len > 0.001) || {_len > 1000}) then { _dir = [0, 1, 0]; } else { _dir = _dir vectorMultiply (1 / _len); };
     private _up = [0, 0, 1];

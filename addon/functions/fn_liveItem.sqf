@@ -1,15 +1,10 @@
-    // Where is the ghost of one streamed object, and what does it look like? (K7)
-    //
+    // Position and box of the ghost of one streamed object.
     //   [uuid, pos, rot, meta] call EEM_fnc_liveItem  ->  [posAGL, corners, realPos]
-    //       meta   per-ghost HashMap, filled on first sight of the uuid:
-    //              uuid -> [realPos or [], model bounding box [lo, hi] or []]
-    //       corners  8 AGL points (x-major, then y, then z: the order EEM_boxEdges
-    //                assumes), the object's own box turned by the streamed yaw, or []
+    //       meta     per-ghost cache: uuid -> [realPos or [], bounding box [lo, hi] or []]
+    //       corners  8 AGL points, x-major then y then z (the order EEM_boxEdges assumes), or []
     //       realPos  where the local entity is, for the line to the ghost, or []
-    //
-    // Runs when a live.state frame arrives (<= 10 Hz), NEVER per draw frame. The
-    // local entity is only READ (typeOf, getPosATL, boundingBoxReal): a live frame
-    // never moves it; only the committed op does.
+    // Runs per live.state frame (<= 10 Hz), not per draw frame. The local entity is
+    // only read: a live frame never moves it, only the committed op does.
     params [["_uuid", "", [""]], ["_pos", [], [[]]], ["_rot", [], [[]]], ["_meta", createHashMap, [createHashMap]]];
     if ((count _pos) != 3) exitWith { [] };
     private _m = _meta getOrDefault [_uuid, nil];

@@ -1,5 +1,5 @@
-    // The Eden group of a unit: its "Group" connection first (measured in AT9:
-    // get3DENConnections lists ["Group", <group>]), `group` as a fallback.
+    // The Eden group of a unit: its "Group" connection (get3DENConnections lists
+    // ["Group", <group>]), then `group` as a fallback.
     //   [unit] call EEM_fnc_unitGroup  ->  group, or grpNull
     params ["_u"];
     private _g = grpNull;

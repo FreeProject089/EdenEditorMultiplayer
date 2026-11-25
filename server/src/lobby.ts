@@ -26,7 +26,7 @@ export interface JoinOk {
   sessionId: string;
   mods: ModEntry[];
   missing: ModEntry[];
-  /** D1: the joiner asked to be detached (different terrain, no op traffic). */
+  /** The joiner asked to be detached (different terrain, no op traffic). */
   detached?: boolean;
 }
 /** Result of checkJoin when the join is denied. */
@@ -36,7 +36,7 @@ export interface JoinFail {
   detail: string;
   session?: SessionState | null;
   missing?: ModEntry[];
-  /** K1, on `world-mismatch`: the terrain (and mods) the session needs. */
+  /** On `world-mismatch`: the terrain (and mods) the session needs. */
   world?: string;
   requiredMods?: ModEntry[];
 }
@@ -103,7 +103,6 @@ function publicLobbyState(session: SessionState): WsMessage {
   };
 }
 
-// Validate a join/create request. Returns { ok: true, … } or { ok: false, code, detail }.
 /** Pure admission check: resolves by code/id, then applies the version gate,
  *  password, capacity and mod checks. Does NOT mutate (server.ts does that). */
 function checkJoin(store: { get(id: string): SessionState | undefined; getByCode(code: string): SessionState | null }, msg: WsMessage): JoinCheck {
@@ -134,11 +133,8 @@ function checkJoin(store: { get(id: string): SessionState | undefined; getByCode
   const mods = sanitizeModList(msg.mods);
 
   if (session) {
-    // Password gate.
-    // A member coming back with the resume token this server issued to its clientId (after an
-    // Eden preview, a dropped socket, a Rejoin click) was admitted with the password already:
-    // the 256-bit token is the proof, so the password is not asked again. A kicked member has
-    // no record any more, so this never re-admits one.
+    // Password gate. A member presenting the resume token issued to its clientId already
+    // passed it (preview, dropped socket, Rejoin); a kicked member has no record, so is not re-admitted.
     const back = typeof msg.clientId === 'string' ? session.clients.get(msg.clientId) : undefined;
     const { tokenMatches }: { tokenMatches(token: unknown, tokenHash: string | undefined): boolean } = require('./limits.ts');
     const resumed = !!(back && tokenMatches(msg.resumeToken, back.tokenHash));
@@ -156,14 +152,11 @@ function checkJoin(store: { get(id: string): SessionState | undefined; getByCode
     if (!rejoin && connectedCount(session) >= effMax) {
       return { ok: false, code: 'session-full', detail: `max ${effMax} players` };
     }
-    // K1: terrain check. Only when the joiner states its worldName (an older
-    // client sends none and is let through, exactly as before), and only against
-    // a session that recorded one. The refusal names the terrain and the mods so
-    // the client can tell the user what to load.
+    // Terrain check, only when both sides state a world (older clients send none).
+    // The refusal names the terrain and mods so the client can say what to load.
     const wantWorld = typeof msg.world === 'string' ? msg.world.trim() : '';
     const haveWorld = session.settings.world || session.settings.map || '';
-    // D1: a joiner that says `detached: true` accepts to stay out of the mission (no ops in
-    // either direction), so neither the terrain nor the mods can matter to it.
+    // A detached joiner exchanges no ops, so terrain and mods do not matter to it.
     const detached = msg.detached === true;
     if (!detached && wantWorld && haveWorld && wantWorld.toLowerCase() !== haveWorld.toLowerCase()) {
       return {

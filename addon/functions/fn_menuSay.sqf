@@ -1,14 +1,6 @@
-    // Tell the user something, where they can actually see it.
-    //
-    // systemChat is NOT drawn in the Eden editor, so every "[EEM] ..." line the
-    // menu functions used to print was invisible to the person who caused it.
-    // BIS_fnc_3DENNotification is the Eden-native toast. The text also goes to
-    // the RPT (so a report can quote it) and to the panel if one is open, where
-    // it shows as a toast in the page.
-    //
-    //   [text]            info
-    //   [text, 1]         warning
-    //   [text, 2]         error
+    // Show a message to the user: Eden notification, RPT line and dock toast.
+    //   [text, type]   type: 0 info, 1 warning, 2 error
+    // systemChat is not drawn in Eden, hence BIS_fnc_3DENNotification.
     params [["_text", "", [""]], ["_type", 0, [0]]];
     if (_text == "") exitWith {
         diag_log "[EEM] menuSay: called with an empty text, nothing shown";

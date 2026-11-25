@@ -1,21 +1,12 @@
-    // Is THIS Eden on the terrain the session was made on? (K1)
-    //
+    // Is this Eden on the terrain the session was made on?
     //   [session.state message] call EEM_fnc_worldCheck
     //       -> {ok:true}
     //       -> {ok:false, world:"Tanoa", have:"Altis", mods:"@rhs (12)", message:"..."}
-    //
-    // The frame may carry `world` and `requiredMods` at the top level or under
-    // `settings`; both are read. A session with no `world` (an older server, a
-    // host that did not report one) is accepted: refusing what cannot be judged
-    // would lock every client out of every legacy session.
-    //
-    // Comparison is case-insensitive: worldName reports "Tanoa" and a mission
-    // file may carry "tanoa".
-    //
-    // A different terrain is not something the addon can work around: the
-    // positions in every op are terrain coordinates, so applying them anyway
-    // scatters the scenario over the wrong map. The client therefore does NOT
-    // join (fn_worldRefuse) and tells the user which terrain to open.
+    // `world` and `requiredMods` are read at the top level or under `settings`. A session
+    // without `world` (older server) is accepted rather than locking everyone out.
+    // Case-insensitive: worldName says "Tanoa", a mission file may say "tanoa".
+    // Op positions are terrain coordinates, so a mismatch cannot be worked around; the
+    // caller refuses the join (fn_worldRefuse).
     params [["_m", createHashMap, [createHashMap]]];
     private _res = createHashMapFromArray [["ok", true]];
     private _world = _m getOrDefault ["world", ""];
@@ -30,7 +21,7 @@
     if (_world == "") exitWith { _res };
     private _have = worldName;
     if ((toLower _world) == (toLower _have)) exitWith { _res };
-    // A short "what else you need" tail: the first three mods, by name.
+    // Name the first three required mods in the message.
     private _list = "";
     private _n = 0;
     {

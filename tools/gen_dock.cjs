@@ -137,11 +137,11 @@ const t0 = [
   n('EEM_SessLb', 'ctrlListbox', 313887, 1, 30, 58, 14, { props: small }),
   btn('EEM_SessJoinSel', 313888, C1, 45, CW, 5, 'Join selected', 'Join the session highlighted in the list', 'joinSel'),
   btn('EEM_SessLeave', 313889, C2, 45, CW, 5, 'Leave session', 'Leave the current session (a local backup is kept)', 'leave'),
-  // D1: shown only while a join was refused for another terrain, or while detached.
+  // Shown only while a join was refused for another terrain, or while detached.
   btn('EEM_SessSwitch', 313966, C1, 51, CW, 5, 'Switch map', 'Close Eden and reopen it on the terrain of the session', 'worldSwitch', { show: 0, props: [TF] }),
   btn('EEM_SessStay', 313967, C2, 51, CW, 5, 'Stay here', 'Stay here, work locally: you see the session (people, presence) but nothing is sent or applied', 'worldStay', { show: 0, props: [TF] }),
-  // 0.4.8: mission files status, on the D1 row (fn_dockRefresh hides it while the D1 buttons show).
-  // Dynamic text (names, counts): dock_geometry cannot measure it, so it wraps on two lines of a smaller font.
+  // Mission files status, on the switch/stay row (fn_dockRefresh hides it while those show).
+  // Dynamic text that dock_geometry cannot measure, so it wraps on two lines of a smaller font.
   txt('EEM_SessFiles', 313978, 1, 51, 58, 5, '', { show: 0, props: ['style = "0x10 + 0x200";', FONT(2.4)] })
 ];
 const t1 = [
@@ -203,9 +203,8 @@ t4.unshift(hr(1, 23.4, 58), hr(1, 29.4, 58), hr(1, 47.4, 58));
 
 const dock = n('EEM_Dock', 'ctrlControlsGroupNoScrollbars', 313850, 0, 0, W, H, {
   special: 'dock',
-  // 0.4.9: display 313 is created again after an Eden preview, and Eden does not run init3DEN
-  // then (RPT 0.4.8). The dock's onLoad is a hook that does not depend on the mission namespace:
-  // fn_previewEnsure waits for Eden, then re-arms EEM only when a preview was seen.
+  // Display 313 is recreated after an Eden preview and init3DEN does not run again (AGENTS.md
+  // §4.26), so the dock's own onLoad re-arms EEM through fn_previewEnsure.
   props: ["onLoad = \"['dockLoad'] spawn EEM_fnc_previewEnsure;\";"],
   kids: [
     n('EEM_Bg', 'ctrlStaticBackground', 313851, 0, 0, W, H, {}),
@@ -218,7 +217,7 @@ const dock = n('EEM_Dock', 'ctrlControlsGroupNoScrollbars', 313850, 0, 0, W, H, 
     txt('EEM_PeopleCount', 313855, 37, 0, 12, 5, '', { props: ['style = 1;', TF] }),
     btn('EEM_Collapse', 313856, 49.5, 0, 5, 5, '-', 'Fold or unfold the panel', 'collapse'),
     btn('EEM_Close', 313857, 55, 0, 5, 5, 'x', 'Hide the panel (Ctrl+Shift+E shows it again)', 'hide'),
-    // D1: persistent "not synced" banner, under the title; hidden while attached.
+    // "Not synced" banner under the title; hidden while attached.
     n('EEM_Banner', 'ctrlStatic', 313964, 1, 5.5, 44, 4, { text: 'Not synced: different map', show: 0, ink: 'fg0', props: ['style = 2;', TF, 'colorBackground[] = ' + col(0.55, 0.32, 0.05, 1) + ';'] }),
     btn('EEM_BannerSwitch', 313965, 46.5, 5.5, 12.5, 4, 'Switch', 'Switch to the terrain of the session', 'worldSwitch', { show: 0, props: [TF] })
   ].concat(quick, tabs, [
@@ -239,9 +238,7 @@ const dock = n('EEM_Dock', 'ctrlControlsGroupNoScrollbars', 313850, 0, 0, W, H, 
 // ---------------------------------------------------------------- toolbar
 // Vanilla Eden toolbar cells are 5 grid units wide and its groups end at 167.5 (Mission);
 // the Help group sits at the right edge. The EEM buttons start at 170 so they never
-// overlap a vanilla button (they used to sit at 34.5..66, ON TOP of History / Widget /
-// Interaction, which is why the eye / pie / Arma "A" icons showed through).
-// They derive from ctrlButtonToolbar (picture button) and carry their own white-on-
+// overlap a vanilla button. They derive from ctrlButtonToolbar (picture button) and carry their own white-on-
 // transparent icon from addon/data (tools/gen_icons.py).
 const ICON = '\\eem\\data\\';
 const TB_X = 170;
@@ -259,7 +256,7 @@ const S = (cls, text, tip, items) => ({ cls, text, tip, items });
 const SEP = { cls: 'Separator', sep: true };
 // Shortcuts: Eden writes Ctrl as 512 and Shift as 1024 plus a DIK code (3den.pbo MenuStrip:
 // Save = 512 + 0x1F, Save As = 512 + 1024 + 0x1F). Ctrl+Shift + one of E B C M H X is used by no
-// Eden menu entry (config dump of 3den.pbo, 2026-10-21; S, V, F, Z and Enter are taken).
+// Eden menu entry (config dump of 3den.pbo; S, V, F, Z and Enter are taken).
 const CS = 512 + 1024;
 const key = (dik) => [`shortcuts[] = { ${CS + dik} };`];
 const pic = (path) => [`picture = ${q(path)};`];
@@ -346,7 +343,7 @@ const menu = [
   ]),
   S('EEM_MHelp', 'Help', 'App, console, about', [
     I('EEM_MApp', 'Open EEM app', 'Open the EEM desktop app', 'openApp', pic(EEMI + 'tb_app_ca.paa')),
-    I('EEM_MAdmin', 'Admin console', 'Open the EEM app on its admin console (the app has no start-up argument for a page yet, so it opens normally)', 'adminConsole'),
+    I('EEM_MAdmin', 'Admin console', 'Open the EEM desktop app to administer the server', 'adminConsole'),
     I('EEM_MConsole', 'Web console', 'Open the web console in a browser', 'console'),
     I('EEM_MInfo', 'Copy diagnostics', 'Put the version line on the clipboard', 'copyInfo'),
     I('EEM_MReport', 'Report a problem...', 'Collect the Arma and EEM logs into one zip (secrets masked) and show it in Explorer', 'reportProblem'),
@@ -420,84 +417,112 @@ function renderMenu() {
   return out;
 }
 
+// ---------------------------------------------------------------- dialogs
+// Centred modal dialogs: the text prompt, the credits page and the main-menu EEM screen.
+// x / y / w / h go on separate lines so tools/dock_geometry.cjs can measure every label.
+const GITHUB = 'https://github.com/FreeProject089/EdenEditorMultiplayer';
+function dialog(out, cls, idd, onLoad, bw, bh, title, rows, extra) {
+  out.push(`class ${cls} {`);
+  out.push(`    idd = ${idd};`);
+  out.push('    movingEnable = 0;');
+  out.push(`    onLoad = ${q(onLoad)};`);
+  for (const l of extra || []) out.push(`    ${l}`);
+  out.push('    class Controls {');
+  const dx = (v) => `"safezoneX + safezoneW / 2 - ${bw / 2} * ${GX} + ${v} * ${GX}"`;
+  const dy = (v) => `"safezoneY + safezoneH / 2 - ${bh / 2} * ${GY} + ${v} * ${GY}"`;
+  const put = (r) => {
+    out.push(`        class ${r.cls} : ${r.base} {`);
+    out.push(`            idc = ${r.idc};`);
+    if (r.full) {
+      out.push('            x = "safezoneXAbs";');
+      out.push('            y = "safezoneY";');
+      out.push('            w = "safezoneWAbs";');
+      out.push('            h = "safezoneH";');
+    } else {
+      out.push(`            x = ${dx(r.x)};`);
+      out.push(`            y = ${dy(r.y)};`);
+      out.push(`            w = ${ux(r.w)};`);
+      out.push(`            h = ${uy(r.h)};`);
+    }
+    for (const l of r.props || []) out.push(`            ${l}`);
+    out.push('        };');
+  };
+  put(rows.dim);
+  put({ cls: rows.prefix + 'Box', base: 'ctrlStaticBackground', idc: rows.box, x: 0, y: 0, w: bw, h: bh, props: [cl('colorBackground', 'bg1', 0.98)] });
+  put({ cls: rows.prefix + 'Title', base: 'ctrlStaticTitle', idc: rows.title, x: 0, y: 0, w: bw, h: 5, props: [`text = ${q(title)};`, cl('colorBackground', 'bg0'), cl('colorText', 'signal')] });
+  put({ cls: rows.prefix + 'Rule', base: 'ctrlStatic', idc: -1, x: 0, y: 4.7, w: bw, h: 0.3, props: [cl('colorBackground', 'signal')] });
+  for (const r of rows.items) put(r);
+  out.push('    };');
+  out.push('};');
+}
+const dText = (cls, idc, x, y, w, h, text, ink, font, style) => ({ cls, base: 'ctrlStatic', idc, x, y, w, h, props: [`text = ${q(text)};`].concat(style ? [`style = ${style};`] : [], [FONT(font || 3.0), cl('colorText', ink || 'fg1')]) });
+// act: a dockAct id, or a literal statement for the few buttons that do not go through dockAct.
+const dBtn = (cls, idc, x, y, w, h, text, tip, act, kind) => ({ cls, base: 'ctrlButton', idc, x, y, w, h, props: [`text = ${q(text)};`, `action = ${q(/[ ;]/.test(act) ? act : `['${act}'] call EEM_fnc_dockAct;`)};`, `tooltip = ${q(tip)};`, BF].concat(BTN[kind || 'sec']) });
+const dDim = (cls, idc) => ({ cls, base: 'ctrlStatic', idc, full: true, props: ['colorBackground[] = ' + col(0, 0, 0, 0.45) + ';'] });
+
 function renderDialogs() {
-  const T = 'sizeEx = "4.32 * (1 / (getResolution select 3)) * pixelGrid * 0.5";';
-  const mk = (node) => renderNode(node, 4);
-  const dim = (idc, name) => n(name, 'ctrlStatic', idc, 0, 0, 0, 0, { props: ['x = "safezoneXAbs"; y = "safezoneY"; w = "safezoneWAbs"; h = "safezoneH";', 'colorBackground[] = ' + col(0, 0, 0, 0.45) + ';'] });
   const out = [];
-  // input dialog
-  out.push('class RscDisplayEEMInput {');
-  out.push('    idd = 313832;');
-  out.push('    movingEnable = 0;');
-  out.push('    onLoad = "[_this select 0] call EEM_fnc_dockPromptLoad;";');
-  out.push('    class Controls {');
-  const dimNode = n('EEM_PDim', 'ctrlStatic', 313899 + 100, 0, 0, 1, 1, {});
-  void dimNode;
-  out.push('        class EEM_PDim : ctrlStatic {');
-  out.push('            idc = 313940;');
-  out.push('            x = "safezoneXAbs"; y = "safezoneY"; w = "safezoneWAbs"; h = "safezoneH";');
-  out.push('            colorBackground[] = ' + col(0, 0, 0, 0.45) + ';');
-  out.push('        };');
-  const box = (cls, idc, x, y, w, h, base, o) => n(cls, base, idc, x, y, w, h, o || {});
-  const px = (v) => `"safezoneX + safezoneW / 2 - 40 * ${GX} + ${v} * ${GX}"`;
-  const py = (v) => `"safezoneY + safezoneH / 2 - 15 * ${GY} + ${v} * ${GY}"`;
-  const put = (cls, base, idc, x, y, w, h, extra) => {
-    out.push(`        class ${cls} : ${base} {`);
-    out.push(`            idc = ${idc};`);
-    out.push(`            x = ${px(x)}; y = ${py(y)}; w = ${ux(w)}; h = ${uy(h)};`);
-    for (const l of extra || []) out.push(`            ${l}`);
-    out.push('        };');
-  };
-  put('EEM_PBox', 'ctrlStaticBackground', 313941, 0, 0, 80, 30, [cl('colorBackground', 'bg1', 0.98)]);
-  put('EEM_PTitle', 'ctrlStaticTitle', 313942, 0, 0, 80, 5, ['text = "EEM";', cl('colorBackground', 'bg0'), cl('colorText', 'signal')]);
-  put('EEM_PRule', 'ctrlStatic', -1, 0, 4.7, 80, 0.3, [cl('colorBackground', 'signal')]);
-  put('EEM_PHint', 'ctrlStatic', 313943, 2, 6, 76, 5, ['text = "";', T, cl('colorText', 'fg1')]);
-  put('EEM_PEdit', 'ctrlEdit', 313944, 2, 12, 76, 5, ['text = "";', 'onKeyDown = "if ((_this select 1) == 28) then { [] call EEM_fnc_dockPromptOk; }; false";', T].concat(EDITBOX));
-  put('EEM_POk', 'ctrlButton', 313945, 2, 21, 36, 6, ['text = "OK";', 'action = "[] call EEM_fnc_dockPromptOk;";', 'tooltip = "Confirm";'].concat(BTN.pri));
-  put('EEM_PCancel', 'ctrlButton', 313946, 42, 21, 36, 6, ['text = "Cancel";', 'action = "closeDialog 2;";', 'tooltip = "Close without doing anything";'].concat(BTN.sec));
-  void box; void dim;
-  out.push('    };');
-  out.push('};');
-  // about dialog
-  out.push('class RscDisplayEEMAbout {');
-  out.push('    idd = 313833;');
-  out.push('    movingEnable = 0;');
-  out.push('    onLoad = "[_this select 0] call EEM_fnc_dockAboutLoad;";');
-  out.push('    class Controls {');
-  out.push('        class EEM_ADim : ctrlStatic {');
-  out.push('            idc = 313950;');
-  out.push('            x = "safezoneXAbs"; y = "safezoneY"; w = "safezoneWAbs"; h = "safezoneH";');
-  out.push('            colorBackground[] = ' + col(0, 0, 0, 0.45) + ';');
-  out.push('        };');
-  const ax = (v) => `"safezoneX + safezoneW / 2 - 45 * ${GX} + ${v} * ${GX}"`;
-  const ay = (v) => `"safezoneY + safezoneH / 2 - 35 * ${GY} + ${v} * ${GY}"`;
-  const putA = (cls, base, idc, x, y, w, h, extra) => {
-    out.push(`        class ${cls} : ${base} {`);
-    out.push(`            idc = ${idc};`);
-    out.push(`            x = ${ax(x)}; y = ${ay(y)}; w = ${ux(w)}; h = ${uy(h)};`);
-    for (const l of extra || []) out.push(`            ${l}`);
-    out.push('        };');
-  };
-  putA('EEM_ABox', 'ctrlStaticBackground', 313951, 0, 0, 90, 70, [cl('colorBackground', 'bg1', 0.98)]);
-  putA('EEM_ATitle', 'ctrlStaticTitle', 313952, 0, 0, 90, 5, ['text = "About EEM";', cl('colorBackground', 'bg0'), cl('colorText', 'signal')]);
-  putA('EEM_ARule', 'ctrlStatic', -1, 0, 4.7, 90, 0.3, [cl('colorBackground', 'signal')]);
-  const lines = [
-    ['EEM_ALine0', 313953, 'Eden Editor Multiplayer (EEM)'],
-    ['EEM_ALine1', 313954, ''],
-    ['EEM_ALine2', 313955, 'Author: FreeProject089'],
-    ['EEM_ALine3', 313956, 'Components:'],
-    ['EEM_ALine4', 313957, '  Arma addon - Eden menu, side panel, presence, branches'],
-    ['EEM_ALine5', 313958, '  Server - Node.js, authoritative, no runtime dependency'],
-    ['EEM_ALine6', 313959, '  Extension - native WebSocket bridge'],
-    ['EEM_ALine7', 313960, '  Launcher - desktop app to host, join and run the server'],
-    ['EEM_ALine8', 313961, 'github.com/FreeProject089/EdenEditorMultiplayer']
+  // Text prompt: OK (or Enter) answers [actionId, text] to fn_dockAct.
+  dialog(out, 'RscDisplayEEMInput', 313832, '[_this select 0] call EEM_fnc_dockPromptLoad;', 80, 30, 'EEM', {
+    prefix: 'EEM_P', box: 313941, title: 313942, dim: dDim('EEM_PDim', 313940),
+    items: [
+      dText('EEM_PHint', 313943, 2, 6, 76, 5, '', 'fg1'),
+      { cls: 'EEM_PEdit', base: 'ctrlEdit', idc: 313944, x: 2, y: 12, w: 76, h: 5, props: ['text = "";', 'onKeyDown = "if ((_this select 1) == 28) then { [] call EEM_fnc_dockPromptOk; }; false";', FONT(3.0)].concat(EDITBOX) },
+      dBtn('EEM_POk', 313945, 2, 21, 36, 6, 'OK', 'Confirm', '[] call EEM_fnc_dockPromptOk;', 'pri'),
+      dBtn('EEM_PCancel', 313946, 42, 21, 36, 6, 'Cancel', 'Close without doing anything', 'closeDialog 2;')
+    ]
+  });
+  // Credits. The version line is filled from CfgPatches by fn_dockAboutLoad.
+  const credit = [
+    ['EEM_ALine0', 313953, 'Eden Editor Multiplayer', 'fg0', 3.8],
+    ['EEM_ALine1', 313954, '', 'signal'],
+    ['EEM_ALine2', 313955, 'Created by FreeProject (FreeProject089)', 'fg1'],
+    ['EEM_ALine3', 313956, 'Early Access: features may still change.', 'fg2'],
+    ['EEM_ALine4', 313957, 'COMPONENTS', 'signal'],
+    ['EEM_ALine5', 313958, 'Arma addon: Eden menu, dock, presence', 'fg1'],
+    ['EEM_ALine6', 313959, 'Server: Node.js, authoritative', 'fg1'],
+    ['EEM_ALine7', 313960, 'Extension: native WebSocket bridge', 'fg1'],
+    ['EEM_ALine9', 313979, 'Launcher: desktop app, runs the server', 'fg1'],
+    ['EEM_ALine10', 313980, 'LICENCE AND THIRD PARTIES', 'signal'],
+    ['EEM_ALine11', 313981, 'Free for personal, non-commercial use.', 'fg1'],
+    ['EEM_ALine12', 313982, 'Full terms: the LICENSE file of the project.', 'fg2'],
+    ['EEM_ALine13', 313983, 'Arma 3 and Eden Editor are trademarks of', 'fg1'],
+    ['EEM_ALine14', 313984, 'Bohemia Interactive a.s. (not affiliated).', 'fg1'],
+    ['EEM_ALine15', 313985, 'Optional cloudflared keeps its own licence.', 'fg2'],
+    ['EEM_ALine8', 313961, GITHUB.replace('https://', ''), 'signal', 2.8]
   ];
-  lines.forEach((l, i) => putA(l[0], 'ctrlStatic', l[1], 3, 7 + i * 5.5, 84, 5, ['text = ' + q(l[2]) + ';', T, cl('colorText', i === 0 ? 'fg0' : (i === 8 ? 'signal' : 'fg1'))]));
-  putA('EEM_ACopy', 'ctrlButton', 313962, 3, 60, 40, 6, ['text = "Copy link";', 'action = "copyToClipboard (\'https://github.com/FreeProject089/EdenEditorMultiplayer\');";', 'tooltip = "Copy the project address";'].concat(BTN.sec));
-  putA('EEM_AClose', 'ctrlButton', 313963, 47, 60, 40, 6, ['text = "Close";', 'action = "closeDialog 2;";', 'tooltip = "Close";'].concat(BTN.sec));
-  out.push('    };');
-  out.push('};');
-  void mk;
+  dialog(out, 'RscDisplayEEMAbout', 313833, '[_this select 0] call EEM_fnc_dockAboutLoad;', 90, 96, 'About EEM', {
+    prefix: 'EEM_A', box: 313951, title: 313952, dim: dDim('EEM_ADim', 313950),
+    items: credit.map((l, i) => dText(l[0], l[1], 3, 7 + i * 5, 84, 5, l[2], l[3], l[4] || 3.0)).concat([
+      dBtn('EEM_ACopy', 313962, 3, 88, 40, 6, 'Copy GitHub link', 'Copy the project address to the clipboard', `copyToClipboard '${GITHUB}';`),
+      dBtn('EEM_AClose', 313963, 47, 88, 40, 6, 'Close', 'Close', 'closeDialog 2;')
+    ])
+  });
+  // EEM from the main menu: sessions on the server and a terrain; Eden then opens and joins or
+  // hosts through the launch-intent path (fn_mainIntent). onUnload drops the listen socket.
+  const MX = [2, 36, 70], MW = 32;
+  dialog(out, 'RscDisplayEEMMain', 313834, '[_this select 0] call EEM_fnc_mainScreenLoad;', 104, 88, 'EEM - Eden Editor Multiplayer', {
+    prefix: 'EEM_MM', box: 313987, title: 313988, dim: dDim('EEM_MMDim', 313986),
+    items: [
+      dText('EEM_MMStatus', 313990, 2, 6, 100, 8, '', 'fg0', 3.0, '"0x10 + 0x200"'),
+      dText('EEM_MMSessHead', 313994, 2, 15, 62, 5, 'Sessions on the server', 'signal'),
+      dText('EEM_MMWorldHead', 313995, 66, 15, 36, 5, 'Terrain', 'signal'),
+      { cls: 'EEM_MMSessLb', base: 'ctrlListbox', idc: 313991, x: 2, y: 20, w: 62, h: 36, props: [FONT(3.0)].concat(LISTBOX) },
+      { cls: 'EEM_MMWorldLb', base: 'ctrlListbox', idc: 313992, x: 66, y: 20, w: 36, h: 36, props: [FONT(3.0)].concat(LISTBOX) },
+      dBtn('EEM_MMJoin', 313996, MX[0], 58, MW, 5, 'Join selected', 'Open Eden on the terrain of the highlighted session and join it', 'mmJoin', 'pri'),
+      dBtn('EEM_MMJoinCode', 313997, MX[1], 58, MW, 5, 'Join by code...', 'Open Eden on the chosen terrain and join with an invite code', 'mmJoinCode'),
+      dBtn('EEM_MMRejoin', 313998, MX[2], 58, MW, 5, 'Rejoin last', 'Open Eden and join the session you were in last time', 'mmRejoin'),
+      dBtn('EEM_MMHost', 313999, MX[0], 64, MW, 5, 'Host on terrain', 'Open Eden on the chosen terrain and host a new public session', 'mmHost', 'pri'),
+      dBtn('EEM_MMEden', 314000, MX[1], 64, MW, 5, 'Open in Eden', 'Open Eden on the chosen terrain without a session', 'mmEden'),
+      dBtn('EEM_MMRefresh', 314001, MX[2], 64, MW, 5, 'Refresh', 'Ask the server for its public sessions again', 'mmRefresh'),
+      dBtn('EEM_MMConnect', 314002, MX[0], 70, MW, 5, 'Connect', 'Connect to the EEM server to list its sessions', 'mmConnect'),
+      dBtn('EEM_MMServer', 314003, MX[1], 70, MW, 5, 'Server...', 'Change the address of the EEM server', 'mmServer'),
+      dBtn('EEM_MMCmd', 314004, MX[2], 70, MW, 5, 'Command line...', 'Type an EEM command (help lists them)', 'mmCmd'),
+      dText('EEM_MMFoot', 314005, 2, 76.5, 66, 10, '', 'fg2', 2.8, '"0x10 + 0x200"'),
+      dBtn('EEM_MMAbout', 314006, MX[2], 76.5, 15.5, 5, 'Credits', 'Version, author, licence', 'about'),
+      dBtn('EEM_MMClose', 314007, MX[2] + 16.5, 76.5, 15.5, 5, 'Close', 'Close this window', 'mmClose')
+    ]
+  }, ['onUnload = "[] call EEM_fnc_mainStop;";']);
   return out;
 }
 
