@@ -1,3 +1,5 @@
+    // Applies a remote connection.remove, and drops it from the connection baseline
+    // so the capture does not report it back as a local change.
     params ["_payload"];
     private _from = [(_payload get "from")] call EEM_fnc_edenAny;
     private _to = [(_payload get "to")] call EEM_fnc_edenAny;

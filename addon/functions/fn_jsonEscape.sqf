@@ -1,18 +1,9 @@
     // Escape a string for a JSON string literal.
-    //
-    // A quote is written as the six characters backslash-u-0-0-2-2, never as backslash-quote,
-    // and a backslash is written doubled EXCEPT as the last character of the string, where it
-    // is backslash-u-0-0-5-c.
-    // MEASURED 2026-10-20 (user session, server "bad-json" while pasting a vehicle):
-    // callExtension marshals a string argument SQF-literal style, every inner quote
-    // doubled, so JSON backslash-quote arrives as backslash-quote-quote, and the extension
-    // unwrapped that pair wrongly (it ate the backslash). The frame broke; the create op of
-    // an APC (its inventory attribute is a string full of quotes) never reached the server.
-    // An escape of the form backslash-u-XXXX contains no quote and no backslash before a
-    // quote, so the frame survives whatever the extension does. Only those two spots are
-    // escaped that way, so the frame stays small (the server refuses an op over 32 KB).
-    // Control characters other than tab / newline / return are backslash-u-00XX (a raw one
-    // is invalid JSON).
+    // A quote becomes ", never backslash-quote, and a trailing backslash becomes \.
+    // callExtension doubles every inner quote of a string argument, and the extension
+    // mangled the resulting backslash-quote-quote (a vehicle with a quoted inventory
+    // attribute never reached the server). \uXXXX has no quote to double. Only those two
+    // spots use it, to keep ops small. Other control characters become \u00XX.
     params ["_s"];
     private _out = [];
     private _hex = toArray "0123456789abcdef";

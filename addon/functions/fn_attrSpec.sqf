@@ -1,37 +1,13 @@
-    // Every Eden attribute an entity can have in THIS installation, vanilla or modded.
-    //
+    // Every Eden attribute an entity can have in this installation, vanilla or modded.
     //   [kind, class] call EEM_fnc_attrSpec  ->  [[property, isCode], ...]
-    //
-    // Read from the config, never hardcoded, so a mod that adds attributes to Eden is
-    // covered without a line of EEM code:
-    //   * configFile >> "Cfg3DEN" >> <kind> >> "AttributeCategories" >> * >> "Attributes" >> *
-    //     (every category, inherited ones included: this is where the Attributes dialog
-    //     of Object, Trigger, Logic, Waypoint and Marker comes from, and where a mod
-    //     registers an extra category);
-    //   * configFile >> "CfgVehicles" >> <class> >> "Attributes" (the entity own: the
-    //     module and vehicle attributes) and its "Arguments" (module arguments, probed by
-    //     name; a name that reads back empty is simply left out of the capture);
-    //   * a short list of well known property names (EEM_attrExtra) that are read even if
-    //     no config class names them, because the engine reads them natively.
-    // `property` is the name get3DENAttribute / set3DENAttribute take. isCode is true
-    // when the control is a code editor or the name is code-like (fn_isCodeKey): those
-    // are subject to the code gate (EEM_allowInit).
-    //
-    // Names handled by their own path are left out: position, rotation, itemClass, name,
-    // description, init, objectType, logicType, layer, and the "x." extension attributes of
-    // the kind (fn_extSpec). A Group keeps name and init (its dump has none). Bounded to 200.
-    // Cached per kind|class.
-    //
-    // Engine facts (read from the game files 2026-10-21, see docs/SYNC.md):
-    //   * unitLoadout is NOT an Eden attribute: it is listed here as a pseudo-attribute and is
-    //     read with getUnitLoadout, written with setUnitLoadout + save3DENInventory
-    //     (fn_attrOr, fn_genWrite);
-    //   * ammoBox and VehicleCustomization ARE (Cfg3DEN >> Object >> AttributeCategories >>
-    //     Inventory / System); ObjectTexture is hardcoded in the executable attribute table;
-    //   * ObjectTextureCustom<N> / ObjectMaterialCustom<N> are per class: they come from
-    //     CfgVehicles >> <class> >> Attributes, read just below.
-    // UNVERIFIED without an Arma run: the exact property names of a given Eden version;
-    // EEM_fnc_attrAudit logs them (and what each one reads) for the selected entity.
+    // Read from the config so modded attributes need no EEM code:
+    //   Cfg3DEN >> <kind> >> AttributeCategories >> * >> Attributes >> * (the Attributes dialog),
+    //   CfgVehicles >> <class> >> Attributes and Arguments (vehicle and module attributes),
+    //   plus EEM_attrExtra, names the engine reads natively without a config class.
+    // isCode (code editor control or code-like name) puts it under the code gate.
+    // Names with their own sync path and the kind's "x." attributes are left out.
+    // At most 200, cached per kind|class. unitLoadout is a pseudo-attribute (see
+    // fn_attrOr); docs/SYNC.md has the details, fn_attrAudit shows what reads back.
     params [["_kind", "Object", [""]], ["_class", "", [""]]];
     private _cache = missionNamespace getVariable ["EEM_attrSpecCache", createHashMap];
     missionNamespace setVariable ["EEM_attrSpecCache", _cache];
@@ -39,8 +15,7 @@
     private _hit = _cache getOrDefault [_ck, nil];
     if (!isNil "_hit") exitWith { _hit };
     private _skip = ["position", "rotation", "itemclass", "name", "description", "init", "objecttype", "logictype", "layer", "id"];
-    // A group has no name / init in its dump (fn_hashAny keeps them empty for every kind but an
-    // object), so its variable name and its init text travel as generic attributes.
+    // A group's dump has no name or init (fn_hashAny), so they travel as generic attributes.
     if (_kind == "Group") then { _skip = ["position", "rotation", "itemclass", "description", "objecttype", "logictype", "layer", "id"]; };
     private _extNames = [];
     {

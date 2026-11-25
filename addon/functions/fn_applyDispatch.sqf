@@ -1,18 +1,10 @@
     // Pop the next queued operation and apply it.
-    //
-    // fn_applySingle pushes [_type, _uuid, _payload] and then opens one
-    // collect3DENHistory block that calls this. The block is DEFERRED, so this
-    // cannot read a per-call local or a named slot - by the time it runs, the next
-    // op has overwritten both. It reads the FRONT of a queue instead, and the
-    // invariant is that history blocks run in the order they were opened, so the
-    // n-th block drains the n-th entry. There is nothing to go stale.
-    //
-    // After the mutation, the entity it touched is re-read into the baseline
-    // (fn_baselineSet) so the next captureDiff does not re-emit it. That is done
-    // HERE, where the mutation really ran, and for that one entity only: the
-    // old whole-mission refresh swallowed unsent local edits.
-    // See fn_applySingle.sqf for the three designs that were tried first and what
-    // the RPT said about each.
+    // fn_applySingle pushes [_type, _uuid, _payload] and opens a collect3DENHistory
+    // block that calls this. The block may run deferred, after the next op has
+    // overwritten any local, so it reads the front of a FIFO: history blocks run in
+    // the order they were opened, so the n-th block drains the n-th entry.
+    // The touched entity is then re-read into the baseline (fn_baselineSet), here
+    // where the change really ran, so captureDiff does not re-emit it.
     private _q = missionNamespace getVariable ["EEM_applyQueue", []];
     if ((count _q) == 0) exitWith {
         diag_log "[EEM] applyDispatch: queue empty, a history block ran with nothing pushed";
@@ -28,11 +20,9 @@
         missionNamespace setVariable ["EEM_applySeqPop", _seqPop];
         diag_log text format ["[EEM-DBG] applyDispatch pop seq=%1 type=%2 uuid=%3 left=%4", _seqPop, _type, _uuid, count _q];
     };
-    // K2: an op for a parked (missing-content) entity has no Eden entity to touch.
-    // It is folded into the parked record so the object materialises in its
-    // CURRENT state. A create for it (a retransmit, a restore) still goes through
-    // applyCreate, which re-parks idempotently or materialises if the class is
-    // available now.
+    // An op for a parked (missing-content) entity is folded into the parked record,
+    // so the object materialises in its current state. A create still goes through
+    // applyCreate, which re-parks or materialises if the class is now available.
     private _isParked = false;
     if (_type != "entity.create") then { _isParked = [_uuid] call EEM_fnc_missingHas; };
     if (_isParked) exitWith {

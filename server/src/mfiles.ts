@@ -1,10 +1,7 @@
 'use strict';
-// Mission files (0.4.8, additive, docs/PROTOCOL.md "Mission files"): the files of the saved mission
-// folder (init.sqf, description.ext, scripts, stringtable.xml, images, sounds) shared between the
-// members of a session. mission.sqm is NEVER one of them: Eden holds the mission in memory and
-// rewrites mission.sqm on every save, and its content already travels as ops.
-//
-// This module is pure logic plus a content-addressed blob directory. No sockets: server.ts wires it.
+// Mission files (docs/PROTOCOL.md "Mission files"): the files of the saved mission folder shared
+// between members. Never mission.sqm: Eden rewrites it on every save and its content travels as ops.
+// Pure logic plus a content-addressed blob directory; server.ts wires it.
 //   - path rules (mirrored byte for byte by the extension, vectors in tests/mfile_paths.json)
 //   - a line-based three-way merge (diff3) with git conflict markers
 //   - per-branch file tables with bounded per-path history, fork points, merge, restore, revert

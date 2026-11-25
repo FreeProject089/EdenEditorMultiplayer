@@ -1,13 +1,8 @@
-    // K5 save.sqm {}   "Save now as .sqm": the REAL Eden save.
-    //
+    // save.sqm {}: "Save now as .sqm", through Eden's own Save As window.
     //   [args] call EEM_fnc_saveSqm  ->  {ok, data:{name, folder}} | {ok:false, error, message}
-    //
-    // Eden has no scripted "save under this name": do3DENAction "MissionSave" writes
-    // to the CURRENT mission file (the user's own scenario, never done here) and
-    // "MissionSaveAs" opens Eden's own Save As window. So this puts the suggested
-    // EEM_<session>_<branch> name on the clipboard and opens that window: the user
-    // pastes the name and presses Save, and gets a normal mission folder with an
-    // .sqm in the profile's missions folder. Nothing is written without that click.
+    // Eden cannot save under a given name from script ("MissionSave" would overwrite the
+    // user's own mission file), so the suggested name goes on the clipboard and the user
+    // pastes it. Nothing is written without that click.
     params [["_a", createHashMap, [createHashMap]]];
     private _name = "";
     private _folder = "";

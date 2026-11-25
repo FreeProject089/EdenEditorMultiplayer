@@ -1,16 +1,9 @@
-    // The mod that defines a class, '' for vanilla (and for what cannot be told).
-    //
+    // The mod that defines a class, '' for vanilla or when it cannot be told.
     //   [kind, class] call EEM_fnc_classMod  ->  "rhsusf" | ""
-    //
-    // configSourceMod names the addon a config class came from. The base game
-    // reports "A3" (or nothing); both mean "no extra content needed", and the
-    // contract (K2) wants '' for that, so a mod list never says "A3 needed".
-    // Official DLC keeps its own name on purpose: a client without the DLC is in
-    // the same position as one without a workshop mod.
-    //
-    // Cached per class: a paste of 300 objects asks about a handful of classes and
-    // each answer used to be a config walk on the frame thread.
-    // UNVERIFIED without an Arma run: the exact strings configSourceMod returns.
+    // The base game reports "A3" or nothing; both become '' so a mod list never says
+    // "A3 needed". Official DLC keeps its name: missing a DLC is like missing a mod.
+    // Cached per class: a large paste asks about only a handful of classes.
+    // The exact strings configSourceMod returns have not been checked in the engine.
     params [["_kind", "", [""]], ["_class", "", [""]]];
     private _root = [_kind] call EEM_fnc_classRoot;
     if (_root == "") exitWith { "" };

@@ -1,22 +1,26 @@
-// Version drift is invisible when it happens and embarrassing when it is found,
-// so it gets a test rather than a convention.
-//
-// Every generated constant is compared with version.json. The test also goes the
-// other way: a version in a file that version.json does not mention is reported,
-// because that is how the launcher version got its own number in the first place
-// and how a fifth artefact would quietly appear.
-//
-// The negative case matters as much as the positive: a checker that cannot fail
-// is a checker that cannot be believed, so there is a self-test at the end that
-// feeds the comparison a deliberately stale pair and asserts it is caught.
+// Every generated version constant must match version.json, and no other file may
+// declare a version literal of its own. The last test proves the comparison can fail.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { execFileSync } from 'node:child_process';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const v = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
+
+/** The subset of `files` (repo-relative) that .gitignore excludes; empty when git is unavailable. */
+function gitIgnored(files) {
+  if (!files.length) return new Set();
+  try {
+    const out = execFileSync('git', ['check-ignore', '--stdin'], { cwd: root, input: files.join('\n'), encoding: 'utf8' });
+    return new Set(out.split(/\r?\n/).filter(Boolean).map((f) => f.replace(/\\/g, '/')));
+  } catch (e) {
+    // exit 1 = none of them is ignored
+    return new Set(String((e && e.stdout) || '').split(/\r?\n/).filter(Boolean));
+  }
+}
 
 function grab(rel, re) {
   const m = fs.readFileSync(path.join(root, rel), 'utf8').match(re);
@@ -60,14 +64,11 @@ test('the dialog prints the addon version as a product, not as a dependency', ()
     assert.equal(got, `${v.label.addon} %1`,
       `strings.json ${lang}.tools.addon is "${got}"; it should be "${v.label.addon} %1"`);
   }
-  // The old wording is the thing being retired, so it is named: a checker that
-  // only knows what it wants is weaker than one that knows what it replaced.
   assert.ok(!/^addon v/.test(s.en['tools.addon']), '"addon v%1" is the wording being replaced');
 });
 
 test('no other file declares a version literal of its own', () => {
-  // Only the files gen_version.cjs owns are allowed to hold a version literal.
-  // This is the assertion that would have caught the fourth copy.
+  // Only the files gen_version.cjs owns may hold a version literal.
   const owned = new Set([
     'version.json',
     'tools/gen_version.cjs',
@@ -94,14 +95,16 @@ test('no other file declares a version literal of its own', () => {
     }
   };
   walk('.');
-  assert.deepEqual(suspects, [],
-    `these files declare a version constant; move it to version.json: ${suspects.join(', ')}`);
+  // Build outputs that git ignores (app/stage, app/target) copy a source file verbatim; they are not
+  // sources and go stale between builds. Tracked and new unignored files are all still checked.
+  const ignored = gitIgnored(suspects);
+  const real = suspects.filter((f) => !ignored.has(f));
+  assert.deepEqual(real, [],
+    `these files declare a version constant; move it to version.json: ${real.join(', ')}`);
 });
 
 test('the comparison actually fails on a mismatch', () => {
-  // The self-test. Without it, a checker whose pattern stopped matching would
-  // report "everything is fine" for ever, which is exactly how the idc-85 drift
-  // in the i18n test went unnoticed for a whole session.
+  // Without this, a pattern that stopped matching would report success forever.
   const real = '0.2.0';
   const stale = '0.1.9';
   assert.notEqual(real, stale);

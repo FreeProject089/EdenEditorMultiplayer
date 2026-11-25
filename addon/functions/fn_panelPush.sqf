@@ -1,20 +1,10 @@
-    // SQF -> page, unsolicited: EEMP._push(channel, base64(json)).
-    //
+    // Unsolicited SQF -> page message: EEMP._push(channel, base64(json)).
     //   ["toast", createHashMapFromArray [["text", "hi"]]] call EEM_fnc_panelPush;
-    //
-    // The payload travels as base64 (ctrlWebBrowserAction "ToBase64") because it
-    // is spliced into JavaScript source by format[]: a quote or a newline in a
-    // player name would otherwise end the string literal, and that is code
-    // injection into the page, not just a broken toast.
-    //
-    // Held in a queue until the page has said HELLO. ExecJS sent before the
-    // bridge exists is silently dropped by the engine, which is the failure the
-    // queue exists for. The queue is bounded: a page that never comes up must not
-    // grow memory for the life of the session.
-    //
-    // The channel names are constants chosen by the callers in this addon
-    // (toast, nav, dirty, ui.result, session.created, server.error), never a
-    // value from the network, and are checked against a plain token below anyway.
+    // The payload is base64 because format[] splices it into JavaScript source: a quote
+    // or newline in a player name would otherwise be code injection into the page.
+    // Queued (bounded) until the page says HELLO; the engine silently drops ExecJS sent
+    // before the bridge exists. Channel names are addon constants, still checked to be a
+    // plain token.
     params [["_channel", "", [""]], "_payload"];
     if (isNil "_payload") then { _payload = ""; };
     private _ctrl = uiNamespace getVariable ["EEM_panelCtrl", controlNull];

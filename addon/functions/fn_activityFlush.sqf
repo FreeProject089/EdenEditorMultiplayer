@@ -1,12 +1,7 @@
-    // Turn buffered activity into short Eden toasts (K4).
-    //
-    //   call EEM_fnc_activityFlush          from the pump, every frame; cheap
-    //
-    // One author is announced at most once per 2 s (the window starts at their
-    // first buffered op), and each announcement is one line per action, e.g.
-    // "Alice moved 3 object(s)". EEM_toasts = false silences the toasts; the
-    // buffer is still drained so that switching them back on does not replay
-    // minutes of history.
+    // Turn buffered peer activity into short Eden toasts, e.g. "Alice moved 3 object(s)".
+    //   call EEM_fnc_activityFlush          from the pump, every frame
+    // Each author is announced at most once per 2 s. With EEM_toasts = false the
+    // buffer is still drained, so turning toasts back on does not replay old history.
     private _buf = missionNamespace getVariable ["EEM_actBuf", createHashMap];
     if ((count _buf) == 0) exitWith { false };
     private _now = diag_tickTime;

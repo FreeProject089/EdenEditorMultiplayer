@@ -1,10 +1,7 @@
     // Draw3D: the active pings, in the sender's colour.
-    //
-    // Per ping: a ring on the ground that pulses (16 line segments, radius scaled with the
-    // distance so it stays readable far away), an icon above it that breathes, and the label
-    // "<name> - <distance> m". The last second fades out. At most 12 pings per frame; expired
-    // ones are pruned once per second, not per frame. EEM_showPeers does not hide pings: a
-    // call for attention is meant to be seen.
+    // A pulsing ground ring scaled with distance, an icon and "<name> - <distance> m".
+    // At most 12 per frame; expired ones are pruned once per second. EEM_showPeers does
+    // not hide pings: a call for attention is meant to be seen.
     private _list = missionNamespace getVariable ["EEM_pings", []];
     if ((count _list) == 0) exitWith { false };
     private _now = diag_tickTime;

@@ -1,3 +1,4 @@
+    // Hex string -> number, or nil on a non-hex digit or an empty string.
     params ["_s"];
     private _acc = 0;
     private _ok = (count _s) > 0;

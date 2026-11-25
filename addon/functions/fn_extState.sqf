@@ -1,20 +1,10 @@
-    // Classify a callExtension result: is the EEM extension LOADED at all?
-    //
+    // Classify a callExtension result: is the EEM extension loaded at all?
     //   [_res] call EEM_fnc_extState          -> "ok" | "blocked" | "missing"
-    //   [_res, false] call EEM_fnc_extState   -> same, and writes NOTHING (tests)
-    //
-    // MEASURED 2026-10-01 (RPT Arma3_x64_2026-10-01_02-28-59): the game was started
-    // through Steam with BattlEye on (-beservice). The engine refused to load the
-    // DLL ("Call extension 'EEM' could not be loaded") and every call answered
-    // ["",-1,403]. The addon then said "OFFLINE" while the server was running.
-    //
-    // The EEM extension never answers an EMPTY string with a non-zero return code:
-    // its own errors always carry a message ("bad url ...", "usage: ..."). So an
-    // empty result with rc != 0 (or no array at all) is the ENGINE failing to load
-    // the DLL, not the extension failing. 403 is the BattlEye block; any other
-    // code is reported as "missing". The cause is NOT measured for those: it is
-    // either a missing EEM_x64.dll or BattlEye refusing it, so the UI text must
-    // name both.
+    //   [_res, false] call EEM_fnc_extState   -> same, without writing anything (tests)
+    // The extension's own errors always carry a message, so an empty result with rc != 0
+    // means the engine did not load the DLL. With BattlEye on, every call answers
+    // ["",-1,403]: "blocked". Other codes are "missing", which may still be BattlEye,
+    // so the UI text names both causes.
     params [["_res", [], ["", []]], ["_apply", true, [true]]];
     private _state = "ok";
     private _r0 = "";

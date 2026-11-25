@@ -1,11 +1,7 @@
-    // SQF -> page, the answer to a CALL: EEMP._resolve(id, ok, base64(json)).
-    //
+    // Answer a page CALL: EEMP._resolve(id, ok, base64(json)).
     //   [_id, true, _hashmap] call EEM_fnc_panelResolve;
-    //
-    // Never queued. A reply belongs to the document that asked, and page call ids
-    // restart when the page reloads, so a reply held across a reload would
-    // resolve some OTHER call that happens to reuse the id. It is sent now or it
-    // is dropped, and the caller's own 8 s timeout reports the drop honestly.
+    // Never queued: call ids restart when the page reloads, so a held reply could resolve
+    // another call that reuses the id. A dropped reply surfaces as the page's 8 s timeout.
     params [["_id", -1, [0]], ["_ok", true, [true]], "_payload"];
     if (isNil "_payload") then { _payload = ""; };
     private _ctrl = uiNamespace getVariable ["EEM_panelCtrl", controlNull];

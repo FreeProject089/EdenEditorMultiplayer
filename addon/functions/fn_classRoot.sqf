@@ -1,7 +1,5 @@
-    // The config section that defines the classes of an Eden entity KIND, or ""
-    // for a kind that has no class catalogue to check (Group, Trigger, Layer,
-    // Comment: nothing there can be "missing content").
-    //
+    // The config section that defines the classes of an Eden entity kind, or "" for
+    // a kind with no class catalogue (Group, Trigger, Layer, Comment).
     //   ["Object"] call EEM_fnc_classRoot  ->  "CfgVehicles"
     params [["_kind", "", [""]]];
     private _root = "";

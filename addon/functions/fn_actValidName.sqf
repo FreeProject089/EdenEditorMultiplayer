@@ -1,7 +1,6 @@
-    // Is this a name the server accepts for a branch?   [name] call EEM_fnc_actValidName
-    // Same rule as the server's BRANCH_RE: 1-40 characters from [A-Za-z0-9._-],
-    // the first one a letter or a digit. Checked here so a bad name is an
-    // immediate, explained error in the page instead of a server round trip.
+    // Is this a branch name the server accepts?   [name] call EEM_fnc_actValidName
+    // Mirrors the server's BRANCH_RE: 1-40 characters from [A-Za-z0-9._-], the first
+    // a letter or a digit.
     params [["_name", "", [""]]];
     private _n = count _name;
     private _ok = ((_n >= 1) && {_n <= 40});

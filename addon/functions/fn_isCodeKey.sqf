@@ -1,13 +1,8 @@
-    // Is this attribute name one that carries SQF text?
-    //
+    // Whether an attribute name carries SQF text (covered by the allowInit code gate).
     //   [name] call EEM_fnc_isCodeKey  ->  bool
-    //
-    // The same rule as isCodeKey in server/src/protocol.ts, so the client and the
-    // server agree on what the code gate (EEM_allowInit / session setting allowInit)
-    // covers. The name is cut at underscores and at lower-to-UPPER camelCase
-    // boundaries and each piece is compared as a whole word: "unitInit" and
-    // "Module_Code" are code, "description" (which contains "script") and
-    // "activationType" are not. An optional "x." / "a." wire prefix is ignored.
+    // Must match isCodeKey in server/src/protocol.ts. The name is split at underscores
+    // and camelCase boundaries and each piece compared as a whole word: "unitInit" is
+    // code, "description" (contains "script") is not. A "x." / "a." prefix is ignored.
     params [["_name", "", [""]]];
     private _n = _name;
     if ((_n select [0, 2]) in ["x.", "a."]) then { _n = _n select [2]; };

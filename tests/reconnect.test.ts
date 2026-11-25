@@ -1,10 +1,10 @@
 'use strict';
-// Reconnect: catch-up 153->180 style + trimmed-history resync path.
+// Reconnect: catch-up from a stale revision, and the trimmed-history resync path.
 const assert = require('assert');
 import type { MakeOpOpts } from './helpers.ts';
 import type { Op, SimEdenLike, WsClientLike } from '../server/src/types.ts';
 const { SimEden, WsClient, makeOp, newEntId, sleep }: {
-  SimEden: new (clientId: string, sessionId: string) => SimEdenLike;
+  SimEden: new (clientId: string, sessionId: string) => SimEdenLike & { resumeToken: string };
   WsClient: new () => WsClientLike;
   makeOp(opts: MakeOpOpts): Op;
   newEntId(): string;
@@ -37,6 +37,7 @@ async function test(port: number): Promise<string> {
   }
   await A.waitForRevision(9);
   const B2 = new SimEden('cli_B', 'sess_re');
+  B2.resumeToken = B.resumeToken;   // the slot is re-taken with its token (EEM-S16)
   await B2.connect(port, 6); // last revision B saw
   await B2.waitForRevision(9);
   assert.strictEqual(B2.stateKey(), A.stateKey(), 'reconnect catch-up 7..9 converges');

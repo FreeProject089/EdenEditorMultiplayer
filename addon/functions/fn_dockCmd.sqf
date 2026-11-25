@@ -1,15 +1,11 @@
-    // The native command line (edit box at the bottom of the dock). It runs the same actions as
-    // the buttons, typed:   [text] call EEM_fnc_dockCmd
-    //
+    // Dock command line: runs the same actions as the buttons.   [text] call EEM_fnc_dockCmd
     //   help | connect | disconnect | sessions | invite | leave | who
     //   host [title] [private]      join <code>
     //   mine                        merge [from [into]]
     //   branch list|new <n>|switch <n>|merge <from> [into]|delete <n>
-    //   save [label] | restore [rev] | versions | undo | redo | resync | verify | backup | sqm
+    //   save [label] | restore [rev] | versions | undo | redo | resync | verify | backup | sqm | export
     //   name <text> | server <ws://host:port> | peers | active | toasts | app | local | console | about
-    //
-    // Words are split on spaces (no quoting): the rest of the line is the argument, so
-    //   save before the bridge   saves a version labelled "before the bridge".
+    // No quoting: everything after the command word is the argument ("save before the bridge").
     params [["_line", "", [""]]];
     _line = trim _line;
     if (_line == "") exitWith { false };

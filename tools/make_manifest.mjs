@@ -1,15 +1,5 @@
-// Write the release manifest.
-//
-// WHY A SCRIPT AND NOT A BATCH LINE
-// ---------------------------------
-// The first version of this lived in release.bat as a `for /f` over
-// `node -e "..."` with nested quotes, and `git log --pretty=format:` collided
-// with the cmd parser: "fatal: invalid object name 'format'". Batch quoting plus
-// JavaScript quoting plus a format string is three layers that all want to own
-// the same character. The fix is not more escaping, it is taking the job away
-// from cmd.
-//
-// It also makes the manifest reproducible: same tree, same bytes out.
+// Write the release manifest (same tree, same bytes out). A script rather than a
+// batch line: cmd quoting broke `git log --pretty=format:`.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -34,14 +24,6 @@ const readIf = (p) => {
   return fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '';
 };
 
-/** Pull a version out of a file, tolerating either quote style. */
-function versionOf(file, name) {
-  const src = readIf(file);
-  const re = new RegExp(name + String.raw`\s*=\s*["']([^"']+)["']`);
-  const m = re.exec(src);
-  return m ? m[1] : '?';
-}
-
 const artefacts = [
   ['@EEM', 'build/@EEM/addons/eem.pbo'],
   ['@EEM-TEST', 'build/@EEM-TEST/addons/eem.pbo'],
@@ -56,12 +38,8 @@ L.push(`date      : ${new Date().toISOString()}`);
 L.push(`branche   : ${git('rev-parse', '--abbrev-ref', 'HEAD')}`);
 L.push('');
 
-// The generated files must be in the tree this manifest describes, so their
-// digests belong next to the PBO digests.
-// The i18n line used to say "99 keys x 99 languages", because it compared the
-// key count of `en` to the key count of `fr` - both are 99, and neither is a
-// language. Counting the top-level tables is what a reader wants, and a
-// manifest that reports a wrong number confidently is worse than no manifest.
+// Digests of the generated files sit next to the PBO digests. Languages are the
+// top-level tables of strings.json, not a key count.
 const i18n = JSON.parse(readIf('i18n/strings.json') || '{}');
 const LANGS = Object.keys(i18n).filter(
   (k) => !k.startsWith('$') && !k.startsWith('lang.') && typeof i18n[k] === 'object'
@@ -69,10 +47,7 @@ const LANGS = Object.keys(i18n).filter(
 const keyCount = i18n.en ? Object.keys(i18n.en).length : 0;
 
   L.push('versions');
-  // Read from version.json, not by scraping four files. The manifest is what
-  // someone reads when a build is broken and they need to know what was built,
-  // and a manifest that reports whatever the regexes happened to find is a
-  // report about the regexes.
+  // Versions come from version.json, not from scraping the sources.
   const vj = JSON.parse(readIf('version.json') || '{}');
   L.push(`  source   : version.json`);
   L.push(`  addon    : ${vj.addon ?? '?'}`);

@@ -1,11 +1,8 @@
     // The session a "Rejoin" would join, or an empty map.
-    //
     //   [] call EEM_fnc_lastSession  ->  HashMap {sid, url, title, token, from} | empty
-    //
-    // In order: the session this Eden is in or was last in (EEM_sessionId, EEM_menuSession, or the
-    // session of the resume token, which a Disconnect does not clear), the uiNamespace record of this game process (it
-    // survives an Eden preview and holds the resume token), the profile (an earlier game; same
-    // terrain only). A session left on purpose (Leave session) is never offered again.
+    // Looked up in order: this Eden (current, menu or resume-token session; Disconnect keeps the
+    // token), the uiNamespace record of this process (survives a preview), then the profile (same
+    // terrain only). A session left with Leave session is never offered again.
     private _left = uiNamespace getVariable ["EEM_leftSid", ""];
     private _out = createHashMap;
     private _sid = "";

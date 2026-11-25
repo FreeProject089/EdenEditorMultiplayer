@@ -1,8 +1,5 @@
-// The documentation panel showed "[object Object]" for every file. That was a
-// response-shape bug in launcher.js, not a renderer bug: /api/docs?doc= answers
-// text/plain and api() JSON.parses everything. These tests pin the RENDERER, so
-// the next person to touch the panel finds out whether the text they are about
-// to inject is escaped, rather than finding out in a browser.
+// Pins the launcher's markdown renderer, above all that everything it emits is
+// escaped: a doc is a file in the checkout, and whoever can write it can write script.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { renderMarkdown, slug, esc } from '../launcher/src/ui/markdown.js';
@@ -16,8 +13,6 @@ test('headings become elements and are collected for the contents list', () => {
 });
 
 test('HTML in the source is escaped, not rendered', () => {
-  // This is the property that matters most. A doc is a file in the checkout, and
-  // whoever can write it can write script.
   const { html } = renderMarkdown('Hello <script>alert(1)</script> and <b>bold</b>');
   assert.ok(!html.includes('<script>'), 'a script tag survived');
   assert.match(html, /&lt;script&gt;/);
@@ -44,8 +39,7 @@ test('code fences keep their contents verbatim', () => {
 });
 
 test('markdown inside a code span stays literal', () => {
-  // The reason code spans are extracted before the bold pass: a doc full of SQF
-  // contains ** and _ that must survive.
+  // Code spans are extracted before the bold pass: SQF contains ** and _ that must survive.
   const { html } = renderMarkdown('use `if (x ** 2)` and `a_b` verbatim');
   assert.match(html, /<code>if \(x \*\* 2\)<\/code>/);
   assert.match(html, /<code>a_b<\/code>/);
@@ -53,9 +47,7 @@ test('markdown inside a code span stays literal', () => {
 
 test('lists nest and close', () => {
   const { html } = renderMarkdown('- one\n- two\n\n1. first\n2. second');
-  // Whitespace-insensitive. The renderer separates block elements with newlines,
-  // and a test that pins the exact join fails on formatting rather than on
-  // behaviour, which is how a test ends up being "fixed" by changing the code.
+  // Whitespace-insensitive: pin behaviour, not the exact join between blocks.
   assert.match(html, /<ul>\s*<li>one<\/li>\s*<li>two<\/li>\s*<\/ul>/);
   assert.match(html, /<ol>\s*<li>first<\/li>\s*<li>second<\/li>\s*<\/ol>/);
   // An unclosed list would swallow everything after it, so the counts are checked.
@@ -94,9 +86,7 @@ test('paragraphs join their wrapped lines', () => {
 
 test('blockquotes and rules', () => {
   const { html } = renderMarkdown('> quoted **text**\n\n---\n');
-  // Asserted on a real <strong>, not on "not empty". An earlier version of the
-  // renderer put "[object Object]" in here - the same bug as the panel's, one
-  // function over - and a length check would have passed it.
+  // Asserted on a real <strong>: a length check would pass "[object Object]".
   assert.ok(!html.includes('[object Object]'), 'a blockquote rendered the object itself');
   assert.match(html, /<blockquote>[\s\S]*<strong>text<\/strong>[\s\S]*<\/blockquote>/);
   assert.match(html, /<hr \/>/);
@@ -123,7 +113,6 @@ test('esc covers every character that has meaning', () => {
 });
 
 test('a document that is only front matter still renders', () => {
-  // The docs in this repository start with prose, but a future one may not.
   const { html } = renderMarkdown('');
   assert.equal(html, '');
   const r2 = renderMarkdown('\n\n\n');

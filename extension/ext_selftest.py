@@ -207,7 +207,7 @@ kernel.SetEnvironmentVariableW('EEM_OPEN_CAPTURE', None)
 kernel.SetEnvironmentVariableW('EEM_LAUNCHER_PORT', None)
 if os.path.exists(cap): os.remove(cap)
 
-# ---- state / instance / intent (added 2026-10-06) ---------------------------------
+# ---- state / instance / intent ----
 rc, st = call('state')
 check('state reports the socket, not just the thread', st.split('|')[0] in ('up', 'down', 'stopped'), st)
 rc, i1 = call('instance'); rc, i2 = call('instance')
@@ -259,7 +259,7 @@ call('connect', 'ws://127.0.0.1:%d' % dead, '', 'client1', 'Tester'); time.sleep
 rc, st = call('state')
 check('dead server: state is down with a reason', st.startswith('down|') and 'tcp connect failed' in st, st)
 
-# ---- 2026-10-06: the join by id that vanished, and the connect that took 2 s ----------------
+# ---- queued frames across connect, fast connect, pings do not park the worker ----
 def traffic_log():
     for d in (os.environ.get('TEMP'), os.environ.get('TMP')):
         if d and os.path.exists(os.path.join(d, 'EEM_traffic.log')):
@@ -314,7 +314,7 @@ check('a stale session.join is dropped AND logged with its kind', 'DROP stale fr
 check('the stale join was not sent', not any('sess_stale65' in f for f in received[-20:]), '')
 call('disconnect')
 
-# ---- wss:// support (added 2026-10-07) --------------------------------------------
+# ---- wss:// ----
 for u, want in [('wss://abc.trycloudflare.com', 'wss|abc.trycloudflare.com|443|/'),
                 ('wss://h.example:8443/x/y', 'wss|h.example|8443|/x/y'),
                 ('"ws://127.0.0.1:18090/p"', 'ws|127.0.0.1|18090|/p'),
@@ -330,7 +330,7 @@ time.sleep(4.0)
 rc, st = call('state')
 check('wss unreachable: state is down with a wss reason', st.startswith('down|') and 'wss' in st, st)
 
-# ---- history export (2026-10-21): export.start fetches the archive and writes it to one folder
+# ---- history export: export.start fetches the archive and writes it to one folder
 import http.server, tempfile, re as _re
 seen_hdr = []
 class ExH(http.server.BaseHTTPRequestHandler):
@@ -488,6 +488,70 @@ check('crash.ack clears it', "AFTERACK=''" in o3, o3)
 o4 = run_child('clean')
 check('after the ack nothing is pending', 'PENDING=\n' in o4 or o4.startswith('PENDING=\r') or o4.split('PENDING=')[1].strip() == '', o4)
 
+# ---- EEM-S20 / S22 / S23 --------------------------------------------------------------------
+call('connect', 'ws://127.0.0.1:18090', '', 'client1', 'Tester'); time.sleep(1.5)
+# S22: secrets never reach the traffic log, outbound or inbound; an error code still does.
+s22 = os.urandom(6).hex()   # unique per run: the log is appended across runs
+sj = '{"v":1,"kind":"session.join","sessionId":"sess_s22","clientId":"client1","password":"pw_%s","adminToken":"adm_%s","code":"J%s"}' % (s22, s22, s22.upper())
+call('send', '"' + sj.replace('"', '""') + '"'); time.sleep(0.8)
+rtok = os.urandom(32).hex()
+conns[-1].sendall(ws_frame(json.dumps({"v": 1, "kind": "session.state", "you": {"resumeToken": rtok}}).encode()))
+conns[-1].sendall(ws_frame(b'{"v":1,"kind":"error","code":"bad-resume-token"}'))
+time.sleep(0.8); call('poll', '100', size=65536)
+lg = tail_log()
+check('traffic log: no password / admin token / join code', ('pw_' + s22) not in lg and ('adm_' + s22) not in lg and ('J' + s22.upper()) not in lg, '')
+check('traffic log: no resume token', rtok not in lg, '')
+check('traffic log: error codes are kept', 'bad-resume-token' in lg, '')
+# S20: endless non-final fragments are refused once the message passes 8 MiB (the worker drops the
+# socket and reconnects); the process stays alive and the inbox gets nothing.
+n_conns = len(conns)
+part = b'x' * (2 * 1024 * 1024)
+c = conns[-1]
+try:
+    c.sendall(bytes([0x01, 127]) + struct.pack('>Q', len(part)) + part)
+    for _ in range(5): c.sendall(bytes([0x00, 127]) + struct.pack('>Q', len(part)) + part)
+except Exception:
+    pass
+time.sleep(4.0)
+check('fragment flood: socket dropped and reconnected', len(conns) > n_conns, 'conns %d -> %d' % (n_conns, len(conns)))
+rc, out = call('poll', '100', size=65536)
+check('fragment flood: nothing delivered', 'xxxxxxxx' not in out, out[:80])
+try:
+    conns[-1].sendall(bytes([0x89, 126]) + struct.pack('>H', 200) + b'p' * 200)   # control frame > 125 bytes
+except Exception:
+    pass
+time.sleep(3.0)
+rc, st = call('state')
+check('oversized ping: refused, process alive', rc == 0 and '|' in st, st)
+# S23: frames that waited for a dead server do not go to the next one.
+call('connect', 'ws://127.0.0.1:%d' % dead, '', 'client1', 'Tester'); time.sleep(0.5)
+stale = '{"v":1,"kind":"op.submit","sessionId":"s","op":{"marker":"STALE_S23"}}'
+call('send', '"' + stale.replace('"', '""') + '"')
+time.sleep(2.5)
+before = len(received)
+call('connect', 'ws://127.0.0.1:18090', '', 'client1', 'Tester'); time.sleep(2.0)
+check('a frame queued for another server is not sent to the new one', not any('STALE_S23' in f for f in received[before:]), str(received[before:])[:200])
+# S21: a manifest of millions of tiny values is refused by the parser's node budget instead of
+# costing ~100 bytes of heap per value; a burst of mfile frames is bounded by bytes.
+class PMC(ctypes.Structure):
+    _fields_ = [('cb', ctypes.c_ulong), ('PageFaultCount', ctypes.c_ulong), ('PeakWorkingSetSize', ctypes.c_size_t),
+                ('WorkingSetSize', ctypes.c_size_t), ('QuotaPeakPagedPoolUsage', ctypes.c_size_t), ('QuotaPagedPoolUsage', ctypes.c_size_t),
+                ('QuotaPeakNonPagedPoolUsage', ctypes.c_size_t), ('QuotaNonPagedPoolUsage', ctypes.c_size_t),
+                ('PagefileUsage', ctypes.c_size_t), ('PeakPagefileUsage', ctypes.c_size_t)]
+def private_bytes():
+    k = ctypes.WinDLL('kernel32'); k.GetCurrentProcess.restype = ctypes.c_void_p
+    k.K32GetProcessMemoryInfo.argtypes = [ctypes.c_void_p, ctypes.POINTER(PMC), ctypes.c_ulong]
+    m = PMC(); m.cb = ctypes.sizeof(PMC); k.K32GetProcessMemoryInfo(k.GetCurrentProcess(), ctypes.byref(m), m.cb)
+    return m.PeakPagefileUsage
+call('connect', 'ws://127.0.0.1:18090', '', 'client1', 'Tester'); time.sleep(1.5)
+peak0 = private_bytes()
+bomb = b'{"v":1,"kind":"mfile.manifest","files":[' + b'0,' * (3 * 1024 * 1024) + b'0]}'
+conns[-1].sendall(ws_frame(bomb))
+time.sleep(4.0)
+grow = (private_bytes() - peak0) // (1024 * 1024)
+rc, st = call('mfile.status')
+check('manifest bomb: process alive, mfile thread answers', rc == 0 and '|' in st, st)
+check('manifest bomb: peak memory growth stays small', grow < 150, '%d MiB' % grow)
 
 call('disconnect')
 stop.set()

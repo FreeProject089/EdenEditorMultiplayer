@@ -1,5 +1,5 @@
-    // The session this client is in ('' when none): EEM_sessionId, which panelTap
-    // sets on the server's word, falling back to EEM_menuSession.
+    // The session this client is in ('' when none). EEM_sessionId is set from the
+    // server's answer; EEM_menuSession is the fallback.
     private _sid = missionNamespace getVariable ["EEM_sessionId", ""];
     if !(_sid isEqualType "") then { _sid = ""; };
     if (_sid == "") then {

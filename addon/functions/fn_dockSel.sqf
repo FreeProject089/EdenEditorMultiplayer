@@ -1,4 +1,4 @@
-    // The key (lbData) of the highlighted row of a dock list.   [idc] call EEM_fnc_dockSel  ->  string ("" when none)
+    // Returns the lbData of the selected row of a dock list, "" when none.   [idc] call EEM_fnc_dockSel
     params [["_idc", 0, [0]]];
     private _lb = [_idc] call EEM_fnc_dockCtrl;
     private _r = "";

@@ -1,17 +1,11 @@
-    // get3DENAttribute that cannot leave the caller with an undefined variable.
-    // Measured 2026-10-06: on a trigger (itemClass, size2, ...), a group or a marker
-    // the engine aborts the read and the call returns NOTHING, so a caller that did
-    // `private _v = [..] call EEM_fnc_getAttr; _v isEqualTo []` died with
-    // "Variable undefined". The nil is caught here, once, and logged once per
-    // attribute name (a repeat would flood the RPT at capture rate).
+    // get3DENAttribute that never leaves the caller with an undefined variable.
     //   [entity, name, default] call EEM_fnc_attrOr  ->  value, or default
+    // On some triggers, groups and markers the engine aborts the read and returns
+    // nothing. The nil becomes the default, logged once per attribute name.
     params ["_ent", "_name", "_def"];
-    // Eden has NO attribute called unitLoadout: the name is absent from the executable attribute
-    // table and from every Cfg3DEN class (3den.pbo, ui_f, functions_f_bootcamp, read 2026-10-21).
-    // A unit placed in Eden is a real man whose inventory is live engine state; Eden persists it
-    // with save3DENInventory (the Arsenal OK button does exactly that) and its own SQF export
-    // reads it with getUnitLoadout (3den.pbo fn_3DENExportSQF). So a man is read from the object,
-    // never through get3DENAttribute (which returned nothing or [], depending on the build).
+    // Eden has no "unitLoadout" attribute: a unit's inventory is live engine state
+    // (saved with save3DENInventory, exported with getUnitLoadout), so it is read
+    // from the object, never through get3DENAttribute.
     if ((_name == "unitLoadout") && {(_ent isEqualType objNull)}) exitWith {
         private _ld = [];
         if (!isNull _ent) then { if (_ent isKindOf "CAManBase") then { _ld = getUnitLoadout _ent; }; };

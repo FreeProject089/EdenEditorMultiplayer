@@ -1,16 +1,13 @@
-    // One baseline record body for ANY synced entity: [hashString, dump].
-    //
+    // One baseline record body for any synced entity: [hashString, dump].
     //   [entity, catIndex] call EEM_fnc_hashAny
-    //
-    // dump = [pos, rot, class, name, description, init, ext]; the first six are
-    // exactly what hashEntity returns for an object, ext is the list of extension
-    // attributes (fn_extRead). catIndex selects the kind through EEM_kindsList.
+    // dump = [pos, rot, class, name, description, init, ext]; the first six are what
+    // hashEntity returns for an object, ext comes from fn_extRead.
     //   Object / Logic / Trigger  -> hashEntity (+ ext for a trigger)
     //   Group     -> pos/rot zero, class = the side as text, ext = group attributes
     //   Waypoint  -> position + itemClass from get3DENAttribute, ext = the rest
     //   Marker    -> position + itemClass, rotation scalar widened to [0,0,dir]
-    // name/description/init stay [] (absent) for everything but objects: the digest
-    // line of those kinds is therefore kind|class|pos|rot, which every peer holds.
+    // name/description/init stay [] for everything but objects, so the digest line of
+    // the other kinds is kind|class|pos|rot, which every peer holds.
     params ["_ent", "_ci"];
     private _kind = [_ci] call EEM_fnc_kindAt;
     private _id = get3DENEntityID _ent;

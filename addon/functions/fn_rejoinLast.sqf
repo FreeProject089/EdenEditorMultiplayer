@@ -1,13 +1,8 @@
-    // One click back into the last session: "Rejoin" in the dock, the EEM menu, and Connect
-    // while not in a session.
-    //
+    // Rejoin the last session (dock Rejoin, EEM menu, Connect while not in a session).
     //   [source] call EEM_fnc_rejoinLast  ->  true when a join was sent
-    //
-    // The socket is KEPT when the extension still has one to the same server (netConnect reuse mode): the server
-    // takes a second join on the connection that holds the slot, and a connect would only drop
-    // it. The resume token of this game process is put back when it belongs to this session and
-    // this clientId, so a host slot is re-entered and a password session asks for nothing.
-    // Without the token (another game, a profile record) the server decides like for any join.
+    // The socket is reused when it points at the same server: a fresh connect would drop the slot.
+    // This process's resume token is put back when it matches the session and clientId, so a host
+    // slot or a password session is re-entered without asking; otherwise it is a normal join.
     params [["_src", "dock", [""]]];
     private _ls = [] call EEM_fnc_lastSession;
     private _sid = _ls getOrDefault ["sid", ""];
@@ -38,8 +33,7 @@
         diag_log text format ["[EEM] rejoin: state belongs to %1, reset before joining %2", _bf, _sid];
         ["session"] call EEM_fnc_resetSessionState;
     };
-    // The socket the extension holds is only the right one when it points at THIS server: a
-    // profile record of another server must open a new connection (connect), not reuse it.
+    // A record for another server needs a new connection, not the current socket.
     _reuse = (_was isEqualTo _url);
     missionNamespace setVariable ["EEM_menuUrl", _url];
     missionNamespace setVariable ["EEM_menuSession", _sid];

@@ -1,7 +1,7 @@
 'use strict';
 // Pluggable persistence. Default: in-memory + JSONL file log for crash recovery.
 //
-// Crash-safety rules (all measured against a torn write, see docs/TESTING.md):
+// Crash-safety rules (tested against a torn write, see docs/TESTING.md):
 //  - the op log is line-oriented: one bad/torn line is skipped, never the file;
 //  - a log that needed repair is rewritten atomically (tmp + rename) after the
 //    original is kept as `.bad-<ts>`, so the next append can never be glued onto
@@ -23,7 +23,7 @@ class FileLogStore {
   private queued: Map<string, string[]>;
   private flushScheduled: boolean;
   private dirReady: boolean;
-  /** Open append descriptors, one per session: open+close per flush was the next cost. */
+  /** Open append descriptors, one per session (avoids an open+close per flush). */
   private fds: Map<string, number>;
 
   constructor(dir?: string) {
@@ -58,9 +58,8 @@ class FileLogStore {
 
   /**
    * Queue one op line. Written at the end of the current event-loop turn (setImmediate),
-   * one appendFileSync per session per turn instead of one mkdir + one append per op.
-   * Measured (bench/capacity.mjs): the per-op sync mkdir+append was ~58% of the server's
-   * CPU at 192 editors. The loss window on a hard crash is the rest of one turn; load(),
+   * one append per session per turn: a sync write per op dominated CPU under load
+   * (bench/capacity.mjs). The loss window on a hard crash is the rest of one turn; load(),
    * remove(), server close and process exit all flush first.
    */
   append(sessionId: string, op: Op): void {
@@ -154,7 +153,7 @@ class FileLogStore {
         revision: s.revision, createdAt: s.createdAt, label: s.label,
         digest: s.digest, state: s.state,
         id: s.id, by: s.by, byName: s.byName,
-        // Mission files of main at that point (0.4.8): key -> {path, sha256}; the blobs stay pinned.
+        // Mission files of main at that point: key -> {path, sha256}; the blobs stay pinned.
         files: s.files
       }));
       this.writeAtomic(this.snapFileFor(sessionId), JSON.stringify(slim));
@@ -182,7 +181,7 @@ class FileLogStore {
     } catch (_) { return null; }
   }
 
-  /** Mission files (0.4.8): `mfiles-<id>/index.json` + content-addressed `mfiles-<id>/blobs/<sha256>`.
+  /** Mission files: `mfiles-<id>/index.json` + content-addressed `mfiles-<id>/blobs/<sha256>`.
    *  Kept out of the meta file, which is rewritten on every join and leave. */
   mfDirFor(sessionId: string): string {
     return path.join(this.dir, `mfiles-${safeName(sessionId)}`);

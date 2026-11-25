@@ -34,10 +34,9 @@ async function test(port: number): Promise<string> {
   assert.ok(st.snapshot, 'join carries snapshot');
   assert.ok(Array.isArray(st.ops), 'join carries incremental ops');
   const snapRev = st.snapshot.revision;
-  // fold(snapshot.state @ snapRev... ) hmm: snapshot folds 1..snapRev; ops cover snapRev..head
+  // The snapshot folds 1..snapRev and the ops cover the tail up to head:
+  // live entities in the snapshot plus tail creates must cover everything.
   const fromSnap = foldOps(st.ops, snapRev);
-  // full replay from genesis for comparison of the TAIL only:
-  // total live entities must equal snapshot live + tail creates
   const snapLive = Object.values(st.snapshot.state.entities || {}).filter((e) => !e.deleted).length;
   const tailCreates = st.ops.filter((o) => o.type === 'entity.create').length;
   assert.strictEqual(snapLive + tailCreates, 8, 'snapshot + tail covers all 8 entities');

@@ -1,10 +1,7 @@
-    // K5 console.open {view}
+    // Panel action `console.open` {view}: open the web console in the OS browser.
     //   [args] call EEM_fnc_actConsoleOpen  ->  {ok, data:{view, opened:true}} | {ok:false, error, message}
-    //
-    // Opens the web console in the OS browser (the extension builds the address,
-    // never SQF). view: git | activity | clients | status | sessions; anything else
-    // is refused. openWebUi already tells the user what happened (toast); the
-    // failure is returned too so the page can show it in place.
+    // The extension builds the address, never SQF. view: git | activity | clients |
+    // status | sessions.
     params [["_a", createHashMap, [createHashMap]]];
     private _view = [_a, "view", "git"] call EEM_fnc_actArg;
     if !(_view in ["git", "activity", "clients", "status", "sessions"]) exitWith {

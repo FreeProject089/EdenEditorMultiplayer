@@ -1,8 +1,7 @@
-    // position / rotation write for ANY entity shape. setAttrSafe starts with
-    // isNull, which throws on a waypoint array or a marker string, so those two come
-    // here. A marker rotation is a scalar (its direction): the wire carries the
-    // usual 3-vector and the z component is the direction. A group has no position.
+    // Attribute write for any entity shape.
     //   [entity, key, value] call EEM_fnc_setAttrAny
+    // setAttrSafe starts with isNull, which throws on a waypoint array or a marker string.
+    // A marker's rotation is a scalar: the z of the wire's 3-vector. A group has no position.
     params ["_ent", "_key", "_val"];
     if (!([_ent] call EEM_fnc_entAlive)) exitWith {
         diag_log text format ["[EEM] setAttrAny SKIP key=%1 (entity not live)", _key];

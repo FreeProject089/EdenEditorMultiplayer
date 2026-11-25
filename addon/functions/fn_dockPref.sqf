@@ -1,10 +1,5 @@
-    // Flip one presence / notification preference and persist it (profileNamespace).
-    //
-    //   ["peers"]    draw the other users at all            (EEM_showPeers, default ON)
-    //   ["active"]   show others ONLY while they edit       (EEM_presenceActiveOnly, default OFF)
-    //   ["toasts"]   "Alice moved 3 objects" notifications  (EEM_toasts, default ON)
-    //
-    // The write goes through fn_actPrefsSet, the one place that validates and saves.
+    // Toggles one presence / notification preference and saves it through fn_actPrefsSet.
+    //   ["peers" | "active" | "toasts" | "mapmembers" | "pingsound"] call EEM_fnc_dockPref  ->  bool
     params [["_n", "", [""]]];
     private _a = createHashMap;
     private _v = true;

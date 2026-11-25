@@ -1,33 +1,13 @@
 'use strict';
-// Multi-client scenario engine: N simulated Eden clients, each on its OWN
-// network link, editing one session against the real server, then a verdict on
-// whether the room converged and what it cost.
+// Multi-client scenario engine: N simulated Eden clients, each on its own network link
+// and tier (PROFILES in relay.ts, mixed freely, unlike load.ts), edit one session against
+// the real server. verdict() asserts convergence on the server's digest, no lost op, no
+// duplicate op, and settling within budgetMs. Server convergence only, not Eden rendering.
 //
-// WHY THIS EXISTS (and why it is not tests/load.ts)
-// tests/load.ts applies one relay policy to every client. That cannot express
-// "20 people on a LAN and 3 on a bad hotel wifi", which is the shape of every
-// real session. Here every client gets a tier (see PROFILES in relay.ts) and its
-// own relay, so the tiers can be mixed freely.
-//
-// WHAT A SCENARIO ASSERTS (see verdict())
-//   1. convergence : every client's state digest equals the SERVER's digest
-//                    (server = replay of its own op log, the authority)
-//   2. no lost op  : every op a client sent is in the server log
-//   3. no dup op   : the server log holds each operationId once, and no client
-//                    applied an operationId twice
-//   4. bounded time: the room settled within budgetMs
-//
-// WHAT IS NOT SIMULATED: rendering and the Eden engine. These numbers say the
-// SERVER converges; they say nothing about editor responsiveness. Labelled so
-// wherever they are printed.
-//
-// LOSS AND REPAIR. Over TCP a frame is never lost; the relay drops frames
-// synthetically to model what the Eden client's callExtension poll can suffer.
-// SimEden has no poll, so when `repair` is set the harness plays the part of
-// EEM_fnc_netPollTick after the link recovers: it resubmits ops that were never
-// acked (idempotent by operationId) and asks for the tail with sync.request. A
-// scenario that needs repair and does not get it FAILS: the harness never hides
-// a stall behind a longer timeout.
+// The relay drops frames synthetically (TCP never does) to model the extension poll. With
+// `repair`, the harness plays EEM_fnc_netPollTick after recovery: it resubmits unacked ops
+// (idempotent by operationId) and asks for the tail with sync.request. A scenario that
+// needs repair and does not get it fails; a stall is never hidden behind a longer timeout.
 import type { MissionState, Op, SimEdenLike, WsMessage } from '../server/src/types.ts';
 import type { MakeOpOpts } from './helpers.ts';
 
@@ -256,10 +236,9 @@ function resubmitUnacked(n: Node): void {
   }
 }
 
-/** (Re)connect a node from scratch: fresh client state, since=0. A cold rejoin
- *  is the path a real client takes after a long gap, and it is the only one
- *  SimEden handles correctly (its warm reconnect adopts the snapshot without
- *  resetting the gap-buffer watermark). */
+/** (Re)connect a node from scratch: fresh client state, since=0. A real client does
+ *  this after a long gap, and SimEden's warm reconnect does not reset its gap-buffer
+ *  watermark. */
 async function coldConnect(n: Node): Promise<void> {
   const e = n.eden as unknown as SimEdenLike & { _pump: boolean; _onOp(op: Op): void };
   e.ws = new WsClient();
@@ -280,15 +259,9 @@ async function coldConnect(n: Node): Promise<void> {
   // Main-branch-only workloads: seq == revision, so after a snapshot bootstrap
   // the watermark is the applied revision.
   e.lastSeq = Math.max(e.lastSeq, e.lastApplied);
-  // RACE FIXED HERE (measured under CPU load, ~1 run in 20): SimEden.connect
-  // starts its inbound pump BEFORE this continuation runs. When the snapshot
-  // carries no replay ops, lastSeq is still 0 at that point, so a live op that
-  // is already in the inbox (rev 21 after a snapshot at 20) is judged a gap and
-  // parked in `pending`. Raising lastSeq afterwards never drains it, and no
-  // later op can, so the client stalls forever at revision 20 with 21..N parked
-  // ("differs from the server digest", stragglers=1). A real client (EEM_fnc_
-  // netPollTick) re-checks its gap buffer against the watermark on every frame;
-  // the stand-in has to do it once here. Re-feed the parked ops in order.
+  // SimEden.connect starts its pump before this line, while lastSeq may still be 0:
+  // a live op already in the inbox is then parked as a gap and nothing would drain it.
+  // A real client re-checks its gap buffer on every frame; re-feed the parked ops once here.
   if (e.pending.size > 0) {
     const parked = [...e.pending.values()].sort((a, b) => (typeof a.seq === 'number' ? a.seq : a.revision) - (typeof b.seq === 'number' ? b.seq : b.revision));
     e.pending.clear();
@@ -378,7 +351,7 @@ async function runScenario(env: ScenarioEnv, spec: ScenarioSpec): Promise<Scenar
         const p = pickOp(spec, ci, o, cr, mine[ci], shared);
         const op = makeOp({ sessionId, entityId: p.entityId, type: p.type, payload: p.payload });
         // local() stamps clientId/sessionId/baseRevision and mutates `op`, so the
-        // SAME object is what a later resubmit sends.
+        // same object is what a later resubmit sends.
         sentAt.set(op.operationId, Date.now());
         nd.sent.push(op);
         try { nd.eden.local(op); } catch (_) { /* link down: unacked, resubmitted later */ }
@@ -514,9 +487,7 @@ async function runScenario(env: ScenarioEnv, spec: ScenarioSpec): Promise<Scenar
 
 /**
  * The named scenarios. `quick` is the size the fast suite runs; `full` is what
- * the benchmark and the slow suite run. Same shapes, different room sizes, so
- * a quick pass means the scenario is wired correctly and the full pass means it
- * scales.
+ * the benchmark and the slow suite run: same shapes, different room sizes.
  */
 function buildScenarios(size: 'quick' | 'full'): ScenarioSpec[] {
   const q = size === 'quick';

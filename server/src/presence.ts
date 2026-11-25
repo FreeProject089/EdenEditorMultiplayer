@@ -4,43 +4,22 @@ import type { PresenceEntry, SessionState, WsMessage } from './types.ts';
 const { peerPalette, hexToRgb, PEER_PALETTE } = require('./palette.ts');
 const { cleanText }: { cleanText(v: unknown, max: number): string | undefined } = require('./protocol.ts');
 
-// K3: clients send at most 4 Hz, and only on change. The server does not drop a
-// faster update (that would lose the LAST position of a player who stops); it
-// coalesces: the latest values are stored and go out on the next fan-out.
+// Clients send at most 4 Hz, only on change. A faster update is coalesced, not
+// dropped (dropping would lose the last position of a player who stops).
 const INBOUND_MIN_INTERVAL_MS = 250;
 const FANOUT_INTERVAL_MS = 500;      // 2 Hz fan-out
 
-// The 40 colours the picker offers (8 hues x 5 tones), generated into
-// palette.ts from theme/tokens.json by tools/gen_theme.cjs. The server has to
-// be able to REJECT a colour it did not offer, and it cannot read the JSON, so
-// the list is emitted rather than duplicated by hand - a hand copy is exactly
-// how the eight-colour version drifted from the dialog without anyone noticing.
+// The picker palette, generated into palette.ts by tools/gen_theme.cjs so it
+// cannot drift from the UI. Used for fallbacks and `colorIndex`.
 const PEER_COLORS: number[][] = peerPalette();
 
 /**
- * Validate a client-chosen marker colour.
- *
- * This was a CLOSED set: the 40 generated picker colours, matched with a 0.02
- * tolerance because the SQF side rounds. The dialog now has a hex field, so the
- * picker is gone, and a closed set stopped being validation and started being a
- * silent no-op: a user typed #8A2BE2, Apply succeeded locally, the swatch moved,
- * and the server dropped the value and drew the default green. The two halves of
- * the feature disagreed, and nothing said so.
- *
- * What actually needs protecting is not the hue, it is the SHAPE and the RANGE:
- * a colour is three finite numbers between 0 and 1. Everything that made the
- * closed set worth having is still enforced - a 4KB array, a string, NaN, a
- * number outside 0..1, a two-element array are all rejected - and the tolerance
- * is kept as a clamp so a value that arrived through a couple of HSV round trips
- * lands on the edge instead of being thrown away.
- *
- * PEER_COLORS is still generated and still used, for the fallback and for
- * `colorIndex`, which the draw side uses to pick a label. A custom colour gets
- * -1, which every reader already treats as "no cell", rather than a lie.
+ * Validate a client-chosen marker colour: any "#rrggbb", or three finite numbers
+ * in 0..1. Any hue is allowed; shape and range are what is enforced. The 0.02
+ * tolerance (SQF rounding, HSV round trips) is clamped rather than rejected.
+ * A custom colour gets colorIndex -1 ("no cell").
  */
 function sanitizeColor(input0: unknown): number[] | null {
-  // "#rrggbb" (any case) is accepted and normalised: lower-cased, then turned
-  // into the same [r,g,b] triple every other path stores.
   let input: unknown = input0;
   if (typeof input === 'string') {
     const hex = input.trim().toLowerCase();
@@ -54,8 +33,7 @@ function sanitizeColor(input0: unknown): number[] | null {
   if (![r, g, b].every((n) => typeof n === 'number' && Number.isFinite(n) && n >= -0.02 && n <= 1.02)) {
     return null;
   }
-  // Snap to a whole 8-bit step. Storing 0.26347593 and drawing it is a
-  // different colour on every peer that rounds differently.
+  // Snap to a whole 8-bit step so every peer draws the same colour.
   const q = (n: number) => Math.round(Math.min(1, Math.max(0, n)) * 255) / 255;
   return [q(r), q(g), q(b)];
 }
@@ -65,7 +43,7 @@ const MAX_NAME = 32;
 const HEX_RE = /^#[0-9a-f]{6}([0-9a-f]{2})?$/;
 const ENTITY_RE = /^[A-Za-z0-9_.:-]{1,64}$/;
 
-/** K6: a colour as '#rrggbb' or '#rrggbbaa' (lower case), or null.
+/** A colour as '#rrggbb' or '#rrggbbaa' (lower case), or null.
  *  A legacy [r,g,b] triple in 0..1 is accepted and converted. */
 function sanitizeHexColor(input: unknown): string | null {
   if (typeof input === 'string') {
@@ -105,7 +83,7 @@ function isFiniteVec(v: unknown, n: number): v is number[] {
   return Array.isArray(v) && v.length === n && v.every((x) => typeof x === 'number' && Number.isFinite(x));
 }
 
-/** K3 camera: [[x,y,z],[dx,dy,dz]]. The pre-K3 addon sends [[x,y,z], heading]
+/** Camera: [[x,y,z],[dx,dy,dz]]. Older addons send [[x,y,z], heading]
  *  (a number), still accepted. Anything else is dropped, not relayed. */
 function sanitizeCamera(v: unknown): unknown {
   if (!Array.isArray(v) || v.length !== 2 || !isFiniteVec(v[0], 3)) return null;
@@ -116,12 +94,12 @@ function sanitizeCamera(v: unknown): unknown {
   return null;
 }
 
-/** K3 editing: one entity uuid, or ''. */
+/** Editing: one entity uuid, or ''. */
 function sanitizeEditing(v: unknown): string {
   return typeof v === 'string' && ENTITY_RE.test(v) ? v : '';
 }
 
-/** K7: one live edit frame's items. Invalid items are dropped, at most
+/** One live edit frame's items. Invalid items are dropped, at most
  *  MAX_LIVE_ITEMS are kept, positions/rotations must be finite and bounded. */
 const MAX_LIVE_ITEMS = 32;
 function sanitizeLiveItems(v: unknown): { entityId: string; pos: number[]; rot: number[] }[] {
@@ -159,7 +137,7 @@ function sanitizeSelection(v: unknown): string[] {
 
 /** Update presence for clientId. Every field is sanitised; a field the client
  *  did not send keeps its previous value. `changed` is false when nothing that
- *  peers see differs from before (K3: relay only on change).
+ *  peers see differs from before (relay only on change).
  *  `identity` is true when the name or colour changed (persisted by the caller). */
 function updatePresence(session: SessionState, clientId: string, presence: WsMessage, now?: number): { status: string; changed: boolean; identity: boolean } {
   now = now === undefined ? Date.now() : now;
@@ -191,7 +169,7 @@ function updatePresence(session: SessionState, clientId: string, presence: WsMes
   return { status: changed ? 'ok' : 'unchanged', changed, identity };
 }
 
-/** Build a presence.state client list (K3): identity from the client record,
+/** Build a presence.state client list: identity from the client record,
  *  everything else from the sanitised entry. */
 function presenceList(session: SessionState): (PresenceEntry & { name: string; role: string })[] {
   return Array.from(session.presence.values()).map((p) => {

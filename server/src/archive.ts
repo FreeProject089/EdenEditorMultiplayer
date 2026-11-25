@@ -1,26 +1,16 @@
 'use strict';
-// The history archive: a session's "git" as one file, and the way back in.
+// History archive: a session's branches, snapshots and op log as one file (export),
+// and validateArchive for import, where a hostile file is the normal case.
+// Wire format: docs/PROTOCOL.md "History archive".
 //
-//   buildArchive(session, nameOf)   branches, versions (snapshots) and the op log, with
-//                                   authors and times, as a JSON-able object;
-//   archiveToMarkdown / ToHtml      a human changelog of the same data ("who changed what");
-//   validateArchive(raw)            the import side: a hostile file is the normal case, so
-//                                   every field is re-checked, bounded and re-built, and the
-//                                   op log must fold to the digest the archive claims;
-//   MAX_*                           the bounds, one place.
-//
-// WHAT NEVER ENTERS AN ARCHIVE. No password material, no join code, no resume token, no token
-// hash, no IP address, no real clientId. Authors are exported as a key (a1, a2, ...) with a
-// display name and a colour; a client id is a credential-adjacent value (it names who a resume
-// token belongs to), so it stays on the server. On import the keys become the ids imp_a1, ...,
-// members that are not connected and that nobody can resume (they have no token hash).
-//
-// Wire format (docs/PROTOCOL.md, "History archive"): { v:1, kind:'eem.history', format:1, ... }.
-// Additive: a reader ignores fields it does not know; a field is never renamed or removed.
+// Never exported: passwords, join code, resume tokens or hashes, IPs, real clientIds.
+// Authors become keys (a1, a2, ...); on import they become imp_a1, ... with no token hash,
+// so nobody can resume them.
 import type { MissionState, Op, SessionState, Snapshot } from './types.ts';
 
-const { foldOps, asState, digestState }: {
+const { foldOps, asState, digestState, digestLegacyOps }: {
   foldOps(ops: Op[], from?: number): MissionState;
+  digestLegacyOps(ops: Op[]): string;
   asState(s: MissionState | null | undefined): MissionState;
   digestState(s: MissionState): string;
 } = require('./snapshots.ts');
@@ -64,7 +54,7 @@ const fail = (error: string, message: string): Err => ({ ok: false, error, messa
 const clean = (v: unknown, max: number): string => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : '');
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
-/** '2026-10-21 14:32' (UTC, minute resolution). A string, because a game client reads numbers as
+/** 'YYYY-MM-DD HH:MM' (UTC). A string, because a game client reads numbers as
  *  32-bit floats and a millisecond timestamp loses minutes in that precision. */
 function atText(ms: number): string {
   const d = new Date(Number.isFinite(ms) ? ms : 0);
@@ -383,8 +373,11 @@ function validateArchive(raw: unknown): { ok: true; parsed: Parsed } | Err {
   } else if (raw.stats && isObj(raw.stats) && typeof raw.stats.headDigest === 'string') {
     // The log must fold to the state the archive says it ended in: a file edited by hand, or
     // cut in half, does not.
-    const head = foldOps(ops.filter((o) => !(typeof o.branch === 'string' && o.branch && o.branch !== 'main')), 0);
-    if (digestState(head) !== raw.stats.headDigest) return fail('digest-mismatch', 'the operations do not add up to the state the archive claims (damaged or edited file)');
+    const mainOps = ops.filter((o) => !(typeof o.branch === 'string' && o.branch && o.branch !== 'main'));
+    const head = foldOps(mainOps, 0);
+    // An archive exported before 0.5.0 was digested with the old class rule (entity.type
+    // left the class alone): accept that digest too, or such a file could never come back.
+    if (digestState(head) !== raw.stats.headDigest && digestLegacyOps(mainOps) !== raw.stats.headDigest) return fail('digest-mismatch', 'the operations do not add up to the state the archive claims (damaged or edited file)');
   }
 
   return {

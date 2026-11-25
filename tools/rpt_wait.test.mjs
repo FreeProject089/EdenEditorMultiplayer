@@ -1,7 +1,6 @@
 // Self-test of the RPT watcher used by tools\test_game.bat. It launches nothing:
-// it runs the watcher with --no-launch against a fabricated RPT, and proves each
-// exit code can actually be produced (a verdict tool that can only say "ok" is
-// not one).
+// it runs the watcher with --no-launch against fabricated RPTs and proves each
+// exit code can be produced.
 //
 //   node tools/rpt_wait.test.mjs
 import assert from 'node:assert/strict';

@@ -1,5 +1,5 @@
 'use strict';
-// Mission files over the wire (0.4.8): capability, manifest for a late joiner, chunked put/get, fast-
+// Mission files over the wire: capability, manifest for a late joiner, chunked put/get, fast-
 // forward, concurrent clean merge, conflict with markers, resolve, binary conflict sibling, delete vs
 // modify, allowInit gate (and the manifest rebroadcast when it flips), role gate, one negative test per
 // path vector, transfer bounds, mission lock, an old client that never sees a frame, detached members,

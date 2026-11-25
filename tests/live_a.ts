@@ -1,8 +1,6 @@
 'use strict';
-// LIVE two-way test, part A (SimEden -> real Eden).
-// The real Eden client (autotest build) left EEM_lastApplied=4 (crafted AT6
-// revisions), while the server "default" session head is 0. The first live
-// ops (revs 1..4) are therefore correctly dropped as stale; rev 5+ applies.
+// Live two-way test, part A (SimEden -> real Eden), against the running server on 8090.
+// The autotest build leaves EEM_lastApplied=4, so live revs 1..4 are dropped as stale.
 // Run: node tests/live_a.js  (game must be in Eden, session "default")
 import type { MakeOpOpts } from './helpers.ts';
 import type { Op, SimEdenLike } from '../server/src/types.ts';
@@ -15,12 +13,10 @@ const { createServer }: {
 } = require('../server/src/server.ts');
 
 async function main() {
-  // Use the LIVE server on 8090 (already running), not a test instance.
   const A = new SimEden('cli_NODE', 'default');
   await A.connect(8090);
   console.log(`[live-a] joined default at rev ${A.lastApplied}`);
-  // Fresh UUIDs every run (reusing UUIDs across revisions duplicates entities —
-  // UUIDs are single-use by design; see docs/SYNC.md).
+  // Fresh UUIDs every run: UUIDs are single-use (docs/SYNC.md).
   const stamp = Date.now().toString(36);
   const ids = [];
   for (let i = 0; i < 5; i++) {

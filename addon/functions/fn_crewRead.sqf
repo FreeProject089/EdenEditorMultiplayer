@@ -1,17 +1,11 @@
     // Where a unit sits in a vehicle, as the value of the extension attribute "crew".
-    //
     //   [unit] call EEM_fnc_crewRead  ->  [] when the unit is not in a registered vehicle,
     //                                     else [vehicleUuid, role, cargoIndex, turretPath]
-    //
-    // role is the word fullCrew uses: "driver", "commander", "gunner", "turret", "cargo".
-    // cargoIndex is -1 outside a cargo seat; turretPath is the path as text ("0,1"), "" for none, so the
-    // whole value is a flat list of 4 scalars (fn_extValid, and the server accepts it as an "x." value).
-    // Eden models no crew connection (Cfg3DEN >> Connections has Group, Sync, RandomStart, TriggerOwner,
-    // WaypointActivation only, read from 3den.pbo), so the seat travels as an attribute of the UNIT, like
-    // the group leader does (x.leader), not as a link.
-    // UNMEASURED in the engine (0.4.6): that objectParent and fullCrew answer for a unit placed in a vehicle
-    // in Eden. If they do not, this returns [] and nothing is synced (no harm). The first seat found is
-    // logged with its raw shape, once.
+    // role is the fullCrew word. cargoIndex is -1 outside cargo; turretPath is text ("0,1"), so the
+    // value stays a flat list of 4 scalars that fn_extValid and the server accept as an "x." value.
+    // Eden has no crew connection type, so the seat travels as an attribute of the unit, like x.leader.
+    // Whether objectParent / fullCrew answer for an Eden unit has not been checked in the engine; if
+    // not, this returns [] and nothing syncs. The first raw fullCrew entry is logged once.
     params ["_unit"];
     if (!(_unit isEqualType objNull)) exitWith { [] };
     if (isNull _unit) exitWith { [] };

@@ -1,12 +1,8 @@
-    // A live.state frame in (K7): another user is dragging objects right now.
-    //
+    // A live.state frame: another user is dragging objects right now.
     //   [msg] call EEM_fnc_onLiveState
-    //
-    // Records a GHOST per streamed object in EEM_ghosts (clientId -> record
-    // {name, col, items, meta, seen}); fn_drawGhosts draws them. It NEVER moves a
-    // local entity: only the committed entity.transform op does that, through the
-    // normal path. Own frames are ignored. phase "end" drops the peer's ghosts.
-    // At most 64 ghosts in all (32 per frame). A frame is not stored anywhere else.
+    // Records a ghost per streamed object in EEM_ghosts (clientId -> {name, col, items, meta, seen})
+    // for fn_drawGhosts. It never moves a local entity; only the committed op does.
+    // Own frames are ignored; phase "end" drops the peer's ghosts. At most 64 ghosts, 32 per frame.
     params [["_m", createHashMap, [createHashMap]]];
     private _cid = _m getOrDefault ["clientId", ""];
     if (!(_cid isEqualType "")) exitWith { false };

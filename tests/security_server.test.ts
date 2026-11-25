@@ -1,10 +1,6 @@
 'use strict';
-// Server hardening regression suite (hostile input, identity, isolation).
-//
-// The functional suites drive a polite client. This one is the impolite one:
-// every case here reproduces a defect found by the server audit, and asserts
-// both that the defect is closed AND that the server is still alive afterwards
-// (the worst finding was one HTTP request that exited the whole process).
+// Server hardening regressions (hostile input, identity, isolation): each case reproduces
+// an audit finding and checks both that it is closed and that the server is still alive.
 const assert = require('assert');
 const http = require('http');
 const path = require('path');
@@ -149,7 +145,7 @@ async function test(port: number): Promise<string> {
   assert.strictEqual(rep.code, 'replaced', 'the previous connection is told it was replaced');
   ok('identity-binding');
 
-  // reconnect race: the OLD socket closing must not mark the live client gone
+  // reconnect race: the old socket closing must not mark the live client gone
   try { host.ws.socket.destroy(); } catch (_) { /* already closed by the server */ }
   await sleep(300);
   const lobby = await httpCall(port, 'GET', '/admin/api/overview');
@@ -209,10 +205,8 @@ async function test(port: number): Promise<string> {
     assert.strictEqual(m.kind, 'error', name + ' must be refused, got ' + JSON.stringify(m));
     assert.strictEqual(m.code, want, name + ' -> ' + want + ', got ' + m.code);
   }
-  // deep chains: bounded, never reach the fold. The frames are built as TEXT: a
-  // client-side JSON.stringify of a 4000-deep object overflows the test's own stack
-  // (that was the "Maximum call stack size exceeded" of this file; it was the test
-  // client, not the server), and a raw frame is what an attacker sends anyway.
+  // deep chains: bounded, never reach the fold. Frames are built as text: JSON.stringify of
+  // a 4000-deep object overflows the test's own stack, and a raw frame is what an attacker sends.
   const DEEP_ARR = '['.repeat(30000) + ']'.repeat(30000);       // 60 KB, under the 64 KB frame cap
   const DEEP_OBJ = '{"n":'.repeat(4000) + '1' + '}'.repeat(4000);
   const rawOp = (type: string, entityId: string, payloadJson: string, extraTop?: string): string => {
@@ -231,12 +225,12 @@ async function test(port: number): Promise<string> {
   assert.strictEqual(m.kind, 'error', 'a 30000-deep a.* array is refused');
   m = await rawAnswer(rawOp('undo.inverse', e1, '{"undoes":"a","inverse":{"type":"entity.attribute","payload":{"key":"k","value":' + DEEP_ARR + '}}}'));
   assert.strictEqual(m.kind, 'error', 'a deep value inside an undo inverse is refused');
-  // regression (2026-11-11): entity.delete accepted ANY payload, so a deep array was acked, logged and relayed
+  // entity.delete validates its payload: a deep array is not acked, logged or relayed
   m = await rawAnswer(rawOp('entity.delete', 'e_del_deep', DEEP_ARR));
   assert.strictEqual(m.kind, 'error', 'a deep entity.delete payload is refused, got ' + m.kind);
   m = await rawAnswer(rawOp('entity.delete', 'e_del_big', '{' + Array.from({ length: 40 }, (_, i) => '"k' + i + '":1').join(',') + '}'));
   assert.strictEqual(m.kind, 'error', 'an entity.delete payload with 40 keys is refused');
-  // regression: unknown top-level op fields were persisted and rebroadcast verbatim
+  // unknown top-level op fields are neither persisted nor rebroadcast
   const eJ = newEntId();
   m = await rawAnswer(rawOp('entity.create', newEntId(), '{"kind":"Object","class":"X","position":[1,1,1]}', DEEP_ARR));
   assert.deepStrictEqual([m.kind, m.code], ['error', 'too-deep'], 'a 30000-deep unknown field is refused by the envelope, got ' + JSON.stringify(m));
@@ -244,9 +238,8 @@ async function test(port: number): Promise<string> {
   assert.strictEqual(m.kind, 'op.ack', 'the op itself is accepted (unknown fields are ignored), got ' + JSON.stringify(m));
   { const hist = await httpCall(port, 'GET', '/v1/poll?sessionId=' + PS + '&since=0&clientId=cli_p1&token=' + pe.token);
     assert.ok(hist.body.indexOf('junk') < 0, 'an unknown top-level op field is not stored or relayed'); }
-  // regression (2026-11-11): a deep array in a field a handler coerces with String() threw
-  // "Maximum call stack size exceeded" from inside lock.request / branch.create / lobby.role
-  // ('internal'); the envelope now refuses any message nested over 32 levels with 'too-deep'.
+  // A deep array in a field a handler coerces with String() would overflow the stack: the
+  // envelope refuses any message nested over 32 levels with 'too-deep'.
   const DEEP8 = '['.repeat(8000) + ']'.repeat(8000);
   for (const [kind, field] of [['lock.request', 'entityId'], ['branch.create', 'name'], ['lobby.role', 'targetId'], ['sync.digests', 'onlyAttrs']]) {
     m = await rawAnswer('{"v":1,"kind":"' + kind + '","sessionId":"' + PS + '","' + field + '":' + DEEP8 + '}');
@@ -600,7 +593,7 @@ async function testIsolated(): Promise<string> {
   assert.ok(rebuilt, 'the pieces reassemble into the original session.state');
   assert.strictEqual(((rebuilt as unknown as { ops: Op[] }).ops.length + Object.keys(((rebuilt as unknown as { snapshot?: { state: { entities: object } } }).snapshot || { state: { entities: {} } }).state.entities).length) > 0, true);
   fw.close();
-  // ...and one that did not, gets the old behaviour
+  // ...and one that did not gets it in one frame
   const fo = await join(port, fs1, 'cli_fo');
   assert.strictEqual(fo.st.kind, 'session.state', 'a client without the cap gets the frame whole');
   // locks: TTL expiry, denial, viewer refusal
@@ -628,7 +621,7 @@ async function testIsolated(): Promise<string> {
   done.push('frag', 'locks', 'idle-gc');
 
 
-  // ==== server integration gaps (wave 2) ======================================
+  // ==== server integration ====================================================
   // -- /v1/client/join takes the admin token from x-eem-admin; ?token= is deprecated --
   ({ srv, port } = await start({ dataDir: mkDir('sg1'), adminToken: 'sg-admin-token' }));
   const lsn = await join(port, 'sess_sg_listen', 'cli_sg_listener');
@@ -718,14 +711,13 @@ async function testIsolated(): Promise<string> {
   }
   assert.strictEqual(Object.prototype.toString, protoToString, 'Object.prototype.toString is untouched');
   assert.strictEqual(({} as { polluted?: unknown }).polluted, undefined);
-  // 2026-11-11 (pentest P10): names Object.prototype owns are refused as ids outright. They used to be
-  // creatable "like any other id"; no real client sends one (ids are ent_<hex>), and every plain-object map
-  // elsewhere in the server (heads, locks, indexes) was one forgotten Object.create(null) away from a prototype hit.
+  // Names Object.prototype owns are refused as ids outright (pentest P10): no real client sends one
+  // (ids are ent_<hex>), and any plain-object map in the server would be one step from a prototype hit.
   for (const nm of ['toString', 'hasOwnProperty', 'valueOf']) {
     const r = await submit(pp, op('sess_sg_proto', 'cli_pp', nm, 'entity.create', { kind: 'Object', class: 'X', position: [2, 2, 2], attrs: { toString: 'a', hasOwnProperty: 'b' } }));
     assert.deepStrictEqual([r.kind, r.code], ['error', 'op-bad-entityId'], nm + ' is refused as an id, got ' + JSON.stringify(r));
   }
-  // attribute NAMES of that shape stay legal (attrs is a prototype-less map)
+  // attribute names of that shape stay legal (attrs is a prototype-less map)
   const okId = newEntId();
   const okR = await submit(pp, op('sess_sg_proto', 'cli_pp', okId, 'entity.create', { kind: 'Object', class: 'X', position: [2, 2, 2], attrs: { toString: 'a', hasOwnProperty: 'b' } }));
   assert.strictEqual(okR.kind, 'op.ack', 'an ordinary id with prototype-shaped attribute names is accepted');
@@ -800,7 +792,78 @@ async function testIsolated(): Promise<string> {
   assert.notStrictEqual(digestState(mk({ name: 'n' })), digestState(mk({ name: 'other' })), 'but other attributes still do');
   done.push('digest-init');
 
-  for (const n of ['restart', 'lost', 'poll', 'rate', 'admin', 'frag', 'sg1', 'sg2', 'sg3', 'sg4', 'sg5', 'sg6']) fs.rmSync(path.join(__dirname, '.tmp-data-sec-' + n), { recursive: true, force: true });
+  // -- EEM-S14: empty continuation frames and unread pings cannot grow the heap --
+  ({ srv, port } = await start({ dataDir: mkDir('s14') }));
+  {
+    const fr = new WsClient();
+    await fr.connect(port);
+    const mask = Buffer.from([0x01, 0x02, 0x03, 0x04]);
+    fr.socket.write(Buffer.concat([Buffer.from([0x01, 0x81]), mask, Buffer.from(['{'.charCodeAt(0) ^ 0x01])]));
+    const empty = Buffer.concat([Buffer.from([0x00, 0x80]), mask]);
+    fr.socket.write(Buffer.concat(new Array(5000).fill(empty)));
+    await sleep(300);
+    const p = [...srv.peers] as Array<{ fragParts: Buffer[] | null; alive: boolean }>;
+    assert.ok(p.every((x) => !x.alive || !x.fragParts || x.fragParts.length <= 1024), 'a fragmented message holds at most 1024 parts');
+    assert.ok(fr.socket.destroyed || p.every((x) => !x.alive), 'the flooding connection is closed');
+    const pg = new WsClient();
+    await pg.connect(port);
+    const ping = Buffer.concat([Buffer.from([0x89, 0x80]), mask]);
+    pg.socket.write(Buffer.concat(new Array(20000).fill(ping)));
+    await sleep(400);
+    assert.ok(pg.socket.destroyed || [...srv.peers].every((x: any) => !x.alive), 'a ping flood beyond the message bucket closes the connection');
+    await alive(port, 'continuation / ping flood');
+  }
+  await srv.close();
+  done.push('S14-frag-ping');
+
+  // -- EEM-S15: a DNS-rebound page (Origin and Host both a foreign name) cannot open a socket --
+  ({ srv, port } = await start({ dataDir: mkDir('s15') }));
+  {
+    const CRLF = String.fromCharCode(13, 10);
+    const upgrade = (headers: Record<string, string>): Promise<string> => new Promise((resolve) => {
+      const sock = require('net').connect(port, '127.0.0.1', () => {
+        const lines = ['GET / HTTP/1.1', 'Upgrade: websocket', 'Connection: Upgrade', 'Sec-WebSocket-Version: 13', 'Sec-WebSocket-Key: ' + crypto.randomBytes(16).toString('base64')];
+        for (const k of Object.keys(headers)) lines.push(k + ': ' + headers[k]);
+        sock.write(lines.join(CRLF) + CRLF + CRLF);
+      });
+      let got = '';
+      sock.on('data', (c: Buffer) => { got += c.toString('latin1'); if (got.indexOf(CRLF) > 0) { sock.destroy(); resolve(got.split(CRLF)[0]); } });
+      sock.on('error', () => resolve('error'));
+      sock.setTimeout(3000, () => { sock.destroy(); resolve('timeout'); });
+    });
+    assert.match(await upgrade({ Host: 'rebind.example:' + port, Origin: 'http://rebind.example:' + port }), / 403 /, 'rebound Origin == Host under a DNS name is refused');
+    assert.match(await upgrade({ Host: '127.0.0.1:' + port }), / 101 /, 'a native client (no Origin) is accepted');
+    assert.match(await upgrade({ Host: '127.0.0.1:' + port, Origin: 'http://127.0.0.1:' + port }), / 101 /, 'a loopback page is accepted');
+    assert.match(await upgrade({ Host: '192.168.1.20:' + port, Origin: 'http://192.168.1.20:' + port }), / 101 /, 'a same-host IP literal is accepted');
+    assert.match(await upgrade({ Host: 'abc.trycloudflare.com', Origin: 'https://abc.trycloudflare.com', 'cf-ray': '1-AMS', 'cf-connecting-ip': '203.0.113.9' }), / 101 /, 'the admin page through a local tunnel is accepted');
+    process.env.EEM_ALLOWED_HOSTS = 'eem.lan';
+    try { assert.match(await upgrade({ Host: 'eem.lan:' + port, Origin: 'http://eem.lan:' + port }), / 101 /, 'EEM_ALLOWED_HOSTS'); }
+    finally { delete process.env.EEM_ALLOWED_HOSTS; }
+    const r = await httpCall(port, 'POST', '/v1/session', { sessionId: 'sess_s15' }, { Host: 'rebind.example:' + port, Origin: 'http://rebind.example:' + port });
+    assert.strictEqual(r.status, 403, 'and so is a rebound POST');
+  }
+  await srv.close();
+  done.push('S15-rebind');
+
+  // -- EEM-S16: an offline member's slot is not taken by another member with a bare clientId --
+  ({ srv, port } = await start({ dataDir: mkDir('s16') }));
+  {
+    const S16 = 'sess_sec_s16';
+    const host = await join(port, S16, 'cli_s16h', { password: 'pw16' });
+    const b = await join(port, S16, 'cli_s16b', { password: 'pw16' });
+    b.ws.close();
+    await sleep(150);
+    d = await joinDenied(port, S16, 'cli_s16b', { password: 'pw16' });
+    assert.strictEqual(d.code, 'resume-token-required', 'an editor slot with a token is not taken by a bare clientId, got ' + d.code);
+    const back = await join(port, S16, 'cli_s16b', { resumeToken: b.token });
+    assert.strictEqual((back.st.you as { role: string }).role, 'editor', 'the owner still gets back in with its token');
+    back.ws.close(); host.ws.close();
+    await sleep(100);
+  }
+  await srv.close();
+  done.push('S16-slot');
+
+  for (const n of ['restart', 'lost', 's14', 's15', 's16', 'poll', 'rate', 'admin', 'frag', 'sg1', 'sg2', 'sg3', 'sg4', 'sg5', 'sg6']) fs.rmSync(path.join(__dirname, '.tmp-data-sec-' + n), { recursive: true, force: true });
   return done.join(', ');
 }
 

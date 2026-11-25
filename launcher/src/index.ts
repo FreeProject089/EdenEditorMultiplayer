@@ -1,15 +1,11 @@
 'use strict';
-// EEM Launcher — zero-dependency HTTP server that serves the desktop UI and
-// proxies the EEM session server's public HTTP API.
+// EEM Launcher: zero-dependency HTTP server that serves the desktop UI and
+// proxies the EEM session server's HTTP API. It owns no collaboration state.
 //
-// The launcher owns NO collaboration state: it only talks to the EEM server
-// over /v1/*. Everything it shows is fetched live, nothing is faked.
-//
-// SECURITY MODEL (read this before adding a route)
-// ------------------------------------------------
-// The launcher can delete folders, write into the game directory and start
-// Arma. It listens on loopback only, and a browser page on ANY origin can still
-// aim requests at 127.0.0.1, so every request is checked, in this order:
+// Security model (read before adding a route): the launcher can delete folders,
+// write into the game directory and start Arma. It listens on loopback only, but
+// a page on any origin can still aim requests at 127.0.0.1, so every request is
+// checked, in this order:
 //
 //   1. Host header must be localhost / 127.0.0.1 / [::1] on the port we are
 //      really bound to. This is what defeats DNS rebinding: a rebound name
@@ -79,7 +75,7 @@ interface LauncherModState {
 }
 
 /** Launcher build version, independent from the addon and the server versions. */
-const LAUNCHER_VERSION = '0.4.9';
+const LAUNCHER_VERSION = '0.5.0';
 /** Changes on every process start: a page whose build differs from the process serving it reloads. */
 const UI_BUILD = LAUNCHER_VERSION + '-' + Date.now().toString(36);
 
@@ -435,6 +431,20 @@ function createLauncher(opts?: LauncherOpts): {
       if (t) { config.adminToken = t; tokenSource = 'file'; }
     }
   }
+  // Token sent to config.serverUrl. The per-user token (admin.token / .env) belongs to the servers this
+  // PC runs (LAN, tunnel): it goes to a loopback server only, never to a remote operator (EEM-S19). A
+  // remote server gets the token saved for its origin, or one the user passed explicitly (option / env).
+  const adminTokenFile = (): string => path.join(config.dataDir, 'launcher-admin-tokens.json');
+  const serverKey = (): string => { try { return new URL(config.serverUrl).origin; } catch (_) { return config.serverUrl; } };
+  const serverIsLocal = (): boolean => { try { const h = new URL(config.serverUrl).hostname; return h === '127.0.0.1' || h === 'localhost' || h === '[::1]' || h === '::1'; } catch (_) { return false; } };
+  const readAdminTokens = (): Record<string, string> => {
+    try { const j = JSON.parse(fs.readFileSync(adminTokenFile(), 'utf8')) as Record<string, unknown>; const out: Record<string, string> = {}; for (const k of Object.keys(j)) if (typeof j[k] === 'string') out[k] = j[k] as string; return out; } catch (_) { return {}; }
+  };
+  const serverToken = (): string => {
+    if (serverIsLocal()) return config.adminToken;
+    const st = readAdminTokens()[serverKey()];
+    return st || (tokenSource === 'env' ? config.adminToken : '');
+  };
   // An Arma path the operator (or a test) named explicitly is never second
   // guessed by autodetection: a bogus explicit path must stay bogus, not quietly
   // become whatever Steam knows about.
@@ -496,8 +506,11 @@ function createLauncher(opts?: LauncherOpts): {
       return { ok: true };
     } catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
   }
-  /** A folder is an Arma install when it is a directory holding the exe. */
+  /** A folder is an Arma install when it is a local directory holding the exe. UNC and device paths
+   *  (\\host\share, \\?\, \\.\) are refused before any stat: touching one sends the user's NTLM
+   *  credentials to that host, and Play would run an exe from it (EEM-S18). */
   function armaDirOk(dir: string): boolean {
+    if (/^[\\/]{2}/.test(dir)) return false;
     try {
       return fs.statSync(dir).isDirectory() && fs.statSync(path.join(dir, ARMA_EXE)).isFile();
     } catch (_) { return false; }
@@ -658,23 +671,20 @@ function createLauncher(opts?: LauncherOpts): {
   /** Terrain names are worldName values: printable, bounded, no markup. */
   function cleanWorld(x: unknown): string {
     const w = typeof x === 'string' ? x.replace(/[\u0000-\u001f\u007f<>"'`]/g, '').trim().slice(0, 64) : '';
-    // '-world=empty' is a launch flag (an Eden with no terrain), not a terrain.
-    // Recorded as a session's world it made every joiner refuse the session:
-    // measured 2026-10-06, "Le terrain empty n'est pas installe".
+    // '-world=empty' is a launch flag (an Eden with no terrain), not a terrain:
+    // recorded as a session's world, every joiner would refuse the session.
     return w.toLowerCase() === 'empty' ? '' : w;
   }
-  /** The game's address for the configured server: the launcher talks to it in
-   *  http(s), the addon accepts only ws(s). Measured: an http:// serverUrl in the
-   *  intent was refused by the addon (server=(none)) and the game fell back to
-   *  127.0.0.1, which only works on the server's own machine. */
   /** The terrain as CfgWorlds spells it, from the official list and the @mods' .wrp names. */
   function canonicalWorld(armaDir: string, w: string): { world: string; known: boolean } {
     const hit = mods.scanTerrains(armaDir).find((x: { world: string }) => x.world.toLowerCase() === w.toLowerCase());
     return hit ? { world: hit.world, known: true } : { world: w, known: false };
   }
+  /** The game's address for the configured server. The launcher talks http(s), the
+   *  addon accepts only ws(s) and falls back to 127.0.0.1 on anything else. */
   function gameUrl(u: string): string {
-    // Only scheme://host[:port] goes to the game: a pasted ".../v1/health" would otherwise be
-    // the socket path (seen in the 2026-10-20 02:11 RPT: server=wss://...trycloudflare.com/v1/health).
+    // Only scheme://host[:port] goes to the game: a pasted ".../v1/health" would otherwise
+    // become the socket path.
     const ws = String(u || '').replace(/^http:\/\//i, 'ws://').replace(/^https:\/\//i, 'wss://');
     const m = /^(wss?:\/\/[^/?#]+)(?:[/?#].*)?$/i.exec(ws);
     return m ? m[1] : ws;
@@ -734,9 +744,9 @@ function createLauncher(opts?: LauncherOpts): {
     if (capsCache && Date.now() - capsCache.at < CAPS_TTL_MS) return capsCache.caps;
     const caps: Record<string, boolean | null> = {};
     for (const k of Object.keys(CAP_ROUTES)) {
-      if (!config.adminToken) { caps[k] = null; continue; }
+      if (!serverToken()) { caps[k] = null; continue; }
       try {
-        const r = await callServer(config.serverUrl, 'POST', CAP_ROUTES[k], { sessionId: '__eem_probe__', action: 'probe' }, config.adminToken);
+        const r = await callServer(config.serverUrl, 'POST', CAP_ROUTES[k], { sessionId: '__eem_probe__', action: 'probe' }, serverToken());
         const j = (r.json && typeof r.json === 'object' ? r.json : {}) as Record<string, unknown>;
         caps[k] = r.status === 404 || j.error === 'not-found' ? false : r.status === 403 ? null : true;
       } catch (_) { caps[k] = null; }
@@ -755,7 +765,7 @@ function createLauncher(opts?: LauncherOpts): {
     const action = typeof body.action === 'string' ? body.action : '';
     const sessionId = typeof body.sessionId === 'string' ? body.sessionId.slice(0, 64) : '';
     if (!sessionId) return bad('sessionId-required', 'Choose a session first.');
-    if (!config.adminToken) return bad('admin-token-required', 'Changing a session needs the admin token: start the launcher with EEM_ADMIN_TOKEN.', 403);
+    if (!serverToken()) return bad('admin-token-required', 'Changing a session needs the admin token: start the launcher with EEM_ADMIN_TOKEN.', 403);
     const nameOf = (k: string): string => (typeof body[k] === 'string' ? (body[k] as string) : '');
     let route = '';
     const payload: Record<string, unknown> = { sessionId };
@@ -809,7 +819,7 @@ function createLauncher(opts?: LauncherOpts): {
         return bad('unknown-action', 'Unknown console action.');
     }
     try {
-      const r = await callServer(config.serverUrl, 'POST', route, payload, config.adminToken);
+      const r = await callServer(config.serverUrl, 'POST', route, payload, serverToken());
       const j = (r.json && typeof r.json === 'object' ? r.json : {}) as Record<string, unknown>;
       if (r.status === 404 || j.error === 'not-found') {
         capsCache = null; // the next /api/console/caps re-probes and sees the 404
@@ -872,8 +882,7 @@ function createLauncher(opts?: LauncherOpts): {
     if (!raw || raw.length > 200 || /[\u0000-\u001f\u007f\s]/.test(raw)) return '';
     try {
       // The game's address (ws/wss) and the launcher's (http/https) name the same
-      // server. A wss:// address pasted from a tunnel was refused here and the
-      // launcher silently stayed on the local server; it is now stored as https.
+      // server, so a pasted ws(s):// address is stored as http(s).
       const norm = raw.replace(/^ws:\/\//i, 'http://').replace(/^wss:\/\//i, 'https://');
       const u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(norm) ? norm : 'http://' + norm);
       if (u.protocol !== 'http:' && u.protocol !== 'https:') return '';
@@ -1106,13 +1115,10 @@ function createLauncher(opts?: LauncherOpts): {
     } catch (e) { return { ok: false, path: file, error: e instanceof Error ? e.message : String(e) }; }
   }
   function removeIntent(profile: string): void { try { fs.unlinkSync(intentPath(profile)); } catch (_) { /* none */ } }
-  // LIFETIME of an order. It lives as long as the extension is willing to read it
-  // (its freshness window is 15 min by file mtime) and is deleted by ONE party:
-  // the extension, when the game reads it. The launcher never deletes a file the
-  // game has not read: not on a timer (the old 120 s timer removed the order of a
-  // game that was still loading, and the join was silently lost) and not when it
-  // exits (the game is independent of the launcher). It only WATCHES: the file
-  // disappearing is "the order was read" (see launchState).
+  // An order lives as long as the extension will read it (15 min by file mtime) and
+  // only the extension deletes it, when the game reads it. The launcher never deletes
+  // an unread order (a game still loading would lose its join), not even on exit; it
+  // only watches: the file disappearing means "the order was read" (see launchState).
   const INTENT_TTL_MS = 15 * 60 * 1000;
 
   function armaRunning(): boolean {
@@ -1169,19 +1175,12 @@ function createLauncher(opts?: LauncherOpts): {
   }
 
   /**
-   * Start Arma, ALWAYS directly (arma3_x64.exe), never through Steam's launch
-   * path and never through arma3battleye.exe or the BI launcher.
-   *
-   * WHY: under BattlEye an unsigned extension cannot load. Measured in a real
-   * session: Play went through `steam -applaunch` -> arma3battleye.exe, the game
-   * started with -beservice, and every callExtension answered
-   * "Call extension 'EEM' could not be loaded" with result -1/403, so the addon
-   * said 'server OFFLINE' while the server ran. Steam's launch path cannot
-   * switch BattlEye off, so it is dropped. A direct start of arma3_x64.exe is
-   * still a Steam-session game when the Steam client is running (steam_appid.txt
-   * sits next to the exe); the old reason for Steam, the ~1 fps clamp of
-   * CT_WEBBROWSER animation, is cosmetic (docs/3DEN_API_AUDIT.md: the panel has
-   * no animation). The `direct` argument is kept for the API and is now a no-op.
+   * Start Arma directly (arma3_x64.exe), never through Steam's launch path,
+   * arma3battleye.exe or the BI launcher: under BattlEye the unsigned extension
+   * cannot load ("Call extension 'EEM' could not be loaded"), and Steam's launch
+   * path cannot switch BattlEye off. A direct start is still a Steam-session game
+   * when the Steam client runs (steam_appid.txt sits next to the exe). The
+   * `direct` argument is kept for the API and is a no-op.
    */
   function startArma(arma: { dir: string; exe: string }, argv: string[], _direct: boolean): { via: 'direct'; pid: number; child: ChildLike } | null {
     // -beservice makes the game wait for BattlEye; it is never passed.
@@ -1552,14 +1551,14 @@ function createLauncher(opts?: LauncherOpts): {
 
       // An Eden that is already running and listening is placed in the session,
       // and nothing is launched: a second Arma would be worse than useless.
-      if (config.adminToken) {
+      if (serverToken()) {
         try {
-          const cl = await callServer(config.serverUrl, 'GET', '/admin/api/clients', undefined, config.adminToken);
+          const cl = await callServer(config.serverUrl, 'GET', '/admin/api/clients', undefined, serverToken());
           const list = ((cl.json || {}) as { clients?: { clientId?: string; listening?: boolean }[] }).clients || [];
           const target = list.find((c) => c && c.listening && typeof c.clientId === 'string');
           if (target && target.clientId) {
             const placed = await callServer(config.serverUrl, 'POST', '/v1/client/join',
-              { clientId: target.clientId, sessionId: joinSession || undefined, code: joinCode || undefined }, config.adminToken);
+              { clientId: target.clientId, sessionId: joinSession || undefined, code: joinCode || undefined }, serverToken());
             const pj = (placed.json || {}) as { ok?: boolean; error?: string };
             if (placed.status === 200 && pj.ok !== false && !pj.error) {
               steps.push({ name: 'place', ok: true, detail: 'a running Eden client was placed in the session' });
@@ -2011,9 +2010,9 @@ function createLauncher(opts?: LauncherOpts): {
       const info = await probeInfo(config.serverUrl);
       let sessions: Record<string, unknown>[] = [];
       let privileged = false;
-      if (info.ok && config.adminToken) {
+      if (info.ok && serverToken()) {
         try {
-          const ov = await callServer(config.serverUrl, 'GET', '/admin/api/overview', undefined, config.adminToken);
+          const ov = await callServer(config.serverUrl, 'GET', '/admin/api/overview', undefined, serverToken());
           const ovj = ov.json as { sessions?: { sessionId: string; players?: { name?: unknown; connected?: boolean }[]; revision?: number; maxPlayers?: number; hasPassword?: boolean }[] };
           if (ov.status === 200 && ovj && Array.isArray(ovj.sessions)) {
             privileged = true;
@@ -2137,9 +2136,9 @@ function createLauncher(opts?: LauncherOpts): {
       const codes: Record<string, string> = {};
       const managed: Record<string, unknown>[] = [];
       let privileged = false;
-      if (config.adminToken) {
+      if (serverToken()) {
         try {
-          const ov = await callServer(config.serverUrl, 'GET', '/admin/api/overview', undefined, config.adminToken);
+          const ov = await callServer(config.serverUrl, 'GET', '/admin/api/overview', undefined, serverToken());
           const ovj = ov.json as { sessions?: { sessionId: string; code: string; players?: unknown[]; maxPlayers?: number; revision?: number; hasPassword?: boolean; host?: string | null }[] };
           if (ov.status === 200 && ovj && Array.isArray(ovj.sessions)) {
             privileged = true;
@@ -2178,10 +2177,8 @@ function createLauncher(opts?: LauncherOpts): {
       return;
     }
 
-    // Server -> launcher events. READ-ONLY: this reports what the server has
-    // queued and nothing more. Opening a browser is the job of the poll loop
-    // (see makeUiPoller), which owns a cursor; a GET that spawned a process was
-    // both a side effect on a safe verb and replayable.
+    // Server -> launcher events, read-only. Opening a browser is the poll loop's
+    // job (makeUiPoller owns the cursor): a GET must not spawn a process.
     if (p === '/api/ui' && method === 'GET') {
       const since = String(url.searchParams.get('since') || '0').replace(/\D/g, '').slice(0, 12) || '0';
       try {
@@ -2201,14 +2198,14 @@ function createLauncher(opts?: LauncherOpts): {
       if (typeof body.code === 'string' && body.code) payload.code = body.code.trim().slice(0, 16);
       if (typeof body.sessionId === 'string' && body.sessionId) payload.sessionId = body.sessionId.slice(0, 64);
       if (!payload.clientId) { json(res, 400, { error: 'clientId-required' }); return; }
-      await relay(res, callServer(config.serverUrl, 'POST', '/v1/client/join', payload, config.adminToken || undefined));
+      await relay(res, callServer(config.serverUrl, 'POST', '/v1/client/join', payload, serverToken() || undefined));
       return;
     }
 
     // Connected Eden clients, and which of them are still listening.
     if (p === '/api/clients' && method === 'GET') {
-      if (!config.adminToken) { json(res, 403, { error: 'admin-token-required' }); return; }
-      await relay(res, callServer(config.serverUrl, 'GET', '/admin/api/clients', undefined, config.adminToken));
+      if (!serverToken()) { json(res, 403, { error: 'admin-token-required' }); return; }
+      await relay(res, callServer(config.serverUrl, 'GET', '/admin/api/clients', undefined, serverToken()));
       return;
     }
 
@@ -2221,11 +2218,11 @@ function createLauncher(opts?: LauncherOpts): {
       const sid = String(url.searchParams.get('sessionId') || '').slice(0, 64);
       if (!sid) { json(res, 400, { error: 'sessionId-required' }); return; }
       const code = String(url.searchParams.get('code') || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 16);
-      if (!config.adminToken && !code) { json(res, 403, { error: 'admin-token-required' }); return; }
+      if (!serverToken() && !code) { json(res, 403, { error: 'admin-token-required' }); return; }
       const limit = String(url.searchParams.get('limit') || '80').replace(/\D/g, '').slice(0, 4) || '80';
       const upstream = p === '/api/git' ? `/admin/api/git?sessionId=${encodeURIComponent(sid)}`
         : `${p === '/api/activity' ? '/admin/api/activity' : '/admin/api/presence'}?sessionId=${encodeURIComponent(sid)}&limit=${limit}`;
-      await relay(res, callServer(config.serverUrl, 'GET', upstream, undefined, config.adminToken || undefined, code && !config.adminToken ? { 'x-eem-code': code } : undefined));
+      await relay(res, callServer(config.serverUrl, 'GET', upstream, undefined, serverToken() || undefined, code && !serverToken() ? { 'x-eem-code': code } : undefined));
       return;
     }
 
@@ -2238,9 +2235,9 @@ function createLauncher(opts?: LauncherOpts): {
       if (!/^[A-Za-z0-9_-]{1,64}$/.test(sid)) { json(res, 400, { error: 'bad-session-id' }); return; }
       const fmt = String(url.searchParams.get('format') || 'json');
       if (fmt !== 'json' && fmt !== 'md' && fmt !== 'html') { json(res, 400, { error: 'bad-format' }); return; }
-      if (!config.adminToken) { json(res, 403, { error: 'admin-token-required' }); return; }
+      if (!serverToken()) { json(res, 403, { error: 'admin-token-required' }); return; }
       try {
-        const r = await fetchServerRaw(config.serverUrl, `/v1/session/${sid}/export?format=${fmt}`, config.adminToken);
+        const r = await fetchServerRaw(config.serverUrl, `/v1/session/${sid}/export?format=${fmt}`, serverToken());
         if (r.status !== 200) { json(res, r.status === 403 ? 403 : (r.status || 502), { error: 'export-refused', status: r.status }); return; }
         const d = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
         res.writeHead(200, {
@@ -2254,15 +2251,15 @@ function createLauncher(opts?: LauncherOpts): {
     // History import: the archive is the body (up to 33 MB); the server validates it and answers
     // with the new session id and its join code. Admin token only, relayed as is.
     if (p === '/api/import' && method === 'POST') {
-      if (!config.adminToken) { json(res, 403, { error: 'admin-token-required' }); return; }
+      if (!serverToken()) { json(res, 403, { error: 'admin-token-required' }); return; }
       const body = await readBody(req, 33 * 1024 * 1024);
-      await relay(res, callServer(config.serverUrl, 'POST', '/admin/api/import', body, config.adminToken));
+      await relay(res, callServer(config.serverUrl, 'POST', '/admin/api/import', body, serverToken()));
       return;
     }
 
     // Change a session: branches and snapshots. Mapped, not proxied: see consoleCall.
     if (p === '/api/console/caps' && method === 'GET') {
-      json(res, 200, { caps: await probeCaps(), tokenSet: !!config.adminToken });
+      json(res, 200, { caps: await probeCaps(), tokenSet: !!serverToken() });
       return;
     }
     if (p === '/api/console' && method === 'POST') {
@@ -2351,12 +2348,12 @@ function createLauncher(opts?: LauncherOpts): {
       const body = (await readBody(req)) as { sessionId?: unknown };
       const sid = typeof body.sessionId === 'string' ? body.sessionId : '';
       if (!sid) { json(res, 400, { error: 'missing-sessionId' }); return; }
-      if (!config.adminToken) {
+      if (!serverToken()) {
         json(res, 409, { error: 'no-admin-token', detail: 'set EEM_ADMIN_TOKEN (launcher) and --admin-token (server) to enable closing' });
         return;
       }
       createdHere.delete(sid);
-      await relay(res, callServer(config.serverUrl, 'POST', '/admin/api/close', { sessionId: sid }, config.adminToken));
+      await relay(res, callServer(config.serverUrl, 'POST', '/admin/api/close', { sessionId: sid }, serverToken()));
       return;
     }
 
@@ -2412,8 +2409,8 @@ function createLauncher(opts?: LauncherOpts): {
       return;
     }
 
-    // Play: check the install, build -mod= from the enabled set, start Arma
-    // (through Steam when it is there), and say what happened step by step.
+    // Play: check the install, build -mod= from the enabled set, start Arma,
+    // and say what happened step by step.
     if (p === '/api/play' && method === 'POST') {
       const body = (await readBody(req)) as PlayBody;
       const r = await play(body);
@@ -2485,9 +2482,8 @@ function createLauncher(opts?: LauncherOpts): {
         preset?: unknown; enable?: unknown; all?: unknown; extraArgs?: unknown;
         key?: unknown; invert?: unknown; saveSet?: unknown; applySet?: unknown; deleteSet?: unknown; keys?: unknown;
       };
-      // Discovered @folders are merged in BEFORE any toggle: describe() shows
-      // them without persisting, so the first click on a never-saved local mod
-      // used to answer 404 no-such-mod and the checkbox snapped back.
+      // Merge discovered @folders before any toggle: describe() shows them without
+      // persisting, so a never-saved local mod would otherwise be no-such-mod.
       const seen = mods.describe(dataDir, armaDirLoose(), config.modPath, modSources()).discovered;
       const st = mods.mergeDiscovered(mods.readState(dataDir), seen.map((m) => mods.asEntry(m)));
 
@@ -2924,19 +2920,12 @@ function createLauncher(opts?: LauncherOpts): {
     }
 
     // ---- admin console, proxied: the token is added here and never reaches the page, the URL or the logs ----
-    const adminTokenFile = (): string => path.join(config.dataDir, 'launcher-admin-tokens.json');
-    const serverKey = (): string => { try { return new URL(config.serverUrl).origin; } catch (_) { return config.serverUrl; } };
-    const serverIsLocal = (): boolean => { try { const h = new URL(config.serverUrl).hostname; return h === '127.0.0.1' || h === 'localhost' || h === '[::1]' || h === '::1'; } catch (_) { return false; } };
-    const readAdminTokens = (): Record<string, string> => {
-      try { const j = JSON.parse(fs.readFileSync(adminTokenFile(), 'utf8')) as Record<string, unknown>; const o: Record<string, string> = {}; for (const k of Object.keys(j)) if (typeof j[k] === 'string') o[k] = j[k] as string; return o; } catch (_) { return {}; }
-    };
-    const consoleToken = (): string => {
-      if (serverIsLocal()) return config.adminToken;
-      const st = readAdminTokens()[serverKey()];
-      return st || (tokenSource === 'env' ? config.adminToken : '');
-    };
+    // Only a loopback server's admin page is proxied: the proxied page runs on the launcher's origin and can
+    // call its API, so a remote server's HTML is never served from here. A remote console opens on the
+    // server's own origin, in the browser (EEM-S18).
+    const consoleUrl = (): string => serverIsLocal() ? '/admin-console/' : favHttp(serverKey()) + '/admin/';
     if (p === '/api/admin-console' && method === 'GET') {
-      json(res, 200, { local: serverIsLocal(), server: serverKey(), tokenSet: !!consoleToken(), url: '/admin-console/' });
+      json(res, 200, { local: serverIsLocal(), server: serverKey(), tokenSet: !!serverToken(), url: consoleUrl() });
       return;
     }
     if (p === '/api/admin-console/token' && method === 'POST') {
@@ -2956,11 +2945,14 @@ function createLauncher(opts?: LauncherOpts): {
       return;
     }
     if (p === '/api/admin-console/open' && method === 'POST') {
-      openUrl(`http://127.0.0.1:${localPort}/admin-console/`);
+      const cu = consoleUrl();
+      if (!/^https?:\/\//i.test(cu) && !cu.startsWith('/')) { json(res, 400, { error: 'bad-server-url' }); return; }
+      openUrl(cu.startsWith('/') ? `http://127.0.0.1:${localPort}${cu}` : cu);
       json(res, 200, { ok: true });
       return;
     }
     if (p === '/admin-console' && method === 'GET') { res.writeHead(302, { Location: '/admin-console/' }); res.end(); return; }
+    if ((p === '/admin-console/' || p.startsWith('/admin/api/')) && !serverIsLocal()) { json(res, 403, { error: 'remote-admin-not-proxied', url: consoleUrl() }); return; }
     if (p === '/admin-console/' && method === 'GET') {
       try {
         const r = await fetchServerRaw(config.serverUrl, '/admin/');
@@ -2987,7 +2979,7 @@ function createLauncher(opts?: LauncherOpts): {
       const qs = new URLSearchParams(url.search); qs.delete('token'); // a token in the URL is never forwarded
       const qstr = qs.toString();
       try {
-        const r = await forwardAdmin(config.serverUrl, method, p + (qstr ? '?' + qstr : ''), bodyBuf, consoleToken(), pass);
+        const r = await forwardAdmin(config.serverUrl, method, p + (qstr ? '?' + qstr : ''), bodyBuf, serverToken(), pass);
         const h: Record<string, string> = { 'Content-Type': r.type, 'Content-Length': String(r.body.length), 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
         if (r.disposition) h['Content-Disposition'] = r.disposition;
         res.writeHead(r.status, h);
@@ -3140,14 +3132,13 @@ interface UiPoller {
 }
 
 /**
- * Polls the EEM server's /v1/ui queue and opens the browser.
+ * Polls the EEM server's /v1/ui queue (the Eden "open control window" button)
+ * and opens the browser.
  *
- * Nothing else consumed those events, so the Eden "open control window" button
- * queued them and nothing ever happened. The cursor is what makes this safe:
- * it starts at the CURRENT maximum, so clicks made before the launcher started
- * are not replayed, and every event is acted on once. If the server stops
- * answering, the cursor is dropped and re-initialised on reconnect, which also
- * covers a server restart (its counter starts over).
+ * The cursor starts at the current maximum, so clicks made before the launcher
+ * started are not replayed, and every event is acted on once. If the server
+ * stops answering, the cursor is dropped and re-initialised on reconnect, which
+ * also covers a server restart (its counter starts over).
  *
  * The URL is built here from the port the launcher is REALLY bound to and a
  * view name matching [a-z0-9_-]{1,24}; nothing else from the event is used.
@@ -3332,8 +3323,7 @@ async function main(): Promise<void> {
     await new Promise((r) => setTimeout(r, 700));
   }
 
-  // The parsed port is passed in: config.port used to be a constant 8181, so the
-  // browser the Eden button opened pointed at the wrong port for any --port.
+  // Pass the parsed port: the Eden button's browser URL is built from it.
   const { httpServer, config, uiPoll, startup, stopLan: stopManagedServer, stopTunnel: stopManagedTunnel } = createLauncher({ port });
   // Sidecar of the Tauri app (app/): when the shell dies without saying goodbye, leave too (and take the managed LAN server along).
   const parentPid = parseInt(arg('--parent-pid', '') || '0', 10);

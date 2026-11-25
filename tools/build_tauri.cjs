@@ -8,11 +8,9 @@
 //   dist/EEM-<v>-app-setup.exe                                                           Tauri NSIS installer (WebView2 bootstrapper)
 //   dist/EEM-<v>-app-portable.zip                                                        the app folder, zipped
 //
-// Why a sidecar made of an OFFICIAL node.exe plus a plain JS file: the previous EEM.exe was a Node
-// single executable, node.exe rewritten by postject (its OpenJS signature no longer valid). A copy of the
-// unmodified node.exe keeps its signature, and the JS bundle is data. Zero npm package is added: the
-// front-end is the existing launcher/src/ui, there is no npm build. The Rust side needs `cargo install
-// tauri-cli` (user profile) and the low-memory environment of tools/lib/bi_env.cjs.
+// The sidecar is the unmodified official node.exe (its signature stays valid, unlike a postject SEA)
+// plus a plain JS bundle. No npm package or npm build: the front end is launcher/src/ui. The Rust side
+// needs `cargo install tauri-cli` and the low-memory environment of tools/lib/bi_env.cjs.
 // Nothing is signed, committed or published.
 const fs = require('node:fs');
 const path = require('node:path');
@@ -79,8 +77,8 @@ function stageSidecar() {
   fs.mkdirSync(path.join(stage, 'docs'), { recursive: true });
   for (const f of fs.readdirSync(path.join(root, 'docs'))) if (f.endsWith('.md')) fs.copyFileSync(path.join(root, 'docs', f), path.join(stage, 'docs', f));
   fs.copyFileSync(path.join(root, 'version.json'), path.join(stage, 'version.json'));
-  // The tunnel pin (cloudflared.json) is read by launcher/src/index.ts from <base>/setup (base = the stage); without it the
-  // Tauri build could never offer the cloudflared download.
+  // launcher/src/index.ts reads the tunnel pin (cloudflared.json) from <base>/setup; without it there is no
+  // cloudflared download.
   fs.mkdirSync(path.join(stage, 'setup'), { recursive: true });
   fs.copyFileSync(path.join(root, 'installer', 'bi', 'setup', 'cloudflared.json'), path.join(stage, 'setup', 'cloudflared.json'));
 }
@@ -116,8 +114,7 @@ function assemble() {
   const res = [['dist/tauri/' + (win ? 'EEM.exe' : 'eem'), fs.statSync(path.join(out, win ? 'EEM.exe' : 'eem')).size]];
   if (win) {
     const bdir = path.join(appDir, 'target', 'release', 'bundle', 'nsis');
-    // The bundle dir keeps the setups of earlier versions: take THIS version's, never the first one listed
-    // (0.4.3 and the first 0.4.5 build shipped the 0.4.2 setup that way).
+    // The bundle dir keeps the setups of earlier versions: take this version's, never the first one listed.
     const setup = fs.existsSync(bdir) ? fs.readdirSync(bdir).find((f) => /-setup\.exe$/.test(f) && f.includes('_' + V + '_')) : null;
     if (setup) { const d = path.join(dist, 'EEM-' + V + '-app-setup.exe'); fs.copyFileSync(path.join(bdir, setup), d); res.push([path.relative(root, d), fs.statSync(d).size]); }
     else if (!has('--no-installer')) fail('tauri produced no NSIS setup in ' + bdir);

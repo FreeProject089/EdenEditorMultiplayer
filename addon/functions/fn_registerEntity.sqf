@@ -1,9 +1,7 @@
+    // Record the uuid <-> Eden id mapping in both identity maps.
     params ["_uuid", "_edenId"];
-    // ENGINE-VERIFIED 2026-09-27: the 2-arg getVariable returns the DEFAULT
-    // (a throwaway HashMap here) when the variable is unset, so a writer MUST
-    // write the map back — otherwise every registration lands in a map that is
-    // immediately discarded, and edenOfUuid then reports
-    // "not registered (map size 0)" (AT6a/AT6c).
+    // getVariable with a default returns a throwaway map when the variable is unset,
+    // so the maps must be written back or every registration is lost.
     private _u2e = missionNamespace getVariable ["EEM_uuidToEden", createHashMap];
     private _e2u = missionNamespace getVariable ["EEM_edenToUuid", createHashMap];
     missionNamespace setVariable ["EEM_uuidToEden", _u2e];

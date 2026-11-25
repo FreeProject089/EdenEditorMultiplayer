@@ -4,7 +4,7 @@
 //   node tools/build_all.cjs [--no-pack] [--skip nsis,msi,bi,linux,win,zip] [--out DIR] [--sea-app]
 //
 // The Windows app (EEM.exe) is the Tauri shell + official node.exe sidecar built by tools/build_tauri.cjs into
-// dist/tauri/ (run it first; build_release does). --sea-app builds the old Node single executable instead (fallback).
+// dist/tauri/ (run it first; build_release does). --sea-app builds the Node single executable instead (fallback).
 //
 // dist/EEM-<v>.zip                    tester folder (needs Node), tools/release.cjs
 // dist/EEM-<v>-setup.exe              NSIS installer (mod + launcher + server)
@@ -19,8 +19,8 @@
 // Build-time tools only (nothing is added to the runtime, which stays at zero npm packages):
 //   node >= 22.18 (this script, type stripping, SEA), postject (npm, cached in ~/.eem-tools),
 //   makensis (NSIS 3), `wix` (WiX v4+ dotnet tool), the official Linux node binary (nodejs.org,
-//   SHA-256 checked). A missing tool skips ITS artifact and says exactly what is missing; the
-//   exit code is then 1 so a half build is never mistaken for a full one.
+//   SHA-256 checked). A missing tool skips its artifact, names what is missing, and the
+//   exit code is 1 so a half build is never mistaken for a full one.
 // Nothing is signed, committed or published.
 const fs = require('node:fs');
 const path = require('node:path');
@@ -101,7 +101,7 @@ const CRLF = (s) => s.replace(/\r?\n/g, '\r\n');
   fs.writeFileSync(multiJs, multi.code);
   say('bundled launcher+server: ' + multi.modules.length + ' modules, ' + multi.code.length + ' bytes');
 
-  // The UI is embedded in the app binary (node:sea assets), so the app is ONE file that works anywhere.
+  // The UI is embedded in the app binary (node:sea assets), so the app is one file that works anywhere.
   function uiAssets() {
     const uiRoot = path.join(root, 'launcher', 'src', 'ui');
     const assets = { 'i18n.js': path.join(root, 'launcher', 'src', 'i18n.js') };

@@ -1,12 +1,8 @@
-    // Leave a session this Eden must not be in, and say why (K1).
-    //
+    // Leave a session on another terrain, and say why.
     //   [session.state message, worldCheck result] call EEM_fnc_worldRefuse
-    //
-    // Called from dispatchMsg BEFORE anything else sees the frame, so no op, no
-    // baseline and no session id from it reaches the rest of the addon. The client
-    // goes back to listening, tells the server it left (so it does not hold a
-    // slot it will never use) and puts the reason where the user looks: the Eden
-    // toast, the RPT and, when a panel is open, its error channel.
+    // Called by dispatchMsg before anything else sees the frame, so nothing from it reaches
+    // the rest of the addon. Sends session.leave so no slot is held, and reports the reason
+    // in the Eden notification, the RPT and the panel.
     params [["_m", createHashMap, [createHashMap]], ["_wc", createHashMap, [createHashMap]]];
     private _sid = _m getOrDefault ["sessionId", ""];
     if !(_sid isEqualType "") then { _sid = ""; };
@@ -17,8 +13,17 @@
         private _lm = createHashMapFromArray [["v", 1], ["kind", "session.leave"], ["sessionId", _sid], ["clientId", _cid]];
         ["EEM", "send", [([_lm] call EEM_fnc_msgToJson)]] call EEM_fnc_extCall;
     };
+    // Keep what the dock's "Stay here" (fn_worldStay) and "Switch" need, like the server-side
+    // refusal in fn_dispatchMsg: the worldCheck result alone has no session or credentials.
+    private _wr = +_wc;
+    private _lj = missionNamespace getVariable ["EEM_lastJoin", createHashMap];
+    if (!(_lj isEqualType createHashMap)) then { _lj = createHashMap; };
+    _wr set ["sid", _sid];
+    if (_sid == "") then { _wr set ["sid", _lj getOrDefault ["sid", ""]]; };
+    _wr set ["code", _lj getOrDefault ["code", ""]];
+    _wr set ["password", _lj getOrDefault ["password", ""]];
     missionNamespace setVariable ["EEM_refusedSid", _sid];
-    missionNamespace setVariable ["EEM_worldRefusal", _wc];
+    missionNamespace setVariable ["EEM_worldRefusal", _wr];
     missionNamespace setVariable ["EEM_joined", false];
     missionNamespace setVariable ["EEM_sessionId", ""];
     missionNamespace setVariable ["EEM_menuSession", ""];

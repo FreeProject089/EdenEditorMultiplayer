@@ -1,9 +1,5 @@
-    // Start the auto-save loop, once per Eden session (idempotent).
-    //
-    //   [] call EEM_fnc_autoSaveStart  ->  Boolean (true = started now)
-    //
-    // The loop wakes every 20 s and asks fn_autoSaveTick; the tick decides. Nothing is sent
-    // while the setting is off.
+    // Starts the auto-save loop once per Eden session; fn_autoSaveTick decides whether to save.
+    //   [] call EEM_fnc_autoSaveStart  ->  true when started by this call
     if (!is3DEN) exitWith { false };
     if (missionNamespace getVariable ["EEM_autoSaveRun", false]) exitWith { false };
     missionNamespace setVariable ["EEM_autoSaveRun", true];
@@ -12,7 +8,7 @@
     diag_log "[EEM] autoSaveStart: loop running (acts only when the setting is not off)";
     [] spawn {
         while { missionNamespace getVariable ["EEM_running", false] } do {
-            sleep 20;
+            uiSleep 20;
             isNil { [] call EEM_fnc_autoSaveTick; };
         };
     };

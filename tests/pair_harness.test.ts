@@ -1,13 +1,9 @@
 'use strict';
 // Harness self-test for the Eden pair script (tests/eden_pair.ts).
 //
-// eden_pair.ts drives a REAL Arma/Eden client, which cannot run here. This
-// test proves the harness half is correct by standing in a protocol-level
-// stand-in for the engine: it answers EEM_pair_cmd / EEM_pair_pos with an
-// EEM_pair_result exactly the way fn_autotest.sqf AT17 does. If the harness
-// or the channel contract is wrong, this fails.
-//
-// This does NOT verify the engine. It verifies the wiring we control.
+// eden_pair.ts needs a real Eden client. Here a protocol-level stand-in answers
+// EEM_pair_cmd / EEM_pair_pos with an EEM_pair_result the way fn_autotest.sqf
+// AT17 does, so the harness and the channel contract are checked, not the engine.
 const assert = require('assert');
 import type { MissionState, Op, SimEdenLike } from '../server/src/types.ts';
 const { SimEden, makeOp, newEntId, sleep }: {

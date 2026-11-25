@@ -1,18 +1,10 @@
-    // Apply ONE generic attribute received from the network.
-    //
+    // Apply one generic attribute received from the network.
     //   [uuid, entity, kind, property, value] call EEM_fnc_genWrite  ->  bool (true = written)
-    //
-    // property is the Eden name WITHOUT the wire prefix "a." ("_layer" is the layer path).
-    // Remote input, so every gate is here and every refusal is logged:
-    //   * the value must be plain data within bounds (fn_genValid);
-    //   * the property must be in the entity spec of THIS installation (fn_attrSpec). An
-    //     attribute a local mod does not define cannot be written; it is skipped and the
-    //     log names it, so a missing mod is visible instead of a silent divergence;
-    //   * a code attribute (init, condition, statements, scripts) is applied only while
-    //     EEM_allowInit is on (the session setting allowInit, set by the host).
-    // Written with set3DENAttribute, the call the Attributes dialog makes. The genBase
-    // entry of the entity is refreshed from what the engine now holds, so the next
-    // capture does not send this value back.
+    // property has no "a." prefix ("_layer" is the layer path). Remote input, so every
+    // refusal is logged: the value must pass fn_genValid, the property must exist in this
+    // installation's fn_attrSpec (a missing mod then shows in the log), and code applies
+    // only while EEM_allowInit is on. genBase is refreshed from the engine afterwards so
+    // the next capture does not send the value back.
     params ["_uuid", "_ent", "_kind", "_prop", "_val"];
     if (!([_ent] call EEM_fnc_entAlive)) exitWith {
         diag_log text format ["[EEM] genWrite SKIP key=%1 (entity not live)", _prop];
@@ -46,10 +38,9 @@
         diag_log text format ["[EEM] genWrite REFUSED kind=%1 key=%2 (code while EEM_allowInit is off)", _kind, _prop];
         false
     };
-    // The inventory of a man is not an Eden attribute (see fn_attrOr): it is written the way the
-    // Arsenal OK button does it (3den.pbo / functions_f_bootcamp fn_arsenal, buttonOK): the loadout
-    // is set on the unit, then save3DENInventory stores it in the mission so it survives a save and
-    // a reload. Without the save, Eden would rebuild the unit from its config loadout.
+    // A man's inventory is not an Eden attribute (see fn_attrOr): write it like the Arsenal
+    // OK button does, setUnitLoadout then save3DENInventory, or Eden rebuilds the unit from
+    // its config loadout on save and reload.
     private _done = false;
     if (_prop == "unitLoadout") then {
         if (_ent isEqualType objNull) then {

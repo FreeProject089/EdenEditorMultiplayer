@@ -1,14 +1,8 @@
-    // When code sync is switched ON in the middle of a session, send the init text this
-    // client already holds.
-    //
+    // When code sync is switched on mid-session, send the init text this client holds.
     //   call EEM_fnc_codeSweep  ->  number of ops sent
-    //
-    // The baseline dump always carries the init text of an entity (it is read whether or
-    // not code may travel), so turning the gate on creates no difference for captureDiff
-    // to find and the existing init fields would never be announced. Every non-empty one is
-    // sent once here (at most 100; the rest is logged). The "x." and "a." code attributes
-    // need no sweep: they were left out of the reads while the gate was off, so the next
-    // genCapture / extRead pass sees them as new.
+    // The baseline always carries init text, so turning the gate on makes no diff for
+    // captureDiff to find; every non-empty one is sent here (at most 100). "x." and "a."
+    // code attributes need no sweep: they were not read while the gate was off.
     if (!is3DEN) exitWith { 0 };
     if (!(missionNamespace getVariable ["EEM_joined", false])) exitWith { 0 };
     if (!(missionNamespace getVariable ["EEM_allowInit", false])) exitWith { 0 };

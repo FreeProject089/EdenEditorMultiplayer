@@ -1,23 +1,7 @@
-// "Who did what": the activity feed.
-//
-// This is the one view the Eden dialog cannot offer at all. Presence is drawn
-// in the 3D view, so you can see WHO is where, but there is no scrollback: a
-// player moves something, closes Arma, and an hour later nobody can say what
-// changed or who did it. The op log already has every answer - it is the
-// authoritative append-only history - but it is written for the replay engine,
-// not for a reader.
-//
-// So this module turns ops into sentences. It is deliberately separate from
-// snapshots.ts: that file replays ops into state and must stay exact and total,
-// and a human-readable rendering has no business anywhere near it. The rule
-// here is the opposite: an unknown op type must produce a line, never an
-// exception and never a blank, because a feed with holes is worse than one with
-// ugly rows - a hole reads as "nothing happened" and "nothing happened" is a
-// claim.
-//
-// It is also read-only by construction: it reads the log and builds strings.
-// Nothing here can change a mission, which is what makes it safe to serve over
-// HTTP to a browser that has no permission model of its own.
+// Activity feed: turns the op log into "who did what" sentences.
+// Kept apart from snapshots.ts (which must stay exact): here an unknown op type
+// still produces a line, since a hole in the feed reads as "nothing happened".
+// Read-only, so it is safe to serve to a browser.
 
 import type { Op, SessionState } from './types.ts';
 
@@ -68,7 +52,7 @@ export interface ActivityEntry {
   branch: string;
   clientId: string;
   author: string;
-  /** K6: the author's colour, '#rrggbb[aa]'. */
+  /** The author's colour, '#rrggbb[aa]'. */
   color?: string;
   role: string;
   entityId: string;
@@ -82,17 +66,13 @@ export interface ActivityEntry {
 /**
  * One line per op, newest first.
  *
- * `limit` is a hard cap because the log is append-only and unbounded: a long
- * session with a 60 Hz client would otherwise serialise tens of thousands of
- * entries into a browser that shows twenty. The slice happens before any
- * mapping, so the cost is O(limit) rather than O(history).
+ * `limit` is a hard cap: the log is unbounded, so slice before mapping and
+ * keep the cost O(limit).
  */
 function activityFeed(session: SessionState, limit: number, nameOf: (clientId: string) => { name: string; role: string; color?: string }): ActivityEntry[] {
   const cap = Math.max(1, Math.min(limit, 1000));
   const ops = (session.ops || []).slice(-cap);
   const out: ActivityEntry[] = [];
-  // Newest first: the feed is read while people are working, so the latest
-  // action must be at the top without a scroll.
   for (let i = ops.length - 1; i >= 0; i--) {
     const op = ops[i];
     const who = nameOf(op.clientId || '');
@@ -124,8 +104,7 @@ function describeOp(op: Op): string {
     case 'entity.delete':
       return 'deleted ' + e;
     case 'entity.transform': {
-      // Both position and rotation may ride in one op, so say only what is
-      // actually present. A line reading "moved to ?" is a bug report waiting.
+      // Position and rotation may ride in one op: name only what is present.
       const bits: string[] = [];
       if (p.position) bits.push('to ' + pos3(p.position));
       if (p.rotation) bits.push('facing ' + pos3(p.rotation));
@@ -147,8 +126,7 @@ function describeOp(op: Op): string {
     case 'undo.inverse':
       return 'undid ' + str(p.type, 'a change') + ' on ' + e;
     default:
-      // Deliberate. An op type this build does not know about still happened,
-      // and hiding it would make the feed look complete when it is not.
+      // An unknown op type still happened: show it rather than hide it.
       return op.type + ' on ' + e;
   }
 }
@@ -173,7 +151,7 @@ function authorStats(session: SessionState, nameOf: (clientId: string) => { name
   }).sort((a, b) => b.ops - a.ops);
 }
 
-/** One toast-sized group of ops by the same author (K4). */
+/** One toast-sized group of ops by the same author. */
 export interface ActivityGroup {
   clientId: string;
   author: string;

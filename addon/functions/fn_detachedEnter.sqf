@@ -1,12 +1,8 @@
-    // D1: the server accepted us DETACHED (session.state with detached = true).
-    //
+    // The server accepted us detached (session.state with detached = true).
     //   [session.state message] call EEM_fnc_detachedEnter
-    //
-    // We are in the session (presence, lobby, people list) but this Eden is on another terrain,
-    // so nothing crosses the wire in either direction: the server refuses our ops and sends us
-    // no op.broadcast, and this side never diffs the scene (fn_captureTick) nor submits
-    // (fn_sendOp) while EEM_detached is set. No baseline is built, no op is queued.
-    // The state is dropped by resetSessionState and by every fresh join (actLobbyJoin).
+    // We are in the session (presence, lobby) but on another terrain, so no ops travel either
+    // way: captureTick and sendOp do nothing while EEM_detached is set, and no baseline is built.
+    // Cleared by resetSessionState and by every fresh join.
     params [["_m", createHashMap, [createHashMap]]];
     private _sid = _m getOrDefault ["sessionId", ""];
     private _w = _m getOrDefault ["world", ""];

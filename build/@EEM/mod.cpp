@@ -1,16 +1,15 @@
-name = "Eden Editor Multiplayer (EEM)";
-author = "FreeProject089";
-// Steam Workshop id of the author. Left empty on purpose: no Workshop item exists yet.
+name = "Eden Editor Multiplayer (EEM) - Early Access";
+author = "FreeProject (FreeProject089)";
+// No Workshop item exists, so there is no author id.
 authorID = "";
-// Mod list / launcher images: ARGB8888 PAA made by tools/png_to_paa.py from
-// tools/mod/*.png (pack_pbo.py copies them next to this file).
+// ARGB8888 PAA from tools/mod/*.png (tools/png_to_paa.py); pack_pbo.py copies them next to this file.
 picture = "logo.paa";
 logo = "logo.paa";
 logoOver = "logo_over.paa";
 logoSmall = "logo_small.paa";
-tooltip = "Eden Editor Multiplayer - by FreeProject089";
-tooltipOwned = "Eden Editor Multiplayer - by FreeProject089";
-overview = "Edit the same Eden mission together, in real time. Credits: FreeProject089 (author). Components: Arma addon (Eden menu, side panel, presence), Node.js authoritative server, native extension (WebSocket bridge), desktop launcher. Open the EEM menu in Eden, then About / Credits.";
+tooltip = "Eden Editor Multiplayer - Early Access - by FreeProject";
+tooltipOwned = "Eden Editor Multiplayer - Early Access - by FreeProject";
+overview = "Edit the same Eden mission together, in real time. Early Access: features may still change. Created by FreeProject (FreeProject089). Free for personal, non-commercial use (see LICENSE). Arma 3 and Eden Editor are trademarks of Bohemia Interactive a.s.; EEM is not affiliated with Bohemia Interactive. In the game: EEM button on the main menu, EEM menu in Eden, Help > About / Credits.";
 action = "https://github.com/FreeProject089/EdenEditorMultiplayer";
 actionName = "GitHub";
 hideName = 0;

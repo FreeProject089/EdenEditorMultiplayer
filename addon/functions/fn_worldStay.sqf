@@ -1,16 +1,14 @@
-    // D1: "Stay here, work locally": join the refused session again, DETACHED.
-    //
+    // "Stay here, work locally": join the refused session again, detached.
     //   [] call EEM_fnc_worldStay  ->  true when the request was sent
-    //
-    // Uses the credentials of the refused join (EEM_worldRefusal, kept in memory only until it is
-    // used or the session is left). The server decides: it accepts the flag only for an existing
-    // session, sends us no state and no ops, and refuses our ops (op.rejected "detached").
+    // Uses the credentials of the refused join (EEM_worldRefusal, in memory only). A detached
+    // member gets no state or ops from the server, and its own ops are rejected.
     private _r = missionNamespace getVariable ["EEM_worldRefusal", createHashMap];
     if (!(_r isEqualType createHashMap)) exitWith { diag_log "[EEM] worldStay: no refused join to answer"; false };
     if ((count _r) == 0) exitWith { diag_log "[EEM] worldStay: no refused join to answer"; false };
     private _sid = _r getOrDefault ["sid", ""];
     private _code = _r getOrDefault ["code", ""];
     private _pass = _r getOrDefault ["password", ""];
+    if (!(_sid isEqualType "") || {_sid == ""}) exitWith { diag_log "[EEM] worldStay: the refused join has no session id, nothing sent"; false };
     private _m = [_sid, _code, _pass, 0] call EEM_fnc_joinMsg;
     _m set ["detached", true];
     _m set ["reqId", (call EEM_fnc_actReqId)];

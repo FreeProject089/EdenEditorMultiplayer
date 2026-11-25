@@ -4,7 +4,7 @@
 //   node tools/gen_panel.cjs            write addon/ui/panel.html (+ panel_keys.sqf)
 //   node tools/gen_panel.cjs --check    exit 1 if either is stale, write nothing
 //
-// The panel is ONE self-contained file: CSS, JS, tokens, strings, the rendered
+// The panel is one self-contained file: CSS, JS, tokens, strings, the rendered
 // documentation sources and the versions are all inlined. The engine gives a
 // page no base URL, so <script src> and <link> cannot resolve, and the page is
 // not allowed a network (tools/panel_bridge.test.mjs scans for that).
@@ -19,7 +19,7 @@
 //   docs/*.md                   the in-game documentation
 //   version.json                the versions the About view prints
 //
-// Two properties it enforces, because both have shipped broken before:
+// It enforces:
 //   * every panel.* key used by app.js exists in EN and FR, and every panel.*
 //     key in strings.json is used (a dead key is a second place to edit);
 //   * the embedded JSON never contains the two-character sequence "://" or a
@@ -36,10 +36,8 @@ const OUT_KEYS = path.join(SRC, 'panel_keys.sqf');
 const CHECK = process.argv.includes('--check');
 
 // [id, file, language of the document, short display name per UI language].
-// The index shows the documents written in the UI language first and lists the
-// others under a labelled "only in <lang>" group, so a French reader is never
-// handed an English page unlabelled. LOBBY.md is not embedded: it describes the
-// lobby.* vocabulary that was deleted (commit a3bc41a).
+// The index lists documents in the UI language first, the others under a labelled
+// "only in <lang>" group. LOBBY.md is not embedded: its lobby.* vocabulary is gone.
 const DOCS = [
   ['GUIDE', 'GUIDE.md', 'fr', { en: 'Getting started', fr: 'Démarrage' }],
   ['TROUBLESHOOTING', 'TROUBLESHOOTING.md', 'fr', { en: 'Troubleshooting', fr: 'Dépannage' }],
@@ -143,10 +141,8 @@ function build() {
     docs
   };
 
-  // The shared picker is an ES module (export line, no globals). Here it becomes
-  // one plain script: the export line is dropped and the module body is wrapped so
-  // its helpers (clamp, parseHex, ...) do not leak into the page. app.js reads it
-  // as window.EEM_CP.
+  // The shared picker is an ES module; here it becomes one wrapped plain script
+  // (no leaked helpers), read by app.js as window.EEM_CP.
   const cpSrc = read(path.join(ROOT, 'launcher', 'src', 'ui', 'components', 'colorpicker.js'));
   if (/^\s*import\s/m.test(cpSrc)) fail('colorpicker.js imports something: it cannot be inlined');
   const cpBody = cpSrc.replace(/^export\s*\{[^}]*\};?\s*$/m, '');
@@ -154,10 +150,8 @@ function build() {
   const cpJs = 'var EEM_CP = (function () {\n' + cpBody.trim() + '\nreturn { createColorPicker: createColorPicker, parseHex: parseHex, toHex: toHex };\n})();';
   const cpCss = read(path.join(ROOT, 'launcher', 'src', 'ui', 'components', 'colorpicker.css'));
 
-  // The command parser is ONE file shared with the launcher's browser console and the terminal
-  // program (launcher/src/ui/components/commands.js). It is a UMD module; here it gets a `module`
-  // to export into, and its leading doc comment is dropped (it names script tags and URLs the
-  // page's static scan rightly refuses to see anywhere in panel.html).
+  // The shared UMD command parser gets a `module` to export into. Its leading doc comment
+  // is dropped: it names script tags and URLs the page's static scan refuses.
   const cmdSrc = read(path.join(ROOT, 'launcher', 'src', 'ui', 'components', 'commands.js'));
   if (/^\s*(import|export)\s/m.test(cmdSrc)) fail('commands.js uses ES module syntax: it cannot be inlined');
   const cmdBody = cmdSrc.replace(/^\/\*[\s\S]*?\*\/\s*/, '');

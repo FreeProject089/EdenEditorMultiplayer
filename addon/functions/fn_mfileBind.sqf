@@ -1,17 +1,9 @@
-    // Mission files (0.4.8): tell the extension which saved mission folder to sync.
-    //
+    // Mission files: tell the extension which saved mission folder to sync.
     //   [] call EEM_fnc_mfileBind  ->  bool (true = a bind was asked)
-    //
-    // Called when a session.state arrives, after an Eden load / new / save, and by the watcher of
-    // init3DEN when the mission path changes. The extension does the checking: it accepts a folder
-    // only if it exists, is named <mission>.<world> and holds mission.sqm (getMissionPath first,
-    // then Documents\Arma 3[ - Other Profiles\<profile>]\{missions,mpmissions}). A joiner whose
-    // open mission is not the session's <name>.<world> stays unbound and the dock says which name
-    // to save as. mission.sqm itself is never synced: Eden rewrites it on every save and its
-    // content is already synced live as operations.
-    //
-    // UNMEASURED in the engine: what getMissionPath and missionName return inside Eden for a saved
-    // and for an unsaved mission. The raw values are logged first, on every call, for that reason.
+    // The extension validates the folder (exists, named <mission>.<world>, holds mission.sqm).
+    // mission.sqm itself is never synced: its content already travels live as ops.
+    // What getMissionPath / missionName return in Eden for saved and unsaved missions is not
+    // measured yet, so the raw values are logged on every call.
     private _path = "";
     private _name = "";
     private _world = "";

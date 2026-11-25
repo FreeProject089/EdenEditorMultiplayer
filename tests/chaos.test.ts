@@ -2,13 +2,10 @@
 // Chaos suite: latency, jitter, duplication, reordering and loss, driven
 // through a real TCP relay (tests/relay.ts) in front of the real server.
 //
-// Note on realism: over TCP, frame loss/reordering/duplication cannot happen
-// physically — the transport retransmits and preserves order. These knobs are
-// used to (a) exercise the client's gap buffer and dedupe with genuinely
-// reordered arrival, and (b) document the protocol's real boundary: the
-// protocol has NO repair/NACK path, so a lost op.broadcast stalls that client
-// forever. That matters because the Eden client is NOT a TCP stream — it polls
-// through callExtension (EEM_fnc_netPollTick), where gaps are plausible.
+// TCP itself never loses or reorders frames; the relay injects that to exercise
+// the client's gap buffer and dedupe, and to pin down the protocol boundary: there
+// is no repair/NACK path, so a lost op.broadcast stalls that client. That matters
+// because the Eden client polls through callExtension (EEM_fnc_netPollTick).
 const assert = require('assert');
 import type { Op, SimEdenLike } from '../server/src/types.ts';
 const { WsRelay, stats, resetStats }: {
@@ -118,8 +115,8 @@ async function test(port: number): Promise<string> {
 
   // ---- 3. Reordering (gap buffer) ------------------------------------------
   // No base delay, up to 120ms jitter: later frames routinely overtake earlier
-  // ones. We ASSERT that reordering actually happened, otherwise the test
-  // would be vacuous, then assert convergence via the gap buffer.
+  // ones. Reordering must actually happen (or the test proves nothing), then
+  // the gap buffer must converge.
   {
     resetStats();
     const relay = new WsRelay(NO_FAULT, { jitterMs: 120 });
@@ -142,8 +139,7 @@ async function test(port: number): Promise<string> {
     assert.ok(arrivedOutOfOrder, 'reordering: at least one client really saw ops arrive out of order');
     assert.ok(converged([A, B]), 'reordering: gap buffer reorders and both clients converge');
     assert.strictEqual(B.pending.size, 0, 'reordering: gap buffer fully drained');
-    // The relay's own counter agrees with what the client saw (it used to be
-    // computed against wall-clock delivery order and could never be non-zero).
+    // The relay's own counter agrees with what the client saw.
     assert.ok(stats.overtakes > 0, 'reordering: the relay counted real overtakes, got ' + stats.overtakes);
 
     A.close(); B.close();
@@ -151,11 +147,9 @@ async function test(port: number): Promise<string> {
   }
 
   // ---- 4. Loss: documented boundary, not a silent pass ----------------------
-  // The protocol has no repair path. A dropped op.broadcast leaves the client
-  // parked at lastApplied with the op stuck in `pending` — it does NOT
-  // converge, and it does NOT diverge destructively either (it simply stops).
-  // We assert the stall, then assert that re-delivering the op (what a repair
-  // mechanism would have to do) restores convergence.
+  // No repair path: a dropped op.broadcast parks the client at lastApplied with
+  // the op in `pending` (it stops, without diverging). Assert the stall, then
+  // that re-delivering the op restores convergence.
   {
     resetStats();
     const relay = new WsRelay(NO_FAULT, { dropEvery: 4 });

@@ -1,25 +1,12 @@
 'use strict';
-// The server console page, served at GET /admin/.
+// The server console page, served at GET /admin/. Self-contained: no external request.
 //
-// One self-contained document: no external request, no font file, no library.
-// The look is "ACETATE" - a dark chart table with map-paper sheets laid on it,
-// amber for what is live, stamp red for what destroys or fails, cyanotype blue
-// for information, pencil green for ok. Collaborators keep the grease-pencil
-// colour the server assigned them.
+// Written with String.raw so the script can hold regex backslashes undoubled; so no
+// backtick and no dollar-brace inside the template (strings are built with +).
 //
-// Written with String.raw so the client script can hold backslashes in regexes
-// without doubling them. That rules out two things inside the template: a
-// backtick and a dollar-brace. The script builds strings with + and never with
-// template literals for that reason.
-//
-// The view is chosen by the URL hash (#sessions, #clients, #git, #activity).
-// The in-game button opens /admin/#<view>, so viewFromHash is the contract
-// between the addon and this page. It is fenced by two marker comments so
-// tests/admin.test.ts can extract it and run it on its own.
-//
-// Layout: server-wide views (Sessions, Clients) first, then the two views that
-// need a selected session (Git, Activity). The session picker only shows on the
-// latter; the admin token field collapses to a chip once it is accepted.
+// The URL hash picks the view (#sessions, #clients, #git, #activity); the in-game
+// button opens /admin/#<view>. viewFromHash is fenced by VIEW-BEGIN/VIEW-END markers
+// so tests/admin.test.ts can extract and run it.
 
 const PAGE = String.raw`<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">

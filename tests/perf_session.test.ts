@@ -1,9 +1,7 @@
 'use strict';
 // Protocol-level performance: a 300-entity session replayed through the real
-// server must converge, with a deliberately loose floor (a budget tight enough
-// to catch a 5 % regression would fail on a slow CI box; this only catches an
-// order of magnitude). The 1000-entity run with real budgets is
-// `node bench/bench.mjs session`.
+// server must converge, with a loose floor that only catches an order of
+// magnitude (slow CI boxes). Real budgets: `node bench/bench.mjs session`.
 const assert = require('assert');
 import type { ReplayResultShape } from './perf_types.ts';
 const { replaySession }: { replaySession(port: number, o: { entities: number; moves: number }): Promise<ReplayResultShape> } = require('./perf_replay.ts');

@@ -1,9 +1,8 @@
     // Write one extension attribute received from the network.
     //   [entity, kind, key, value] call EEM_fnc_extWrite  ->  bool (true = written)
-    // key may carry the "x." wire prefix. Refused, loudly, when the name is not in
-    // the kind's spec, the value is not bounded/typed (fn_extValid), or it is code
-    // while EEM_allowInit is off. Written with set3DENAttribute, the call the
-    // Attributes dialog itself makes (its Cfg3DEN expression then applies it).
+    // key may carry the "x." wire prefix. Refused (and logged) when the name is not in
+    // the kind's spec, the value fails fn_extValid, or it is code while EEM_allowInit
+    // is off. set3DENAttribute is what the Attributes dialog itself calls.
     params ["_ent", "_kind", "_key", "_val"];
     if (!([_ent] call EEM_fnc_entAlive)) exitWith {
         diag_log text format ["[EEM] extWrite SKIP key=%1 (entity not live)", _key];

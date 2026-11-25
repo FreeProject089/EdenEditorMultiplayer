@@ -12,14 +12,9 @@ const MAX_LISTED = 200;
  *  generous: an author may leave a scene open for a long session. */
 const MAX_AGE_MS = 6 * 60 * 60 * 1000;
 
-/** Grace window for a session with nobody connected yet.
- *
- *  A host opens Eden, hits "Create lobby", and the host client is still
- *  completing its handshake. Without a grace window that lobby would be
- *  invisible to its own creator for a fraction of a second, and pressing
- *  "refresh" in the Join tab would show a lobby that had not existed one
- *  second earlier. It also covers the create-then-connect ordering that the
- *  launcher relies on. After the window, an empty lobby is hidden. */
+/** Grace window for a session with nobody connected yet: covers a host still
+ *  completing its handshake (and the launcher's create-then-connect order).
+ *  After it, an empty lobby is hidden. */
 const EMPTY_GRACE_MS = 60 * 1000;
 
 export interface LobbyQuery {
@@ -57,10 +52,8 @@ function hostVersion(session: SessionState): string {
 /**
  * Build the discovery list.
  *
- * SECURITY: this is the payload behind the Eden "Join" tab, so it must never
- * carry the join CODE. A code is the only credential a private lobby has;
- * publishing it would make the password check decorative. `hasPassword` is
- * published instead, which is what the UI needs to show a lock icon.
+ * Security: this feeds the public Join tab, so it never carries the join code
+ * (the only credential a private lobby has). `hasPassword` drives the lock icon.
  */
 function listLobbies(
   sessions: Iterable<SessionState>,
@@ -76,8 +69,6 @@ function listLobbies(
     if (mode === 'public' && s.settings.visibility !== 'public') continue;
     const players = connectedCount(s);
     const age = now - s.createdAt;
-    // Empty lobbies are hidden, except during the grace window that covers a
-    // host still completing its handshake. See EMPTY_GRACE_MS.
     if (hideEmpty && players === 0 && age > EMPTY_GRACE_MS) continue;
     if (age > MAX_AGE_MS && !q.ignoreAge) continue;
 
@@ -103,17 +94,14 @@ function listLobbies(
       requiredMods: (s.settings.requiredMods || []).map((m) => ({ ...m })),
       enforceMods: !!s.settings.enforceMods,
       eemVersion: hostVersion(s),
-      // The terrain, so "which map are we on" is answered in the lobby list
-      // instead of only after joining. Free-form: the client reported it, the
-      // server relays it, the launcher prettifies it.
+      // Terrain as reported by the client, relayed as is.
       map: s.settings.map || s.settings.world || '',
       world: s.settings.world || s.settings.map || '',
       branches: s.branches ? s.branches.size : 0
     });
   }
 
-  // Busiest first, then freshest. A stable tiebreak on sessionId keeps the
-  // list from reshuffling between two refreshes.
+  // Busiest first, then freshest; sessionId tiebreak keeps the order stable across refreshes.
   out.sort((a, b) => {
     if (b.players !== a.players) return b.players - a.players;
     if (b.createdAt !== a.createdAt) return b.createdAt - a.createdAt;

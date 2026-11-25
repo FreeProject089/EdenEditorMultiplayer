@@ -1,23 +1,12 @@
 'use strict';
 // @tier slow
-// Stress: room size, contention, and the four connection-quality scenarios at
-// FULL size. Slow tier: `node tests/run.ts --slow` (or --all).
+// Stress: room size, contention and the four connection-quality scenarios at full
+// size (slow tier: `node tests/run.ts --slow`). Every scenario must converge,
+// including bad-link once the link recovers.
 //
-// The question these answer is the one that decides whether EEM is usable at
-// all: at what room size does the server stop converging, and how does that move
-// when the people in the room are editing the SAME object, or the network is
-// bad, or there are a lot of them.
-//
-// The budgets below are MEASURED on a development machine, not designed. They
-// are deliberately loose - a budget that is tight enough to catch a regression
-// is also tight enough to fail on a slow CI box. What they are for is noticing a
-// change of order of magnitude, not a 5% difference; for that there is
-// bench/scenarios.mjs, which compares against the PREVIOUS run (median of
-// several samples, noise-aware).
-//
-// Every scenario asserts convergence, and the bad-link case is no exception:
-// it used to run 20 s, report converge=false and PASS. It now asserts that the
-// room converges once the link recovers, within a bound.
+// Budgets were measured on a development machine and kept loose on purpose: they
+// catch an order-of-magnitude change, not 5%. bench/scenarios.mjs does the fine
+// comparison against the previous run.
 const assert = require('assert');
 import type { LoadResult } from './load.ts';
 import type { ScenarioResult } from './scenarios.ts';
@@ -42,10 +31,9 @@ const { runScenario, buildScenarios, startEnv }: {
 } = require('./scenarios.ts');
 
 /**
- * Convergence budget per room size, in milliseconds, at contention 0.
- * Roughly ten times the cost measured when this was written (56 clients
- * converged in ~250-475 ms). Keyed off the SAME list the scenarios come from, so
- * adding a room size without a budget is a failure with a clear message.
+ * Convergence budget per room size (ms, contention 0): about ten times the
+ * measured cost (56 clients converge in ~250-475 ms). Keyed off the scenario
+ * list, so a room size without a budget fails with a clear message.
  */
 const CONVERGE_BUDGET_MS: Record<number, number> = { 4: 2000, 16: 4000, 32: 6000, 56: 10000 };
 
@@ -107,10 +95,9 @@ async function test(port: number): Promise<string> {
 
   // ---- 4. The four room shapes at full size --------------------------------
   // many-users-good (50 on a LAN), bad-link (300 ms + jitter + 5 % loss),
-  // mixed (good/avg/bad/awful tiers side by side) and flappy (reconnect
-  // storms). Each has its own verdict: convergence with the SERVER digest, no
-  // lost op, no duplicate op, bounded time. The bad-link and flappy ones need
-  // the recovery phase - and they FAIL if the room does not converge after it.
+  // mixed (good/avg/bad/awful tiers) and flappy (reconnect storms). Verdict:
+  // converges to the server digest, no lost or duplicate op, bounded time.
+  // bad-link and flappy must converge after their recovery phase.
   const env = await startEnv();
   try {
     for (const spec of buildScenarios('full')) {

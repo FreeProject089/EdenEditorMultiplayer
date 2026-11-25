@@ -1,14 +1,10 @@
-    // app.open  -  open the EEM desktop app (EEM.exe) from Eden.
-    //
+    // app.open: open the EEM desktop app (EEM.exe) from Eden.
     //   [] call EEM_fnc_openApp  ->  {ok:true, data:{how}} | {ok:false, error, message}
-    //   how = "app"       EEM.exe was found (@EEM\bin, the installer's folder) and started
-    //   how = "download"  it was not found: the default browser opens the download page
-    //
-    // The extension decides what to open from FIXED places (its own bin folder, the registry
-    // InstallDir written by the installer, %LOCALAPPDATA%\Programs\EEM) and one fixed URL
-    // constant (kEemDownloadUrl in eem_extension.cpp). SQF passes no argument, so nothing from the
-    // mission, the network or a player can reach ShellExecute.
-    // The extension is called directly, not through EEM_fnc_extCall: the answer is not a transport frame.
+    //   how = "app"       EEM.exe was found and started
+    //   how = "download"  not found: the browser opens the download page
+    // The extension picks the path and URL from fixed places; SQF passes no argument, so
+    // nothing from the mission, network or a player can reach ShellExecute.
+    // callExtension is used directly because the answer is not a transport frame.
     params [["_a", createHashMap, [createHashMap]]];
     private _rv = "EEM" callExtension ["app.open", []];
     private _raw = "";

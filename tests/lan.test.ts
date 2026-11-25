@@ -5,8 +5,8 @@ import type { WsClientLike, WsMessage } from '../server/src/types.ts';
 const { WsClient }: { WsClient: new () => WsClientLike } = require('./helpers.ts');
 const lan = require('../server/src/lan.ts');
 
-// Timeouts are ceilings, not waits: a passing run returns at once. 3 s was hit once on a loaded
-// windows-latest runner (performance run 38496483771) while the same test passed on Linux.
+// Timeouts are ceilings, not waits: a passing run returns at once. Kept generous for loaded
+// Windows CI runners.
 async function test(port: number): Promise<string> {
   // a listening client (no session) creates: reply must carry ok:true, then session.state
   const a = new WsClient();

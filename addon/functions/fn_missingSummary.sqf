@@ -1,10 +1,7 @@
-    // What is parked, for the panel (content.missing) and the toast (K2).
-    //
+    // What is parked, for the panel (content.missing) and the toast.
     //   [] call EEM_fnc_missingSummary  ->  {total, byMod:[{mod,count,classes}], items:[{uuid,kind,class,mod}]}
-    //
-    // byMod is sorted by count, largest first, and '' (unknown or vanilla host
-    // word) is reported as mod "" so the page can label it. items is capped at 200:
-    // a mission with 5000 missing props must not become a 5000-row frame.
+    // byMod is sorted largest first; an unknown or vanilla mod is reported as "".
+    // items is capped at 200 to keep the frame small.
     private _map = missionNamespace getVariable ["EEM_missing", createHashMap];
     private _cnt = createHashMap;
     private _cls = createHashMap;

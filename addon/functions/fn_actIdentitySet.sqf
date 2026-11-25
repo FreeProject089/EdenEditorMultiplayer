@@ -1,14 +1,9 @@
-    // K5 identity.set {name, color}
+    // Panel action `identity.set` {name, color}; at least one field is required.
     //   [args] call EEM_fnc_actIdentitySet  ->  {ok, data:{name, color}} | {ok:false, error, message}
-    //
-    // Both fields are optional but at least one must be present.
-    //   name   printable characters only, at most 32; an empty result is refused
-    //   color  '#rrggbb' or '#rrggbbaa' (K6), stored as that string in EEM_myColor
-    //          and in the profile, so it survives a restart
-    //
-    // Works offline (it only changes what this client will announce). When
-    // connected, the next presence frame (within 0.25 s) carries the new values;
-    // the server validates them again, the page is not a trust boundary.
+    //   name   printable characters only, at most 32, not empty
+    //   color  '#rrggbb' or '#rrggbbaa', kept in EEM_myColor and the profile
+    // Works offline. The next presence frame carries the new values, and the server
+    // validates them again.
     params [["_a", createHashMap, [createHashMap]]];
     private _hasName = ("name" in _a);
     private _hasColor = ("color" in _a);
@@ -48,7 +43,6 @@
         profileNamespace setVariable ["EEM_myColor", _hex];
     };
     saveProfileNamespace;
-    // Force the next presence tick to send, even if nothing else changed.
     missionNamespace setVariable ["EEM_presLast", []];
     missionNamespace setVariable ["EEM_presSentAt", -10];
     private _curName = call EEM_fnc_myName;

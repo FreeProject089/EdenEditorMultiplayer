@@ -1,12 +1,8 @@
-    // World selection screen: choose the intent's world and press Continue.
+    // Picks the intent's world on a terrain selection screen and presses Continue.
     //   [display, worldClass] call EEM_fnc_intentEdenPick  ->  true when Continue was pressed
-    // Used for the main-menu island screen (RscDisplaySelectIsland) and for the
-    // in-Eden "new scenario" screen (Display3DENNew, idd 316); both have the same
-    // controls (game configs, docs/3DEN_API_AUDIT.md "Read from the game configs"):
-    //   list      idc 101   (lbData of each row = the CfgWorlds class)
-    //   Continue  idc 1     (ctrlButtonOK / RscButtonMenuOK)
-    // The text scan below is only the fallback when idc 101 / 1 are missing.
-    // Kept apart from fn_intentEden: a problem here must not take the main step down.
+    // RscDisplaySelectIsland and Display3DENNew (idd 316) share list idc 101 (lbData = CfgWorlds
+    // class) and Continue idc 1; the text scan is a fallback when those are missing.
+    // A separate function so an error here cannot abort fn_intentEden.
     params ["_d", "_w"];
     private _want = toUpper (getText (configFile >> "CfgWorlds" >> _w >> "description"));
     private _wc = toUpper _w;

@@ -1,14 +1,12 @@
-    // Redo my most recently undone BATCH: every op of that action, in its
-    // original order, each as a fresh op (new id) that KEEPS its entity uuid,
-    // all sharing one new batch id.
+    // Redo this client's most recently undone batch: every op in its original order, each
+    // as a new op (new id) that keeps its entity uuid, all under one new batch id.
     private _redo = missionNamespace getVariable ["EEM_redoStack", []];
     if (_redo isEqualTo []) exitWith { systemChat ("[EEM] " + (["msg.nothingToRedo"] call EEM_fnc_tr)); };
     private _batchOps = _redo deleteAt ((count _redo) - 1);
     missionNamespace setVariable ["EEM_redoStack", _redo];
     private _newBatch = call EEM_fnc_newOpId;
-    // Undo/redo re-submissions must have their EFFECT applied when the server
-    // echoes them back (an own transform/attribute echo is otherwise skipped),
-    // and must not clear the redo stack they came from.
+    // Redo re-submissions must have their effect applied when the server echoes them
+    // (own transform/attribute echoes are otherwise skipped), and must not clear the redo stack.
     missionNamespace setVariable ["EEM_inRedo", true];
     {
         private _orig = _x;
@@ -21,15 +19,11 @@
         _op set ["baseRevision", missionNamespace getVariable ["EEM_lastApplied", 0]];
         _op set ["type", _orig get "type"];
         _op set ["batch", _newBatch];
-        _op set ["timestamp", floor diag_tickTime * 1000];
+        _op set ["timestamp", floor (diag_tickTime * 1000)];
         _op set ["payload", (_orig get "payload")];
-        // Preimage for a future undo of this redo = CURRENT state (post-undo).
-        //
-        // SHAPE MATTERS. dumpOfUuid returns [dump, catIndex]. invertOp reads the
-        // preimage as the bare dump [pos, rot, class, name, desc, init] for
-        // transform/attribute, and as [dump, catIndex] only for delete. Storing
-        // the pair for a transform made "undo the redo" write the whole pair as
-        // the position. Create has no preimage.
+        // Preimage for undoing this redo is the current (post-undo) state.
+        // dumpOfUuid returns [dump, catIndex]; invertOp expects the bare dump for
+        // transform/attribute and the pair only for delete. Create has no preimage.
         private _dc = [_orig get "entityId"] call EEM_fnc_dumpOfUuid;
         private _pre = [];
         private _rt = _orig get "type";
@@ -37,8 +31,7 @@
             if ((count _dc) >= 1) then { _pre = _dc select 0; };
         };
         if (_rt == "entity.delete") then { _pre = _dc; };
-        // A generic attribute ("a." key): the preimage is the CURRENT value of that
-        // property, read from the entity, in the ["a", value] shape invertOp expects.
+        // Generic "a." attribute: the preimage is its current value, as ["a", value].
         if (_rt == "entity.attribute") then {
             private _rk = (_orig get "payload") getOrDefault ["key", ""];
             if ((_rk isEqualType "") && {((_rk select [0, 2]) == "a.")}) then {

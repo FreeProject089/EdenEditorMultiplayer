@@ -1,12 +1,9 @@
-    // Build (do not send) one presence.update frame (K3).
-    //
+    // Build, without sending, one presence.update frame.
     //   [uuids, camera, editing] call EEM_fnc_presenceMsg  ->  HashMap
     //       camera  = [[x,y,z] ASL, [dx,dy,dz]]
     //       editing = uuid of the entity under edit, or "" (optional)
-    //
-    // Split from sendPresence so the SHAPE can be tested without a socket. Every
-    // field is kept small and well-formed here (selection <= 64 strings, name <= 32
-    // printable characters, colour '#rrggbb[aa]'); the server sanitises them again.
+    // Separate from sendPresence so the shape can be tested without a socket. Fields are
+    // bounded here (selection <= 64, name <= 32 printable chars); the server sanitises again.
     params [["_uuids", [], [[]]], ["_cam", [], [[]]], ["_editing", "", [""]]];
     private _color = [missionNamespace getVariable ["EEM_myColor", []]] call EEM_fnc_colorToHex;
     private _sel = _uuids select { _x isEqualType "" };

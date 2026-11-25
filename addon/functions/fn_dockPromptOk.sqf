@@ -1,4 +1,4 @@
-    // OK of the prompt: read the text, close, run the action.
+    // OK button of the text prompt: closes it and runs the pending action with the typed text.
     private _d = findDisplay 313832;
     if (isNull _d) exitWith { diag_log "[EEM] dockPromptOk: no prompt is open"; false };
     private _e = _d displayCtrl 313944;

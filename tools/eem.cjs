@@ -8,36 +8,24 @@
 //   eem join K7Q2MX                 eem restore latest --yes
 //   eem                             (no words: an interactive prompt with history and Tab)
 //
-// The command set, the parser, the help and the executor are launcher/src/ui/components/
-// commands.js: the SAME file the in-game panel and the launcher's browser console use.
-//
-// Two ways to reach the running things, and why the first is the default:
+// The command set, parser and help live in launcher/src/ui/components/commands.js, shared
+// with the launcher's browser console.
 //
 //   LAUNCHER (default)   http://127.0.0.1:8181, or --launcher / EEM_LAUNCHER.
-//       The launcher already holds what a command needs and a terminal should not: the
-//       server's address, the admin token, your name and colour, and the one writer of
-//       the "launch order" file that a running Eden polls every 5 seconds (that is how
-//       `host` and `join` reach the game that is already open, with no new channel into
-//       Arma). A terminal talks to it exactly as the launcher's own page does: loopback
-//       only, the per-process CSRF token read from the page, JSON bodies. The admin token
-//       never leaves the launcher, so this program never has it and cannot print it.
+//       Talks to it as its own page does (loopback, CSRF token from the page). The launcher
+//       keeps the admin token and writes the launch-order file Eden polls, which is how
+//       `host` and `join` reach an open game; this program never sees the token.
 //
-//   SERVER (--server URL or EEM_SERVER)   for a dedicated server with no launcher.
-//       Uses the server's admin HTTP API (the very routes the launcher maps). The token is
-//       read from the EEM_ADMIN_TOKEN environment variable ONLY: a command-line argument
-//       would sit in the process list. It is sent in the x-eem-admin header, never in a
-//       URL, never printed. `host` needs the launcher (nothing else can start a session
-//       from an open Eden); `join` places a listening client through /v1/client/join.
+//   SERVER (--server URL or EEM_SERVER)   a dedicated server with no launcher.
+//       Admin token from EEM_ADMIN_TOKEN only (an argument would show in the process list),
+//       sent in the x-eem-admin header, never in a URL, never printed. `host` needs the launcher.
 //
-// History as a file (these two read and write FILES, so they live here, not in the shared command table):
 //   eem export <session> [file] [--format json|md|html] [--yes]   the whole history of a session
 //   eem import <file> [--id NAME] [--title T]                      a new session from such a file
-// Both need the admin token (the launcher has it; with --server it is EEM_ADMIN_TOKEN).
+// These move files, so they live here rather than in the shared command table.
 //
-// Not available from a terminal, on purpose: connect, disconnect, leave, undo, redo. They act on
-// the client's own state inside Arma, and the only channel into the game is the order file,
-// which carries host / join / solo. A new channel would need new SQF that cannot be tested
-// without the game, so those five stay in the panel's command line (docs/GUIDE.md).
+// connect, disconnect, leave, undo and redo act on the client inside Arma, which this
+// program can only reach through the order file (host / join / solo).
 //
 // Exit codes: 0 done, 1 refused or failed, 2 bad command line, 3 nothing to talk to.
 

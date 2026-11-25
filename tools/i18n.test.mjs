@@ -3,20 +3,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 
-// The translations must not drift from the strings, from each other, or from the
-// call sites. Three ways that goes wrong, all of them silent:
-//
-//   * a key is used in SQF but absent from the table -> the player sees the raw
-//     key, or nothing;
-//   * a key exists in English and not in French -> the same, for one language
-//     only, so it is invisible unless you happen to be French;
-//   * a translation reorders or drops a %1 -> format[] raises, or worse, prints
-//     the wrong value into the right slot.
-//
-// The placeholder check compares SETS, so "%1 %2" and "%2 %1" compare equal and
-// reordering is allowed, while a missing placeholder is not. Comparing the raw
-// strings would have rejected a perfectly good reordering; comparing only the
-// count would have accepted "%1 %1".
+// Translations must match each other and the call sites: no key used but missing,
+// none in English only, no dropped placeholder. Placeholders compare as sets, so a
+// reordering passes and "%1 %1" does not.
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
@@ -74,9 +63,7 @@ t('placeholders match across languages', () => {
 });
 
 t('a translation may reorder placeholders but not drop one', () => {
-  // "%2 %1" is fine and idiomatic in French. "%1" alone is a bug. Checking only
-  // the count would let a dropped-and-doubled pair through; comparing sets does
-  // not, because a repeat is not in the set twice.
+  // Sets, not counts: a reordering is fine, a dropped-and-doubled pair is not.
   const fr = tables.fr || {};
   for (const [k, v] of Object.entries(tables.en)) {
     if (k.startsWith('$')) continue;
@@ -133,9 +120,7 @@ t('the SQF table contains every key SQF can ask for, and no launcher.* key', () 
 });
 
 t('every key used in the addon exists in the table', () => {
-  // The worklist, mechanically. A call to a key that does not exist renders the
-  // key itself to the player, which looks like a bug in the localisation rather
-  // than a missing entry, so this is the check that keeps them honest.
+  // A call to a missing key shows the raw key to the player.
   const dir = path.join(root, 'addon', 'functions');
   const missing = new Map();
   let used = 0;
@@ -156,9 +141,7 @@ t('every key used in the addon exists in the table', () => {
 });
 
 t('no user-visible string is still hardcoded in systemChat', () => {
-  // The autotest's own EEM-AT lines are excluded on purpose: they are read out
-  // of a log by whoever debugs the engine, and translating them would make the
-  // log harder to grep.
+  // EEM-AT lines are excluded: they stay English so the log can be grepped.
   const dir = path.join(root, 'addon', 'functions');
   const hard = [];
   for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.sqf'))) {
@@ -185,10 +168,7 @@ t('the launcher table matches the addon table', () => {
 const addonDir = path.join(root, 'addon');
 
 t('no key in the table is dead', () => {
-  // A key nothing reads is not free: it is a second place to update when the
-  // wording changes, and it inflates a coverage number as if it were live. The
-  // dialog redesign removed the developer-tool buttons and left 32 of them
-  // behind, describing controls that no longer exist.
+  // A key nothing reads is a second place to update when the wording changes.
   const haystack = [];
   for (const d of fs.readdirSync(addonDir)) {
     const p = path.join(addonDir, d);
@@ -198,26 +178,17 @@ t('no key in the table is dead', () => {
     }
   }
     haystack.push(fs.readFileSync(path.join(addonDir, 'config.cpp'), 'utf8'));
-    // The launcher reads its launcher.* keys from the browser, so its UI sources
-    // are consumers too. Without them every launcher key reads as dead.
+    // The launcher UI sources consume the launcher.* keys.
     const uiDir = path.join(root, 'launcher', 'src', 'ui');
     for (const f of fs.readdirSync(uiDir).filter((x) => /\.(js|html)$/.test(x))) {
       haystack.push(fs.readFileSync(path.join(uiDir, f), 'utf8'));
     }
-    // Keys consumed by another CHECK rather than by the addon. tools.addon is
-    // the version label and tools/version.test.mjs asserts its exact wording, so
-    // deleting it fails that test while this one calls it dead. Two checks
-    // disagreeing about a key is a hole in both, so the consumer is named here
-    // instead of the key being deleted to satisfy the cheaper one.
+    // Keys consumed by another check: tools/version.test.mjs asserts tools.addon.
     const BY_TESTS = new Set(['tools.addon']);
-    // Strings of the retired HTML window and its native fallback card. The table is generated
-    // from i18n/strings.json (shared with the launcher), so they are listed here instead of
-    // being deleted from under the launcher; drop them from strings.json at the next regeneration.
+    // Strings of the retired HTML window, still present in the shared i18n/strings.json.
     const RETIRED = (k) => k === 'action.close' || k === 'ui.title' || k === 'ui.tooltip' || k.startsWith('panel.fb.');
     const blob = haystack.join('\n');
-    // Keys built at runtime, `t('launcher.doc.' + n)`: the literal prefix is the
-    // reference. Derived from the sources, not listed, so a removed call site
-    // makes its keys dead again.
+    // Keys built at runtime, `t('launcher.doc.' + n)`: the literal prefix counts as the reference.
     const prefixes = [...blob.matchAll(/t\(\s*'([a-z]+(?:\.[A-Za-z]+)*\.)'\s*\+/g)].map((m) => m[1]);
     const dead = Object.keys(tables.en).filter((k) => !k.startsWith('$') && !BY_TESTS.has(k) && !RETIRED(k) && !blob.includes(k)
       && !prefixes.some((p) => k.startsWith(p)));
@@ -225,8 +196,7 @@ t('no key in the table is dead', () => {
 });
 
 t('the retired HTML window left no localisation helper behind', () => {
-  // fn_menuLocalize wrote labels into the old window's controls by idc. The native UI has
-  // plain English labels in config.cpp, so the helper must be gone, not dangling.
+  // The native UI has its labels in config.cpp; the old idc-based helper must stay gone.
   assert(!fs.existsSync(path.join(root, 'addon', 'functions', 'fn_menuLocalize.sqf')), 'fn_menuLocalize.sqf is back');
   const cfg = fs.readFileSync(path.join(addonDir, 'config.cpp'), 'utf8');
   assert(!/class\s+menuLocalize\b/.test(cfg), 'config.cpp still declares menuLocalize');

@@ -1,8 +1,5 @@
-    // K5 save.list {}   the local backups, newest first.
-    //
+    // save.list {}: the local backups, newest first, without their entities.
     //   [args] call EEM_fnc_saveList  ->  {ok, data:{backups:[{id, session, branch, revision, at, world, count, total}], name, folder}}
-    //
-    // The entities stay in the profile: the page only needs the rows.
     params [["_a", createHashMap, [createHashMap]]];
     private _list = [];
     private _rows = [];

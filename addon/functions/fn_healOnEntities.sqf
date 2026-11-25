@@ -1,9 +1,6 @@
-    // Desync auto-heal, step 3: the authoritative state of the divergent entities.
-    //
-    //   [_m] call EEM_fnc_healOnEntities     from sync.entities.page
-    //
-    // Applies each entity (healApplyEntity), then asks for the next chunk of up to
-    // 40, or finishes when none is left.
+    // Desync heal, step 3: the server's state of the divergent entities (sync.entities.page).
+    //   [_m] call EEM_fnc_healOnEntities
+    // Applies each entity, then asks for the next chunk of up to 40 or finishes.
     params [["_m", createHashMap, [createHashMap]]];
     private _st = missionNamespace getVariable ["EEM_heal", createHashMap];
     private _sid = missionNamespace getVariable ["EEM_sessionId", ""];

@@ -1,22 +1,13 @@
-    // Desync auto-heal, step 1: ask the server for its per-entity digests.
-    //
-    //   call EEM_fnc_healStart        called on sync.mismatch (fn_dispatchMsg)
-    //
-    // The whole flow, all additive protocol (v:1):
+    // Desync heal, step 1: ask the server for its per-entity digests (on sync.mismatch).
+    //   call EEM_fnc_healStart
+    // Flow:
     //   healStart      -> sync.digests {revision, offset, limit, attrs}
     //   healOnDigests  <- sync.digests.page {entries:[{id,d}], done}   (paged)
     //                  -> sync.entities {ids}   for the entities that differ only
     //   healOnEntities <- sync.entities.page {entities, absent}
-    //   healFinish     -> repairs through EEM_fnc_applySingle (capture is
-    //                     suspended there, so NOTHING echoes back to the server)
-    //                     and logs "[EEM] heal: N entities repaired".
-    //
-    // Never wipes the scenario: converged entities are not touched, and a local
-    // entity the server does not know is only deleted when this client has no op of
-    // its own on it (it may be a create still in flight).
-    //
-    // Rate limit: one heal per 30 s here (the server also refuses a second digest
-    // walk inside 5 s). A busy heal older than 25 s is abandoned and may restart.
+    //   healFinish     deletes extras; all repairs go through applySingle, so nothing echoes.
+    // Never wipes the scenario: converged entities are untouched, and a local-only entity
+    // with an own op is kept. One heal per 30 s; a busy heal older than 25 s is abandoned.
     private _now = diag_tickTime;
     private _st = missionNamespace getVariable ["EEM_heal", createHashMap];
     private _sid = missionNamespace getVariable ["EEM_sessionId", ""];

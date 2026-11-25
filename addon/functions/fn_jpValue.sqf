@@ -1,7 +1,7 @@
+    // JSON parser: read any value at the cursor; nil for null, malformed input or nesting over 16.
     params [["_depth", 0]];
-    // 16 levels: session.state -> snapshot -> state -> entities -> rec -> attrs
-    // -> array is already 7-8, so the old limit of 8 was one nested array away
-    // from failing a legitimate frame.
+    // A legitimate session.state already nests 7-8 levels
+    // (snapshot -> state -> entities -> rec -> attrs -> array), hence 16.
     if (_depth > 16) exitWith { nil };
     private _c = call EEM_fnc_jpPeek;
     if (_c == 123) exitWith { call EEM_fnc_jpNext; [(_depth + 1)] call EEM_fnc_jpObject; };

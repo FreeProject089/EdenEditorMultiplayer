@@ -1,20 +1,15 @@
+    // Route one decoded server message to its handler.
+    //   [message hashmap] call EEM_fnc_dispatchMsg
     params ["_m"];
-    if (!(_m isEqualType createHashMap)) exitWith {};
+    if (!(_m isEqualType createHashMap)) exitWith { diag_log text format ["[EEM] dispatchMsg: dropped a %1, not a message map", typeName _m]; false };
     private _kind = _m getOrDefault ["kind", ""];
-    // Contract C3: the in-game panel observes every decoded message. panelTap is
-    // owned by the panel and must stay cheap (it coalesces and forwards only the
-    // kinds it cares about); it is optional, so its absence is not an error.
-    // The resume secret arrives on the two handshake frames only. Kept BEFORE
-    // anything else looks at the message, and never logged.
-    // K1: the terrain check comes FIRST, before the resume store, the panel tap or
-    // the session-id bookkeeping in them. A session on another terrain must leave
-    // no trace here: not a session id, not a baseline, not a single applied op.
+    // The terrain check comes first: a session on another terrain must leave no trace,
+    // not even a session id stored by resumeStore or panelTap below.
     private _refused = false;
     private _detSt = false;
     if (_kind == "session.state") then {
         private _wc = [_m] call EEM_fnc_worldCheck;
-        // D1: the server accepted us DETACHED (we asked, on another terrain): no refusal, and
-        // nothing of the mission is applied (detachedEnter).
+        // Detached (we asked for it on another terrain): no refusal, nothing applied.
         _detSt = ((_m getOrDefault ["detached", false]) isEqualTo true);
         if ((!(_wc getOrDefault ["ok", true])) && {!_detSt}) then {
             _refused = true;
@@ -25,18 +20,17 @@
         };
     };
     if (_refused) exitWith { false };
+    // The resume secret arrives on these two handshake frames only; never logged.
     if ((_kind == "session.state") || {_kind == "session.created"}) then { [_m] call EEM_fnc_resumeStore; };
+    // The panel observes every message; panelTap is optional and must stay cheap.
     if (!isNil "EEM_fnc_panelTap") then { [_m] call EEM_fnc_panelTap; };
-    // The session settings carry the code gate (allowInit): applied on every frame that
-    // announces them, before any op of the same frame is looked at.
+    // Session settings (the allowInit code gate) apply before any op of the same frame.
     if (_kind in ["session.state", "session.created", "lobby.state"]) then { [_m] call EEM_fnc_applySessionSettings; };
     if (_kind == "session.state") then { [_m] call EEM_fnc_lastSessionNote; };
     switch (_kind) do {
         case "op.broadcast": {
             private _op = _m getOrDefault ["op", nil];
-            // Frames still in flight from a session this client refused (K1) or
-            // left are not applied: the server stops sending once it has seen the
-            // leave, but what was already on the wire has to be dropped here.
+            // Drop frames still in flight from a session this client refused or left.
             private _stale = false;
             if (!isNil "_op") then {
                 if (_op isEqualType createHashMap) then {
@@ -47,15 +41,12 @@
             if (_stale) then {
                 diag_log "[EEM] op.broadcast dropped: it belongs to a session this client refused";
             };
-            // K4: remember who did what, for the coalesced toast. Own ops are
-            // skipped inside.
+            // Remember who did what, for the coalesced toast (own ops skipped inside).
             if ((!isNil "_op") && {!_stale}) then { [_op, (_m getOrDefault ["by", createHashMap])] call EEM_fnc_activityNote; };
             if ((!isNil "_op") && {!_stale}) then {
                 private _box = missionNamespace getVariable ["EEM_inbox", []];
                 _box pushBack _op;
-                // Bounded: a drain that cannot keep up must not grow the inbox
-                // without limit. Dropping breaks the revision sequence, which the
-                // gap buffer notices and repairs with a resync.
+                // Bounded. Clearing breaks the revision sequence, so ask for a resync.
                 if ((count _box) > 5000) then {
                     diag_log text format ["[EEM] inbox overflow (%1 ops), cleared; a resync will refill it", count _box];
                     _box = [];
@@ -64,39 +55,21 @@
                 missionNamespace setVariable ["EEM_inbox", _box];
             };
         };
-        // "You are being put into this session." The browser decided; the game
-        // obeys. This is the whole point of the listen mode in fn_netConnect:
-        // the client is already on the wire, so a join needs no dialog and no
-        // user gesture inside Eden.
-        //
-        // via is checked, not trusted blindly: only the server may place a
-        // client. A relayed or replayed join.request from anywhere else is
-        // ignored rather than obeyed, because obeying one would mean a client
-        // could be moved into a session by something that is not the authority.
+        // The browser put this client into a session (listen mode, fn_netConnect), so the
+        // join needs no gesture in Eden. Only a request with via = "server" is obeyed:
+        // a relayed or replayed one must not move a client between sessions.
         case "join.request": {
             private _via = _m getOrDefault ["via", ""];
-            // Outside Eden there is no world to apply a session into: joining here
-            // would swallow the ops. Refuse and leave the client listening.
+            // Outside Eden the ops would have nowhere to go: stay listening.
             if (!is3DEN) then { _via = "no-eden"; };
             if (_via isEqualTo "server") then {
                 private _sid = _m getOrDefault ["sessionId", ""];
                 private _cd = _m getOrDefault ["code", ""];
                 if (_sid isEqualType "") then {
                     if (_sid != "") then {
-                        // Ask the server for the whole state, exactly as the
-                        // dialog used to. One code path for joining, whoever
-                        // asked for it: a second one here would be a second
-                        // set of things to forget on reconnect.
-                        // A different session: nothing the previous one left behind
-                        // (watermark, identity maps, undo stacks, baseline, seen ids,
-                        // queued ops) may leak into this one. since=lastApplied of the
-                        // old session used to make every op <= that revision look
-                        // stale in the new one.
-                        //
-                        // The SAME session (a page "join" of the room this client is
-                        // already in) is a reconnect, not a new session: keep the
-                        // watermark, baseline and identity maps so that edits made
-                        // meanwhile are still announced and the join carries since.
+                        // A different session starts clean: an old watermark would make
+                        // its ops look stale. The same session is a reconnect: keep the
+                        // watermark, baseline and identity maps so the join carries since.
                         private _curSid = missionNamespace getVariable ["EEM_sessionId", ""];
                         if (_curSid != _sid) then { ["session"] call EEM_fnc_resetSessionState; };
                         missionNamespace setVariable ["EEM_joined", false];
@@ -115,9 +88,7 @@
                 diag_log text format ["[EEM] join.request: via=%1 is not the server, ignored", _via];
             };
         };
-        // Refusal is logged, not chat: the browser asked, so the browser is
-        // where the answer belongs, and a systemChat line in Eden is the wrong
-        // place to explain a password that was wrong on the other screen.
+        // Logged, not shown in Eden: the browser asked, so the browser shows the answer.
         case "join.refused": {
             private _code2 = _m getOrDefault ["code", "?"];
             diag_log text format ["[EEM] join refused: %1", _code2];
@@ -125,7 +96,7 @@
         case "session.state";
         case "snapshot.state": {
             if (_detSt) then { [_m] call EEM_fnc_detachedEnter; } else { [_m] call EEM_fnc_onSessionState; };
-            // Mission files (0.4.8): bind the saved mission folder once the server has accepted us.
+            // Bind the saved mission folder once the server has accepted us.
             if ((_kind == "session.state") && {!_detSt}) then { [_m] call EEM_fnc_mfileOnJoin; };
         };
         case "presence.state": { [_m getOrDefault ["clients", []]] call EEM_fnc_onPresenceState; };
@@ -138,12 +109,11 @@
             diag_log text format ["[EEM] verify ok rev=%1", _m getOrDefault ["revision", 0]];
         };
         case "sync.mismatch": {
-            // Diverged: warn loudly, keep editing (gap-fill continues), offer
-            // restore — NEVER auto-wipe a live scenario.
+            // Diverged: warn and keep editing; never wipe a live scenario.
             systemChat ("[EEM] " + (["msg.desync"] call EEM_fnc_tr));
             diag_log text format ["[EEM] mismatch rev=%1 expected=%2", _m getOrDefault ["revision", -1], _m getOrDefault ["expected", "?"]];
             missionNamespace setVariable ["EEM_desyncAt", diag_tickTime];
-            // Auto-heal: repair only the entities that differ (never a wipe).
+            // Repair only the entities that differ.
             [] call EEM_fnc_healStart;
         };
         case "sync.digests.page": { [_m] call EEM_fnc_healOnDigests; };
@@ -171,41 +141,24 @@
             diag_log text format ["[EEM] snapshots: %1", _norm];
             systemChat (["msg.snapshotsKnown", count _norm] call EEM_fnc_tr);
         };
-        // ---- lobby discovery / hosting (three-tab dialog) ----------------
-        // Normalized to positional rows for the listbox: [title, host, players,
-        // max, hasPassword, eemVersion, sessionId]. The sessionId is kept
-        // out-of-band in a parallel array by fn_menuShowLobbies, because the
-        // listbox only carries display text.
         case "session.created": {
-            // An older server omits `ok` on session.created; absent means success (measured
-            // 2026-10-04: sid valid, ok=false). Only an explicit false is a refusal.
+            // An older server omits `ok`; only an explicit false is a refusal.
             private _ok = !((_m getOrDefault ["ok", true]) isEqualTo false);
-            private _d = findDisplay 313831;
-            if (isNull _d) exitWith {
-                private _sc = _m getOrDefault ["sessionId", "?"];
+            // fn_panelTap records the session and fn_dockTap shows the invite code; this only
+            // logs and notifies. A refused create is not announced as "in session".
+            private _sc = _m getOrDefault ["sessionId", "?"];
+            diag_log text format ["[EEM] session.created ok=%1 sid=%2 detail=%3", _ok, _sc, _m getOrDefault ["detail", ""]];
+            if (_ok) then {
                 private _st = ["msg.inSession", _sc] call EEM_fnc_tr;
                 [ "session", _st, _sc ] call EEM_fnc_stateNotify;
             };
-            private _res = controlNull;
-            if (!isNull _res) then {
-                if (_ok) then {
-                    _res ctrlSetTextColor [0.435, 0.749, 0.290, 1];
-                    _res ctrlSetText format ["session %1  -  code %2   (share this code)", _m getOrDefault ["sessionId", ""], _m getOrDefault ["code", ""]];
-                    missionNamespace setVariable ["EEM_menuSession", _m getOrDefault ["sessionId", ""]];
-                } else {
-                    _res ctrlSetTextColor [0.851, 0.380, 0.306, 1];
-                    _res ctrlSetText (_m getOrDefault ["detail", "create refused"]);
-                };
-            };
-            diag_log text format ["[EEM] session.created ok=%1 sid=%2", _ok, _m getOrDefault ["sessionId", ""]];
         };
 
         case "resync.required": { [] call EEM_fnc_requestSnapshot; };
-        // ---- Phase 12: git-like history (docs/BRANCHES.md) ----
+        // Branches (docs/BRANCHES.md).
         case "branch.state": {
-            // A branch handover carries that branch's WHOLE folded state, not
-            // a tail: the client is leaving whatever it was on, so a replay
-            // from `since` would be wrong. Rebuild exactly like a restore.
+            // A branch handover carries the whole folded state, not a tail:
+            // rebuild like a restore.
             private _bn = _m getOrDefault ["branch", "main"];
             private _bs = _m getOrDefault ["state", nil];
             if (isNil "_bs") then {
@@ -213,14 +166,9 @@
             } else {
                 diag_log text format ["[EEM] switching to branch %1 (rev %2)", _bn, _m getOrDefault ["revision", 0]];
                 systemChat (["msg.branchSwitched", _bn] call EEM_fnc_tr);
-                // restoreSnapshot wants a WRAPPER {state, revision}; the server
-                // sends the folded state itself under `state` and the revision at
-                // the top level. Passing the folded state straight through made
-                // restoreSnapshot find no `state` key and rebuild nothing, while
-                // the client still believed it was on the new branch. The restore
-                // is queued (drainInbox runs it unscheduled, where
-                // collect3DENHistory is allowed) and EEM_branch/EEM_lastSeq are
-                // set by restoreSnapshot only once it has actually run.
+                // restoreSnapshot wants a wrapper {state, revision, ...}, not the bare
+                // folded state. It is queued: drainInbox runs it unscheduled, where
+                // collect3DENHistory is allowed, and only then sets EEM_branch/EEM_lastSeq.
                 private _wrap = createHashMap;
                 _wrap set ["state", _bs];
                 _wrap set ["revision", _m getOrDefault ["revision", 0]];
@@ -242,7 +190,9 @@
         case "branch.merged": {
             private _mn = _m getOrDefault ["branch", "?"];
             private _mc = count (_m getOrDefault ["conflicts", []]);
-            systemChat (["msg.merged", _mn, _m getOrDefault ["applied", 0], if (_mc > 0) then { format [" — %1 conflict(s) resolved to main", _mc] } else { "" }] call EEM_fnc_tr);
+            private _mcTxt = "";
+            if (_mc > 0) then { _mcTxt = format [" — %1 conflict(s) resolved to main", _mc]; };
+            systemChat (["msg.merged", _mn, _m getOrDefault ["applied", 0], _mcTxt] call EEM_fnc_tr);
             diag_log text format ["[EEM] branch.merged %1 applied=%2 conflicts=%3 entities=%4", _mn, _m getOrDefault ["applied", 0], _mc, _m getOrDefault ["conflictedEntities", []]];
         };
         case "branch.mergeFailed": {
@@ -266,8 +216,7 @@
         };
         case "error": {
             diag_log text format ["[EEM] server error: %1 %2", _m getOrDefault ["code", "?"], _m getOrDefault ["detail", ""]];
-            // K1: the server refused the join before admitting us (world-mismatch).
-            // Say which terrain to open and which mods it needs, like worldRefuse.
+            // The server refused the join (world-mismatch): say which terrain and mods it needs.
             if ((_m getOrDefault ["code", ""]) isEqualTo "world-mismatch") then {
                 private _wce = [_m] call EEM_fnc_worldCheck;
                 private _wtxt = _wce getOrDefault ["message", (_m getOrDefault ["detail", "terrain mismatch"])];
@@ -275,8 +224,7 @@
                 missionNamespace setVariable ["EEM_joined", false];
                 missionNamespace setVariable ["EEM_sessionId", ""];
                 missionNamespace setVariable ["EEM_listening", true];
-                // D1: keep what is needed to answer "Stay here" (join again detached) or
-                // "Switch to <terrain>"; the dock shows both (EEM_SessSwitch / EEM_SessStay).
+                // Keep what the dock's "Stay here" (rejoin detached) and "Switch" buttons need.
                 private _lj = missionNamespace getVariable ["EEM_lastJoin", createHashMap];
                 private _wr = createHashMapFromArray [["world", _m getOrDefault ["world", ""]], ["have", worldName], ["message", _wtxt]];
                 if (_lj isEqualType createHashMap) then {
@@ -288,7 +236,7 @@
                 if (is3DEN) then { [_wtxt, 2] call BIS_fnc_3DENNotification; };
             };
         };
-        // Mission files (0.4.8): a summary from the extension (the transfers never reach SQF).
+        // Mission-file summary from the extension (transfers never reach SQF).
         case "mfile.note": { [_m] call EEM_fnc_mfileNote; };
         default {};
     };

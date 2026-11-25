@@ -1,12 +1,9 @@
     // Compact a server diff (diff.state) for the panel.
-    //
     //   [diff, from, to] call EEM_fnc_diffSummary
     //       -> {from, to, counts:{created,deleted,modified,...}, entries:[{entityId,change,fields}]}
-    //
-    // The server's diff carries the full before/after of every entity, which can be
-    // megabytes. The page needs to LIST what changed, so only the id, the kind of
-    // change and the names of the fields that differ are kept, capped at 200
-    // entries. `counts` is the server's own tally, passed through untouched.
+    // The server diff carries full before/after states (can be megabytes); the panel only
+    // lists changes, so keep id, change kind and field names, capped at 200 entries.
+    // `counts` is the server's own tally, passed through.
     params [["_df", createHashMap, [createHashMap]], ["_from", 0, [0]], ["_to", 0, [0]]];
     private _counts = _df getOrDefault ["counts", createHashMap];
     if !(_counts isEqualType createHashMap) then { _counts = createHashMap; };

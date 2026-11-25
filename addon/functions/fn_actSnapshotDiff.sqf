@@ -1,12 +1,10 @@
-    // K5 snapshot.diff {rev}
+    // Panel action `snapshot.diff` {rev}: diff between revision rev and the head of
+    // this client's branch.
     //   [args] call EEM_fnc_actSnapshotDiff
     //       -> {ok, data:{rev, pending:true}}                         first call: asked the server
     //       -> {ok, data:{rev, from, to, counts, entries:[...]}}     once the answer has arrived
-    //
-    // The diff is between revision `rev` and the head, on this client's branch
-    // (server side). The answer (diff.state) is summarised by fn_diffSummary into
-    // EEM_lastDiffSummary and pushed to the panel on the "diff.state" channel; a
-    // second call with the same rev returns it directly. entries is capped at 200.
+    // fn_diffSummary caches the answer in EEM_lastDiffSummary (at most 200 entries)
+    // and pushes it on the "diff.state" channel; a repeat call returns the cache.
     params [["_a", createHashMap, [createHashMap]]];
     private _g = [true] call EEM_fnc_actGuard;
     if (_g isEqualType createHashMap) exitWith { _g };

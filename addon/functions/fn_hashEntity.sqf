@@ -1,3 +1,5 @@
+    // Hash string and dump [pos, rot, class, name, description, init] of an Eden object.
+    //   [entity] call EEM_fnc_hashEntity  ->  [hashString, dump]
     params ["_entity"];
     private _edenId = get3DENEntityID _entity;
     private _pos = [_entity, "position", []] call EEM_fnc_attrOr;

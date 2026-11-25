@@ -1,6 +1,6 @@
-    // Cursor is just past the opening bracket. Returns the array, or nil when
-    // the input is malformed or truncated (see fn_jpObject for why the failure
-    // paths clear _ok instead of using exitWith inside the loop).
+    // JSON array; the cursor is just past the opening bracket.
+    // Returns the array, or nil when the input is malformed or truncated.
+    // Failures clear _ok instead of exitWith: see fn_jpObject.
     params ["_depth"];
     private _arr = [];
     private _c = call EEM_fnc_jpPeek;
@@ -8,8 +8,8 @@
     private _ok = true;
     private _done = false;
     while { _ok && !_done } do {
-        // Distinguish JSON null (consumes input, keep a nil hole) from
-        // malformed values (consumes nothing -> abort the whole parse).
+        // A nil that consumed input is JSON null (keep the hole); one that
+        // consumed nothing is a malformed value.
         private _posBefore = missionNamespace getVariable "EEM_jpPos";
         private _val = [_depth] call EEM_fnc_jpValue;
         private _posAfter = missionNamespace getVariable "EEM_jpPos";

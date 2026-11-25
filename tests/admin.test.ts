@@ -1,7 +1,6 @@
 'use strict';
-// Admin + HTTP surface: web console page must be REACHABLE (no redirect loop),
-// JSON API auth, session listing. Regression test for the /admin/ -> /admin/
-// 302 loop that made the console unreachable in a browser.
+// Admin + HTTP surface: the console page is reachable (no /admin/ redirect loop),
+// JSON API auth, session listing, and the views the web panel reads.
 const assert = require('assert');
 const http = require('http');
 const vm = require('vm');
@@ -57,8 +56,7 @@ async function test(port: number): Promise<string> {
   const A = new SimEden('cli_admin', 'sess_admin');
   await A.connect(port);
 
-  // The regression: '/admin/' must be SERVED (200 html), not redirected onto
-  // itself. Assert on a single hop, mirroring how a browser behaves.
+  // '/admin/' is served (200 html), not redirected onto itself. One hop, as a browser sees it.
   const page = await get(port, '/admin/');
   assert.strictEqual(page.status, 200, 'GET /admin/ must be 200, got ' + page.status + ' -> ' + page.location);
   assert.ok(/text\/html/.test(page.type), '/admin/ is html, got ' + page.type);
@@ -70,8 +68,8 @@ async function test(port: number): Promise<string> {
   assert.strictEqual(bare.location, '/admin/', 'redirect target is /admin/, got ' + bare.location);
   assert.notStrictEqual(bare.location, '/admin', 'redirect must not target itself');
 
-  // Public discovery endpoint. The key is `lobbies` (not `sessions`) since the
-  // discovery change, and the payload must never carry a join code.
+  // Public discovery endpoint: the key is `lobbies` (not `sessions`) and the payload
+  // never carries a join code.
   const list = await get(port, '/v1/sessions');
   assert.strictEqual(list.status, 200, '/v1/sessions is 200');
   const parsed = JSON.parse(list.body) as {
@@ -82,8 +80,7 @@ async function test(port: number): Promise<string> {
   const mine = parsed.lobbies.find((s) => s.sessionId === 'sess_admin');
   assert.ok(mine, 'joined session is listed');
   assert.strictEqual(mine && mine.players, 1, 'one connected player');
-  // SECURITY: the join code is the only credential a private lobby has, so the
-  // discovery payload must not publish it.
+  // The join code is a private lobby's only credential: discovery never publishes it.
   assert.ok(
     parsed.lobbies.every((l) => !('code' in l)),
     'discovery payload leaks a join code'
@@ -131,17 +128,10 @@ async function test(port: number): Promise<string> {
   assert.strictEqual(missing.status, 404, 'unknown path is 404, got ' + missing.status);
 
   // ---- the git view ----------------------------------------------------
-  // This route exists for the web panel, and the whole reason it reuses
-  // branchList/snapshotList instead of reshaping anything is that the browser
-  // and the Eden dialog must not be able to disagree. So the test asserts the
-  // agreement rather than the shape: if someone ever hand-rolls a second
-  // serialisation, this fails.
-  //
-  // The two wire replies are collected FIRST, then HTTP is asked. Interleaving
-  // them deadlocks: the HTTP call materialises the first snapshot, which
-  // broadcasts, and the client then has to drain a frame it did not ask for
-  // before its own reply shows up. Asking in one direction only keeps the
-  // assertion and the inbox independent.
+  // The route reuses branchList/snapshotList so the browser and Eden cannot disagree:
+  // the test asserts that agreement, not the shape.
+  // Wire replies are collected before HTTP is asked: the HTTP call materialises the first
+  // snapshot, which broadcasts, and interleaving would leave an unasked frame in the inbox.
   A.ws.send({ v: 1, kind: 'branch.list', sessionId: 'sess_admin' });
   A.ws.send({ v: 1, kind: 'snapshot.list', sessionId: 'sess_admin' });
   const overWire = await A.waitFor('branch.list', 5000);
@@ -161,13 +151,8 @@ async function test(port: number): Promise<string> {
   assert.ok(Array.isArray(g.snapshots) && g.snapshots.length > 0, 'git view lists snapshots');
   assert.ok(g.snapshots.every((s) => typeof s.digest === 'string' && s.digest.length > 0), 'every snapshot carries a digest');
 
-  // THE invariant. branch.list over the websocket is what the Eden GIT tab
-  // renders; this is what the browser renders. Same session, same moment.
-  //
-  // The non-emptiness assertions are load-bearing, not decoration. A
-  // deepStrictEqual between two empty lists passes, so without them this whole
-  // comparison would go green if both views broke in the same way - which is
-  // the failure mode it exists to catch.
+  // branch.list over the websocket (Eden) and the HTTP view (browser) must match.
+  // The non-emptiness checks matter: two empty lists compare equal.
   const wireNames = (overWire.branches as { name: string }[]).map((b) => b.name).sort();
   const httpNames = g.branches.map((b) => b.name).sort();
   const wireRevs = (wireSnaps.snapshots as { revision: number }[]).map((s) => s.revision);
@@ -183,23 +168,19 @@ async function test(port: number): Promise<string> {
     'the web view and the Eden view disagree about the snapshot list'
   );
 
-  // byBranch is a map, not a single "current": two people on main and one on a
-  // feature branch is a normal state and a single value would be a lie there.
+  // byBranch is a map, not a single "current": members can sit on different branches.
   assert.ok(g.byBranch && typeof g.byBranch === 'object', 'byBranch is an object');
   const where = new Set(Object.values(g.byBranch).flat());
   assert.ok(where.has('cli_admin'), 'byBranch places the client on a branch, got ' + JSON.stringify(g.byBranch));
   assert.ok(g.players.every((p) => typeof p.branch === 'string' && p.branch.length > 0), 'every player reports a branch');
 
-  // An unknown session is an error in the body, not a crash and not an empty
-  // list: "no branches" and "no such session" are different answers.
+  // An unknown session is an error, not an empty list: "no branches" and "no such
+  // session" are different answers.
   const ghost = JSON.parse((await get(port, '/admin/api/git?sessionId=nope')).body) as { error?: string };
   assert.strictEqual(ghost.error, 'unknown-session', 'unknown session is reported, not faked as empty');
 
   // ---- the activity feed ------------------------------------------------
-  // The one view Eden cannot offer: presence is drawn in 3D, and there is no
-  // scrollback anywhere, so "what changed and who did it" had no answer in the
-  // product. These ops go through the real submission path, so the feed is
-  // exercised on the same log the replay engine reads.
+  // Ops go through the real submission path, so the feed reads the same log as replay.
   const sid = 'sess_admin';
   const e1 = 'ent_act1';
   A.local(makeOp({ clientId: 'cli_admin', sessionId: sid, entityId: e1, type: 'entity.create', payload: { class: 'Land_CamoBox', position: [10, 0, 20] } }));
@@ -218,8 +199,7 @@ async function test(port: number): Promise<string> {
     presence: { clientId: string; name: string }[];
   };
   assert.ok(a.total >= 3, 'the feed counts the submitted ops, got ' + a.total);
-  // Newest first, because the reader is working and the latest action must be
-  // on screen without a scroll. Descending revisions is the assertion.
+  // Newest first: descending revisions.
   const revs = a.entries.map((e) => e.revision);
   assert.deepStrictEqual(revs.slice().sort((x, y) => y - x), revs, 'the feed must be newest first');
   assert.ok(revs.length <= 80, 'the feed honours its limit, got ' + revs.length);
@@ -241,10 +221,8 @@ async function test(port: number): Promise<string> {
   assert.ok(me!.ops >= 3, 'the author total counts their ops, got ' + me!.ops);
   assert.strictEqual(me!.entities, 1, 'one entity touched across three ops, got ' + me!.entities);
 
-  // presence: the same projection Eden receives, so a browser and a client
-  // cannot disagree about who is in the session. It has to be sent first:
-  // presence is opt-in per client, and an empty array is the honest answer for
-  // a client that has never reported one.
+  // presence: the same projection Eden receives. It is opt-in per client, so a client
+  // that never reported one is absent.
   assert.deepStrictEqual(a.presence, [], 'a client that never reported presence is absent, not invented');
   A.presence([e1], { x: 5, y: 0, z: 6 });
   await new Promise((r) => setTimeout(r, 300));
@@ -259,17 +237,9 @@ async function test(port: number): Promise<string> {
   assert.strictEqual(actGhost.error, 'unknown-session', 'activity reports an unknown session');
 
   // ---- the map a lobby is on -------------------------------------------
-  // "Which map are we on" was answerable nowhere: the discovery payload had no
-  // terrain, so a joiner found out by joining and loading. The field is a
-  // bounded free string relayed from the host's client, deliberately not a
-  // whitelist, because a CUP map is a valid answer and a whitelist would reject
-  // exactly the custom terrain this exists to identify.
-  //
-  // Sent with lobby.settings, not lobby.create, because create does not persist
-  // the settings object at all - measured here, and it is a pre-existing gap,
-  // not something this route introduced. The client re-sends on every lobby
-  // refresh, so the value lands either way; a lobby that exists but was never
-  // refreshed reports "" and shows no map rather than a wrong one.
+  // The terrain is a bounded free string from the host's client, not a whitelist: a
+  // custom (e.g. CUP) map is a valid answer. Sent with lobby.settings because
+  // lobby.create does not persist the settings object.
   A.ws.send({ v: 1, kind: 'lobby.settings', sessionId: sid, settings: { map: 'Tanoa' } });
   await new Promise((r) => setTimeout(r, 250));
   const withMap = JSON.parse((await get(port, '/v1/sessions')).body) as { lobbies: { sessionId: string; map?: string }[] };
@@ -277,10 +247,7 @@ async function test(port: number): Promise<string> {
   assert.ok(mapLobby, 'the session is discoverable');
   assert.strictEqual(mapLobby!.map, 'Tanoa', 'the terrain is published, got ' + JSON.stringify(mapLobby!.map));
 
-  // Bounded and stripped, not rejected. A name with control characters is a
-  // real risk in a list that every client renders; a name with an accent is a
-  // real terrain, and dropping the whole field over one would put us back to
-  // showing nothing.
+  // Bounded and stripped, not rejected: control characters go, accents stay.
   A.ws.send({ v: 1, kind: 'lobby.settings', sessionId: sid, settings: { map: 'Liv\u00f3nia' } });
   await new Promise((r) => setTimeout(r, 250));
   const accented = JSON.parse((await get(port, '/v1/sessions')).body) as { lobbies: { sessionId: string; map?: string }[] };
@@ -292,10 +259,8 @@ async function test(port: number): Promise<string> {
   assert.strictEqual(bounded.lobbies.find((l) => l.sessionId === sid)!.map!.length, 64, 'the terrain is bounded at 64, got ' + bounded.lobbies.find((l) => l.sessionId === sid)!.map!.length);
 
   // ---- ui.open: the button that gets you out of the engine --------------
-  // Eden cannot render HTML, so the full interface opens in the OS browser
-  // instead. The chain is addon -> server -> launcher -> browser, and this
-  // tests the middle of it: the request is queued, the client is told, and the
-  // launcher can read it with a cursor.
+  // Chain addon -> server -> launcher -> browser; this tests the middle: the request is
+  // queued, the client is told, and the launcher reads it with a cursor.
   const uiEmpty = JSON.parse((await get(port, '/v1/ui?since=0')).body) as { events: unknown[] };
   assert.deepStrictEqual(uiEmpty.events, [], 'no ui event before one is asked for');
 
@@ -308,9 +273,8 @@ async function test(port: number): Promise<string> {
   assert.strictEqual(uiOnce.events[0].view, 'git', 'the view is recorded');
   assert.strictEqual(uiOnce.events[0].sessionId, sid, 'the session is recorded');
 
-  // The launcher polls with a cursor, so a second read must not repeat what it
-  // already saw. A queue that ignores `since` opens a browser window on every
-  // poll, which is the kind of bug that only shows up as annoyance.
+  // A second read with the cursor repeats nothing; ignoring `since` would open a
+  // browser window on every poll.
   const uiCursor = JSON.parse((await get(port, '/v1/ui?since=' + uiOnce.events[0].seq)).body) as { events: unknown[] };
   assert.deepStrictEqual(uiCursor.events, [], 'since= is honoured, an event is delivered once');
 
@@ -324,10 +288,7 @@ async function test(port: number): Promise<string> {
   assert.strictEqual(lastView, 'git', 'a rejected view falls back to the default');
 
   // ---- joining over HTTP ------------------------------------------------
-  // There was no join route. The launcher posted its joins to /v1/session, which
-  // only creates, so joining by code silently made a brand new empty session and
-  // joining a lobby from the list answered `session-exists`. Two broken paths
-  // that both looked like flaky networking.
+  // /v1/join resolves a code or an id; /v1/session only creates.
   const made = JSON.parse((await post(port, '/v1/session', { sessionId: 'sess_join', settings: { title: 'ops' } })).body) as {
     sessionId: string; code: string;
   };
@@ -341,9 +302,7 @@ async function test(port: number): Promise<string> {
   const byId = JSON.parse((await post(port, '/v1/join', { sessionId: 'sess_join' })).body) as { ok: boolean; sessionId: string };
   assert.strictEqual(byId.ok, true, 'joining a lobby by id works, got ' + JSON.stringify(byId));
 
-  // A bad code is refused with a reason, and - the part that matters - it does
-  // NOT create anything. Creating a session on a failed join is what made the
-  // old path so confusing: the user got a code back and a room with nobody in it.
+  // A bad code is refused with a reason and creates nothing.
   const before = JSON.parse((await get(port, '/v1/sessions')).body) as { lobbies: unknown[] };
   const bad = JSON.parse((await post(port, '/v1/join', { code: 'ZZZZZZ' })).body) as { error: string };
   assert.strictEqual(bad.error, 'bad-code', 'a wrong code is refused, got ' + JSON.stringify(bad));
@@ -351,24 +310,15 @@ async function test(port: number): Promise<string> {
   assert.strictEqual(after.lobbies.length, before.lobbies.length, 'a refused join creates no session');
 
   // ---- putting a client into a session from the browser ----------------
-  // This is the message that makes the web interface the front door. Eden has
-  // no webview, so the browser holds the lists; but a client has to JOIN from
-  // inside the game, because that is where collect3DENHistory and the 3DEN
-  // world live. So the browser decides and the addon obeys.
-  //
-  // Routed by clientId, and that is not a detail: peer.sessionId is null for a
-  // client that is connected and browsing, so a join addressed to the session
-  // would reach nobody - the whole set of clients in a session is, by
-  // definition, the set that is not in it.
+  // The browser decides, the addon joins from inside the game. Routed by clientId:
+  // a connected client that is still browsing has no sessionId to address.
   A.ws.send({ v: 1, kind: 'client.join', clientId: 'cli_admin', code: made.code });
   const asked = await A.waitFor('join.request', 4000);
   assert.strictEqual(asked.sessionId, 'sess_join', 'the client is told which session to join, got ' + asked.sessionId);
   assert.strictEqual(asked.via, 'server', 'the join is issued by the server, not by the asker');
   assert.strictEqual(asked.forClientId, 'cli_admin', 'the request names the client it is for');
 
-  // The admission check runs server-side, before the client is told anything. A
-  // client that honoured a join the server had not vetted would be a client
-  // that can be talked into a password-protected session.
+  // Admission is checked server-side before the client is told anything.
   const wrongSession = new Promise((resolve) => setTimeout(resolve, 400));
   A.ws.send({ v: 1, kind: 'client.join', clientId: 'cli_admin', code: 'ZZZZZZ' });
   await wrongSession;
@@ -378,21 +328,15 @@ async function test(port: number): Promise<string> {
   assert.strictEqual(noSuch.error, 'unknown-client', 'joining a client that is not connected is refused, got ' + JSON.stringify(noSuch));
 
   // ---- the clients you can place ----------------------------------------
-  // A client in listen mode is in NO session, so it is in no session's presence
-  // list: the set of clients in a session is by definition the set that is not
-  // listening. That is why this list cannot be derived from the presence data
-  // the browser already had - the one client you need to see is the one that
-  // data cannot show.
+  // A listening client is in no session, so no presence list shows it: this list
+  // cannot be derived from presence.
   const clientsRes = JSON.parse((await get(port, '/admin/api/clients')).body) as {
     clients: { clientId: string; sessionId: string; listening: boolean }[];
   };
   const mine2 = clientsRes.clients.find((c) => c.clientId === 'cli_admin');
   assert.ok(mine2, 'the connected client is listed, got ' + JSON.stringify(clientsRes.clients));
-  // A is in sess_admin, its own session, and never actually joined sess_join -
-  // the client.join test sent a join.request and this client answered nothing.
-  // So the invariant is "placed somewhere, therefore not listening", not a
-  // particular session id. Asserting sess_join here would be asserting that a
-  // test client behaves like a real one.
+  // A never answered the join.request above, so it is still in sess_admin: the check is
+  // "placed somewhere, therefore not listening", not a particular session id.
   assert.strictEqual(mine2!.listening, false, 'a client that holds a session is not reported as listening');
   assert.ok(typeof mine2!.sessionId === 'string' && mine2!.sessionId.length > 0,
     'and it reports the session it holds, got ' + JSON.stringify(mine2!.sessionId));
@@ -423,7 +367,7 @@ async function test(port: number): Promise<string> {
 
   // ---- a session member reads without the admin token -------------------
   // The join code is what a player already holds. With an admin token set, the
-  // read-only views of ONE session open to that code; everything else does not.
+  // read-only views of one session open to that code; everything else does not.
   const tdir = path.join(__dirname, '.tmp-data-admin-member');
   fs.rmSync(tdir, { recursive: true, force: true });
   const tsrv = createServer({ dataDir: tdir, adminToken: 'tok-console' });
@@ -444,7 +388,7 @@ async function test(port: number): Promise<string> {
     assert.strictEqual(who.session && who.session.sessionId, 'sess_member', 'a code resolves to its session');
     assert.strictEqual((await get(tp, '/admin/api/export?sessionId=sess_member&format=json')).status, 403, 'no credential: export is refused');
     assert.strictEqual((await get(tp, '/admin/api/export?sessionId=sess_member&format=json', codeH)).status, 200, 'a member code downloads the export');
-    // A code opens ITS session only, and reads nothing else.
+    // A code opens its own session only, and reads nothing else.
     await post(tp, '/v1/session', { sessionId: 'sess_other', settings: {} });
     assert.strictEqual((await get(tp, '/admin/api/git?sessionId=sess_other', codeH)).status, 403, 'a code does not open another session');
     for (const p2 of ['/admin/api/overview', '/admin/api/clients', '/admin/api/log?since=0']) {

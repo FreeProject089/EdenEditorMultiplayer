@@ -1,3 +1,4 @@
+    // JSON parser: read a number at the cursor, nil when there is none.
     private _a = missionNamespace getVariable "EEM_jp";
     private _p = missionNamespace getVariable "EEM_jpPos";
     private _start = _p;

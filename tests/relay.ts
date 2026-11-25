@@ -1,24 +1,10 @@
 'use strict';
-// Fault-injecting WebSocket relay for the chaos, stress and scenario suites.
-//
-// Sits at the TCP level between a test client and the real server:
-//
-//   client  <--TCP-->  WsRelay  <--TCP-->  EEM server
-//
-// The HTTP upgrade is forwarded verbatim (same Sec-WebSocket-Key both ways, so
-// the 101 response is byte-identical and needs no re-signing). After the
-// handshake the relay splits each direction into whole WebSocket frames and
-// schedules them independently, which is what makes it possible to add
-// latency, jitter (=> genuine reordering), loss, duplication, bandwidth limits
-// and hard disconnects.
-//
-// One relay = one link = one client. A scenario gives every simulated user its
-// own relay and its own profile (see PROFILES), which is how mixed connection
-// quality is expressed.
-//
-// Frames are forwarded as RAW BYTES: client->server frames stay masked (the
-// server accepts any mask), server->client frames stay unmasked. The payload
-// is only unmasked+JSON.parsed when a kind-aware drop rule needs the 'kind'.
+// Fault-injecting TCP relay (client <-> WsRelay <-> EEM server) for the chaos, stress and
+// scenario suites. The upgrade is forwarded verbatim (same Sec-WebSocket-Key, so the 101 stays
+// valid); then each direction is split into whole frames and scheduled independently for
+// latency, jitter (real reordering), loss, duplication, bandwidth limits and hard cuts.
+// One relay = one link = one client. Frames travel as raw bytes (client frames stay masked);
+// a payload is only unmasked and parsed when a kind-aware drop rule needs its 'kind'.
 import type { Server, Socket } from 'net';
 const net: typeof import('net') = require('net');
 

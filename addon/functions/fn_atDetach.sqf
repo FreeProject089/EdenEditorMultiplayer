@@ -1,5 +1,5 @@
-    // AT80-AT84: detached join (D1), "Open Eden at start" (pure plan), toolbar icons shipped.
-    // No network, nothing sent: the session variables are saved first and restored at the end.
+    // Autotest cases AT80-AT82: detached join, "Open Eden at start" plan, toolbar icons in the PBO.
+    // Nothing is sent; the session variables are saved first and restored afterwards.
     private _svJ = missionNamespace getVariable ["EEM_joined", false];
     private _svS = missionNamespace getVariable ["EEM_sessionId", ""];
     private _svD = missionNamespace getVariable ["EEM_detached", false];

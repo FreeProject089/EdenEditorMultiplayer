@@ -1,22 +1,15 @@
     // Generic attribute capture: diff the attributes of the entities most likely to
     // have changed against EEM_genBase and return the entity.attribute ops.
-    //
     //   call EEM_fnc_genCapture  ->  [op, ...]     (the caller sends them)
-    //
-    // Reading every attribute of every entity on every tick would cost hundreds of
-    // get3DENAttribute calls per entity, so a pass looks at:
-    //   1. the SELECTED entities (an Attributes dialog edit is always on a selection);
-    //   2. entities never read yet (a join, a mission load): their current values are
-    //      ADOPTED as the baseline without being announced, a few at a time within a
-    //      time budget, so an existing mission is not flooded onto the server;
-    //   3. a rotating slice of the rest (EEM_genSlice per pass), which catches edits made
-    //      by script or by a mod and keeps the whole mission re-read within a few passes.
-    // A value that differs from genBase becomes one op keyed "a." + property; a property
-    // that disappeared is not representable as a set and is skipped (like the "[] means
-    // absent" rule of the dump). Entities created locally are recorded by genForCreate and
-    // remote applies refresh their key in genWrite, so neither is sent back.
-    // Cost per pass is logged by the caller through perfNote("capture"); tuning knobs:
-    // EEM_genOn, EEM_genSlice (12), EEM_genBudgetSec (0.02), EEM_genMaxOps (60).
+    // Reading everything every tick is too expensive, so a pass looks at:
+    //   1. the selected entities (an Attributes dialog edit is always on a selection);
+    //   2. entities never read yet: their values are adopted as baseline without being
+    //      sent, a few per pass, so an existing mission is not flooded onto the server;
+    //   3. a rotating slice of the rest, to catch edits made by scripts or mods.
+    // A changed value becomes one op keyed "a." + property; a property that disappeared
+    // cannot be expressed as a set and is skipped. genForCreate and genWrite keep local
+    // creates and remote applies from being sent back.
+    // Knobs: EEM_genOn, EEM_genSlice (12), EEM_genBudgetSec (0.02), EEM_genMaxOps (60).
     private _ops = [];
     if (!is3DEN) exitWith { _ops };
     if (!(missionNamespace getVariable ["EEM_genOn", true])) exitWith { _ops };
@@ -44,7 +37,7 @@
         };
     } forEach ["Object", "Trigger", "Logic", "Waypoint", "Marker", "Group"];
 
-    // 2. Never read yet, then 3. a rotating slice. Both are budgeted.
+    // 2. Never read yet, then 3. the rotating slice. Both are budgeted.
     private _rest = [];
     {
         if (!((_y select 0) in _gb)) then {
@@ -54,13 +47,10 @@
     } forEach _base;
     private _keys = keys _base;
     private _n = count _keys;
-    // SWEEP. An Eden history event (OnHistoryChange, OnUndo, OnRedo: an Attributes
-    // dialog OK, an Arsenal / garage close, a paste, Ctrl+Z) arms EEM_genSweepLeft with the
-    // number of entities. While it is above zero the slice is wide (EEM_genSweepSlice,
-    // 40) and the pass re-arms the capture timer, so within a few frames EVERY entity has
-    // been re-read, not only the selected ones. Measured 2026-10-20: an undo changes an
-    // entity that is no longer selected, and the 12-entity rotating slice needed many
-    // passes (each only after another history event) to reach it.
+    // Sweep: an Eden history event (attribute dialog OK, Arsenal close, paste, undo) sets
+    // EEM_genSweepLeft to the entity count. While it is above zero the slice is wide and
+    // the pass re-arms itself, so every entity is re-read within a few frames; an undo
+    // often changes an entity that is no longer selected.
     private _sweepLeft = missionNamespace getVariable ["EEM_genSweepLeft", 0];
     private _sl = _slice;
     if (_sweepLeft > 0) then { _sl = (missionNamespace getVariable ["EEM_genSweepSlice", 40]) max _slice; };
@@ -100,8 +90,8 @@
                             private _same = false;
                             if (!isNil "_ov") then { _same = (_ov isEqualTo _pv); };
                             if (!_same) then {
-                                // The previous value rides along as the undo preimage; a
-                                // property that had none cannot be inverted (fn_invertOp).
+                                // The previous value rides along as the undo preimage
+                                // (fn_invertOp); without one the op cannot be inverted.
                                 if (isNil "_ov") then {
                                     _ops pushBack ([_uuid, ("a." + _pk), _pv] call EEM_fnc_makeAttrOp);
                                 } else {
@@ -117,8 +107,8 @@
         };
         if ((count _ops) >= _maxOps) then { break; };
     } forEach (_first + _rest);
-    // The cursor moves only past the slice entries that were really read, so a pass cut
-    // short by the budget does not skip the rest of its slice.
+    // Advance the cursor only past slice entries really read, so a pass cut short by
+    // the budget does not skip the rest of its slice.
     if (_n > 0) then {
         private _skipped = 0;
         { if (!(_x in _doneKeys)) then { _skipped = _skipped + 1; }; } forEach _sliceKeys;
@@ -128,15 +118,13 @@
             _sweepLeft = _sweepLeft - (_adv max 1);
             if (_sweepLeft < 0) then { _sweepLeft = 0; };
             missionNamespace setVariable ["EEM_genSweepLeft", _sweepLeft];
-            // More to read: keep the capture trigger armed (consumed by captureTick).
+            // More to read: keep the capture trigger armed.
             if (_sweepLeft > 0) then { missionNamespace setVariable ["EEM_captureTimer", diag_tickTime]; };
         };
     };
-    // ADOPTION. Entities never read yet are adopted a few per pass (budget above). While some
-    // remain, keep the capture trigger armed so adoption finishes within seconds instead of
-    // waiting for unrelated history events (an entity edited before its first read would have
-    // that edit adopted as baseline and lost). Bounded: 400 passes, reset by the next history
-    // event (captureOnHistory), so an entity that can never be read cannot spin forever.
+    // Adoption: while unread entities remain, keep the trigger armed so adoption finishes
+    // in seconds (an edit made before the first read would be adopted and lost). Capped at
+    // 400 passes, reset by the next history event, so an unreadable entity cannot spin forever.
     private _more = false;
     {
         if ((!_more) && {!((_y select 0) in _gb)}) then { _more = true; };

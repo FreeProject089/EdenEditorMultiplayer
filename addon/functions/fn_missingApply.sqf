@@ -1,12 +1,7 @@
-    // Fold a later op into the parked record of an entity that has no Eden
-    // counterpart yet (K2).
-    //
+    // Fold a later op into the parked record of an entity with no Eden counterpart yet.
     //   [type, uuid, payload] call EEM_fnc_missingApply  ->  true when applied
-    //
-    // Called from applyDispatch, at execution time, for every non-create op whose
-    // uuid is parked. Same allowlist as the live path (attrAllowed): a parked
-    // record must not hold a value the live path would have refused, or
-    // materialising it later would smuggle that value in.
+    // Same allowlist as the live path (attrAllowed): otherwise materialising the record
+    // later would smuggle in a value the live path refuses.
     params [["_type", "", [""]], ["_uuid", "", [""]], ["_payload", createHashMap, [createHashMap]]];
     private _map = missionNamespace getVariable ["EEM_missing", createHashMap];
     private _rec = _map getOrDefault [_uuid, nil];
@@ -17,7 +12,7 @@
     private _done = true;
     switch (_type) do {
         case "entity.delete": {
-            // A REMOTE delete: someone removed it for everybody, so the record goes too.
+            // A remote delete removed it for everybody, so the record goes too.
             [_uuid] call EEM_fnc_missingDrop;
         };
         case "entity.transform": {
@@ -46,11 +41,9 @@
                         diag_log text format ["[EEM] missingApply: %1 attribute %2 without a value, ignored", _uuid, _key];
                         _done = false;
                     } else {
-                        // 0.4.4: generic ("a.") and extension ("x.") attributes are kept in the record
-                        // too (they were refused here, so a parked entity materialised without them).
-                        // They are only STORED: the real gates (spec, bounds, code gate) run when the
-                        // record is materialised through applyCreate (genWrite / extWrite), and the
-                        // plain bounds are checked here so a parked record cannot grow without limit.
+                        // "a." / "x." attributes are only stored: the real gates run when the record
+                        // is materialised through applyCreate. Bounds are checked here so a parked
+                        // record cannot grow without limit.
                         if ((_key select [0, 2]) in ["a.", "x."]) then {
                             private _isCodeK = [_key] call EEM_fnc_isCodeKey;
                             private _okV = [_val] call EEM_fnc_genValid;
@@ -69,11 +62,30 @@
             };
         };
         case "entity.type": {
+            // The three forms of fn_applyType. A waypoint's type is its class, as in the server
+            // fold; for an object or a logic the class is what create3DENEntity is given.
             private _ot = _payload getOrDefault ["objectType", nil];
+            private _lt = _payload getOrDefault ["logicType", nil];
+            private _wt = _payload getOrDefault ["waypointType", nil];
+            private _rk = _rec getOrDefault ["kind", "Object"];
+            private _nc = "";
             if (!isNil "_ot") then {
-                if ((_ot isEqualType "") && {_ot != ""}) then { _rec set ["class", _ot]; };
+                // applyType cannot resolve a waypoint for an objectType, and the server fold ignores it too.
+                if ((_ot isEqualType "") && {_ot != ""} && {_rk != "Waypoint"}) then { _nc = _ot; };
             };
-            diag_log text format ["[EEM] missingApply: %1 type change recorded (class now %2)", _uuid, _rec getOrDefault ["class", ""]];
+            if (!isNil "_lt") then {
+                if ((_lt isEqualType "") && {_lt != ""} && {_rk == "Logic"}) then { _nc = _lt; };
+            };
+            if (!isNil "_wt") then {
+                if ((_wt isEqualType "") && {_wt != ""} && {_rk == "Waypoint"}) then { _nc = _wt; };
+            };
+            if (_nc == "") then {
+                diag_log text format ["[EEM] missingApply: %1 (%2) type op with no usable objectType / logicType / waypointType, ignored", _uuid, _rk];
+                _done = false;
+            } else {
+                _rec set ["class", _nc];
+                diag_log text format ["[EEM] missingApply: %1 type change recorded (class now %2)", _uuid, _nc];
+            };
         };
         default {
             diag_log text format ["[EEM] missingApply: %1 op %2 has no meaning for a parked record, ignored", _uuid, _type];

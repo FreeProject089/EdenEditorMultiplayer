@@ -1,8 +1,6 @@
 'use strict';
-// Installer tests: the install/uninstall/status logic runs against a real
-// temporary "game root" on disk, so the file operations are genuinely
-// exercised (not mocked). Also asserts the two Workshop-readiness facts that
-// the launcher depends on: mod.cpp presence and a packed PBO in build/.
+// Install/uninstall/status against a real temporary game root on disk (not mocked), plus
+// the repo facts the launcher depends on: mod.cpp present and a packed PBO in build/.
 const assert = require('assert');
 // Load-bearing module boundary: without an import statement tsc treats the file
 // as a global script and `const fs` collides across test files.
@@ -85,7 +83,7 @@ async function test(): Promise<string> {
     assert.strictEqual(after.outdated, false, 'a fresh install is not outdated');
     assert.ok(after.installedAt, 'installedAt is set');
 
-    // An older installed copy IS reported as outdated.
+    // An older installed copy is reported as outdated.
     const old = new Date(Date.now() - 120000);
     fs.utimesSync(pbo, old, old);
     const stale = modStatus(game, src);
@@ -115,7 +113,7 @@ async function test(): Promise<string> {
     assert.strictEqual(modStatus(game, src).outdated, false, 're-install clears the outdated flag');
 
     // Uninstall is clean and idempotent.
-    // A stale DLL in the root is DETECTED and REPORTED, never deleted.
+    // A stale DLL in the root is detected and reported, never deleted.
     assert.strictEqual(staleRootDll(game), null, 'no stale root DLL initially');
     fs.writeFileSync(path.join(game, 'EEM_x64.dll'), 'old');
     assert.strictEqual(staleRootDll(game), path.join(game, 'EEM_x64.dll'), 'a root DLL is detected');
@@ -151,7 +149,7 @@ async function test(): Promise<string> {
     const r2 = installMod(game, path.join(os.tmpdir(), 'eem-missing-src.pbo'));
     assert.strictEqual(r2.ok, false, 'a missing source pbo fails');
     assert.ok(r2.steps.some((s) => s.name === 'source-pbo' && !s.ok), 'the source-pbo step is reported failed');
-    // No DLL in the build: refused, and NOTHING is written.
+    // No DLL in the build: refused, and nothing is written.
     const bare = makeBuild('nodll');
     fs.rmSync(path.join(bare, '@EEM', 'EEM_x64.dll'));
     const r3 = installMod(game, path.join(bare, '@EEM', 'addons', 'eem.pbo'));

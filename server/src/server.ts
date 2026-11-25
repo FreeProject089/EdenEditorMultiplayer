@@ -1,16 +1,11 @@
 'use strict';
-// EEM session server: HTTP + RFC6455 WebSocket on one port. Zero dependencies.
-// Transports speak the same JSON envelope (docs/PROTOCOL.md).
-//
-// Trust model (docs/PROTOCOL.md "Identity"): the server is authoritative. A
-// connection is bound to a clientId ONLY by a successful session.join, and a
-// clientId is re-adoptable only by presenting the secret resume token that was
-// issued when it was first joined. Nothing a client writes in a message body
-// (msg.clientId, op.clientId) confers identity or rights.
+// EEM session server: HTTP + RFC6455 WebSocket on one port, same JSON envelope (docs/PROTOCOL.md).
+// Trust model (docs/PROTOCOL.md "Identity"): a connection is bound to a clientId only by a
+// successful session.join, and re-adopted only with that clientId's resume token. Nothing a
+// client writes in a message body (msg.clientId, op.clientId) confers identity or rights.
 
 const http = require('http');
 const crypto = require('crypto');
-// `import os = require('node:os')` is forbidden (type stripping, AGENTS.md 3).
 const os = require('node:os');
 const log = require('./logging.ts');
 const { listLobbies, versionInfo }: {
@@ -18,10 +13,9 @@ const { listLobbies, versionInfo }: {
   versionInfo(eem: string, protocol: number, server: string, startedAt: number, count: number, node: string, platform: string): { server: string; protocol: number; eem: string; node: string; platform: string; uptimeSec: number; sessions: number; startedAt: string };
 } = require('./discover.ts');
 
-/** Server build version. Distinct from EEM_VERSION, which is the ADDON version
- *  the wire protocol expects: the two move independently, and the launcher
- *  shows both so a mismatch is diagnosable without a RPT. */
-const SERVER_VERSION = '0.4.9';
+/** Server build version. Distinct from EEM_VERSION (the addon version the wire
+ *  protocol expects); the launcher shows both. */
+const SERVER_VERSION = '0.5.0';
 
 const { SessionStore, publicSettings, applySettings, sessionMeta, applyMeta, rebuildBranchRefs }: {
   SessionStore: new () => SessionStoreLike;
@@ -61,7 +55,7 @@ const { submitOp, opsAfter, indexOp, firstAfter }: {
   indexOp(session: SessionState, op: Op): void;
   firstAfter(ops: Op[], since: number): number;
 } = require('./operations.ts');
-const { buildSnapshot, validateSnapshot, snapshotList, snapshotAt, foldToRevision, foldOps, digestState, asState, lineageOps, newSnapshotId, entityDigests }: {
+const { buildSnapshot, validateSnapshot, snapshotList, snapshotAt, foldToRevision, foldOps, digestState, asState, lineageOps, newSnapshotId, entityDigests, effClass }: {
   entityDigests(state: MissionState, offset: number, limit: number, onlyAttrs?: string[]): { total: number; entries: { id: string; d: string }[] };
   buildSnapshot(session: SessionState, label?: string, by?: { id: string; name: string }): Snapshot;
   validateSnapshot(snap: unknown, head: number): string | null;
@@ -72,7 +66,8 @@ const { buildSnapshot, validateSnapshot, snapshotList, snapshotAt, foldToRevisio
   newSnapshotId(): string;
   foldToRevision(session: SessionState, rev: number, branch?: string): MissionState | null;
   foldOps(ops: Op[], fromRevision?: number): MissionState;
-  digestState(state: MissionState): string;
+  digestState(state: MissionState, onlyAttrs?: string[]): string;
+  effClass(e: MissionEntity): string;
 } = require('./snapshots.ts');
 const { buildArchive, validateArchive, archiveToMarkdown, archiveToHtml, archiveStem, MAX_WS_BYTES, MAX_IMPORT_BYTES }: {
   buildArchive(session: SessionState, nameOf: (clientId: string) => { name: string; role?: string; color?: string }, opts?: { states?: boolean }): { ok: true; archive: Record<string, any> } | { ok: false; error: string; message: string };
@@ -95,7 +90,7 @@ const { updatePresence, presenceList, FANOUT_INTERVAL_MS, sanitizeHexColor, clie
 const { FileLogStore }: {
   FileLogStore: new (dir?: string) => FileLogStoreLike;
 } = require('./store.ts');
-// Mission files (0.4.8): pure logic + blob directory, wired below (handleMfile).
+// Mission files: pure logic + blob directory, wired below (handleMfile).
 const MF: {
   MFILE_MAX_BYTES: number; MFILE_MAX_FILES: number; MFILE_MAX_TOTAL: number; MFILE_CHUNK: number;
   validatePath(p: unknown): { ok: true; path: string; key: string; code: boolean; mergeable: boolean } | { ok: false; error: string; detail: string };
@@ -163,7 +158,7 @@ const { activityFeed, authorStats, historyView }: {
   activityFeed(session: SessionState, limit: number, nameOf: (clientId: string) => { name: string; role: string }): unknown[];
   authorStats(session: SessionState, nameOf: (clientId: string) => { name: string; role: string }): unknown[];
 } = require('./activity.ts');
-const { safeEqual, newToken, hashToken, tokenMatches, FailLimiter, TokenBucket, reallyLocal, clientKey }: {
+const { safeEqual, newToken, hashToken, tokenMatches, FailLimiter, TokenBucket, reallyLocal, clientKey, isLoopbackAddr }: {
   safeEqual(a: unknown, b: unknown): boolean;
   newToken(): string;
   hashToken(token: string): string;
@@ -172,10 +167,12 @@ const { safeEqual, newToken, hashToken, tokenMatches, FailLimiter, TokenBucket, 
   TokenBucket: new (perSec: number, burst: number) => { take(): boolean };
   reallyLocal(req: unknown): boolean;
   clientKey(req: unknown): string;
+  isLoopbackAddr(a: unknown): boolean;
 } = require('./limits.ts');
+const nodeNet = require('node:net');
 import type { MFileEntry, MFileSession } from './types.ts';
 import type {
-  ClientRecord, EventLogEntry, MissionState, ModEntry, Op, Permissions, PresenceEntry, PublicLobby,
+  ClientRecord, EventLogEntry, MissionEntity, MissionState, ModEntry, Op, Permissions, PresenceEntry, PublicLobby,
   Role, SessionState, SessionStoreLike, SettingsInput, Snapshot, SocketLike,
   Visibility, WsMessage
 } from './types.ts';
@@ -210,9 +207,8 @@ interface ParsedFrame { opcode: number; fin: boolean; data: Buffer }
 type ParseResult = { frame: ParsedFrame; rest: Buffer } | { error: string } | null;
 
 // Parse ONE client frame from buffer. Returns { frame, rest } or null if incomplete.
-// A declared length above `maxLen` is an error as soon as the header is read: it
-// used to be "wait for it", so a header claiming 2^40 bytes grew the buffer
-// until the process ran out of memory.
+// A declared length above `maxLen` is an error as soon as the header is read,
+// so a header claiming 2^40 bytes cannot make the buffer grow without bound.
 function parseClientFrame(buf: Buffer, maxLen?: number): ParseResult {
   const cap = maxLen === undefined ? MAX_FRAME_BYTES : maxLen;
   if (buf.length < 2) return null;
@@ -251,7 +247,7 @@ function encodeServerFrame(text: string): Buffer {
   return Buffer.concat([header, data]);
 }
 
-/** Contract C2: split one JSON text into `frag` frames. Concatenating the
+/** Split one JSON text into `frag` frames. Concatenating the
  *  `part`s in `i` order yields the original text. Parts are sized so that each
  *  resulting frame stays well under FRAG_THRESHOLD even when every character of
  *  the part needs a two-character JSON escape. A part never ends between the
@@ -284,10 +280,9 @@ interface EncodeCache {
 }
 
 // ---- Write batching and slow-socket policy (module level, shared by all peers) ----
-// Every recipient costs one socket write per frame, and on a busy single-session
-// server that syscall (libuv writeBuffer) was ~40% of the CPU. cork()/uncork() on
-// setImmediate turns all frames queued for one socket in a loop turn into a single
-// writev, without reordering anything.
+// One socket write per frame per recipient dominates CPU on a busy session, so
+// cork()/uncork() on setImmediate turns all frames queued for one socket in a loop
+// turn into a single writev, without reordering anything.
 const corkQueue = new Set<Peer>();
 let corkScheduled = false;
 function flushCorks(): void {
@@ -343,7 +338,7 @@ class Peer {
   pdBase = -1;
   /** The request really came from this PC (loopback socket and Host, no proxy header), see limits.reallyLocal. */
   local = false;
-  /** Client advertised caps:["mfile"] (mission files, 0.4.8): it receives mfile.* frames, never fragmented. */
+  /** Client advertised caps:["mfile"] (mission files): it receives mfile.* frames, never fragmented. */
   mfile = false;
   /** The one upload in flight on this connection (mission files). */
   mfUp: { key: string; path: string; sha: string; size: number; baseSha: string; n: number; next: number; parts: Buffer[]; bytes: number; at: number } | null = null;
@@ -449,6 +444,9 @@ function o0MaxPlayers(o?: ServerOpts): number {
 }
 
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
+// Fragmented WS message: parts are charged this many bytes each on top of their payload, and capped in number.
+const FRAG_OVERHEAD = 64;
+const MAX_FRAG_PARTS = 1024;
 
 // ---- Server -------------------------------------------------------------------
 function createServer(opts?: ServerOpts): {
@@ -510,7 +508,7 @@ function createServer(opts?: ServerOpts): {
   const createLimiter = new FailLimiter(240, 60 * 1000);
   const connsByIp = new Map<string, number>();
 
-  // Peers indexed by session: broadcast used to scan EVERY peer of the server.
+  // Peers indexed by session, so a broadcast does not scan every peer of the server.
   const bySession = new Map<string, Set<Peer>>();
   function setPeerSession(peer: Peer, sessionId: string | null): void {
     if (peer.sessionId) {
@@ -567,7 +565,7 @@ function createServer(opts?: ServerOpts): {
   function takeSnapshot(session: SessionState, label?: string, byId?: string): Snapshot {
     const rec = byId ? session.clients.get(byId) : undefined;
     const snap = buildSnapshot(session, label, byId ? { id: byId, name: rec ? rec.name : byId } : undefined);
-    // Mission files of main at this point (0.4.8): restore brings them back, the blobs stay pinned.
+    // Mission files of main at this point: restore brings them back, the blobs stay pinned.
     const mfs = mfLoaded(session);
     if (mfs) snap.files = MF.tableFiles(mfs, MAIN);
     saveSnapshots(session);
@@ -639,7 +637,7 @@ function createServer(opts?: ServerOpts): {
     applySettings(session, s);
   }
   function applyCreateSettings(session: SessionState, msg: any): void {
-    // K1: the creation fields may sit at the top level of the frame (title,
+    // The creation fields may sit at the top level of the frame (title,
     // visibility, password, maxPlayers, world, requiredMods, ...) or inside
     // `settings`; `settings` wins on conflict. Only this whitelist is read from
     // the top level, so an unrelated frame key can never become a setting.
@@ -655,7 +653,7 @@ function createServer(opts?: ServerOpts): {
     applySettings(session, s);
   }
 
-  /** K4: who an op is from. Every op broadcast carries it, so a UI can show
+  /** Who an op is from. Every op broadcast carries it, so a UI can show
    *  "Alice moved 3 objects" without a second lookup. */
   function opFrame(session: SessionState, op: Op): WsMessage {
     const c = session.clients.get(op.clientId);
@@ -665,7 +663,7 @@ function createServer(opts?: ServerOpts): {
     };
   }
 
-  /** D1: a detached member's local mission is a different map: it never receives frames that
+  /** A detached member's local mission is a different map: it never receives frames that
    *  describe or move the mission, and everything it sends that would change it is refused. */
   const DETACHED_NO_FRAMES = new Set(['op.broadcast', 'live.state', 'ping.state', 'branch.state', 'snapshot.state', 'resync.required', 'lock.state', 'test.started',
     'mfile.manifest', 'mfile.changed', 'mfile.data']);
@@ -708,7 +706,7 @@ function createServer(opts?: ServerOpts): {
         color: clientColor(session, id), detached: c.detached ? true : undefined
       })),
       hostId: session.hostId,
-      // K1: what a joiner needs to know about the mission's content.
+      // What a joiner needs to know about the mission's content.
       world: session.settings.world || session.settings.map || '',
       requiredMods: (session.settings.requiredMods || []).map((m) => Object.assign({}, m)),
       session: {
@@ -724,7 +722,7 @@ function createServer(opts?: ServerOpts): {
       // resumeToken is a per-client secret: it is in THIS frame only, never in
       // any broadcast. It is required to re-adopt this clientId later.
       you: { clientId, role: roleOf(session, clientId), resumeToken: resumeToken || undefined, detached: (session.clients.get(clientId) || {} as any).detached ? true : undefined },
-      // Additive server features (0.4.8): a client syncs mission files only when 'mfile' is listed.
+      // Additive server features: a client syncs mission files only when 'mfile' is listed.
       features: ['mfile']
     };
   }
@@ -744,7 +742,7 @@ function createServer(opts?: ServerOpts): {
     }
   }
 
-  /** Branch-scoped broadcast (Phase 12): only peers currently editing `branch`
+  /** Branch-scoped broadcast: only peers currently editing `branch`
    *  receive the frame. Clients on another branch must not see it. */
   function broadcastBranch(session: SessionState, obj: WsMessage, branch: string, exceptPeer: Peer | null): void {
     const set = bySession.get(session.sessionId);
@@ -771,9 +769,8 @@ function createServer(opts?: ServerOpts): {
     }
   }
 
-  // Server -> launcher events. One consumer, polled, so this is the entire
-  // transport. Trimmed rather than grown: 32 is far more than a person asks
-  // for in a session, and an unbounded array behind a poll is a slow leak.
+  // Server -> launcher events: one consumer, polled. Trimmed to 32 entries so the
+  // array behind the poll cannot grow without bound.
   let uiEventSeq = 0;
   const uiEvents: { seq: number; at: number; view: string; sessionId: string }[] = [];
 
@@ -815,11 +812,8 @@ function createServer(opts?: ServerOpts): {
   function broadcastLocks(session: SessionState): void {
     broadcast(session, { v: 1, kind: 'lock.state', locks: lockList(session) }, null);
   }
-  // An automatic soft lock is taken by the first accepted edit of each free
-  // entity. The frame carries the WHOLE lock list (name, colour per entry), so
-  // sending it per edit costs O(members x locks) bytes per edit: with 25 clients
-  // editing distinct entities that was +49 % bytes in, and 3-4x the apply time
-  // on a 2-CPU runner (bench/scenarios many-users-good, 97b00b9 -> aac2bf5).
+  // The first accepted edit of a free entity takes a soft lock, and lock.state
+  // carries the whole lock list, so sending it per edit costs O(members x locks).
   // Coalesce: at most one lock.state per session per LOCK_COALESCE_MS, always
   // carrying the final list. Explicit lock/unlock stay immediate.
   const LOCK_COALESCE_MS = 250;
@@ -1013,7 +1007,7 @@ function createServer(opts?: ServerOpts): {
 
   const lockTouch = new Map<string, number>(); // `${sessionId}|${clientId}` -> last presence ms
   const presenceTimers = new Map<string, NodeJS.Timeout>();
-  // K7: last accepted live.update per session|client. Ephemeral, never stored.
+  // Last accepted live.update per session|client. Ephemeral, never stored.
   const liveAt = new Map<string, { drag: number; end: number; open: boolean }>();
   // Pings: timestamps (ms) of the pings a member placed in the last PING_TTL_MS.
   // Ephemeral, never stored, never logged. Key `${sessionId}|${clientId}`.
@@ -1028,7 +1022,7 @@ function createServer(opts?: ServerOpts): {
     return { clientId: id, name: c.name, role: c.role, connected: !!c.connected, branch: c.branch || MAIN, sessionId: session.sessionId };
   }
 
-  // ---- Mission files (0.4.8) --------------------------------------------------------------------
+  // ---- Mission files ----------------------------------------------------------------------------
   // docs/PROTOCOL.md "Mission files". Not ops: separate per-branch tables, persisted under
   // <data>/mfiles-<id>/, written to disk by the extension. mission.sqm is never one of them.
   const mfBlobCache = new Map<string, MfBlobs>();
@@ -1245,11 +1239,10 @@ function createServer(opts?: ServerOpts): {
       logEvent('join-noreply', 'no answer was produced', String((msg && msg.sessionId) || ''), String((msg && msg.clientId) || ''));
     }
   }
-  // One-shot password tickets (additive). The launcher must not leave a session
-  // password in clear text in the launch order file: it trades the password for
-  // a ticket here and writes only the ticket. The ticket is accepted in place of
-  // the password by session.create / session.join (WebSocket and HTTP), once,
-  // within 15 minutes. An unknown or expired ticket is just a wrong password.
+  // One-shot password tickets, so the launcher never writes a session password in
+  // clear text into the launch order file. Accepted in place of the password by
+  // session.create / session.join, once, within 15 minutes; an unknown or expired
+  // ticket is just a wrong password.
   const TICKET_TTL_MS = 15 * 60 * 1000;
   const tickets = new Map<string, { pw: string; exp: number }>();
   function issueTicket(pw: string): string {
@@ -1289,7 +1282,7 @@ function createServer(opts?: ServerOpts): {
   function handleMessageInner(peer: Peer, msg: any, sessionsMap: SessionStoreLike): void {
     const bad = validateEnvelope(msg);
     if (bad) { peer.send({ v: 1, kind: 'error', code: bad }); return; }
-    // Capability negotiation (contract C2): `caps` may ride any message.
+    // Capability negotiation: `caps` may ride any message.
     if (Array.isArray(msg.caps)) { peer.frag = msg.caps.includes('frag'); peer.pdelta = msg.caps.includes('presence-delta'); peer.mfile = msg.caps.includes('mfile'); }
     // A listening client (connected, not in a session) is addressable by the
     // launcher so it can be placed. That identity carries no authority (see
@@ -1355,14 +1348,14 @@ function createServer(opts?: ServerOpts): {
         ensureLoaded(msg);
         const chk = checkJoin(sessionsMap, msg);
         if (!chk.ok) {
-          // D1: a terrain refusal is followed by a detached re-join with the same credentials,
+          // A terrain refusal is followed by a detached re-join with the same credentials,
           // so a one-shot ticket that was spent on it is given back (same password, fresh 15 minutes).
           if (chk.code === 'world-mismatch' && /^tkt_[0-9a-f]{24}$/.test(ticketIn) && typeof msg.password === 'string') tickets.set(ticketIn, { pw: msg.password, exp: Date.now() + TICKET_TTL_MS });
           if (chk.code === 'wrong-password') pwLimiter.fail(pwKey);
           else if (chk.code === 'bad-code') codeLimiter.fail(peer.addr);
           const err: WsMessage = { v: 1, kind: 'error', code: chk.code, detail: chk.detail || '' };
           if (chk.missing) err.missing = chk.missing;
-          // K1: a terrain mismatch says which terrain (and mods) are needed.
+          // A terrain mismatch says which terrain (and mods) are needed.
           if (chk.world !== undefined) err.world = chk.world;
           if (chk.requiredMods) err.requiredMods = chk.requiredMods;
           peer.send(err);
@@ -1395,9 +1388,8 @@ function createServer(opts?: ServerOpts): {
         const prev = sess.clients.get(clientId);
 
         // ---- clientId ownership ----
-        // A clientId belongs to whoever holds its resume token. Without that,
-        // re-joining "as" somebody else used to inherit their role (host
-        // included) and their slot.
+        // A clientId belongs to whoever holds its resume token; otherwise a re-join
+        // "as" somebody else would inherit their role and slot.
         const presented = typeof msg.resumeToken === 'string' ? msg.resumeToken : '';
         let resumeToken = '';
         let tokenHash = prev ? prev.tokenHash : undefined;
@@ -1418,6 +1410,13 @@ function createServer(opts?: ServerOpts): {
           } else if (!ok) {
             if (presented && prev.tokenHash) { peer.send({ v: 1, kind: 'error', code: 'bad-resume-token' }); logEvent('join-denied', 'bad-resume-token', sess.sessionId, clientId); break; }
             if (live) { peer.send({ v: 1, kind: 'error', code: 'clientid-in-use', detail: 'that clientId is connected; present its resumeToken' }); logEvent('join-denied', 'clientid-in-use', sess.sessionId, clientId); break; }
+            // A slot that was issued a token is only re-taken with it: client ids are broadcast in
+            // lobby.state, so a bare id would let any member become another offline member (EEM-S16).
+            if (prev.tokenHash && !(prev.role === 'host' || prev.role === 'admin')) {
+              peer.send({ v: 1, kind: 'error', code: 'resume-token-required', detail: 'that clientId needs its resumeToken' });
+              logEvent('join-denied', 'resume-token-required', sess.sessionId, clientId);
+              break;
+            }
             // A host/admin slot (with a token, or a legacy one with none) is not
             // taken by a bare clientId. With an admin token configured the only
             // way in is that token. On an open server (no admin token) a slot
@@ -1468,7 +1467,7 @@ function createServer(opts?: ServerOpts): {
           armaVersion: typeof msg.armaVersion === 'string' ? msg.armaVersion.slice(0, 32) : (prev ? prev.armaVersion : ''),
           mods: chk.mods,
           tokenHash,
-          // D1: only an existing session can be joined detached; a new one has no mission to be apart from.
+          // Only an existing session can be joined detached; a new one has no mission to be apart from.
           detached: msg.kind === 'session.join' && !chk.isNew && chk.detached === true
         });
         peer.clientId = clientId; setPeerSession(peer, sess.sessionId);
@@ -1492,7 +1491,7 @@ function createServer(opts?: ServerOpts): {
         const floor = sess.snapshot ? Math.max(since, sess.snapshot.revision) : since;
         const joinedDetached = !!(sess.clients.get(clientId) || {} as any).detached;
         if (joinedDetached) {
-          // D1: state frame without the mission (no snapshot, no ops); lobby and presence only.
+          // Detached: state frame without the mission (no snapshot, no ops); lobby and presence only.
           const st: any = extendedSessionState(sess, clientId, [], [], resumeToken);
           st.snapshot = null;
           st.detached = true;
@@ -1508,8 +1507,7 @@ function createServer(opts?: ServerOpts): {
           const rs = sess.snapshot as Snapshot;
           peer.send({ v: 1, kind: 'snapshot.state', sessionId: sess.sessionId, revision: rs.revision, snapshot: rs });
           for (const op of sessionStateFor(sess, rs.revision, MAIN).ops) peer.send({ v: 1, kind: 'op.broadcast', op });
-          // session.state (no ops) closes the handshake and carries you.resumeToken,
-          // which this path used to drop.
+          // session.state (no ops) closes the handshake and carries you.resumeToken.
           peer.send(extendedSessionState(sess, clientId, [], chk.missing || [], resumeToken));
           mfSendManifest(sess, peer);
           broadcastLobby(sess);
@@ -1538,7 +1536,7 @@ function createServer(opts?: ServerOpts): {
               hasPassword: !!s.settings.password,
               revision: s.revision,
               createdAt: s.createdAt,
-              // K1: enough to decide whether you can join before you try.
+              // Enough to decide whether you can join before you try.
               title: s.settings.title || '',
               visibility: s.settings.visibility,
               world: s.settings.world || s.settings.map || '',
@@ -1602,7 +1600,7 @@ function createServer(opts?: ServerOpts): {
         // Authoritative attribution: the op is stamped with the sender's
         // connection identity, whatever the client wrote in op.clientId.
         op.clientId = me;
-        // Branch attribution (Phase 12): an op without a branch lands on the
+        // Branch attribution: an op without a branch lands on the
         // sender's current branch, never on an arbitrary client-supplied one.
         const meRec = session.clients.get(me);
         const wantBranch = (typeof op.branch === 'string' && op.branch)
@@ -1676,8 +1674,6 @@ function createServer(opts?: ServerOpts): {
         const stamped = res.op;
         if (meRec) meRec.lastAck = stamped.revision;
         session.lastActive = Date.now();
-        // NOTE: the branch head ref and the dense per-branch seq are advanced
-        // inside submitOp (the single authority choke point).
         peer.send({ v: 1, kind: 'op.ack', operationId: stamped.operationId, revision: stamped.revision, seq: stamped.seq, branch: wantBranch,
           conflict: stamped.conflict ? stamped.conflict.withRevision : undefined });
         // Automatic SOFT lock: the first accepted edit of a free entity takes it,
@@ -1693,8 +1689,7 @@ function createServer(opts?: ServerOpts): {
           }
         }
         // Lost-conflict notice: this op arrived after a concurrent one on the same
-        // thing (baseRevision behind the head). The author of that earlier op has
-        // just been overridden and used to learn nothing. Tell them, throttled.
+        // thing (baseRevision behind the head): tell the overridden author, throttled.
         if (stamped.conflict) {
           const wr = stamped.conflict.withRevision;
           const wi = firstAfter(session.ops, wr - 1);
@@ -1714,7 +1709,7 @@ function createServer(opts?: ServerOpts): {
         break;
       }
 
-      // ---- Phase 12: git-like history (diff / revert / branches / merge) ----
+      // ---- Git-like history (diff / revert / branches / merge) ----
 
       case 'branch.list': {
         const sc = scoped(peer, msg, sessionsMap); if (!sc) break;
@@ -1749,8 +1744,8 @@ function createServer(opts?: ServerOpts): {
           peer.send({ v: 1, kind: 'error', code: 'too-many-branches', detail: `max ${MAX_BRANCHES}` });
           break;
         }
-        // K5: fork from ANY branch. `from` is a branch name (fork at that
-        // branch's head) or, as before, a revision number; `fromBranch` and
+        // Fork from any branch. `from` is a branch name (fork at that
+        // branch's head) or a revision number; `fromBranch` and
         // `fromRevision` spell the two out and may be combined. Absent, the
         // parent is main and the fork point is main's head.
         const parentName = typeof msg.from === 'string' && msg.from ? msg.from
@@ -1831,8 +1826,7 @@ function createServer(opts?: ServerOpts): {
         if (name === MAIN) { peer.send({ v: 1, kind: 'error', code: 'cannot-delete-main' }); break; }
         const br = session.branches.get(name);
         if (!br) { peer.send({ v: 1, kind: 'error', code: 'unknown-branch', detail: name }); break; }
-        // Author, or host/admin. (The check used to be inverted: it refused only
-        // branches WITHOUT an author, so anyone could delete anyone's branch.)
+        // Author, or host/admin.
         if (!isPrivileged(session, me) && !(br.by && br.by === me && canDo(session, me, 'edit'))) {
           peer.send({ v: 1, kind: 'error', code: 'role-denied', detail: 'only the author or host/admin can delete' });
           break;
@@ -2020,8 +2014,8 @@ function createServer(opts?: ServerOpts): {
         const since = Number.isInteger(msg.since) ? msg.since : 0;
         const { ops, needsResync } = sessionStateFor(session, since, branchOfClient(session, me));
         if (needsResync) { peer.send({ v: 1, kind: 'resync.required', sessionId: session.sessionId, head: session.revision }); break; }
-        // Storm dampening: huge catch-up ranges go through snapshot instead of
-        // replay (ENGINE-OBSERVED 2026-09-27: park→request→replay amplification).
+        // Storm dampening: huge catch-up ranges go through a snapshot instead of
+        // replay (a park -> request -> replay loop amplifies otherwise).
         if (ops.length > 200) { peer.send({ v: 1, kind: 'resync.required', sessionId: session.sessionId, head: session.revision }); break; }
         for (const op of ops) peer.send({ v: 1, kind: 'op.broadcast', op });
         break;
@@ -2069,8 +2063,6 @@ function createServer(opts?: ServerOpts): {
         // ADMIN-GATED: it puts an arbitrary client into an arbitrary session.
         // The caller must present the admin token (msg.adminToken); with no
         // token configured the caller must at least be a host/admin of a session.
-        // (It used to be open to any connection that knew a target's clientId,
-        // and it handed the session's join code to whoever asked.)
         const callerSession = peer.sessionId ? sessionsMap.get(peer.sessionId) : undefined;
         const callerPriv = !!(callerSession && isPrivileged(callerSession, memberId(peer, callerSession)));
         const authed = adminToken ? safeEqual(msg.adminToken, adminToken) : (callerPriv && peer.local);
@@ -2145,7 +2137,7 @@ function createServer(opts?: ServerOpts): {
       }
 
       case 'ui.query': {
-        // Contract C1: read-only views for the in-game panel. Same projections
+        // Read-only views for the in-game panel. Same projections
         // the launcher's HTTP views serve (admin.gitView / activityView, the
         // /v1/sessions lobby list), so the two can never disagree.
         const reqId = msg.reqId;
@@ -2260,7 +2252,7 @@ function createServer(opts?: ServerOpts): {
         }
         // Everybody on that line, the requester included, applies the ops.
         for (const o2 of applied) broadcastBranch(session, opFrame(session, o2), onBranch, null);
-        // Mission files recorded with the snapshot (0.4.8): the caller's branch goes back to them.
+        // Mission files recorded with the snapshot: the caller's branch goes back to them.
         if (snap.files) { const mfs = mfOf(session);
           const rs = MF.restoreTable(mfs, mfBlobs(session), onBranch, snap.files, mfActor(session, me), !!session.settings.allowInit);
           if (rs.changed.length) { mfSave(session); mfManifestToBranch(session, onBranch); }
@@ -2273,7 +2265,8 @@ function createServer(opts?: ServerOpts): {
           label: snap.label, applied: applied.length, branch: onBranch, head: session.revision,
           by: me, byName: rrec ? rrec.name : me,
           // Main's digest is comparable with the snapshot's; a branch has none to compare.
-          verified: after ? digestState(after) === snap.digest : null
+          // Recomputed from the state: a digest stored by an older server used another class rule.
+          verified: after ? digestState(after) === (snap.state ? digestState(asState(snap.state)) : snap.digest) : null
         }, null);
         break;
       }
@@ -2286,7 +2279,10 @@ function createServer(opts?: ServerOpts): {
         // branch happens to have the latest edits.
         const state = foldToRevision(session, rev, branchOfClient(session, me));
         if (!state) { peer.send({ v: 1, kind: 'resync.required', sessionId: session.sessionId, head: session.revision }); break; }
-        const expected = digestState(state);
+        // attrs (additive): the attribute keys the client digests. An Eden client only holds
+        // name/description, so a key set by another tool must not fail its verify forever.
+        const vOnly = Array.isArray(msg.attrs) ? msg.attrs.filter((x: unknown) => typeof x === 'string' && x.length <= 64).slice(0, 16) : undefined;
+        const expected = digestState(state, vOnly);
         if (expected === msg.digest) {
           peer.send({ v: 1, kind: 'sync.ok', sessionId: session.sessionId, revision: rev });
         } else {
@@ -2332,7 +2328,7 @@ function createServer(opts?: ServerOpts): {
         for (const id of want) {
           const e = Object.prototype.hasOwnProperty.call(st.entities, id) ? st.entities[id] : undefined;
           if (!e || e.deleted) { absent.push(id); continue; }
-          ents.push({ entityId: id, kind: e.kind || '', class: e.class || '', position: e.position || null, rotation: e.rotation || null, attrs: e.attrs || {} });
+          ents.push({ entityId: id, kind: e.kind || '', class: effClass(e), position: e.position || null, rotation: e.rotation || null, attrs: e.attrs || {} });
         }
         peer.send({ v: 1, kind: 'sync.entities.page', sessionId: session.sessionId, revision: rev, entities: ents, absent });
         break;
@@ -2519,7 +2515,7 @@ function createServer(opts?: ServerOpts): {
         if (!session || !me) break;
         const now = Date.now();
         lockTouch.set(session.sessionId + '|' + me, now);
-        // K3: presence.update {camera, selection, editing, name, color} at most
+        // presence.update {camera, selection, editing, name, color} at most
         // 4 Hz and only on change. Every field is sanitised in presence.ts (name
         // <= 32 printable characters, colour '#rrggbb[aa]', bounded arrays); a
         // field that is absent keeps its last value.
@@ -2582,7 +2578,7 @@ function createServer(opts?: ServerOpts): {
       }
 
       case 'live.update': {
-        // K7: ephemeral edit stream. Relayed to the OTHER members only, never
+        // Ephemeral edit stream. Relayed to the OTHER members only, never
         // stored, never given a revision, never folded. Needs the edit right.
         const sc = scoped(peer, msg, sessionsMap); if (!sc) break;
         const { session, me } = sc;
@@ -2631,7 +2627,7 @@ function createServer(opts?: ServerOpts): {
         if (!session || !me) break;
         const ent = String(msg.entityId || '');
         if (!ent && msg.kind === 'lock.release') {
-          // Empty id on release = drop every lock I hold (additive: this used to be an error).
+          // Empty id on release = drop every lock I hold.
           let any = false;
           for (const [e2, l2] of Array.from(session.locks)) if (l2.clientId === me) { session.locks.delete(e2); any = true; }
           if (any) broadcastLocks(session);
@@ -2771,8 +2767,7 @@ function createServer(opts?: ServerOpts): {
     try { if (!res.writableEnded) res.end(); } catch (_) {}
   }
   /** Read a request body with a hard size cap, then call cb inside a try/catch:
-   *  an exception in a body callback used to reach the crash handler, which
-   *  exits the process, so one bad request could take every session down. */
+   *  an uncaught exception would reach the crash handler and exit the process. */
   function withBody(req: import('http').IncomingMessage, res: import('http').ServerResponse, cb: (body: string) => void): void {
     const chunks: Buffer[] = [];
     let size = 0;
@@ -2810,8 +2805,20 @@ function createServer(opts?: ServerOpts): {
     let host = '';
     try { host = new URL(origin).hostname; } catch (_) { return false; }
     if (LOOPBACK.has(host)) return true;
-    const own = String(req.headers.host || '').replace(/:\d+$/, '').replace(/^\[|\]$/g, '');
-    return host === own;
+    const own = String(req.headers.host || '').replace(/:\d+$/, '').replace(/^\[|\]$/g, '').toLowerCase();
+    if (host !== own) return false;
+    return sameHostTrusted(req, own);
+  }
+  /** A same-host Origin under a DNS name proves nothing on a server meant for this PC or the LAN: after a
+   *  DNS rebind, a foreign page has Origin and Host both set to its own name (EEM-S15). The name is trusted
+   *  only on a dedicated / public server, when listed in EEM_ALLOWED_HOSTS, or behind a local tunnel
+   *  (loopback socket carrying the tunnel's cf-ray header, which a browser WebSocket cannot set). */
+  function sameHostTrusted(req: import('http').IncomingMessage, own: string): boolean {
+    if (nodeNet.isIP(own) !== 0) return true;
+    if (opts && opts.mode === 'dedicated') return true;
+    const allow = String(process.env.EEM_ALLOWED_HOSTS || '').toLowerCase().split(',').map((x) => x.trim()).filter(Boolean);
+    if (allow.indexOf(own) >= 0) return true;
+    return isLoopbackAddr(req.socket && req.socket.remoteAddress) && req.headers['cf-ray'] !== undefined;
   }
 
   function handleHttp(req: import('http').IncomingMessage, res: import('http').ServerResponse): void {
@@ -3171,8 +3178,8 @@ function createServer(opts?: ServerOpts): {
     }
 
     // Web admin console (page + JSON API). Async handler: it ends the response
-    // itself when it handles the route; a route it does not know is a 404 (it
-    // used to be dropped, leaking one socket per request).
+    // itself when it handles the route; a route it does not know is a 404 (never
+    // left open, which would leak a socket per request).
     // Only the slash-less form redirects — '/admin/' is the real page route and
     // must fall through to the startsWith() branch below (redirecting it here
     // would loop 302 -> '/admin/' -> 302 forever).
@@ -3277,6 +3284,10 @@ function createServer(opts?: ServerOpts): {
             try { socket.write(Buffer.from([0x88, 0x00])); } catch (_) {}
             detachPeer(peer); peer.close(); return;
           } else if (fr.opcode === 0x9) { // ping → pong
+            // Pongs bypass Peer.send, so pings share the message bucket and a client that pings
+            // without reading is dropped (EEM-S14).
+            if (socket.writableLength > SLOW_BYTES) { violate(1008, 'ping flood'); return; }
+            if (peer.bucket && !peer.bucket.take()) { peer.dropped += 1; if (peer.dropped > 2000) { violate(1008, 'ping flood'); return; } continue; }
             try { socket.write(Buffer.from([0x8a, 0x00])); } catch (_) {}
           } else if (fr.opcode === 0x1 || fr.opcode === 0x0) {
             if (fr.opcode === 0x1 && peer.fragParts) { violate(1002, 'new message inside a fragmented one'); return; }
@@ -3285,8 +3296,10 @@ function createServer(opts?: ServerOpts): {
             // Fragmented text message: reassemble under the same size cap.
             if (fr.opcode === 0x1) { peer.fragParts = []; peer.fragLen = 0; }
             (peer.fragParts as Buffer[]).push(fr.data);
-            peer.fragLen += fr.data.length;
-            if (peer.fragLen > MAX_FRAME_BYTES) { violate(1009, 'fragmented message too large'); return; }
+            // Each part is charged a fixed overhead and the part count is capped: empty continuation
+            // frames would otherwise grow the array without growing fragLen (EEM-S14).
+            peer.fragLen += fr.data.length + FRAG_OVERHEAD;
+            if (peer.fragLen > MAX_FRAME_BYTES || (peer.fragParts as Buffer[]).length > MAX_FRAG_PARTS) { violate(1009, 'fragmented message too large'); return; }
             if (fr.fin) {
               const whole = Buffer.concat(peer.fragParts as Buffer[]).toString('utf8');
               peer.fragParts = null; peer.fragLen = 0;
@@ -3301,8 +3314,8 @@ function createServer(opts?: ServerOpts): {
       });
       socket.on('close', () => { detachPeer(peer); release(); });
       socket.on('error', () => { detachPeer(peer); release(); });
-      // NOTE: on some stacks a graceful FIN surfaces as 'end' with no 'close'
-      // following (observed on upgraded sockets). Treat it as a departure too.
+      // On some stacks a graceful FIN on an upgraded socket surfaces as 'end'
+      // with no 'close' following: treat it as a departure too.
       socket.on('end', () => { detachPeer(peer); release(); try { socket.destroy(); } catch (_) {} });
     } catch (e) {
       log.warn('ws.upgrade_error', { detail: e instanceof Error ? e.message : String(e) });
@@ -3322,9 +3335,8 @@ function createServer(opts?: ServerOpts): {
         if (s) {
           // Keep client record (lastAck/role) for reconnect, drop live socket + presence.
           const rec = s.clients.get(cid);
-          // Only the connection that OWNS the record may mark it gone: after a
-          // reconnect the stale socket closes later, and it used to flip the
-          // live client to disconnected and delete its locks and presence.
+          // Only the connection that owns the record may mark it gone: after a
+          // reconnect the stale socket closes later and must not touch the live client.
           if (rec && rec.ws === peer) {
             rec.ws = null; rec.connected = false;
             const hadPresence = s.presence.delete(cid);

@@ -1,12 +1,7 @@
-    // "Export history": the extension downloads the history archive of the session from the
-    // server and writes it, with a readable summary, to %LOCALAPPDATA%\EEM\exports.
-    //
+    // Exports the session history: the extension downloads the archive and writes it with a
+    // summary to %LOCALAPPDATA%\EEM\exports.
     //   [args] call EEM_fnc_exportHistory  ->  {ok, data:{requested}} | {ok:false, error, message}
-    //
-    // The archive can be megabytes, so it never goes through SQF: the extension fetches
-    // /v1/session/<id>/export with this client's own credentials (export.start) and a spawn here
-    // polls export.status until it says done or error. Then the path is shown and the folder
-    // offered (fn_dockAct "exportOpenGo").
+    // The archive can be megabytes, so it never passes through SQF; we only poll export.status.
     params [["_a", createHashMap, [createHashMap]]];
     private _g = [true] call EEM_fnc_actGuard;
     if (_g isEqualType createHashMap) exitWith { _g };
@@ -32,7 +27,7 @@
         private _parts = [];
         private _end = false;
         while { (!_end) && {(diag_tickTime - _t) < 90} } do {
-            sleep 0.5;
+            uiSleep 0.5;
             _r = "EEM" callExtension ["export.status", []];
             _st = "";
             if ((_r isEqualType []) && {(count _r) > 0}) then { _st = _r select 0; };

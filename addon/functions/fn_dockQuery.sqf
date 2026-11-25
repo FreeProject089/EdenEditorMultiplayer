@@ -1,5 +1,5 @@
-    // Ask the server for a read-only view (contract C1 ui.query); the answer comes back as
-    // ui.result with reqId 4242 and fn_dockTap stores it.   ["sessions"] call EEM_fnc_dockQuery
+    // Asks the server for a read-only view (ui.query); the ui.result reply (reqId 4242) is
+    // stored by fn_dockTap.   ["sessions"] call EEM_fnc_dockQuery
     params [["_view", "sessions", [""]]];
     private _on = missionNamespace getVariable ["EEM_connected", false];
     if !(_on isEqualTo true) exitWith {

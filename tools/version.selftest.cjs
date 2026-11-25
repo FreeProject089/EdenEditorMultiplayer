@@ -1,9 +1,8 @@
 'use strict';
 // Negative check for tools/version.test.mjs, run by hand and by check.bat.
 //
-// A checker that has never failed is a checker nobody can trust, so this breaks
-// the version on purpose, proves the test notices, and puts it back. If the
-// restore fails half way the file is left on 0.1.9 and git status says so.
+// Breaks the version on purpose, proves the test notices, and puts it back. If
+// the restore fails half way the file is left on 0.1.9 and git status shows it.
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');

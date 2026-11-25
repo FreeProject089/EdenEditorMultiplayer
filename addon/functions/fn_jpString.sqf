@@ -1,4 +1,4 @@
-    // Opening quote already consumed. Returns decoded string, or nil on EOF.
+    // JSON string; the opening quote is already consumed. Returns the decoded string, or nil on EOF.
     private _out = [];
     private _done = false;
     private _fail = false;

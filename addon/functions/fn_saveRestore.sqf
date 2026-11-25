@@ -1,11 +1,7 @@
-    // K5 save.restore {id}   put a local backup back into the scene, to host from it.
-    //
+    // save.restore {id}: put a local backup back into the scene, to host a new session from it.
     //   [args] call EEM_fnc_saveRestore  ->  {ok, data:{created, skipped, host:true}} | {ok:false, error, message}
-    //
-    // Only OUTSIDE a session: inside one every created object would be announced
-    // to the others as an edit. The objects are created in the current scene
-    // (a class this installation does not have is skipped and counted); the page
-    // then offers Host, which starts a NEW session from what the scene now holds.
+    // Refused inside a session, where every created object would be announced as an edit.
+    // Classes this installation lacks are skipped and counted.
     params [["_a", createHashMap, [createHashMap]]];
     private _want = "";
     private _list = [];

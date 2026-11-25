@@ -1,10 +1,6 @@
-    // Start the native EEM UI. Called once from init3DEN (Eden only).
-    //
-    // The dock controls are in config.cpp (display3DEN >> Controls >> EEM_Dock), so they
-    // exist as soon as the Eden display does; this restores the saved preferences, applies
-    // the layout and starts a light refresh loop (twice a second, and it returns at once
-    // while the dock is hidden). The presence preference lives here too:
-    // EEM_presenceActiveOnly (profileNamespace), default OFF = everybody visible all the time.
+    // Starts the native dock UI from init3DEN: restores saved preferences, lays the dock out
+    // and runs the refresh loop. The controls themselves are defined in config.cpp
+    // (display3DEN >> Controls >> EEM_Dock).
     if (!is3DEN) exitWith { false };
     private _a = profileNamespace getVariable ["EEM_presenceActiveOnly", false];
     if !(_a isEqualType true) then { _a = false; };
@@ -21,7 +17,7 @@
     [] call EEM_fnc_autoSaveStart;
     [] spawn {
         waitUntil { !isNull (findDisplay 313) };
-        sleep 0.5;
+        uiSleep 0.5;
         private _open = (profileNamespace getVariable ["EEM_dockOpen", true]) isEqualTo true;
         private _g = [313850] call EEM_fnc_dockCtrl;
         if (isNull _g) exitWith {
@@ -30,12 +26,12 @@
         [] call EEM_fnc_dockLayout;
         [_open] call EEM_fnc_dockShow;
         diag_log text format ["[EEM] dockInit: dock ready, open=%1", _open];
-        // The last game session did not end cleanly (extension marker): offer to collect the logs.
-        sleep 3;
+        // Offers to collect logs when the extension marks the previous session as crashed.
+        uiSleep 3;
         [] call EEM_fnc_reportCrashOffer;
         while { missionNamespace getVariable ["EEM_running", false] } do {
             [] call EEM_fnc_dockRefresh;
-            sleep 0.5;
+            uiSleep 0.5;
         };
     };
     true

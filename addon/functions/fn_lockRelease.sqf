@@ -1,10 +1,6 @@
     // Release a lock I hold.
-    //
     //   [uuid] call EEM_fnc_lockRelease       that one entity
-    //   [] call EEM_fnc_lockRelease           every lock I hold (server: empty id)
-    //
-    // The old form always sent an empty entityId, which the server used to answer
-    // with lock-missing-entity; an empty id now means "all mine".
+    //   [] call EEM_fnc_lockRelease           every lock I hold (the server reads an empty id as "all mine")
     params [["_uuid", "", [""]]];
     private _editing = missionNamespace getVariable ["EEM_editingUuid", ""];
     if ((_uuid == "") || {_uuid == _editing}) then {

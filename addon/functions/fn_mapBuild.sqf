@@ -1,11 +1,7 @@
-    // Resolve the other members into what the map overlay draws. Called by drawMap at most
-    // twice a second, so the draw event itself only draws.
-    //
-    //   [] call EEM_fnc_mapBuild  ->  bool
-    //
-    // Reads, never writes, the presence data: EEM_peerDraw (name, colour, selection positions,
-    // other-branch flag, built by presenceBuild) and EEM_presenceCache (raw camera
-    // [pos, dir], detached flag). Result in EEM_mapDraw:
+    // Resolve the other members into what the map overlay draws, so the draw event only draws.
+    //   [] call EEM_fnc_mapBuild  ->  bool        (from drawMap, at most twice a second)
+    // Reads EEM_peerDraw (from presenceBuild) and EEM_presenceCache (camera, detached flag).
+    // Result in EEM_mapDraw:
     //   [[label, rgba, [x,y], angleDeg, [[x,y], ...selection]], ...]   max 16 members, 12 marks each
     // A member on another branch, or detached, is grey.
     private _peers = missionNamespace getVariable ["EEM_peerDraw", createHashMap];

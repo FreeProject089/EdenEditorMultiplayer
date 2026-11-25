@@ -20,9 +20,9 @@ export interface ModEntry {
   name: string;
   version?: string;
   workshopId?: string;
-  /** K1: same value as `name`, under the spelling the content list uses. */
+  /** Same value as `name`, under the spelling the content list uses. */
   mod?: string;
-  /** K1: number of classes the mission uses from this mod (content mods only). */
+  /** Number of classes the mission uses from this mod (content mods only). */
   classes?: number;
 }
 
@@ -57,7 +57,7 @@ export interface SessionSettings {
    *  of terrains and must not invent one, so it stores and relays a string and
    *  the launcher is where a name gets prettified into "Tanoa (DLC)". */
   map: string;
-  /** K1: terrain class name (worldName). Same value as `map`, under the name
+  /** Terrain class name (worldName). Same value as `map`, under the name
    *  clients compare against their own worldName. */
   world: string;
   /** Additive: when true a lock held by someone else REJECTS edits to that
@@ -103,7 +103,7 @@ export interface PublicLobby {
     eemVersion: string;
     /** Terrain the scenario is on, as reported by the host's client. */
     map: string;
-    /** K1: terrain the joiner must have (worldName). */
+    /** Terrain the joiner must have (worldName). */
     world: string;
     branches: number;
 }
@@ -121,14 +121,14 @@ export interface ClientRecord {
   eemVersion: string;
   armaVersion: string;
   mods: ModEntry[];
-  /** Branch this client is currently editing (Phase 12). Default 'main'. */
+  /** Branch this client is currently editing. Default 'main'. */
   branch: string;
   /** sha256 hex of the secret resume token issued at first join. Only the
    *  holder of the token may re-adopt this clientId (see server.ts). */
   tokenHash?: string;
-  /** K6: identity colour, '#rrggbb' or '#rrggbbaa'. */
+  /** Identity colour, '#rrggbb' or '#rrggbbaa'. */
   color?: string;
-  /** D1: joined on a different terrain, "detached": presence and lobby only. The server
+  /** Joined on a different terrain, "detached": presence and lobby only. The server
    *  refuses its ops (op.rejected code 'detached') and never sends it op broadcasts. */
   detached?: boolean;
 }
@@ -139,7 +139,7 @@ export interface PresenceEntry {
   selection: string[];
   camera: unknown;
   editing: unknown;
-  /** K6: '#rrggbb' or '#rrggbbaa' (lower case). */
+  /** '#rrggbb' or '#rrggbbaa' (lower case). */
   color?: string;
   /** The same colour as an [r,g,b] triple in 0..1, for drawing. */
   rgb?: number[];
@@ -197,11 +197,11 @@ export interface MissionEntity {
   logicType?: unknown;
   waypointType?: unknown;
   attrs?: Record<string, unknown>;
-  /** K2: configSourceMod of the class ('' = vanilla). Relayed, never trusted. */
+  /** configSourceMod of the class ('' = vanilla). Relayed, never trusted. */
   mod?: string;
   /** A waypoint: uuid of the group it belongs to (additive field). */
   group?: string;
-  /** A waypoint: dense rank 0..n-1 in the route of its group (additive, 0.4.5). Not part of the digest. */
+  /** A waypoint: dense rank 0..n-1 in the route of its group. Not part of the digest. */
   wpIndex?: number;
   deleted?: boolean;
   rev?: number;
@@ -227,7 +227,7 @@ export interface Snapshot {
   /** clientId / display name of whoever saved it ('' = server autosave). */
   by?: string;
   byName?: string;
-  /** Mission files of main when the snapshot was taken: key -> {path, sha256} (0.4.8). */
+  /** Mission files of main when the snapshot was taken: key -> {path, sha256}. */
   files?: Record<string, { path: string; sha256: string }>;
 }
 
@@ -311,7 +311,7 @@ export interface MergeResult {
 }
 
 /** Authoritative in-memory session state. */
-/** Mission files (0.4.8): one version of one path. `sha256` '' with `deleted` = a tombstone. */
+/** Mission files: one version of one path. `sha256` '' with `deleted` = a tombstone. */
 export interface MFileVersion {
   rev: number;
   sha256: string;
@@ -401,7 +401,7 @@ export interface SessionState {
   creatorHash?: string;
   /** Last time anybody was connected (ms epoch), for idle-session GC. */
   lastActive?: number;
-  /** Mission files (0.4.8), loaded lazily from disk. */
+  /** Mission files, loaded lazily from disk. */
   mfiles?: MFileSession;
 }
 

@@ -1,20 +1,15 @@
-    // K5-adjacent: prefs.set {showPeers, toasts}
-    //   [args] call EEM_fnc_actPrefsSet  ->  {ok, data:{showPeers, toasts}} | {ok:false, error, message}
-    //
-    // The two user toggles of the live view: draw the other users in the 3D view
-    // (EEM_showPeers, read by drawPresence) and the "Alice moved 3 objects" toasts
-    // (EEM_toasts, read by activityFlush and missingNotify). Both fields are
-    // optional, at least one is required, and each must be a real boolean:
-    // anything else is refused rather than coerced, so a page bug cannot switch
-    // the feature off by sending "false" as a string. Persisted in the profile;
-    // preInit reads them back.
+    // Panel action `prefs.set` {showPeers, toasts, activeOnly, mapMembers, pingSound}:
+    // the live-view toggles, kept in the profile.
+    //   [args] call EEM_fnc_actPrefsSet  ->  {ok, data:{showPeers, toasts, activeOnly, mapMembers, pingSound}} | {ok:false, error, message}
+    // At least one field is required and each must be a real boolean: anything else
+    // is refused, so a page sending "false" as a string cannot flip a feature.
     params [["_a", createHashMap, [createHashMap]]];
     private _hasP = ("showPeers" in _a);
     private _hasT = ("toasts" in _a);
-    // activeOnly: ON = the others are drawn only while they edit or move (the old
-    // behaviour, they fade after 5 s of silence); OFF (default) = always visible.
+    // activeOnly: peers are drawn only while they edit or move (they fade after
+    // 5 s of silence); off by default.
     private _hasA = ("activeOnly" in _a);
-    // mapMembers: draw the other members on the Eden 2D map. pingSound: soft sound on a ping.
+    // mapMembers: draw peers on the Eden 2D map. pingSound: sound on a ping.
     private _hasM = ("mapMembers" in _a);
     private _hasS = ("pingSound" in _a);
     if (!_hasP && {!_hasT} && {!_hasA} && {!_hasM} && {!_hasS}) exitWith {
@@ -54,6 +49,8 @@
     saveProfileNamespace;
     private _curP = missionNamespace getVariable ["EEM_showPeers", true];
     private _curT = missionNamespace getVariable ["EEM_toasts", true];
-    diag_log text format ["[EEM] actPrefsSet: showPeers=%1 toasts=%2", _curP, _curT];
     private _curA = missionNamespace getVariable ["EEM_presenceActiveOnly", false];
-    [createHashMapFromArray [["showPeers", _curP], ["toasts", _curT], ["activeOnly", _curA]]] call EEM_fnc_actOk
+    private _curM = missionNamespace getVariable ["EEM_mapMembers", true];
+    private _curS = missionNamespace getVariable ["EEM_pingSound", true];
+    diag_log text format ["[EEM] actPrefsSet: showPeers=%1 toasts=%2 activeOnly=%3 mapMembers=%4 pingSound=%5", _curP, _curT, _curA, _curM, _curS];
+    [createHashMapFromArray [["showPeers", _curP], ["toasts", _curT], ["activeOnly", _curA], ["mapMembers", _curM], ["pingSound", _curS]]] call EEM_fnc_actOk

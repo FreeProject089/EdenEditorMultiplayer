@@ -1,8 +1,6 @@
-    // The local state the page shows, as one HashMap. Sent in the HELLO
-    // acknowledgement and as the answer to the page's "info" call.
-    //
-    // Everything here is read from missionNamespace variables the addon already
-    // maintains; nothing is asked of the server (that is what ui.query is for).
+    // The local state the page shows, as one HashMap: sent with the HELLO acknowledgement
+    // and as the answer to the page's "info" call. Read from local variables only;
+    // server data goes through ui.query.
     private _h = createHashMap;
     private _ver = "";
     private _leaf = configFile >> "CfgPatches" >> "EEM" >> "versionStr";
@@ -23,7 +21,7 @@
     _h set ["displayName", _dn];
     private _on = missionNamespace getVariable ["EEM_connected", false];
     if !(_on isEqualType false) then { _on = false; };
-    // "connected" for the page means the SOCKET is up, not just that the transport started.
+    // "connected" means the socket is up, not just that the transport started.
     private _sock = missionNamespace getVariable ["EEM_wsUp", true];
     if (_sock isEqualTo false) then { _on = false; };
     _h set ["connected", _on];
@@ -40,11 +38,9 @@
     _h set ["world", worldName];
     _h set ["showPeers", (missionNamespace getVariable ["EEM_showPeers", true]) isEqualTo true];
     _h set ["toasts", (missionNamespace getVariable ["EEM_toasts", true]) isEqualTo true];
-    // The colour goes out as the hex string the page and the profile use (K6).
-    // Older profiles stored [r,g,b] in 0..1; that is converted here, once.
+    // The page wants a hex string; the colour may be stored as [r,g,b] in 0..1.
     private _col = missionNamespace getVariable ["EEM_myColor", ""];
-    // An unset colour is [] (no pick yet): nothing to convert, and passing it
-    // on only logged "toHex needs 3 components" on every panel refresh.
+    // [] means no colour picked yet; converting it would log an error on every refresh.
     if ((_col isEqualType []) && {(count _col) < 3}) then { _col = ""; };
     if (_col isEqualType []) then {
         private _hx = ["toHex", _col] call EEM_fnc_colorHex;
@@ -52,8 +48,8 @@
     };
     if !(_col isEqualType "") then { _col = ""; };
     _h set ["color", _col];
-    // The join code of the session THIS client created (empty for a joiner): bound to the
-    // session id so a code from an earlier session is never shown for the current one.
+    // Join code of the session this client created (empty for a joiner), bound to the
+    // session id so a code from an earlier session is never shown.
     private _jsid = missionNamespace getVariable ["EEM_joinCodeSid", ""];
     private _jcode = "";
     if ((_jsid != "") && {_jsid == (missionNamespace getVariable ["EEM_sessionId", ""])}) then { _jcode = missionNamespace getVariable ["EEM_joinCode", ""]; };

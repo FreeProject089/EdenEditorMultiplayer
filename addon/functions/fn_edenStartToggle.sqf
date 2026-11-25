@@ -1,7 +1,6 @@
-    // Flip "Open Eden at start" and persist it (profileNamespace). Returns the new label.
+    // Toggles and saves "Open Eden at start", returning the new label.
     //   [] call EEM_fnc_edenStartToggle  ->  text
-    // Flipping it never opens Eden by itself in this game session (done is set): it takes effect at
-    // the next game start, and flipping it back OFF is the way out.
+    // Marks this process as done so the change only applies from the next game start.
     private _v = !((profileNamespace getVariable ["EEM_openEdenAtStart", false]) isEqualTo true);
     profileNamespace setVariable ["EEM_openEdenAtStart", _v];
     saveProfileNamespace;

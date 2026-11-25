@@ -1,11 +1,8 @@
-    // One entity's canonical digest line, EXACTLY as EEM_fnc_stateDigest builds it
-    // (and as the server's entityLine builds it with attrs = [name, description]).
-    //
+    // One entity's canonical digest line, exactly as EEM_fnc_stateDigest and the server's
+    // entityLine build it (attrs = name, description).
     //   [uuid] call EEM_fnc_healLine   ->  "uuid|kind|class|pos|rot|attrs"  or ""
-    //
-    // "" means this client cannot describe the entity (no baseline record), which
-    // the caller treats as "absent here". stateDigest keeps its own copy of this
-    // logic on purpose: it is the verified path and is not touched by the heal.
+    // "" means no baseline record: the caller treats it as absent. stateDigest keeps its
+    // own copy of this logic on purpose; keep the two in step.
     params ["_uuid"];
     private _dc = [_uuid] call EEM_fnc_dumpOfUuid;
     if ((count _dc) < 2) exitWith { "" };
@@ -18,7 +15,7 @@
     {
         private _av = _dump select (_x select 1);
         if (!(_av isEqualTo [])) then {
-            _ap pushBack ((_x select 0) + "=" + ([_av] call EEM_fnc_valToJson));
+            _ap pushBack ((_x select 0) + "=" + ([_av] call EEM_fnc_digestJson));
         };
     } forEach [["description", 4], ["name", 3]];
     _ap sort true;

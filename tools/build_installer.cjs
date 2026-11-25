@@ -4,12 +4,12 @@
 //   node tools/build_installer.cjs [--stage DIR] [--out DIR] [--rebuild-engine]
 //
 // Build-time only; nothing is added to the runtime. BetterInstaller is a Rust program: it is cloned
-// (read-only, https) and built ONCE with cargo into ~/.eem-tools/BetterInstaller, and the two
+// (read-only, https) and built once with cargo into ~/.eem-tools/BetterInstaller, and the two
 // binaries it needs (bpkg.exe, betterinstaller.exe) are kept there. Override with BETTERINSTALLER_HOME
 // (a built checkout) or BPKG / BETTERINSTALLER_EXE (explicit paths).
 //
 // Pipeline: payload folder -> `bpkg pack` -> `bpkg build` (stamps config + payload into the engine exe).
-// UNSIGNED on purpose (no `bpkg sign`, no key): the installer says "Unsigned package". Nothing is
+// Unsigned on purpose (no `bpkg sign`, no key): the installer says "Unsigned package". Nothing is
 // committed, signed or published.
 const fs = require('node:fs');
 const os = require('node:os');
@@ -49,7 +49,7 @@ function engine() {
   }
   if (run('cargo', ['--version']).status !== 0) fail('cargo not found. Install Rust for the current user: https://rustup.rs (rustup-init.exe), then run this again. BetterInstaller needs the MSVC build tools (already needed for EEM_x64.dll).');
   say('building BetterInstaller with cargo (first time only, several minutes, needs about 4 GB of free RAM)');
-  // Toolchain: EEM_BI_TOOLCHAIN wins; else the newest installed rustup toolchain that runs (rustc 1.96 crashed on i-slint-compiler here).
+  // Toolchain: EEM_BI_TOOLCHAIN wins; else the newest installed rustup toolchain that runs (rustc 1.96 crashes on i-slint-compiler).
   const rl = run('rustup', ['toolchain', 'list']);
   const tc = biEnv.pickToolchain(process.env, rl.error ? '' : rl.stdout, (v) => run('cargo', ['+' + v, '--version']).status === 0);
   // Low-memory env (one job, no LTO, 16 codegen units; see tools/lib/bi_env.cjs). EEM_BI_FULL_BUILD=1 keeps cargo's defaults.

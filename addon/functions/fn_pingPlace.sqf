@@ -1,11 +1,8 @@
-    // Work out WHERE to ping, then send it.
-    //
+    // Work out where to ping, then send it.
     //   ["cursor"] call EEM_fnc_pingPlace   under the mouse (hotkey, middle click)
-    //   ["center"] call EEM_fnc_pingPlace   middle of the view (the dock button: the mouse is on it)
-    //
-    // 2D map shown -> the world position under the cursor on the map (ctrlMapScreenToWorld).
-    // 3D view      -> the terrain point under the cursor (screenToWorld); [0,0,0] means the
-    //                 cursor is on the sky, then the centre of the view is tried.
+    //   ["center"] call EEM_fnc_pingPlace   middle of the view (dock button: the mouse is over the dock)
+    // On the 2D map the map position is used; in 3D the terrain point, and screenToWorld
+    // returning [0,0,0] (cursor on the sky) falls back to the centre of the view.
     params [["_mode", "cursor", [""]]];
     if (!is3DEN) exitWith { false };
     private _mouse = getMousePosition;

@@ -1,13 +1,8 @@
-    // Apply a waypoint type change received from the network (Move, SAD, Hold, Guard, ...).
-    //
+    // Applies a remote waypoint type change (Move, SAD, Hold, Guard, ...).
     //   [uuid, type] call EEM_fnc_applyWpType  ->  bool (true = the waypoint reads back that type)
-    //
-    // A waypoint is an array [group, index]: edenAny reaches it, edenOfUuid does not. The type is
-    // the waypoint class (hashAny reads it with get3DENAttribute "itemClass"), written with
-    // set3DENAttribute, the call the Attributes dialog makes (same attribute as the object type
-    // swap, fn_applyType). UNVERIFIED without an Arma run: whether Eden keeps the waypoint handle
-    // across the swap. The class is read back and the result is logged either way; the baseline is
-    // refreshed by applyDispatch (baselineSet), so the change is not echoed.
+    // A waypoint is [group, index], so it is resolved with edenAny, not edenOfUuid. The
+    // type is the "itemClass" attribute. Unverified in game: whether Eden keeps the
+    // waypoint handle across the change, hence the logged read-back.
     params ["_uuid", "_type"];
     private _ok = false;
     private _wp = [_uuid] call EEM_fnc_edenAny;

@@ -1,9 +1,6 @@
-    // The name EEM gives its own saves and backups: EEM_<session>_<branch>.
-    //
+    // Name for EEM's own saves and backups: EEM_<session>_<branch> ("local" outside a session).
     //   [] call EEM_fnc_saveName  ->  String (letters, digits, _ and - only, at most 60 characters)
-    //
-    // A dedicated EEM_ prefix is the whole point: a save never lands on a file the
-    // user named themselves. Outside a session the session part is "local".
+    // The EEM_ prefix keeps a save from landing on a file the user named.
     private _sid = "";
     private _br = "main";
     private _raw = "";

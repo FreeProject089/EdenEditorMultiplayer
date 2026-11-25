@@ -1,7 +1,5 @@
-    // Mission files (0.4.8): the per-user switch (profile, default ON). Off: nothing of this
-    // PC's mission folder is sent and nothing is written into it; the session keeps syncing for
-    // everybody else.
-    //
+    // Mission files: toggle the per-user switch (profile, default on). When off, this PC's
+    // mission folder is neither sent nor written; the others keep syncing.
     //   [] call EEM_fnc_mfileToggle  ->  bool (the new state)
     private _on = true;
     private _t = "";

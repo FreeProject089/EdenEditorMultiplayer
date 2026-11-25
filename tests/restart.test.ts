@@ -1,7 +1,6 @@
 'use strict';
 // Server restart recovery: ops persist via JSONL, head restored, clients catch up.
-// Self-contained: spawns its OWN server on port 8093 (own data dir), so it can
-// kill/restart it without touching anything else (and without suiciding).
+// Spawns its own server on port 8093 (own data dir) so it can kill and restart it.
 const path = require('path');
 const fs = require('fs');
 const os = require('os');

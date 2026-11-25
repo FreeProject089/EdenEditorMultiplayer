@@ -1,17 +1,9 @@
-    // "Sync check" (dock, Settings): a summary of what this client sees and exchanges,
-    // for a multiplayer problem that cannot be located by looking at the scene.
-    //
+    // "Sync check" (dock, Settings): what this client sees, sends and receives, to locate
+    // a multiplayer problem. Read-only.
     //   call EEM_fnc_syncCheck      -> the lines (array of strings)
-    //
-    // It prints, to the RPT (one "[EEM] syncCheck:" line each), to the clipboard and as one
-    // line in the dock footer:
-    //   * the state of this client: connected, joined, session, branch, code gate, detached;
-    //   * WHO I SEE: every member of the last presence.state, how many frames came from them
-    //     and how long ago the last one arrived (a member that is in the session but absent
-    //     here is a one-way presence);
-    //   * what I SENT: presence frames (count, age), the last op (type, key, age);
-    //   * what I RECEIVED: the last op from somebody else (type, key, author, age).
-    // Nothing here changes any state.
+    // Written to the RPT and the clipboard, with a one-line summary in the dock footer:
+    // client state, peers seen in the last presence.state (a member missing here means
+    // presence only flows one way), presence and ops sent, the last op received.
     private _lines = [];
     private _now = diag_tickTime;
     private _s = "";
@@ -37,7 +29,7 @@
         count (missionNamespace getVariable ["EEM_peerDraw", createHashMap])];
     _lines pushBack _s;
 
-    // Who I see.
+    // Peers seen.
     private _rx = missionNamespace getVariable ["EEM_presRx", createHashMap];
     private _rxAt = missionNamespace getVariable ["EEM_presRxAt", -1];
     private _seen = count _rx;
@@ -55,7 +47,7 @@
         } forEach _rx;
     };
 
-    // What I sent.
+    // Sent.
     private _txAt = missionNamespace getVariable ["EEM_presTxAt", -1];
     if (_txAt < 0) then {
         _s = format ["sent presence: none yet (joined=%1)", _joined];
@@ -71,7 +63,7 @@
     };
     _lines pushBack _s;
 
-    // What I received.
+    // Received.
     private _orx = missionNamespace getVariable ["EEM_lastOpRx", []];
     if ((count _orx) >= 5) then {
         private _who = (missionNamespace getVariable ["EEM_peerNames", createHashMap]) getOrDefault [_orx select 3, _orx select 3];
@@ -86,7 +78,6 @@
     } forEach _lines;
     private _nl = toString [10];
     copyToClipboard (_lines joinString _nl);
-    // The footer gets the short form.
     private _short = "";
     if (_rxAt < 0) then {
         _short = format ["Sync check: sees nobody (no presence received). Sent %1 presence frame(s). Details on the clipboard", missionNamespace getVariable ["EEM_presTxCount", 0]];

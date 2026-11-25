@@ -1,5 +1,5 @@
-    // Bounded, typed check of an extension attribute value (remote input AND
-    // local capture use the same rule, so what is sent is what is accepted).
+    // Bounded, typed check of an extension attribute value. Remote input and local
+    // capture use the same rule, so what is sent is what is accepted.
     //   [value, isCode] call EEM_fnc_extValid  ->  bool
     // string <= 2000 chars (code <= 20000), finite-looking number, boolean, or a
     // flat array of at most 8 such scalars. Never an object, never nested.

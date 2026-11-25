@@ -1,3 +1,4 @@
+    // JSON parser: move the cursor past whitespace.
     private _a = missionNamespace getVariable "EEM_jp";
     private _p = missionNamespace getVariable "EEM_jpPos";
     private _go = true;

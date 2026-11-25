@@ -1,17 +1,11 @@
-    // Route order of the waypoints, as the SENDER sees it: a waypoint moved inside its route by the
-    // user becomes an entity.transform op carrying only { wpIndex }, the dense rank in the route.
-    //
+    // Detect local waypoint reorders: each moved waypoint becomes an entity.transform op
+    // carrying only { wpIndex }, its dense route rank.
     //   []         call EEM_fnc_wpOrderOps  ->  [op, ...]   (captureDiff sends them)
     //   ["sync"]   call EEM_fnc_wpOrderOps  ->  []          adopt the current order, emit nothing
-    //
-    // The detector compares SEQUENCES of uuids, not indices: it keeps, per group, the uuid list of the
-    // last pass (EEM_wpOrderStore), drops the uuids that are gone (a delete closes the gap, nothing to
-    // say) and the ones that are new (their create op carries wpIndex), and compares what is left. An
-    // insert or a delete therefore never produces N ops, only a real reorder does, one op per
-    // waypoint that is not where the previous pass had it. A remote apply that rebuilt a route calls
-    // the "sync" form, so the rebuild is not read as a local reorder.
-    // UNMEASURED in the engine (0.4.6): that Eden exposes a reorder at all and that the index of the
-    // [group, index] pair follows it. The sender code stays silent when the order never changes.
+    // Compares uuid sequences per group with the last pass (EEM_wpOrderStore), ignoring
+    // deleted and new waypoints (a create carries its own wpIndex), so an insert or delete
+    // emits nothing. A remote route rebuild calls the "sync" form.
+    // Unmeasured in the engine: whether Eden can reorder a route and the index follows it.
     params [["_mode", "ops"]];
     private _out = [];
     if (!is3DEN) exitWith { _out };
@@ -57,7 +51,7 @@
                         _op set ["entityId", _x];
                         _op set ["baseRevision", missionNamespace getVariable ["EEM_lastApplied", 0]];
                         _op set ["type", "entity.transform"];
-                        _op set ["timestamp", floor diag_tickTime * 1000];
+                        _op set ["timestamp", floor (diag_tickTime * 1000)];
                         _op set ["payload", createHashMapFromArray [["wpIndex", (_ids find _x)]]];
                         _op set ["_pre", []];
                         _out pushBack _op;

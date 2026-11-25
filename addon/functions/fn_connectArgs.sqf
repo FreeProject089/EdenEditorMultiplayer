@@ -1,11 +1,8 @@
     // The identity a transport connect may carry.
-    //
     //   [sessionId, clientId] call EEM_fnc_connectArgs  ->  [sessionId, clientId]
-    //
-    // "" or "default" as a session id means LISTEN mode (""): "default" is not a session
-    // (measured 2026-10-06: connecting with it made the server answer join-missing-ids /
-    // unknown-session). An empty or non-string clientId becomes this process's id
-    // (fn_clientId): the server refuses a join without one. Pure apart from the log lines.
+    // "default" is not a session (the server answers unknown-session), so it becomes
+    // listen mode (""). An empty clientId becomes this process's id: the server
+    // refuses a join without one.
     params [["_sid", "", [""]], ["_cid", "", [""]]];
     if (_sid == "default") then {
         diag_log "[EEM] connectArgs: session id 'default' refused, listen mode";

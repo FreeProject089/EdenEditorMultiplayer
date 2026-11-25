@@ -1,17 +1,12 @@
-    // Extension attributes: the readable, writable Eden attributes of the kinds
-    // that EEM syncs beyond position/rotation/class/name/description/init.
-    //
+    // Extension attributes: the Eden attributes synced beyond position, rotation, class,
+    // name, description and init.
     //   [kind] call EEM_fnc_extSpec  ->  [[attributeName, isCode], ...]
-    //
-    // Names are the data/property values of Cfg3DEN (3den.pbo config.bin, read
-    // with tools/arma_config_dump.py on 2026-10-06): Group, Trigger, Waypoint,
-    // Marker. They travel as entity attributes under the key "x." + name, are
-    // bounded and typed (fn_extValid), and are NOT part of the convergence digest.
-    // isCode = the value is SQF (statements, conditions): synced only when
-    // EEM_allowInit is on, exactly like init (fn_attrAllowed).
+    // Names are Cfg3DEN property names (tools/arma_config_dump.py). They travel as "x." + name,
+    // are checked by fn_extValid and are not part of the convergence digest.
+    // isCode values are SQF and sync only when EEM_allowInit is on, like init.
     params ["_kind"];
     private _r = [];
-    // 0.4.6: the seat of a unit in a vehicle (fn_crewRead): a virtual attribute, like the group leader.
+    // The seat of a unit in a vehicle (fn_crewRead): a virtual attribute, like the group leader.
     if (_kind == "Object") then {
         _r = [["crew", false]];
     };

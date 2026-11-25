@@ -1,12 +1,5 @@
-    // "Work on my own copy": one click.
-    //
-    // Creates a branch named after the user (or reuses it when it exists and is not merged)
-    // and switches to it. Nothing done there reaches main until "Merge my copy back". The
-    // branch I came from is remembered (EEM_dockFrom) so the merge knows where to go.
-    //
-    // It runs on the server's branch API (branch.create, branch.switch). The switch rebuilds
-    // the mission from the branch state, which at fork time is the main head: the scene
-    // looks the same.
+    // "Work on my own copy": creates (or reuses, if not yet merged) a branch named after the
+    // user and switches to it. EEM_dockFrom remembers the origin branch for the later merge.
     if (!is3DEN) exitWith { false };
     private _cur = missionNamespace getVariable ["EEM_branch", "main"];
     private _base = "";
@@ -53,17 +46,23 @@
         private _r = createHashMap;
         private _msg = "";
         private _seen = false;
+        private _failed = false;
         if (!_have) then {
             _msg = format ["Creating your copy %1 ...", _nm];
             [_msg] call EEM_fnc_dockNote;
             _r = [createHashMapFromArray [["name", _nm]]] call EEM_fnc_actBranchCreate;
-            if !(_r getOrDefault ["ok", false]) exitWith {
-                [(_r getOrDefault ["message", "could not create the branch"]), 2] call EEM_fnc_dockNote;
-            };
-            sleep 1;
+            // exitWith here would only leave this block and the switch below would still run.
+            _failed = !((_r getOrDefault ["ok", false]) isEqualTo true);
+        };
+        if (_failed) exitWith {
+            diag_log text format ["[EEM] dockMine: branch.create %1 refused (%2), no switch", _nm, _r getOrDefault ["error", "?"]];
+            [(_r getOrDefault ["message", "could not create the branch"]), 2] call EEM_fnc_dockNote;
+        };
+        if (!_have) then {
+            uiSleep 1;
             ["branch.list", ""] call EEM_fnc_sendCtrl;
             waitUntil {
-                sleep 0.25;
+                uiSleep 0.25;
                 _seen = false;
                 { if ((_x select 0) isEqualTo _nm) then { _seen = true; }; } forEach (missionNamespace getVariable ["EEM_branches", []]);
                 _seen || {diag_tickTime - _t0 > 10}
@@ -76,7 +75,7 @@
             [(_r getOrDefault ["message", "could not switch"]), 2] call EEM_fnc_dockNote;
         };
         waitUntil {
-            sleep 0.25;
+            uiSleep 0.25;
             ((missionNamespace getVariable ["EEM_branch", "main"]) isEqualTo _nm) || {diag_tickTime - _t0 > 20}
         };
         if ((missionNamespace getVariable ["EEM_branch", "main"]) isEqualTo _nm) then {

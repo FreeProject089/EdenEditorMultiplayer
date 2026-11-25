@@ -1,11 +1,8 @@
-    // K5 snapshot.restore {rev}
+    // Panel action `snapshot.restore` {rev}: wipe the local mission and rebuild it
+    // from a server snapshot. The page confirms with the user first.
     //   [args] call EEM_fnc_actSnapshotRestore  ->  {ok, data:{rev, requested}} | {ok:false, error, message}
-    //
-    // Wipes the local mission and rebuilds it from the server's snapshot. The
-    // page has already asked the user to confirm (no two-press arm here, unlike
-    // the old menu). rev = -1 (or absent) means the latest snapshot. The server
-    // may refuse (restore is a privileged permission); its error frame reaches the
-    // page through the panel's server.error channel.
+    // rev = -1 (or absent) means the latest. Restore is a privileged permission; a
+    // refusal reaches the page on the server.error channel.
     params [["_a", createHashMap, [createHashMap]]];
     private _g = [true] call EEM_fnc_actGuard;
     if (_g isEqualType createHashMap) exitWith { _g };

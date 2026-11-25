@@ -1,13 +1,12 @@
-    params ["_name"];
-    if (!(_name isEqualType "")) then { _name = ""; };
-    if (_name == "") exitWith {
-        // No argument: create a branch named after the profile with a suffix
-        // (server validates the character class; a collision is reported).
-        private _base = toLower (profileName);
-        private _safe = "";
+    // Ask the server to create a branch; without a name, derive one from the profile name.
+    params [["_name", "", [""]]];
+    private _base = "";
+    private _safe = "";
+    if (_name == "") then {
+        // Keep [a-z0-9._-] only; the server still validates the name and reports a collision.
+        _base = toLower (profileName);
         {
-            private _c = _x;
-            if ((_c in ["abcdefghijklmnopqrstuvwxyz0123456789._-"])) then { _safe = _safe + _c; };
+            if (((_x >= 48) && {_x <= 57}) || {(_x >= 97) && {_x <= 122}} || {_x == 46} || {_x == 45} || {_x == 95}) then { _safe = _safe + (toString [_x]); };
         } forEach (toArray _base);
         if (_safe == "") then { _safe = "branch"; };
         _name = format ["%1-%2", _safe, floor (random 9000) + 1000];

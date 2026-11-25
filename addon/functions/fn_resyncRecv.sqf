@@ -1,9 +1,7 @@
-    // sync.full.state arrived: queue it for the unscheduled drain (drainInbox).
-    //
+    // Store an arriving sync.full.state for drainInbox to apply unscheduled.
     //   [msg] call EEM_fnc_resyncRecv
-    //
-    // Scheduler-safe (stores only). A state nobody asked for is ignored: the server
-    // only sends it to the requester, but a late duplicate must not rebuild the mission.
+    // A state this client did not request is ignored, so a late duplicate cannot rebuild
+    // the mission.
     params [["_m", createHashMap, [createHashMap]]];
     if (!(missionNamespace getVariable ["EEM_resyncWant", false])) exitWith {
         diag_log "[EEM] resync: a state arrived but none was requested, ignored";

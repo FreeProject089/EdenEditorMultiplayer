@@ -1,11 +1,10 @@
 'use strict';
 // Desync auto-heal, soft locks, strictLocks, lock expiry.
 //
-// Runs against its OWN server (the shared one has the production heal
-// rate-limit and lock idle time). The heal client below is a line-for-line
-// model of the SQF side (fn_healStart / fn_healOnDigests / fn_healOnEntities):
-// walk the digest pages, compare per entity, fetch only the divergent ones,
-// repair them, never touch the rest.
+// Uses its own server (the shared one has the production heal rate limit and
+// lock idle time). The heal client below models the SQF side (fn_healStart /
+// fn_healOnDigests / fn_healOnEntities): walk the digest pages, fetch and repair
+// only the divergent entities.
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');

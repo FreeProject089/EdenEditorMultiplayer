@@ -1,8 +1,8 @@
+    // The baseline dump of one uuid: [dump, kindIndex], or [] when unknown.
+    //   [uuid] call EEM_fnc_dumpOfUuid
     params ["_uuid"];
-    // O(1): the baseline is keyed by str edenId and the identity map gives the
-    // edenId for a uuid. The old version scanned the whole baseline per call and
-    // stateDigest called it once per entity (O(N^2) on the frame thread). The scan
-    // survives only as a fallback for a uuid the identity map no longer knows
+    // Direct lookup through the identity map; stateDigest calls this per entity, so
+    // the full scan below is only a fallback for a uuid the map has forgotten
     // (an entity deleted by undo, asked about by redo).
     private _base = missionNamespace getVariable ["EEM_baseline", createHashMap];
     private _u2e = missionNamespace getVariable ["EEM_uuidToEden", createHashMap];
@@ -18,17 +18,15 @@
     };
     if ((count _found) == 0) then {
         {
-            // HashMap forEach: _x = key (edenId string), _y = value (rec array).
             private _rec = _y;
             if ((_rec isEqualType []) && {(count _rec) >= 5} && {((_rec select 0) == _uuid)}) exitWith {
                 _found = [_rec select 2, _rec select 4];
             };
         } forEach _base;
     };
-    // A parked (missing-content) entity has no Eden entity and no baseline record,
-    // but the server folds it and stateDigest must too, or every verify would
-    // report a desync for a client that is merely missing a mod. Same shape as
-    // the baseline dump: [pos, rot, class, name, description, init], [] = absent.
+    // A parked (missing-content) entity has no baseline record, but the server folds
+    // it, so stateDigest must too or a missing mod would read as a desync.
+    // Same shape as the baseline dump: [pos, rot, class, name, description, init].
     if ((count _found) == 0) then {
         private _miss = missionNamespace getVariable ["EEM_missing", createHashMap];
         private _mrec = _miss getOrDefault [_uuid, nil];

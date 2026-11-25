@@ -1,22 +1,14 @@
-    // server.local {op, port}  -  "Host on this PC": the server bundled in @EEM\bin, run by the extension.
-    //
+    // server.local {op, port}: "Host on this PC", the server bundled in @EEM\bin, run by the extension.
     //   [args] call EEM_fnc_localServer  ->  {ok:true, data:{...}} | {ok:false, error, message}
-    //
-    //   op "start"   starts bin\eem-server.exe as a child of the game (LAN, TCP <port>, default 8090).
-    //                The extension answers at once ("starting"); data.state is "starting" until the
-    //                server answers /v1/health, so the panel polls op "status" (about every second).
-    //   op "stop"    stops it. It also dies by itself when the game exits (Job Object).
+    //   op "start"   starts bin\eem-server.exe as a child of the game (default port 8090). State stays
+    //                "starting" until the server answers /v1/health, so the panel polls "status".
+    //   op "stop"    stops it. It also dies with the game (Job Object).
     //   op "status"  data = {state: stopped|starting|running|exited, port, pid, url, share:[...]}.
-    //
-    // data.url is what THIS game connects to (ws://127.0.0.1:<port>); data.share lists the
-    // ws://<lan ip>:<port> addresses to give to the other players. The admin token never reaches
-    // SQF or the panel: it lives in %LOCALAPPDATA%\EEM\local-server.token and in the child's
-    // environment only (the extension command server.token exists for the launcher and for tests).
-    //
-    // The extension is called directly, not through EEM_fnc_extCall: that wrapper treats every
-    // answer as transport state, and these are not transport frames.
-    // Messages are English literals on purpose (fn_tr belongs to the UI); the panel shows
-    // data.state / error codes through its own strings when it has them.
+    // data.url is what this game connects to; data.share lists the LAN addresses for other players.
+    // The admin token never reaches SQF: it stays in %LOCALAPPDATA%\EEM\local-server.token and the
+    // child's environment.
+    // callExtension is used directly because EEM_fnc_extCall treats every answer as transport state.
+    // Messages are English literals; the panel localises state and error codes itself.
     params [["_a", createHashMap, [createHashMap]]];
     private _op = _a getOrDefault ["op", "status"];
     if (!(_op isEqualType "")) then { _op = "status"; };

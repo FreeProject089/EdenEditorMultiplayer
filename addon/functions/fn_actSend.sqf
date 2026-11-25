@@ -1,10 +1,7 @@
-    // Send one control frame of a K5 action, stamped with this client's ids.
-    //
+    // Send one control frame of a panel action, stamped with this client's ids.
     //   [kind, extra] call EEM_fnc_actSend      extra = HashMap of the kind's fields
-    //
-    // sessionId and clientId are added here so no action can forget them, and the
-    // frame goes through msgToJson, which escapes every string: a branch name or a
-    // label typed in the page never becomes part of the JSON text unescaped.
+    // msgToJson escapes every string, so text typed in the page never reaches the
+    // JSON unescaped.
     params [["_kind", "", [""]], ["_extra", createHashMap, [createHashMap]]];
     private _m = createHashMapFromArray [
         ["v", 1], ["kind", _kind],

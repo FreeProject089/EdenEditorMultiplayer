@@ -35,8 +35,8 @@ async function test(port: number): Promise<string> {
   assert.strictEqual(B.emitted, 0, 'no re-emission from remote broadcast (B)');
 
   // Duplicate submit (same operationId) → server dedupes, no new revision.
-  // A THIRD client sends it: re-joining as 'cli_A' would now be refused (that
-  // clientId is live and owned by A's resume token), which is the point.
+  // A third client sends it: re-joining as 'cli_A' is refused (that clientId
+  // is live and owned by A's resume token).
   const raw = new WsClient();
   await raw.connect(port);
   raw.send({ v: 1, kind: 'session.join', sessionId: 'sess_echo', clientId: 'cli_dup', name: 'x', since: 0 });

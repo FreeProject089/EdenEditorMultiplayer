@@ -3,9 +3,8 @@
 //
 // Redaction is checked against tests/report_redaction.fixtures.json, which the
 // extension self-test (extension/ext_selftest.py) runs through the DLL too.
-// The bundle is built from FAKE Arma reports carrying planted secrets, then
-// READ BACK as a zip: a test that only checks the function returned is not a
-// test that no token survived.
+// The bundle is built from fake Arma reports with planted secrets and read
+// back as a zip, so the test sees what actually ships.
 import type { Stats } from 'fs';
 const assert = require('assert');
 const fs = require('fs');
@@ -90,8 +89,8 @@ async function test(): Promise<string> {
   fs.writeFileSync(path.join(eem, 'crash-pending.txt'), 'pid=1\n');
   const fresh = path.join(rptDir, 'crash_fresh.mdmp'); fs.writeFileSync(fresh, 'DUMPDATA-' + 'x'.repeat(2000));
   const stale = path.join(rptDir, 'crash_stale.bidmp'); fs.writeFileSync(stale, 'OLD');
-  // Fixed clock: the report is built with `now` below, so file ages are set against
-  // that same instant (a Date.now() based age made this test date-dependent).
+  // Fixed clock: file ages are set against the same `now` the report is built with,
+  // so the test does not depend on the date.
   const NOW = new Date(2026, 9, 21, 14, 32, 0);
   const old = new Date(NOW.getTime() - 3 * 24 * 3600 * 1000); fs.utimesSync(stale, old, old);
   const recent = new Date(NOW.getTime() - 3600 * 1000); fs.utimesSync(fresh, recent, recent);

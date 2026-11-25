@@ -92,9 +92,9 @@ class TokenBucket {
 
 // ---- "really local" request test (CWE-290 / CWE-306) ----------------------------------------------------
 // A reverse tunnel (cloudflared, ngrok, a proxy on the same machine) connects to the loopback server from
-// 127.0.0.1, so "the peer is loopback" no longer means "the person is at this PC". With no admin token the
-// server used to treat every request as the operator's. A request is really local only when the socket is
-// loopback AND the Host header names loopback AND no proxy header is present. A tunnel adds those headers
+// 127.0.0.1, so "the peer is loopback" does not mean "the person is at this PC". A request is really
+// local only when the socket is loopback AND the Host header names loopback AND no proxy header is
+// present. A tunnel adds those headers
 // itself and cannot be told to drop them, and a browser page on another site cannot forge the Host.
 const PROXY_HEADERS = ['cf-connecting-ip', 'cf-ray', 'cf-visitor', 'cf-ipcountry', 'x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto', 'forwarded', 'x-real-ip', 'true-client-ip'];
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '::1']);
@@ -131,10 +131,18 @@ function clientKey(req: ReqLike): string {
   const trusted = process.env.EEM_TRUST_PROXY === '1' && hasProxyHeader(req);
   if (!trusted && (!isLoopbackAddr(ra) || !hasProxyHeader(req))) return ra;
   const first = (name: string): string => { const h = req.headers[name]; const v = Array.isArray(h) ? h[0] : h; return typeof v === 'string' ? v.trim() : ''; };
-  let c = first('cf-connecting-ip').split(',')[0].trim();
-  if (!c && trusted) c = first('x-real-ip');
-  // X-Forwarded-For: the LAST entry is the one our own proxy appended; earlier ones are client-supplied.
-  if (!c && trusted) { const x = first('x-forwarded-for').split(','); c = (x[x.length - 1] || '').trim(); }
+  let c = '';
+  if (trusted) {
+    // Only the ONE header the operator's proxy sets (EEM_PROXY_HEADER, default X-Forwarded-For): a proxy
+    // passes any other header through as the client wrote it, so reading several lets a client pick its
+    // own limiter key (EEM-S17). X-Forwarded-For: the LAST entry is the one the proxy appended.
+    const named = String(process.env.EEM_PROXY_HEADER || 'x-forwarded-for').trim().toLowerCase();
+    const v = first(named).split(',');
+    c = (named === 'x-forwarded-for' ? v[v.length - 1] : v[0]) || '';
+    c = c.trim();
+  } else {
+    c = first('cf-connecting-ip').split(',')[0].trim();
+  }
   if (c && c.length <= 45 && nodeNet.isIP(c) !== 0) return 'tun:' + c.toLowerCase();
   return 'tun:unknown';
 }

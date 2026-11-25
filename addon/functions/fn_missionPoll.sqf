@@ -1,17 +1,9 @@
-    // Poll the mission attributes (Environment: date, time, weather, fog, wind; Scenario;
-    // Multiplayer; every mod section) and send what changed.
-    //
+    // Poll the mission attributes (Environment, Scenario, Multiplayer, mod sections) and send what changed.
     //   call EEM_fnc_missionPoll  ->  number of ops sent
-    //
-    // Called every frame by the pump; it does its work at most every 2 s. The mission
-    // attributes used to be captured only as a tail of captureDiff, which runs after an Eden
-    // history event. Not every edit of the Environment / Scenario attribute dialogs is guaranteed
-    // to leave a history entry, so a change could sit unseen until some unrelated edit happened.
-    // This reads the (cheap, see fn_missionAttrSnap) attribute list on its own clock.
-    // The same guards as captureDiff apply: not joined, detached, a baseline rebuild pending, a
-    // remote apply in progress or its suspend window each mean "not now", and the clock is NOT
-    // consumed, so the poll retries next frame. A remote write refreshes its own baseline key
-    // (applyMissionAttr), so it is never echoed.
+    // Called every frame by the pump, works at most every 2 s. A separate clock because not every
+    // edit in the attribute dialogs leaves an Eden history entry for captureDiff to see.
+    // Same guards as captureDiff; when one blocks, the clock is not consumed and the next frame
+    // retries. A remote write refreshes its own baseline key (applyMissionAttr), so no echo.
     private _sent = 0;
     private _now = diag_tickTime;
     private _due = ((_now - (missionNamespace getVariable ["EEM_missionPollAt", 0])) > 2);

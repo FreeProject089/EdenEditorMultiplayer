@@ -1,13 +1,8 @@
-    // The waypoints of ONE group, in route order.
-    //
-    //   [group] call EEM_fnc_wpOrder  ->  [[uuid, edenId], ...]
-    //
-    // Route order = the index of the [group, index] pair Eden hands out for a waypoint (a
-    // waypoint IS that array, see fn_resolveAny); only the relative order matters, so a first
-    // index of 0 or 1 makes no difference. uuid is "" for a waypoint this client has not
-    // registered yet (placed locally, not captured yet). Waypoints of other groups are skipped.
-    // UNMEASURED in the engine (0.4.6): that the second element is the route position. If Eden
-    // numbers them otherwise the order is wrong, wpEnsureRank notices (read-back) and stops.
+    // The waypoints of one group, in route order.
+    //   [group] call EEM_fnc_wpOrder  ->  [[uuid, edenId], ...]   (uuid "" when not registered yet)
+    // Sorted by the index of the [group, index] pair; only the relative order matters.
+    // Unmeasured in the engine: that this index is the route position. If it is not,
+    // wpEnsureRank's read-back catches it.
     params ["_grp"];
     private _rows = [];
     private _out = [];

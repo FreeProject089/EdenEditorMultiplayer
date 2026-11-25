@@ -1,9 +1,6 @@
-    // Mission files (0.4.8): the dock line of the session page ("" outside a session).
-    //
+    // Mission files: the dock line of the session page ("" outside a session).
     //   [] call EEM_fnc_mfileDockLine  ->  string
-    //
-    // mfile.status only copies a string the extension's mfile thread keeps up to date (no disk
-    // access, no wait), so this is cheap enough for the twice-a-second dock refresh.
+    // mfile.status returns a cached string (no disk access), cheap enough for the dock refresh.
     private _r = [];
     private _s = "";
     if ((call EEM_fnc_actSid) == "") exitWith { "" };

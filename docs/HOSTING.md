@@ -29,7 +29,8 @@ is your decision; nothing here creates an account for you.
 | `EEM_PORT` | - | Listen port. Wins over `PORT`. |
 | `PORT` | - | The port Fly.io, Render, Railway and Heroku inject. Used when `EEM_PORT` is not set; default is 8090. |
 | `EEM_DATA` | per-user dir | Where sessions, snapshots and logs live. Put it on a volume. |
-| `EEM_TRUST_PROXY` | off | `1` when ONLY your reverse proxy can reach the port: the client address from `X-Real-IP` / the last `X-Forwarded-For` entry is then used for per-client limits. Without it, behind a proxy every player shares one limiter bucket. Never set it if the port is directly reachable (a client could then pick its own address). It never makes a request count as local. |
+| `EEM_TRUST_PROXY` | off | `1` when ONLY your reverse proxy can reach the port: the client address from the last `X-Forwarded-For` entry (or the one header named by `EEM_PROXY_HEADER`) is then used for per-client limits. Without it, behind a proxy every player shares one limiter bucket. Never set it if the port is directly reachable (a client could then pick its own address). It never makes a request count as local. |
+| `EEM_PROXY_HEADER` | `X-Forwarded-For` | the one header your proxy sets to the client address (`X-Real-IP` with the nginx recipe below). No other header is read: a proxy passes the others through as the client wrote them. |
 | `EEM_MAX_CONN`, `EEM_MAX_CONN_IP`, `EEM_MAX_SESSIONS`, `EEM_MAX_PLAYERS` | 2048 / 512 / 1000 / 128 | Caps. |
 | `EEM_RETENTION_DAYS` | 0 (keep) | Delete sessions idle for this many days. |
 | `EEM_LOG_LEVEL`, `EEM_LOG_JSON` | `info`, off | Logging. |
@@ -77,7 +78,7 @@ eem.example.org {
 Point the DNS record of `eem.example.org` at the host and open TCP 80 and 443. Players then use
 `wss://eem.example.org`. Check it: `curl https://eem.example.org/v1/info`.
 
-nginx works too, but it needs the upgrade headers and the real Host:
+nginx works too, but it needs the upgrade headers and the real Host (with `EEM_TRUST_PROXY=1`, also set `EEM_PROXY_HEADER=X-Real-IP`):
 
 ```
 location / {

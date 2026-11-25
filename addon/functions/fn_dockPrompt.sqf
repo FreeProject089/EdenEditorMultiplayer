@@ -1,9 +1,5 @@
-    // A native text prompt (RscEdit in a small dialog).
-    //
-    //   [title, hint, default, actionId] call EEM_fnc_dockPrompt
-    //
-    // OK (or Enter) closes the dialog and calls   [actionId, text] call EEM_fnc_dockAct.
-    // Cancel / Esc does nothing. The dialog is modal but short; the dock itself never is.
+    // Opens a small text-input dialog; OK runs [actionId, text] call EEM_fnc_dockAct, Cancel does nothing.
+    //   [title, hint, default, actionId] call EEM_fnc_dockPrompt  ->  bool (dialog opened)
     params [["_title", "EEM", [""]], ["_hint", "", [""]], ["_def", "", [""]], ["_act", "", [""]]];
     uiNamespace setVariable ["EEM_promptTitle", _title];
     uiNamespace setVariable ["EEM_promptHint", _hint];

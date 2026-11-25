@@ -5,14 +5,12 @@
 //
 // Writes theme/texture/contours-table.svg (dark chart table) and
 // contours-paper.svg (printed sheet). tools/gen_theme.cjs reads those files and
-// emits them as --tex-table / --tex-paper (data URIs). Generated ONCE, at build
-// time: no runtime JS, no animation.
+// emits them as --tex-table / --tex-paper (data URIs). Build time only.
 //
 // Method: a value-noise heightfield on a TORUS (the lattice is periodic, so the
 // field at x = N equals the field at x = 0), marching squares at evenly spaced
 // levels, segments chained into polylines, simplified, then smoothed with
-// Chaikin. Every 5th level is an "index contour", drawn a little stronger, as on
-// a military map. Colours and seed come from theme/tokens.json texture.contours.
+// Chaikin. Every 5th level is a stronger "index contour", as on a military map. Colours and seed come from theme/tokens.json texture.contours.
 // Deterministic: a fixed seed and an integer hash, no Math.random.
 //
 // Zero dependencies. The module exports the generator so tools/theme.test.mjs

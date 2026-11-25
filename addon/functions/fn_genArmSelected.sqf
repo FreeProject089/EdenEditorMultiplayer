@@ -1,15 +1,9 @@
-    // A selection change: make sure the selected entities have a generic-attribute baseline
-    // BEFORE the user edits them.
-    //
+    // On a selection change, make sure the selected entities have a generic-attribute
+    // baseline before the user edits them.
     //   call EEM_fnc_genArmSelected  ->  bool (true = a capture pass was armed)
-    //
-    // fn_genCapture adopts the attributes of an entity it has never read as its baseline,
-    // silently (an existing mission must not be flooded onto the server). The flaw: an entity
-    // that is selected and edited before its first read had its FIRST edit adopted as baseline
-    // too, so that edit never reached the others (a freshly joined mission, a loaded mission,
-    // an entity pasted by a peer). The user must select an entity before opening its attribute
-    // dialog, so arming one pass at selection time reads the untouched values first. The pass is
-    // the ordinary captureTick one, so it keeps its adaptive debounce and its guards.
+    // fn_genCapture silently adopts an unread entity's attributes as baseline, so an edit
+    // made before the first read would never be sent. Selecting comes before opening the
+    // attribute dialog, so arming the normal capture pass here reads untouched values first.
     private _arm = false;
     if (missionNamespace getVariable ["EEM_joined", false]) then {
         private _gb = missionNamespace getVariable ["EEM_genBase", createHashMap];

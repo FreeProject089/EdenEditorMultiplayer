@@ -1,18 +1,12 @@
 'use strict';
-/** Protocol version 1 — validation + envelope helpers. Zero dependencies.
- *
- * Additive lobby/version/test layer (still v1 on the wire):
- * - short session codes, password, capacity
- * - roles (host/admin/editor/viewer) + per-action permissions
- * - client version handshake (EEM addon + Arma) + mod manifest check
- * - multiplayer test proposal flow */
+/** Protocol v1: envelope and op validation, lobby settings, codes, roles and permissions. */
 import type { ModEntry, Permissions, Role, SettingsInput, Visibility } from './types.ts';
 
 /** Wire protocol version negotiated on every connect. */
 const PROTOCOL_VERSION = 1;
 
 // Must match addon CfgPatches EEM versionStr (see docs/COMPAT.md).
-const EEM_VERSION = '0.4.9';
+const EEM_VERSION = '0.5.0';
 function eemMajor(v: unknown): number | null {
   const m = String(v || '').match(/^(\d+)\./);
   return m ? parseInt(m[1], 10) : null;
@@ -30,22 +24,18 @@ const CLIENT_KINDS: Set<string> = new Set([
   // reconcile its Eden against the server (create missing, delete extra, patch attributes).
   'sync.full',
   'lobby.update', 'lobby.settings', 'lobby.role', 'lobby.kick',
-  // Opens the web control surface in the OS browser. The Eden dialog does not
-  // render it - there is no webview control in RscDisplayEEM - so the client
-  // asks the launcher to, and the launcher is already serving the HTML.
+  // Asks the launcher to open the web control surface in the OS browser.
   'ui.open',
   // Put a connected Eden client into a session on the browser's say-so.
   // See server.ts 'client.join' for why this is routed by clientId.
   'client.join',
   'test.propose', 'test.vote', 'test.start', 'test.return',
-  // Phase 12: git-like history.
+  // Git-like history.
   'diff.get', 'session.revert', 'snapshot.diff',
   'branch.create', 'branch.list', 'branch.switch', 'branch.delete', 'branch.merge',
-  // Read-only query for the in-game panel (contract C1): answered with a
-  // `ui.result` frame carrying the same JSON the launcher's HTTP views serve.
+  // Read-only query for the in-game panel: answered with a `ui.result` frame carrying the same JSON the launcher's HTTP views serve.
   'ui.query',
-  // Mission files (0.4.8): the files of the saved mission folder, never mission.sqm. Spoken by the
-  // extension, not by SQF; see server/src/mfiles.ts and docs/PROTOCOL.md "Mission files".
+  // Mission files, spoken by the extension, not by SQF (server/src/mfiles.ts).
   'mfile.mission', 'mfile.put', 'mfile.del', 'mfile.get', 'mfile.resolve', 'mfile.list'
 ]);
 
@@ -54,14 +44,14 @@ const CLIENT_KINDS: Set<string> = new Set([
 const MAX_FRAME_BYTES = 1024 * 1024;
 /** Largest HTTP request body (bytes). Ops are capped far below this. */
 const MAX_HTTP_BODY_BYTES = 256 * 1024;
-/** A single op, serialised, may not exceed this many characters. 32 KB until 2026-10-21; raised so a full
- *  modded loadout (ACE items, several thousand values) and an arsenal box list fit in one `a.` op. */
+/** A single op, serialised, may not exceed this many characters. Sized so a full modded loadout
+ *  and an arsenal box list fit in one `a.` op. */
 const MAX_OP_JSON = 96 * 1024;
 const MAX_ID_LEN = 64;
 const MAX_KEY_LEN = 128;
 const MAX_ATTRS = 160;
 /** Server->client frames longer than this are fragmented for clients that
- *  advertised the `frag` capability (contract C2). */
+ *  advertised the `frag` capability. */
 const FRAG_THRESHOLD = 7000;
 const MAX_SESSION_ID_LEN = 64;
 const SESSION_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
@@ -98,7 +88,7 @@ const OP_PERMISSION: Record<string, keyof Permissions> = {
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const CODE_RE = /^[A-Z2-9]{4,8}$/;
 
-// Branch names (Phase 12). 'main' is reserved (see gitops.ts).
+// Branch names. 'main' is reserved (see gitops.ts).
 const BRANCH_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/;
 
 function isObject(x: unknown): x is Record<string, unknown> {
@@ -145,34 +135,12 @@ function sanitizeSettings(input: unknown): SettingsInput {
   const out: SettingsInput = {};
   if (!isObject(input)) return out;
   if (typeof input.password === 'string' && input.password.length <= 128) out.password = input.password;
-  // The terrain the scenario is on, reported by the host's client.
-  //
-  // Kept as a bounded free string on purpose. The server has no list of Arma
-  // terrains and must not grow one: a CUP map, a private mod and an official
-  // DLC are all "a name a client can read", and the launcher is where a name
-  // becomes "Tanoa (Arma 3: Contact)". A whitelist here would reject exactly
-  // the custom maps this feature exists to identify.
-  //
-  // Stripped rather than rejected, because a name with an apostrophe or an
-  // accented letter is a real terrain name and dropping the whole field over it
-  // would make the lobby say nothing, which is the failure this is meant to fix.
+  // Terrain reported by the host's client: a bounded free string, no whitelist
+  // (modded maps must pass). Control characters are stripped, not rejected.
   if (typeof input.map === 'string') {
-    // biome/format/escape characters have no place in a name shown in a list
     out.map = input.map.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 64);
   }
-  // Clamp, do not drop.
-  //
-  // This used to be `(input.maxPlayers >= 1 && input.maxPlayers <= 64)`, so
-  // asking for 68 left the key out of the sanitised settings entirely and the
-  // session kept its DEFAULT of 16. No error, no clamp, no message: a host who
-  // typed 100 into the Eden dialog's "MAX PLAYERS" field got a 16-player room
-  // and nothing anywhere said so. Found by tests/stress.test.ts, which asked for
-  // 66 clients and was told "session-full max 16 players".
-  //
-  // Bounding is the right answer because the request is still understood: a host
-  // asking for more than the ceiling gets the ceiling, which is a room they can
-  // fill, instead of the default, which is a room they did not ask for and
-  // cannot explain.
+  // Clamp, do not drop: dropping silently left the session at its default size.
   if (Number.isInteger(input.maxPlayers) && (input.maxPlayers as number) >= 1) {
     out.maxPlayers = Math.min(input.maxPlayers as number, MAX_PLAYERS_PER_SESSION);
   }
@@ -183,20 +151,19 @@ function sanitizeSettings(input: unknown): SettingsInput {
     }
     out.permissions = perms;
   }
-  // K1: the terrain (worldName) a joiner must have. Same bounded free string as
-  // `map` - the server has no list of terrains - and it is mirrored into `map`
-  // so the lobby list, which has always shown `map`, shows it too.
+  // The terrain (worldName) a joiner must have; same rules as `map`, and mirrored
+  // into `map` for the lobby list.
   if (typeof input.world === 'string') {
     const w = input.world.replace(/[\x00-\x1f\x7f]/g, '').trim().slice(0, 64);
-    // 'empty' is Arma's no-terrain launch flag, not a terrain: a session recorded
-    // with it made every joiner refuse to join (measured 2026-10-06).
+    // 'empty' is Arma's no-terrain launch flag, not a terrain: recording it
+    // would make every joiner fail the terrain check.
     out.world = w.toLowerCase() === 'empty' ? '' : w;
     if (out.map === undefined) out.map = out.world;
   }
   if (Array.isArray(input.requiredMods)) {
     // Two shapes are accepted and normalised to one that carries both spellings:
     //  - the manifest form  {name, version, workshopId}   (client mod list, enforceMods)
-    //  - the K1 content form {mod, classes}               (what the mission uses)
+    //  - the content form    {mod, classes}               (what the mission uses)
     const rm: ModEntry[] = [];
     for (const m of input.requiredMods.slice(0, 128)) {
       if (!m || typeof m !== 'object') continue;
@@ -247,10 +214,8 @@ function missingMods(required: ModEntry[] | undefined, clientMods: ModEntry[] | 
 }
 
 /** True when a parsed JSON value nests at most `max` levels. Iterative: a hostile 30000-deep array is
- *  measured without recursing. Every legitimate client message is under 16 levels (an op payload is
- *  limited to 12), so the envelope cap is 32. Before this check a deep array in a field the handler
- *  coerces with String() (lock.request, branch.create, lobby.role) threw "Maximum call stack size
- *  exceeded" from inside the handler: caught, but a CWE-674 on every code path that touches a field. */
+ *  measured without recursing. Legitimate messages stay under 16 levels, so the envelope cap is 32;
+ *  without it, String() on a deep field overflows the stack inside a handler (CWE-674). */
 function jsonNestOk(root: unknown, max: number): boolean {
   if (root === null || typeof root !== 'object') return true;
   const stack: [unknown, number][] = [[root, 1]];
@@ -312,13 +277,11 @@ function extValueOk(v: unknown): boolean {
 }
 
 
-// Generic Eden attributes (additive): ANY attribute Eden knows for an entity, vanilla
-// or modded (inventory, loadout, vehicle appearance, module arguments, ...), travels
-// as an entity attribute keyed "a." + the Eden attribute name. The value is plain
-// data only: boolean, finite number, string, or an array of those nested at most 7
-// deep with at most 6000 values in all (3000 before 2026-10-21; the op as a whole stays under MAX_OP_JSON). An object, null or anything else is refused
-// with `op-bad-attrs`. They are folded, snapshotted and relayed, and kept out of the
-// convergence digest like "x." keys. `a._layer` carries the layer path of an entity.
+// Generic Eden attributes: any attribute Eden knows for an entity, vanilla or modded,
+// travels keyed "a." + the Eden attribute name. The value is plain data only: boolean,
+// finite number, string, or an array of those nested at most 7 deep with at most 6000
+// values (the op as a whole stays under MAX_OP_JSON); anything else is `op-bad-attrs`.
+// Kept out of the convergence digest like "x." keys. `a._layer` is the entity's layer path.
 const GEN_KEY_RE = /^a\.[A-Za-z0-9_]{1,64}$/;
 const GEN_MAX_NODES = 6000;
 function genValueOk(v: unknown): boolean {
@@ -394,8 +357,7 @@ function opCarriesCode(op: { type?: unknown; payload?: unknown }): boolean {
 function validatePayload(type: string, payload: unknown, inner?: boolean): string | null {
   if (payload === undefined) payload = {};
   if (type === 'entity.delete') {
-    // The payload of a delete is always {}: bound it anyway. It used to be accepted
-    // unchecked (a 30000-deep array was acked, logged and relayed to every client).
+    // The payload of a delete is always {}, but it is relayed, so bound it anyway.
     if (Array.isArray(payload)) return payload.length <= 16 && depthOk(payload, 4) ? null : 'op-bad-payload';
     if (!isObject(payload)) return 'op-bad-payload';
     return Object.keys(payload).length <= 16 && depthOk(payload, 4) ? null : 'op-bad-payload';
@@ -406,12 +368,12 @@ function validatePayload(type: string, payload: unknown, inner?: boolean): strin
   switch (type) {
     case 'entity.create': {
       if (!optString(p, 'kind', 32) || !optString(p, 'class', MAX_KEY_LEN)) return 'op-bad-payload';
-      // K2: the mod the class comes from ('' = vanilla). Relayed to peers who
+      // The mod the class comes from ('' = vanilla). Relayed to peers who
       // may not have it, so it is bounded and free of control characters.
       if (p.mod !== undefined && (!boundedString(p.mod, 64) || /[\x00-\x1f\x7f]/.test(p.mod))) return 'op-bad-payload';
       if (p.group !== undefined && (!boundedString(p.group, 128) || /[\x00-\x1f\x7f]/.test(p.group))) return 'op-bad-payload';
-      // wpIndex (additive, 0.4.5): where in its group's route a waypoint was inserted. An integer, so a
-      // fractional / huge / negative value is refused rather than silently clamped.
+      // wpIndex: where in its group's route a waypoint was inserted. A fractional, huge or
+      // negative value is refused rather than silently clamped.
       if (p.wpIndex !== undefined && !(typeof p.wpIndex === 'number' && Number.isInteger(p.wpIndex) && p.wpIndex >= 0 && p.wpIndex <= 9999)) return 'op-bad-payload';
       if (p.position !== undefined && !isVec3(p.position)) return 'op-bad-position';
       if (p.rotation !== undefined && !isVec3(p.rotation)) return 'op-bad-rotation';
@@ -430,8 +392,7 @@ function validatePayload(type: string, payload: unknown, inner?: boolean): strin
       if (p.position !== undefined && !isVec3(p.position)) return 'op-bad-position';
       if (p.rotation !== undefined && !isVec3(p.rotation)) return 'op-bad-rotation';
       if (p.scale !== undefined && !(typeof p.scale === 'number' && Number.isFinite(p.scale))) return 'op-bad-payload';
-      // wpIndex (additive, 0.4.6): move a waypoint to this position in the route of its group. An integer,
-      // refused (not clamped) when fractional, negative or huge, like the create form above.
+      // wpIndex: move a waypoint to this position in its group's route; same rule as on create.
       if (p.wpIndex !== undefined && !(typeof p.wpIndex === 'number' && Number.isInteger(p.wpIndex) && p.wpIndex >= 0 && p.wpIndex <= 9999)) return 'op-bad-payload';
       return null;
     }
@@ -443,7 +404,7 @@ function validatePayload(type: string, payload: unknown, inner?: boolean): strin
       return null;
     }
     case 'entity.type': {
-      // waypointType (additive, 0.4.4): the waypoint type (Move, SAD, Hold, ...) of a Waypoint entity.
+      // waypointType: the waypoint type (Move, SAD, Hold, ...) of a Waypoint entity.
       for (const k of ['objectType', 'logicType', 'waypointType']) {
         const v = p[k];
         if (v !== undefined && v !== null && !boundedString(v, MAX_KEY_LEN) && typeof v !== 'number') return 'op-bad-payload';
@@ -502,12 +463,11 @@ function validateOp(op: unknown): string | null {
   if (op.revision !== 0 && op.revision !== undefined) return 'op-revision-must-be-0';
   if (op.payload !== undefined && !isObject(op.payload) && !Array.isArray(op.payload)) return 'op-bad-payload';
   if (op.baseRevision !== undefined && (!Number.isInteger(op.baseRevision) || (op.baseRevision as number) < 0)) return 'op-bad-baseRevision';
-  // Branch tag (Phase 12). Optional: absent means 'main', so v1 clients that
-  // predate branching keep working untouched.
+  // Branch tag. Optional: absent means 'main'.
   if (op.branch !== undefined) {
     if (typeof op.branch !== 'string' || !BRANCH_RE.test(op.branch) || op.branch.length > 40) return 'op-bad-branch';
   }
-  // Batch tag (additive): every op one user action produced shares it, so undo can
+  // Batch tag: every op one user action produced shares it, so undo can
   // invert the whole action. Optional, opaque, bounded; the server only relays it.
   if (op.batch !== undefined) {
     if (!boundedString(op.batch, MAX_ID_LEN) || op.batch.length === 0 || /[\x00-\x1f\x7f]/.test(op.batch)) return 'op-bad-batch';

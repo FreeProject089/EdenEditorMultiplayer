@@ -1,18 +1,11 @@
-    // Read the session settings the server sends and apply the one this layer owns:
-    // the CODE GATE.
-    //
+    // Applies the code gate from the session settings the server sends.
     //   [msg] call EEM_fnc_applySessionSettings  ->  bool (true = the message carried allowInit)
-    //
-    // Called by dispatchMsg for session.state (msg.session.settings), session.created and
-    // lobby.state (msg.settings). The server setting `allowInit` is set by the host and
-    // is the single source of truth: it becomes EEM_allowInit on every member, which
-    // fn_attrAllowed, fn_extWrite and fn_genWrite already honour. A message without the
-    // field (an older server) changes nothing.
-    //
-    // SECURITY: when the gate is ON, SQF written by any member (init, trigger conditions
-    // and activations, waypoint statements, module code) runs on every machine that
-    // previews or hosts the mission. The change is announced loudly, in the chat and the
-    // RPT, both ways, and the text names what is at stake.
+    // The host's `allowInit` setting is the only source of truth; it becomes
+    // EEM_allowInit, honoured by fn_attrAllowed, fn_extWrite and fn_genWrite. A message
+    // without the field changes nothing.
+    // Security: with the gate on, SQF from any member (init, trigger and waypoint code,
+    // modules) runs on every machine that previews the mission, so every change is
+    // announced in the chat and the RPT.
     params [["_m", createHashMap, [createHashMap]]];
     private _kind = _m getOrDefault ["kind", ""];
     private _s = createHashMap;
@@ -36,7 +29,7 @@
         if (is3DEN) then {
             systemChat (["msg.codeSyncOn"] call EEM_fnc_tr);
         };
-        // Switched on in the middle of a session: announce the init text already held.
+        // Switched on mid-session: send the init text already held.
         if (_known && {!_was}) then { [] call EEM_fnc_codeSweep; };
     } else {
         diag_log "[EEM] code sync: OFF for this session (code attributes are neither sent nor applied)";

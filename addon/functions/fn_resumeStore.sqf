@@ -1,14 +1,8 @@
-    // Keep the per-client resume secret the server issued.
-    //
+    // Keep the resume token the server issued to this client.
     //   [session.created | session.state message] call EEM_fnc_resumeStore  ->  true if a token was kept
-    //
-    // The token arrives in session.created.resumeToken and in
-    // session.state.you.resumeToken, on the handshake frames only. It is bound
-    // to the (session, clientId) pair it was issued for: identityAttach sends it
-    // only to that pair, so a token can never travel to another session or
-    // survive a change of clientId. It is handed to the extension too, which
-    // rejoins by itself after a dropped socket and would otherwise present the
-    // (token-less) first join. NEVER logged: it is a credential.
+    // Read from resumeToken or you.resumeToken. Bound to the (session, clientId) pair it was
+    // issued for; identityAttach only sends it there. The extension gets it too, since it
+    // rejoins by itself after a dropped socket. Never logged: it is a credential.
     params [["_m", createHashMap, [createHashMap]]];
     private _tok = _m getOrDefault ["resumeToken", ""];
     private _you = _m getOrDefault ["you", createHashMap];

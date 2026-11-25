@@ -1,11 +1,8 @@
     // Ask the server to create a session with this client as host.
-    //
     //   [title, visibility ("public"|"private"), password, maxPlayers] call EEM_fnc_panelHost
-    //
-    // The server answers session.created {sessionId, code}; fn_panelTap turns
-    // that into a "session.created" push so the page can show the code, and into
-    // the local session variables. A private session is not listed; its code is
-    // the only way in, which is why the page shows it once and prominently.
+    // The server answers session.created {sessionId, code}, which fn_panelTap turns into
+    // the local session variables and a push to the page. A private session is not
+    // listed: its code is the only way in.
     params [["_title", "", [""]], ["_vis", "public", [""]], ["_pass", "", [""]], ["_max", 8, [0]]];
     private _on = missionNamespace getVariable ["EEM_connected", false];
     if !(_on isEqualType false) then { _on = false; };

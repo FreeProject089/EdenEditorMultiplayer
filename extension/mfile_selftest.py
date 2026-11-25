@@ -1,6 +1,6 @@
 import ctypes, socket, threading, hashlib, base64, struct, time, json, sys, os, subprocess, tempfile, shutil
 
-# Out-of-engine self-test of the mission-file sync in the extension (0.4.8), Windows, 64-bit Python.
+# Out-of-engine self-test of the mission-file sync in the extension (Windows, 64-bit Python).
 #   python extension/mfile_selftest.py [path\to\EEM_x64.dll]
 # Starts the REAL Node server (server/src/server.ts) on an ephemeral port, loads the DLL through the same
 # RVExtensionArgs entry point Arma uses (the "Bob" editor), and drives a scripted WebSocket peer (the
@@ -217,6 +217,9 @@ def backups(name):
             if f == name: out.append(os.path.join(dp, f))
     return out
 check('... and backed up first in .eem-backup', any(rd(p) == b'my unsynced local version\n' for p in backups('shared.txt')), backups('shared.txt'))
+# EEM-S24: each backup gets its own folder (<stamp>-<n>), so two in the same second cannot overwrite each other.
+import re as _re
+check('backup folders are unique per backup (stamp-counter)', all(_re.fullmatch(r'\d{8}-\d{6}-\d+', d) for d in os.listdir(bk)), os.listdir(bk))
 check('no temp file left (atomic write)', not any(f.startswith('.eem-tmp') for dp, dn, fn in os.walk(MISSION) for f in fn))
 check('local init.sqf uploaded', wait(lambda: (alice.entry('init.sqf') or {}).get('sha256') == sha('line1\nline2\nline3\n'), 15))
 check('local binary uploaded', wait(lambda: (alice.entry('img/flag.paa') or {}).get('sha256') == sha(bytes([1, 2, 0, 3])), 10))

@@ -1,12 +1,7 @@
-    // Every connection between two REGISTERED entities, as
-    // key -> [type, fromUuid, toUuid]. Shape of get3DENConnections is the one
-    // stateDigest already relies on: [[type, otherEntity], ...] (the other end
-    // may be a group; a group carries a uuid like any entity).
-    // Eden-only; outside Eden the result is an empty map.
+    // Every connection between two registered entities, as key -> [type, fromUuid, toUuid].
+    // get3DENConnections gives [[type, otherEntity], ...]. Empty map outside Eden.
     private _res = createHashMap;
     if (!is3DEN) exitWith { _res };
-    // Sources: objects and waypoints (fn_connRaw). A Group link ends at a group
-    // entity, which carries its own uuid since groups are synced.
     private _raw = call EEM_fnc_connRaw;
     {
         private _fromUuid = [(_x select 0)] call EEM_fnc_uuidOfEden;
@@ -15,7 +10,7 @@
             {
                 if ((_x isEqualType []) && {(count _x) >= 2}) then {
                     private _ctype = _x select 0;
-                    // resolveAny, not resolveEnt: the target of a link can be a waypoint (array) or a marker (string).
+                    // The target can be a waypoint (array) or a marker (string), hence resolveAny.
                     private _toRa = [_x select 1] call EEM_fnc_resolveAny;
                     private _toEnt = _toRa select 1;
                     private _toUuid = "";

@@ -1,3 +1,4 @@
+    // JSON parser: skip whitespace and return the character code at the cursor, -1 at the end.
     call EEM_fnc_jpSkipWs;
     private _a = missionNamespace getVariable "EEM_jp";
     private _p = missionNamespace getVariable "EEM_jpPos";

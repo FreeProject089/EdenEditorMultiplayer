@@ -1,6 +1,5 @@
-    // Select a page of the dock (0 Session, 1 People, 2 Branch, 3 Saves, 4 Settings).
-    //   [n] call EEM_fnc_dockTab      [] re-applies the current page
-    // Opening a page also asks the server for the data that page shows.
+    // Selects a dock page (0 Session, 1 People, 2 Branch, 3 Saves, 4 Settings) and requests its data.
+    //   [n] call EEM_fnc_dockTab     [] re-applies the current page
     params [["_n", -1, [0]]];
     private _g = [313850] call EEM_fnc_dockCtrl;
     if (isNull _g) exitWith { false };

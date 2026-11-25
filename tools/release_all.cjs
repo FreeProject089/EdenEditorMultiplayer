@@ -1,5 +1,5 @@
 'use strict';
-// Assemble ONE documented release folder + ONE zip from what tools/build_all.cjs put in dist/.
+// Assemble one documented release folder + one zip from what tools/build_all.cjs put in dist/.
 //
 //   node tools/release_all.cjs [--dist DIR]
 //

@@ -1,12 +1,8 @@
-    // Like EEM_fnc_resolveEnt, but for EVERY Eden entity shape.
-    //
+    // Like EEM_fnc_resolveEnt, but for every Eden entity shape.
     //   [raw] call EEM_fnc_resolveAny  ->  [kind, entity]
-    //
-    // kind is "Object" (objNull-typed), "Group" (grpNull-typed), "Waypoint" (an
-    // array [group, index], BIS fn_3DENEntityMenu tests typename []), "Marker"
-    // (a string, same source) or "" for anything else (layers, comments, a stale
-    // id). A raw Number goes through get3DENEntity first, as in resolveEnt.
-    // The type is tested BEFORE isNull: isNull on an array or a string throws.
+    // kind: "Object", "Group", "Waypoint" ([group, index]), "Marker" (a string) or ""
+    // (layers, comments, a stale id). A Number goes through get3DENEntity first.
+    // The type is tested before isNull: isNull on an array or a string throws.
     params ["_raw"];
     private _kind = "";
     private _ent = objNull;

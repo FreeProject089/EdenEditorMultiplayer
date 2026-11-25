@@ -1,9 +1,6 @@
 'use strict';
-// Three clients, one session, the shapes the game really sends (2026-10-22, after a real
-// multiplayer test where the host saw the others but the others saw neither the host nor
-// each other, and equipment / skins did not arrive).
-//
-// Asserted through the real server on real sockets:
+// Three clients, one session, with the frame shapes the game really sends, through the
+// real server on real sockets:
 //   * presence: every client receives the presence entries of the OTHER two, host
 //     included, with the session created by session.create and the joiners on the code,
 //     the way the addon does it (caps:["frag"], name, #rrggbbaa colour, camera, selection);

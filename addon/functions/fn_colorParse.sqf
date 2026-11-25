@@ -1,13 +1,10 @@
-    // Any colour the addon can meet -> [r,g,b,a], each 0..1. NEVER fails.
-    //
+    // Any colour the addon can meet -> [r,g,b,a], each 0..1. Never fails.
     //   ["#ff8800"]      -> [1, 0.533, 0, 1]
     //   ["#ff880080"]    -> [1, 0.533, 0, 0.502]
     //   [[0.1,0.2,0.3]]  -> [0.1, 0.2, 0.3, 1]       (legacy array form)
     //
-    // K6: the wire and the profile carry '#rrggbb' or '#rrggbbaa'; drawing wants
-    // an array. Peers on an older server may still send [r,g,b], so both are read.
-    // Anything else (missing, junk, a 5-digit string) yields the fallback cyan, so the
-    // draw code never has to invent a colour or test for failure.
+    // The wire and the profile carry '#rrggbb' or '#rrggbbaa'; older peers may send
+    // [r,g,b]. Anything else yields the fallback cyan, so draw code never tests for failure.
     params [["_v", []]];
     private _out = [0.2, 0.8, 1, 1];
     private _digits = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "A", "B", "C", "D", "E", "F"];

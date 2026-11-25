@@ -1,12 +1,8 @@
     // The five points of a peer's view cone, precomputed once per presence frame.
-    //
     //   [posASL, dir] call EEM_fnc_frustum  ->  [apexAGL, c1, c2, c3, c4]  (AGL)
-    //
-    // dir is a direction vector [dx,dy,dz] (K3) or, from an older client, a
-    // heading in degrees. The far plane is 12 m out and about 70 x 44 degrees, a
-    // readable stand-in for "what that person is looking at", not a claim about
-    // their actual field of view. Returns [] for anything that is not a usable
-    // position/direction, so the caller draws nothing rather than garbage.
+    // dir is a vector [dx,dy,dz] or, from an older client, a heading in degrees.
+    // The far plane (12 m, about 70 x 44 degrees) is a readable stand-in, not the
+    // real field of view. Returns [] for unusable input so nothing is drawn.
     params [["_p", [], [[]]], ["_d", [], [[], 0]]];
     if ((count _p) != 3) exitWith { [] };
     if ((_p findIf { !(_x isEqualType 0) }) >= 0) exitWith { [] };

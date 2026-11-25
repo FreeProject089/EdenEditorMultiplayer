@@ -1,5 +1,6 @@
+    // Applies a remote entity.type: object, logic or waypoint type change.
     params ["_uuid", "_payload"];
-    // A waypoint type change (0.4.4): a waypoint is an array, edenOfUuid cannot reach it.
+    // A waypoint is an array, which edenOfUuid cannot resolve.
     private _wt = _payload getOrDefault ["waypointType", nil];
     if (!isNil "_wt") exitWith { [_uuid, _wt] call EEM_fnc_applyWpType; };
     private _ent = [_uuid] call EEM_fnc_edenOfUuid;
@@ -11,20 +12,16 @@
     if (isNil "_ot" && {isNil "_lt"}) exitWith {
         diag_log text format ["[EEM] applyType SKIP uuid=%1 (payload has neither objectType nor logicType)", _uuid];
     };
-    // The class must exist HERE: it comes from another machine.
-    // Object type swap, the way the Attributes dialog does it: Cfg3DEN >> Object >>
-    // AttributeCategories >> Type >> Attributes >> Type has data = "ItemClass"
-    // (3den.pbo config.bin, 2026-10-06). set3DENObjectType is kept as a fallback:
-    // AT52 measured that on its own it left the class read back unchanged.
+    // The class comes from another machine, so it must exist here.
+    // Swap the type the way the Attributes dialog does (the "ItemClass" attribute);
+    // set3DENObjectType alone left the class unchanged, so it is only a fallback.
     if (!isNil "_ot") then {
         if ((_ot isEqualType "") && {(_ot != "")}) then {
             if (isClass (configFile >> "CfgVehicles" >> _ot)) then {
                 private _oldId = get3DENEntityID _ent;
                 private _pos0 = [_ent, "position", [0, 0, 0]] call EEM_fnc_attrOr;
                 _ent set3DENAttribute ["ItemClass", _ot];
-                // The swap may REPLACE the entity (measured 2026-10-06: the handle
-                // held before the write no longer reads back, AT52), so the class
-                // is read from whatever the uuid resolves to now.
+                // The swap may replace the entity, so read from what the uuid resolves to now.
                 private _cur = [_uuid] call EEM_fnc_edenOfUuid;
                 private _now = [];
                 if ([_cur] call EEM_fnc_entAlive) then { _now = [_cur, "itemClass", []] call EEM_fnc_attrOr; };
@@ -32,17 +29,14 @@
                     diag_log text format ["[EEM] applyType uuid=%1: ItemClass write left class=%2, falling back to set3DENObjectType", _uuid, _now];
                     [_cur] set3DENObjectType _ot;
                 };
-                // Eden REPLACES the object on a type change: measured 2026-10-06, the old
-                // handle stays non-null but its id becomes -1, so a handle check alone
-                // never noticed the swap. The id is the truth.
+                // Eden replaces the object on a type change: the old handle stays
+                // non-null but its id becomes -1, so compare ids, not handles.
                 private _idNow = -1;
                 if ([_cur] call EEM_fnc_entAlive) then { _idNow = get3DENEntityID _cur; };
                 private _swapped = (!([_cur] call EEM_fnc_entAlive)) || {!(_idNow isEqualTo _oldId)};
                 if (_swapped) then {
-                    // The old Eden id is gone: the engine made a NEW entity. Find it
-                    // (unregistered object of the wanted class at the old position),
-                    // give it the SAME uuid, and move the baseline, so peers see one
-                    // type change and nothing is echoed as a delete + create.
+                    // Find the new entity (unregistered, wanted class, old position) and
+                    // give it the same uuid, so nothing is echoed as a delete + create.
                     private _found = -1;
                     {
                         private _eid = get3DENEntityID _x;

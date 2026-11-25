@@ -1,11 +1,8 @@
     // lock.state: the whole lock table, sent whenever it changes.
-    //
     //   [locks] call EEM_fnc_onLockState
-    //
-    // locks = [{entityId, clientId, name, color, soft}, ...]. Kept whole in
-    // EEM_lockCache (fn_lockSweep reads my own entries), and the locks held by
-    // OTHERS are turned into EEM_lockDraw = [[uuid, colour, text], ...] once here,
-    // so fn_drawPresence only has to draw: a badge in the owner's colour.
+    // locks = [{entityId, clientId, name, color, soft}, ...], kept whole in EEM_lockCache
+    // (fn_lockSweep reads my own). Locks held by others are precomputed into
+    // EEM_lockDraw = [[uuid, colour, text], ...] so fn_drawPresence only draws.
     params ["_locks"];
     missionNamespace setVariable ["EEM_lockCache", _locks];
     private _me = missionNamespace getVariable ["EEM_clientId", ""];

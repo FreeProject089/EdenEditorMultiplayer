@@ -1,19 +1,8 @@
 'use strict';
-// Functional server test: drives every K1-K5 server flow with 2-4 simulated Eden
-// clients over real sockets and asserts the resulting state on EVERY client and
-// on the server (sync.verify against each client's own digest).
-//
-//   K1  session metadata (title, visibility, password, maxPlayers, world,
-//       requiredMods), terrain mismatch on join, leave
-//   K2  op payload.mod is validated, relayed and folded into joiner state
-//   K3  presence sanitising + relay + heartbeat + departure
-//   K4  attribution on every op broadcast, coalesced activity ("Alice moved 3 objects")
-//   K5  branches (create from any branch, switch, merge with 3 strategies and a
-//       conflict report, delete authorisation), snapshots (save with label, list,
-//       diff, server-side restore that every client applies)
-//
-// Everything here is server behaviour. What the SQF client does with these
-// frames is not covered (that needs Arma).
+// Server flows driven by 2-4 simulated Eden clients over real sockets; the resulting
+// state is checked on every client and on the server (sync.verify against each digest).
+// Covers lobby metadata, content mods, presence, attribution, branches and snapshots.
+// Server behaviour only: what the SQF client does with these frames needs Arma.
 const assert = require('assert');
 const http = require('http');
 import type { MakeOpOpts } from './helpers.ts';
@@ -101,7 +90,7 @@ async function ask(sim: SimEdenLike, msg: Record<string, unknown>, kind: string,
   }
 }
 
-/** Send a request that must be REFUSED; returns the error code. */
+/** Send a request that must be refused; returns the error code. */
 async function askError(sim: SimEdenLike, msg: Record<string, unknown>): Promise<string> {
   send(sim, msg);
   const deadline = Date.now() + 4000;
@@ -147,7 +136,7 @@ async function verify(sim: SimEdenLike): Promise<void> {
   }
 }
 
-// ------------------------------------------------------------------ K1 lobby
+// ------------------------------------------------------------------ lobby
 async function k1Lobby(port: number, done: string[]): Promise<void> {
   const sid = 'sess_fs_lobby_' + RUN;
   const mods = [{ mod: '@RHSUSAF', classes: 12 }, { mod: '@CUP', classes: 3 }, { mod: '', classes: 9 }, { classes: 4 }];
@@ -192,7 +181,7 @@ async function k1Lobby(port: number, done: string[]): Promise<void> {
   await two.connect(port);
   two.send({ v: 1, kind: 'session.join', sessionId: sid, clientId: 'fs_l_b', password: 'sesame', world: 'Altis' });
   assert.strictEqual((await two.nextKind('error')).code, 'session-full', 'maxPlayers 2 holds (host + one)');
-  // A client that states no world is let through, as before K1 (old clients).
+  // A client that states no world is let through (older clients).
   // Leave frees the slot and is acknowledged.
   stranger.send({ v: 1, kind: 'session.leave' });
   const left = await stranger.nextKind('session.left');
@@ -220,7 +209,7 @@ async function k1Lobby(port: number, done: string[]): Promise<void> {
   done.push('K1 lobby metadata/join gates/world mismatch/leave');
 }
 
-// -------------------------------------------------------- K2 content passthrough
+// -------------------------------------------------------- content passthrough
 async function k2Content(port: number, done: string[]): Promise<void> {
   const sid = 'sess_fs_mod_' + RUN;
   const { host: H } = await createSession(port, sid, 'fs_m_host', { world: 'Altis' });
@@ -249,7 +238,7 @@ async function k2Content(port: number, done: string[]): Promise<void> {
   done.push('K2 payload.mod validated, relayed, folded');
 }
 
-// --------------------------------------------------------------------- K3 presence
+// --------------------------------------------------------------------- presence
 async function k3Presence(port: number, done: string[]): Promise<void> {
   const sid = 'sess_fs_pres_' + RUN;
   const { host: H } = await createSession(port, sid, 'fs_p_host', {});
@@ -313,7 +302,7 @@ async function k3Presence(port: number, done: string[]): Promise<void> {
   done.push('K3 presence sanitise/relay/heartbeat/departure');
 }
 
-// ------------------------------------------------------------- K4 attribution/activity
+// ------------------------------------------------------------- attribution/activity
 async function k4Activity(port: number, done: string[]): Promise<void> {
   const sid = 'sess_fs_act_' + RUN;
   const { host: H } = await createSession(port, sid, 'fs_a_host', {});
@@ -458,7 +447,7 @@ async function k4History(port: number, done: string[]): Promise<void> {
   done.push('history view (authors, kinds, entity, bounds, membership)');
 }
 
-// ---------------------------------------------------------------------- K5 branches
+// ---------------------------------------------------------------------- branches
 async function k5Branches(port: number, done: string[]): Promise<void> {
   const sid = 'sess_fs_br_' + RUN;
   const { host: H } = await createSession(port, sid, 'fs_b_host', {});
@@ -573,7 +562,7 @@ async function k5Branches(port: number, done: string[]): Promise<void> {
   done.push('K5 branches: create from any branch, switch, merge x3 + report, delete rules');
 }
 
-// -------------------------------------------------------------------- K5 snapshots
+// -------------------------------------------------------------------- snapshots
 async function k5Snapshots(port: number, done: string[]): Promise<void> {
   const sid = 'sess_fs_snap_' + RUN;
   const { host: H } = await createSession(port, sid, 'fs_s_host', {});
@@ -602,13 +591,15 @@ async function k5Snapshots(port: number, done: string[]): Promise<void> {
   H.local(makeOp({ sessionId: sid, entityId: e3, type: 'entity.delete', payload: {} }));
   create(B, e5, 'B_Truck_01_F', [9, 9, 9], { mod: '' });
   H.local(makeOp({ sessionId: sid, entityId: e1, type: 'entity.attribute', payload: { key: 'name', value: 'Pvt' } }));
-  await until('damage applied', () => [H, A, B].every((s) => !!s.state.entities[e5] && s.state.entities[e3].deleted === true && posOf(s, e1) === '[500,0,0]' && (s.state.entities[e1].attrs || {}).name === 'Pvt'));
+  // A type swap moves the class: the restore must swap it back with an entity.type, not a create.
+  H.local(makeOp({ sessionId: sid, entityId: e2, type: 'entity.type', payload: { objectType: 'rhs_truck_b' } }));
+  await until('damage applied', () => [H, A, B].every((s) => !!s.state.entities[e5] && s.state.entities[e3].deleted === true && posOf(s, e1) === '[500,0,0]' && (s.state.entities[e1].attrs || {}).name === 'Pvt' && s.state.entities[e2].class === 'rhs_truck_b'));
   const badKey = H.stateKey();
   assert.notStrictEqual(badKey, goodKey);
 
   // ---- diff: snapshot -> head, structured + readable
   const d = await ask(A, { kind: 'snapshot.diff', id: saved.id }, 'snapshot.diffState') as WsMessage & { lines: string[]; counts: { created: number; deleted: number; modified: number }; identical: boolean; label: string; byName: string; diff: { entities: { entityId: string; change: string; fields: string[] }[] } };
-  assert.deepStrictEqual(d.counts && [d.counts.created, d.counts.deleted, d.counts.modified], [1, 1, 1], 'one created, one deleted, one modified');
+  assert.deepStrictEqual(d.counts && [d.counts.created, d.counts.deleted, d.counts.modified], [1, 1, 2], 'one created, one deleted, two modified (one by a type swap)');
   assert.strictEqual(d.identical, false);
   assert.ok(d.lines.some((l) => l.startsWith('+ created B_Truck_01_F')), 'created line: ' + d.lines.join(' | '));
   assert.ok(d.lines.some((l) => l.startsWith('- deleted B_Soldier_F')), 'deleted line');
@@ -633,6 +624,7 @@ async function k5Snapshots(port: number, done: string[]): Promise<void> {
   assert.strictEqual(restored.verified, true, 'the server\'s own fold of main equals the snapshot digest');
   await until('everybody restored', () => [H, A, B].every((s) => s.stateKey() === goodKey));
   assert.strictEqual(A.state.entities[e2].mod, '@RHSUSAF', 'the restore keeps K2 mod info');
+  assert.strictEqual(B.state.entities[e2].class, 'rhs_truck', 'the type swap was undone');
   assert.ok(!B.state.entities[e3].deleted, 'the deleted soldier is back on every client');
   await verify(H); await verify(A); await verify(B);
   // A client that joins now starts from the restored state (the restore is in the log).
@@ -655,10 +647,9 @@ async function k5Snapshots(port: number, done: string[]): Promise<void> {
 }
 
 // ------------------------------------------- admin HTTP routes (branch / snapshot / listing)
-// The launcher console and the web panel change a session through HTTP. The routes
-// run the SAME v:1 handlers as the websocket (server.ts runAs), so the role
-// rules are the websocket's rules: this test checks the authorisation in front
-// of them, the answers behind them, and that every client sees the result.
+// The HTTP routes run the same v:1 handlers as the websocket (server.ts runAs), so the
+// role rules are shared: checked here are the authorisation in front, the answers, and
+// that every client sees the result.
 function httpJson(port: number, method: 'GET' | 'POST', path: string, body?: unknown, headers?: Record<string, string>): Promise<{ status: number; json: Record<string, any> }> {
   return new Promise((resolve, reject) => {
     const payload = body === undefined ? '' : JSON.stringify(body);
@@ -701,7 +692,7 @@ async function adminRoutes(done: string[]): Promise<void> {
     const vTok = String((V.st.you as { resumeToken: string }).resumeToken);
     const as = (s: Sim): Record<string, unknown> => ({ clientId: s.clientId, resumeToken: s.resumeToken });
 
-    // K1: session.state carries the terrain and mods, so a client can refuse itself.
+    // session.state carries the terrain and mods, so a client can refuse itself.
     assert.strictEqual(V.st.world, 'Altis', 'session.state carries the world');
     assert.deepStrictEqual((V.st.requiredMods as { mod: string }[]).map((m) => m.mod), ['@CUP'], 'session.state carries requiredMods');
     const [e1, e2, e3] = [eid(), eid(), eid()];
@@ -774,7 +765,7 @@ async function adminRoutes(done: string[]): Promise<void> {
     await verify(H); await verify(B);
     assert.strictEqual((await httpJson(port, 'POST', BR, { sessionId: sid, action: 'merge', from: 'cf', into: 'main', strategy: 'theirs' }, adm)).json.error, 'already-merged');
 
-    // ---- K5 into: merge into a branch that is not main
+    // ---- merge into a branch that is not main
     await switchTo(A, 'main');
     await httpJson(port, 'POST', BR, { sessionId: sid, action: 'create', name: 'n1' }, adm);
     await httpJson(port, 'POST', BR, { sessionId: sid, action: 'create', name: 'n2', from: 'n1' }, adm);
@@ -916,7 +907,7 @@ async function persistence(done: string[]): Promise<void> {
   done.push('restart keeps world/mods/colour/branch parents/snapshot ids');
 }
 
-// --------------------------------------------------------------------- K7 live edit stream
+// --------------------------------------------------------------------- live edit stream
 async function k7Live(port: number, done: string[]): Promise<void> {
   const fs = require('fs');
   const path = require('path');
@@ -1042,9 +1033,8 @@ async function kReqId(port: number, done: string[]): Promise<void> {
 }
 
 async function kLauncherHostJoinById(done: string[]): Promise<void> {
-  // The launcher Host flow, then the addon's join by sessionId (real run
-  // 2026-10-06: the join by id got no visible answer, the join by code did).
-  // Every variant must be ANSWERED with session.state or an error frame.
+  // The launcher Host flow, then the addon's join by sessionId: every variant is
+  // answered with session.state or an error frame, never silence.
   const fs = require('fs');
   const path = require('path');
   const { createServer }: { createServer(o: Record<string, unknown>): { httpServer: import('http').Server; close(): Promise<void> } } = require('../server/src/server.ts');
@@ -1102,7 +1092,7 @@ async function kLauncherHostJoinById(done: string[]): Promise<void> {
 }
 
 async function kJourney(done: string[]): Promise<void> {
-  // WP1: what the launcher needs from the server to open the right terrain, keep a
+  // What the launcher needs from the server to open the right terrain, keep a
   // password out of the order file, show who is in, and clean up an empty session.
   const fs = require('fs');
   const path = require('path');
@@ -1175,7 +1165,7 @@ async function kJourney(done: string[]): Promise<void> {
   const t2 = await call('POST', '/v1/ticket', { password: 'secret' });
   assert.strictEqual((await call('POST', '/v1/join', { sessionId: sid2, password: String(t2.j.ticket) })).j.ok, true, 'a fresh ticket opens the HTTP join');
   assert.strictEqual((await call('POST', '/v1/join', { sessionId: sid2, password: 'tkt_000000000000000000000000' })).j.error, 'wrong-password', 'an invented ticket is a wrong password');
-  // hosting through a ticket stores the REAL password
+  // hosting through a ticket stores the real password
   const t3 = await call('POST', '/v1/ticket', { password: 'hostpw' });
   const hw = new WsClient();
   await hw.connect(port);

@@ -1,7 +1,6 @@
-    // Undo my most recent BATCH: every op one user action produced (a unit, its
-    // auto group and the link between them are three ops of one action). One
-    // undo.inverse per op, last op first, all tagged with a new batch id so a
-    // later undo-of-the-undo treats them as one action too.
+    // Undo this client's most recent batch: every op one user action produced (a unit, its
+    // auto group and their link are three ops of one action). One undo.inverse per op,
+    // newest first, all under a new batch id so they also form one action.
     private _myOps = missionNamespace getVariable ["EEM_myOps", []];
     private _taken = [];
     private _bid = "";
@@ -27,8 +26,7 @@
                 };
             };
         } else {
-            // An earlier undo's own entry: skipped while nothing is taken yet,
-            // the end of the batch otherwise.
+            // An earlier undo's entry: skipped before the batch starts, ends it after.
             if ((count _taken) > 0) then {
                 _myOps pushBack _cand;
                 _stop = true;
@@ -70,7 +68,7 @@
         _inv set ["baseRevision", missionNamespace getVariable ["EEM_lastApplied", 0]];
         _inv set ["type", "undo.inverse"];
         _inv set ["batch", _newBatch];
-        _inv set ["timestamp", floor diag_tickTime * 1000];
+        _inv set ["timestamp", floor (diag_tickTime * 1000)];
         _inv set ["payload", createHashMapFromArray [["undoes", _o get "operationId"], ["inverse", _in]]];
         _inv set ["_pre", []];
         [_inv] call EEM_fnc_sendOp;

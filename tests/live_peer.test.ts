@@ -1,10 +1,8 @@
 'use strict';
 // The live-test peer (tests/e2e/fake_peer.ts) against a local server, with a
-// SimEden standing in for the real game. This is what tools/test_live.bat
-// --dry-run relies on: it proves the peer script itself works (joins, creates /
-// moves / rotates / deletes, sends presence, reads what the other side sends)
-// so that a silent screen in the real Eden points at Eden, not at the peer.
-// Nothing here says the real Eden renders anything: only a human with the game does.
+// SimEden standing in for the game (what tools/test_live.bat --dry-run relies on).
+// It proves the peer script works, so a silent screen in the real Eden points at
+// Eden, not at the peer.
 const assert = require('assert');
 const { SimEden, makeOp, newEntId, sleep }: {
   SimEden: new (clientId: string, sessionId: string) => import('../server/src/types.ts').SimEdenLike & { ws: { send(o: unknown): void } };

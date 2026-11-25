@@ -1,12 +1,7 @@
-    // Draw3D: the ghosts of what other users are dragging right now (K7).
-    //
-    // Every frame, unscheduled, so no lookups and no config reads: onLiveState
-    // resolved everything into positions and corners. Per ghost, in the peer's
-    // colour: the box outline at the streamed transform (or a dot past the box
-    // budget) and a line from where the local entity really is to the ghost; the
-    // peer's name above the first one. A set not refreshed for 1.5 s is not drawn
-    // (liveSweep removes it) and fades over the last 0.5 s.
-    // EEM_showPeers = false draws nothing. At most 24 outlines per frame.
+    // Draw3D: ghosts of what other users are dragging right now.
+    // Runs every frame, so no lookups: onLiveState already resolved positions and corners.
+    // Per ghost: box outline (a dot past 24 boxes) and a line from the local entity.
+    // A set not refreshed for 1.5 s is not drawn; it fades over the last 0.5 s.
     if (!(missionNamespace getVariable ["EEM_showPeers", true])) exitWith { false };
     private _g = missionNamespace getVariable ["EEM_ghosts", createHashMap];
     if ((count _g) == 0) exitWith { false };

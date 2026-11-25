@@ -1,5 +1,5 @@
 'use strict';
-// Live test with the REAL game: EEM server + a scripted second "Eden" (FakePeer)
+// Live test with the real game: EEM server + a scripted second "Eden" (FakePeer)
 // + Arma 3 with @EEM (the production mod, not @EEM-TEST) opened straight in 3DEN.
 // Front end: tools\test_live.bat.
 //
@@ -11,7 +11,7 @@
 //            --arma-dir D   (or EEM_ARMA_DIR)   --duration S  stop after S seconds
 //            --step MS      FakePeer step (default 1500)   --no-arma  server + peer only
 //
-// What a human must check (there is no way to see it from here): in Eden, open
+// To check by eye: in Eden, open
 // Tools > EEM, host a public lobby on the address printed below; a peer named
 // FakePeer must show up, its camera marker circling, its selection highlighted
 // and a crate must appear, move, rotate and disappear (then a soldier).

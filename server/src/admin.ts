@@ -1,6 +1,5 @@
 'use strict';
 // EEM server web administration: JSON API + single-page console.
-// Zero dependencies. Dark, compact, utility styling (matches Arma menu tone).
 //
 // API (all JSON; mutating calls need the admin token when one is configured):
 //   GET  /admin/                        -> console page (HTML)
@@ -23,12 +22,9 @@
 // a branch switch), OR a member's own clientId + resumeToken (body, or header
 // x-eem-token), which acts as that member with that member's role rights.
 //
-// Read-only session views (git, activity, presence, session) are ALSO open to a
-// session member: a request that carries the session's join code (header
-// x-eem-code, or ?code=) is served for that one session, provided the session
-// has no password. The code is what a player already holds to get in, so the
-// browser needs nothing else; the session list, the clients list, the event log
-// and every mutation stay admin-only.
+// Read-only session views (git, activity, presence, session) are also open to a
+// member holding the join code (header x-eem-code, or ?code=) of a session
+// without a password. Session list, clients, event log and mutations stay admin-only.
 //   GET  /admin/api/session             -> { session } for the code in x-eem-code
 
 const { PAGE }: { PAGE: string } = require('./admin_page.ts');
@@ -93,19 +89,14 @@ export interface AdminDeps {
   getToken(): string;
   /** Optional sink for one-line deprecation notices. */
   warn?(event: string, detail: string): void;
-  // The two list projections, injected rather than imported, because admin.ts
-  // must not depend on the git modules directly: the admin console is a
-  // read-only window and the dependency graph says so. Both are the very
-  // functions `v:1` uses, so the browser view and the Eden dialog cannot
-  // disagree about what a branch or a snapshot is.
+  // Injected rather than imported so admin.ts stays a read-only window; they are
+  // the same functions `v:1` uses, so browser and Eden cannot disagree.
   listBranches(session: SessionState): {
     name: string; base: number; head: number; merged: boolean;
     commits: number; createdAt: number; by: string; label: string;
   }[];
   listSnapshots(session: SessionState): { revision: number; createdAt: number; label: string; digest: string }[];
-  // The activity feed and the presence projection, same reasoning: injected so
-  // admin.ts stays a read-only window and so the sentences are written in one
-  // place instead of in a route handler.
+  // Activity feed and presence projection, injected for the same reason.
   feed(session: SessionState, limit: number, nameOf: (clientId: string) => { name: string; role: string }): unknown[];
   authors(session: SessionState, nameOf: (clientId: string) => { name: string; role: string }): unknown[];
   presenceOf(session: SessionState): { clientId: string; name: string; role: string; position?: unknown; selection?: unknown; editing?: unknown; color?: unknown }[];
@@ -132,13 +123,12 @@ function createAdmin(deps: AdminDeps): {
   activityView: (s: SessionState, limit: number) => Record<string, unknown>;
 } {
   const { sessions, peers, takeSnapshot, broadcast, eventLog, getToken, listBranches, listSnapshots, feed, authors, presenceOf } = deps;
-  // Constant-time (digest-compared) so neither content nor length of the token
-  // leaks through timing. The query/body forms are kept for the launcher and the
-  // console page, which pass the token that way.
+  // Constant-time comparison. The query/body forms are kept for the launcher and
+  // the console page.
   const tokenOk = (req: import('http').IncomingMessage, url: URL, body?: Record<string, unknown>): boolean => {
     const want = getToken();
     // No token configured: only a request that is really local (loopback socket and Host, no proxy header).
-    // A tunnel to the loopback server arrives from 127.0.0.1 too and used to be "the operator".
+    // A tunnel to the loopback server also arrives from 127.0.0.1, so the address alone is not enough.
     if (!want) return reallyLocal(req);
     const h = req.headers['x-eem-admin'];
     const cands: unknown[] = [url.searchParams.get('token'), Array.isArray(h) ? h[0] : h, body ? body.token : undefined];
@@ -216,7 +206,7 @@ function createAdmin(deps: AdminDeps): {
       revision: s.revision,
       total: (s.ops || []).length,
       entries,
-      // K4: the same entries as "Alice moved 3 objects" lines (2 s per author).
+      // The same entries as "Alice moved 3 objects" lines (2 s per author).
       groups: coalesceActivity(entries as unknown as Parameters<typeof coalesceActivity>[0], 2000),
       authors: authors(s, nameOf),
       presence: presenceOf(s)
@@ -251,18 +241,9 @@ function createAdmin(deps: AdminDeps): {
       }));
       return true;
     }
-    // The branch and snapshot view, for the web client.
-    //
-    // Read-only on purpose. Every mutation here has a side effect on a mission
-    // somebody is editing, and going through HTTP would mean a second
-    // implementation of branch switching, merging and restore - three of the
-    // operations where a subtle difference from the `v:1` path produces a wrong
-    // mission rather than an error. So this route reports, and the browser
-    // either asks a real Eden client to do it or waits for the broadcast.
-    //
-    // `current` is a list, not a single name, because branches are per client:
-    // two people on main and one on a feature branch is a normal state, and a
-    // single "current" would be a lie in the exact case that matters.
+    // Branch and snapshot view for the web client. Read-only: mutations go
+    // through the `v:1` path so there is a single implementation of each.
+    // `current` is a list because branches are per client.
     if (req.method === 'GET' && path === '/admin/api/git') {
       const id = url.searchParams.get('sessionId') || '';
       const s = sessions.get(id);
@@ -272,17 +253,8 @@ function createAdmin(deps: AdminDeps): {
       res.end(JSON.stringify(gitView(s)));
       return true;
     }
-    // Who is here, what they did, and who is where.
-    //
-    // The Eden view draws presence in the 3D world, which answers "where is
-    // that person" and nothing else. There is no scrollback anywhere: a player
-    // moves something, closes Arma, and an hour later the question "what
-    // changed and who did it" has no answer in the product. The op log holds
-    // every answer already - it is the authoritative history - so this route
-    // renders it instead of inventing a second log.
-    //
-    // Read-only, as the git route is: a feed that could not corrupt anything is
-    // safe to serve to a browser with no permissions of its own.
+    // Who is here, what they did, and who is where. Rendered from the op log
+    // (no second log); read-only like the git route.
     if (req.method === 'GET' && (path === '/admin/api/activity' || path === '/admin/api/presence')) {
       const s = sessions.get(url.searchParams.get('sessionId') || '');
       if (!canRead(req, url, s)) { res.writeHead(403, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'admin-denied' })); return true; }
@@ -335,13 +307,8 @@ function createAdmin(deps: AdminDeps): {
       const r = deps.importArchive(archive, want);
       return send(r.ok ? 200 : (r.error === 'session-exists' ? 409 : (r.error === 'server-full' ? 503 : 400)), r);
     }
-    // Every connected peer, and whether it is placed.
-    //
-    // A client in listen mode is in NO session, so it appears in no session's
-    // presence list - the set of clients in a session is by definition the set
-    // that is not listening. That is why this list exists and why it cannot be
-    // derived from the per-session presence the browser already had: the one
-    // client you most need to see is the one that per-session data cannot show.
+    // Every connected peer, and whether it is placed. A client in listen mode is
+    // in no session, so per-session presence cannot show it.
     if (req.method === 'GET' && path === '/admin/api/clients') {
       if (!tokenOk(req, url)) { res.writeHead(403, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'admin-denied' })); return true; }
       const out: { clientId: string; sessionId: string; listening: boolean; connected: boolean }[] = [];

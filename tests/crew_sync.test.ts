@@ -1,11 +1,10 @@
 'use strict';
-// 0.4.6: the seat of a unit in a vehicle travels as the extension attribute "x.crew" of the UNIT
+// The seat of a unit in a vehicle travels as the extension attribute "x.crew" of the UNIT
 // ([vehicleUuid, role, cargoIndex, turretPath], flat list of 4 scalars; an empty vehicle uuid = out of
 // the vehicle). Eden has no crew connection (Cfg3DEN >> Connections: Group, Sync, RandomStart,
 // TriggerOwner, WaypointActivation), so no new op shape and no new protocol field exists: the value
 // rides the existing, bounded "x." channel, stays out of the convergence digest, is folded, snapshotted
-// and replayed to a late joiner. This file also names the three extension attributes that were
-// accepted but never tested: x.leader (group), x.baseColor and x.brush (marker).
+// and replayed to a late joiner. Also covers x.leader (group), x.baseColor and x.brush (marker).
 const assert = require('assert');
 import type { MakeOpOpts } from './helpers.ts';
 import type { Op, WsClientLike, WsMessage } from '../server/src/types.ts';

@@ -1,14 +1,9 @@
     // Read the synced mission attributes: "section.key" -> [section, key, value].
-    //
-    // Plain data only (fn_genValid): a string, a number, a boolean, or an array of those
-    // (0.4.4: the date and the time of the Environment dialog are arrays, and were dropped when
-    // only scalars were accepted). nil (an attribute the engine does not know) and anything
-    // else is skipped.
-    //
-    // Cost: the candidate list (fn_missionAttrList) holds a few hundred names, most of which a
-    // given installation does not define. The whole list is probed on the first call and again
-    // every 30 s; in between only the names that answered are read, so the poll that runs
-    // every 2 s (fn_missionPoll) stays at a few dozen reads.
+    //   call EEM_fnc_missionAttrSnap  ->  HashMap
+    // Plain data only (fn_genValid): strings, numbers, booleans and arrays of those (the date
+    // and time are arrays). nil and anything else are skipped.
+    // Most of the few hundred candidate names are undefined, so the full list is probed only
+    // every 30 s; in between only the names that answered are read.
     private _res = createHashMap;
     if (!is3DEN) exitWith { _res };
     private _list = call EEM_fnc_missionAttrList;
@@ -24,8 +19,8 @@
         private _key = _x select 1;
         private _v = _sec get3DENMissionAttribute _key;
         if (!isNil "_v") then { _answered pushBack _x; };
-        // Mission code (Scenario / Init) is read only while code sync is on, so turning it on
-        // later makes it look new and it is sent (like the x. / a. code attributes).
+        // Mission code is read only while code sync is on, so turning it on later makes it
+        // look new and it gets sent.
         if (!isNil "_v") then { if ([_key] call EEM_fnc_isCodeKey) then { if (!_allowCode) then { _v = nil; }; }; };
         if (!isNil "_v") then {
             if ([_v] call EEM_fnc_genValid) then {

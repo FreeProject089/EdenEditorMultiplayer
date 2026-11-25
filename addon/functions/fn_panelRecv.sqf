@@ -1,20 +1,13 @@
-    // page -> SQF. Runs in a spawn, started by the JSDialog handler in
-    // fn_panelInit, and does ALL the work of a message.
-    //
-    // The handler itself only does `[_control, _message] spawn EEM_fnc_panelRecv;
-    // true`. That split is not style. The engine keeps the browser blocked until
-    // the handler RETURNS a Boolean, and a handler that throws (a bad fromJSON, a
-    // type error on a hostile message) never returns one, which wedges the page
-    // for good. A one-line handler cannot throw; everything that can is here.
-    //
-    // Envelope, all JSON arrays:
+    // Page -> SQF message handler, spawned by the JSDialog handler in fn_panelInit.
+    // The handler only spawns this and returns true: the engine blocks the browser until
+    // the handler returns a Boolean, and a handler that throws never does, which wedges
+    // the page. Everything that can throw lives here.
+    // Envelopes (JSON arrays):
     //   ["HELLO", {..}]                       the page is up, the bridge exists
     //   ["CALL", id, "name", [args]]          do something, answer with panelResolve
     //   ["CHUNK", mid, i, n, "part"]          piece i of n of one of the above
-    //
-    // The page keeps every frame under ~8000 characters because the engine
-    // truncates page -> SQF at 10240 without an error; a larger message arrives
-    // as broken JSON. CHUNK reassembly is below.
+    // The engine silently truncates page -> SQF at 10240 characters, so the page splits
+    // larger messages into CHUNK frames.
     params ["_ctrl", "_msg"];
     if (isNil "_msg") exitWith {
         diag_log "[EEM] panelRecv: called without a message, ignored";
@@ -74,11 +67,8 @@
         if ((_n < 2) || {_n > 64} || {_i < 0} || {_i >= _n}) exitWith {
             diag_log text format ["[EEM] panelRecv: CHUNK index %1 of %2 is out of range, ignored", _i, _n];
         };
-        // Entry: [startedAt, parts]. Two bounds on the in-flight sequences:
-        //   * expiry: one that is not completed within 30 s is dropped (a page
-        //     that died mid-message would otherwise leave its parts here for the
-        //     rest of the session);
-        //   * cap: past 8, the oldest is dropped.
+        // Entry: [startedAt, parts]. A sequence not completed within 30 s is dropped
+        // (the page may have died mid-message), and past 8 in flight the oldest goes.
         private _store = uiNamespace getVariable ["EEM_panelChunks", createHashMap];
         private _stale = [];
         {
@@ -103,9 +93,8 @@
         };
         private _ent = _store getOrDefault [_mid, [diag_tickTime, []]];
         private _parts = _ent select 1;
-        // Frames are sent in order by one synchronous call each, so a chunk that
-        // is not the next one means a frame was lost. Say so and drop the message
-        // instead of stitching a corrupt one together.
+        // Frames arrive in order, so a chunk that is not the next one means one was
+        // lost: drop the message rather than stitch a corrupt one together.
         if (_i != (count _parts)) exitWith {
             _store deleteAt _mid;
             uiNamespace setVariable ["EEM_panelChunks", _store];

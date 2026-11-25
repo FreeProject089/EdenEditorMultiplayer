@@ -1,21 +1,11 @@
-    // Put the mirrored session state back into a mission namespace Eden handed back empty.
-    //
+    // Put the mirrored session state (fn_previewMirror) back after a preview, from init3DEN in
+    // resume mode, after its own resets and before the transport starts.
     //   [record] call EEM_fnc_previewRestore  ->  number of identities kept
-    //
-    // Called by init3DEN in resume mode (fn_previewResume), after init3DEN's own resets and
-    // before the transport. The record is fn_previewMirror's (uiNamespace EEM_resume).
-    //
-    // IDENTITY. EEM_uuidToEden maps a uuid to the NUMERIC Eden id (get3DENEntityID), never to an
-    // object handle: object handles die with the preview, the numeric id is what Eden writes in
-    // its own scenario and reloads. That the id survives a preview is NOT measured, so no entry
-    // is trusted blindly: each one must resolve to a live entity of the same shape whose class
-    // and position match what the baseline of before the preview recorded for that id (within
-    // 1 m). An entry that fails is dropped and counted: the heal that follows the rejoin then
-    // repairs that entity from the server instead of writing A's attributes onto B.
-    // A record made on another terrain is not used for identity at all.
-    //
-    // Undo stacks (EEM_myOps) are not restored: their preimages hold entity handles of the Eden
-    // of before. The undo history of this client restarts after a preview (logged).
+    // Identities map a uuid to the numeric Eden id, since object handles die with the preview.
+    // An id is kept only if it resolves to an entity whose class and position (within 1 m) match
+    // the pre-preview baseline; dropped ones are repaired by the heal after the rejoin, instead of
+    // writing one entity's attributes onto another. A record from another terrain is ignored.
+    // Undo stacks are not restored: their preimages hold dead entity handles.
     params [["_r", createHashMap, [createHashMap]]];
     private _u2e = _r getOrDefault ["u2e", createHashMap];
     private _base = _r getOrDefault ["base", createHashMap];
@@ -65,9 +55,8 @@
                     };
                 };
             } else {
-                // No baseline record for this id (or one of another uuid): nothing proves the
-                // numeric id still names the same object, so the link is dropped; the heal
-                // re-creates or re-links it from the server.
+                // No baseline record for this uuid: nothing proves the id names the same
+                // entity, so drop the link and let the heal re-link it from the server.
                 _unver = _unver + 1;
                 _okCls = false;
             };
@@ -83,8 +72,8 @@
     missionNamespace setVariable ["EEM_uuidToEden", _nu];
     missionNamespace setVariable ["EEM_edenToUuid", _ne];
     diag_log text format ["[EEM] preview: restore: identities kept=%1 dropped: gone=%3 mismatched=%4 (of which no baseline record=%2)", _kept, _unver, _gone, _moved];
-    // The session: who, where, how far. EEM_baselineFor stays empty so the join answer
-    // rebuilds the baseline (its entity handles are dead) before any queued op is applied.
+    // EEM_baselineFor stays empty so the join answer rebuilds the baseline (its entity
+    // handles are dead) before any queued op is applied.
     missionNamespace setVariable ["EEM_sessionId", _r getOrDefault ["sid", ""]];
     missionNamespace setVariable ["EEM_menuSession", _r getOrDefault ["sid", ""]];
     missionNamespace setVariable ["EEM_lastApplied", _r getOrDefault ["lastApplied", 0]];

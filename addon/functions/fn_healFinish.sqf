@@ -1,11 +1,7 @@
-    // Desync auto-heal, last step: delete what the server does not have, then report.
-    //
+    // Desync heal, last step: delete what the server does not have, then report.
     //   call EEM_fnc_healFinish
-    //
-    // Local-only entities were filtered in healOnDigests (an entity this client has
-    // an own op on is never deleted). Deleting goes through applySingle too, so the
-    // history, baseline and identity maps are all kept coherent and nothing echoes.
-    // The RPT line to look for is:   [EEM] heal: N entities repaired
+    // healOnDigests already kept entities with a pending own op out of the list.
+    // Deletes go through applySingle, so history and identity maps stay coherent.
     private _st = missionNamespace getVariable ["EEM_heal", createHashMap];
     private _extra = _st getOrDefault ["extra", []];
     private _total = _st getOrDefault ["repaired", 0];

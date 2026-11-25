@@ -1,14 +1,10 @@
-    // The extension's own view of its socket, read once, without touching it.
-    //
+    // Read the extension's socket state without touching it.
     //   [] call EEM_fnc_previewExtState  ->  "up" | "down" | "stopped" | "unknown"
-    //
-    // "up"      the websocket is open (the membership it carried may still be live)
-    // "down"    the worker thread is reconnecting by itself (it replays the last join with the
-    //           resume token when the socket comes back)
+    // "up"      websocket open (the session membership may still be live)
+    // "down"    the worker is reconnecting and will replay the last join with the resume token
     // "stopped" no worker: a connect is needed
-    // "unknown" no extension, or an older DLL without "state": a connect is needed
-    // Unlike fn_extWsState this has no 1 s cache and writes nothing: a return from a preview
-    // must decide on the real state, not on a variable of a namespace that may be new.
+    // "unknown" no extension, or a DLL without "state": a connect is needed
+    // Unlike fn_extWsState there is no cache: after a preview the namespace may be new.
     private _r = "EEM" callExtension ["state", []];
     private _raw = "";
     if (_r isEqualType []) then {

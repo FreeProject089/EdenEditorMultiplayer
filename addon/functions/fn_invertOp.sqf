@@ -1,3 +1,5 @@
+    // The inverse of one of this client's ops, for undo, built from its stored preimage.
+    //   [op] call EEM_fnc_invertOp  ->  inner op hashmap {type, payload}, or nil
     params ["_op"];
     private _pre = (missionNamespace getVariable ["EEM_myPreimages", createHashMap]) getOrDefault [(_op get "operationId"), []];
     if (isNil "_pre") then { _pre = []; };
@@ -22,8 +24,8 @@
                     if ((count _dump) >= 7) then {
                         { _attrs set [("x." + (_x select 0)), (_x select 1)]; } forEach (_dump select 6);
                     };
-                    // 0.4.6: the generic attributes (inventory, loadout, ...) known at the delete (pre element 2,
-                    // [[name, value], ...], bounded like a create op) go back as "a." keys.
+                    // Generic attributes known at the delete (pre element 2, [[name, value], ...])
+                    // go back as "a." keys, bounded like a create op.
                     if ((count _pre) >= 3) then {
                         private _gp = _pre select 2;
                         private _used = 0;
@@ -46,8 +48,8 @@
                         ["rotation", _dump select 1],
                         ["attrs", _attrs]
                     ];
-                    // The group it belonged to (pre element 3) and, for a waypoint, its place in the route
-                    // (element 4): without the group a waypoint cannot be recreated at all.
+                    // Its group (pre element 3) and, for a waypoint, its route index (element 4):
+                    // a waypoint cannot be recreated without its group.
                     if ((count _pre) >= 4) then {
                         if (((_pre select 3) isEqualType "") && {((_pre select 3) != "")}) then { _ipl set ["group", (_pre select 3)]; };
                     };
@@ -73,11 +75,8 @@
                 case "description": { _di = 4; };
                 case "init": { _di = 5; };
             };
-            // A generic attribute ("a." + name) carries its previous value in the
-            // preimage as ["a", oldValue] (fn_makeAttrOp). One that had NO previous value
-            // (never set, or unreadable) has no preimage and cannot be inverted.
-            // MEASURED 2026-10-20: the dock Undo said "cannot be inverted, skipped" for the
-            // vehicle appearance edit, because this branch did not exist.
+            // A generic attribute ("a." + name) has the preimage ["a", oldValue] (fn_makeAttrOp);
+            // one with no previous value cannot be inverted.
             private _xv = [];
             private _xHas = false;
             if ((_key select [0, 2]) == "a.") then {
@@ -88,15 +87,15 @@
                     _ok = false;
                 };
             } else {
-            // An extension attribute ("x." + name) is restored from the pre-edit
-            // ext list (dump element 6); one that had no value cannot be unset.
+            // An extension attribute ("x." + name) is restored from the pre-edit ext list
+            // (dump element 6); one that had no value cannot be unset.
             if ((_key select [0, 2]) == "x.") then {
                 if (((count _pre) >= 7) && {((_pre select 6) isEqualType [])}) then {
                     {
                         if ((_x select 0) == (_key select [2])) then { _xv = _x select 1; _xHas = true; };
                     } forEach (_pre select 6);
                 };
-                // The unit was not in a vehicle before: the inverse is an empty seat (0.4.6).
+                // The unit was not in a vehicle before: the inverse is an empty seat.
                 if ((!_xHas) && {(_key == "x.crew")}) then { _xv = ["", "", -1, ""]; _xHas = true; };
                 if (_xHas) then {
                     _inner set ["type", "entity.attribute"];
@@ -113,7 +112,7 @@
             };
         };
         case "entity.type": {
-            // 0.4.6: the class before the change is the class of the pre-edit dump (element 2).
+            // The previous class is element 2 of the pre-edit dump.
             private _tk = "";
             private _pl = _op getOrDefault ["payload", createHashMap];
             if (_pl isEqualType createHashMap) then {
@@ -129,7 +128,7 @@
             };
         };
         case "mission.attribute": {
-            // 0.4.6: captureMission stores ["m", oldValue] as the preimage of a mission attribute that had one.
+            // captureMission stores ["m", oldValue] as the preimage when there was a value.
             private _mp = _op getOrDefault ["payload", createHashMap];
             if ((_mp isEqualType createHashMap) && {(_pre isEqualType [])} && {((count _pre) == 2)} && {((_pre select 0) isEqualTo "m")}) then {
                 _inner set ["type", "mission.attribute"];

@@ -1,6 +1,5 @@
-    // The local mouse transform is over (K7): tell the peers to drop the ghosts.
-    // Sent on mouse release and on the history commit. Idle when nothing was
-    // being streamed, so it is safe to call from any handler.
+    // The local mouse transform is over: tell the peers to drop the ghosts.
+    // Called on mouse release and on history commit; a no-op when nothing was streamed.
     if (!(missionNamespace getVariable ["EEM_liveActive", false])) exitWith { false };
     private _last = missionNamespace getVariable ["EEM_liveLast", []];
     [_last, "end"] call EEM_fnc_liveSend;

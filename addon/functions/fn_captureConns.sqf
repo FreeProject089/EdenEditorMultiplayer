@@ -1,11 +1,8 @@
     // Diff the live connections against EEM_connBaseline and return the
     // connection.add / connection.remove ops (the caller sends them).
-    //
-    // First call after a (re)baseline adopts what exists and emits nothing: the
-    // links that were there before the session are not edits. A link whose
-    // endpoint is gone is not a removal (deleting an entity drops its links; the
-    // entity.delete already carries that). Remote applies write their own key
-    // into the baseline (applyConnAdd/Remove), so they are never echoed.
+    // The first call after a (re)baseline only adopts what exists. A link whose
+    // endpoint is gone is not a removal: the entity.delete already covers it.
+    // Remote applies update the baseline themselves, so they are not echoed.
     private _out = [];
     if (!is3DEN) exitWith { _out };
     if (!(missionNamespace getVariable ["EEM_connReady", false])) exitWith {

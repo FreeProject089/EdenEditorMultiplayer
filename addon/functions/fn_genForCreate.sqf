@@ -1,12 +1,9 @@
     // The generic attributes a create op carries, so a paste or a duplicate arrives
     // complete (inventory, loadout, vehicle appearance, module settings, layer).
-    //
     //   [entity, kind, class, uuid] call EEM_fnc_genForCreate  ->  HashMap  "a."+name -> value
-    //
-    // Bounded: at most 100 attributes and about 8000 characters of JSON (an op of 20+ KB was lost on a vehicle paste, 2026-10-20; the rest follows as attribute ops) in all, so the create op
-    // stays under the server 32 KB op limit. What does not fit is simply not recorded in
-    // genBase, so the next capture (fn_genCapture) sends it as separate attribute ops.
-    // The entity genBase entry is written here: the create already carries these values.
+    // Bounded to 100 attributes and about 8000 characters of JSON: a large create op was
+    // lost on a vehicle paste. What does not fit is left out of genBase, so the next
+    // fn_genCapture sends it as separate attribute ops. What fits is recorded in genBase here.
     params ["_ent", "_kind", "_class", "_uuid"];
     private _out = createHashMap;
     if (!(missionNamespace getVariable ["EEM_genOn", true])) exitWith { _out };

@@ -92,7 +92,7 @@ async function test(port: number): Promise<string> {
   r = await submit(priv, sid, { entityId: newEntId(), type: 'entity.create', payload: { kind: 'Object', class: 'B_Soldier_F', attrs: { 'a.fine': 1, 'a.bad': { x: 1 } } } });
   assert.strictEqual(r.code, 'op-bad-attrs', 'a bad generic value inside a create is refused');
 
-  // ---- bounds raised 2026-10-21: a full modded loadout fits, a hostile one does not ----
+  // ---- bounds: a full modded loadout fits, a hostile one does not ----
   const stacks = (n: number): unknown[] => Array.from({ length: n }, (_, i) => ['ACE_item_' + i, 3]);
   r = await submit(priv, sid, { entityId: unit, type: 'entity.attribute', payload: { key: 'a.unitLoadout', value: [[], [], [], ['U_B', stacks(900)], ['V_B', stacks(400)], ['B_Bag', stacks(500)]] } });
   assert.strictEqual(r.kind, 'op.ack', 'an ACE-sized loadout (about 5400 values, 60 KB) is accepted: ' + JSON.stringify(r));

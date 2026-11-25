@@ -1,16 +1,7 @@
-    // Register the close events of the editing tools, once per game session.
-    //
-    //   call EEM_fnc_hookEvents
-    //
-    //   * BIS Arsenal / Garage: scripted events arsenalClosed / garageClosed in missionNamespace
-    //     (fired by BIS_fnc_arsenal "Exit" and BIS_fnc_garage, read in functions_f_bootcamp).
-    //     In Eden the Arsenal OK button applies the loadout to every SELECTED object and calls
-    //     save3DENInventory BEFORE the display unloads, so the event sees the final state.
-    //   * ACE Arsenal: CBA events ace_arsenal_displayClosed (and Opened, logged), only when CBA is
-    //     loaded; registration is retried for 60 s because CBA may initialise after Eden.
-    //   * Anything else (3den Enhanced, ALiVE ORBAT, custom dialogs): a watcher that notices the
-    //     number of open displays going down and runs the same capture.
-    // Every hook only calls EEM_fnc_captureNow. Nothing here can fail without CBA / ACE.
+    // Hooks the close events of editing tools to EEM_fnc_captureNow, once per game session.
+    // BIS Arsenal / Garage raise scripted events after save3DENInventory, so the state is final.
+    // ACE Arsenal uses CBA events; CBA may initialise after Eden, hence the 60 s retry.
+    // Any other tool is caught by watching the number of open displays drop.
     if (missionNamespace getVariable ["EEM_hooksDone", false]) exitWith {};
     missionNamespace setVariable ["EEM_hooksDone", true];
     missionNamespace setVariable ["EEM_hooks", []];
@@ -35,7 +26,7 @@
                 _done = true;
             };
             _tries = _tries + 1;
-            if (!_done) then { sleep 5; };
+            if (!_done) then { uiSleep 5; };
         };
         if (!_done) then { diag_log "[EEM] hooks: CBA not found, ACE Arsenal events not hooked (display watcher still covers it)"; };
     };
@@ -49,6 +40,6 @@
                 ["displayClosed"] call EEM_fnc_captureNow;
             };
             _last = _n;
-            sleep 0.4;
+            uiSleep 0.4;
         };
     };

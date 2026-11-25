@@ -1,0 +1,94 @@
+    // Buttons of the main-menu EEM screen (RscDisplayEEMMain), reached through fn_dockAct.
+    //   [id, promptText] call EEM_fnc_mainAct
+    params [["_id", "", [""]], ["_arg", "", [""]]];
+    private _d = uiNamespace getVariable ["EEM_mmDisplay", displayNull];
+    private _w = "";
+    private _sid = "";
+    private _pw = 0;
+    private _url = "";
+    private _last = [];
+    private _r = createHashMap;
+    private _lb = controlNull;
+    private _sel = -1;
+    private _worlds = uiNamespace getVariable ["EEM_mmWorlds", createHashMap];
+    if (!(_worlds isEqualType createHashMap)) then { _worlds = createHashMap; };
+    if (!isNull _d) then {
+        _lb = _d displayCtrl 313992;
+        _sel = lbCurSel _lb;
+        if (_sel >= 0) then { _w = _lb lbData _sel; };
+        _lb = _d displayCtrl 313991;
+        _sel = lbCurSel _lb;
+        if (_sel >= 0) then { _sid = _lb lbData _sel; _pw = _lb lbValue _sel; };
+    };
+    private _connected = (missionNamespace getVariable ["EEM_connected", false]) isEqualTo true;
+    switch (_id) do {
+        case "mmConnect": {
+            if (_connected) then {
+                ["main.asking"] call EEM_fnc_mainNote;
+                ["sessions"] call EEM_fnc_dockQuery;
+            } else {
+                [_d] call EEM_fnc_mainStart;
+                ["main.connecting", missionNamespace getVariable ["EEM_menuUrl", ""]] call EEM_fnc_mainNote;
+            };
+        };
+        case "mmRefresh": {
+            if (_connected) then {
+                ["main.asking"] call EEM_fnc_mainNote;
+                ["sessions"] call EEM_fnc_dockQuery;
+            } else {
+                ["main.notConnected"] call EEM_fnc_mainNote;
+            };
+        };
+        case "mmJoin": {
+            if (_sid == "") exitWith { ["main.pickSession"] call EEM_fnc_mainNote; };
+            uiNamespace setVariable ["EEM_mmJoinSid", _sid];
+            if (_pw == 1) then {
+                ["Session password", "This session is protected", "", "mmJoinPwGo"] call EEM_fnc_dockPrompt;
+            } else {
+                ["join", _worlds getOrDefault [_sid, _w], _sid, "", ""] call EEM_fnc_mainIntent;
+            };
+        };
+        case "mmJoinPwGo": {
+            _sid = uiNamespace getVariable ["EEM_mmJoinSid", ""];
+            ["join", _worlds getOrDefault [_sid, _w], _sid, "", _arg] call EEM_fnc_mainIntent;
+        };
+        case "mmJoinCode": { ["Join by code", "Invite code from the host (Eden opens on the terrain chosen on the right)", "", "mmJoinCodeGo"] call EEM_fnc_dockPrompt; };
+        case "mmJoinCodeGo": {
+            if ((trim _arg) == "") exitWith { ["main.noCode"] call EEM_fnc_mainNote; };
+            ["join", _w, "", (trim _arg), ""] call EEM_fnc_mainIntent;
+        };
+        case "mmRejoin": {
+            // The profile keeps [url, sessionId, title, world] of the last session (fn_lastSessionNote).
+            _last = profileNamespace getVariable ["EEM_lastSession", []];
+            if (!(_last isEqualType []) || {(count _last) < 4}) exitWith { ["main.noLast"] call EEM_fnc_mainNote; };
+            _url = _last select 0;
+            _sid = _last select 1;
+            _w = _last select 3;
+            if (!(_url isEqualType "")) then { _url = ""; };
+            if (!(_w isEqualType "")) then { _w = ""; };
+            if ((!(_sid isEqualType "")) || {_sid == ""}) exitWith { ["main.noLast"] call EEM_fnc_mainNote; };
+            ["join", _w, _sid, "", "", _url] call EEM_fnc_mainIntent;
+        };
+        case "mmHost": { ["host", _w, "", "", ""] call EEM_fnc_mainIntent; };
+        case "mmEden": { ["solo", _w, "", "", ""] call EEM_fnc_mainIntent; };
+        case "mmServer": { ["Server address", "ws://host:8090 (empty = this PC)", (missionNamespace getVariable ["EEM_menuUrl", ""]), "mmServerGo"] call EEM_fnc_dockPrompt; };
+        case "mmServerGo": {
+            // Drop the listen socket first: actServerSet would otherwise reconnect through the Eden path.
+            [] call EEM_fnc_mainStop;
+            _r = [createHashMapFromArray [["url", _arg]]] call EEM_fnc_actServerSet;
+            if ((_r getOrDefault ["ok", false]) isEqualTo true) then {
+                missionNamespace setVariable ["EEM_mmQueriedAt", -100];
+                [_d] call EEM_fnc_mainStart;
+                ["main.serverSaved", missionNamespace getVariable ["EEM_menuUrl", ""]] call EEM_fnc_mainNote;
+            } else {
+                uiNamespace setVariable ["EEM_mmNote", _r getOrDefault ["message", "refused"]];
+            };
+        };
+        case "mmCmd": { ["EEM command", "connect, sessions, join <code>, help ...", "", "cmd"] call EEM_fnc_dockPrompt; };
+        case "mmClose": {
+            if (!isNull _d) then { _d closeDisplay 2; };
+        };
+        default { diag_log text format ["[EEM] mainAct: unknown id %1, nothing done", _id]; };
+    };
+    [] call EEM_fnc_mainScreenRefresh;
+    true

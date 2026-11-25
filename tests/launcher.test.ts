@@ -1,11 +1,7 @@
 'use strict';
-// Launcher test: real launcher HTTP server + real EEM session server behind it.
-// Verifies the proxy surfaces, the create flow, code visibility, close gating
-// (a token-less launcher must NOT be able to close — that is the security
-// property), path-traversal containment, and the hardening added for the
-// browser-facing surface: CSRF, Host allowlist, Origin / Sec-Fetch-Site,
-// content-type, body cap, server-side path resolution, the Eden-button poll and
-// port propagation.
+// Real launcher HTTP server in front of a real EEM server: proxy, create flow, close gating
+// (a token-less launcher cannot close), path containment, and the browser-facing hardening
+// (CSRF, Host allowlist, Origin / Sec-Fetch-Site, content-type, body cap).
 process.env.EEM_MOD_SOURCES = 'none';
 const assert = require('assert');
 const http = require('http');
@@ -152,7 +148,7 @@ async function test(): Promise<string> {
   assert.strictEqual(list1.sessions.length, 1, 'created session is listed');
   assert.strictEqual(list1.sessions[0].maxPlayers, 8, 'settings were applied (maxPlayers=8)');
 
-  // SECURITY: a launcher without an admin token must NOT be able to close.
+  // A launcher without an admin token cannot close a session.
   const denied = await req(lchPort, 'POST', '/api/close', { sessionId: 'sess_launcher' });
   assert.strictEqual(denied.status, 409, 'token-less close is refused, got ' + denied.status);
   assert.strictEqual(JSON.parse(denied.body).error, 'no-admin-token', 'refusal names the reason');
@@ -547,8 +543,8 @@ async function test(): Promise<string> {
     assert.strictEqual((await req(port, 'POST', '/api/settings', { edenWorld: '' })).status, 200, 'the terrain can be cleared');
     assert.strictEqual((await req(port, 'POST', '/api/settings', { edenDirect: false })).status, 200, 'and off again');
 
-    // BattlEye: the game is started DIRECTLY and never with -beservice/-noLauncher;
-    // an unsigned extension cannot load under BattlEye.
+    // The game is started directly, never with -beservice/-noLauncher: an unsigned
+    // extension cannot load under BattlEye.
     const lastSpawn = spawned[spawned.length - 1];
     assert.strictEqual(path.basename(lastSpawn.cmd).toLowerCase(), 'arma3_x64.exe', 'play starts arma3_x64.exe itself, got ' + lastSpawn.cmd);
     assert.ok(!/steam|battleye|launcher/i.test(path.basename(lastSpawn.cmd)), 'never steam.exe / arma3battleye.exe / the BI launcher');
@@ -557,7 +553,7 @@ async function test(): Promise<string> {
     const badJ = JSON.parse(bad.body) as { argv: string[] };
     assert.deepStrictEqual(badJ.argv, ['-noSplash'], '/api/launch drops -beservice and -noLauncher, got ' + JSON.stringify(badJ.argv));
 
-    // The extension travelled INSIDE the mod, and nothing went to the Arma root.
+    // The extension travels inside the mod; nothing goes to the Arma root.
     assert.ok(fs.existsSync(path.join(a.dir, '@EEM', 'EEM_x64.dll')), 'play installed EEM_x64.dll into @EEM');
     assert.ok(!fs.existsSync(path.join(a.dir, 'EEM_x64.dll')), 'nothing written to the Arma root');
     assert.ok(pj.steps.some((x) => x.name === 'install.extension' || x.name === 'install'), 'play reports the extension/install step');
@@ -636,7 +632,7 @@ async function test(): Promise<string> {
     assert.strictEqual(l.config.port, 8199, 'the port passed to createLauncher lands in config.port');
     assert.strictEqual(l.uiPoll.cursor(), null, 'the cursor is not set before the first poll');
 
-    // First contact: events that were already queued must NOT be replayed.
+    // First contact: events already queued are not replayed.
     const t0 = await l.uiPoll.tick();
     assert.strictEqual(t0.opened, 0, 'old events are not replayed on start');
     assert.strictEqual(l.uiPoll.cursor(), 2, 'the cursor starts at the current maximum');
@@ -647,7 +643,7 @@ async function test(): Promise<string> {
     assert.strictEqual(urls.length, 0, 'polling an idle queue opens nothing');
     assert.ok(asked.indexOf('/v1/ui?since=2') >= 0, 'it asks /v1/ui?since=<cursor>: ' + JSON.stringify(asked.slice(-3)));
 
-    // One click -> one browser, on the launcher's REAL port, with the view hash.
+    // One click -> one browser, on the launcher's real port, with the view hash.
     events = events.concat([{ seq: 3, view: 'activity', sessionId: 's' }]);
     const t1 = await l.uiPoll.tick();
     assert.strictEqual(t1.opened, 1, 'one new event opens one browser');
@@ -665,7 +661,7 @@ async function test(): Promise<string> {
     await l.uiPoll.tick();
     assert.strictEqual(urls.length, 3, 'two identical clicks in one poll open one window, got ' + urls.length);
 
-    // /api/ui is READ-ONLY: it reports, it never opens.
+    // /api/ui is read-only: it reports, it never opens.
     const ui = await req(port, 'GET', '/api/ui?since=0');
     assert.strictEqual(ui.status, 200, '/api/ui answers, got ' + ui.status);
     assert.ok(JSON.parse(ui.body).events.length >= 6, '/api/ui lists the queued events');
@@ -806,8 +802,8 @@ async function test(): Promise<string> {
     assert.ok(!fs.existsSync(intentFile + '.tmp'), 'written atomically: no temp file left');
     if (process.platform !== 'win32') assert.strictEqual(fs.statSync(intentFile).mode & 0o077, 0, 'the intent file is private to the user');
 
-    // A second instance writes its OWN file (no race with default.json), and is refused
-    // only while ITS order is unread.
+    // A second instance writes its own file (no race with default.json), and is refused
+    // only while its own order is unread.
     const secFile = path.join(intentsDir, 'EEM_B.json');
     const sec = await req(port, 'POST', '/api/play', { sessionId: 's1', secondInstance: true, profile: 'EEM_B' });
     assert.strictEqual(sec.status, 200, 'second instance launches next to an unread default order, got ' + sec.body);
@@ -857,8 +853,8 @@ async function test(): Promise<string> {
     failSpawn = false;
 
     // =================================================================
-    // WP1: lifetime of the order, terrain on every path, host/solo orders,
-    // launch progress, recovery, address validation
+    // Order lifetime, terrain on every path, host/solo orders, launch progress,
+    // recovery, address validation
     // =================================================================
     {
       const rptDir = path.join(a.root, 'rpt');
@@ -872,7 +868,7 @@ async function test(): Promise<string> {
       const sleepMs = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
       const readIntent = (): Record<string, unknown> => JSON.parse(fs.readFileSync(intentFile, 'utf8')) as Record<string, unknown>;
 
-      // 1.1 The order survives its old 120 s timer and the launcher itself; only the game's read removes it.
+      // The order outlives any timer and the launcher itself; only the game's read removes it.
       {
         const lt = mk('data-lt', 600000);
         const ltp = await listen(lt.httpServer);
@@ -903,7 +899,7 @@ async function test(): Promise<string> {
 
       assert.strictEqual((await state()).state, 'idle', '1.7: before any launch the state is "idle"');
 
-      // 1.7 progress: spawned -> intent-read -> eden-open -> joined
+      // Progress: spawned -> intent-read -> eden-open -> joined
       fakeMembers = [];
       const r2 = await play({ sessionId: 's1', password: 'pw' });
       assert.strictEqual(r2.status, 200, 'join launches: ' + JSON.stringify(r2.j));
@@ -941,7 +937,7 @@ async function test(): Promise<string> {
       assert.strictEqual((await state()).state, 'joined', 'a later join replaces the timeout');
       fakeMembers = [];
 
-      // 1.6 terrain plan outcomes reach the state with their reason
+      // Terrain plan outcomes reach the state with their reason
       for (const pair of [['world-ask', 'holds work'], ['world-giveup', 'two tries'], ['world-missing', 'not installed'], ['server-unreachable', 'nope']]) {
         const code = pair[0];
         const text = pair[1];
@@ -955,7 +951,7 @@ async function test(): Promise<string> {
       }
       fs.writeFileSync(rpt, '');
 
-      // 1.2 the terrain comes with the join answer (a private session by code), and is never guessed
+      // The terrain comes with the join answer (a private session by code), and is never guessed
       fakeJoin = () => ({ sessionId: 'priv1', code: 'PRV123', world: 'Altis', requiredMods: [{ mod: '@CBA_A3', classes: 3 }], hostPresent: true });
       const r4 = await play({ code: 'PRV123' });
       assert.strictEqual(r4.status, 200, 'private join by code: ' + JSON.stringify(r4.j));
@@ -1011,7 +1007,7 @@ async function test(): Promise<string> {
       fs.unlinkSync(intentFile);
       fakeJoin = () => ({ sessionId: 's1', code: 'ABC123' });
 
-      // 1.2 / 1.5 host: a concrete terrain, role:host with its fields, no cleartext password
+      // Host: a concrete terrain, role:host with its fields, no cleartext password
       const nH = spawnedBefore();
       const h0 = await play({ role: 'host', title: 'Op', maxPlayers: 6 });
       assert.deepStrictEqual([h0.status, h0.j.error], [400, 'world-required'], '1.2: a host with no terrain is blocked: ' + JSON.stringify(h0.j));
@@ -1025,7 +1021,7 @@ async function test(): Promise<string> {
       assert.ok(fs.readFileSync(intentFile, 'utf8').indexOf('hostpw') < 0, '1.5: no cleartext password in default.json');
       fs.unlinkSync(intentFile);
 
-      // 1.4 solo: a minimal order carries Eden past the Welcome screen
+      // Solo: a minimal order carries Eden past the Welcome screen
       await req(lp, 'POST', '/api/settings', { edenDirect: true, edenWorld: 'Stratis' });
       const s1 = await play({});
       assert.strictEqual(s1.status, 200, 'solo launches: ' + JSON.stringify(s1.j));
@@ -1043,7 +1039,7 @@ async function test(): Promise<string> {
       assert.strictEqual((await state()).state, 'spawned', 'with no timeout for a launch that asked for nothing');
       await req(lp, 'POST', '/api/settings', { autoEden: true });
 
-      // 1.8 recovery: Retry re-writes the order for the open Eden, no second Arma
+      // Recovery: Retry re-writes the order for the open Eden, no second Arma
       const r6 = await play({ sessionId: 's1' });
       assert.strictEqual(r6.status, 200, 'launch before retry');
       fs.unlinkSync(intentFile);
@@ -1067,7 +1063,7 @@ async function test(): Promise<string> {
       assert.strictEqual((await state()).state, 'idle', 'and then there is no launch');
       assert.strictEqual((await req(lp, 'POST', '/api/launch/retry', {})).status, 404, 'nothing to retry after a dismiss');
 
-      // 1.9 the game URL is validated with the addon's rules before anything is spawned
+      // The game URL is validated with the addon's rules before anything is spawned
       const nU = spawnedBefore();
       const badUrls: [string, RegExp][] = [['http://127.0.0.1:' + fakePort + '/a+b', /\+/], ['http://bücher.example:' + fakePort, /internationali/]];
       for (const bu0 of badUrls) {
@@ -1254,7 +1250,7 @@ async function test(): Promise<string> {
     const ui = path.join(__dirname, '..', 'launcher', 'src', 'ui');
     const js = fs.readFileSync(path.join(ui, 'launcher.js'), 'utf8');
     const html = fs.readFileSync(path.join(ui, 'index.html'), 'utf8');
-    // The markdown renderer must be imported: it was called and never imported.
+    // The markdown renderer is imported where it is called.
     assert.ok(/import\s*\{[^}]*renderMarkdown[^}]*\}\s*from\s*'\.\/markdown\.js'/.test(js), 'launcher.js imports renderMarkdown');
     assert.ok(/import\s*\{[^}]*\bt\b[^}]*\}\s*from\s*'\.\/i18n\.js'/.test(js), 'launcher.js imports t() from i18n.js');
     // Every #id the script reaches for exists in the markup (a dead button is a missing id).
@@ -1328,7 +1324,7 @@ async function test(): Promise<string> {
     // The view hash is read.
     assert.ok(/location\.hash/.test(js), 'launcher.js reads location.hash');
 
-    // i18n: every launcher.* key the UI uses exists in BOTH languages with the same placeholders.
+    // i18n: every launcher.* key the UI uses exists in both languages with the same placeholders.
     const strings = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'i18n', 'strings.json'), 'utf8')) as Record<string, Record<string, string>>;
     const used = new Set<string>();
     for (const m of (js + '\n' + html).matchAll(/'(launcher\.[A-Za-z0-9_.]*[A-Za-z0-9_])'/g)) used.add(m[1]);
@@ -1348,10 +1344,9 @@ async function test(): Promise<string> {
   }
 
   // =====================================================================
-  // LAUNCHER UI REDESIGN (work package 2): one flow, the server always named,
-  // one selector, a big button that reflects what is failing, plain errors.
-  // Static checks on the markup and the strings, and the real functions of
-  // launcher.js / kit.js run in a vm against a tiny stand-in for the DOM.
+  // Launcher UI: one flow, the server always named, one selector, a big button that
+  // reflects what is failing, plain errors. Static checks on markup and strings, plus
+  // the real launcher.js / kit.js functions run in a vm against a stand-in DOM.
   // =====================================================================
   {
     const vm = require('node:vm') as typeof import('node:vm');
@@ -1594,7 +1589,7 @@ async function test(): Promise<string> {
   const afterMine = JSON.parse((await req(lch2Port, 'GET', '/api/sessions')).body) as { sessions: { sessionId: string }[] };
   assert.ok(!afterMine.sessions.some((x) => x.sessionId === 'sess_mine'), 'closed: gone from the list');
 
-  // 1.5 a host that never connects: the empty session this launcher created is deleted, without the admin token.
+  // A host that never connects: the empty session this launcher created is deleted, without the admin token.
   await req(lch2Port, 'POST', '/api/session', { sessionId: 'sess_ce1', settings: { world: 'Altis' } });
   const ce1 = await req(lch2Port, 'POST', '/api/session/close-empty', { sessionId: 'sess_ce1' });
   assert.strictEqual(ce1.status, 200, 'an empty session created here can be closed, got ' + ce1.body);
@@ -1608,7 +1603,7 @@ async function test(): Promise<string> {
   const after = JSON.parse((await req(lch2Port, 'GET', '/api/sessions')).body) as { sessions: unknown[] };
   assert.strictEqual(after.sessions.length, 0, 'session is gone from the list after close');
 
-  // --- console against the REAL server: the launcher must never show a live control the server cannot honour ---
+  // --- console against the real server: the launcher must never show a live control the server cannot honour ---
   {
     const uiDir = path.join(__dirname, '..', 'launcher', 'src', 'ui');
     await req(lch2Port, 'POST', '/api/session', { sessionId: 'sess_con', settings: { maxPlayers: 4 } });
@@ -1784,7 +1779,7 @@ async function test(): Promise<string> {
       await g.loadCaps();
       assert.deepStrictEqual([btns.sw.disabled, els['#conOldNote'].hidden], [false, true], 'unknown capability is not treated as missing');
 
-      // launcher.js: the K1 join checks (world mismatch, missing mods, mods to activate).
+      // launcher.js: the join checks (world mismatch, missing mods, mods to activate).
       const lsrc = fs.readFileSync(path.join(ui, 'launcher.js'), 'utf8');
       const state: Record<string, unknown> = { terrains: [], mods: [], terrainsLoaded: true, modsLoaded: true };
       const lctx: Record<string, unknown> = { state };
@@ -1952,6 +1947,55 @@ async function test(): Promise<string> {
     assert.strictEqual(JSON.parse((await req(rp, 'GET', '/api/report/crash')).body).pending, false, 'the ack clears it');
     await close(rl.httpServer);
   }
+  // --- EEM-S18 / EEM-S19: a remote server's admin page is never served on the launcher origin, and the
+  // per-user admin token never travels to a remote server. 127.0.0.2 is loopback on the wire but not a
+  // name the launcher treats as local, so it stands in for a remote host. ---
+  {
+    const seenTok: string[] = [];
+    const remote = http.createServer((rq: IncomingMessage, rs: import('http').ServerResponse) => {
+      seenTok.push(String(rq.headers['x-eem-admin'] || ''));
+      if (rq.url === '/admin/') { rs.setHeader('Content-Type', 'text/html'); rs.end('<script>fetch("/")</script>'); return; }
+      rs.setHeader('Content-Type', 'application/json');
+      rs.end(JSON.stringify({ ok: true, v: 1, sessions: [] }));
+    });
+    const rPort = await new Promise<number>((resolve) => remote.listen(0, '127.0.0.2', () => { const a = remote.address(); resolve(typeof a === 'object' && a ? a.port : 0); }));
+    const tokDir = fs.mkdtempSync(path.join(os.tmpdir(), 'eem-lch-tok-'));
+    const LOCAL_TOK = 'local-admin-token-0123456789abcdef';
+    fs.writeFileSync(path.join(tokDir, 'admin.token'), LOCAL_TOK);
+    const opened: string[] = [];
+    const rl = createLauncher({ serverUrl: 'http://127.0.0.2:' + rPort, armaPath: 'C:\\x.exe', dataDir: path.join(dataDir, 'rmt'), adminTokenDir: tokDir, openUrl: (u) => { opened.push(u); } } as LauncherOpts);
+    const rlp = await listen(rl.httpServer);
+    const ac = JSON.parse((await req(rlp, 'GET', '/api/admin-console')).body) as { local: boolean; url: string };
+    assert.strictEqual(ac.local, false, 'a 127.0.0.2 server is treated as remote');
+    assert.strictEqual(ac.url, 'http://127.0.0.2:' + rPort + '/admin/', 'a remote console opens on its own origin');
+    const page = await req(rlp, 'GET', '/admin-console/');
+    assert.strictEqual(page.status, 403, 'a remote admin page is not proxied onto the launcher origin, got ' + page.status);
+    assert.ok(!/<script>/.test(page.body), 'and its HTML is never served');
+    const pass = await req(rlp, 'GET', '/admin/api/overview');
+    assert.strictEqual(pass.status, 403, 'nor is the remote /admin/api passthrough');
+    await req(rlp, 'POST', '/api/admin-console/open', {});
+    assert.deepStrictEqual(opened, ['http://127.0.0.2:' + rPort + '/admin/'], 'open goes to the server origin');
+    await req(rlp, 'GET', '/api/sessions');
+    await req(rlp, 'GET', '/api/server');
+    assert.ok(seenTok.length > 0, 'the stub was called');
+    assert.ok(seenTok.every((t) => t !== LOCAL_TOK), 'the per-user admin token never reaches a remote server');
+    await close(rl.httpServer); await close(remote);
+    fs.rmSync(tokDir, { recursive: true, force: true });
+
+    // A UNC or device path is never stat'ed (NTLM leak) nor accepted as the Arma folder.
+    const fa = fakeArma('unc');
+    const ul = createLauncher({ serverUrl: 'http://127.0.0.1:9', armaPath: '', dataDir: path.join(fa.root, 'data') });
+    const ulp = await listen(ul.httpServer);
+    const dev = await req(ulp, 'POST', '/api/settings', { armaDir: '\\\\?\\' + fa.dir });
+    assert.strictEqual(dev.status, 400, 'a \\\\?\\ device path to a real Arma folder is refused, got ' + dev.status);
+    const unc = await req(ulp, 'POST', '/api/settings', { armaDir: '\\\\127.0.0.1\\share\\Arma 3' });
+    assert.strictEqual(unc.status, 400, 'a UNC path is refused');
+    const okd = await req(ulp, 'POST', '/api/settings', { armaDir: fa.dir });
+    assert.strictEqual(okd.status, 200, 'a local Arma folder is still accepted, got ' + okd.status + ' ' + okd.body);
+    await close(ul.httpServer);
+    fs.rmSync(fa.root, { recursive: true, force: true });
+  }
+
   for (const s of [lch2.httpServer, lch3.httpServer, eem2.httpServer]) await close(s);
   fs.rmSync(dataDir, { recursive: true, force: true });
 

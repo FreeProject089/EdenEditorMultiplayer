@@ -1,8 +1,6 @@
-    // Create a wanted group explicitly (no unit adopted it). UNVERIFIED in the
-    // engine: whether create3DENEntity accepts "Group" is measured by AT60, and a
-    // null result is logged as FAILED and the want is dropped (never retried in a
-    // loop). The side comes from the wire class (WEST, EAST, GUER, CIV) and is
-    // passed under the Cfg3DEN submode names (West, East, Guer, Civ).
+    // Create a wanted group explicitly (no unit adopted it). On a null result the want
+    // is dropped, never retried in a loop. The wire class (WEST, EAST, GUER, CIV) maps to
+    // the Cfg3DEN submode names (West, East, Guer, Civ).
     //   [groupUuid] call EEM_fnc_groupMaterialize  ->  true when the group exists
     params ["_gUuid"];
     private _wants = missionNamespace getVariable ["EEM_groupWants", createHashMap];
