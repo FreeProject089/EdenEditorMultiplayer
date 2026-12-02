@@ -22,7 +22,9 @@
     "fsm/ai.fsm",
     "a-b_c.d.sqf",
     "CONSOLE.sqf",
-    "auxiliary.sqf"
+    "auxiliary.sqf",
+    "eem_reference/mission_reference.sqm",
+    "EEM_Reference/Mission_Reference.SQM"
   ],
   "invalid": [
     { "path": "", "error": "mfile-bad-path" },
@@ -67,6 +69,9 @@
     { "path": "mission.sqm", "error": "mfile-excluded" },
     { "path": "MISSION.SQM", "error": "mfile-excluded" },
     { "path": "sub/other.sqm", "error": "mfile-excluded" },
+    { "path": "eem_reference/other.sqm", "error": "mfile-excluded" },
+    { "path": "mission_reference.sqm", "error": "mfile-excluded" },
+    { "path": "x/eem_reference/mission_reference.sqm", "error": "mfile-excluded" },
     { "path": "mission.sqm.bak", "error": "mfile-excluded" },
     { "path": "mission.biedi", "error": "mfile-excluded" },
     { "path": "evil.dll", "error": "mfile-bad-ext" },

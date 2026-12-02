@@ -1,0 +1,63 @@
+[h1]Eden Editor Multiplayer (EEM)[/h1]
+[b]Early Access[/b]
+
+Construisez vos missions Arma 3 à plusieurs, en direct dans l'éditeur Eden. Une personne héberge une session, les autres la rejoignent avec une invitation, et chaque modification apparaît chez tout le monde.
+
+[h2]Ce qui est synchronisé[/h2]
+[list]
+[*]Objets, unités, véhicules, bâtiments et décors
+[*]Groupes, waypoints (avec leur ordre), déclencheurs, modules et marqueurs
+[*]Liens entre entités, équipages et sièges, inventaires et équipements
+[*]Météo, date, heure et les autres réglages de mission
+[*]Le dossier de mission : scripts, description.ext, tables de textes, images et sons
+[/list]
+
+[h2]Pour commencer[/h2]
+[b]1. Installer[/b]
+Abonnez-vous, activez EEM dans le Launcher Arma 3, et lancez le jeu [b]sans BattlEye[/b] (il bloque l'extension EEM ; Eden n'en a pas besoin).
+
+[b]2. Héberger[/b]
+Ouvrez Eden. Dans le panneau EEM, cliquez sur [b]Héberger[/b]. EEM démarre un petit serveur sur votre PC et crée la session. La première fois, Windows demande de l'autoriser sur le réseau : cliquez sur [b]Autoriser l'accès[/b], sinon personne ne peut vous joindre.
+Cliquez ensuite sur [b]Inviter (copier)[/b]. L'invitation tient sur une ligne : l'adresse du serveur et un code.
+
+[b]3. Rejoindre[/b]
+Vos amis ouvrent Eden sur le même terrain, cliquent sur [b]Via invitation[/b] et collent la ligne.
+
+[h2]Qui peut joindre l'hôte[/h2]
+C'est l'adresse contenue dans l'invitation qui décide de qui peut rejoindre.
+[list]
+[*][b]Même maison ou même réseau local :[/b] ça marche directement. L'adresse ressemble à [i]ws://192.168.1.20:8090[/i].
+[*][b]Amis par internet, le plus simple :[/b] démarrez le tunnel depuis l'appli EEM (Réglages > Réseau). Vous obtenez une adresse [i]wss://...[/i] qui fonctionne sans toucher à votre box.
+[*][b]Amis par internet, avec votre box :[/b] redirigez le port TCP du serveur (8090 par défaut) vers votre PC dans la box, autorisez-le dans le pare-feu Windows, et donnez votre IP publique : [i]ws://votre.ip.publique:8090[/i].
+[*][b]VPN[/b] (Tailscale, ZeroTier, Radmin...) : tout le monde rejoint le même réseau et utilise l'adresse VPN de l'hôte : [i]ws://adresse.vpn:8090[/i].
+[*][b]Serveur partagé ou dédié :[/b] tout le monde se connecte à son adresse ; personne n'ouvre de port chez soi.
+[/list]
+[b]ws:// ou wss:// ?[/b] [i]ws://[/i] est une connexion directe vers une IP et un port (réseau local, redirection de port, VPN). [i]wss://[/i] est la forme chiffrée utilisée par un tunnel ou un serveur derrière HTTPS. Utilisez l'adresse exactement comme l'invitation la donne ; un mauvais préfixe ou un mauvais port est la cause habituelle du « serveur injoignable ».
+
+[b]Si un ami n'arrive pas à rejoindre :[/b] vérifiez qu'il colle la ligne d'invitation entière, que l'hôte a cliqué sur « Autoriser l'accès » dans Windows, que le port est redirigé (ou que le tunnel tourne), et que vous êtes sur le même terrain avec les mêmes mods.
+
+[h2]Aussi inclus[/h2]
+[list]
+[*]Des versions à enregistrer et restaurer pour toute la session
+[*]Des branches et des fusions, comme Git, avec des conflits à résoudre
+[*]Charger une autre mission pendant une session et la synchroniser chez tous
+[*]Une copie locale de la mission sur le PC de chaque membre, enregistrée automatiquement
+[*]Annuler et rétablir par personne, présence et pings sur la carte
+[*]Anglais et français, au choix dans le jeu
+[*]L'appli de bureau EEM (facultative, fournie) : héberger, rejoindre et lancer Arma depuis une fenêtre
+[/list]
+
+[h2]Bon à savoir[/h2]
+[list]
+[*]BattlEye bloque l'extension EEM pour l'instant. Lancez Arma sans BattlEye, ou depuis l'appli EEM. Eden n'a pas besoin de BattlEye.
+[*]Tout le monde doit avoir EEM, le même terrain et les mods utilisés par la mission.
+[*]Si vous hébergez sur votre PC, la session se termine quand votre jeu se ferme. Chacun garde la mission.
+[*]Early Access : il reste des défauts. Les retours sont les bienvenus.
+[/list]
+
+[h2]Liens[/h2]
+Documentation et prise en main : https://github.com/FreeProject089/EdenEditorMultiplayer
+Discord : https://discord.gg/9nv24TgwMu
+Signaler un bug : https://github.com/FreeProject089/EdenEditorMultiplayer/issues
+
+Le PBO est signé. Code source sous GPL-3.0. Non affilié à Bohemia Interactive.

@@ -30,8 +30,14 @@
     _seen pushBack _opId;
     if ((count _seen) > 500) then { _seen = _seen select [(count _seen) - 500, 500]; };
     missionNamespace setVariable ["EEM_seenOpIds", _seen];
+    // "_noUndo" (local key, never sent): an op that must stay off the undo stack (fn_lcCapture's
+    // announce of a layer / comment the server never heard of, and their deletes). Undo would
+    // otherwise delete a pre-existing layer, or stall on an op it cannot invert (fn_undoMyLast).
+    private _noUndo = (_op getOrDefault ["_noUndo", false]) isEqualTo true;
+    if ("_noUndo" in _op) then { _op deleteAt "_noUndo"; };
+    if (_noUndo) then { _preMap deleteAt _opId; };
     private _my = missionNamespace getVariable ["EEM_myOps", []];
-    _my pushBack _op;
+    if (!_noUndo) then { _my pushBack _op; };
     while { (count _my) > 200 } do {
         private _evicted = _my deleteAt 0;
         private _evId = _evicted getOrDefault ["operationId", ""];

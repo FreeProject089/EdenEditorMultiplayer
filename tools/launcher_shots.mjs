@@ -34,6 +34,13 @@ const audit = process.argv.includes('--audit');
 const optArg = (n) => { const i = process.argv.indexOf(n); return i > 0 ? process.argv[i + 1] : undefined; };
 const SCALE = Number(optArg('--scale')) || 1;
 const LANG = optArg('--lang');
+// `--theme light|dark` forces the app theme (default: the system's); `--only play,sessions` limits the views.
+const THEME = optArg('--theme');
+const ONLY = (optArg('--only') || '').split(',').filter(Boolean);
+const want = (n) => !ONLY.length || ONLY.includes(n);
+// `--size 1024x768` changes the gallery viewport (default 1440x900); `--nofirst` dismisses the first-run card.
+const SIZE = (optArg('--size') || '1440x900').split('x').map(Number);
+const NOFIRST = process.argv.includes('--nofirst');
 const gi = process.argv.indexOf('--gallery');
 
 // Demo state for the website shots: public rooms with plausible names, hosts and branches, and the built mod copied
@@ -90,22 +97,33 @@ if (gi > 0) {
   const br = await launchBrowser();
   const rects = {};
   try {
-    const pg = await br.newPage(1440, 900, SCALE);
-    if (LANG) { await pg.goto(st.launcherUrl + '/'); await sleep(600); await pg.eval(`localStorage.setItem('eem.lang', ${JSON.stringify(LANG)})`); }
+    const pg = await br.newPage(SIZE[0] || 1440, SIZE[1] || 900, SCALE);
+    if (LANG || THEME || NOFIRST) {
+      await pg.goto(st.launcherUrl + '/'); await sleep(600);
+      if (LANG) await pg.eval(`localStorage.setItem('eem.lang', ${JSON.stringify(LANG)})`);
+      if (THEME) await pg.eval(`localStorage.setItem('eem.theme', ${JSON.stringify(THEME)})`);
+      if (NOFIRST) await pg.eval(`localStorage.setItem('eem.first', '1')`);
+    }
     const open = async (v) => { await pg.goto('about:blank'); await pg.goto(st.launcherUrl + '/'); await sleep(1400); await pg.eval(`(() => { const t = document.querySelector('[role=tab][data-view="${v}"]'); if (t) t.click(); })()`); await sleep(900); };
     const click = async (sel) => { await pg.eval(`(() => { const t = document.querySelector(${JSON.stringify(sel)}); if (t) t.click(); })()`); await sleep(700); };
     const shot = async (n) => { await pg.eval(MASK); return pg.screenshot(path.join(out, n + '.png')); };
-    await open('play'); await shot('play');
-    await open('sessions'); await sleep(800);
-    rects.card = await pg.eval(`(() => { const c = document.querySelector('#lobbyList > *'); if (!c) return null; const r = c.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; })()`);
-    await shot('sessions');
-    await open('mods'); await shot('mods');
-    await open('server'); await sleep(900); await shot('server');
-    await open('console');
-    await pg.eval(`(() => { const i = document.querySelector('#cmdIn'); i.value = 'status'; document.querySelector('#cmdRun').click(); })()`); await sleep(900); await shot('console');
-    await open('setup'); await click('#settab-game'); await shot('settings-game');
-    await click('#settab-advanced'); await shot('settings-advanced');
-    await open('logs'); await pg.eval(`(() => { const e = document.querySelector('#reportSheet'); if (e) { let n = e.nextElementSibling; while (n) { n.style.display = 'none'; n = n.nextElementSibling; } } })()`); await sleep(500); await shot('logs');
+    const sfx = (THEME ? '-' + THEME : '') + (optArg('--size') ? '-' + optArg('--size') : '');
+    if (want('play')) { await open('play'); await sleep(600); await shot('play' + sfx); }
+    if (want('sessions')) {
+      await open('sessions'); await sleep(800);
+      rects.card = await pg.eval(`(() => { const c = document.querySelector('#lobbyList > *'); if (!c) return null; const r = c.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; })()`);
+      await shot('sessions' + sfx);
+    }
+    if (want('mods')) { await open('mods'); await shot('mods' + sfx); }
+    if (want('server')) { await open('server'); await sleep(900); await shot('server' + sfx); }
+    if (want('console')) {
+      await open('console');
+      await pg.eval(`(() => { const i = document.querySelector('#cmdIn'); i.value = 'status'; document.querySelector('#cmdRun').click(); })()`); await sleep(900); await shot('console' + sfx);
+    }
+    if (want('settings')) { await open('setup'); await click('#settab-game'); await shot('settings-game' + sfx); await click('#settab-advanced'); await shot('settings-advanced' + sfx); }
+    if (want('logs')) {
+    await open('logs'); await pg.eval(`(() => { const e = document.querySelector('#reportSheet'); if (e) { let n = e.nextElementSibling; while (n) { n.style.display = 'none'; n = n.nextElementSibling; } } })()`); await sleep(500); await shot('logs' + sfx);
+    }
     fs.writeFileSync(path.join(out, 'rects.json'), JSON.stringify(rects, null, 1));
     console.log('gallery shots -> ' + out);
   } finally { seeded.close(); await br.close(); await st.close(); }

@@ -51,6 +51,18 @@ test('the server and launcher versions are their own, and are written down', () 
   assert.equal(lau, v.launcher, `index.ts says ${lau}, version.json says ${v.launcher}`);
 });
 
+test('the desktop shell (app/) carries the launcher version, in the manifest, the lock and the Tauri config', () => {
+  // EEM.exe's ProductVersion comes from these; the shell compares it with the launcher it finds on its port.
+  const cargo = grab('app/Cargo.toml', /^version = "([^"]*)"/m);
+  const lock = grab('app/Cargo.lock', /name = "eem-app"\r?\nversion = "([^"]*)"/);
+  const conf = JSON.parse(fs.readFileSync(path.join(root, 'app', 'tauri.conf.json'), 'utf8')).version;
+  assert.equal(cargo, v.launcher, `app/Cargo.toml says ${cargo}, version.json launcher says ${v.launcher}. Run: node tools/gen_version.cjs`);
+  assert.equal(lock, v.launcher, `app/Cargo.lock (eem-app) says ${lock}, version.json launcher says ${v.launcher}. Run: node tools/gen_version.cjs`);
+  assert.equal(conf, v.launcher, `app/tauri.conf.json says ${conf}, version.json launcher says ${v.launcher}. Run: node tools/gen_version.cjs`);
+  const gen = fs.readFileSync(path.join(root, 'tools', 'gen_version.cjs'), 'utf8');
+  for (const f of ['app/Cargo.toml', 'app/Cargo.lock', 'app/tauri.conf.json']) assert.ok(gen.includes(`'${f}'`), `gen_version.cjs does not rewrite ${f}`);
+});
+
 test('the protocol number is the one the server speaks', () => {
   const proto = grab('server/src/protocol.ts', /const PROTOCOL_VERSION = (\d+);/);
   assert.ok(proto, 'server/src/protocol.ts has no PROTOCOL_VERSION');

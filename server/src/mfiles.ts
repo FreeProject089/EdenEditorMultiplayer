@@ -29,7 +29,12 @@ const EXCLUDED_EXTS = new Set(['sqm', 'bak', 'biedi']);
 const RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
 const SEG_RE = /^[A-Za-z0-9 _.-]+$/;
 
-interface PathOk { ok: true; path: string; key: string; ext: string; code: boolean; mergeable: boolean }
+interface PathOk { ok: true; path: string; key: string; ext: string; code: boolean; mergeable: boolean; reference?: boolean }
+
+/** The one .sqm EEM syncs: a complete member's mission.sqm, copied by the extension into a folder
+ *  Eden never loads. Whole file, never merged, last writer wins, no conflict copy. The working
+ *  mission.sqm (and every other *.sqm) stays excluded. Same rule in mfValidatePath (extension). */
+const REFERENCE_KEY = 'eem_reference/mission_reference.sqm';
 interface PathBad { ok: false; error: string; detail: string }
 
 /** The path rules. Same order and same codes as mfValidatePath in extension/eem_extension.cpp. */
@@ -54,6 +59,7 @@ function validatePath(p: unknown): PathOk | PathBad {
   const dot = name.lastIndexOf('.');
   if (dot <= 0) return bad('mfile-bad-ext', 'no extension');
   const ext = name.slice(dot + 1).toLowerCase();
+  if (p.toLowerCase() === REFERENCE_KEY) return { ok: true, path: p, key: REFERENCE_KEY, ext, code: false, mergeable: false, reference: true };
   if (EXCLUDED_EXTS.has(ext)) return bad('mfile-excluded', '*.' + ext + ' is never synced (Eden owns it)');
   const code = CODE_EXTS.has(ext);
   if (!code && !TEXT_EXTS.has(ext) && !MEDIA_EXTS.has(ext)) return bad('mfile-bad-ext', '.' + ext + ' is not a mission file type EEM syncs');
@@ -315,7 +321,8 @@ function commitPut(ms: MFileSession, blobs: BlobStore, branch: string, req: { pa
     if (cur.conflicted && !(v.mergeable && hasConflictMarkers(data.toString('utf8')))) { clearConflict(cur); bumpFlags(ms, cur); return { ok: true, changed: [cur], rev: cur.rev, sha256: sha }; }
     return { ok: true, changed: [], rev: cur.rev, sha256: sha };
   }
-  if (base === curSha || (!cur && base !== '')) {
+  if (v.reference || base === curSha || (!cur && base !== '')) {
+    // (the reference copy: always a fast-forward, the last complete writer wins)
     // fast-forward (an unknown base on a path the server never had is an add)
     const wasConflicted = !!(cur && cur.conflicted);
     const e = newVersion(ms, t, v, sha, data.length, who);
@@ -468,7 +475,16 @@ function mergeTables(ms: MFileSession, blobs: BlobStore, from: string, into: str
       changed.push(e);
       continue;
     }
-    // both sides changed since the fork
+    // both sides changed since the fork. The reference copy is a whole file that is never a conflict
+    // (a sibling would be an excluded .sqm name): the newer side wins, a deletion never does.
+    if (v.reference) {
+      if (t && fe && (!o || !ie || fe.rev > ie.rev)) {
+        const buf = blobs.get(t);
+        if (!buf) { skipped.push(ref.path); continue; }
+        changed.push(newVersion(ms, I, v, t, buf.length, { id: who.id, name, opRev: who.opRev }));
+      }
+      continue;
+    }
     if (!o || !t) {
       const keep = o || t;
       const buf = blobs.get(keep);
@@ -674,5 +690,5 @@ module.exports = {
   validatePath, sha256, merge3, hasConflictMarkers, splitLines, siblingPath, asText, markerLabel,
   BlobStore, newSession, tableOf, commitPut, commitDel, resolveConflict, forkTable, mergeTables,
   tableFiles, restoreTable, revertTable, entryWire, manifestFiles, referenced, gcStore, toJSON, fromJSON,
-  validMissionName
+  validMissionName, REFERENCE_KEY
 };

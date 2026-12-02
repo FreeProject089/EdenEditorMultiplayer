@@ -7,6 +7,8 @@
     private _sid = call EEM_fnc_actSid;
     // Local copy of the session before it is forgotten (backupNow keeps the last 5).
     isNil { ["leave"] call EEM_fnc_backupNow; };
+    // And the mission.sqm on this PC, before the session state is dropped (fn_localCopyRun).
+    isNil { ["leave"] call EEM_fnc_localCopyRun; };
     uiNamespace setVariable ["EEM_panelJoinedSid", ""];
     // Left on purpose: never offered again as "Rejoin" (fn_lastSession).
     uiNamespace setVariable ["EEM_leftSid", _sid];

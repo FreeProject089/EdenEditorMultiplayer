@@ -32,7 +32,34 @@
     {
         private _uuid = _x;
         private _rec = _y;
-        if ((_rec isEqualType createHashMap) && {!((_rec getOrDefault ["deleted", false]) isEqualTo true)}) then {
+        // Layers and editor comments (class "") go through fn_lcApply: a create when this client
+        // has no such uuid, else a patch of each synced field that differs from its baseline.
+        // No delete here: a local layer / comment the server lacks is left alone (not lost work).
+        private _lcK = "";
+        if (_rec isEqualType createHashMap) then { _lcK = _rec getOrDefault ["kind", ""]; };
+        if ((_lcK in ["Layer", "Comment"]) && {!((_rec getOrDefault ["deleted", false]) isEqualTo true)}) then {
+            private _lcA = _rec getOrDefault ["attrs", createHashMap];
+            if (!(_lcA isEqualType createHashMap)) then { _lcA = createHashMap; };
+            private _lcKey = (missionNamespace getVariable ["EEM_lcU2K", createHashMap]) getOrDefault [_uuid, ""];
+            if (_lcKey == "") then {
+                (_b select 0) pushBack ["entity.create", _uuid, createHashMapFromArray [["kind", _lcK], ["class", ""], ["position", _rec getOrDefault ["position", [0, 0, 0]]], ["rotation", [0, 0, 0]], ["attrs", _lcA]]];
+                _nCreate = _nCreate + 1;
+            } else {
+                private _lcF = ((missionNamespace getVariable ["EEM_lcBase", createHashMap]) getOrDefault [_lcKey, ["", createHashMap]]) select 1;
+                {
+                    if ((_x in _lcF) && {!((_lcF get _x) isEqualTo _y)}) then {
+                        (_b select 4) pushBack ["entity.attribute", _uuid, createHashMapFromArray [["key", _x], ["value", _y]]];
+                        _nPatch = _nPatch + 1;
+                    };
+                } forEach _lcA;
+                private _lcP = _rec getOrDefault ["position", []];
+                if ((_lcK == "Comment") && {(_lcP isEqualType [])} && {((count _lcP) == 3)} && {!((_lcF getOrDefault ["position", _lcP]) isEqualTo _lcP)}) then {
+                    (_b select 4) pushBack ["entity.transform", _uuid, createHashMapFromArray [["position", _lcP], ["rotation", [0, 0, 0]]]];
+                    _nPatch = _nPatch + 1;
+                };
+            };
+        };
+        if ((_rec isEqualType createHashMap) && {!(_lcK in ["Layer", "Comment"])} && {!((_rec getOrDefault ["deleted", false]) isEqualTo true)}) then {
             private _cls = _rec getOrDefault ["class", ""];
             if ((_cls isEqualType "") && {(_cls != "")}) then {
                 _alive set [_uuid, true];

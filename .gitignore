@@ -2,6 +2,7 @@ node_modules/
 # Private signing keys must NEVER be committed. The public .bikey and the
 # generated .key DO belong in the repo. See docs/WORKSHOP.md.
 *.pem
+*.biprivatekey
 tests/.tmp-data*/
 bench/.tmp-load*/
 tests/.tmp-load*/
@@ -53,3 +54,10 @@ app/target/
 app/stage/
 app/gen/
 app/Cargo.lock.bak
+
+# Local signing config (path to YOUR .biprivatekey, kept outside the repo): tools/sign_pbo.cjs
+tools/signing.local.json
+
+# Layered poster sources are rebuilt by theme/poster/mkpsd.py
+*.psd
+build/poster/

@@ -32,12 +32,12 @@
     };
     if (_noPend) exitWith {
         diag_log text format ["[EEM] dockMerge: %1 asked with no refused merge pending", _strat];
-        ["There is no refused merge to resolve", 1] call EEM_fnc_dockNote;
+        [(["merge.none"] call EEM_fnc_tr), 1] call EEM_fnc_dockNote;
         false
     };
     if (_from == "") exitWith { diag_log "[EEM] dockMerge: no source branch, nothing sent"; false };
     if (_from == "main") exitWith {
-        ["You are on main: there is no copy to merge. Click Work on my own copy first", 1] call EEM_fnc_dockNote;
+        [(["merge.onMain"] call EEM_fnc_tr), 1] call EEM_fnc_dockNote;
         false
     };
     missionNamespace setVariable ["EEM_dockMergeMine", _mine];
@@ -45,6 +45,6 @@
     missionNamespace setVariable ["EEM_dockMergeLast", createHashMap];
     missionNamespace setVariable ["EEM_dockActAt", diag_tickTime];
     private _a = createHashMapFromArray [["from", _from], ["into", _into], ["strategy", _strat]];
-    private _msg = format ["Merging %1 into %2 (%3) ...", _from, _into, _strat];
+    private _msg = ["merge.running", _from, _into, _strat] call EEM_fnc_tr;
     [ "branch.merge", _a, _msg ] call EEM_fnc_dockCall;
     true

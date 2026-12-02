@@ -15,7 +15,9 @@
     private _opId = _op get "operationId";
     private _type = _op get "type";
     private _uuid = _op get "entityId";
-    private _isOwn = ((_op get "clientId") == (missionNamespace getVariable ["EEM_clientId", ""]));
+    // A server-generated op (synth: merge, revert, restore) carries the requester's id but was
+    // never applied here: it is applied like a remote one.
+    private _isOwn = ((_op get "clientId") == (missionNamespace getVariable ["EEM_clientId", ""])) && {!((_op getOrDefault ["synth", false]) isEqualTo true)};
     private _eff = missionNamespace getVariable ["EEM_effectOps", createHashMap];
     private _touched = missionNamespace getVariable ["EEM_entTouched", createHashMap];
     missionNamespace setVariable ["EEM_effectOps", _eff];

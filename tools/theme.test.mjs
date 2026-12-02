@@ -200,6 +200,40 @@ t('every var() in launcher.css is defined by the generated theme', () => {
   assert(shadow.length === 0, `launcher.css re-declares generated properties: ${shadow.join(', ')}`);
 });
 
+t('APP: every text/background pair meets WCAG AA in light and in dark', () => {
+  // The desktop app palette (tokens.app): one declaration per key, light-dark().
+  const lum = (hex) => {
+    const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+      .map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  };
+  const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)]; return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  const app = tokens.app;
+  assert(app && app.light && app.dark, 'tokens.json has no app.light / app.dark');
+  assert(JSON.stringify(Object.keys(app.light).sort()) === JSON.stringify(Object.keys(app.dark).sort()), 'app.light and app.dark carry different keys');
+  const bad = [];
+  for (const scheme of ['light', 'dark']) {
+    const C = app[scheme];
+    const pairs = [];
+    for (const bg of ['bg', 'surface', 'sunken', 'select']) {
+      for (const fg of ['ink', 'ink2', 'ok', 'bad', 'warn', 'info']) pairs.push([fg, bg, 4.5]);
+      pairs.push(['ink3', bg, 3]);
+    }
+    pairs.push(['accent', 'bg', 3], ['accent', 'surface', 3], ['onAccent', 'accent', 4.5], ['surface', 'bad', 4.5], ['surface', 'warn', 3]);
+    for (const fg of ['codeInk', 'codeWarn', 'codeBad', 'codeInfo']) pairs.push([fg, 'codeBg', 4.5]);
+    for (const [f, b, min] of pairs) {
+      const r = ratio(C[f], C[b]);
+      if (r < min) bad.push(`${scheme} ${f} on ${b} ${C[f]}/${C[b]} = ${r.toFixed(2)} < ${min}`);
+    }
+  }
+  assert(bad.length === 0, bad.join('; '));
+  const css = committedCss();
+  for (const k of Object.keys(app.light)) {
+    const name = '--ui-' + k.replace(/([a-z0-9])([A-Z])/g, '$1-$2').replace(/([a-z])([0-9])/g, '$1-$2').toLowerCase();
+    assert(css.includes(`${name}: light-dark(${app.light[k]}, ${app.dark[k]});`), `theme.css is missing ${name}`);
+  }
+});
+
 t('ACETATE: every text/background pair meets WCAG AA', () => {
   // Text pairs need 4.5:1; large/decorative pairs 3:1. tokens.json explains why
   // the raw accents are not text colours (stamp red on paper is 3.8:1).

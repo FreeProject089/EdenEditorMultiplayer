@@ -37,15 +37,14 @@ const CHECK = process.argv.includes('--check');
 
 // [id, file, language of the document, short display name per UI language].
 // The index lists documents in the UI language first, the others under a labelled
-// "only in <lang>" group. LOBBY.md is not embedded: its lobby.* vocabulary is gone.
+// "only in <lang>" group. Only the user guides and the reference pages below are embedded.
 const DOCS = [
-  ['GUIDE', 'GUIDE.md', 'fr', { en: 'Getting started', fr: 'Démarrage' }],
-  ['TROUBLESHOOTING', 'TROUBLESHOOTING.md', 'fr', { en: 'Troubleshooting', fr: 'Dépannage' }],
+  ['GUIDE', 'GUIDE.md', 'en', { en: 'User guide', fr: 'Guide d’utilisation' }],
+  ['TROUBLESHOOTING', 'TROUBLESHOOTING.md', 'en', { en: 'Troubleshooting', fr: 'Dépannage' }],
   ['BRANCHES', 'BRANCHES.md', 'en', { en: 'Branches and merge', fr: 'Branches et fusion' }],
   ['PROTOCOL', 'PROTOCOL.md', 'en', { en: 'Protocol', fr: 'Protocole' }],
   ['ARCHITECTURE', 'ARCHITECTURE.md', 'en', { en: 'Architecture', fr: 'Architecture' }],
-  ['CONFLICTS', 'CONFLICTS.md', 'en', { en: 'Conflicts and undo', fr: 'Conflits et annulation' }],
-  ['COMPAT', 'COMPAT.md', 'en', { en: 'Compatibility', fr: 'Compatibilité' }]
+  ['CONFLICTS', 'CONFLICTS.md', 'en', { en: 'Conflicts and undo', fr: 'Conflits et annulation' }]
 ];
 
 const read = (p) => fs.readFileSync(p, 'utf8').replace(/\r\n?/g, '\n');

@@ -10,7 +10,7 @@ Quel fichier pour qui
   Joueur / testeur Windows ........ windows\EEM-{{VER}}-installer.exe (recommande, sans droits admin)
                                     ou windows\install.bat (sans droits admin, sans fenetre)
                                     ou windows\EEM-{{VER}}-setup.exe / windows\EEM-{{VER}}.msi (droits admin)
-  Conditions, confidentialite ..... docs\legal\TERMS_FR.md, docs\legal\PRIVACY_FR.md, LICENSE (modeles, pas un avis juridique)
+  Conditions, confidentialite ..... docs\legal\TERMS_FR.md, docs\legal\PRIVACY_FR.md (modeles, pas un avis juridique), LICENSE (GNU GPL v3.0)
   Installation silencieuse ........ voir docs\INSTALL_WINDOWS.md (il faut accepter les conditions : --accept-terms --accept-privacy / /ACCEPT=1 / ACCEPTTERMS=1)
   Heberger sur Windows ............ windows\start-server.bat   (ou windows\eem-server.exe --host)
   Heberger sur Linux .............. linux/install.sh --user    (sans sudo)  ou  sudo linux/install.sh
@@ -62,7 +62,7 @@ Which file for whom
   Windows player / tester ......... windows\EEM-{{VER}}-installer.exe (recommended, no admin rights)
                                     or windows\install.bat (no admin rights, no window)
                                     or windows\EEM-{{VER}}-setup.exe / windows\EEM-{{VER}}.msi (admin rights)
-  Terms, privacy .................. docs\legal\TERMS.md, docs\legal\PRIVACY.md, LICENSE (templates, not legal advice)
+  Terms, privacy .................. docs\legal\TERMS.md, docs\legal\PRIVACY.md (templates, not legal advice), LICENSE (GNU GPL v3.0)
   Silent install .................. see docs\INSTALL_WINDOWS.md (you must accept the terms: --accept-terms --accept-privacy / /ACCEPT=1 / ACCEPTTERMS=1)
   Host on Windows ................. windows\start-server.bat   (or windows\eem-server.exe --host)
   Host on Linux ................... linux/install.sh --user    (no sudo)  or  sudo linux/install.sh

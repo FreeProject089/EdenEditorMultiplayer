@@ -4,7 +4,7 @@ name = "Français"
 
 [groups.terms]
 label = "Conditions et confidentialité"
-description = "EEM est une version de test sous licence modèle. Lisez et acceptez les deux textes pour continuer."
+description = "EEM est un logiciel libre sous licence GNU GPL v3.0 (LICENSE). Lisez et acceptez les conditions d'utilisation et la politique de confidentialité pour continuer."
 
 [options.legal]
 label = "Conditions d'utilisation et politique de confidentialité"

@@ -26,7 +26,7 @@
                 if (_n > 0) then {
                     private _t = [(_x select 1), _who, _n] call EEM_fnc_tr;
                     diag_log text format ["[EEM] activity: %1", _t];
-                    if (is3DEN) then { [_t, 0] call BIS_fnc_3DENNotification; };
+                    [_t, 0] call EEM_fnc_notify;
                 };
             } forEach [["created", "act.created"], ["moved", "act.moved"], ["edited", "act.edited"], ["deleted", "act.deleted"], ["other", "act.other"]];
         };

@@ -1,0 +1,200 @@
+    // Autotest cases AT158-AT160: sync gaps found by tracing every Eden category (0.6.0 audit).
+    //   AT158 marker icon (class) change, AT159 trigger / module links, AT160 waypoint "order"
+    //   is not a generic attribute.
+    // Called from fn_atCoverage. Every entity made here is deleted at the end; nothing is sent.
+    // A case whose precondition the engine refuses is a SKIP with the reason, never a PASS.
+    private _chkIf = {
+        params ["_n", "_c", "_d", "_r"];
+        if (_c) then {
+            [_n, true, _d] call EEM_fnc_atCheck;
+        } else {
+            [_n, false, _d, _r] call EEM_fnc_atCheck;
+        };
+    };
+    private _made = [];
+
+    // AT158 - a marker's icon (its class). The 0.6.0 run (10:28) measured that the itemClass
+    // write is refused (read back mil_dot), so fn_markerSetClass recreates the marker when needed.
+    //   AT158a  a local class change, whichever form the engine took (same id, or a new marker at
+    //           the same place), is captured as ONE entity.type objectType for the SAME uuid: the
+    //           capture pipeline of captureDiff (update ops, or delete + create coalesced by
+    //           coalesceSwaps) run on these two markers only.
+    //   AT158b  the peer path (applyType) gives the twin the class, its name and its text, and the
+    //           twin's uuid still resolves.
+    private _p158 = [158] call EEM_fnc_atPos;
+    private _m158 = create3DENEntity ["Marker", "mil_dot", _p158];
+    private _n158 = create3DENEntity ["Marker", "mil_dot", [(_p158 select 0) + 6, (_p158 select 1), 0]];
+    if (isNil "_m158") then { _m158 = ""; };
+    if (isNil "_n158") then { _n158 = ""; };
+    if (!([_m158] call EEM_fnc_entAlive) || {!([_n158] call EEM_fnc_entAlive)}) then {
+        ["AT158a.markerClassOp", false, "create3DENEntity Marker returned nothing", "this build did not create the test markers"] call EEM_fnc_atCheck;
+        ["AT158b.markerClassApplied", false, "no test marker", "this build did not create the test markers"] call EEM_fnc_atCheck;
+    } else {
+        _made pushBack _m158;
+        _made pushBack _n158;
+        _n158 set3DENAttribute ["text", "EEM at158"];
+        private _b0 = call EEM_fnc_snapshotLocal;
+        private _k0 = str (get3DENEntityID _m158);
+        private _u158 = [(get3DENEntityID _m158)] call EEM_fnc_uuidOfEden;
+        private _v158 = [(get3DENEntityID _n158)] call EEM_fnc_uuidOfEden;
+        private _nn158 = [_n158, "markerName", ""] call EEM_fnc_attrOr;
+        // AT158a: the local change, then the capture of exactly these keys.
+        private _loc = [_m158, "mil_flag"] call EEM_fnc_markerSetClass;
+        if ([(_loc select 0)] call EEM_fnc_entAlive) then { _made pushBack (_loc select 0); };
+        private _now158 = call EEM_fnc_snapshotLocal;
+        private _base158 = createHashMap;
+        private _rec0 = _b0 getOrDefault [_k0, []];
+        if ((count _rec0) >= 5) then { _base158 set [_k0, _rec0]; };
+        private _nowOnly = createHashMap;
+        private _k1 = str (_loc select 3);
+        private _rec1 = _now158 getOrDefault [_k1, []];
+        if ((count _rec1) >= 5) then { _nowOnly set [_k1, _rec1]; };
+        private _ops158 = [];
+        private _cK = [];
+        private _dR = [];
+        {
+            private _o = _base158 getOrDefault [_x, []];
+            if ((count _o) == 0) then {
+                _ops158 pushBack (createHashMapFromArray [["type", "entity.create"], ["entityId", (_y select 0)]]);
+                _cK pushBack _x;
+            } else {
+                if ((_o select 1) != (_y select 1)) then { _ops158 append (["at158", _o, _y] call EEM_fnc_makeUpdateOps); };
+            };
+        } forEach _nowOnly;
+        {
+            if (!(_x in _nowOnly)) then {
+                _ops158 pushBack (createHashMapFromArray [["type", "entity.delete"], ["entityId", (_y select 0)]]);
+                _dR pushBack _y;
+            };
+        } forEach _base158;
+        [_ops158, _nowOnly, _base158, _cK, _dR] call EEM_fnc_coalesceSwaps;
+        private _ot158 = "";
+        private _ou158 = "";
+        private _other158 = 0;
+        {
+            if ((_x getOrDefault ["type", ""]) == "entity.type") then {
+                _ot158 = (_x getOrDefault ["payload", createHashMap]) getOrDefault ["objectType", ""];
+                _ou158 = _x getOrDefault ["entityId", ""];
+            } else {
+                if ((_x getOrDefault ["type", ""]) in ["entity.create", "entity.delete"]) then { _other158 = _other158 + 1; };
+            };
+        } forEach _ops158;
+        private _cls158 = "";
+        if ([(_loc select 0)] call EEM_fnc_entAlive) then { _cls158 = [(_loc select 0), "itemClass", ""] call EEM_fnc_attrOr; };
+        diag_log text format ["[EEM-AT] AT158 measure: local form=%1 id %2 -> %3 class read=%4 ops=%5", _loc select 1, _loc select 2, _loc select 3, _cls158, count _ops158];
+        if (!(_cls158 isEqualTo "mil_flag")) then {
+            ["AT158a.markerClassOp", false, format ["form=%1 class read=%2", _loc select 1, _cls158], "neither the itemClass write nor the recreate gave the marker the new class in this build"] call EEM_fnc_atCheck;
+        } else {
+            ["AT158a.markerClassOp", (_ot158 isEqualTo "mil_flag") && {(_ou158 isEqualTo _u158)} && {(_other158 == 0)}, format ["form=%1 objectType sent=%2 uuid kept=%3 create/delete left=%4 ops=%5", _loc select 1, _ot158, (_ou158 isEqualTo _u158), _other158, count _ops158]] call EEM_fnc_atCheck;
+        };
+        // AT158b: the peer path on the twin.
+        private _r158 = false;
+        isNil { _r158 = [_v158, createHashMapFromArray [["objectType", "mil_flag"]]] call EEM_fnc_applyType; };
+        private _b158 = [_v158] call EEM_fnc_edenAny;
+        private _tc158 = "";
+        private _tn158 = "";
+        private _tt158 = "";
+        if ([_b158] call EEM_fnc_entAlive) then {
+            _tc158 = [_b158, "itemClass", ""] call EEM_fnc_attrOr;
+            _tn158 = [_b158, "markerName", ""] call EEM_fnc_attrOr;
+            _tt158 = [_b158, "text", ""] call EEM_fnc_attrOr;
+            _made pushBack _b158;
+        };
+        ["AT158b.markerClassApplied", (_r158 isEqualTo true) && {(_tc158 isEqualTo "mil_flag")} && {(_tn158 isEqualTo _nn158)} && {(_tt158 isEqualTo "EEM at158")}, format ["result=%1 twin class=%2 name=%3 (want %4) text=%5", _r158, _tc158, _tn158, _nn158, _tt158]] call EEM_fnc_atCheck;
+    };
+
+    // AT159 - trigger-trigger, module-module and module-trigger Sync links are captured
+    // (connKeys) and applied (applyConnAdd). Triggers and logics are objects for resolveAny,
+    // so connRaw lists them; this proves it in the engine.
+    private _p159 = [159] call EEM_fnc_atPos;
+    private _t1 = create3DENEntity ["Trigger", "EmptyDetector", _p159];
+    private _t2 = create3DENEntity ["Trigger", "EmptyDetector", [(_p159 select 0) + 6, (_p159 select 1), 0]];
+    private _l1 = create3DENEntity ["Logic", "Logic", [(_p159 select 0), (_p159 select 1) + 6, 0]];
+    private _l2 = create3DENEntity ["Logic", "Logic", [(_p159 select 0) + 6, (_p159 select 1) + 6, 0]];
+    if ((isNil "_t1") || {isNil "_t2"} || {isNil "_l1"} || {isNil "_l2"}) then {
+        ["AT159a.triggerTriggerLink", false, "a trigger or a logic was not created", "this build did not create the test triggers / logics"] call EEM_fnc_atCheck;
+    } else {
+        _made append [_t1, _t2, _l1, _l2];
+        call EEM_fnc_snapshotLocal;
+        private _ut1 = [(get3DENEntityID _t1)] call EEM_fnc_uuidOfEden;
+        private _ut2 = [(get3DENEntityID _t2)] call EEM_fnc_uuidOfEden;
+        private _ul1 = [(get3DENEntityID _l1)] call EEM_fnc_uuidOfEden;
+        private _ul2 = [(get3DENEntityID _l2)] call EEM_fnc_uuidOfEden;
+        add3DENConnection ["Sync", [_t1], _t2];
+        add3DENConnection ["Sync", [_l1], _l2];
+        add3DENConnection ["Sync", [_l1], _t1];
+        diag_log text format ["[EEM-AT] AT159 measure: connections t1=%1 l1=%2", get3DENConnections _t1, get3DENConnections _l1];
+        private _keys159 = call EEM_fnc_connKeys;
+        private _cases = [["AT159a.triggerTriggerLink", _ut1, _ut2], ["AT159b.moduleModuleLink", _ul1, _ul2], ["AT159c.moduleTriggerLink", _ul1, _ut1]];
+        private _present = [];
+        {
+            private _kv = ["Sync", (_x select 1), (_x select 2)] call EEM_fnc_connKey;
+            private _in = (_kv select 0) in _keys159;
+            _present pushBack _in;
+            [(_x select 0), _in, format ["key=%1 captured=%2 links=%3", _kv select 0, _in, count _keys159], "Eden refused this link (see the AT159 measure line)"] call _chkIf;
+        } forEach _cases;
+        // Apply: remove the three links, then replay them the way a peer receives them.
+        remove3DENConnection ["Sync", [_t1], _t2];
+        remove3DENConnection ["Sync", [_l1], _l2];
+        remove3DENConnection ["Sync", [_l1], _t1];
+        private _back = 0;
+        isNil {
+            {
+                [createHashMapFromArray [["connection", "Sync"], ["from", (_x select 1)], ["to", (_x select 2)]]] call EEM_fnc_applyConnAdd;
+            } forEach _cases;
+        };
+        private _keys159b = call EEM_fnc_connKeys;
+        {
+            private _kv2 = ["Sync", (_x select 1), (_x select 2)] call EEM_fnc_connKey;
+            if ((_kv2 select 0) in _keys159b) then { _back = _back + 1; };
+        } forEach _cases;
+        private _want = count (_present select { _x });
+        ["AT159d.trigModLinksApplied", (_want > 0) && {(_back == _want)}, format ["applied back %1 of %2 captured links", _back, _want], "no link was accepted by Eden in AT159a-c"] call _chkIf;
+    };
+
+    // AT160 - a waypoint's "order" is its route rank (wpIndex): never a generic attribute, or a
+    // rebuild writes the old rank back (the AT98b read-back mismatch of the 0.6.0 run).
+    private _sp160 = ["Waypoint", "Move"] call EEM_fnc_attrSpec;
+    private _has160 = false;
+    { if ((toLower (_x select 0)) == "order") then { _has160 = true; }; } forEach _sp160;
+    ["AT160.wpOrderNotGeneric", !_has160 && {((count _sp160) > 0)}, format ["generic waypoint attributes=%1 order listed=%2", count _sp160, _has160]] call EEM_fnc_atCheck;
+
+    // AT161 - an edit for a waypoint whose create waits for its group is folded into the parked
+    // create (it used to be skipped as "entity unresolved" and lost).
+    private _u161 = call EEM_fnc_newUuid;
+    private _pk161 = [];
+    private _at161 = "?";
+    private _cl161 = "?";
+    private _gone161 = false;
+    isNil {
+        private _svPw = missionNamespace getVariable ["EEM_parkedWps", []];
+        private _svQ = missionNamespace getVariable ["EEM_applyQueue", []];
+        missionNamespace setVariable ["EEM_parkedWps", []];
+        [_u161, createHashMapFromArray [["kind", "Waypoint"], ["class", "Move"], ["group", "ent_at161_nogroup"], ["position", [0, 0, 0]], ["attrs", createHashMap]]] call EEM_fnc_applyCreateWaypoint;
+        missionNamespace setVariable ["EEM_applyQueue", [["entity.attribute", _u161, createHashMapFromArray [["key", "x.behaviour"], ["value", "COMBAT"]]]]];
+        call EEM_fnc_applyDispatch;
+        missionNamespace setVariable ["EEM_applyQueue", [["entity.type", _u161, createHashMapFromArray [["waypointType", "SAD"]]]]];
+        call EEM_fnc_applyDispatch;
+        _pk161 = missionNamespace getVariable ["EEM_parkedWps", []];
+        if ((count _pk161) == 1) then {
+            _at161 = ((_pk161 select 0) select 1) getOrDefault ["attrs", createHashMap];
+            _at161 = _at161 getOrDefault ["x.behaviour", "?"];
+            _cl161 = ((_pk161 select 0) select 1) getOrDefault ["class", "?"];
+        };
+        missionNamespace setVariable ["EEM_applyQueue", [["entity.delete", _u161, createHashMap]]];
+        call EEM_fnc_applyDispatch;
+        _gone161 = ((count (missionNamespace getVariable ["EEM_parkedWps", []])) == 0);
+        missionNamespace setVariable ["EEM_parkedWps", _svPw];
+        missionNamespace setVariable ["EEM_applyQueue", _svQ];
+    };
+    ["AT161.parkedWaypointKeepsEdits", (_at161 isEqualTo "COMBAT") && {(_cl161 isEqualTo "SAD")} && _gone161, format ["parked=%1 behaviour=%2 class=%3 deleteDropsIt=%4", count _pk161, _at161, _cl161, _gone161]] call EEM_fnc_atCheck;
+
+    // Cleanup, then a fresh baseline so nothing made here is announced later.
+    // A marker is a name: one fn_markerSetClass recreated is listed under the same name, and a
+    // name that no longer exists is left out.
+    private _mks = all3DENEntities select 5;
+    private _del = [];
+    { if (([_x] call EEM_fnc_entAlive) && {!(_x isEqualType "") || {(_x in _mks)}}) then { _del pushBackUnique _x; }; } forEach _made;
+    if ((count _del) > 0) then { isNil { delete3DENEntities _del; }; };
+    isNil { missionNamespace setVariable ["EEM_baseline", call EEM_fnc_snapshotLocal]; call EEM_fnc_connRebase; };
+    true

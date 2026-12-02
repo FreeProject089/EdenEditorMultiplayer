@@ -13,6 +13,10 @@
     missionNamespace setVariable ["EEM_uuidToEden", createHashMap];
     missionNamespace setVariable ["EEM_edenToUuid", createHashMap];
     missionNamespace setVariable ["EEM_baseline", createHashMap];
+    // Layers and comments (fn_lcCapture): their identities and baseline go with the others.
+    missionNamespace setVariable ["EEM_lcBase", createHashMap];
+    missionNamespace setVariable ["EEM_lcU2K", createHashMap];
+    missionNamespace setVariable ["EEM_lcMinted", createHashMap];
     missionNamespace setVariable ["EEM_connReady", false];
     missionNamespace setVariable ["EEM_missionReady", false];
     missionNamespace setVariable ["EEM_myOps", []];
@@ -56,5 +60,16 @@
         missionNamespace setVariable ["EEM_allowInitKnown", false];
         missionNamespace setVariable ["EEM_inbox", []];
         missionNamespace setVariable ["EEM_restorePending", nil];
+        missionNamespace setVariable ["EEM_missionChanged", ""];
+        missionNamespace setVariable ["EEM_replaceWait", -1];
+        missionNamespace setVariable ["EEM_seedPending", false];
+        missionNamespace setVariable ["EEM_seedRefused", false];
+        missionNamespace setVariable ["EEM_missionFile", createHashMap];
+        missionNamespace setVariable ["EEM_mfStatus", ""];
+        missionNamespace setVariable ["EEM_worldFollowAt", -1];
+        missionNamespace setVariable ["EEM_syncLastOk", false];
+        missionNamespace setVariable ["EEM_syncVerifyIval", 15];
+        // An explicit leave or another session: no terrain follow-up (fn_missionTerrainCheck).
+        uiNamespace setVariable ["EEM_activeSession", nil];
     };
     true

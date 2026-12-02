@@ -5,6 +5,7 @@ New release: `node tools/new_release_notes.cjs <version>`, edit the two files, b
 
 | Version | Français | Date | Summary |
 |---|---|---|---|
+| [0.6.0](docs/releases/v0.6.0.md) | [FR](docs/releases/v0.6.0.fr.md) | 2026-12-02 | Sync works again. Since 0.4.9 nothing a player placed or edited was sent to the others. This release fixes that, makes hosting and joining one click each from the Eden panel, and keeps the mission on every member's PC. |
 | [0.5.0](docs/releases/v0.5.0.md) | [FR](docs/releases/v0.5.0.fr.md) | 2026-11-25 | First Early Access release. EEM now has its own screen in Arma's main menu, opens Eden by itself when the app launches the game, keeps the scene in step with the server without endless repairs, and went through a full security audit. |
 | [0.4.9](docs/releases/v0.4.9.md) | [FR](docs/releases/v0.4.9.fr.md) | 2026-11-18 | Playing the mission from Eden (Play / preview) no longer drops you out of the session. Back in Eden, EEM picks the session up where it was, without a password and without a reconnect; and when you are out of a session, one click (Rejoin) puts you back. |
 | [0.4.8](docs/releases/v0.4.8.md) | [FR](docs/releases/v0.4.8.fr.md) | 2026-11-18 | Mission files travel: the scripts, `description.ext`, string tables, images and sounds of the saved mission folder are synced between every editor of a session, with git-style merges and conflicts. `mission.sqm` itself is never synced: Eden rewrites it on every save, and its content already syncs live. |

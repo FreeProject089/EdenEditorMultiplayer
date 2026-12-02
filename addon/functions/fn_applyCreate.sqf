@@ -34,7 +34,41 @@
     if (_kind isEqualTo "Waypoint") exitWith { [_uuid, _payload] call EEM_fnc_applyCreateWaypoint; };
     // Always logged: a create that silently did nothing was once untraceable.
     diag_log text format ["[EEM] applyCreate creating uuid=%1 kind=%2 class=%3", _uuid, _kind, _class];
-    private _ent = create3DENEntity [_kind, _class, _pos];
+    // A vehicle is created empty (4th argument isEmpty, as BI's fn_diagPreview does): Eden
+    // otherwise seats a crew of its own, which this client would then announce as new units
+    // while the sender's crew arrives as its own creates (the 0.6.0 run: an MRAP made by
+    // create3DENEntity came with a driver and a group, edenIds 57 and 59).
+    private _isVeh = (_kind isEqualTo "Object") && {(_class isKindOf "AllVehicles")} && {!(_class isKindOf "CAManBase")};
+    private _ent = objNull;
+    if (_isVeh) then { _ent = create3DENEntity [_kind, _class, _pos, true]; };
+    if (!_isVeh) then { _ent = create3DENEntity [_kind, _class, _pos]; };
+    // Should this build refuse the 4th argument, the 3-argument form is used and the crew
+    // cleanup below does the rest.
+    if (isNil "_ent") then { _ent = objNull; };
+    if (_isVeh && {!([_ent] call EEM_fnc_entAlive)}) then {
+        diag_log text format ["[EEM] applyCreate uuid=%1: the empty-vehicle create returned nothing, retrying without isEmpty", _uuid];
+        _ent = create3DENEntity [_kind, _class, _pos];
+        if (isNil "_ent") then { _ent = objNull; };
+    };
+    // Whatever crew still came with it is not the sender's: removed before any capture sees it.
+    if (_isVeh && {([_ent] call EEM_fnc_entAlive)}) then {
+        private _auto = [];
+        private _autoG = [];
+        {
+            private _cm = _x select 0;
+            if ((!isNull _cm) && {(([(get3DENEntityID _cm)] call EEM_fnc_uuidOfEden) == "")}) then {
+                _auto pushBack _cm;
+                private _cg = group _cm;
+                if ((!isNull _cg) && {!(_cg in _autoG)}) then { _autoG pushBack _cg; };
+            };
+        } forEach (fullCrew [_ent, "", false]);
+        if ((count _auto) > 0) then {
+            delete3DENEntities _auto;
+            private _gLeft = _autoG select { (!isNull _x) && {((count (units _x)) == 0)} && {(([(get3DENEntityID _x)] call EEM_fnc_uuidOfEden) == "")} };
+            if ((count _gLeft) > 0) then { delete3DENEntities _gLeft; };
+            diag_log text format ["[EEM] applyCreate uuid=%1: %2 crew unit(s) and %3 empty group(s) Eden added on its own were deleted (the sender's crew arrives as its own units)", _uuid, count _auto, count _gLeft];
+        };
+    };
     // Not isNull: a waypoint comes back as an array and a marker as a string.
     if (!([_ent] call EEM_fnc_entAlive)) then {
         diag_log text format ["[EEM] applyCreate FAILED kind=%1 class=%2 pos=%3 (create3DENEntity returned %4)", _kind, _class, _pos, typeName _ent];

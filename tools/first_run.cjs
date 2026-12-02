@@ -1,7 +1,8 @@
 'use strict';
 // First-run helper for a release folder: creates eem-server.json (from the example)
 // and admin.token (random, 24 bytes hex) next to it when they are missing.
-// Never overwrites. The token is printed once so the host can hand it to testers.
+// Never overwrites. The token itself is NEVER printed or logged (a console, a CI log or a
+// screenshot is not a safe place for it): only the path of the file that holds it.
 //   node tools/first_run.cjs [dir]      dir defaults to the folder above tools/
 const fs = require('node:fs');
 const path = require('node:path');
@@ -21,6 +22,6 @@ if (!fs.existsSync(cfg)) {
 if (!fs.existsSync(tok)) {
   const t = crypto.randomBytes(24).toString('hex');
   fs.writeFileSync(tok, t + '\n', { mode: 0o600 });
-  console.log('[EEM] created ' + tok);
-  console.log('[EEM] admin token (keep it private, you need it to create sessions): ' + t);
+  console.log('[EEM] created the admin token in ' + tok);
 }
+console.log('[EEM] admin token: in ' + tok + ' (keep it private; open the file to copy it, it is not shown here)');

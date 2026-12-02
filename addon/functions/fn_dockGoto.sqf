@@ -3,7 +3,7 @@
     params [["_cid", "", [""]]];
     if (!is3DEN) exitWith { false };
     if (_cid == "") exitWith {
-        ["Select a person in the list first", 1] call EEM_fnc_dockNote;
+        [(["goto.pick"] call EEM_fnc_tr), 1] call EEM_fnc_dockNote;
         false
     };
     private _cache = missionNamespace getVariable ["EEM_presenceCache", []];
@@ -14,7 +14,7 @@
         };
     } forEach _cache;
     if (!(_cam isEqualType []) || {(count _cam) < 2}) exitWith {
-        ["This person has no camera position yet", 1] call EEM_fnc_dockNote;
+        [(["goto.noCam"] call EEM_fnc_tr), 1] call EEM_fnc_dockNote;
         false
     };
     private _pos = _cam select 0;

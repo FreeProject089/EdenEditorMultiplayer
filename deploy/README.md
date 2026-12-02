@@ -1,6 +1,6 @@
 # deploy
 
-Files to run the EEM server as a dedicated service. Full walkthrough: `docs/DEDICATED.md`.
+Files to run the EEM server as a dedicated service. Full walkthrough: `docs/HOSTING.md`.
 
 - `Dockerfile` : node:22-alpine, non-root, `/data` volume, HEALTHCHECK on `/v1/health`.
 - `docker-compose.yml` : one service, restart policy, settings from `deploy/.env` (copy `.env.example`; git-ignored).

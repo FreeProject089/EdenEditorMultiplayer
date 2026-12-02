@@ -380,9 +380,10 @@ function issueUrl(repo: string, info: { version?: string; os?: string; arma?: st
 }
 
 const REPO_URL = 'https://github.com/FreeProject089/EdenEditorMultiplayer';
-/** Placeholder until a real invite exists. While it is this value, the button opens a modal and NO browser. */
-const DISCORD_URL = 'https://discord.gg/xxxx';
-const discordReady = (): boolean => DISCORD_URL !== 'https://discord.gg/xxxx' && /^https:\/\/discord\.(gg|com)\//.test(DISCORD_URL);
+/** The project's Discord invite: the ONE place the app keeps it (the page never carries it; POST /api/discord/open
+ *  opens it). An invalid value opens nothing and the page shows its "no Discord" modal instead. */
+const DISCORD_URL = 'https://discord.gg/9nv24TgwMu';
+const discordReady = (): boolean => /^https:\/\/discord\.(gg|com)\/[A-Za-z0-9/-]+$/.test(DISCORD_URL) && !/\/x+$/.test(DISCORD_URL);
 
 /** Test hook: lower the total cap. */
 function setTotalCap(n: number): void { TOTAL_CAP_BYTES = n; }

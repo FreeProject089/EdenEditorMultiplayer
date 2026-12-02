@@ -12,6 +12,15 @@
     };
     if (!(_prop isEqualType "")) exitWith { false };
     if (_prop == "_layer") exitWith { [_ent, _val] call EEM_fnc_layerApply };
+    // Stored state and clients before 0.6.0 still carry "a.order" on waypoints. The rank
+    // travels as wpIndex; writing "order" here moves the waypoint and breaks the route.
+    if ((_kind == "Waypoint") && {((toLower _prop) == "order")}) exitWith {
+        if (!(missionNamespace getVariable ["EEM_onceWpOrderGen", false])) then {
+            missionNamespace setVariable ["EEM_onceWpOrderGen", true];
+            diag_log text format ["[EEM] genWrite REFUSED kind=Waypoint key=%1 uuid=%2 (the route rank travels as wpIndex; logged once)", _prop, _uuid];
+        };
+        false
+    };
     if (!([_val] call EEM_fnc_genValid)) exitWith {
         diag_log text format ["[EEM] genWrite REFUSED kind=%1 key=%2 (value not plain data within bounds)", _kind, _prop];
         false

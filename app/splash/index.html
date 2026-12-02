@@ -5,16 +5,19 @@
 <title>EEM</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
-  :root { color-scheme: dark; }
-  html, body { height: 100%; margin: 0; background: #0f1214; color: #c2c9cd; font: 14px/1.4 "Segoe UI", system-ui, sans-serif; }
+  /* The app's sober palette (theme/tokens.json "app"), light and dark by the system scheme. */
+  :root { color-scheme: light dark; --bg: #f7f7f6; --ink: #1b1b1a; --ink2: #5c5c59; --rule: #e7e7e4; --accent: #a65b00; --bad: #b3261e; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #171717; --ink: #ececea; --ink2: #a9a9a5; --rule: #2c2c2c; --accent: #ffb000; --bad: #f0857a; } }
+  html, body { height: 100%; margin: 0; background: var(--bg); color: var(--ink2); font: 14px/1.4 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
   main { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; text-align: center; padding: 24px; box-sizing: border-box; }
   img { width: 96px; height: 96px; border-radius: 20px; }
-  h1 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: .04em; color: #e6ebee; }
-  .bar { width: 220px; height: 3px; background: #1d2327; border-radius: 2px; overflow: hidden; }
-  .bar i { display: block; width: 40%; height: 100%; background: #8bb4c4; border-radius: 2px; animation: slide 1.2s ease-in-out infinite; }
+  h1 { margin: 0; font-size: 20px; font-weight: 600; color: var(--ink); }
+  .bar { width: 220px; height: 3px; background: var(--rule); border-radius: 2px; overflow: hidden; }
+  .bar i { display: block; width: 40%; height: 100%; background: var(--accent); border-radius: 2px; animation: slide 1.2s ease-in-out infinite; }
   @keyframes slide { 0% { transform: translateX(-110%); } 100% { transform: translateX(260%); } }
-  #msg { min-height: 1.4em; color: #8b959b; }
-  #err { color: #e0897f; max-width: 520px; white-space: pre-wrap; }
+  @media (prefers-reduced-motion: reduce) { .bar i { animation: none; width: 100%; } }
+  #msg { min-height: 1.4em; color: var(--ink2); }
+  #err { color: var(--bad); max-width: 520px; white-space: pre-wrap; }
 </style>
 </head>
 <body>
@@ -27,8 +30,10 @@
 </main>
 <script>
   // Rust drives this page through window.eval (setStatus / setError); no IPC, no network.
-  var fr = /^fr/i.test(navigator.language || '');
-  document.getElementById('msg').textContent = fr ? 'Démarrage…' : 'Starting…';
+  // English, like the app until the user picks a language there (never the system locale). Rust sends
+  // the French texts itself when EEM_LANG=fr.
+  var fr = false;
+  document.getElementById('msg').textContent = 'Starting…';
   window.setStatus = function (t) { document.getElementById('msg').textContent = t; };
   window.setError = function (t) {
     document.getElementById('bar').hidden = true;

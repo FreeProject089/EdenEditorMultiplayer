@@ -40,15 +40,17 @@ function copyTree(src, dst, keep) {
   }
 }
 
-/** Keep app/Cargo.toml and app/tauri.conf.json in step with version.json (the shell compares its version with the launcher's). */
+/** Keep app/Cargo.toml and app/tauri.conf.json in step with version.json: the shell versions WITH the launcher
+ *  (it compares its version with the launcher's at start), so EEM.exe's ProductVersion is the launcher's. */
 function syncVersions() {
+  const VL = ver.launcher;
   const ct = path.join(appDir, 'Cargo.toml');
   let c = fs.readFileSync(ct, 'utf8');
-  c = c.replace(/^version = "[^"]*"/m, 'version = "' + V + '"');
+  c = c.replace(/^version = "[^"]*"/m, 'version = "' + VL + '"');
   fs.writeFileSync(ct, c);
   const tc = path.join(appDir, 'tauri.conf.json');
   const j = JSON.parse(fs.readFileSync(tc, 'utf8'));
-  j.version = V;
+  j.version = VL;
   fs.writeFileSync(tc, JSON.stringify(j, null, 2) + '\n');
 }
 
@@ -115,7 +117,8 @@ function assemble() {
   if (win) {
     const bdir = path.join(appDir, 'target', 'release', 'bundle', 'nsis');
     // The bundle dir keeps the setups of earlier versions: take this version's, never the first one listed.
-    const setup = fs.existsSync(bdir) ? fs.readdirSync(bdir).find((f) => /-setup\.exe$/.test(f) && f.includes('_' + V + '_')) : null;
+    // Tauri names the setup after the shell's version, which syncVersions() set to the launcher's.
+    const setup = fs.existsSync(bdir) ? fs.readdirSync(bdir).find((f) => /-setup\.exe$/.test(f) && f.includes('_' + ver.launcher + '_')) : null;
     if (setup) { const d = path.join(dist, 'EEM-' + V + '-app-setup.exe'); fs.copyFileSync(path.join(bdir, setup), d); res.push([path.relative(root, d), fs.statSync(d).size]); }
     else if (!has('--no-installer')) fail('tauri produced no NSIS setup in ' + bdir);
     const z = path.join(dist, 'EEM-' + V + '-app-portable.zip');

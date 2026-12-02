@@ -7,6 +7,9 @@
     private _total = _st getOrDefault ["repaired", 0];
     private _op = createHashMap;
     private _txt = "";
+    // Deleting local-only entities (a joiner's own scene, typically) is the one heal step that
+    // loses work: a local backup is stored first.
+    if ((count _extra) > 0) then { ["heal"] call EEM_fnc_backupNow; };
     {
         _op = createHashMap;
         _op set ["type", "entity.delete"];
@@ -20,12 +23,9 @@
     _st set ["busy", false];
     _st set ["repaired", _total];
     diag_log text format ["[EEM] heal: %1 entities repaired", _total];
-    if (is3DEN) then {
-        if (_total > 0) then {
-            _txt = ["msg.healDone", _total] call EEM_fnc_tr;
-        } else {
-            _txt = ["msg.healNone"] call EEM_fnc_tr;
-        };
+    // Quiet status: the automatic heal (fn_syncWatch) only speaks when it repaired something.
+    if (is3DEN && {_total > 0}) then {
+        _txt = ["msg.healDone", _total] call EEM_fnc_tr;
         [_txt, 0] call EEM_fnc_menuSay;
     };
     true

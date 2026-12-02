@@ -1,0 +1,63 @@
+[h1]Eden Editor Multiplayer (EEM)[/h1]
+[b]Early Access[/b]
+
+Build Arma 3 missions together, live in the Eden editor. One person hosts a session, the others join with an invite, and every change shows up for everyone.
+
+[h2]What syncs[/h2]
+[list]
+[*]Objects, units, vehicles, buildings and props
+[*]Groups, waypoints (with their order), triggers, modules and markers
+[*]Links between entities, crews and seats, inventories and loadouts
+[*]Weather, date, time and the other mission settings
+[*]The mission folder: scripts, description.ext, string tables, images and sounds
+[/list]
+
+[h2]How to start[/h2]
+[b]1. Install[/b]
+Subscribe, enable EEM in the Arma 3 Launcher, and start the game [b]without BattlEye[/b] (it blocks the EEM extension; Eden does not need it).
+
+[b]2. Host[/b]
+Open Eden. In the EEM panel click [b]Host session[/b]. EEM starts a small server on your PC and creates the session. The first time, Windows asks to allow it on the network: click [b]Allow access[/b], otherwise nobody can reach you.
+Then click [b]Copy invite[/b]. The invite is one line: the server address and a join code.
+
+[b]3. Join[/b]
+Your friends open Eden on the same terrain, click [b]Join by invite[/b] and paste the line.
+
+[h2]Who can reach the host[/h2]
+The address in the invite decides who can join.
+[list]
+[*][b]Same home or LAN:[/b] works directly. The address looks like [i]ws://192.168.1.20:8090[/i].
+[*][b]Friends over the internet, simplest:[/b] start the tunnel from the EEM app (Settings > Network). You get a [i]wss://...[/i] address that works without touching your router.
+[*][b]Friends over the internet, with your router:[/b] forward the server's TCP port (8090 by default) to your PC in your router, allow it in the Windows firewall, and give your public IP: [i]ws://your.public.ip:8090[/i].
+[*][b]VPN[/b] (Tailscale, ZeroTier, Radmin...): everyone joins the same network and uses the host's VPN address: [i]ws://vpn.address:8090[/i].
+[*][b]A shared or dedicated server:[/b] everyone connects to its address; nobody opens a port at home.
+[/list]
+[b]ws:// or wss://?[/b] [i]ws://[/i] is a direct connection to an IP and a port (LAN, port forward, VPN). [i]wss://[/i] is the encrypted form used by a tunnel or a server behind HTTPS. Use the address exactly as the invite gives it; a wrong prefix or port is the usual reason for "server unreachable".
+
+[b]If a friend cannot join:[/b] check that they use the full invite line, that the host clicked "Allow access" in Windows, that the port is forwarded (or the tunnel is running), and that both of you are on the same terrain with the same mods.
+
+[h2]Also in the box[/h2]
+[list]
+[*]Versions you can save and restore for the whole session
+[*]Branches and merges, like Git, with conflicts you resolve
+[*]Load another mission during a session and sync it to everyone
+[*]A local copy of the mission on every member's PC, saved automatically
+[*]Undo and redo per person, presence and pings on the map
+[*]English and French, switchable in game
+[*]The EEM desktop app (optional, bundled): host, join and start Arma from one window
+[/list]
+
+[h2]Good to know[/h2]
+[list]
+[*]BattlEye blocks the EEM extension for now. Start Arma without BattlEye, or from the EEM app. Eden does not need BattlEye.
+[*]Everyone needs EEM, the same terrain, and the mods the mission uses.
+[*]If you host on your own PC, the session ends when your game closes. Everyone keeps the mission.
+[*]Early Access: expect rough edges. Reports are welcome.
+[/list]
+
+[h2]Links[/h2]
+Documentation and getting started: https://github.com/FreeProject089/EdenEditorMultiplayer
+Discord: https://discord.gg/9nv24TgwMu
+Bug reports: https://github.com/FreeProject089/EdenEditorMultiplayer/issues
+
+The PBO is signed. Source code under GPL-3.0. Not affiliated with Bohemia Interactive.

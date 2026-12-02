@@ -66,6 +66,16 @@ private _name = call EEM_fnc_myName;
 // One id per game process, never per profile: two instances on one PC share a profile.
 private _clientId = call EEM_fnc_clientId;
 missionNamespace setVariable ["EEM_clientId", _clientId];
+// A new terrain means a new missionNamespace: the resume token of the session this game was in
+// is lost with it, and without it a host slot is refused. fn_syncWatch keeps a copy in
+// uiNamespace (EEM_activeSession); fn_identityAttach only sends it for that session.
+private _as = uiNamespace getVariable ["EEM_activeSession", createHashMap];
+if ((_as isEqualType createHashMap) && {((_as getOrDefault ["tok", ""]) isNotEqualTo "")} && {((_as getOrDefault ["cid", ""]) isEqualTo _clientId)} && {((missionNamespace getVariable ["EEM_resumeToken", ""]) isEqualTo "")}) then {
+    missionNamespace setVariable ["EEM_resumeToken", _as getOrDefault ["tok", ""]];
+    missionNamespace setVariable ["EEM_resumeSid", _as getOrDefault ["sid", ""]];
+    missionNamespace setVariable ["EEM_resumeCid", _clientId];
+    diag_log text format ["[EEM] init3DEN: resume token of session %1 restored from uiNamespace", _as getOrDefault ["sid", ""]];
+};
 
 // The baseline waits for the Eden display: during a scenario load all3DENEntities has no
 // stable shape yet.
@@ -79,11 +89,34 @@ missionNamespace setVariable ["EEM_baseline", createHashMap];
     missionNamespace setVariable ["EEM_rebaselinePending", true];
 };
 
-// Eden events are coarse notifications; the capture diff does the rest. ehOnce keeps one
-// handler per event when init3DEN runs again (AGENTS.md §4.26).
-missionNamespace setVariable ["EEM_ehHistory", add3DENEventHandler ["OnHistoryChange", { if (["EEM_f_hist"] call EEM_fnc_ehOnce) then { call EEM_fnc_liveEnd; call EEM_fnc_captureOnHistory; call EEM_fnc_drainInbox; }; }]];
-missionNamespace setVariable ["EEM_ehSelection", add3DENEventHandler ["OnSelectionChange", {
-    if (!(["EEM_f_sel"] call EEM_fnc_ehOnce)) exitWith { false };
+// Handler generations (AGENTS.md §4.26). Every handler registered below checks the generation of
+// the init3DEN run that added it, so a copy left by an earlier run (preview, dead runtime) is a
+// no-op and never runs twice. Legitimate repeats are NOT dropped: Eden fires OnSelectionChange
+// twice in one frame on a click that deselects and selects, and the 0.5.0 per-frame filter
+// (fn_ehOnce) discarded the second call, so the selection cache kept the old selection.
+// The handler bodies live in uiNamespace (EEM_h_*, code survives a mission namespace reset); only
+// the generation test is compiled into the handler.
+private _gen = uiNamespace getVariable ["EEM_ehGen", 0];
+if (!(_gen isEqualType 0)) then { _gen = 0; };
+_gen = _gen + 1;
+uiNamespace setVariable ["EEM_ehGen", _gen];
+private _ehWrap = {
+    params ["_key", "_body"];
+    uiNamespace setVariable [_key, _body];
+    compile format ["if ((uiNamespace getVariable ['EEM_ehGen', -1]) isEqualTo %1) then { _this call (uiNamespace getVariable ['%2', {}]) } else { if (isNil {uiNamespace getVariable '%2_stale'}) then { uiNamespace setVariable ['%2_stale', 1]; diag_log 'EEM: stale handler %2 of generation %1 ignored (a copy from an earlier init survived)'; }; };", _gen, _key]
+};
+private _eh3 = { params ["_ev", "_key", "_body"]; add3DENEventHandler [_ev, ([_key, _body] call _ehWrap)] };
+private _ehM = { params ["_ev", "_key", "_body"]; addMissionEventHandler [_ev, ([_key, _body] call _ehWrap)] };
+diag_log text format ["[EEM] init3DEN: handler generation %1", _gen];
+// Is the extension loaded at all? app.find is harmless (no socket, no poll) and always
+// answers when the DLL is loaded; with BattlEye on it answers ["",-1,403]. The dock status
+// line then says so (fn_extBlocked) instead of a plain "Not connected".
+private _xs = [("EEM" callExtension ["app.find", []])] call EEM_fnc_extState;
+diag_log text format ["[EEM] init3DEN: extension state %1", _xs];
+// Eden events are coarse notifications; the capture diff does the rest.
+missionNamespace setVariable ["EEM_ehHistory", ["OnHistoryChange", "EEM_h_hist", { missionNamespace setVariable ["EEM_histEvents", (missionNamespace getVariable ["EEM_histEvents", 0]) + 1]; call EEM_fnc_liveEnd; call EEM_fnc_captureOnHistory; call EEM_fnc_drainInbox; }] call _eh3];
+missionNamespace setVariable ["EEM_ehSelection", ["OnSelectionChange", "EEM_h_sel", {
+    missionNamespace setVariable ["EEM_selEvents", (missionNamespace getVariable ["EEM_selEvents", 0]) + 1];
     private _sel = call EEM_fnc_selectedAll;
     missionNamespace setVariable ["EEM_selectionCache", _sel];
     // presenceTick turns the selection into uuids only when this flag is up.
@@ -98,68 +131,79 @@ missionNamespace setVariable ["EEM_ehSelection", add3DENEventHandler ["OnSelecti
     // Read the selection's attributes now, before the user edits them.
     call EEM_fnc_genArmSelected;
     call EEM_fnc_drainInbox;
-}]];
-missionNamespace setVariable ["EEM_ehUndo", add3DENEventHandler ["OnUndo", {
-    if (!(["EEM_f_undo"] call EEM_fnc_ehOnce)) exitWith { false };
+}] call _eh3];
+missionNamespace setVariable ["EEM_ehUndo", ["OnUndo", "EEM_h_undo", {
     // Eden's own Ctrl+Z is a local edit like any other: captured and sent.
     call EEM_fnc_captureOnHistory;
-}]];
-missionNamespace setVariable ["EEM_ehRedo", add3DENEventHandler ["OnRedo", {
-    if (!(["EEM_f_redo"] call EEM_fnc_ehOnce)) exitWith { false };
+}] call _eh3];
+missionNamespace setVariable ["EEM_ehRedo", ["OnRedo", "EEM_h_redo", {
     call EEM_fnc_captureOnHistory;
-}]];
+}] call _eh3];
 // Close events of Arsenal / garage / ACE Arsenal and a display watcher: immediate capture.
 call EEM_fnc_hookEvents;
 // New or loaded mission: Eden reuses numeric ids, so identity maps and undo stacks of the old
 // mission would point at the wrong entities. The next drain rebuilds the baseline. The server
 // watermark is kept on load (it tracks the session) and reset on new (full resync).
-missionNamespace setVariable ["EEM_ehMissionNew", add3DENEventHandler ["OnMissionNew", {
-    if (!(["EEM_f_mnew"] call EEM_fnc_ehOnce)) exitWith { false };
+missionNamespace setVariable ["EEM_ehMissionNew", ["OnMissionNew", "EEM_h_mnew", {
     // A preview round trip is not a new mission: identity and watermark are kept.
     if ((uiNamespace getVariable ["EEM_previewActive", false]) isEqualTo true) exitWith {
         diag_log "[EEM] preview: OnMissionNew during a preview round trip, identity and watermark kept";
         missionNamespace setVariable ["EEM_rebaselinePending", true];
     };
     diag_log "[EEM] OnMissionNew - identity, undo stacks and watermark reset";
-    // A new mission has no folder yet; the binder reports that in the dock.
     "EEM" callExtension ["mfile.unbind", ["new mission (not saved yet)"]];
     [] spawn { uiSleep 2; [] call EEM_fnc_mfileBind; };
+    private _joined = missionNamespace getVariable ["EEM_joined", false];
     ["mission"] call EEM_fnc_resetSessionState;
     missionNamespace setVariable ["EEM_lastApplied", 0];
     missionNamespace setVariable ["EEM_missingRetry", true];
     missionNamespace setVariable ["EEM_selDirty", true];
-}]];
-missionNamespace setVariable ["EEM_ehMissionLoad", add3DENEventHandler ["OnMissionLoad", {
-    if (!(["EEM_f_mload"] call EEM_fnc_ehOnce)) exitWith { false };
+    if (_joined) then {
+        missionNamespace setVariable ["EEM_missionChanged", "new"];
+        diag_log "[EEM] OnMissionNew while in session: local mission changed, session sync required";
+        [["mission changed while in session; use Session > Sync mission to share this mission", 1]] call EEM_fnc_menuSay;
+    };
+}] call _eh3];
+missionNamespace setVariable ["EEM_ehMissionLoad", ["OnMissionLoad", "EEM_h_mload", {
     if ((uiNamespace getVariable ["EEM_previewActive", false]) isEqualTo true) exitWith {
         diag_log "[EEM] preview: OnMissionLoad during a preview round trip, identity kept, re-baselining";
         missionNamespace setVariable ["EEM_rebaselinePending", true];
     };
+    // The local-copy Save As (fn_localCopyAsk) is not a mission change, if the engine reports one.
+    if (((uiNamespace getVariable ["EEM_lc", createHashMap]) getOrDefault ["dialog", false]) isEqualTo true) exitWith {
+        diag_log text format ["[EEM] OnMissionLoad during the local-copy Save As (now '%1'): treated as a save, session state kept", missionName];
+        [] call EEM_fnc_localCopySaved;
+        [] spawn { uiSleep 1; [] call EEM_fnc_mfileBind; };
+    };
     diag_log "[EEM] OnMissionLoad - identity and undo stacks reset, re-baselining";
-    // Another mission folder: bind it again once the load has settled.
     "EEM" callExtension ["mfile.unbind", ["mission loaded"]];
     [] spawn { uiSleep 2; [] call EEM_fnc_mfileBind; };
+    private _joined = missionNamespace getVariable ["EEM_joined", false];
     ["mission"] call EEM_fnc_resetSessionState;
-    // Content parked as missing may exist in the mission just loaded.
     missionNamespace setVariable ["EEM_missingRetry", true];
     missionNamespace setVariable ["EEM_selDirty", true];
-}]];
+    if (_joined) then {
+        missionNamespace setVariable ["EEM_missionChanged", "load"];
+        diag_log "[EEM] OnMissionLoad while in session: local mission changed, session sync required";
+        [["mission loaded while in session; use Session > Sync mission to share this mission", 1]] call EEM_fnc_menuSay;
+    };
+}] call _eh3];
 // A save or Save As may create or rename the mission folder. OnMissionSave is not confirmed in
 // this engine build, so a 3 s path watcher below covers the same case; the binder is idempotent.
-missionNamespace setVariable ["EEM_ehMissionSave", add3DENEventHandler ["OnMissionSave", {
-    if (!(["EEM_f_msave"] call EEM_fnc_ehOnce)) exitWith { false };
+missionNamespace setVariable ["EEM_ehMissionSave", ["OnMissionSave", "EEM_h_msave", {
     diag_log "[EEM] OnMissionSave - mission files: bind the saved folder";
+    [] call EEM_fnc_localCopySaved;
     [] spawn { uiSleep 1; [] call EEM_fnc_mfileBind; };
-}]];
+}] call _eh3];
 diag_log text format ["[EEM] init3DEN: OnMissionSave handler id=%1", missionNamespace getVariable ["EEM_ehMissionSave", -1]];
 // Preview round trip (AGENTS.md §4.26): mirror the session before, resume after. The same events
 // are declared in config too; both paths are idempotent, and the ids are logged.
-missionNamespace setVariable ["EEM_ehPreview", add3DENEventHandler ["OnMissionPreview", {
-    if (["EEM_f_prev"] call EEM_fnc_ehOnce) then { ["scriptStart"] call EEM_fnc_previewSave; };
-}]];
-missionNamespace setVariable ["EEM_ehPreviewEnd", add3DENEventHandler ["OnMissionPreviewEnd", {
-    if (["EEM_f_prevEnd"] call EEM_fnc_ehOnce) then { ["scriptEnd"] spawn EEM_fnc_previewEnsure; };
-}]];
+missionNamespace setVariable ["EEM_ehPreview", ["OnMissionPreview", "EEM_h_prev", {
+    ["scriptStart"] call EEM_fnc_previewSave;
+}] call _eh3];
+missionNamespace setVariable ["EEM_ehPreviewEnd", ["OnMissionPreviewEnd", "EEM_h_prevEnd", {
+    ["scriptEnd"] spawn EEM_fnc_previewEnsure;
+}] call _eh3];
 diag_log text format ["[EEM] init3DEN: OnMissionPreview handler id=%1, OnMissionPreviewEnd handler id=%2", missionNamespace getVariable ["EEM_ehPreview", -1], missionNamespace getVariable ["EEM_ehPreviewEnd", -1]];
 [] spawn {
     private _k = "";
@@ -190,6 +234,14 @@ if (_resuming) then {
 } else {
     // The launcher asked for a session (host or join): apply it once the socket is up.
     [] spawn EEM_fnc_intentApply;
+    // Eden reopened on another terrain during a session (a mission of another map was
+    // loaded): rejoin detached and offer Sync mission (fn_missionTerrainCheck).
+    [] spawn {
+        private _t0 = diag_tickTime;
+        waitUntil { uiSleep 0.5; ((missionNamespace getVariable ["EEM_connected", false]) isEqualTo true) || {(diag_tickTime - _t0) > 20} };
+        uiSleep 4;
+        [] call EEM_fnc_missionTerrainCheck;
+    };
 };
 // Picks up a launch intent written while Eden is already open (Retry in the launcher).
 [] spawn EEM_fnc_intentPoll;
@@ -200,10 +252,10 @@ if (_resuming) then {
 // capture diff is atomic against a remote apply. The scheduled loop is only a fallback for when
 // EachFrame does not fire, and still runs the pump unscheduled through isNil.
 missionNamespace setVariable ["EEM_lastPresence", diag_tickTime];
-addMissionEventHandler ["EachFrame", {
+["EachFrame", "EEM_h_pump", {
     missionNamespace setVariable ["EEM_eachFrameFires", true];
     if (["EEM_f_pump"] call EEM_fnc_ehOnce) then { call EEM_fnc_pump; };
-}];
+}] call _ehM;
 [] spawn {
     uiSleep 3;
     while { missionNamespace getVariable ["EEM_running", false] } do {
@@ -230,12 +282,12 @@ addMissionEventHandler ["EachFrame", {
     }]);
 };
 // Collaborator visualization (Draw3D; presence-driven, throttled inside).
-addMissionEventHandler ["Draw3D", {
+["Draw3D", "EEM_h_draw", {
     if (["EEM_f_draw"] call EEM_fnc_ehOnce) then {
         call EEM_fnc_drawPresence;
         call EEM_fnc_drawGhosts;
     };
-}];
+}] call _ehM;
 // Pings and the 2D map overlay (its own Draw3D, key and map hooks).
 [] call EEM_fnc_pingInit;
 

@@ -3,17 +3,8 @@
 // call it, since it is not guaranteed to have run (AGENTS.md §4.22). Every default is guarded by isNil.
 if (isNil "EEM_uuidToEden") then { missionNamespace setVariable ["EEM_uuidToEden", createHashMap]; };
 if (isNil "EEM_edenToUuid") then { missionNamespace setVariable ["EEM_edenToUuid", createHashMap]; };
-if (isNil "EEM_lang") then {
-    // Follow the game language. `language` returns a name ("French"), not an ISO code,
-    // so test its lowercased prefix; anything unrecognised falls back to English.
-    private _l = language;
-    if !(_l isEqualType "") then { _l = "" };
-    private _low = toLower _l;
-    private _lang = "en";
-    if ((_low find "fr") == 0) then { _lang = "fr" };
-    missionNamespace setVariable ["EEM_lang", _lang];
-    diag_log text format ["[EEM] preInit: language=%1 -> EEM_lang=%2", _l, _lang];
-};
+// EEM_lang: one resolver (launch intent, profile preference EEM_langPref, game language, English).
+[] call EEM_fnc_langResolve;
 if (isNil "EEM_lastApplied") then { missionNamespace setVariable ["EEM_lastApplied", 0]; };
 if (isNil "EEM_clientId") then { missionNamespace setVariable ["EEM_clientId", ""]; };
 if (isNil "EEM_applyDepth") then { missionNamespace setVariable ["EEM_applyDepth", 0]; };

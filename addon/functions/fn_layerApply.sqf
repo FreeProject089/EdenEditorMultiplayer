@@ -16,7 +16,7 @@
     if ((count _all) > 6) then {
         {
             if ((_id < 0) && {(_x isEqualType 0)}) then {
-                private _ln = _x get3DENAttribute "name";
+                private _ln = _x get3DENAttribute "Name";
                 if (!isNil "_ln") then {
                     if ((_ln isEqualType []) && {((count _ln) > 0)}) then {
                         if ((_ln select 0) isEqualTo _name) then { _id = _x; };

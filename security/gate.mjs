@@ -5,7 +5,7 @@
 // it must be runnable on a bare `node security/gate.mjs` so an auditor can
 // reproduce a verdict by hand.
 //
-// Rules (docs/ci-cd.md):
+// Rules (docs/SECURITY.md, "The gate"):
 //   LOW / INFO          never block
 //   MEDIUM              block only if the effective threshold is 'medium'
 //   HIGH / CRITICAL     block by default (threshold 'high')

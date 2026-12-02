@@ -7,7 +7,7 @@
  *           takes ONE object as its argument and answers {ok:true,data} or
  *           {ok:false,error,message}; the message is shown as it arrives.
  *
- * Structure (docs/UX_PLAN.md, work package 3): a persistent header (who is
+ * Structure: a persistent header (who is
  * here, branch, revision, status), then four places and a footer.
  *   Now       who is here, what changed lately, invite, diagnostics (folded)
  *   Sessions  browse, join, host; in a session only "your session" + invite
@@ -60,6 +60,7 @@
     visibility: 'public',
     filter: '',
     lastCode: null,
+  lastServerUrl: '',
     seen: {},             // per view: highest revision already drawn (row flash)
     colors: Object.create(null),           // author name -> colour, from the status and activity queries
     classes: Object.create(null),          // entity id -> class name, learnt from create rows and diffs
@@ -67,6 +68,7 @@
     msgs: {},             // persistent message lines, by key (see msgLine)
     live: true,           // Versions: false freezes the timeline
     sizeAdj: 1,           // text size factor chosen in You (1, 1.15, 1.3)
+    sound: true,          // play a short sound on toasts/notifications
     missing: 0,           // objects missing from this game (rail badge, banner)
     merge: null,          // {state: run|ok|err, data, msg}
     diff: null,           // {rev, state: run|ok|err, data, msg}
@@ -291,12 +293,30 @@
     return h('span', { class: 'state ' + st.cls }, icon(st.cls === 'on' ? 'ring' : 'wait'), st.label);
   }
 
+  var beep = function (kind) {
+    if (S.sound === false) return;
+    try {
+      var Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      var ctx = beep.ctx || (beep.ctx = new Ctx());
+      if (ctx.state === 'suspended') ctx.resume();
+      var o = ctx.createOscillator();
+      var g = ctx.createGain();
+      o.type = 'sine';
+      o.frequency.value = kind === 'err' ? 220 : 660;
+      g.gain.value = 0.03;
+      o.connect(g); g.connect(ctx.destination);
+      o.start();
+      o.stop(ctx.currentTime + 0.08);
+    } catch (_) { /* no audio available */ }
+  };
   function toast(text, kind, color) {
     var box = $('#toasts');
     if (!box) return;
     var c = hexOf(color);
     var el = h('div', { class: 'toast ' + (kind || '') + (c ? ' by' : ''), role: 'status', style: c ? '--pc:' + c : null, text: text });
     box.appendChild(el);
+    beep(kind);
     while (box.children.length > 4) box.removeChild(box.children[0]);
     setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, kind === 'err' ? 7000 : 4500);
   }
@@ -1140,6 +1160,7 @@
   function drawSessions(root) {
     var i = S.info || {};
     var ins = inSession();
+    if (!i.missionChanged) S.f.mcDismissed = false;
     var jcode = field('jcode', { maxlength: 32, placeholder: t('panel.sessions.codePh') });
     var jpass = field('jpass', { type: 'password', maxlength: 128 });
     var jmsg = msgLine();
@@ -1155,31 +1176,184 @@
       h('div', { class: 'row', style: 'margin-top:1rem' }, joinBtn));
 
     var title = field('htitle', { maxlength: 48, placeholder: t('panel.sessions.hostTitlePh') });
-    var maxp = field('hmax', { type: 'number', min: 1, max: 64 }, 8);
     var hpass = field('hpass', { type: 'password', maxlength: 128 });
-    var vhint = h('p', { class: 'msg', text: t(S.visibility === 'public' ? 'panel.sessions.publicHint' : 'panel.sessions.privateHint') });
-    var vis = seg([{ v: 'public', label: t('panel.sessions.public') }, { v: 'private', label: t('panel.sessions.private') }], S.visibility, function (v) {
-      S.visibility = v; vhint.textContent = t(v === 'public' ? 'panel.sessions.publicHint' : 'panel.sessions.privateHint');
-    }, 'vis');
+    var hAdvOpen = !!S.f.hostAdv;
     var codeBox = h('div');
-    if (S.lastCode) codeBox.appendChild(h('p', { class: 'msg ok' }, t('panel.sessions.created'), ' ', h('b', { class: 'mono', text: S.lastCode })));
+    var showHosted = function (code, url) {
+      codeBox.replaceChildren();
+      if (code) codeBox.appendChild(h('p', { class: 'msg ok' }, t('panel.sessions.created'), ' ', h('b', { class: 'mono', text: code })));
+      if (url) codeBox.appendChild(h('p', { class: 'msg' }, t('panel.sessions.serverAddr'), ' ', h('b', { class: 'mono', text: url })));
+    };
+    if (S.lastCode) showHosted(S.lastCode, (S.info && S.info.serverUrl) || '');
     var hmsg = msgLine();
-    var hostBtn = btn(t('panel.sessions.host'), '', 'call:lobby.create', function () {
-      var mp = parseInt(maxp.value, 10); if (!(mp >= 1)) mp = 8; if (mp > 64) mp = 64;
-      run('lobby.create', { title: title.value.trim(), visibility: S.visibility, password: hpass.value, maxPlayers: mp },
-        { btn: hostBtn, msg: hmsg, busy: t('panel.sessions.hosting'), ok: t('panel.sessions.hostSent'), noRefresh: true, onOk: function (r, rid) { awaitServer(hmsg, hostBtn, t('panel.sessions.hostSent'), rid); } });
+    /* Start the server bundled in @EEM\bin on this PC, then make it the server this Eden talks to.
+       Shared by "Start a server on this PC" and Host: hosting never asks the player to run a server
+       by hand first. */
+    var startLocal = function (msgEl) {
+      var waitLocal = function (tries) {
+        return B.call('server.local', [{ op: 'status' }]).then(function (sr) {
+          var d = sr && sr.data ? sr.data : {};
+          if (sr && sr.ok && d.state === 'running' && d.url) return d.url;
+          if (tries <= 0) throw new Error(t('panel.sessions.hostNoServer'));
+          return new Promise(function (res) { setTimeout(res, 700); }).then(function () { return waitLocal(tries - 1); });
+        });
+      };
+      var connectUrl = function (url) {
+        return B.call('server.set', [{ url: url }]).then(function () { return B.call('connect', []); }).then(function () {
+          var waitConn = function (tries) {
+            return B.call('info', []).then(function (ir) {
+              var ii = ir && ir.data ? ir.data : (ir || {});
+              if (ii.connected) { S.info = ii; return url; }
+              if (tries <= 0) throw new Error(t('panel.sessions.hostNoServer'));
+              return new Promise(function (res) { setTimeout(res, 500); }).then(function () { return waitConn(tries - 1); });
+            });
+          };
+          return waitConn(20);
+        });
+      };
+      var tryKnown = function (ports, i) {
+        if (i >= ports.length) return Promise.reject(new Error('no-known'));
+        var url = 'ws://127.0.0.1:' + ports[i];
+        setMsg(msgEl, 'busy', t('panel.sessions.serverConnecting'));
+        return connectUrl(url).catch(function () { return tryKnown(ports, i + 1); });
+      };
+      var tryStart = function (port) {
+        return B.call('server.local', [{ op: 'start', port: port }]).then(function (r) {
+          if (r && r.ok !== false) return waitLocal(20);
+          var err = r && (r.error || r.code || '');
+          if (err === 'port-in-use' && port === 8090) {
+            setMsg(msgEl, 'busy', t('panel.sessions.hostStartingServer') + ' (8091)');
+            return tryStart(8091);
+          }
+          throw new Error(failText(r));
+        });
+      };
+      setMsg(msgEl, 'busy', t('panel.sessions.serverConnecting'));
+      // Prefer an already-running server (desktop app or previous local server) before starting a new one.
+      return tryKnown([8090, 8091], 0).catch(function () {
+        setMsg(msgEl, 'busy', t('panel.sessions.hostStartingServer'));
+        return tryStart(8090).then(function (url) { return connectUrl(url); });
+      }).then(function (url) {
+        setMsg(msgEl, 'ok', t('panel.sessions.localServerReady'));
+        return url;
+      });
+    };
+    var ensureServer = function (msgEl, btnEl) {
+      var info = S.info || {};
+      if (info.connected) return Promise.resolve(info.serverUrl || '');
+      if (btnEl) { btnEl.disabled = true; btnEl.setAttribute('aria-busy', 'true'); }
+      return startLocal(msgEl).then(function (url) {
+        if (btnEl) { btnEl.disabled = false; btnEl.removeAttribute('aria-busy'); }
+        return url;
+      }, function (e) {
+        if (btnEl) { btnEl.disabled = false; btnEl.removeAttribute('aria-busy'); }
+        throw e;
+      });
+    };
+    /* Server choice, like the app: pick This PC or an address, see/copy the active URL. */
+    var srvNow = i.url || '';
+    var smsg = msgLine('srv-msg');
+    var srvMode = S.f.srvMode || (srvNow && !/^ws:\/\/127\.0\.0\.1[:/]/i.test(srvNow) ? 'addr' : 'pc');
+    var shareUrl = S.f.srvShare || '';
+    var copyBtn = function (url) {
+      return btn(t('panel.sessions.copyUrl'), 'sm ghost', 'call:copy', function (ev) {
+        var v = String(url || srvNow || srvIn.value || '').trim();
+        if (!v) return;
+        act('copy', [v, trusted(ev)], t('panel.copied'));
+      }, { title: t('panel.sessions.copyUrlHint') });
+    };
+    var srvIn = field('srvaddr', { maxlength: 200, placeholder: 'ws://127.0.0.1:8090', value: srvNow });
+    var srvUse = btn(t('panel.sessions.serverUse'), 'primary', 'call:server.set', function () {
+      var u = String(srvIn.value || '').trim();
+      S.f.srvMode = 'addr';
+      if (!u) {
+        run('server.set', { url: '' }, {
+          btn: srvUse, msg: smsg, busy: t('panel.sessions.serverConnecting'),
+          ok: function (r) { return t('panel.sessions.serverSet', (r && r.data && r.data.url) || 'ws://127.0.0.1:8090'); }
+        });
+        return;
+      }
+      run('server.set', { url: u }, {
+        btn: srvUse, msg: smsg, busy: t('panel.sessions.serverConnecting'),
+        ok: function (r) { return t('panel.sessions.serverSet', (r && r.data && r.data.url) || u || 'ws://127.0.0.1:8090'); },
+        onOk: function () { act('connect', [], t('panel.sessions.hostConnecting')); }
+      });
     });
-    var auto = null;
-    var whatHost = btn(t('panel.v.what'), 'sm ghost-ink', 'local:what-host', function () { S.f.whatHost = !S.f.whatHost; repaint(); }, { 'aria-expanded': String(!!S.f.whatHost) });
-    if (S.f.whatHost) auto = h('p', { class: 'auto' }, icon('tick'), h('span', { text: t('panel.sessions.auto', i.world || '?') }));
+    onEnter(srvIn, srvUse);
+    var srvLocal = btn(t('panel.sessions.localServer'), srvMode === 'pc' ? 'primary' : '', 'call:server.local', function () {
+      S.f.srvMode = 'pc';
+      srvLocal.disabled = true;
+      startLocal(smsg).then(function (url) {
+        srvLocal.disabled = false;
+        S.f.srvShare = '';
+        // Fetch LAN share addresses so the user can copy a URL for other players.
+        B.call('server.local', [{ op: 'status' }]).then(function (sr) {
+          var d = sr && sr.data ? sr.data : {};
+          if (d.share && d.share.length) { S.f.srvShare = d.share[0]; }
+          setMsg(smsg, 'ok', t('panel.sessions.localServerReady'));
+          toast(t('panel.sessions.localServerReady'), 'ok');
+          settle();
+        }, function () {
+          setMsg(smsg, 'ok', t('panel.sessions.localServerReady'));
+          toast(t('panel.sessions.localServerReady'), 'ok');
+          settle();
+        });
+      }, function (e) {
+        srvLocal.disabled = false;
+        setMsg(smsg, 'err', errText(e));
+        toast(errText(e), 'err');
+      });
+    });
+    var srvDisconnect = !i.connected ? null : btn(t('panel.disconnect'), 'danger sm', 'call:disconnect', function () {
+      act('disconnect', [], t('panel.sessions.disconnecting'));
+    });
+    var modeBtn = function (id, label, mode) {
+      return btn(label, srvMode === mode ? 'primary sm' : 'sm ghost', 'local:srv-mode-' + mode, function () { S.f.srvMode = mode; repaint(); });
+    };
+    var pcBody = h('div', { class: 'srv-mode' },
+      h('p', { class: 'msg' }, t('panel.sessions.serverPcHint')),
+      h('div', { class: 'row' }, srvLocal, srvDisconnect,
+        ins ? null : btn(t('panel.sessions.rejoin'), 'sm ghost', 'call:rejoin', function () { act('rejoin', []); }, { title: t('panel.sessions.rejoinHint') })),
+      shareUrl ? h('div', { class: 'row share-row' }, h('span', { class: 'cap muted', text: t('panel.sessions.shareUrl') }), h('code', { class: 'mono', text: shareUrl }), copyBtn(shareUrl)) : null);
+    var addrBody = h('div', { class: 'srv-mode' },
+      h('p', { class: 'msg' }, t('panel.sessions.serverAddrHint')),
+      h('div', { class: 'row' }, srvIn, srvUse),
+      h('div', { class: 'row' }, copyBtn(srvNow), srvDisconnect));
+    var activeLine = i.connected
+      ? h('div', { class: 'row', style: 'margin:.4rem 0' }, h('span', { class: 'cap muted', text: t('panel.sessions.serverConnected', srvNow) }), copyBtn(srvNow))
+      : h('p', { class: 'msg warn', text: t('panel.sessions.offlineBody') });
+    var srvCard = sheet(t('panel.sessions.serverTitle'), { cls: 'c12', state: i.connected ? 'ok' : 'warn' },
+      activeLine,
+      h('div', { class: 'row', style: 'margin:.5rem 0' }, modeBtn('srv-pc', t('panel.sessions.serverModePc'), 'pc'), modeBtn('srv-addr', t('panel.sessions.serverModeAddr'), 'addr')),
+      srvMode === 'pc' ? pcBody : addrBody,
+      smsg);
+
+    var hostBtn = btn(t('panel.sessions.host'), 'primary', 'call:lobby.create', function () {
+      var mp = 8;
+      var doCreate = function (serverUrl) {
+        run('lobby.create', { title: title.value.trim(), visibility: 'private', password: hpass.value, maxPlayers: mp },
+          { btn: hostBtn, msg: hmsg, busy: t('panel.sessions.hosting'), ok: t('panel.sessions.hostSent'), noRefresh: true,
+            onOk: function (r, rid) { S.lastServerUrl = serverUrl || (S.info && S.info.serverUrl) || ''; awaitServer(hmsg, hostBtn, t('panel.sessions.hostSent'), rid); } });
+      };
+      ensureServer(hmsg, hostBtn).then(function (url) {
+        doCreate(url);
+      }, function (e) {
+        setMsg(hmsg, 'err', errText(e));
+        toast(errText(e), 'err');
+      });
+    });
+    var advToggle = btn(t(hAdvOpen ? 'panel.sessions.hideOptions' : 'panel.sessions.moreOptions'), 'sm ghost-ink', 'local:host-adv', function () { S.f.hostAdv = !S.f.hostAdv; repaint(); }, { 'aria-expanded': String(hAdvOpen) });
+    var adv = null;
+    if (hAdvOpen) {
+      adv = h('div', { class: 'host-adv' },
+        h('p', { class: 'msg' }, t('panel.sessions.hostAdvancedHint')),
+        label(t('panel.sessions.password'), 'f-hpass'), hpass);
+    }
     onEnter(title, hostBtn);
-    var hostCard = sheet(t('panel.sessions.hostTitle'), { cls: 'c7', aux: whatHost },
+    var hostCard = sheet(t('panel.sessions.hostTitle'), { cls: 'c7', aux: advToggle },
+      h('p', { class: 'msg' }, t('panel.sessions.hostSimpleHint', i.world || '?')),
       label(t('panel.sessions.hostTitleLabel'), 'f-htitle'), title,
-      label(t('panel.sessions.visibility')), vis, vhint,
-      h('div', { class: 'two-col' },
-        h('div', null, label(t('panel.sessions.max'), 'f-hmax'), maxp),
-        h('div', null, label(t('panel.sessions.password'), 'f-hpass'), hpass)),
-      auto, codeBox, hmsg,
+      adv, codeBox, hmsg,
       h('div', { class: 'row', style: 'margin-top:1rem' }, hostBtn));
 
     var here = null;
@@ -1187,9 +1361,24 @@
     if (ins) {
       var lmsg = msgLine('sess-leave');
       var lb = btn(t('panel.leave'), 'danger', 'confirm:lobby.leave', function () { leaveSession(lb, lmsg); });
+      var mcBanner = null;
+      if (i.missionChanged && !S.f.mcDismissed) {
+        var mcMsg = h('p', { class: 'msg warn' }, t('panel.sessions.missionChanged'));
+        var mcRehost = btn(t('panel.sessions.missionChangedRehost'), 'primary', 'local:sess.rehostMission', function () {
+          confirmDlg(t('panel.sessions.missionChangedRehost'), t('panel.sessions.missionChanged'), t('panel.leave')).then(function (ok) {
+            if (!ok) return;
+            act('lobby.leave', [], t('panel.leaving')).then(function (r) {
+              if (r && r.ok === false) return;
+              run('lobby.create', { title: t('panel.sessions.hostTitle') + ' - ' + (i.world || '?'), visibility: 'private', maxPlayers: 8 }, { msg: mcMsg, busy: t('panel.sessions.hosting'), ok: t('panel.sessions.created') });
+            });
+          });
+        });
+        var mcDismiss = btn(t('panel.sessions.missionChangedDismiss'), 'ghost', 'local:sess.mcDismiss', function () { S.f.mcDismissed = true; repaint(); });
+        mcBanner = h('div', { class: 'strip warn', style: 'width:100%;margin-top:.5rem' }, mcMsg, h('div', { class: 'row' }, mcRehost, mcDismiss));
+      }
       here = sheet(t('panel.sessions.current'), { cls: 'c12 strip', state: 'ok' },
         tag(i.sessionId, 'ok', 'ring'), tag(t('panel.status.branch') + ' ' + (i.branch || 'main')), tag('#' + (i.revision || 0)),
-        h('span', { class: 'sp' }), inviteBlock(false), lb, lmsg);
+        h('span', { class: 'sp' }), inviteBlock(false), lb, lmsg, mcBanner);
       var swOpen = !!S.f.switchSess;
       swBtn = btn(t(swOpen ? 'panel.sessions.switchHide' : 'panel.sessions.switch'), 'sm ghost', 'local:sess-switch', function () { S.f.switchSess = !S.f.switchSess; repaint(); }, { 'aria-expanded': String(swOpen) });
     }
@@ -1237,10 +1426,12 @@
     /* in a session: only "your session" and invite; browsing, joining and hosting hide behind "Switch session" */
     var more = !ins || S.f.switchSess;
     root.appendChild(h('div', { class: 'g12' }, here, swBtn ? h('div', { class: 'c12 row' }, swBtn) : null,
-      more ? listCard : null, more ? joinCard : null, more ? hostCard : null, ins ? null : savesSheet(true)));
+      more ? srvCard : null,
+      (more && i.connected) ? listCard : null, (more && i.connected) ? joinCard : null, more ? hostCard : null, (ins || !i.connected) ? null : savesSheet(true)));
     var patch = function (data) {
       lobbies = (data && (data.lobbies || data.sessions)) || [];
-      drawList();
+      if (i.connected) drawList();
+      else { listBox.replaceChildren(); }
     };
     return { patch: patch };
   }
@@ -1905,7 +2096,14 @@
       sheet(t('panel.you.liveTitle'), { cls: 'c7' },
         h('p', { class: 'msg', text: t('panel.you.liveHelp') }),
         prefRow('showPeers', t('panel.you.showPeers'), t('panel.you.showPeersHelp')),
-        prefRow('toasts', t('panel.you.toasts'), t('panel.you.toastsHelp')), prefMsg),
+        prefRow('toasts', t('panel.you.toasts'), t('panel.you.toastsHelp')),
+        (function () {
+          var b = null;
+          var paint = function () { b.setAttribute('aria-pressed', String(!!S.sound)); b.setAttribute('aria-checked', String(!!S.sound)); b.textContent = S.sound ? t('panel.you.on') : t('panel.you.off'); };
+          b = btn('', 'swt', 'local:pref-sound', function () { S.sound = !S.sound; paint(); }, { 'aria-pressed': 'true', role: 'switch', id: 'pref-sound' });
+          paint();
+          return h('div', { class: 'row', style: 'margin-top:.6rem;align-items:center' }, b, h('span', null, h('strong', { text: t('panel.you.sound') }), h('br'), h('span', { class: 'muted cap', text: t('panel.you.soundHelp') })));
+        })(), prefMsg),
       sheet(t('panel.you.sizeTitle'), { cls: 'c5' },
         h('p', { class: 'msg', text: t('panel.you.sizeHelp') }),
         seg([{ v: '1', label: t('panel.you.sizeNormal') }, { v: '1.15', label: t('panel.you.sizeLarge') }, { v: '1.3', label: t('panel.you.sizeXL') }], String(S.sizeAdj),
@@ -2573,7 +2771,7 @@
 
   var V = {
     status: { load: loadNow, draw: drawNow },
-    sessions: { load: loadSessions, draw: drawSessions, need: 'connection', base: function () { return String(!!(S.info && S.info.connected)) + '|' + S.lang + '|' + (S.lastCode || '') + '|' + sid() + '|' + ((S.info && S.info.world) || ''); } },
+    sessions: { load: loadSessions, draw: drawSessions, base: function () { return String(!!(S.info && S.info.connected)) + '|' + S.lang + '|' + (S.lastCode || '') + '|' + (S.lastServerUrl || '') + '|' + sid() + '|' + ((S.info && S.info.world) || ''); } },
     git: { load: loadVersions, draw: drawVersions, need: 'session' },
     content: { load: loadContent, draw: drawContent },
     you: { draw: drawYou, static: true },
@@ -2782,7 +2980,11 @@
     if (V[S.view].static) { loadInfo().then(relabel, function () {}); return; }
     schedule(350);
   });
-  B.on('toast', function (m) { if (m && m.text) toast(String(m.text), m.kind || ''); });
+  B.on('toast', function (m) {
+    if (!m || !m.text) return;
+    if (S.info && S.info.toasts === false && m.kind !== 'err') return;
+    toast(String(m.text), m.kind || '');
+  });
   B.on('session.joined', function (m) {
     if (!m) return;
     var txt = t('panel.sessions.inSession', String(m.sessionId || '?'), String(m.branch || 'main'), String(m.peers == null ? 1 : m.peers));
@@ -2790,7 +2992,16 @@
     toast(txt, 'ok');
     if (S.view === 'sessions' || S.view === 'status') schedule(300);
   });
-  B.on('session.created', function (m) { if (m && m.code) { S.lastCode = String(m.code); toast(t('panel.sessions.created') + ' ' + S.lastCode, 'ok'); if (S.view === 'sessions' || S.view === 'status') show(true); } });
+  B.on('session.created', function (m) {
+    if (m && m.code) {
+      S.lastCode = String(m.code);
+      var addr = S.lastServerUrl || (S.info && S.info.serverUrl) || '';
+      var txt = t('panel.sessions.created') + ' ' + S.lastCode;
+      if (addr) txt += ' - ' + addr;
+      toast(txt, 'ok');
+      if (S.view === 'sessions' || S.view === 'status') show(true);
+    }
+  });
   B.on('server.error', function (m) {
     if (!m) return;
     var why = t('panel.err.server', m.code || '?') + (m.detail ? ' ' + m.detail : '');

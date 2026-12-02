@@ -1,0 +1,36 @@
+[h1]0.6.0[/h1]
+La synchro refonctionne. Depuis la 0.4.9, rien de ce qu'un joueur posait ou modifiait n'arrivait chez les autres. Mettez tout le monde à jour en même temps.
+
+[h2]Corrigé[/h2]
+[list]
+[*]Les objets et les modifications n'étaient pas envoyés aux autres joueurs
+[*]La scène déjà présente chez l'hôte n'était jamais envoyée : ceux qui rejoignaient voyaient une session vide
+[*]Les DLC officiels comme Jets étaient signalés comme mods manquants
+[*]Les fusions de branches ne s'appliquaient pas chez les autres membres
+[*]Les véhicules reçus arrivaient avec un équipage en double
+[*]L'ordre des waypoints différait entre les joueurs
+[*]Le changement d'icône d'un marqueur n'était pas synchronisé
+[*]Erreur de script des notifications d'Eden au démarrage
+[*]« Serveur injoignable » quand le serveur était sur un autre port
+[/list]
+
+[h2]Nouveau[/h2]
+[list]
+[*]Nouveau panneau EEM dans Eden, collé au bord : Héberger, Via invitation, Inviter (copier), et une ligne d'état qui dit quoi faire ensuite
+[*]Charger une autre mission pendant une session et la synchroniser chez tous
+[*]Copie locale automatique de la mission sur le PC de chaque membre
+[*]Les fichiers de mission se synchronisent dès que quelqu'un enregistre, sans attendre l'hôte
+[*]Obtenir les mods manquants : ouvre leurs pages Workshop
+[*]Langue : anglais ou français, au choix dans le jeu
+[*]Écran EEM dans le menu principal d'Arma, et « Ouvrir Eden au démarrage » laisse choisir le terrain
+[*]Message clair quand BattlEye bloque l'extension
+[*]Appli de bureau restylée, copie Steam du mod utilisée en priorité
+[/list]
+
+[h2]Problèmes connus[/h2]
+[list]
+[*]Lancez Arma sans BattlEye
+[*]Héberger sur son PC termine la session quand le jeu se ferme ; chacun garde la mission
+[/list]
+
+Notes complètes : https://github.com/FreeProject089/EdenEditorMultiplayer/releases

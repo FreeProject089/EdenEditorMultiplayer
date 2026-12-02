@@ -31,7 +31,7 @@
         };
     };
     private _opId = _op get "operationId";
-    private _isOwn = ((_op get "clientId") == (missionNamespace getVariable ["EEM_clientId", ""]));
+    private _isOwn = ((_op get "clientId") == (missionNamespace getVariable ["EEM_clientId", ""])) && {!((_op getOrDefault ["synth", false]) isEqualTo true)};
     // Own ops are ordered like remote ones: the watermark must not jump over unseen
     // remote revisions, or those would be dropped as stale. What an own op does on
     // its turn is decided in fn_applyOrdered. Only remote ids are checked against
@@ -41,49 +41,69 @@
         diag_log text format ["[EEM] duplicate op %1 ignored (already applied)", _opId];
     };
 
-    // Only lastApplied+1 is applied; a later revision is parked and a sync requested.
+    // Ordering. Revisions are global across branches, so an op's own line can skip
+    // revisions written on other branches (a merge result always does). The server stamps
+    // `prev` (the revision of the previous op on the same branch): the op applies once
+    // prev <= lastApplied. An op without `prev` (older server) keeps the old rule: only
+    // lastApplied+1 applies. Anything ahead is parked and a sync requested.
     private _last = missionNamespace getVariable ["EEM_lastApplied", 0];
     private _rev = _op get "revision";
-    if (_rev > _last + 1) exitWith {
-        diag_log text format ["[EEM] park gap rev=%1 last=%2 type=%3", _rev, _last, (_op get "type")];
+    private _prev = _op getOrDefault ["prev", -1];
+    if (!(_prev isEqualType 0)) then { _prev = -1; };
+    private _ready = (_rev == (_last + 1));
+    if (_prev >= 0) then { _ready = (_prev <= _last); };
+    if (_rev <= _last) exitWith {
+        diag_log text format ["[EEM] drop stale rev=%1 last=%2 type=%3", _rev, _last, (_op get "type")];
+    };
+    if (!_ready) exitWith {
+        diag_log text format ["[EEM] park gap rev=%1 prev=%2 last=%3 type=%4", _rev, _prev, _last, (_op get "type")];
         private _pending = missionNamespace getVariable ["EEM_pendingOps", createHashMap];
         _pending set [str _rev, _op];
         missionNamespace setVariable ["EEM_pendingOps", _pending];
         [] call EEM_fnc_requestSync;
     };
-    if (_rev <= _last) exitWith {
-        diag_log text format ["[EEM] drop stale rev=%1 last=%2 type=%3", _rev, _last, (_op get "type")];
-    };
 
     [_op] call EEM_fnc_applyOrdered;
 
-    // Drain buffered contiguous ops through the same path.
+    // Drain buffered ops through the same path, lowest revision first, while the next one
+    // is ready; stale entries (at or below the watermark) are dropped.
     private _pending = missionNamespace getVariable ["EEM_pendingOps", createHashMap];
-    private _next = _rev + 1;
-    while { (str _next) in _pending } do {
-        private _nxt = _pending get (str _next);
-        _pending deleteAt (str _next);
-        [_nxt] call EEM_fnc_applyOrdered;
-        _next = _next + 1;
-    };
-
-    // Pending entries at or below the watermark can never apply (a resync replays
-    // them), and the buffer is bounded.
+    private _order = [];
+    { _order pushBack [(_y getOrDefault ["revision", 0]), _x]; } forEach _pending;
+    _order sort true;
+    private _stop = false;
+    {
+        if (!_stop) then {
+            private _pk = _x select 1;
+            private _pop = _pending get _pk;
+            private _pr = _x select 0;
+            private _lastD = missionNamespace getVariable ["EEM_lastApplied", 0];
+            private _pp = _pop getOrDefault ["prev", -1];
+            if (!(_pp isEqualType 0)) then { _pp = -1; };
+            private _ok = (_pr == (_lastD + 1));
+            if (_pp >= 0) then { _ok = (_pp <= _lastD); };
+            if (_pr <= _lastD) then {
+                _pending deleteAt _pk;
+            } else {
+                if (_ok) then {
+                    _pending deleteAt _pk;
+                    [_pop] call EEM_fnc_applyOrdered;
+                } else {
+                    _stop = true;
+                };
+            };
+        };
+    } forEach _order;
     private _lastNow = missionNamespace getVariable ["EEM_lastApplied", 0];
-    if ((count _pending) > 0) then {
-        private _stale = [];
-        {
-            if ((parseNumber _x) <= _lastNow) then { _stale pushBack _x; };
-        } forEach (keys _pending);
-        { _pending deleteAt _x; } forEach _stale;
-    };
     if ((count _pending) > 1000) then {
         diag_log text format ["[EEM] pendingOps overflow (%1), cleared; a resync will refill it", count _pending];
         _pending = createHashMap;
     };
     missionNamespace setVariable ["EEM_pendingOps", _pending];
 
-    // Verify convergence against the server every 25 revisions.
+    // Every 25 revisions, ask fn_syncWatch for a verify instead of sending it here: it waits
+    // until the inbox, the capture and this client's own ops in flight have settled, so a
+    // mismatch cannot start a heal over a fresh local edit or a half-drained queue.
     if (_lastNow - (missionNamespace getVariable ["EEM_lastVerifyRev", 0]) >= 25) then {
-        [] call EEM_fnc_sendVerify;
+        missionNamespace setVariable ["EEM_syncVerifyAt", -1000];
     };

@@ -9,7 +9,8 @@
         private _gb = missionNamespace getVariable ["EEM_genBase", createHashMap];
         {
             private _u = [(get3DENEntityID _x)] call EEM_fnc_uuidOfEden;
-            if ((_u != "") && {!(_u in _gb)}) then { _arm = true; };
+            // An unregistered selected entity is new here (a paste selects what it pasted): arm too.
+            if ((_u == "") || {!(_u in _gb)}) then { _arm = true; };
         } forEach (missionNamespace getVariable ["EEM_selectionCache", []]);
         if (_arm) then {
             missionNamespace setVariable ["EEM_captureTimer", diag_tickTime];

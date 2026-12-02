@@ -89,7 +89,7 @@ FRANCAIS
 4. Pour heberger vous-meme : "Start EEM Server.bat". Il cree eem-server.json et admin.token
    au premier lancement. Ouvrez le port TCP 8090. Donnez a vos testeurs l'adresse et le mot
    de passe de la session, jamais le fichier admin.token.
-5. Guide pas a pas : docs\\TESTERS.md (FR puis EN). Cette version n'est pas signee :
+5. Guide pas a pas : docs\\GETTING_STARTED.fr.md (EN : GETTING_STARTED.md). Cette version n'est pas signee :
    lancez Arma sans BattlEye. Une seule instance d'Arma par PC.
 6. Verification : comparez SHA256SUMS avec le fichier recu.
 
@@ -101,7 +101,7 @@ ENGLISH
 4. To host yourself: "Start EEM Server.bat". On first run it creates eem-server.json and
    admin.token. Open TCP port 8090. Give testers the address and the session password,
    never the admin.token file.
-5. Step-by-step: docs\\TESTERS.md (FR then EN). This build is unsigned: start Arma without
+5. Step-by-step: docs\\GETTING_STARTED.md (FR : GETTING_STARTED.fr.md). This build is unsigned: start Arma without
    BattlEye. One Arma instance per PC.
 6. Verify: compare SHA256SUMS with the files you received.
 `));

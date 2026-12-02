@@ -13,7 +13,7 @@ points LOCALAPPDATA at a temp folder (the real %LOCALAPPDATA%/EEM is never touch
      (Job Object, KILL_ON_JOB_CLOSE)
 Not covered: the engine's real outputSize, BattlEye, a Workshop path with exotic unicode.
 """
-import ctypes, http.client, os, shutil, subprocess, sys, tempfile, time, socket
+import ctypes, http.client, json, os, shutil, subprocess, sys, tempfile, time, socket
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -131,8 +131,15 @@ try:
     check('status stopped after stop', call('server.status').startswith('stopped|'))
     check('stop again is not-running', call('server.stop') == 'not-running')
 
+    # A non-EEM program on the asked port: the next free port is used, returned and recorded (one server per PC).
     s = socket.socket(); s.bind(('127.0.0.1', 0)); s.listen(1); busy = s.getsockname()[1]
-    check('port in use refused', call('server.start', str(busy)) == 'error:port-in-use')
+    r2 = call('server.start', str(busy))
+    moved = int(r2.split('|')[1]) if r2.startswith('starting|') else 0
+    check('port held by another program: next free port', busy < moved <= busy + 10, r2)
+    hj = json.load(open(os.path.join(la, 'EEM', 'hosting.json')))
+    check('hosting.json records the port actually bound', hj['owner'] == 'game' and hj['server']['port'] == moved, hj['server'])
+    check('moved server answers', moved and wait(lambda: health(moved) == 200, 25))
+    check('stop the moved server', call('server.stop') == 'ok')
     s.close()
 
     p = subprocess.Popen([sys.executable, os.path.abspath(__file__), '--child', mod, la, str(port)], stdout=subprocess.PIPE, text=True)

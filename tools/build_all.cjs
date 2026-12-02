@@ -172,7 +172,7 @@ const CRLF = (s) => s.replace(/\r?\n/g, '\r\n');
         '  ./start.sh                run in the foreground (creates eem-server.json and admin.token on first run)\n' +
         '  systemd: see eem-server.service (the header lists the commands)\n\n' +
         'Open TCP 8090. Give testers the address and the session password, never admin.token.\n' +
-        'Docs: docs/TESTERS.md and docs/RELEASE.md in the repository.\n';
+        'Docs: docs/GETTING_STARTED.md and docs/WORKSHOP.md in the repository.\n';
       const startSh = fs.readFileSync(path.join(root, 'deploy', 'linux', 'start.sh'), 'utf8').replace(/\r\n/g, '\n');
       const unit = fs.readFileSync(path.join(root, 'deploy', 'linux', 'eem-server.service'), 'utf8').replace(/\r\n/g, '\n');
       const tgz = tarGz([
@@ -211,7 +211,7 @@ const CRLF = (s) => s.replace(/\r?\n/g, '\r\n');
     fs.writeFileSync(path.join(app, 'README.txt'), CRLF(
       'EEM ' + V + ' (unsigned test build)\n\n' +
       'Start menu > EEM > EEM Launcher opens the launcher; browse to http://127.0.0.1:8181 if it does not open by itself.\n' +
-      'Start menu > EEM > EEM Server (host a session) runs the server on your network (TCP 8090, prints the admin token).\n' +
+      'Start menu > EEM > EEM Server (host a session) runs the server on your network (TCP 8090; it prints where the admin token file is, never the token).\n' +
       'The mod is in <Arma 3>\\@EEM. Start Arma WITHOUT BattlEye (the mod is not signed).\n' +
       'Command line server: eem-server.cmd --host   or   eem-server.cmd --config eem-server.json\n' +
       'Docs: the docs folder. Never share admin.token.\n'));

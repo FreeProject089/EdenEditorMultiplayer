@@ -99,9 +99,11 @@
     private _oc = _oldDump select 2;
     private _nc = _newDump select 2;
     private _typeChanged = false;
-    // Only objects, logics and triggers: a group class is its side, and waypoints
-    // are handled below.
-    if ((_oc isEqualType "") && {(_nc isEqualType "")} && {((_new select 3) isEqualType objNull)}) then {
+    // Only objects, logics, triggers and markers: a group class is its side, and waypoints
+    // are handled below. A marker's class is its icon (hd_dot, mil_flag...), changed in place
+    // by the Attributes dialog Type; it travels as objectType (the server's effClass reads it)
+    // and fn_applyType writes it back as itemClass.
+    if ((_oc isEqualType "") && {(_nc isEqualType "")} && {(((_new select 3) isEqualType objNull) || {((_new select 3) isEqualType "")})}) then {
         _typeChanged = ((_oc != "") && {(_nc != "")} && {(_oc != _nc)});
     };
     if (_typeChanged) then {

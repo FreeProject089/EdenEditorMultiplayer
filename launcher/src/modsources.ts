@@ -39,6 +39,8 @@ export interface DiscoveredMod {
   /** The value for -mod= (relative to the game dir when it can be). */
   arg: string;
   sizeBytes: number;
+  /** A copy of EEM itself (addons\eem.pbo): never a mod row, never a second -mod= entry. */
+  isEem?: boolean;
 }
 
 export interface SourceOpts {
@@ -211,7 +213,8 @@ function discoverAll(o: SourceOpts): DiscoveredMod[] {
       key: m.workshopId || m.folder || m.name,
       name: m.name, source: m.source, origin: m.origin, folder: m.folder,
       workshopId: m.workshopId, path: m.path, arg: m.arg,
-      sizeBytes: m.sizeBytes || 0
+      sizeBytes: m.sizeBytes || 0,
+      isEem: fs.existsSync(path.join(m.path, 'addons', 'eem.pbo'))
     };
     out.push(e);
     byPath.set(pk, e);

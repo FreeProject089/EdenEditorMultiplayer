@@ -3,7 +3,18 @@
     missionNamespace setVariable ["EEM_atPass", 0];
     missionNamespace setVariable ["EEM_atFail", 0];
     missionNamespace setVariable ["EEM_atFailNames", []];
+    // Reset too: the 10:28 run tallied skip=14 for 13 SKIP lines.
+    missionNamespace setVariable ["EEM_atSkipNames", []];
+    missionNamespace setVariable ["EEM_atStep", 0];
     diag_log "[EEM-AT] starting engine autotest";
+    // What a fresh start looks like, put back and checked at the end (AT999.cleanState).
+    private _atStart = ["take"] call EEM_fnc_atState;
+    missionNamespace setVariable ["EEM_atStartState", _atStart];
+    // Record-only sends: the fake sessions of AT65 / AT77 reached a live server on 127.0.0.1:8091
+    // in the 10:28 run (unknown-session replies, a real sync.mismatch and its toast after DONE).
+    // fn_extCall still fills EEM_lastSent / EEM_sentRing, which is what the cases check; nothing
+    // leaves the game. A time, not a flag: an autotest killed half-way stops it after 10 minutes.
+    missionNamespace setVariable ["EEM_atDrySendAt", diag_tickTime];
     systemChat "[EEM-AT] starting engine autotest";
 
     // AT1 - create + Eden ID (map-relative position, works on any terrain)
@@ -295,8 +306,9 @@
         private _after = missionNamespace getVariable ["EEM_toasts", true];
         ["toasts"] call EEM_fnc_dockCmd;
         private _restored = missionNamespace getVariable ["EEM_toasts", true];
-        private _helpOk = ((_helpTxt find "Commands") >= 0);
-        private _unkOk = ((_unkTxt find "Unknown") >= 0);
+        // Compared with the translated texts: the dock answers in the player's language (EEM_lang).
+        private _helpOk = (_helpTxt != "") && {_helpTxt isEqualTo (["cmd.help"] call EEM_fnc_tr)};
+        private _unkOk = (_unkTxt != "") && {_unkTxt isEqualTo (["cmd.unknown", "nosuchword"] call EEM_fnc_tr)};
         if (_helpOk && {_unkOk} && {!(_after isEqualTo _before)} && {_restored isEqualTo _before}) then {
             _r21 = "cli-ok";
         } else {
@@ -561,6 +573,7 @@
     // Runs in a spawn because sleep is refused in the unscheduled body (§4.5); the rest of the
     // autotest, summary included, runs in it so DONE stays the last line.
     [] spawn {
+    private _atStart = missionNamespace getVariable ["EEM_atStartState", createHashMap];
     // The peer sends low revisions and AT16 left lastApplied at 900: reset the ordering state
     // like a fresh client, or every peer op would be dropped as stale.
     missionNamespace setVariable ["EEM_lastApplied", 0];
@@ -1539,6 +1552,12 @@
 
     // AT60..AT64 - groups, waypoints, markers, triggers: identity, kind, links, extension
     // attributes, no echo. Local capture only; every entity created here is deleted again.
+    // atCheck SKIPs whenever a reason is passed, even on a true condition: the reason goes
+    // in only on failure (in the 0.6.0 run AT60c-AT63c all SKIPped with their condition met).
+    private _chkIf = {
+        params ["_n", "_c", "_d", "_r"];
+        if (_c) then { [_n, true, _d] call EEM_fnc_atCheck; } else { [_n, false, _d, _r] call EEM_fnc_atCheck; };
+    };
     private _cnt60 = [];
     private _pos60 = [60] call EEM_fnc_atPos;
     private _u60 = create3DENEntity ["Object", "B_Soldier_F", _pos60];
@@ -1576,7 +1595,7 @@
         _pc60 = _pl60 getOrDefault ["class", ""];
     };
     ["AT60b.groupCreateOp", (_pk60 == "Group") && {(_pc60 == _cls60)} && {(_pc60 != "")}, format ["payload kind=%1 class=%2", _pk60, _pc60]] call EEM_fnc_atCheck;
-    ["AT60c.groupAttrsRead", ((count _ext60) > 0), format ["ext=%1", _ext60], "no group attribute was readable with the script commands in this build"] call EEM_fnc_atCheck;
+    ["AT60c.groupAttrsRead", ((count _ext60) > 0), format ["ext=%1", _ext60], "no group attribute was readable with the script commands in this build"] call _chkIf;
     private _ck60 = call EEM_fnc_connKeys;
     private _hit60 = false;
     {
@@ -1652,7 +1671,7 @@
             if (((_y select 0) == "Group") && {((_y select 1) == _wu61)} && {((_y select 2) == _gu60)}) then { _wh61 = true; };
         } forEach _ck61;
         ["AT61a.waypointCaptured", (_wu61 != "") && {(_wk61 == "Waypoint")} && {(_wcl61 isEqualType "")} && {(_wcl61 != "")}, format ["uuid=%1 kind=%2 class=%3 created-as=%4 classAvailable=%5", _wu61, _wk61, _wcl61, _wc61, ["Waypoint", _wcl61] call EEM_fnc_classAvailable]] call EEM_fnc_atCheck;
-        ["AT61b.waypointLinkKeyed", _wh61, format ["waypoint=%1 group=%2 links=%3", _wu61, _gu60, count _ck61], "the waypoint to group link did not show in get3DENConnections of the waypoint"] call EEM_fnc_atCheck;
+        ["AT61b.waypointLinkKeyed", _wh61, format ["waypoint=%1 group=%2 links=%3", _wu61, _gu60, count _ck61], "the waypoint to group link did not show in get3DENConnections of the waypoint"] call _chkIf;
         _w61 set3DENAttribute ["completionRadius", 77];
         private _s61b = call EEM_fnc_snapshotLocal;
         private _wr61b = _s61b getOrDefault [(str _wid61), []];
@@ -1660,7 +1679,7 @@
         if (((count _wr61) >= 5) && {((count _wr61b) >= 5)}) then { _wo61 = ["t", _wr61, _wr61b] call EEM_fnc_makeUpdateOps; };
         private _wkeys61 = [];
         { _wkeys61 pushBack ((_x get "payload") getOrDefault ["key", ""]); } forEach _wo61;
-        ["AT61c.waypointAttrOp", ("x.completionRadius" in _wkeys61), format ["op keys=%1", _wkeys61], "completionRadius was not readable back from the waypoint"] call EEM_fnc_atCheck;
+        ["AT61c.waypointAttrOp", ("x.completionRadius" in _wkeys61), format ["op keys=%1", _wkeys61], "completionRadius was not readable back from the waypoint"] call _chkIf;
         private _s61c = call EEM_fnc_snapshotLocal;
         private _wr61c = _s61c getOrDefault [(str _wid61), []];
         private _wo61c = [];
@@ -1677,7 +1696,7 @@
         isNil { [_nu61, _wpl61] call EEM_fnc_applyCreateWaypoint; };
         private _na61 = count (all3DENEntities select 4);
         private _re61 = [_nu61] call EEM_fnc_edenAny;
-        ["AT61f.remoteWaypointApplied", ([_re61] call EEM_fnc_entAlive) && {(_na61 == (_nb61 + 1))}, format ["waypoints %1->%2 resolved=%3", _nb61, _na61, [_re61] call EEM_fnc_entAlive], "applyCreateWaypoint created no waypoint in the group"] call EEM_fnc_atCheck;
+        ["AT61f.remoteWaypointApplied", ([_re61] call EEM_fnc_entAlive) && {(_na61 == (_nb61 + 1))}, format ["waypoints %1->%2 resolved=%3", _nb61, _na61, [_re61] call EEM_fnc_entAlive], "applyCreateWaypoint created no waypoint in the group"] call _chkIf;
         if ([_re61] call EEM_fnc_entAlive) then { delete3DENEntities [_re61]; };
         delete3DENEntities [_w61];
     };
@@ -1712,7 +1731,7 @@
         if (((count _mr62) >= 5) && {((count _mr62b) >= 5)}) then { _mo62 = ["t", _mr62, _mr62b] call EEM_fnc_makeUpdateOps; };
         private _mkeys62 = [];
         { _mkeys62 pushBack ((_x get "payload") getOrDefault ["key", ""]); } forEach _mo62;
-        ["AT62b.markerTextOp", ("x.text" in _mkeys62), format ["op keys=%1", _mkeys62], "the marker text was not readable back"] call EEM_fnc_atCheck;
+        ["AT62b.markerTextOp", ("x.text" in _mkeys62), format ["op keys=%1", _mkeys62], "the marker text was not readable back"] call _chkIf;
         private _s62c = call EEM_fnc_snapshotLocal;
         private _mr62c = _s62c getOrDefault [(str _mid62), []];
         private _mo62c = [];
@@ -1744,7 +1763,7 @@
             _text63 = ((_tr63 select 2) select 6);
         };
         diag_log text format ["[EEM-AT] AT63 trigger category index=%1 kind=%2 ext=%3", _tci63, _tk63, _text63];
-        ["AT63a.triggerKind", (_tk63 == "Trigger"), format ["catIndex=%1 kind=%2 (EEM_kindsList assumes triggers at 2)", _tci63, _tk63], "the trigger was listed under another category than kindsList assumes; see the catIndex in the log"] call EEM_fnc_atCheck;
+        ["AT63a.triggerKind", (_tk63 == "Trigger"), format ["catIndex=%1 kind=%2 (EEM_kindsList assumes triggers at 2)", _tci63, _tk63], "the trigger was listed under another category than kindsList assumes; see the catIndex in the log"] call _chkIf;
         private _allow63 = missionNamespace getVariable ["EEM_allowInit", false];
         missionNamespace setVariable ["EEM_allowInit", false];
         private _hasCode63 = false;
@@ -1763,7 +1782,7 @@
         if (((count _tr63) >= 5) && {((count _tr63b) >= 5)}) then { _to63 = ["t", _tr63, _tr63b] call EEM_fnc_makeUpdateOps; };
         private _tkeys63 = [];
         { _tkeys63 pushBack ((_x get "payload") getOrDefault ["key", ""]); } forEach _to63;
-        ["AT63c.triggerTextOp", ("x.text" in _tkeys63), format ["op keys=%1", _tkeys63], "the trigger text was not readable back"] call EEM_fnc_atCheck;
+        ["AT63c.triggerTextOp", ("x.text" in _tkeys63), format ["op keys=%1", _tkeys63], "the trigger text was not readable back"] call _chkIf;
         delete3DENEntities [_t63];
     };
 
@@ -1778,7 +1797,10 @@
     private _sp64 = ["Group"] call EEM_fnc_extSpec;
     private _sp64t = ["Trigger"] call EEM_fnc_extSpec;
     private _sp64o = ["Object"] call EEM_fnc_extSpec;
-    ["AT64b.extSpec", ((count _sp64) == 5) && {((count _sp64t) > 5)} && {((count _sp64o) == 0)}, format ["group=%1 trigger=%2 object=%3", count _sp64, count _sp64t, count _sp64o]] call EEM_fnc_atCheck;
+    // By name, not count: 0.4.6 added the virtual "leader" (Group) and "crew" (Object) entries.
+    private _sn64 = _sp64 apply { _x select 0 };
+    private _sn64o = _sp64o apply { _x select 0 };
+    ["AT64b.extSpec", (_sn64 isEqualTo ["groupID", "combatMode", "behaviour", "formation", "speedMode", "leader"]) && {((count _sp64t) > 5)} && {(_sp64o isEqualTo [["crew", false]])}, format ["group=%1 trigger=%2 object=%3", _sn64, count _sp64t, _sn64o]] call EEM_fnc_atCheck;
     private _w64 = missionNamespace getVariable ["EEM_groupWants", createHashMap];
     private _n64a = count _w64;
     private _pl64 = createHashMapFromArray [["kind", "Group"], ["class", "WEST"], ["attrs", createHashMap]];
@@ -1840,20 +1862,31 @@
     missionNamespace setVariable ["EEM_sessionId", _sv65s];
     missionNamespace setVariable ["EEM_joined", _sv65j];
     missionNamespace setVariable ["EEM_sentRing", _sv65r];
+    ["log", _atStart, "after AT65"] call EEM_fnc_atState;
 
     // AT70-AT76: generic attribute sync, code gate, paste, resync (fn_atSync).
     [] call EEM_fnc_atDetach;
     [] call EEM_fnc_atSync;
+    ["log", _atStart, "after atDetach + atSync"] call EEM_fnc_atState;
 
-    // AT77-AT88: the user's path (Eden actions and engine events, then the pump), scheduled.
+    // AT77-AT88 (fn_atAction) run near the end, called in this thread: see below.
     missionNamespace setVariable ["EEM_atActionDone", false];
-    [] spawn EEM_fnc_atAction;
 
     // AT90-AT93: versions, auto-save setting, export calls (fn_atSaves).
     [] call EEM_fnc_atSaves;
 
     // AT95+: mission attribute list and gate, waypoint type, and later cases (fn_atCoverage).
     [] call EEM_fnc_atCoverage;
+    ["log", _atStart, "after atSaves + atCoverage"] call EEM_fnc_atState;
+
+    // AT128-AT134: mission change, seed, official DLC, handler generation, extension message (fn_atMission).
+    [] call EEM_fnc_atMission;
+
+    // AT135-AT136: copy on this PC, slug and save decision (fn_atLocalCopy).
+    [] call EEM_fnc_atLocalCopy;
+    // AT137-AT140: host leaving, reference copy, missing mods (fn_atHostGone).
+    [] call EEM_fnc_atHostGone;
+    ["log", _atStart, "after atMission + atLocalCopy + atHostGone"] call EEM_fnc_atState;
 
     // Summary. Wait for the spawned dock cases first, or their results land after DONE and
     // outside the tally.
@@ -1864,7 +1897,11 @@
     if (!(missionNamespace getVariable ["EEM_atDialogDone", false])) then {
         ["AT12.dock", false, "dock test did not finish within 60s"] call EEM_fnc_atCheck;
     };
-    // The action-path cases (fn_atAction) sleep between steps; wait for them as well.
+    // AT77-AT88: the user's path (Eden actions and engine events, then the pump). Called, not
+    // spawned, and only once the dock cases are done: its fake session (sess_at77) must not
+    // overlap any other block (the 0.6.0 run: AT91b, AT92a and AT131 skipped "in a session").
+    // It saves and restores every variable it touches.
+    [] call EEM_fnc_atAction;
     private _t2 = diag_tickTime;
     waitUntil {
         diag_tickTime - _t2 > 120 || {(missionNamespace getVariable ["EEM_atActionDone", false])};
@@ -1872,12 +1909,19 @@
     if (!(missionNamespace getVariable ["EEM_atActionDone", false])) then {
         ["AT77.actionPath", false, "the action-path cases did not finish within 120s"] call EEM_fnc_atCheck;
     };
+    ["log", _atStart, "after atAction"] call EEM_fnc_atState;
+    // Put Eden back as it was at the start (session, language and labels, dock, profile
+    // preferences, dialogs, test entities), then prove it. Sends stay record-only until after
+    // the check, so nothing a restore triggers reaches a server either.
+    private _nDel = ["restore", _atStart] call EEM_fnc_atState;
+    uiSleep 1;
+    private _left999 = ["diff", _atStart] call EEM_fnc_atState;
+    ["AT999.cleanState", (count _left999) == 0, format ["differences from the start=%1 test entities deleted by the restore=%2", _left999, _nDel]] call EEM_fnc_atCheck;
+    missionNamespace setVariable ["EEM_atDrySendAt", -1];
     private _p = missionNamespace getVariable ["EEM_atPass", 0];
     private _f = missionNamespace getVariable ["EEM_atFail", 0];
     private _fn = missionNamespace getVariable ["EEM_atFailNames", []];
     private _sk = missionNamespace getVariable ["EEM_atSkipNames", []];
-    diag_log text format ["[EEM-AT] DONE pass=%1 fail=%2 skip=%3 failed=%4", _p, _f, count _sk, _fn];
+    diag_log text format ["[EEM-AT] DONE pass=%1 fail=%2 skip=%3 failed=%4 skipped=%5", _p, _f, count _sk, _fn, _sk];
     systemChat format ["[EEM-AT] DONE pass=%1 fail=%2", _p, _f];
-    // Leave the dock open at the end so each automated run shows the layout.
-    [] spawn { sleep 1; [true] call EEM_fnc_dockShow; };
     };

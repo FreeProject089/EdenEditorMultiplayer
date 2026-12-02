@@ -40,11 +40,15 @@
         ["no-extension", "the EEM extension did not answer (is EEM_x64.dll loaded? the game must run without BattlEye)"] call EEM_fnc_actErr
     };
     if ((_raw select [0, 6]) == "error:") exitWith {
-        private _code = _raw select [6];
-        private _msg = "the local server could not start";
-        _msg = format ["the local server could not start (%1)", _code];
-        if (_code == "no-server-binary") then { _msg = "this copy of EEM has no bundled server (bin\eem-server.exe is missing)"; };
-        if (_code == "port-in-use") then { _msg = format ["port %1 is already used by another program", _port]; };
+        // error:<code>[|owner]; a busy port no longer errors (the extension moves to the next
+        // free one, or answers error:no-free-port). The sentence comes from fn_hostingState, in
+        // the player's language, with its fix.
+        private _ep = (_raw select [6]) splitString "|";
+        if ((count _ep) == 0) then { _ep = ["unknown"]; };
+        private _code = _ep select 0;
+        private _msg = ["err", _code, "server", _port] call EEM_fnc_hostingState;
+        if ((_code == "not-owner") && {(count _ep) > 1} && {(_ep select 1) == "game"}) then { _msg = ["dock.hs.byGame"] call EEM_fnc_tr; };
+        diag_log text format ["[EEM] localServer %1: %2 (%3)", _op, _raw, _msg];
         [_code, _msg] call EEM_fnc_actErr
     };
     private _state = "stopped";
@@ -69,6 +73,8 @@
             };
         };
         if (_head == "already") then { _state = "running"; };
+        // attached|<port>|<pid>|app|game|other: an EEM server already answers on that port.
+        if (_head == "attached") then { _state = "running"; };
     };
     private _url = "";
     private _share = [];

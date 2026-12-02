@@ -40,6 +40,11 @@
         [_ent, _val] call EEM_fnc_crewApply
     };
     _ent set3DENAttribute [_name, _val];
+    // A callsign that does not take is otherwise silent (seen in the 0.6.0 run, AT80b):
+    // another group of the same side probably holds it already.
+    if ((_kind == "Group") && {(_name == "groupID")} && {!((groupId _ent) isEqualTo _val)}) then {
+        diag_log text format ["[EEM] extWrite group callsign not taken: wanted %1, reads %2 (another group of side %3 may hold it)", _val, groupId _ent, side _ent];
+    };
     if (missionNamespace getVariable ["EEM_debug", false]) then {
         diag_log text format ["[EEM] extWrite kind=%1 %2=%3", _kind, _name, _val];
     };

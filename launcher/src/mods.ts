@@ -280,6 +280,19 @@ function findDiscovered(list: DiscoveredMod[], m: { folder: string; name: string
   return list.find((d) => !d.workshopId && !d.folder && d.name === m.name) || null;
 }
 
+/** Name part of the duplicate test (case, spaces and punctuation ignored). '' = never merged by name (a name with
+ *  no Latin letter or digit, e.g. Cyrillic, must not collapse with every other such mod). */
+function dupName(m: { name: string; folder: string }): string {
+  return String(m.name || m.folder || '').toLowerCase().replace(/^@/, '').replace(/[^a-z0-9]+/g, '');
+}
+/** Two rows are copies of one mod when they have the same name and at most one Workshop id between them (a Workshop
+ *  CBA and a local @CBA_A3). Two different Workshop items with the same title stay two mods. */
+function sameMod(a: { workshopId: string; name: string; folder: string }, b: { workshopId: string; name: string; folder: string }): boolean {
+  const n = dupName(a);
+  if (!n || n !== dupName(b)) return false;
+  return !a.workshopId || !b.workshopId || a.workshopId === b.workshopId;
+}
+
 /** Where the launcher reads mods from besides the game folder. */
 interface MoreSources { steamRoots?: string[]; launcherDir?: string | null }
 
@@ -293,8 +306,12 @@ function describe(dataDir: string, armaDir: string, eemFolder: string, more?: Mo
   // -mod= comes from the DISK scan only (d.arg), never from stored text. An
   // enabled mod that is not on disk (typically one imported from a preset) has
   // no path to hand Arma and is counted as needing the preset.
+  // EEM is the first entry, once: the copy the caller chose (Steam first). Every other copy of EEM found on
+  // disk (a local @EEM, the !Workshop link, the Steam library folder, an @EEM-TEST) is skipped even if it
+  // is ticked, and a second copy of the same mod (same Workshop id, or same name) is skipped too.
   const args: string[] = [eemFolder];
   const seen = new Set<string>([eemFolder.toLowerCase()]);
+  const onLine: DiscoveredMod[] = [];
   const TEST_VARIANT = new Set(['@eem-test', '@eem_test', '@eemtest']);
   let onCli = 0;
   let needsPreset = 0;
@@ -302,29 +319,55 @@ function describe(dataDir: string, armaDir: string, eemFolder: string, more?: Mo
     const d = findDiscovered(discovered, m);
     if (!d || !d.arg) { needsPreset += 1; continue; }
     const k = d.arg.toLowerCase();
-    if (TEST_VARIANT.has(k) || seen.has(k)) continue;
+    if (d.isEem || TEST_VARIANT.has(k) || seen.has(k)) continue;
+    if (onLine.some((x) => sameMod(x, d))) continue;
     seen.add(k);
+    onLine.push(d);
     args.push(d.arg);
     onCli += 1;
   }
 
+  // Display: EEM copies are not mod rows (the page shows one fixed "EEM (required)" row), and duplicates
+  // collapse into the first row, which carries `copies`.
+  const rows = state.mods.map((m) => {
+    const d = findDiscovered(discovered, m);
+    return Object.assign({}, m, {
+      origin: d ? d.origin : 'preset',
+      sizeBytes: d ? d.sizeBytes : 0,
+      path: d ? d.path : '',
+      onDisk: !!d,
+      isEem: !!(d && d.isEem) || /^@eem(?:[-_ ]?test)?$/i.test(m.folder || ''),
+      copies: 1,
+      dupOf: ''
+    });
+  });
+  type RowT = (typeof rows)[number];
+  const groups: RowT[][] = [];
+  for (const r of rows) {
+    if (r.isEem) continue;
+    const g = groups.find((x) => x.every((y) => sameMod(y, r)));
+    if (g) g.push(r); else groups.push([r]);
+  }
+  const keyOfRow = (r: RowT): string => r.workshopId || r.folder || r.name;
+  for (const g of groups) {
+    if (g.length < 2) continue;
+    // The row shown is an enabled one when there is one: its checkbox then tells the truth. The others point at it
+    // (dupOf); the page toggles the whole group together.
+    const shown = g.find((r) => r.enabled) || g[0];
+    for (const r of g) { if (r === shown) r.copies = g.length; else r.dupOf = keyOfRow(shown); }
+  }
+  const eemCopies = discovered.filter((d) => d.isEem).map((d) => ({ origin: d.origin, path: d.path, workshopId: d.workshopId }));
+
   return {
     armaDir,
     eemFolder,
+    eemCopies,
     localMods: local,
     discovered: discovered.map((d) => ({
       key: d.key, name: d.name, source: d.source, origin: d.origin, folder: d.folder,
-      workshopId: d.workshopId, path: d.path, sizeBytes: d.sizeBytes
+      workshopId: d.workshopId, path: d.path, sizeBytes: d.sizeBytes, isEem: !!d.isEem
     })),
-    mods: state.mods.map((m) => {
-      const d = findDiscovered(discovered, m);
-      return Object.assign({}, m, {
-        origin: d ? d.origin : 'preset',
-        sizeBytes: d ? d.sizeBytes : 0,
-        path: d ? d.path : '',
-        onDisk: !!d
-      });
-    }),
+    mods: rows,
     enabledCount: enabled.length,
     modArg: args.join(';'),
     // An enabled mod with no path on this machine cannot be on the -mod= line.

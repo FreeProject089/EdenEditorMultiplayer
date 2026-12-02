@@ -50,6 +50,8 @@
     };
     diag_log text format ["[EEM] intentEden: pick: picked=%1 continueFound=%2", _picked, !isNull _cont];
     if (isNull _cont) exitWith { diag_log "[EEM] intentEden: pick: no Continue button on this display"; false };
+    // Continue on an unpicked list opens whatever row is selected (Altis): never do that.
+    if (!_picked) exitWith { diag_log text format ["[EEM] intentEden: pick: %1 is not in the list, Continue NOT pressed (the person chooses)", _wc]; false };
     ctrlActivate _cont;
     diag_log "[EEM] intentEden: pick: Continue activated";
     true

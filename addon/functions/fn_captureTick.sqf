@@ -1,5 +1,23 @@
     // Per-frame capture driver: runs captureDiff once the history has been quiet for
     // the debounce time and nothing blocks it.
+    // Entity-count watch, twice a second while joined: an entity created or deleted without a
+    // history event still arms the capture. The fourth 0.6.0 run (2026-12-02 11:28) measured
+    // that do3DENAction "PasteUnitOrig" / "PasteItems" fire neither OnHistoryChange nor a
+    // selection the capture knew: the pasted soldier was only sent 14 s later, by the next
+    // attribute edit (run 3 passed by luck: a Save As dialog closed right after the paste).
+    if ((missionNamespace getVariable ["EEM_joined", false]) isEqualTo true) then {
+        if ((diag_tickTime - (missionNamespace getVariable ["EEM_countWatchAt", -10])) >= 0.5) then {
+            missionNamespace setVariable ["EEM_countWatchAt", diag_tickTime];
+            private _sig = (all3DENEntities select [0, 6]) apply { if (_x isEqualType []) then { count _x } else { -1 } };
+            private _was = missionNamespace getVariable ["EEM_countWatchSig", []];
+            missionNamespace setVariable ["EEM_countWatchSig", _sig];
+            if (((count _was) > 0) && {!(_sig isEqualTo _was)} && {(missionNamespace getVariable ["EEM_captureTimer", -1]) < 0}) then {
+                missionNamespace setVariable ["EEM_captureTimer", diag_tickTime];
+                missionNamespace setVariable ["EEM_countWatchArms", (missionNamespace getVariable ["EEM_countWatchArms", 0]) + 1];
+                diag_log text format ["[EEM] captureTick: entity count %1 -> %2 with no capture armed, capture armed", _was, _sig];
+            };
+        };
+    };
     private _t = missionNamespace getVariable ["EEM_captureTimer", -1];
     // Per-frame: the normal skips below (idle, debounce, apply in progress) return false without
     // a log line; only a wrong calling context is logged, once.
@@ -28,6 +46,8 @@
     // A baseline rebuild is queued: diffing now would announce every entity as a
     // create. The trigger stays armed until drainInbox has rebuilt it.
     if (missionNamespace getVariable ["EEM_rebaselinePending", false]) exitWith { false };
+    // Mission changed during the session and not answered yet (fn_missionHold): nothing is sent.
+    if (call EEM_fnc_missionHold) exitWith { missionNamespace setVariable ["EEM_captureTimer", -1]; false };
     // Checked before the timer is cleared, so an edit made during a remote apply's
     // suspend window is retried instead of lost.
     if (call EEM_fnc_applyBusy) exitWith { false };

@@ -11,9 +11,13 @@
         false
     };
     uiNamespace setVariable ["EEM_pumpOutLogged", false];
+    // Entity capture first: without it nothing placed or edited locally is ever sent.
+    call EEM_fnc_captureTick;
     call EEM_fnc_missionPoll;
     call EEM_fnc_netPollTick;
     call EEM_fnc_drainInbox;
+    // Automatic verify / heal / terrain follow: convergence without a click.
+    call EEM_fnc_syncWatch;
     // Presence: at most 4 Hz, and only on change (fn_presenceTick decides).
     if (diag_tickTime - (missionNamespace getVariable ["EEM_lastPresence", 0]) > 0.25) then {
         missionNamespace setVariable ["EEM_lastPresence", diag_tickTime];
@@ -26,3 +30,5 @@
     call EEM_fnc_missingNotify;
     call EEM_fnc_previewTick;
     call EEM_fnc_launchWatch;
+    // Hosting state for the dock (server, tunnel, addresses): paced inside, 1 s at most.
+    ["poll"] call EEM_fnc_hostingState;

@@ -1,0 +1,14 @@
+[
+  ["Operation Red Dawn", "Operation_Red_Dawn"],
+  ["Case_Kept-01", "Case_Kept-01"],
+  ["  a..b  ", "a_b"],
+  ["-lead_and-trail-", "lead_and-trail"],
+  ["a/b\\c:d*e?", "abcde"],
+  ["éàü", "eem_mission"],
+  ["Opé ration", "Op_ration"],
+  ["", "eem_mission"],
+  ["con", "con_mission"],
+  ["COM1", "COM1_mission"],
+  ["xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx yz", "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"],
+  ["abcdefghijabcdefghijabcdefghijabcdefghijKLMN", "abcdefghijabcdefghijabcdefghijabcdefghij"]
+]

@@ -16,7 +16,7 @@ interface LauncherOpts {
   serverUrl?: string; armaPath?: string; modPath?: string; adminToken?: string; port?: number; dataDir?: string;
   spawn?: (cmd: string, args: string[], o: Record<string, unknown>) => { pid?: number; unref(): void; kill?(): void; on?(ev: string, cb: () => void): void };
   openUrl?: (url: string) => void; openPath?: (target: string) => void; uiPollMs?: number;
-  modSources?: { steamRoots?: string[]; launcherDir?: string | null }; rptDir?: string | null; lanReadyMs?: number; lanSettleMs?: number;
+  modSources?: { steamRoots?: string[]; launcherDir?: string | null }; rptDir?: string | null; lanReadyMs?: number; lanSettleMs?: number; portFree?: (port: number) => Promise<boolean>;
   launchTimeoutMs?: number; focusArma?: (pid: number) => void;
   armaInstalls?: () => { path: string; drive: string; version: string | null; steamMain: boolean; source: string }[];
   firewallCheck?: (port: number, exe: string) => Promise<'allowed' | 'blocked' | 'absent' | 'unknown'>; openFirewallUi?: () => boolean; startupMs?: number; desktopDir?: string;
@@ -761,8 +761,12 @@ async function test(): Promise<string> {
     const killed: number[] = [];
     let running = false;
     let failSpawn = false;
+    let fakeIsChild = true;
     const l = createLauncher({
       serverUrl: 'http://127.0.0.1:' + fakePort, armaPath: a.exe, dataDir: path.join(a.root, 'data'), lanReadyMs: 3000,
+      // The fake on fakePort stands in for the spawned child: the port counts as free so a child is "started".
+      // Attaching to a server already there is covered by launcher_hosting.test.ts.
+      portFree: async () => fakeIsChild,
       isArmaRunning: () => running,
       netInterfaces: () => ({ Ethernet: [{ address: '192.168.1.20', family: 'IPv4', internal: false }, { address: '127.0.0.1', family: 'IPv4', internal: true }] }),
       spawn: (cmd, args, opts) => {
@@ -782,8 +786,9 @@ async function test(): Promise<string> {
     const intentFile = path.join(intentsDir, 'default.json');
     await req(port, 'POST', '/api/identity', { name: 'Alice', color: '#aabbcc' });
 
-    // Join: Eden on the session's terrain, and the order written for the game.
-    const j = await req(port, 'POST', '/api/play', { sessionId: 's1', password: 'pw' });
+    // Join as the app does: its per-launch "Open Eden directly" is on, so the game opens Eden on the
+    // session's terrain, and the order written for the game says so.
+    const j = await req(port, 'POST', '/api/play', { sessionId: 's1', password: 'pw', autoEden: true });
     assert.strictEqual(j.status, 200, 'join launches, got ' + j.status + ' ' + j.body);
     const jj = JSON.parse(j.body) as { argv: string[]; world: string; autoEden: boolean };
     for (const f of ['-noSplash', '-skipIntro', '-editor', '-world=Stratis']) assert.ok(jj.argv.indexOf(f) >= 0, 'join argv has ' + f + ': ' + JSON.stringify(jj.argv));
@@ -793,6 +798,7 @@ async function test(): Promise<string> {
     const intent = JSON.parse(fs.readFileSync(intentFile, 'utf8')) as Record<string, unknown>;
     assert.deepStrictEqual([intent.v, intent.serverUrl, intent.sessionId, intent.code, intent.ticket, intent.name, intent.color, intent.autoEden, intent.world, intent.role],
       [1, 'ws://127.0.0.1:' + fakePort, 's1', 'ABC123', 'tkt_0123456789abcdef01234567', 'Alice', '#aabbcc', true, 'Stratis', 'join'], 'the intent has the agreed shape: ' + JSON.stringify(intent));
+    assert.strictEqual(intent.lang, '', '4.25: the intent carries lang, empty = EEM in Eden follows the game language');
     assert.ok(intent.password === undefined && fs.readFileSync(intentFile, 'utf8').indexOf('"pw"') < 0, '1.5: no cleartext password in the order file, only a one-shot ticket');
     assert.ok(jj.argv.indexOf('-noPause') >= 0, '1.3: Play passes -noPause, got ' + JSON.stringify(jj.argv));
     assert.ok(!jj.argv.some((x) => /^-(window|posX|posY|resX|resY|x=|y=)/i.test(x)), 'Play passes no window or resolution flag: Arma uses the players own display settings, got ' + JSON.stringify(jj.argv));
@@ -815,6 +821,16 @@ async function test(): Promise<string> {
     assert.strictEqual(JSON.parse(pend.body).error, 'intent-pending', 'and says why');
     fs.unlinkSync(secFile);
     fs.unlinkSync(intentFile); // the addon read them
+
+    // The new default: "Open Eden automatically when joining or hosting" is OFF, so a launch that does
+    // not ask for Eden opens the main menu (where the EEM screen is) instead of jumping into the editor.
+    {
+      const dflt = JSON.parse((await req(port, 'POST', '/api/play', { sessionId: 's1' })).body) as { argv: string[]; autoEden: boolean };
+      assert.strictEqual(dflt.autoEden, false, 'a session launch with no explicit request keeps autoEden off');
+      assert.ok(dflt.argv.indexOf('-editor') < 0 && !dflt.argv.some((x) => /^-world=/.test(x)), 'and opens the main menu: ' + JSON.stringify(dflt.argv));
+      assert.strictEqual((JSON.parse(fs.readFileSync(intentFile, 'utf8')) as { autoEden: boolean }).autoEden, false, 'the order carries autoEden=false');
+      fs.unlinkSync(intentFile);
+    }
 
     // Arma already running: refused unless confirmed.
     running = true;
@@ -892,6 +908,9 @@ async function test(): Promise<string> {
       const ls = mk('data-ls', 700);
       const lp = await listen(ls.httpServer);
       await req(lp, 'POST', '/api/identity', { name: 'Alice', color: '#aabbcc' });
+      // The app's "Open Eden directly" is on by default for a session launch, so these join-path
+      // cases run with Eden on; the saved setting is off by default and the request carries it.
+      await req(lp, 'POST', '/api/settings', { autoEden: true });
       const play = async (b: Record<string, unknown>): Promise<{ status: number; j: Record<string, unknown> }> => { const r = await req(lp, 'POST', '/api/play', b); return { status: r.status, j: JSON.parse(r.body) as Record<string, unknown> }; };
       const state = async (): Promise<Record<string, unknown>> => JSON.parse((await req(lp, 'GET', '/api/launch/state')).body) as Record<string, unknown>;
       const rpt = path.join(rptDir, 'arma3_x64_test.rpt');
@@ -1013,11 +1032,20 @@ async function test(): Promise<string> {
       assert.deepStrictEqual([h0.status, h0.j.error], [400, 'world-required'], '1.2: a host with no terrain is blocked: ' + JSON.stringify(h0.j));
       assert.ok(/terrain/i.test(String(h0.j.message)), 'with a message');
       assert.strictEqual(spawnedBefore(), nH, 'nothing spawned');
+      // The language of EEM inside Eden is the app's setting, sent in every order (contract with the addon).
+      const badLang = await req(lp, 'POST', '/api/settings', { edenLang: 'de' });
+      assert.strictEqual(badLang.status, 400, 'an Eden language the addon does not have is refused');
+      assert.strictEqual((await req(lp, 'POST', '/api/settings', { edenLang: 'fr' })).status, 200, 'edenLang fr is saved');
+      const genLangs = JSON.parse((/export const LANGS = (\[[^\]]*\]);/.exec(fs.readFileSync(path.join(__dirname, '..', 'launcher', 'src', 'i18n.js'), 'utf8')) || ['', '[]'])[1]) as string[];
+      assert.deepStrictEqual(JSON.parse((await req(lp, 'GET', '/api/settings')).body).edenLangs, genLangs, 'the Eden languages are the generated LANGS, one list');
+      assert.strictEqual(JSON.parse((await req(lp, 'GET', '/api/settings')).body).edenLang, 'fr', 'and read back');
       const h1 = await play({ role: 'host', world: 'Tanoa', title: 'Night op', visibility: 'private', maxPlayers: 6, password: 'hostpw' });
       assert.strictEqual(h1.status, 200, 'host launches: ' + JSON.stringify(h1.j));
       assert.ok((h1.j.argv as string[]).indexOf('-world=Tanoa') >= 0, 'host opens Eden on its terrain');
       const hi = readIntent();
       assert.deepStrictEqual([hi.role, hi.title, hi.visibility, hi.maxPlayers, hi.world, hi.ticket, hi.password], ['host', 'Night op', 'private', 6, 'Tanoa', 'tkt_0123456789abcdef01234567', undefined], '1.5: the host order has its fields: ' + JSON.stringify(hi));
+      assert.strictEqual(hi.lang, 'fr', '4.25: the order carries the chosen Eden language');
+      await req(lp, 'POST', '/api/settings', { edenLang: '' });
       assert.ok(fs.readFileSync(intentFile, 'utf8').indexOf('hostpw') < 0, '1.5: no cleartext password in default.json');
       fs.unlinkSync(intentFile);
 
@@ -1174,10 +1202,20 @@ async function test(): Promise<string> {
     const st = await req(port, 'POST', '/api/net/lan', { action: 'stop' });
     assert.strictEqual(JSON.parse(st.body).net.running, false, 'stop is reported');
     assert.strictEqual(killed.length, 1, 'the child was killed');
+    // After a stop, Start against a server already answering this PC's address reuses it instead of
+    // spawning a second one on a busy port: this is the dashboard and the console "Start" path.
+    fakeIsChild = false;   // the fake is now "a server already there", not our child
     await req(port, 'POST', '/api/net/lan', { action: 'start' });
+    assert.strictEqual(spawned.length, nSpawn + 1, 'start reuses the server already answering');
+    await req(port, 'POST', '/api/settings', { netMode: 'local' });
+    fakeIsChild = true;
+    assert.strictEqual(killed.length, 1, 'nothing to stop: no managed child');
+    assert.strictEqual(l.config.serverUrl, 'http://127.0.0.1:' + fakePort, 'local mode restores the base URL');
+    // Back in LAN mode a server is started; leaving LAN mode stops it; closing stops the next one.
+    await req(port, 'POST', '/api/settings', { netMode: 'lan', lanPort: fakePort });
+    assert.strictEqual(spawned.length, nSpawn + 2, 'LAN mode starts the managed server');
     await req(port, 'POST', '/api/settings', { netMode: 'local' });
     assert.strictEqual(killed.length, 2, 'leaving LAN mode stops the server');
-    assert.strictEqual(l.config.serverUrl, 'http://127.0.0.1:' + fakePort, 'local mode restores the base URL');
     await req(port, 'POST', '/api/settings', { netMode: 'lan', lanPort: fakePort });
     await close(l.httpServer);
     assert.strictEqual(killed.length, 3, 'closing the launcher stops the managed server');
@@ -1187,18 +1225,22 @@ async function test(): Promise<string> {
     fs.rmSync(a.root, { recursive: true, force: true });
   }
 
-  // A port already owned by another server: the probe answers, our child dies.
+  // A port already owned by another EEM server (one server per PC): it is reused, never a second spawn.
+  // Before 0.6.0 the child was spawned anyway and died on EADDRINUSE (lan-exited): two servers on one PC.
   {
     const a = fakeArma('lanbusy');
     const other = http.createServer((_rq: IncomingMessage, rs: import('http').ServerResponse) => { rs.setHeader('content-type', 'application/json'); rs.end('{"ok":true}'); });
     const busyPort = await listen(other);
+    let spawns = 0;
     const l = createLauncher({
       serverUrl: 'http://127.0.0.1:' + busyPort, armaPath: a.exe, dataDir: path.join(a.root, 'data'), lanReadyMs: 3000, lanSettleMs: 300,
-      spawn: () => ({ pid: 1, unref() { /* recorder */ }, kill() { /* recorder */ }, on(ev: string, cb: () => void) { if (ev === 'exit') setTimeout(cb, 50); } })
+      spawn: () => { spawns += 1; return { pid: 1, unref() { /* recorder */ }, kill() { /* recorder */ }, on(ev: string, cb: () => void) { if (ev === 'exit') setTimeout(cb, 50); } }; }
     });
     const port = await listen(l.httpServer);
     const r = await req(port, 'POST', '/api/settings', { netMode: 'lan', lanPort: busyPort });
-    assert.ok(r.status !== 200 || JSON.parse(r.body).net.running === false, 'a dead child is not reported as running: ' + r.body);
+    const nt = JSON.parse(r.body).net as { running: boolean; port: number; owner: string };
+    assert.ok(r.status === 200 && nt.running === true && nt.port === busyPort && nt.owner === 'other', 'the EEM already on the port is reused: ' + r.body);
+    assert.strictEqual(spawns, 0, 'no second server is spawned on a busy port');
     await close(l.httpServer);
     await close(other);
     fs.rmSync(a.root, { recursive: true, force: true });
@@ -1330,13 +1372,37 @@ async function test(): Promise<string> {
     for (const m of (js + '\n' + html).matchAll(/'(launcher\.[A-Za-z0-9_.]*[A-Za-z0-9_])'/g)) used.add(m[1]);
     for (const m of html.matchAll(/data-i18n(?:-ph|-title|-aria)?="(launcher\.[A-Za-z0-9_.]+)"/g)) used.add(m[1]);
     for (const g of ['start']) used.add('launcher.docs.group.' + g);
-    for (const d of ['GUIDE', 'TESTERS', 'TROUBLESHOOTING', 'LAUNCHER']) used.add('launcher.doc.' + d);
+    for (const d of ['GETTING_STARTED', 'GUIDE', 'HOSTING', 'TROUBLESHOOTING', 'FAQ', 'LAUNCHER']) used.add('launcher.doc.' + d);
     for (const w of ['launcher', 'server', 'rpt']) used.add('launcher.log.' + w);
     const ph = (s: string): string => Array.from(new Set(s.match(/%\d/g) || [])).sort().join(',');
+    // Every language the app ships (launcher/src/i18n.js LANGS, generated): a third one is checked with no test change.
+    const appLangs = JSON.parse((/export const LANGS = (\[[^\]]*\]);/.exec(fs.readFileSync(path.join(__dirname, '..', 'launcher', 'src', 'i18n.js'), 'utf8')) || ['', '["en","fr"]'])[1]) as string[];
+    assert.ok(appLangs.includes('en') && appLangs.length >= 2, 'LANGS is read from the generated table');
+    // No hardcoded UI text in the page scripts: a sentence assigned to the page, given to el() or toast()
+    // without t() is a string no translation will ever reach.
+    const uiDir = path.join(__dirname, '..', 'launcher', 'src', 'ui');
+    const hard: string[] = [];
+    for (const f of ['launcher.js', 'console.js', 'serverview.js', 'identity.js', 'cmdline.js', 'kit.js']) {
+      const src = fs.readFileSync(path.join(uiDir, f), 'utf8');
+      const re = /(?:(?:textContent|title|placeholder|ariaLabel) = '[A-Za-z\u00C0-\u00FF][^']*[a-z\u00E0-\u00FF] [A-Za-z\u00C0-\u00FF][^']*'|\bel\('[a-z0-9]+', '[^']*', '[A-Z\u00C0-\u00DE][a-z\u00E0-\u00FF]+ [a-z\u00E0-\u00FF][^']*'\)|\btoast\('[A-Za-z\u00C0-\u00FF])/g;
+      for (const m of src.matchAll(re)) hard.push(f + ': ' + m[0].slice(0, 60));
+    }
+    assert.deepStrictEqual(hard, [], 'hardcoded UI text (use t()): ' + hard.join(' | '));
+    {
+      const re = /(?:(?:textContent|title|placeholder|ariaLabel) = '[A-Za-z\u00C0-\u00FF][^']*[a-z\u00E0-\u00FF] [A-Za-z\u00C0-\u00FF][^']*'|\bel\('[a-z0-9]+', '[^']*', '[A-Z\u00C0-\u00DE][a-z\u00E0-\u00FF]+ [a-z\u00E0-\u00FF][^']*'\)|\btoast\('[A-Za-z\u00C0-\u00FF])/g;
+      const bad = ["x.textContent = 'Server is down';", "el('p', 'hint', 'Pick a server first')", "toast('Jeton refusé', 'err')"];
+      const good = ["x.textContent = t('launcher.x');", "el('p', 'hint', t('launcher.y'))", "toast(t('launcher.z'), 'err')", "x.textContent = '';"];
+      for (const b of bad) assert.ok([...b.matchAll(re)].length === 1, 'the checker fires on: ' + b);
+      for (const g of good) assert.ok([...g.matchAll(re)].length === 0, 'the checker stays quiet on: ' + g);
+    }
+    // Plurals go through tn() and Intl.PluralRules: a "(s)" count in a launcher string is a missed plural.
+    const tnKeys = Object.keys(strings.en).filter((k) => k.startsWith('launcher.') && k.endsWith('.one'));
+    assert.ok(tnKeys.length >= 10, 'plural .one forms exist for the counted strings');
+    for (const k of tnKeys) for (const lang of appLangs) assert.ok(typeof strings[lang][k] === 'string' && typeof strings[lang][k.slice(0, -4)] === 'string', lang + ': ' + k + ' and its other form');
     const lacking: string[] = [];
     for (const k of used) {
       if (k.endsWith('.')) continue;
-      for (const lang of ['en', 'fr']) if (typeof strings[lang][k] !== 'string') lacking.push(lang + ':' + k);
+      for (const lang of appLangs) if (typeof strings[lang][k] !== 'string') lacking.push(lang + ':' + k);
       if (strings.en[k] && strings.fr[k] && ph(strings.en[k]) !== ph(strings.fr[k])) lacking.push('placeholders:' + k);
     }
     assert.deepStrictEqual(lacking, [], 'launcher keys missing from i18n/strings.json: ' + lacking.slice(0, 8).join(', '));
@@ -1361,6 +1427,25 @@ async function test(): Promise<string> {
       return src.slice(a, b);
     };
     const tr = (k: string, ...a: unknown[]): string => k + (a.length ? ':' + a.join('|') : '');
+
+    // --- every UI script parses: one stray character stops the whole page --------
+    // (a literal newline inside a string once left the launcher showing its French
+    // fallback markup with no tab working; the vm checks below only run slices)
+    {
+      const cp = require('child_process') as typeof import('child_process');
+      const tmpd = fs.mkdtempSync(path.join(os.tmpdir(), 'eem-uiparse-'));
+      try {
+        for (const f of fs.readdirSync(ui).filter((n: string) => n.endsWith('.js'))) {
+          const copy = path.join(tmpd, f.replace(/\.js$/, '.mjs'));
+          fs.copyFileSync(path.join(ui, f), copy);
+          const r = cp.spawnSync(process.execPath, ['--check', copy], { encoding: 'utf8' });
+          assert.strictEqual(r.status, 0, 'ui/' + f + ' parses as a module: ' + String(r.stderr).split('\n').slice(0, 4).join(' / '));
+        }
+        const bad = path.join(tmpd, 'bad.mjs');
+        fs.writeFileSync(bad, "export const x = ['a'].join('\n');\n");
+        assert.notStrictEqual(cp.spawnSync(process.execPath, ['--check', bad]).status, 0, 'the parse check fails on a broken string');
+      } finally { fs.rmSync(tmpd, { recursive: true, force: true }); }
+    }
 
     // --- structure: four primary tabs, a Help group, one server selector -------
     const navs = [...html2.matchAll(/<nav class="tabs[^"]*"[\s\S]*?<\/nav>/g)].map((m) => [...m[0].matchAll(/data-view="([a-z]+)"/g)].map((x) => x[1]));
@@ -1398,11 +1483,19 @@ async function test(): Promise<string> {
     assert.strictEqual(strings2.fr['launcher.play.started'], 'Lancement envoyé', 'the stamp says the launch was sent, not that Arma started');
     assert.strictEqual(strings2.en['launcher.play.started'], 'Launch sent');
 
+    // --- language: English unless the user chose one with the EN/FR switch ---------
+    for (const f of ['launcher.js', 'boot.js']) {
+      const src = fs.readFileSync(path.join(ui, f), 'utf8');
+      assert.ok(!/navigator\.language/.test(src), f + ' never picks the language from the browser or system locale');
+      assert.ok(/eem\.lang/.test(src), f + ' honours the saved EN/FR choice');
+    }
+    assert.ok(/<html lang="en">/.test(html2), 'index.html is English before the script runs');
+
     // --- docs: user guides only ---------------------------------------------------
     const docIdx = /const DOC_INDEX = \[([\s\S]*?)\];/.exec(js2);
     assert.ok(docIdx, 'DOC_INDEX is declared');
     const docNames = [...(docIdx ? docIdx[1] : '').matchAll(/'([A-Z_]+)'/g)].map((m) => m[1]);
-    assert.deepStrictEqual(docNames, ['GUIDE', 'TESTERS', 'TROUBLESHOOTING', 'LAUNCHER', 'TERMS', 'PRIVACY', 'TERMS_FR', 'PRIVACY_FR'], 'the in-launcher docs are the user guides plus the legal texts (docs/legal)');
+    assert.deepStrictEqual(docNames, ['GETTING_STARTED', 'GUIDE', 'HOSTING', 'TROUBLESHOOTING', 'FAQ', 'LAUNCHER', 'TERMS', 'PRIVACY', 'TERMS_FR', 'PRIVACY_FR'], 'the in-launcher docs are the user guides plus the legal texts (docs/legal)');
     for (const dev of ['PROTOCOL', 'ARCHITECTURE', '3DEN_API_AUDIT', 'REFERENCE', 'CONTRIBUTING_GUIDE']) assert.ok(docNames.indexOf(dev) < 0, dev + ' is not shown to testers');
 
     // --- the active server, in one sentence --------------------------------------
@@ -1831,7 +1924,7 @@ async function test(): Promise<string> {
     for (const [n, src] of [['console.js', csrc], ['launcher.js', lsrc2]] as [string, string][]) {
       assert.ok(!/authorColor|charCodeAt\(|--peer-' *\+|hsl\(/.test(src), n + ' derives no colour of its own');
     }
-    assert.ok(!/peerColors/.test(csrc), 'console.js reads colours only through colorFor');
+    assert.ok(!/\bpeerColors\b/.test(csrc), 'console.js reads colours only through colorFor');
     assert.ok(!/el\('b'[^;]*\.clientId\)/.test(csrc) && !/\.by \|\|/.test(csrc.replace(/colorFor\(b\.by \|\| b\.name\)/, '')), 'console.js renders no raw client id or branch author id');
     assert.ok(/displayName\(row\)/.test(csrc) && /displayName\(a\)/.test(csrc) && /byName\(b\.by\)/.test(csrc), 'feed, authors and branch authors go through displayName');
   }
@@ -1922,12 +2015,21 @@ async function test(): Promise<string> {
     const rp = await listen(rl.httpServer);
     const dc = await req(rp, 'POST', '/api/discord/open', {});
     assert.strictEqual(dc.status, 200, 'discord answers');
-    assert.deepStrictEqual(JSON.parse(dc.body), { ok: false, placeholder: true }, 'the placeholder invite is reported as such');
-    assert.strictEqual(urls.length, 0, 'the placeholder Discord URL opens NO browser, got ' + JSON.stringify(urls));
+    assert.strictEqual(JSON.parse(dc.body).ok, true, 'the real invite opens');
+    assert.deepStrictEqual(urls, ['https://discord.gg/9nv24TgwMu'], 'the Discord button opens the project invite, once, got ' + JSON.stringify(urls));
+    urls.length = 0;
     const rep = require('../launcher/src/report.ts');
-    assert.strictEqual(rep.DISCORD_URL, 'https://discord.gg/xxxx', 'the invite is the one placeholder constant');
+    assert.strictEqual(rep.DISCORD_URL, 'https://discord.gg/9nv24TgwMu', 'the invite is the one constant in report.ts');
     const ljs = fs.readFileSync(path.join(__dirname, '..', 'launcher', 'src', 'ui', 'launcher.js'), 'utf8');
     assert.ok(!/discord\.gg/.test(ljs), 'the page never carries the invite URL');
+    // "Get the mod": the Play strip button opens the EEM Workshop page through the launcher (one id, steam.ts).
+    const gw = await req(rp, 'POST', '/api/workshop/open', {});
+    assert.strictEqual(gw.status, 200, 'get-the-mod answers');
+    assert.deepStrictEqual(urls, ['https://steamcommunity.com/sharedfiles/filedetails/?id=3848662766'], 'get-the-mod opens the published item page: ' + JSON.stringify(urls));
+    urls.length = 0;
+    const hx = fs.readFileSync(path.join(__dirname, '..', 'launcher', 'src', 'ui', 'index.html'), 'utf8');
+    assert.ok(/id="btnGetMod"[^>]*data-i18n="launcher\.gs\.getMod"/.test(hx) && ljs.includes("post('/api/workshop/open'"), 'the Get-the-mod button exists and is wired');
+    assert.ok(!/3848662766/.test(ljs) && !/3848662766/.test(hx), 'the page never carries the item id');
 
     const b = await req(rp, 'POST', '/api/report/build', {});
     assert.strictEqual(b.status, 200, 'report builds, got ' + b.status + ' ' + b.body);

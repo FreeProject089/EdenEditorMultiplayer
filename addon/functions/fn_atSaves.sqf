@@ -23,22 +23,33 @@
     // AT91 - the tick: off sends nothing; outside a session it does not save.
     _tick = [] call EEM_fnc_autoSaveTick;
     ["AT91a.tickOff", (_tick == "off"), format ["tick=%1", _tick]] call EEM_fnc_atCheck;
-    _sid = call EEM_fnc_actSid;
-    profileNamespace setVariable ["EEM_autoSaveMin", 5];
-    _tick = [] call EEM_fnc_autoSaveTick;
-    profileNamespace setVariable ["EEM_autoSaveMin", _prev];
+    // AT91b / AT92a need "no session": it is set up here and every variable put back, so the
+    // verdict does not depend on what ran before (the 0.6.0 run: a fake session left by
+    // fn_atAction made both SKIP). Nothing is sent outside a session.
+    private _svNs = [];
+    isNil {
+        { _svNs pushBack [_x, missionNamespace getVariable _x]; } forEach ["EEM_sessionId", "EEM_menuSession", "EEM_joined"];
+        missionNamespace setVariable ["EEM_sessionId", ""];
+        missionNamespace setVariable ["EEM_menuSession", ""];
+        missionNamespace setVariable ["EEM_joined", false];
+        _sid = call EEM_fnc_actSid;
+        profileNamespace setVariable ["EEM_autoSaveMin", 5];
+        _tick = [] call EEM_fnc_autoSaveTick;
+        profileNamespace setVariable ["EEM_autoSaveMin", _prev];
+        _res = [createHashMap] call EEM_fnc_exportHistory;
+        { missionNamespace setVariable [(_x select 0), (_x select 1)]; } forEach _svNs;
+    };
     if (_sid == "") then {
         ["AT91b.tickNoSession", (_tick == "no-session"), format ["tick=%1", _tick]] call EEM_fnc_atCheck;
     } else {
-        ["AT91b.tickNoSession", true, format ["in session %1", _sid], "the test client is in a session, the no-session branch is not reachable"] call EEM_fnc_atCheck;
+        ["AT91b.tickNoSession", false, format ["session id still %1 with every session variable cleared", _sid]] call EEM_fnc_atCheck;
     };
 
     // AT92 - export needs a session: the answer is an error, not a silent nothing.
     if (_sid == "") then {
-        _res = [createHashMap] call EEM_fnc_exportHistory;
         ["AT92a.exportNeedsSession", ((_res getOrDefault ["ok", true]) isEqualTo false), format ["res=%1", _res]] call EEM_fnc_atCheck;
     } else {
-        ["AT92a.exportNeedsSession", true, "in a session", "the test client is in a session"] call EEM_fnc_atCheck;
+        ["AT92a.exportNeedsSession", false, format ["session id still %1 with every session variable cleared", _sid]] call EEM_fnc_atCheck;
     };
     ["AT92b.exportWritesFile", true, "needs a server and the extension: see docs/GUIDE.md manual steps", "needs a live server and the extension"] call EEM_fnc_atCheck;
 

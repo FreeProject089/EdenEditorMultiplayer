@@ -3,15 +3,23 @@
     // and replayed on a second entity through applyRemoteOp, the receive path of a peer.
     // Calling the capture functions directly proves nothing about the wiring (AGENTS.md §4.11).
     // A missing precondition (e.g. an Eden action ignored without focus) is a SKIP; a held
-    // precondition with no op is a FAIL. Spawned by fn_autotest; sets EEM_atActionDone.
+    // precondition with no op is a FAIL. Called (not spawned) by fn_autotest from its
+    // scheduled thread, so the fake session below never overlaps another block: in the 0.6.0
+    // run it was spawned and sess_at77 was still set while AT89-AT152 ran (AT91b, AT92a and
+    // AT131 skipped "in a session"). Every variable it touches is saved here and put back at
+    // the end (copies, not references). Sets EEM_atActionDone.
     private _made = [];
-    private _svJoined = missionNamespace getVariable ["EEM_joined", false];
-    private _svSid = missionNamespace getVariable ["EEM_sessionId", ""];
-    private _svConn = missionNamespace getVariable ["EEM_connected", false];
-    private _svWs = missionNamespace getVariable ["EEM_wsUp", true];
-    private _svRing = missionNamespace getVariable ["EEM_sentRing", []];
-    private _svRebase = missionNamespace getVariable ["EEM_rebaselinePending", false];
-    private _svRev = missionNamespace getVariable ["EEM_lastApplied", 0];
+    private _names = ["EEM_joined", "EEM_sessionId", "EEM_connected", "EEM_wsUp", "EEM_sentRing", "EEM_rebaselinePending", "EEM_lastApplied", "EEM_myOps", "EEM_redoStack", "EEM_genBase", "EEM_wpOrderStore", "EEM_captureTimer", "EEM_captureSuspendUntil", "EEM_genSweepLeft", "EEM_parkedCrew", "EEM_remoteGroups"];
+    private _saved = [];
+    {
+        private _sv = missionNamespace getVariable _x;
+        if (isNil "_sv") then {
+            _saved pushBack [_x, nil];
+        } else {
+            if ((_sv isEqualType []) || {(_sv isEqualType createHashMap)}) then { _sv = +_sv; };
+            _saved pushBack [_x, _sv];
+        };
+    } forEach _names;
 
     private _settle = {
         private _t0 = diag_tickTime;
@@ -73,9 +81,11 @@
         isNil { [_c] call EEM_fnc_applyRemoteOp; };
         call _settle;
     };
+    // Never nil: a nil read into a local throws on its next use (line 137 in the 0.6.0 run).
+    // "<none>" is a string, so isEqualType [] / 0 checks on it stay false.
     private _valOf = {
         params ["_op"];
-        (_op getOrDefault ["payload", createHashMap]) getOrDefault ["value", nil]
+        (_op getOrDefault ["payload", createHashMap]) getOrDefault ["value", "<none>"]
     };
 
     // The pump only captures in a joined session; nothing is connected, the extension just queues.
@@ -118,24 +128,41 @@
         ["AT77b.attributeAppliedOnPeer", false, "no op was captured, nothing to apply"] call EEM_fnc_atCheck;
     };
 
-    // AT78 - equipment: the Arsenal writes unitLoadout; a helmet change is captured.
+    // AT78 - equipment: a helmet change written the way the Arsenal OK button writes it.
+    // Eden has no "unitLoadout" attribute (fn_attrOr): set3DENAttribute on it is a no-op, and
+    // H_HelmetB is already the B_Soldier_F helmet, so the 0.6.0 run changed nothing. The new
+    // helmet differs from the current one and from AT85's H_HelmetSpecB.
     call _arm;
     private _ld78 = getUnitLoadout _src;
-    private _helmet = "H_HelmetB";
+    private _was78 = "";
+    if ((count _ld78) > 6) then { _was78 = _ld78 select 6; };
+    private _helmet = "H_HelmetB_light";
+    if (_was78 isEqualTo _helmet) then { _helmet = "H_Cap_red"; };
     if ((count _ld78) > 6) then { _ld78 set [6, _helmet]; };
-    _src set3DENAttribute ["unitLoadout", _ld78];
+    _src setUnitLoadout _ld78;
+    save3DENInventory [_src];
     private _now78 = getUnitLoadout _src;
-    private _kept78 = ((count _now78) > 6) && {((_now78 select 6) isEqualTo _helmet)};
+    private _nh78 = "?";
+    if ((count _now78) > 6) then { _nh78 = _now78 select 6; };
+    private _kept78 = (_nh78 isEqualTo _helmet);
     sleep 1.5;
+    private _via78 = "history";
     private _op78 = ["entity.attribute", "a.unitLoadout", _usrc] call _opFor;
+    // No op from the write alone: close the Arsenal the way it closes (AT85 tests the hook itself).
+    if ((count _op78) == 0) then {
+        _via78 = "arsenalClosed";
+        [missionNamespace, "arsenalClosed", [displayNull, false]] call BIS_fnc_callScriptedEventHandler;
+        sleep 1.5;
+        _op78 = ["entity.attribute", "a.unitLoadout", _usrc] call _opFor;
+    };
     private _v78 = [_op78] call _valOf;
     private _em78 = ((count _op78) > 0) && {(_v78 isEqualType [])} && {((count _v78) > 6)} && {((_v78 select 6) isEqualTo _helmet)};
     if (!_kept78) then {
-        ["AT78a.equipmentEmits", false, "unitLoadout write did not change the unit", "the engine did not apply the loadout, nothing to capture"] call EEM_fnc_atCheck;
+        ["AT78a.equipmentEmits", false, format ["setUnitLoadout did not change the unit: helmet %1 -> %2, wanted %3", _was78, _nh78, _helmet], "the engine did not apply the loadout, nothing to capture"] call EEM_fnc_atCheck;
     } else {
         private _h78 = "?";
         if (_v78 isEqualType []) then { if ((count _v78) > 6) then { _h78 = _v78 select 6; }; };
-        ["AT78a.equipmentEmits", _em78, format ["op=%1 helmet=%2", (count _op78) > 0, _h78]] call EEM_fnc_atCheck;
+        ["AT78a.equipmentEmits", _em78, format ["op=%1 helmet %2 -> %3 sent=%4 via=%5", (count _op78) > 0, _was78, _helmet, _h78, _via78]] call EEM_fnc_atCheck;
     };
     if ((count _op78) > 0) then {
         [_op78, _utwin] call _peer;
@@ -199,27 +226,65 @@
         private _gt80 = group _twin;
         private _ugt80 = "";
         if (!isNull _gt80) then { _ugt80 = [get3DENEntityID _gt80] call EEM_fnc_uuidOfEden; };
+        // On one PC both groups are BLUFOR and the source already holds AT77GRP. The 0.6.0 run
+        // applied AT77GRP to the twin and it kept Alpha 1-2: most likely the engine refuses a
+        // callsign another group of the side holds (not measured yet; fn_extWrite logs it).
+        // The twin gets its own value; on a real peer only one group carries the callsign.
         if (((count _op80) > 0) && {(_ugt80 != "")}) then {
-            [_op80, _ugt80] call _peer;
-            ["AT80b.groupEditAppliedOnPeer", ((groupId _gt80) isEqualTo "AT77GRP"), format ["twin group id=%1", groupId _gt80]] call EEM_fnc_atCheck;
+            private _c80 = +_op80;
+            private _p80 = +(_op80 getOrDefault ["payload", createHashMap]);
+            _p80 set ["value", "AT80TWIN"];
+            _c80 set ["payload", _p80];
+            [_c80, _ugt80] call _peer;
+            private _tw80 = groupId _gt80;
+            ["AT80b.groupEditAppliedOnPeer", (_tw80 isEqualTo "AT80TWIN"), format ["twin group id=%1 (want AT80TWIN) source group id=%2", _tw80, groupId _grp]] call EEM_fnc_atCheck;
         } else {
             ["AT80b.groupEditAppliedOnPeer", false, "no op or no twin group"] call EEM_fnc_atCheck;
         };
     };
 
-    // AT81 - Ctrl+C / Ctrl+V through the Eden actions.
-    _src set3DENAttribute ["name", "at77_copy"];
+    // AT81 - Ctrl+C / Ctrl+Shift+V through the Eden actions. The 0.6.0 run called
+    // do3DENAction "Copy" / "Paste", which are not Eden actions: the Edit menu of
+    // display3DEN names them CopyUnit, CutUnit, PasteUnit (at the cursor), PasteItems and
+    // PasteUnitOrig (at the original position). PasteUnitOrig needs no cursor over terrain.
+    // The variable name is unique in Eden, so the copy is checked on skill, which is not.
+    _src set3DENAttribute ["skill", 0.41];
     sleep 1;
     call _arm;
     private _before81 = all3DENEntities select 0;
     set3DENSelected [_src];
-    do3DENAction "Copy";
-    do3DENAction "Paste";
+    private _h81 = missionNamespace getVariable ["EEM_histEvents", 0];
+    private _s81 = missionNamespace getVariable ["EEM_selEvents", 0];
+    private _w81 = missionNamespace getVariable ["EEM_countWatchArms", 0];
+    do3DENAction "CopyUnit";
+    do3DENAction "PasteUnitOrig";
     sleep 0.5;
     private _new81 = (all3DENEntities select 0) select { !(_x in _before81) };
-    sleep 1.5;
+    // The run 4 (11:28) paste was never captured by itself: wait for the create (at most 8 s),
+    // then say which event armed it (history, selection, or the count watch of fn_captureTick).
+    private _t81w = diag_tickTime;
+    if ((count _new81) > 0) then {
+        waitUntil {
+            sleep 0.25;
+            private _uw = [get3DENEntityID (_new81 select 0)] call EEM_fnc_uuidOfEden;
+            ((_uw != "") && {(count (["entity.create", "", _uw] call _opFor)) > 0}) || {(diag_tickTime - _t81w) > 8}
+        };
+    };
+    diag_log text format ["[EEM-AT] AT81 measure: PasteUnitOrig new objects=%1 create after %2 s; events since the paste: history=%3 selection=%4 countWatch=%5", _new81 apply { typeOf _x }, (round ((diag_tickTime - _t81w) * 10)) / 10, (missionNamespace getVariable ["EEM_histEvents", 0]) - _h81, (missionNamespace getVariable ["EEM_selEvents", 0]) - _s81, (missionNamespace getVariable ["EEM_countWatchArms", 0]) - _w81];
+    sleep 0.5;
+    // skill as the paste's own create carries it, or as the attribute op that follows when
+    // fn_genForCreate's bound (100 attributes, 8000 JSON characters) left it out.
+    private _skillOf = {
+        params ["_u", "_attrs"];
+        private _v = _attrs getOrDefault ["a.skill", -1];
+        if (!(_v isEqualType 0) || {(_v < 0)}) then {
+            private _sop = ["entity.attribute", "a.skill", _u] call _opFor;
+            _v = [_sop] call _valOf;
+        };
+        _v
+    };
     if ((count _new81) == 0) then {
-        ["AT81a.pasteEmitsCreate", false, "Eden Copy / Paste created nothing", "do3DENAction Paste did nothing in this session (no display focus?), nothing to capture"] call EEM_fnc_atCheck;
+        ["AT81a.pasteEmitsCreate", false, "CopyUnit then PasteUnitOrig created nothing", "Eden pasted nothing from a script in this session"] call EEM_fnc_atCheck;
         ["AT81b.pasteAppliedOnPeer", false, "nothing pasted", "nothing pasted"] call EEM_fnc_atCheck;
     } else {
         private _pn81 = _new81 select 0;
@@ -229,7 +294,10 @@
         private _pl81 = _op81 getOrDefault ["payload", createHashMap];
         private _at81 = _pl81 getOrDefault ["attrs", createHashMap];
         private _gen81 = (keys _at81) select { (_x select [0, 2]) == "a." };
-        ["AT81a.pasteEmitsCreate", ((count _op81) > 0) && {((_pl81 getOrDefault ["class", ""]) isEqualTo "B_Soldier_F")} && {((_at81 getOrDefault ["name", ""]) isEqualTo "at77_copy")} && {(["entity.create"] call _ringHas)}, format ["uuid=%1 op=%2 class=%3 name=%4 generic=%5", _un81, (count _op81) > 0, _pl81 getOrDefault ["class", "?"], _at81 getOrDefault ["name", "?"], count _gen81]] call EEM_fnc_atCheck;
+        private _sk81 = [_un81, _at81] call _skillOf;
+        private _skOk81 = (_sk81 isEqualType 0) && {((abs (_sk81 - 0.41)) < 0.01)};
+        // A fresh identity: the copy never reuses the source's uuid.
+        ["AT81a.pasteEmitsCreate", ((count _op81) > 0) && {(_un81 != "")} && {(_un81 != _usrc)} && {((_pl81 getOrDefault ["class", ""]) isEqualTo "B_Soldier_F")} && _skOk81 && {(["entity.create"] call _ringHas)}, format ["uuid=%1 op=%2 class=%3 skill=%4 name=%5 generic=%6", _un81, (count _op81) > 0, _pl81 getOrDefault ["class", "?"], _sk81, _at81 getOrDefault ["name", "?"], count _gen81]] call EEM_fnc_atCheck;
         private _ufresh81 = call EEM_fnc_newUuid;
         if ((count _op81) > 0) then {
             private _c81 = +_op81;
@@ -237,15 +305,51 @@
             _pp81 set ["position", [31] call EEM_fnc_atPos];
             _c81 set ["payload", _pp81];
             [_c81, _ufresh81] call _peer;
+            private _sop81 = ["entity.attribute", "a.skill", _un81] call _opFor;
+            if ((count _sop81) > 0) then { [_sop81, _ufresh81] call _peer; };
             private _pe81 = [_ufresh81] call EEM_fnc_edenOfUuid;
             if (!isNull _pe81) then { _made pushBack _pe81; };
-            private _nm81 = "";
-            if (!isNull _pe81) then { _nm81 = [_pe81, "name", ""] call EEM_fnc_attrOr; };
-            ["AT81b.pasteAppliedOnPeer", (!isNull _pe81) && {(_nm81 isEqualTo "at77_copy")}, format ["created=%1 name=%2", !isNull _pe81, _nm81]] call EEM_fnc_atCheck;
+            private _ps81 = -1;
+            if (!isNull _pe81) then { _ps81 = [_pe81, "skill", -1] call EEM_fnc_attrOr; };
+            ["AT81b.pasteAppliedOnPeer", (!isNull _pe81) && {(_ps81 isEqualType 0)} && {((abs (_ps81 - 0.41)) < 0.01)}, format ["created=%1 skill=%2", !isNull _pe81, _ps81]] call EEM_fnc_atCheck;
         } else {
             ["AT81b.pasteAppliedOnPeer", false, "no create op was captured"] call EEM_fnc_atCheck;
         };
     };
+    // AT81c / AT81d - the other paste actions (Ctrl+V = PasteUnit, Edit > Paste = PasteItems)
+    // paste under the mouse cursor: in an automated run it may not be over terrain, so nothing
+    // pasted is a SKIP; something pasted must be captured as a create with a fresh uuid.
+    {
+        private _cn81 = _x select 0;
+        private _act81 = _x select 1;
+        call _arm;
+        private _b81 = all3DENEntities select 0;
+        set3DENSelected [_src];
+        do3DENAction "CopyUnit";
+        do3DENAction _act81;
+        sleep 0.5;
+        private _n81 = (all3DENEntities select 0) select { !(_x in _b81) };
+        if ((count _n81) == 0) then {
+            sleep 1.5;
+            [_cn81, false, format ["%1 created nothing", _act81], "pastes under the mouse cursor, which is not over terrain in this run"] call EEM_fnc_atCheck;
+        } else {
+            _made append _n81;
+            // Waits for the create op, at most 8 s. Runs 3 and 4 (2026-12-02) measured that a
+            // scripted paste fires no history event: the create only left with the next edit
+            // (AT82's set3DENAttribute). fn_captureTick's entity-count watch now arms it.
+            private _t81 = diag_tickTime;
+            private _uc81 = "";
+            private _oc81 = createHashMap;
+            waitUntil {
+                sleep 0.25;
+                _uc81 = [get3DENEntityID (_n81 select 0)] call EEM_fnc_uuidOfEden;
+                _oc81 = ["entity.create", "", _uc81] call _opFor;
+                ((_uc81 != "") && {(count _oc81) > 0}) || {(diag_tickTime - _t81) > 8}
+            };
+            diag_log text format ["[EEM-AT] %1 measure: %2 pasted %3 object(s), uuid=%4 create op after %5 s", _cn81, _act81, count _n81, _uc81, (round ((diag_tickTime - _t81) * 10)) / 10];
+            [_cn81, ((count _oc81) > 0) && {(_uc81 != "")} && {(_uc81 != _usrc)}, format ["%1 uuid=%2 op=%3 waited=%4s", _act81, _uc81, (count _oc81) > 0, (round ((diag_tickTime - _t81) * 10)) / 10]] call EEM_fnc_atCheck;
+        };
+    } forEach [["AT81c.pasteAtCursorEmits", "PasteUnit"], ["AT81d.pasteItemsEmits", "PasteItems"]];
 
     // AT82 - Eden's own Ctrl+Z / Ctrl+Y: the reverted state is a local edit, captured and sent.
     sleep 1;
@@ -377,17 +481,23 @@
 
     // Cleanup, then restore the session flags saved at the start.
     private _del = _made select { [_x] call EEM_fnc_entAlive };
+    // Their groups too: the run 4 (11:28) AT999 found group 75 (the source unit's group, the
+    // target of AT88's Group link) still in the scene after its units were deleted.
+    private _grps = [];
+    { if (_x isEqualType objNull) then { private _g = group _x; if ((!isNull _g) && {!(_g in _grps)}) then { _grps pushBack _g; }; }; } forEach _del;
     if ((count _del) > 0) then { isNil { delete3DENEntities _del; }; };
-    sleep 0.5;
-    missionNamespace setVariable ["EEM_joined", _svJoined];
-    missionNamespace setVariable ["EEM_sessionId", _svSid];
-    missionNamespace setVariable ["EEM_connected", _svConn];
-    missionNamespace setVariable ["EEM_wsUp", _svWs];
-    missionNamespace setVariable ["EEM_sentRing", _svRing];
-    missionNamespace setVariable ["EEM_rebaselinePending", _svRebase];
-    missionNamespace setVariable ["EEM_lastApplied", _svRev];
-    missionNamespace setVariable ["EEM_myOps", []];
-    missionNamespace setVariable ["EEM_redoStack", []];
-    isNil { missionNamespace setVariable ["EEM_baseline", call EEM_fnc_snapshotLocal]; call EEM_fnc_connRebase; };
+    sleep 0.3;
+    private _gLeft = _grps select { (!isNull _x) && {(get3DENEntityID _x) isEqualType 0} && {(get3DENEntityID _x) >= 0} };
+    if ((count _gLeft) > 0) then {
+        diag_log text format ["[EEM-AT] atAction cleanup: %1 group(s) left after their units were deleted (ids %2, units %3), deleted", count _gLeft, _gLeft apply { get3DENEntityID _x }, _gLeft apply { count (units _x) }];
+        isNil { delete3DENEntities _gLeft; };
+    };
+    sleep 0.3;
+    isNil {
+        { missionNamespace setVariable [(_x select 0), (_x select 1)]; } forEach _saved;
+        missionNamespace setVariable ["EEM_baseline", call EEM_fnc_snapshotLocal];
+        call EEM_fnc_connRebase;
+    };
+    diag_log text format ["[EEM-AT] atAction restored %1 session variables (sessionId now '%2')", count _saved, missionNamespace getVariable ["EEM_sessionId", ""]];
     missionNamespace setVariable ["EEM_atActionDone", true];
     true

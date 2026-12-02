@@ -84,6 +84,19 @@
         private _okReg98 = ((count _uu98) == 3);
         { if (_x == "") then { _okReg98 = false; }; } forEach _uu98;
         ["AT98a.wpOrderRead", _okReg98, format ["route=%1 raw ids=%2", _uu98, _w98]] call EEM_fnc_atCheck;
+        // Measurement for the lead: per waypoint, in all3DENEntities enumeration order, the
+        // uuid, the [group, index] index and the "order" attribute.
+        private _meas98 = {
+            params ["_tag"];
+            private _rows = [];
+            {
+                if ((_x isEqualType []) && {((count _x) == 2)} && {((_x select 0) isEqualTo _g98)}) then {
+                    _rows pushBack [([(get3DENEntityID _x)] call EEM_fnc_uuidOfEden), (_x select 1), ([_x, "order", "?"] call EEM_fnc_attrOr)];
+                };
+            } forEach (all3DENEntities select 4);
+            diag_log text format ["[EEM-AT] AT98 measure %1: [uuid, pairIndex, order] in enumeration order = %2", _tag, _rows];
+        };
+        ["before"] call _meas98;
         if (_okReg98) then {
             private _first98 = _uu98 select 0;
             private _mid98 = _uu98 select 1;
@@ -95,28 +108,66 @@
             { _after98 pushBack (_x select 0); } forEach ([_g98] call EEM_fnc_wpOrder);
             private _posB98 = [([_last98] call EEM_fnc_edenAny), "position", []] call EEM_fnc_attrOr;
             private _alive98 = ([([_first98] call EEM_fnc_edenAny)] call EEM_fnc_entAlive) && {([([_mid98] call EEM_fnc_edenAny)] call EEM_fnc_entAlive)} && {([([_last98] call EEM_fnc_edenAny)] call EEM_fnc_entAlive)};
-            ["AT98b.wpInsertAtHead", (_after98 isEqualTo [_last98, _first98, _mid98]) && _alive98, format ["want=%1 got=%2 result=%3 alive=%4", [_last98, _first98, _mid98], _after98, _res98, _alive98], "the engine does not order waypoints as wpOrder reads them (the read-back guard fired): see the wpEnsureRank lines"] call _chkIf;
+            ["after head"] call _meas98;
+            // A FAIL, not a SKIP: the reorder primitive ("order", then the rebuild) is the
+            // product's, and AT98d/e below mean nothing without it.
+            ["AT98b.wpInsertAtHead", (_res98 isEqualTo true) && {(_after98 isEqualTo [_last98, _first98, _mid98])} && _alive98, format ["want=%1 got=%2 result=%3 alive=%4", [_last98, _first98, _mid98], _after98, _res98, _alive98]] call EEM_fnc_atCheck;
             ["AT98c.wpKeepsPosition", (_pos98 isEqualType []) && {(_pos98 isEqualTo _posB98)}, format ["before=%1 after=%2", _pos98, _posB98]] call EEM_fnc_atCheck;
             private _res98b = false;
             isNil { _res98b = [_last98, 2] call EEM_fnc_wpEnsureRank; };
             private _after98b = [];
             { _after98b pushBack (_x select 0); } forEach ([_g98] call EEM_fnc_wpOrder);
-            ["AT98d.wpMoveLater", (_after98b isEqualTo [_first98, _mid98, _last98]), format ["want=%1 got=%2 result=%3", [_first98, _mid98, _last98], _after98b, _res98b], "the engine does not order waypoints as wpOrder reads them: see the wpEnsureRank lines"] call _chkIf;
+            ["after later"] call _meas98;
+            // Only meaningful after a real move from the head (AT98b): the 0.6.0 run passed it
+            // with the reorder switched off and nothing moved.
+            if (_res98 isEqualTo true) then {
+                ["AT98d.wpMoveLater", (_res98b isEqualTo true) && {(_after98b isEqualTo [_first98, _mid98, _last98])}, format ["want=%1 got=%2 result=%3", [_first98, _mid98, _last98], _after98b, _res98b]] call EEM_fnc_atCheck;
+            } else {
+                ["AT98d.wpMoveLater", false, format ["got=%1 result=%2", _after98b, _res98b], "AT98b did not reorder, so there is nothing to move back"] call EEM_fnc_atCheck;
+            };
             // No echo: a reorder done by a remote apply is adopted; a second pass sees nothing.
             private _ops98 = [] call EEM_fnc_wpOrderOps;
-            ["AT98e.wpNoEcho", ((count _ops98) == 0), format ["ops after a rebuild=%1", count _ops98]] call EEM_fnc_atCheck;
+            if ((_res98 isEqualTo true) || {(_res98b isEqualTo true)}) then {
+                ["AT98e.wpNoEcho", ((count _ops98) == 0), format ["ops after a reorder=%1", count _ops98]] call EEM_fnc_atCheck;
+            } else {
+                ["AT98e.wpNoEcho", false, format ["ops=%1", count _ops98], "no reorder happened, an echo cannot be judged"] call EEM_fnc_atCheck;
+            };
+            // A local reorder through Eden's own "order" attribute is detected and sent as
+            // wpIndex ops (what the Attributes dialog Order combo does).
+            ["sync"] call EEM_fnc_wpOrderOps;
+            private _wl98 = [_last98] call EEM_fnc_edenAny;
+            private _ov98 = [_wl98, "order", "?"] call EEM_fnc_attrOr;
+            private _of98 = [([_first98] call EEM_fnc_edenAny), "order", "?"] call EEM_fnc_attrOr;
+            if ((_ov98 isEqualType 0) && {(_of98 isEqualType 0)} && {([_wl98] call EEM_fnc_entAlive)}) then {
+                _wl98 set3DENAttribute ["order", _of98];
+                private _ops98h = [] call EEM_fnc_wpOrderOps;
+                private _hit98h = false;
+                {
+                    if (((_x getOrDefault ["entityId", ""]) isEqualTo _last98) && {(((_x getOrDefault ["payload", createHashMap]) getOrDefault ["wpIndex", -1]) isEqualTo 0)}) then { _hit98h = true; };
+                } forEach _ops98h;
+                ["AT98h.localOrderEmits", _hit98h, format ["order %1 -> %2 ops=%3", _ov98, _of98, count _ops98h]] call EEM_fnc_atCheck;
+                ["after local"] call _meas98;
+            } else {
+                ["AT98h.localOrderEmits", false, format ["order values last=%1 first=%2", _ov98, _of98], "the order attribute is not readable as a number here"] call EEM_fnc_atCheck;
+            };
             // A delete closes the gap and is not a reorder.
             private _del98 = [_mid98] call EEM_fnc_edenAny;
             if ([_del98] call EEM_fnc_entAlive) then { delete3DENEntities [_del98]; };
             private _ops98b = [] call EEM_fnc_wpOrderOps;
             ["AT98f.wpDeleteIsNotReorder", ((count _ops98b) == 0), format ["ops after a delete=%1", count _ops98b]] call EEM_fnc_atCheck;
-            // The dense rank of the last of the two waypoints that are left.
-            private _lw98 = [_last98] call EEM_fnc_edenAny;
+            // The dense rank of the last of the two waypoints that are left (AT98h may have
+            // put another one first, so the last one is read from the route).
+            private _left98 = [_g98] call EEM_fnc_wpOrder;
+            private _lu98 = "";
+            if ((count _left98) > 0) then { _lu98 = (_left98 select ((count _left98) - 1)) select 0; };
+            private _lw98 = [_lu98] call EEM_fnc_edenAny;
             private _ri98 = -2;
             if ([_lw98] call EEM_fnc_entAlive) then { _ri98 = [_lw98] call EEM_fnc_wpRouteIndex; };
-            ["AT98g.wpRouteIndexRank", (_ri98 isEqualTo 1), format ["rank of the last of two waypoints=%1", _ri98], "the rank of a waypoint was not read as 1"] call _chkIf;
+            ["AT98g.wpRouteIndexRank", (_ri98 isEqualTo 1) && {((count _left98) == 2)}, format ["rank of the last of %2 waypoints=%1", _ri98, count _left98], "the rank of a waypoint was not read as 1"] call _chkIf;
         };
-        { private _de98 = get3DENEntity _x; if (!isNil "_de98") then { delete3DENEntities [_de98]; }; } forEach _w98;
+        // Every waypoint of the test group, rebuilt ones included (new Eden ids).
+        private _wl98c = (all3DENEntities select 4) select { (_x isEqualType []) && {((count _x) == 2)} && {((_x select 0) isEqualTo _g98)} };
+        if ((count _wl98c) > 0) then { delete3DENEntities _wl98c; };
         missionNamespace setVariable ["EEM_wpRebuild", true];
     };
     if (!isNil "_u98") then { if (_u98 isEqualType objNull) then { if (!isNull _u98) then { delete3DENEntities [_u98]; }; }; };
@@ -125,10 +176,13 @@
     // accepted seat reads back. SKIP if the engine will not seat an Eden unit.
     private _p99 = [99] call EEM_fnc_atPos;
     private _man99 = create3DENEntity ["Object", "B_Soldier_F", _p99];
-    private _veh99 = create3DENEntity ["Object", "B_MRAP_01_F", [(_p99 select 0) + 8, (_p99 select 1), 0]];
+    // Empty (4th argument): the 0.6.0 run created it with a driver of its own, so
+    // moveInDriver measured a taken seat, not the engine.
+    private _veh99 = create3DENEntity ["Object", "B_MRAP_01_F", [(_p99 select 0) + 8, (_p99 select 1), 0], true];
     if ((isNil "_man99") || {isNil "_veh99"}) then {
         ["AT99.crew", false, "the soldier or the vehicle was not created", "this build did not create the test soldier / vehicle"] call EEM_fnc_atCheck;
     } else {
+        diag_log text format ["[EEM-AT] AT99 measure: fullCrew of the empty test vehicle = %1", (fullCrew [_veh99, "", true]) apply { [(_x select 1), (_x select 2), (_x select 3), !isNull (_x select 0)] }];
         call EEM_fnc_snapshotLocal;
         private _mu99 = [(get3DENEntityID _man99)] call EEM_fnc_uuidOfEden;
         private _vu99 = [(get3DENEntityID _veh99)] call EEM_fnc_uuidOfEden;
@@ -156,8 +210,45 @@
             isNil { _ro = [_man99, ["", "", -1, ""]] call EEM_fnc_crewApply; };
             ["AT99f.crewOut", (_ro isEqualTo true) && {(([_man99] call EEM_fnc_crewRead) isEqualTo [])}, format ["taken out=%1", _ro]] call EEM_fnc_atCheck;
         } else {
-            ["AT99d.crewSeated", false, format ["moveInDriver did not seat the unit, read back=%1 mu=%2 vu=%3", _rb, _mu99, _vu99], "Eden does not seat an editor unit with moveInDriver: the crew attribute cannot be applied by this route, see the crewApply lines"] call EEM_fnc_atCheck;
+            // A FAIL now: the seat is free, so a refusal is the engine's answer to moveInDriver
+            // on an editor unit, which is the product's only crew route.
+            ["AT99d.crewSeated", false, format ["moveInDriver did not seat the unit in a free driver seat, read back=%1 mu=%2 vu=%3", _rb, _mu99, _vu99]] call EEM_fnc_atCheck;
         };
+        // AT99g: a vehicle created by a remote op comes without a crew of its own (the
+        // sender's crew arrives as its own units), and no unregistered unit is left behind.
+        private _ug99 = call EEM_fnc_newUuid;
+        private _pg99 = createHashMapFromArray [["kind", "Object"], ["class", "B_MRAP_01_F"], ["position", [(_p99 select 0) + 16, (_p99 select 1), 0]], ["attrs", createHashMap]];
+        private _objs0 = count (all3DENEntities select 0);
+        isNil { [_ug99, _pg99] call EEM_fnc_applyCreate; };
+        private _rv99 = [_ug99] call EEM_fnc_edenAny;
+        private _cr99 = -1;
+        if ([_rv99] call EEM_fnc_entAlive) then { _cr99 = count (crew _rv99); };
+        private _objs1 = count (all3DENEntities select 0);
+        ["AT99g.remoteVehicleNoOwnCrew", (_cr99 == 0) && {(_objs1 == (_objs0 + 1))}, format ["crew=%1 objects %2 -> %3", _cr99, _objs0, _objs1]] call EEM_fnc_atCheck;
+        // AT99h: a seat held by a crew unit Eden added on its own is freed for the sender's unit.
+        if ((_cr99 == 0) && {([_man99] call EEM_fnc_entAlive)}) then {
+            private _ph99 = create3DENEntity ["Object", "B_MRAP_01_F", [(_p99 select 0) + 24, (_p99 select 1), 0]];
+            private _hasDrv99 = false;
+            if (!isNil "_ph99") then { { if (((toLower (_x select 1)) == "driver") && {!isNull (_x select 0)}) then { _hasDrv99 = true; }; } forEach (fullCrew [_ph99, "", true]); };
+            if (_hasDrv99) then {
+                private _uph99 = call EEM_fnc_newUuid;
+                isNil { [_uph99, (get3DENEntityID _ph99)] call EEM_fnc_registerEntity; };
+                private _rh99 = false;
+                isNil { _rh99 = [_man99, [_uph99, "driver", -1, ""]] call EEM_fnc_crewApply; };
+                [_uph99] call EEM_fnc_forgetEntity;
+                ["AT99h.takenSeatFreed", (_rh99 isEqualTo true) && {(((fullCrew [_ph99, "driver", false]) apply { _x select 0 }) isEqualTo [_man99])}, format ["result=%1 driver=%2", _rh99, (fullCrew [_ph99, "driver", false]) apply { _x select 0 }], "moveInDriver does not seat an editor unit (see AT99d)"] call _chkIf;
+            } else {
+                ["AT99h.takenSeatFreed", false, "the crewed test vehicle came without a driver", "Eden placed this vehicle without a crew here"] call EEM_fnc_atCheck;
+            };
+            if (!isNil "_ph99") then {
+                private _phc99 = (crew _ph99) select { !(_x isEqualTo _man99) };
+                if ((count _phc99) > 0) then { delete3DENEntities _phc99; };
+                if ([_man99] call EEM_fnc_entAlive) then { moveOut _man99; };
+                delete3DENEntities [_ph99];
+            };
+        };
+        if ([_rv99] call EEM_fnc_entAlive) then { delete3DENEntities [_rv99]; };
+        [_ug99] call EEM_fnc_forgetEntity;
     };
     if (!isNil "_man99") then { if (_man99 isEqualType objNull) then { delete3DENEntities [_man99]; }; };
     if (!isNil "_veh99") then { if (_veh99 isEqualType objNull) then { delete3DENEntities [_veh99]; }; };
@@ -227,4 +318,9 @@
     [] call EEM_fnc_atLaunch;
     [] call EEM_fnc_atReview;
     [] call EEM_fnc_atDigest;
+    [] call EEM_fnc_atSyncGaps;
+    // Unscheduled: the frame pump's capture must not run between an engine change and the
+    // capture the case inspects (it would send the test layer / comment, and the case would miss it).
+    isNil { [] call EEM_fnc_atLayers; };
+    [] call EEM_fnc_atUi;
     true

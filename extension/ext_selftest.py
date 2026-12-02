@@ -555,5 +555,11 @@ check('manifest bomb: peak memory growth stays small', grow < 150, '%d MiB' % gr
 
 call('disconnect')
 stop.set()
+# Hosting layer (server attach / next port, tunnel.*, hosting.*): its own process, temp LOCALAPPDATA, fake children.
+import subprocess as _sp
+hp_ = _sp.run([sys.executable, os.path.join(HERE, 'hosting_selftest.py'), os.path.abspath(DLL)], capture_output=True, text=True, timeout=600)
+for ln in hp_.stdout.splitlines():
+    if ln.startswith(('FAIL', 'SKIP')): print('hosting: ' + ln)
+check('hosting_selftest.py passes', hp_.returncode == 0, hp_.stdout[-400:] + hp_.stderr[-400:])
 print('RESULT', 'OK' if ok else 'FAILED')
 sys.exit(0 if ok else 1)

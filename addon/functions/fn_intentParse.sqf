@@ -44,12 +44,13 @@
     _w = [_w, 40, _alnum + "_"] call EEM_fnc_intentClean;
     if (_w != "") then { _out set ["world", _w]; };
     private _role = _j getOrDefault ["role", ""];
-    if (!(_role in ["host", "join", "solo"])) then { _role = ""; };
+    if (!(_role in ["host", "join", "solo", "server"])) then { _role = ""; };
     if ((_role == "") && {(_sid != "") || {_code != ""}}) then { _role = "join"; };
     if (_role == "") then { _role = "host"; };
     _out set ["role", _role];
-    private _ae = _j getOrDefault ["autoEden", true];
-    _out set ["autoEden", !(_ae isEqualTo false)];
+    // Off unless the launcher explicitly asks: the launcher writes false by default.
+    private _ae = _j getOrDefault ["autoEden", false];
+    _out set ["autoEden", (_ae isEqualTo true)];
     private _ti = _j getOrDefault ["title", ""];
     if (!(_ti isEqualType "")) then { _ti = ""; };
     if ((count _ti) <= 48) then { _out set ["title", _ti]; };
@@ -59,5 +60,6 @@
     private _mp = _j getOrDefault ["maxPlayers", 8];
     if (!(_mp isEqualType 0)) then { _mp = 8; };
     _out set ["maxPlayers", _mp];
-    diag_log text format ["[EEM] intent: role=%1 server=%2 session=%3 code=%4 world=%5 autoEden=%6 password=%7", _role, _out getOrDefault ["serverUrl", "(none)"], _sid, _code != "", _w, _out getOrDefault ["autoEden", true], (count _pw) > 0];
+    private _lg = _j getOrDefault ["lang", ""]; if (!(_lg isEqualType "")) then { _lg = ""; }; if ((_lg != "") && {!(_lg in (([] call EEM_fnc_langList) apply { _x select 0 }))}) then { diag_log text format ["[EEM] intent: unknown lang %1 ignored (follow the game)", _lg]; _lg = ""; }; _out set ["lang", _lg];
+    diag_log text format ["[EEM] intent: role=%1 server=%2 session=%3 code=%4 world=%5 autoEden=%6 password=%7", _role, _out getOrDefault ["serverUrl", "(none)"], _sid, _code != "", _w, _out getOrDefault ["autoEden", false], (count _pw) > 0];
     _out

@@ -10,6 +10,7 @@
     // A join snapshot that has not been applied yet is not a local edit either.
     private _rsp = missionNamespace getVariable ["EEM_restorePending", nil];
     private _ready = ((isNil "_rsp") && {is3DEN} && {(missionNamespace getVariable ["EEM_joined", false])} && {!((missionNamespace getVariable ["EEM_detached", false]) isEqualTo true)} && {!(missionNamespace getVariable ["EEM_rebaselinePending", false])} && {!(canSuspend)});
+    if (_ready && {(call EEM_fnc_missionHold)}) then { _ready = false; };
     if (_due && {_ready}) then {
         if ((!(call EEM_fnc_applyBusy)) && {(_now >= (missionNamespace getVariable ["EEM_captureSuspendUntil", 0]))}) then {
             missionNamespace setVariable ["EEM_missionPollAt", _now];

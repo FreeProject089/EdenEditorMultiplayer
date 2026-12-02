@@ -45,7 +45,7 @@ const REQUIRED = [
   'docker/Dockerfile', 'docker/docker-compose.yml', 'docker/.env.example',
   'cli/eem.bat', 'cli/eem.sh', 'cli/tools/eem.cjs', 'cli/launcher/src/ui/components/commands.js',
   'LICENSE', 'docs/legal/TERMS.md', 'docs/legal/PRIVACY.md', 'docs/legal/TERMS_FR.md', 'docs/legal/PRIVACY_FR.md',
-  'docs/INSTALL_WINDOWS.md', 'docs/INSTALL_LINUX.md', 'docs/SERVER.md', 'docs/TESTERS.md', 'docs/COMMANDS.md', 'docs/TROUBLESHOOTING.md'
+  'docs/INSTALL_WINDOWS.md', 'docs/INSTALL_LINUX.md', 'docs/SERVER.md', 'docs/COMMANDS.md', 'docs/GETTING_STARTED.md', 'docs/TROUBLESHOOTING.md'
 ];
 const isExec = (rel) => /\.sh$/.test(rel) || rel === 'linux/eem-server' || rel === 'linux/eem';
 
@@ -100,7 +100,9 @@ async function main() {
   // line endings
   const eolBad = [];
   for (const [rel, e] of byRel) {
-    if (!TEXT.test(rel) || /^(cli\/(tools|launcher))\//.test(rel) || rel.startsWith('linux/server-js/') || rel === 'SHA256SUMS') continue;
+    // Program trees are copied as built (cli sources, the app bundled in the Workshop folder): only loose
+    // text files a user opens are held to the rule.
+    if (!TEXT.test(rel) || /^(cli\/(tools|launcher))\//.test(rel) || /^workshop\/@EEM[^/]*\/bin\//.test(rel) || rel.startsWith('linux/server-js/') || rel === 'SHA256SUMS') continue;
     const s = e.data().toString('utf8');
     const crlf = (s.match(/\r\n/g) || []).length, lf = (s.match(/\n/g) || []).length;
     if (CRLF_FILES.test(rel) ? crlf !== lf : crlf !== 0) eolBad.push(rel);

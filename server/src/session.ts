@@ -1,7 +1,7 @@
 'use strict';
 // Session registry: create/join/leave/close + client records + lobby state.
 const crypto = require('crypto');
-const { CODE_ALPHABET, DEFAULT_PERMISSIONS }: { CODE_ALPHABET: string; DEFAULT_PERMISSIONS: Permissions } = require('./protocol.ts');
+const { CODE_ALPHABET, DEFAULT_PERMISSIONS, isOfficialDlc }: { CODE_ALPHABET: string; DEFAULT_PERMISSIONS: Permissions; isOfficialDlc(name: unknown): boolean } = require('./protocol.ts');
 const { createBranchStore }: { createBranchStore(): Map<string, import('./types.ts').Branch> } = require('./gitops.ts');
 import type { ClientRecord, Permissions, SessionSettings, SessionState, SettingsInput } from './types.ts';
 
@@ -247,7 +247,7 @@ function applyMeta(session: SessionState, meta: unknown, byCode?: Map<string, st
     if (st.permissions && typeof st.permissions === 'object') {
       for (const k of Object.keys(d.permissions) as (keyof Permissions)[]) if (typeof st.permissions[k] === 'boolean') d.permissions[k] = st.permissions[k];
     }
-    if (Array.isArray(st.requiredMods)) d.requiredMods = st.requiredMods.filter((x: any) => x && typeof x.name === 'string').slice(0, 128);
+    if (Array.isArray(st.requiredMods)) d.requiredMods = st.requiredMods.filter((x: any) => x && typeof x.name === 'string' && !isOfficialDlc(x.name)).slice(0, 128);
     if (typeof st.enforceMods === 'boolean') d.enforceMods = st.enforceMods;
     if (typeof st.strictLocks === 'boolean') d.strictLocks = st.strictLocks;
     if (typeof st.allowInit === 'boolean') d.allowInit = st.allowInit;

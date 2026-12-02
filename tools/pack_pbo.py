@@ -17,6 +17,7 @@ require .bisign (use Arma 3 Tools DSSignFile for release builds).
 import os
 import shutil
 import struct
+import hashlib
 import sys
 import time
 
@@ -46,18 +47,25 @@ def collect(root):
 def pack(addon_dir, out_pbo, prefix_default='eem'):
     files, prefix = collect(addon_dir)
     prefix = prefix or prefix_default
-    entries = [('$PBOPREFIX$', prefix.encode('utf-8'))] + files
+    # BI/DSSignFile-compatible header: a product entry (packing=0x56657273, "sreV")
+    # carrying properties, followed by normal file entries. Emitting only a
+    # $PBOPREFIX$ file entry makes DSSignFile reject the PBO with "Cannot get the hash".
     blob = bytearray()
-    for name, data in entries:
+    blob += b'\x00' + HEADER.pack(0x56657273, 0, 0, 0, 0)
+    blob += b'prefix\x00' + prefix.encode('utf-8') + b'\x00\x00'
+    for name, data in files:
         blob += name.encode('ascii', errors='replace') + b'\x00'
         blob += HEADER.pack(0, len(data), 0, 0, len(data))
     blob += b'\x00' + HEADER.pack(0, 0, 0, 0, 0)  # terminator
-    for _name, data in entries:
+    for _name, data in files:
         blob += data
+    # Trailing checksum (0x00 + SHA-1 of everything before it). DSSignFile reads it and
+    # answers "Cannot get the hash" when it is missing.
+    blob += bytes(1) + hashlib.sha1(bytes(blob)).digest()
     os.makedirs(os.path.dirname(os.path.abspath(out_pbo)), exist_ok=True)
     with open(out_pbo, 'wb') as f:
         f.write(blob)
-    print(f'packed {len(files)} files (+$PBOPREFIX$={prefix}) -> {out_pbo} '
+    print(f'packed {len(files)} files (prefix={prefix}) -> {out_pbo} '
           f'({len(blob)} bytes)')
 
 
@@ -125,6 +133,26 @@ def ship_mod_files(out_pbo, base):
     print('shipped mod.cpp + images -> %s' % mod_dir)
 
 
+def resign(out_pbo, base):
+    """A repack changes the PBO bytes, so any .bisign beside it is now wrong.
+
+    tools/sign_pbo.cjs --after-pack re-signs with the owner's key when one is
+    configured (EEM_SIGN_KEY or tools/signing.local.json, never in the repo) and
+    otherwise only warns; tools/workshop.cjs then refuses the stale signature.
+    Signing never blocks a local dev build.
+    """
+    mod_dir = os.path.dirname(os.path.dirname(os.path.abspath(out_pbo)))
+    node = shutil.which('node')
+    if not node:
+        print('sign: node not found; run node tools/sign_pbo.cjs before a Workshop build')
+        return
+    import subprocess
+    try:
+        subprocess.run([node, os.path.join(base, 'tools', 'sign_pbo.cjs'), mod_dir, '--after-pack'], check=False, timeout=180)
+    except Exception as e:  # signing is never a reason to lose a dev build
+        print('sign: skipped (%s)' % e)
+
+
 def warn_stale_root_dll(game_dir):
     """A DLL in the Arma root may shadow the mod's copy. Report it, never delete it."""
     stale = os.path.join(game_dir, DLL_NAME)
@@ -189,5 +217,7 @@ if __name__ == '__main__':
     build(addon, out, force_at)
     ship_dll(out, base)
     ship_mod_files(out, base)
+    if not force_at:
+        resign(out, base)
     if want_install:
         install(out, '@EEM-TEST' if force_at else '@EEM')

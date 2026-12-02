@@ -1,6 +1,6 @@
 /* Server dashboard: status hero, sessions as cards, filterable server output, Start/Stop.
  * Every value comes from GET /api/server (nothing is invented); Start/Stop use POST /api/net/lan. */
-import { t } from './i18n.js';
+import { t, tn } from './i18n.js';
 import { $, el, api, post, toast, errText } from './kit.js';
 
 let timer = null;
@@ -71,7 +71,7 @@ function sessionCard(s) {
   card.appendChild(head);
   const users = s.users || [];
   const meta = el('div', 'sv-sess__meta');
-  meta.appendChild(el('span', '', s.maxPlayers ? t('launcher.server.playersOf', users.length, s.maxPlayers) : t('launcher.server.playersN', users.length)));
+  meta.appendChild(el('span', '', s.maxPlayers ? t('launcher.server.playersOf', users.length, s.maxPlayers) : tn('launcher.server.playersN', users.length)));
   meta.appendChild(el('span', 'mono', t('launcher.server.rev', s.revision)));
   card.appendChild(meta);
   // The history of the session as a file: the whole archive, and a readable summary.
@@ -183,19 +183,32 @@ async function toggle() {
 }
 
 /* Admin console: a local server's console is proxied with the token added by the launcher. A remote one
-   opens on its own origin; its token is asked once and kept for the launcher's own server views. */
+   opens on its own origin; its token is asked once and kept for the launcher's own server views.
+   The local server is started first when this PC hosts nothing yet: the console would otherwise open
+   on a dead page ("server unreachable") for someone who has no server running. */
 async function openAdminConsole() {
   try {
+    const en = await post('/api/server/ensure', {}, 45000);
+    if (!en || en.ok !== true) {
+      toast(t('launcher.server.ensureFailed', (en && (en.detail || en.error)) || '?'), 'err');
+      void load();
+      return;
+    }
+    if (en.started) toast(t('launcher.server.ensureStarted'), 'ok');
     const st = await api('/api/admin-console');
     if (!st.tokenSet && !st.local) {
       const tk = window.prompt('Jeton admin de ' + st.server + ' (enregistré sur cet ordinateur)');
       if (!tk) return;
       const r = await post('/api/admin-console/token', { token: tk });
-      if (!r || r.ok !== true) { toast('Jeton refusé par le serveur', 'err'); return; }
+      if (!r || r.ok !== true) { toast(t('launcher.server.tokenRefused'), 'err'); return; }
     }
     const w = window.open(st.url, '_blank');
     if (!w) await post('/api/admin-console/open', {});
-  } catch (e) { toast(errText(e), 'err'); }
+    void load();
+  } catch (e) {
+    const b = e && e.body;
+    toast(t('launcher.server.ensureFailed', (b && (b.detail || b.error)) || errText(e)), 'err');
+  }
 }
 
 function wire() {

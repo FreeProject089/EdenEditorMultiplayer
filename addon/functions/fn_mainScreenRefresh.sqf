@@ -13,11 +13,13 @@
     _st = ["main.st.off", _url] call EEM_fnc_tr;
     if (_on) then { _st = ["main.st.connecting", _url] call EEM_fnc_tr; };
     if (_ws) then { _st = ["main.st.on", _url, count _rows] call EEM_fnc_tr; };
-    if ((_ext != "") && {_ext != "ok"}) then { _st = ["main.st.noext", _ext] call EEM_fnc_tr; };
+    private _xb = [_ext] call EEM_fnc_extBlocked;
+    if ((count _xb) == 2) then { _st = ["main.st.noext", ([(_xb select 1)] call EEM_fnc_tr)] call EEM_fnc_tr; };
     if (_hint != "") then { _st = _st + " " + _hint; };
     (_d displayCtrl 313990) ctrlSetText _st;
     if (_note == "") then { _note = ["main.hint"] call EEM_fnc_tr; };
     (_d displayCtrl 314005) ctrlSetText _note;
+    (_d displayCtrl 314019) ctrlSetText ([true] call EEM_fnc_langLabel);
     // The list is rebuilt only when the rows changed, so a selection survives the refresh.
     private _sig = str _rows;
     if (_sig isEqualTo (uiNamespace getVariable ["EEM_mmSig", ""])) exitWith { true };

@@ -2,7 +2,9 @@
    and goes to the app the moment everything is ready. No inline script (CSP). */
 'use strict';
 (function () {
-  var FR = /^fr/i.test(navigator.language || '');
+  // English unless the user chose French in the app (eem.lang, the EN/FR switch); never the system locale.
+  var FR = false;
+  try { FR = localStorage.getItem('eem.lang') === 'fr'; } catch (_) { /* storage blocked: English */ }
   var T = {
     starting: ['Starting…', 'Démarrage…'],
     ready: ['Ready.', 'Prêt.'],

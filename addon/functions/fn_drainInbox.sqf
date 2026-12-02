@@ -15,7 +15,40 @@
         missionNamespace setVariable ["EEM_rebaselinePending", false];
         missionNamespace setVariable ["EEM_baseline", call EEM_fnc_snapshotLocal];
         call EEM_fnc_connRebase;
+        // Layers and comments: adopted the same way (their own baseline, fn_lcCapture).
+        ["rebase"] call EEM_fnc_lcCapture;
         diag_log "[EEM] baseline ready";
+        // Seed (fn_onSessionState, fn_onMissionReplaced): the session has nothing, so this
+        // mission is announced instead of adopted. Empty baselines make the next capture send
+        // every entity as a create (200 per window), then links and mission attributes.
+        if ((missionNamespace getVariable ["EEM_seedPending", false]) isEqualTo true) then {
+            missionNamespace setVariable ["EEM_seedPending", false];
+            private _seedN = count (missionNamespace getVariable ["EEM_baseline", createHashMap]);
+            missionNamespace setVariable ["EEM_baseline", createHashMap];
+            missionNamespace setVariable ["EEM_connBaseline", createHashMap];
+            missionNamespace setVariable ["EEM_connReady", true];
+            missionNamespace setVariable ["EEM_missionBaseline", createHashMap];
+            missionNamespace setVariable ["EEM_missionReady", true];
+            missionNamespace setVariable ["EEM_lcBase", createHashMap];
+            missionNamespace setVariable ["EEM_lcU2K", createHashMap];
+            missionNamespace setVariable ["EEM_lcMinted", createHashMap];
+            missionNamespace setVariable ["EEM_captureTimer", diag_tickTime];
+            diag_log text format ["[EEM] seed: the session is empty, sending this mission (%1 entities, links, mission attributes)", _seedN];
+            if ((_seedN > 0) && {is3DEN}) then { [(["msg.seedSending", _seedN] call EEM_fnc_tr), 0] call EEM_fnc_menuSay; };
+        };
+        // Empty session joined by an editor (fn_seedAllowed: host/admin only): the local scene
+        // is adopted, not sent. Say so once when there is something local.
+        if ((missionNamespace getVariable ["EEM_seedRefused", false]) isEqualTo true) then {
+            missionNamespace setVariable ["EEM_seedRefused", false];
+            private _locN = count (missionNamespace getVariable ["EEM_baseline", createHashMap]);
+            diag_log text format ["[EEM] seed: the session is empty but only the host or an admin fills it; %1 local entities kept here, not sent", _locN];
+            if ((_locN > 0) && {is3DEN}) then { [(["msg.seedNotHost", _locN] call EEM_fnc_tr), 1] call EEM_fnc_menuSay; };
+        };
+    };
+    // Mission changed during the session, unanswered (fn_missionHold): nothing is applied to the
+    // mission just loaded. The inbox keeps filling (bounded in dispatchMsg); Sync / Keep clear it.
+    if (call EEM_fnc_missionHold) exitWith {
+        if ((diag_tickTime - (missionNamespace getVariable ["EEM_holdLogAt", -100])) > 10) then { missionNamespace setVariable ["EEM_holdLogAt", diag_tickTime]; diag_log text format ["[EEM] drainInbox: held, the mission changed during the session (%1 op(s) waiting for Sync mission / Keep)", count (missionNamespace getVariable ["EEM_inbox", []])]; };
     };
     // Parked missing-content entities whose class is now available are created here.
     if (missionNamespace getVariable ["EEM_missingRetry", false]) then {

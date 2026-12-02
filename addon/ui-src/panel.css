@@ -146,9 +146,9 @@ kbd { font: 600 var(--fs-cap) var(--font-mono); padding: .05rem .4rem; border: 1
 
 /* ---- buttons: sentence case, one height, no motion ---------------------- */
 .btn {
-  display: inline-flex; align-items: center; justify-content: center; gap: .4rem; height: var(--ctl);
+  display: inline-flex; align-items: center; justify-content: center; gap: .4rem; min-height: var(--ctl); height: auto;
   border: 1px solid var(--ink-3); background: var(--paper-2); color: var(--ink);
-  padding: 0 1rem; border-radius: var(--r); font-size: var(--fs-body); font-weight: 600; white-space: nowrap;
+  padding: .4rem 1rem; border-radius: var(--r); font-size: var(--fs-body); font-weight: 600; white-space: normal; text-align: center;
 }
 .btn:hover:not(:disabled) { background: var(--paper-3); }
 .btn.primary { background: var(--amber); border-color: var(--amber-dim); }
@@ -157,7 +157,7 @@ kbd { font: 600 var(--fs-cap) var(--font-mono); padding: .05rem .4rem; border: 1
 .btn.danger:hover:not(:disabled) { background: var(--red-ink); color: var(--paper-2); }
 .btn.ghost { background: transparent; border-color: var(--line-hi); color: var(--fg); }
 .btn.ghost:hover:not(:disabled) { background: var(--table-3); }
-.btn.sm { height: 2.1rem; padding: 0 .8rem; font-size: var(--fs-cap); font-weight: 700; }
+.btn.sm { min-height: 2.1rem; height: auto; padding: .3rem .8rem; font-size: var(--fs-cap); font-weight: 700; }
 /* a disabled control that stays on screen: flat, dashed, no fill, says why in its title */
 .btn:disabled { background: transparent; border: 1px dashed var(--ink-3); color: var(--ink-2); cursor: not-allowed; }
 .row { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
@@ -527,7 +527,7 @@ button.av-b:hover { transform: translateY(-1px); border-color: var(--line-hi); z
 
 /* "..." menu: a small list under its button; destructive items are red */
 .ovf { position: relative; display: inline-flex; }
-.menu { position: absolute; right: 0; top: calc(100% + .25rem); z-index: 20; display: grid; gap: .3rem; min-width: 12rem; padding: .4rem; background: var(--paper); border-radius: var(--r); box-shadow: 0 0 0 1px var(--ink-3), 0 .4rem 1rem var(--table); }
+.menu { position: absolute; right: 0; top: calc(100% + .25rem); z-index: 45; display: grid; gap: .3rem; min-width: 12rem; padding: .4rem; background: var(--paper); border-radius: var(--r); box-shadow: 0 0 0 1px var(--ink-3), 0 .4rem 1rem var(--table); }
 .menu .btn { justify-content: flex-start; width: 100%; }
 
 /* Now */

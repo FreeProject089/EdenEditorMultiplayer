@@ -10,7 +10,8 @@ import ctypes, socket, threading, hashlib, base64, struct, time, json, sys, os, 
 # mission.sqm / for an unsaved mission / for a wrong name, cap spliced into the SQF join, upload of local
 # files (never mission.sqm or *.bak), atomic remote write (no temp file left), backup of an unsynced local
 # version before it is replaced, echo suppression (a received file is not sent back), local edit upload,
-# remote delete moved to .eem-backup, conflict markers written and resolved, junction refused.
+# remote delete moved to .eem-backup, conflict markers written and resolved, junction refused, a member (not
+# the host) announcing the session's own name, the reference copy (mfile.reference/refinfo), url.workshop.
 # NOT proven here: anything inside Arma (getMissionPath in Eden, the Eden save hook, the dock).
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '..'))
@@ -321,6 +322,85 @@ call('disconnect')
 try: alice2.s.close()
 except Exception: pass
 srv2.kill()
+
+# a member (not the host) starts file sync: the host never saved, Bob saves under the session's own name
+# (mfile.bind 6th argument), the extension announces it and the server locks it; a wrong name is not announced
+srv3 = subprocess.Popen(['node', '-e', node_js, os.path.join(ROOT, 'server', 'src', 'server.ts'), os.path.join(TMP, 'data3')],
+                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, cwd=ROOT, text=True, encoding='utf-8', errors='replace')
+port3 = None
+while True:
+    line = srv3.stdout.readline()
+    if not line: break
+    if line.startswith('PORT '): port3 = int(line.split()[1]); break
+threading.Thread(target=lambda: [None for _ in srv3.stdout], daemon=True).start()
+SID3 = 'sess_mf_member'
+alice3 = Peer(port3)
+alice3.send({'v': 1, 'kind': 'session.create', 'sessionId': SID3, 'clientId': 'mf_alice', 'name': 'Alice', 'caps': ['frag', 'mfile'], 'settings': {'visibility': 'private', 'world': 'Altis', 'title': 'Night Raid'}})
+alice3.take(lambda f: f.get('kind') == 'session.created')
+call('mfile.unbind', 'test')
+call('connect', 'ws://127.0.0.1:%d' % port3, SID3, 'mf_bob', 'Bob')
+call('send', json.dumps({'v': 1, 'kind': 'session.join', 'sessionId': SID3, 'clientId': 'mf_bob', 'name': 'Bob', 'caps': ['frag'], 'world': 'Altis'}))
+NR = os.path.join(DOCS, 'Arma 3', 'missions', 'Night_Raid.Altis')
+OTHER = os.path.join(DOCS, 'Arma 3', 'missions', 'my_test.Altis')
+SQM3 = b'version=54;\nclass Mission { night=1; };\n'
+wr(os.path.join(NR, 'mission.sqm'), SQM3)
+wr(os.path.join(NR, 'notes.txt'), 'from bob\n')
+wr(os.path.join(OTHER, 'mission.sqm'), SQM3)
+wait(lambda: status()[0] in ('waiting-save', 'off', 'no-server'), 8)
+call('mfile.bind', 'my_test', 'Altis', '', OTHER, '0', 'Night_Raid')
+time.sleep(2)
+alice3.send({'v': 1, 'kind': 'mfile.list', 'sessionId': SID3})
+m3 = alice3.take(lambda f: f.get('kind') == 'mfile.manifest' and f.get('sessionId') == SID3)
+check('member saved under another name: nothing announced', m3 is not None and not m3.get('mission'), m3 and m3.get('mission'))
+call('mfile.bind', 'Night_Raid', 'Altis', '', NR, '0', 'Night_Raid')
+m3 = alice3.take(lambda f: f.get('kind') == 'mfile.manifest' and f.get('mission'), 15)
+check('member saved under the session name: announced and locked', m3 is not None and (m3['mission'] or {}).get('name', '').lower() == 'night_raid', m3 and m3.get('mission'))
+def entry3(path):
+    with alice3.lock: alice3.frames = [f for f in alice3.frames if f.get('kind') != 'mfile.manifest']
+    alice3.send({'v': 1, 'kind': 'mfile.list', 'sessionId': SID3})
+    mm = alice3.take(lambda f: f.get('kind') == 'mfile.manifest')
+    for e in (mm or {}).get('files', []):
+        if e['path'].lower() == path.lower(): return e
+    return None
+check('member files uploaded once locked', wait(lambda: (entry3('notes.txt') or {}).get('sha256') == sha('from bob\n'), 15), entry3('notes.txt'))
+
+# reference copy: mfile.reference copies mission.sqm to eem_reference/mission_reference.sqm and uploads it
+REF = 'eem_reference/mission_reference.sqm'
+check('mission.sqm itself is never uploaded', entry3('mission.sqm') is None)
+check('mfile.reference answers', call('mfile.reference')[1] == 'requested')
+check('reference copy written locally', wait(lambda: os.path.exists(os.path.join(NR, 'eem_reference', 'mission_reference.sqm')) and rd(os.path.join(NR, 'eem_reference', 'mission_reference.sqm')) == SQM3, 10))
+check('reference copy uploaded', wait(lambda: (entry3(REF) or {}).get('sha256') == sha(SQM3), 15), entry3(REF))
+check('refinfo names the author', wait(lambda: call('mfile.refinfo')[1].startswith('Bob|'), 10), call('mfile.refinfo')[1])
+# the host's newer reference (stale base) wins whole and lands on Bob's PC; refinfo follows
+NEWREF = b'version=54;\nclass Mission { host=1; };\n'
+with alice3.lock: alice3.frames = []
+alice3.send({'v': 1, 'kind': 'mfile.put', 'sessionId': SID3, 'path': REF, 'sha256': sha(NEWREF), 'size': len(NEWREF), 'baseSha': '', 'enc': 'base64', 'i': 0, 'n': 1, 'data': base64.b64encode(NEWREF).decode()})
+ack = alice3.take(lambda f: f.get('kind') in ('mfile.ack', 'mfile.refused') and f.get('path') == REF)
+check('host reference with a stale base accepted whole', ack is not None and ack.get('kind') == 'mfile.ack' and not ack.get('conflicted'), ack)
+check('host reference written on the member PC', wait(lambda: rd(os.path.join(NR, 'eem_reference', 'mission_reference.sqm')) == NEWREF, 15))
+ri = wait(lambda: call('mfile.refinfo')[1] if call('mfile.refinfo')[1].startswith('Alice|') else None, 10)
+check('refinfo: author and age in seconds', bool(ri) and ri.split('|')[1].isdigit() and int(ri.split('|')[1]) < 60, ri)
+check('Eden mission.sqm untouched by the reference', rd(os.path.join(NR, 'mission.sqm')) == SQM3)
+check('no conflict copy of the reference', not any('mission_reference' in f and f != 'mission_reference.sqm' for f in os.listdir(os.path.join(NR, 'eem_reference'))), os.listdir(os.path.join(NR, 'eem_reference')))
+call('disconnect')
+try: alice3.s.close()
+except Exception: pass
+srv3.kill()
+
+# url.workshop: only a numeric Workshop id, the URL is built in the DLL on a fixed https host
+kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+cap = os.path.join(TMP, 'opened.txt')
+kernel.SetEnvironmentVariableW('EEM_OPEN_CAPTURE', cap)
+bad_ids = ['', 'abc', '12a', '-1', '0', '000', '1' * 21, 'https://evil.example/x', '123 456', '123&x=1']
+wrong_ids = [i for i in bad_ids if call('url.workshop', i)[1] != 'error:bad-id']
+check('url.workshop refuses %d malformed ids' % len(bad_ids), not wrong_ids, wrong_ids)
+check('url.workshop accepts a numeric id', call('url.workshop', '843425103')[1] == 'ok')
+check('url.workshop accepts a quoted id', call('url.workshop', '"450814997"')[1] == 'ok')
+opened = open(cap, encoding='utf-8').read().split() if os.path.exists(cap) else []
+check('only the two Workshop URLs were opened', opened == ['https://steamcommunity.com/sharedfiles/filedetails/?id=843425103', 'https://steamcommunity.com/sharedfiles/filedetails/?id=450814997'], opened)
+lim = [call('url.workshop', '843425103')[1] for _ in range(6)]
+check('url.workshop rate limit: 6 pages per 10 s', lim[:4] == ['ok'] * 4 and lim[4:] == ['error:rate-limited'] * 2, lim)
+kernel.SetEnvironmentVariableW('EEM_OPEN_CAPTURE', None)
 
 try: alice.s.close()
 except Exception: pass

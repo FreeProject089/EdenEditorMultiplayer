@@ -38,6 +38,7 @@
     _h set ["world", worldName];
     _h set ["showPeers", (missionNamespace getVariable ["EEM_showPeers", true]) isEqualTo true];
     _h set ["toasts", (missionNamespace getVariable ["EEM_toasts", true]) isEqualTo true];
+    _h set ["missionChanged", missionNamespace getVariable ["EEM_missionChanged", ""]];
     // The page wants a hex string; the colour may be stored as [r,g,b] in 0..1.
     private _col = missionNamespace getVariable ["EEM_myColor", ""];
     // [] means no colour picked yet; converting it would log an error on every refresh.

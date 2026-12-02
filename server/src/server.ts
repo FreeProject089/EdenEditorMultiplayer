@@ -15,7 +15,7 @@ const { listLobbies, versionInfo }: {
 
 /** Server build version. Distinct from EEM_VERSION (the addon version the wire
  *  protocol expects); the launcher shows both. */
-const SERVER_VERSION = '0.5.0';
+const SERVER_VERSION = '0.6.0';
 
 const { SessionStore, publicSettings, applySettings, sessionMeta, applyMeta, rebuildBranchRefs }: {
   SessionStore: new () => SessionStoreLike;
@@ -31,7 +31,7 @@ const { SessionStore, publicSettings, applySettings, sessionMeta, applyMeta, reb
 } = require('./session.ts');
 const {
   PROTOCOL_VERSION, EEM_VERSION, validateEnvelope, validateOp, OP_PERMISSION,
-  sanitizeSettings, normalizeCode, cleanText, isObject, opCarriesCode,
+  sanitizeSettings, normalizeCode, cleanText, isObject, opCarriesCode, missionSlug,
   MAX_FRAME_BYTES, MAX_HTTP_BODY_BYTES, FRAG_THRESHOLD, SESSION_ID_RE
 }: {
   PROTOCOL_VERSION: number;
@@ -44,6 +44,7 @@ const {
   cleanText(v: unknown, max: number): string | undefined;
   isObject(x: unknown): x is Record<string, unknown>;
   opCarriesCode(op: { type?: unknown; payload?: unknown }): boolean;
+  missionSlug(title: unknown): string;
   MAX_FRAME_BYTES: number;
   MAX_HTTP_BODY_BYTES: number;
   FRAG_THRESHOLD: number;
@@ -436,6 +437,8 @@ export interface ServerOpts {
   lockIdleMs?: number;
   /** Minimum gap between two heal digest requests from one client. */
   healMinMs?: number;
+  /** Started by the Arma extension on the host's PC (EEM_EMBEDDED=1): the host leaving ends the session for everyone. */
+  embedded?: boolean;
 }
 
 function o0MaxPlayers(o?: ServerOpts): number {
@@ -471,6 +474,7 @@ function createServer(opts?: ServerOpts): {
   process.once('exit', () => { try { fileLog.flush(); } catch (_) {} });
   const peers = new Set<Peer>();
   let shuttingDown = false;
+  const embedded = !!(opts && opts.embedded);
 
   const MAX_CONN = o.maxConnections || Number(process.env.EEM_MAX_CONN) || 2048;
   const MAX_CONN_IP = o.maxConnectionsPerIp || Number(process.env.EEM_MAX_CONN_IP) || 512;
@@ -722,6 +726,11 @@ function createServer(opts?: ServerOpts): {
       // resumeToken is a per-client secret: it is in THIS frame only, never in
       // any broadcast. It is required to re-adopt this clientId later.
       you: { clientId, role: roleOf(session, clientId), resumeToken: resumeToken || undefined, detached: (session.clients.get(clientId) || {} as any).detached ? true : undefined },
+      // Additive: the folder name every member keeps its local mission.sqm under. The host's
+      // announced mission (mfile.mission) when there is one, else a slug of the title.
+      missionFile: missionFileOf(session),
+      // Additive: true when this server runs inside the host's game (it stops when the host leaves).
+      serverEmbedded: embedded,
       // Additive server features: a client syncs mission files only when 'mfile' is listed.
       features: ['mfile']
     };
@@ -1035,6 +1044,13 @@ function createServer(opts?: ServerOpts): {
     }
     return b;
   }
+  /** The mission folder name of the session (docs/PROTOCOL.md, "Mission file name"). */
+  function missionFileOf(session: SessionState): { name: string; world: string; fromHost: boolean } {
+    const ms = mfOf(session);
+    const world = session.settings.world || session.settings.map || '';
+    if (ms.mission) return { name: ms.mission.name, world: ms.mission.world || world, fromHost: true };
+    return { name: missionSlug(session.settings.title || session.sessionId), world, fromHost: false };
+  }
   /** The session's file tables, loaded from disk on first use; never null. */
   function mfOf(session: SessionState): MFileSession {
     if (!session.mfiles) {
@@ -1117,11 +1133,21 @@ function createServer(opts?: ServerOpts): {
     switch (msg.kind) {
       case 'mfile.list': mfSend(peer, mfManifest(session, branch)); return;
       case 'mfile.mission': {
-        if (!isPrivileged(session, me)) { mfRefuse(peer, session, '', 'mfile-denied', 'the mission folder is set by the host or an admin'); return; }
         if (!MF.validMissionName(msg.name, msg.world)) { mfRefuse(peer, session, '', 'mfile-bad-mission', 'name: 1-120 characters without control characters or any of the nine Windows-reserved ones; world: [A-Za-z0-9_-]'); return; }
         const want = { name: msg.name as string, world: msg.world as string };
         const cur = ms.mission;
+        // The host or an admin names the folder. Any member with the edit right may announce too, so
+        // file sync never waits for the host to save, but only while nothing is announced and only the
+        // session's own name (session.state.missionFile) on the session's terrain.
         const same = !!cur && cur.name.toLowerCase() === want.name.toLowerCase() && cur.world.toLowerCase() === want.world.toLowerCase();
+        if (!isPrivileged(session, me)) {
+          if (!canDo(session, me, 'edit')) { mfRefuse(peer, session, '', 'mfile-denied', 'the mission folder is set by a member with the edit right'); return; }
+          if (cur && !same) { mfRefuse(peer, session, '', 'mfile-mission-locked', `the files of this session belong to ${cur.name}.${cur.world}`); return; }
+          const own = missionFileOf(session);
+          if (!cur && (want.name.toLowerCase() !== own.name.toLowerCase() || (own.world !== '' && want.world.toLowerCase() !== own.world.toLowerCase()))) {
+            mfRefuse(peer, session, '', 'mfile-not-session-name', `only the session's own name ${own.name}.${own.world} may be announced by a member`); return;
+          }
+        }
         if (!same && cur) {
           let live = 0;
           for (const t of ms.tables.values()) for (const e of t.files.values()) if (!e.deleted) live += 1;
@@ -1467,6 +1493,7 @@ function createServer(opts?: ServerOpts): {
           armaVersion: typeof msg.armaVersion === 'string' ? msg.armaVersion.slice(0, 32) : (prev ? prev.armaVersion : ''),
           mods: chk.mods,
           tokenHash,
+          world: typeof msg.world === 'string' ? msg.world.trim().slice(0, 48) : (prev ? prev.world || '' : ''),
           // Only an existing session can be joined detached; a new one has no mission to be apart from.
           detached: msg.kind === 'session.join' && !chk.isNew && chk.detached === true
         });
@@ -1584,7 +1611,17 @@ function createServer(opts?: ServerOpts): {
 
       case 'session.leave': {
         const leftId = peer.sessionId || '';
+        const ls = leftId ? sessions.get(leftId) : undefined;
+        const lme = ls ? memberId(peer, ls) : null;
+        const hostGone = !!(embedded && ls && lme && peer.local && roleOf(ls, lme) === 'host');
         leavePeerSession(peer);
+        // On the host's embedded server the host leaving ends the session for the others: the
+        // server stops with the host's game. Kept on disk: anyone can host the mission again.
+        if (hostGone && ls) {
+          logEvent('session-host-left', `by ${lme}`, ls.sessionId, lme);
+          broadcast(ls, { v: 1, kind: 'session.closed', sessionId: ls.sessionId, reason: 'host-left', kept: true }, peer);
+          for (const p of Array.from(peersOf(ls.sessionId))) { if (p !== peer) leavePeerSession(p); }
+        }
         // Acknowledged: a UI leaving a lobby gets an answer, not silence.
         peer.send({ v: 1, kind: 'session.left', sessionId: leftId });
         break;
@@ -2271,6 +2308,82 @@ function createServer(opts?: ServerOpts): {
         break;
       }
 
+      case 'mission.replace': {
+        // "This mission is the session's mission now" (docs/PROTOCOL.md, Mission replace).
+        // Server-side like snapshot.restore: the current head is kept as a 'pre-replace'
+        // snapshot (restorable), every entity and link of the caller's branch is deleted with
+        // synthesised ops, then the requester seeds the new content as ordinary creates.
+        // Mission attributes are left as they are: the seed overwrites every one it holds.
+        // With a `world` other than the session's (main only), the session moves terrain and
+        // every member whose last join stated another terrain is DETACHED before any op is
+        // broadcast, so no coordinate of the new terrain reaches an Eden on the old one.
+        // Accepted from a detached host/admin: loading a mission on another terrain is
+        // exactly what leaves the requester detached.
+        const sc = scoped(peer, msg, sessionsMap); if (!sc) break;
+        const { session, me } = sc;
+        const reqId = cleanReqId(msg.reqId);
+        const deny = (code: string, detail: string): void => { const e: WsMessage = { v: 1, kind: 'error', code, detail }; if (reqId !== null) e.reqId = reqId; peer.send(e); };
+        if (!isPrivileged(session, me)) { deny('op-denied', 'mission.replace is host/admin only'); logEvent('op-denied', 'mission.replace by a non host/admin', session.sessionId, me); break; }
+        const wIn = typeof msg.world === 'string' ? msg.world.trim() : '';
+        if (wIn !== '' && !/^[A-Za-z0-9_-]{1,48}$/.test(wIn)) { deny('bad-world', 'world: 1-48 of [A-Za-z0-9_-]'); break; }
+        const mName = cleanText(msg.name, 120) || '';
+        const onBranch = branchOfClient(session, me);
+        const curWorld = session.settings.world || session.settings.map || '';
+        const worldChanged = wIn !== '' && wIn.toLowerCase() !== curWorld.toLowerCase();
+        if (worldChanged && onBranch !== MAIN) { deny('bad-branch', 'the terrain can only change on main'); break; }
+        if (throttled('mr|' + session.sessionId, 3000)) { deny('rate-limited', 'mission.replace min 3000 ms'); break; }
+        const head = foldToRevision(session, session.revision, onBranch);
+        if (!head) { deny('resync-required', 'revision predates retained history'); break; }
+        const snap = takeSnapshot(session, ('pre-replace' + (mName ? ': ' + mName : '')).slice(0, 80), me);
+        // Target: no entity, no link, the same mission attributes.
+        const target = asState({ entities: {}, mission: Object.assign({}, head.mission || {}), connections: [] } as MissionState);
+        const ops = revertOps(head, target);
+        const rrec = session.clients.get(me);
+        let detachedNow = 0;
+        if (worldChanged) {
+          session.settings.world = wIn;
+          session.settings.map = wIn;
+          if (Array.isArray(msg.requiredMods)) { const ss = sanitizeSettings({ requiredMods: msg.requiredMods }); session.settings.requiredMods = ss.requiredMods || []; }
+          else session.settings.requiredMods = [];
+          for (const [cid, c] of session.clients) {
+            if (cid === me) continue;
+            const on = String(c.world || '');
+            if (on.toLowerCase() !== wIn.toLowerCase()) { if (!c.detached) detachedNow += 1; c.detached = true; }
+          }
+          persistMeta(session);
+        }
+        if (rrec) { rrec.detached = false; if (wIn) rrec.world = wIn; }
+        const applied: Op[] = [];
+        for (const op of ops) {
+          op.sessionId = session.sessionId;
+          op.branch = onBranch;
+          op.clientId = me;
+          const r = submitOp(session, op, (sid, o2) => fileLog.append(sid, o2), { synthesised: true });
+          if (r.status === 'applied') applied.push(r.op);
+        }
+        // The requester's Eden already holds the new mission: it does not apply the deletes.
+        for (const o2 of applied) broadcastBranch(session, opFrame(session, o2), onBranch, peer);
+        logEvent('mission-replace', `${mName || '(unnamed)'} on ${wIn || curWorld}: ${applied.length} op(s) on ${onBranch}, world ${worldChanged ? 'changed' : 'kept'}, ${detachedNow} member(s) detached`, session.sessionId, me);
+        const done: WsMessage = {
+          v: 1, kind: 'mission.replaced', sessionId: session.sessionId, branch: onBranch, head: session.revision,
+          world: session.settings.world || session.settings.map || '', worldChanged, name: mName,
+          requiredMods: (session.settings.requiredMods || []).map((m) => Object.assign({}, m)),
+          snapshotId: snap.id || '', snapshotRevision: snap.revision, deleted: applied.length,
+          by: me, byName: rrec ? rrec.name : me
+        };
+        // To everyone, detached members included: it is how they learn about the new terrain.
+        for (const p2 of Array.from(bySession.get(session.sessionId) || [])) {
+          if (!p2.alive) continue;
+          const msgOut: WsMessage = Object.assign({}, done);
+          if (p2 === peer && reqId !== null) msgOut.reqId = reqId;
+          const pr = p2.clientId ? session.clients.get(p2.clientId) : null;
+          if (pr && pr.detached) msgOut.detached = true;
+          p2.send(msgOut);
+        }
+        broadcastLobby(session);
+        break;
+      }
+
       case 'sync.verify': {
         const sc = scoped(peer, msg, sessionsMap); if (!sc) break;
         const { session, me } = sc;
@@ -2306,7 +2419,16 @@ function createServer(opts?: ServerOpts): {
           healAt.set(k, Date.now());
           if (healAt.size > 4000) healAt.clear();
         }
-        const rev = Number.isInteger(msg.revision) && msg.revision >= 0 && msg.revision <= session.revision ? msg.revision : session.revision;
+        // A heal for a revision this session never reached (the client holds ops the server does
+        // not: its server restarted without them, or it talks to another session of the same id)
+        // used to be answered for the head instead; the client drops a page for a revision it did
+        // not ask for ("digests page for rev 0 ignored (heal is at 3)", third 0.6.0 run) and the
+        // heal timed out every 30 s. It is told to resync instead.
+        if (Number.isInteger(msg.revision) && msg.revision > session.revision) {
+          peer.send({ v: 1, kind: 'resync.required', sessionId: session.sessionId, head: session.revision });
+          break;
+        }
+        const rev = Number.isInteger(msg.revision) && msg.revision >= 0 ? msg.revision : session.revision;
         const st = foldCached(session, rev, branchOfClient(session, me));
         if (!st) { peer.send({ v: 1, kind: 'resync.required', sessionId: session.sessionId, head: session.revision }); break; }
         const only = Array.isArray(msg.attrs) ? msg.attrs.filter((x: unknown) => typeof x === 'string' && x.length <= 64).slice(0, 16) : undefined;
@@ -3423,7 +3545,22 @@ function createServer(opts?: ServerOpts): {
 
   function close(): Promise<void> {
     if (closing) return closing;
+    // Members hear that the server stops before their socket drops (session kept on disk).
+    let told = 0;
+    if (!shuttingDown) {
+      for (const s of Array.from(sessions.sessions.values())) {
+        for (const p of Array.from(peersOf(s.sessionId))) {
+          if (!p.alive || !memberId(p, s)) continue;
+          try { p.send({ v: 1, kind: 'session.closed', sessionId: s.sessionId, reason: 'server-stopping', kept: true }); told += 1; } catch (_) {}
+        }
+      }
+    }
     shuttingDown = true;
+    if (told > 0) { closing = new Promise<void>((r) => setTimeout(r, 150)).then(() => { closing = null; return closeNow(); }); return closing; }
+    return closeNow();
+  }
+  function closeNow(): Promise<void> {
+    if (closing) return closing;
     try { clearInterval(autoTimer); } catch (_) {}
     try { clearInterval(sweepTimer); } catch (_) {}
     for (const t of presenceTimers.values()) { try { clearTimeout(t); } catch (_) {} }

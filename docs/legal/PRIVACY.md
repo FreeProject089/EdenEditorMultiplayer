@@ -7,10 +7,8 @@
 
 ## 1. Short version
 
-- **No telemetry. No analytics. No advertising. No account with the developers.** EEM never
-  sends anything to the developers.
-- EEM talks only to the **server you choose** (a server operator's address) and, on your own
-  PC, to its own launcher page (`127.0.0.1`).
+- **No telemetry. No analytics. No advertising. No account with the developers.** EEM never sends anything to the developers.
+- EEM talks only to the **server you choose** (a server operator's address) and, on your own PC, to its own launcher page (`127.0.0.1`).
 - What other members and the session host can see is listed in section 3.
 - Everything EEM keeps on your PC is listed in section 4, with how to delete it.
 
@@ -19,9 +17,7 @@
 There is no central EEM service. Two parties handle data:
 
 1. **You**, on your PC (the launcher, the mod, local files).
-2. **The server operator** of each server you connect to. They run the server software on
-   their own machine and are the "controller" of whatever is stored there. The developers
-   of EEM have **no access** to any server, session or log.
+2. **The server operator** of each server you connect to. They run the server software on their own machine and are the "controller" of whatever is stored there. The developers of EEM have **no access** to any server, session or log.
 
 ## 3. What is sent when you join a session
 
@@ -61,12 +57,8 @@ mod list (Steam Workshop / Arma launcher export files) to help you manage mods, 
 
 - Your chosen EEM server (TCP 8090 by default).
 - `127.0.0.1:8181`, the launcher page on your own PC, never exposed outside.
-- If you choose it (Settings > Network > Start tunnel): a Cloudflare quick tunnel through `cloudflared`, which exposes your
-  server to the internet. Traffic to your server then passes through Cloudflare, a third-party service with its own
-  policy; the address changes at every start. It only makes outbound connections.
-- `github.com` (and the GitHub hosts it redirects to), only when you click *Download cloudflared* in the launcher, or
-  tick it in the installer: the official release is downloaded and checked against a SHA-256 pinned in EEM. Nothing is
-  downloaded before you ask, and the launcher tells you the source and size first.
+- If you choose it (Settings > Network > Start tunnel): a Cloudflare quick tunnel through `cloudflared`, which exposes your server to the internet. Traffic to your server then passes through Cloudflare, a third-party service with its own policy; the address changes at every start. It only makes outbound connections.
+- `github.com` (and the GitHub hosts it redirects to), only when you click *Download cloudflared* in the launcher, or tick it in the installer: the official release is downloaded and checked against a SHA-256 pinned in EEM. Nothing is downloaded before you ask, and the launcher tells you the source and size first.
 
 ## 6. Children
 

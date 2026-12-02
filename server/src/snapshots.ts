@@ -347,6 +347,11 @@ function buildSnapshot(session: SessionState, label?: string, by?: { id: string;
 //   (a group has zero position and rotation and its side as class), and a group
 //   or waypoint link is an ordinary `Group|from|to` connection line,
 // - mission attributes EXCLUDED (SQF doesn't baseline them).
+// - Layer and Comment entities EXCLUDED (0.6.0): they travel as entities so a late joiner
+//   gets them, but an older client cannot hold them (it refuses their class-less create), and
+//   SQF keeps them out of its baseline (fn_lcCapture has its own). Same rule in entityDigests.
+const DIGEST_SKIP_KINDS = new Set(['Layer', 'Comment']);
+const inDigest = (e: MissionEntity | undefined): boolean => !!e && !e.deleted && !DIGEST_SKIP_KINDS.has(String(e.kind || ''));
 function milli(n: unknown): string {
   let s = Math.fround(Number(n)).toFixed(3);
   const neg = s.charAt(0) === '-';
@@ -372,7 +377,7 @@ function canonicalState(state: MissionState, onlyAttrs?: string[]): string {
   const ids = Object.keys(state.entities || {}).sort();
   for (const id of ids) {
     const e = state.entities[id];
-    if (!e || e.deleted) continue;
+    if (!inDigest(e)) continue;
     parts.push(entityLine(id, e, onlyAttrs));
   }
   const conns = (state.connections || []).map((c) => `${c.connection}|${c.from}|${c.to}`).sort();
@@ -401,7 +406,7 @@ function digestState(state: MissionState, onlyAttrs?: string[]): string {
  *  Eden client only baselines name/description, so it asks for that view).
  *  Sorted by id; offset/limit bound the page (limit <= 500). */
 function entityDigests(state: MissionState, offset: number, limit: number, onlyAttrs?: string[]): { total: number; entries: { id: string; d: string }[] } {
-  const ids = Object.keys(state.entities || {}).filter((id) => { const e = state.entities[id]; return !!e && !e.deleted; }).sort();
+  const ids = Object.keys(state.entities || {}).filter((id) => inDigest(state.entities[id])).sort();
   const off = Math.max(0, Math.floor(offset) || 0);
   const lim = Math.min(500, Math.max(1, Math.floor(limit) || 200));
   const entries = ids.slice(off, off + lim).map((id) => ({ id, d: djb2(entityLine(id, state.entities[id], onlyAttrs)) }));

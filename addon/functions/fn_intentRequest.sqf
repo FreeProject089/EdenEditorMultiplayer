@@ -11,6 +11,14 @@
     uiNamespace setVariable ["EEM_intentPending", false];
     uiNamespace setVariable ["EEM_intentStage", "request"];
     if (_role == "solo") exitWith { diag_log text format ["[EEM] intentRequest (%1): role=solo, Eden only, no session requested", _src]; false };
+    if (_role == "server") exitWith {
+        private _u = _i getOrDefault ["serverUrl", ""];
+        if (!(_u isEqualType "")) then { _u = ""; };
+        if (_u != "") then { [createHashMapFromArray [["url", _u]]] call EEM_fnc_actServerSet; };
+        [] call EEM_fnc_netConnect;
+        diag_log text format ["[EEM] intentRequest (%1): role=server, server set to %2", _src, [] call EEM_fnc_serverUrl];
+        true
+    };
     diag_log text format ["[EEM] intentRequest (%1): role=%2 server=%3", _src, _role, [] call EEM_fnc_serverUrl];
     private _res = createHashMap;
     private _a = createHashMap;

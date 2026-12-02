@@ -10,7 +10,8 @@
     private _wsUp = missionNamespace getVariable ["EEM_wsUp", true];
     if (_on && {_wsUp isEqualTo false}) then {
         private _why = missionNamespace getVariable ["EEM_wsErr", ""];
-        if (_why == "") then { _why = missionNamespace getVariable ["EEM_menuUrl", "?"]; };
+        // Always name the address actually tried, then the extension's reason.
+        if (_why == "") then { _why = missionNamespace getVariable ["EEM_menuUrl", "?"]; } else { _why = format ["%1: %2", missionNamespace getVariable ["EEM_menuUrl", "?"], _why]; };
         _res = ["server-unreachable", (["act.unreachable", _why] call EEM_fnc_tr)] call EEM_fnc_actErr;
         _on = false;
     };

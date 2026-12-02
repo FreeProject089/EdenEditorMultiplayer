@@ -8,10 +8,8 @@
 
 ## 1. En bref
 
-- **Aucune telemetrie. Aucune analyse d'usage. Aucune publicite. Aucun compte chez les
-  developpeurs.** EEM n'envoie jamais rien aux developpeurs.
-- EEM ne parle qu'au **serveur que vous choisissez** (l'adresse d'un operateur) et, sur
-  votre PC, a sa propre page de lanceur (`127.0.0.1`).
+- **Aucune telemetrie. Aucune analyse d'usage. Aucune publicite. Aucun compte chez les developpeurs.** EEM n'envoie jamais rien aux developpeurs.
+- EEM ne parle qu'au **serveur que vous choisissez** (l'adresse d'un operateur) et, sur votre PC, a sa propre page de lanceur (`127.0.0.1`).
 - Ce que les autres membres et l'hote voient est liste a la section 3.
 - Tout ce qu'EEM garde sur votre PC est liste a la section 4, avec la facon de l'effacer.
 
@@ -20,9 +18,7 @@
 Il n'y a pas de service EEM central. Deux parties traitent des donnees :
 
 1. **Vous**, sur votre PC (le lanceur, le mod, les fichiers locaux).
-2. **L'operateur du serveur** de chaque serveur auquel vous vous connectez. Il fait tourner
-   le serveur sur sa machine et est responsable de ce qui y est stocke. Les developpeurs
-   d'EEM n'ont **aucun acces** aux serveurs, sessions ou journaux.
+2. **L'operateur du serveur** de chaque serveur auquel vous vous connectez. Il fait tourner le serveur sur sa machine et est responsable de ce qui y est stocke. Les developpeurs d'EEM n'ont **aucun acces** aux serveurs, sessions ou journaux.
 
 ## 3. Ce qui est envoye quand vous rejoignez une session
 
@@ -64,12 +60,8 @@ en local, pour vous aider a gerer vos mods.
 
 - Le serveur EEM choisi (TCP 8090 par defaut).
 - `127.0.0.1:8181`, la page du lanceur sur votre PC, jamais exposee.
-- Si vous le choisissez (Parametres > Reseau > Demarrer le tunnel) : un tunnel rapide Cloudflare via `cloudflared`, qui expose
-  votre serveur sur internet. Le trafic vers votre serveur passe alors par Cloudflare, un service tiers avec sa propre
-  politique ; l'adresse change a chaque demarrage. Il ne fait que des connexions sortantes.
-- `github.com` (et les hotes GitHub vers lesquels il redirige), uniquement quand vous cliquez sur *Telecharger cloudflared*
-  dans le lanceur, ou le cochez dans l'installateur : la version officielle est telechargee et verifiee contre un SHA-256
-  fige dans EEM. Rien n'est telecharge avant votre demande, et le lanceur vous indique d'abord la source et la taille.
+- Si vous le choisissez (Parametres > Reseau > Demarrer le tunnel) : un tunnel rapide Cloudflare via `cloudflared`, qui expose votre serveur sur internet. Le trafic vers votre serveur passe alors par Cloudflare, un service tiers avec sa propre politique ; l'adresse change a chaque demarrage. Il ne fait que des connexions sortantes.
+- `github.com` (et les hotes GitHub vers lesquels il redirige), uniquement quand vous cliquez sur *Telecharger cloudflared* dans le lanceur, ou le cochez dans l'installateur : la version officielle est telechargee et verifiee contre un SHA-256 fige dans EEM. Rien n'est telecharge avant votre demande, et le lanceur vous indique d'abord la source et la taille.
 
 ## 6. Enfants
 

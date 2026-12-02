@@ -75,6 +75,8 @@
     // Connections and mission attributes go after the entity ops, so a link never
     // reaches a peer before its endpoints. Skipped on a truncated pass.
     if (!_limited) then {
+        // Layers and comments first: an object's a._layer path names a layer that should exist.
+        _ops append (["capture"] call EEM_fnc_lcCapture);
         _ops append (call EEM_fnc_genCapture);
         _ops append (call EEM_fnc_wpOrderOps);
         _ops append (call EEM_fnc_captureConns);
@@ -89,4 +91,8 @@
         _x set ["batch", _batch];
         [_x] call EEM_fnc_sendOp;
     } forEach _ops;
+    // One line per window that sent something: proves the capture path runs in a real game.
+    if ((count _ops) > 0) then { diag_log text format ["[EEM] captureDiff: %1 op(s) sent, batch %2", count _ops, _batch]; };
+    // The count watch of fn_captureTick compares against what this diff saw.
+    missionNamespace setVariable ["EEM_countWatchSig", ((all3DENEntities select [0, 6]) apply { if (_x isEqualType []) then { count _x } else { -1 } })];
     missionNamespace setVariable ["EEM_capturingSince", -1];

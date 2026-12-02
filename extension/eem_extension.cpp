@@ -13,15 +13,24 @@
 //   resume(token)                           -> "ok" (token joins the replayed session.join on reconnect)
 //   openConsole(view)                       -> "launcher" | "server" | "error:<reason>"
 //                                              (opens the browser; URL built from the connect address only)
-//   server.start([port])                    -> "starting|port|pid" | "already|port|pid" | "error:<reason>"
-//                                              runs bin\eem-server.exe as a child (Job Object, killed with the game)
-//   server.stop()                           -> "ok" | "not-running"
-//   server.status()                         -> "stopped|0|0|no" | "running|port|pid|healthy|starting" | "exited|port|pid|no|code"
-//   server.token()                          -> the local admin token (%LOCALAPPDATA%\EEM\local-server.token)
+//   server.start([port])                    -> "starting|port|pid" | "already|port|pid" | "attached|port|pid|app|game|other"
+//                                              | "error:<reason>" (no-free-port, ...); port = the port actually bound
+//                                              runs bin\eem-server.exe as a child (Job Object, killed with the game);
+//                                              one server per PC: see hosting.* and EEM_EXTENSION_SPEC.md "Hosting"
+//   server.stop()                           -> "ok" | "not-running" | "error:not-owner|<owner>" (attached: detaches only)
+//   server.status()                         -> "stopped|0|0|no" | "running|port|pid|healthy|starting[|attached:<owner>]" | "exited|port|pid|no|code"
+//   server.token()                          -> the admin token of the server in use (own: %LOCALAPPDATA%\EEM\local-server.token;
+//                                              attached: the owner's token file named in hosting.json)
+//   tunnel.start() / tunnel.stop() / tunnel.status()   cloudflared quick tunnel to this game's server (pinned SHA-256)
+//   hosting.read() / hosting.invite() / hosting.mode(mode,url) / hosting.session(id,code,title)   %LOCALAPPDATA%\EEM\hosting.json
 //   server.addrs()                          -> "ip,ip": LAN IPv4 addresses to share
 //   app.open()                              -> "app" | "download" | "error:rate-limited"
-//                                              starts EEM.exe (mod bin\\, registry InstallDir, %LOCALAPPDATA%\\Programs\\EEM)
-//                                              or opens the download page (one constant, kEemDownloadUrl)
+//   app.find()                              -> "app" | "none"   (read-only, launches nothing)
+//                                              starts the NEWEST EEM.exe found (mod bin\\, Arma 3\\!Workshop\\*\\bin\\,
+//                                              registry InstallDir, %LOCALAPPDATA%\\Programs\\EEM; the mod's own on a tie),
+//                                              outside the game's process tree and job (startDetached: Steam
+//                                              must not see it as part of Arma 3), or opens the download page
+//                                              (one constant, kEemDownloadUrl)
 //   export.start(sessionId)                 -> "ok|started" | "error:<reason>"   history archive -> %LOCALAPPDATA%\EEM\exports
 //   export.status()                         -> "idle" | "running" | "done|<json>|<bytes>|<md>" | "error:<reason>"
 //   export.open() / export.dir()            -> opens / returns that folder
@@ -59,6 +68,11 @@
 #include <bcrypt.h>
 #include <shlobj.h>
 #include <knownfolders.h>
+#include <exdisp.h>
+#include <shldisp.h>
+#include <shlguid.h>
+#include <servprov.h>
+#include <oleauto.h>
 
 #include <algorithm>
 #include <atomic>
@@ -82,6 +96,10 @@
 #pragma comment(lib, "bcrypt.lib")
 #pragma comment(lib, "advapi32.lib")
 #pragma comment(lib, "ole32.lib")
+#pragma comment(lib, "oleaut32.lib")
+#pragma comment(lib, "uuid.lib")
+#pragma comment(lib, "version.lib")
+#pragma comment(lib, "user32.lib")
 
 namespace eem {
 
@@ -714,6 +732,7 @@ static std::string lowerA(std::string s) { for (auto &c : s) if (c >= 'A' && c <
 
 // The path rules: same order and same error codes as validatePath in server/src/mfiles.ts.
 // Vectors: tests/mfile_paths.json (server test + extension/mfile_selftest.py).
+static long long epochMsNow() { return (long long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count(); }
 struct MfPath { std::string err, detail, key, ext; bool code = false, mergeable = false; };
 static MfPath mfValidatePath(const std::string &p) {
     MfPath r;
@@ -742,6 +761,9 @@ static MfPath mfValidatePath(const std::string &p) {
     size_t dot = name.rfind('.');
     if (dot == std::string::npos || dot == 0) return bad("mfile-bad-ext", "no extension");
     std::string ext = lowerA(name.substr(dot + 1));
+    // The one .sqm EEM syncs: the reference copy of a complete member's mission.sqm, in a folder Eden
+    // never loads; whole-file, never merged (server: REFERENCE_KEY in mfiles.ts).
+    if (lowerA(p) == "eem_reference/mission_reference.sqm") { r.key = lowerA(p); r.ext = ext; r.code = false; r.mergeable = false; return r; }
     if (ext == "sqm" || ext == "bak" || ext == "biedi") return bad("mfile-excluded", "never synced (Eden owns it)");
     static const char *CODE[] = { "sqf", "sqs", "fsm", "ext", "hpp", "h", "cpp", "inc", "cfg", "sqfc" };
     static const char *TEXT[] = { "xml", "txt", "csv", "json", "html" };
@@ -780,6 +802,14 @@ static bool m_bindAsked = false;
 static std::string m_sid, m_branch;             // from the last manifest
 static bool m_haveManifest = false, m_allowCode = false, m_missionSet = false;
 static std::string m_srvName, m_srvWorld;
+static std::string m_sessName;                  // the session's mission name (session.state.missionFile), from mfile.bind
+static std::string m_refBy;                     // author of the reference copy (eem_reference/mission_reference.sqm)
+static std::string m_refSha;
+static long long m_refAt = 0;                   // server time (epoch ms) of the reference copy's version
+static std::chrono::steady_clock::time_point m_refSeen;  // when this PC first saw that version
+static std::string g_mfRefBy, g_mfRefSha;       // copies of the three above for mfile.refinfo (guarded by g_mfQMu)
+static long long g_mfRefAt = 0;
+static std::chrono::steady_clock::time_point g_mfRefSeen;
 static bool m_missionLocked = false, m_missionSent = false;
 static std::map<std::string, MfRemote> m_remote;
 static std::map<std::string, std::string> m_idx;   // key -> sha last synced for this folder
@@ -1188,6 +1218,7 @@ static void mfApplyEntry(const Jv &e) {
     // The sha is echoed back into outbound JSON unescaped: lowercase hex only.
     if (r.sha.find_first_not_of("0123456789abcdef") != std::string::npos) r.sha.clear();
     if (r.sha.size() != 64 && !r.deleted) return;
+    if (v.key == "eem_reference/mission_reference.sqm" && !r.deleted && r.sha != m_refSha) { m_refSha = r.sha; m_refBy = r.by; m_refAt = e.num("at", 0); if (m_refAt <= 0) m_refAt = epochMsNow(); m_refSeen = std::chrono::steady_clock::now(); }
     m_remote[v.key] = r;
 }
 
@@ -1219,6 +1250,7 @@ static void mfStatusUpdate() {
     for (auto &c : out) if (c == '"' || c == '\n' || c == '\r') c = ' ';
     std::lock_guard<std::mutex> lk(g_mfQMu);
     g_mfStatus = out;
+    g_mfRefBy = m_refBy; g_mfRefSha = m_refSha; g_mfRefAt = m_refAt; g_mfRefSeen = m_refSeen;
 }
 
 static void mfResetSession() {
@@ -1228,8 +1260,11 @@ static void mfResetSession() {
 }
 
 static void mfMaybeAnnounceMission() {
-    if (!m_isHost || m_folder.empty() || !m_haveManifest || m_missionSent) return;
+    if (m_folder.empty() || !m_haveManifest || m_missionSent) return;
     if (m_missionSet && sameMission(m_srvName, m_srvWorld, m_name, m_world)) return;
+    // A member other than the host announces only while nothing is announced, and only the session's
+    // own name (the server checks the same; file sync never waits for the host to save).
+    if (!m_isHost && (m_missionSet || m_sessName.empty() || !sameMission(m_sessName, m_world, m_name, m_world))) return;
     m_missionSent = true;
     mfSendFrame("{\"v\":1,\"kind\":\"mfile.mission\",\"sessionId\":\"" + jsonEscape(m_sid) + "\",\"name\":\"" + jsonEscape(m_name) + "\",\"world\":\"" + jsonEscape(m_world) + "\"}");
     logLine("MFILE", "announce mission " + m_name + "." + m_world);
@@ -1397,6 +1432,7 @@ static void mfThread() {
             if (c[0] == "bind" && c.size() >= 6) {
                 const std::string oldName = m_name, oldWorld = m_world;
                 m_name = c[1]; m_world = c[2]; m_profile = c[3]; m_rawPath = c[4]; m_isHost = c[5] == "1"; m_bindAsked = true;
+                m_sessName = c.size() >= 7 ? c[6] : "";
                 {
                     // getMissionPath ends in <name>.<world> for a saved mission: that name wins over missionName,
                     // whose value in Eden is unmeasured (it may be the briefing name, or tempMissionSP).
@@ -1420,6 +1456,20 @@ static void mfThread() {
                 m_folder.clear(); m_scan.clear(); m_idx.clear(); m_upQ.clear(); m_downQ.clear(); m_upBusy = false; m_downBusy = false; m_bindAsked = false;
                 m_bindDetail = c.size() > 1 ? c[1] : "";
                 logLine("MFILE", "unbind " + m_bindDetail);
+            } else if (c[0] == "reference") {
+                // Copy <folder>\mission.sqm to the reference path when its content changed; the watcher
+                // uploads it like any file. The SQF decides who publishes (a complete scene only).
+                std::string data, why;
+                if (m_folder.empty()) logLine("MFILE", "reference: not bound, nothing copied");
+                else if (!readAll(m_folder + L"\\mission.sqm", data, kMfMaxFile)) logLine("MFILE", "reference: mission.sqm unreadable or larger than the file cap, nothing copied");
+                else {
+                    std::string sha = sha256hex(data);
+                    std::string cur;
+                    std::wstring abs = mfAbs("eem_reference/mission_reference.sqm");
+                    if (readAll(abs, cur, kMfMaxFile) && sha256hex(cur) == sha) logLine("MFILE", "reference: unchanged, nothing copied");
+                    else if (mfAtomicWrite("eem_reference/mission_reference.sqm", data, why)) { logLine("MFILE", "reference: copied mission.sqm (" + std::to_string(data.size()) + " bytes)"); mfScan(); if (mfActive()) mfReconcileAll(false); }
+                    else logLine("MFILE", "reference: copy failed: " + why);
+                }
             } else if (c[0] == "reset") {
                 mfResetSession();
             } else if (c[0] == "enable") {
@@ -1746,6 +1796,136 @@ static bool validHost(const std::string &h) {
         if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '.' || ch == '-')) return false;
     return true;
 }
+// ---------------- detached start: out of the game's process tree and job ----------------------
+// Steam counts Arma 3 as running while a process it started (the game) or one of that process's children
+// lives: an EEM app or a browser started with ShellExecute from inside the game kept "Arma 3 is running"
+// in Steam until it was closed. So nothing this DLL opens is a child of the game:
+//   1. "explorer": the desktop shell (explorer.exe) is asked to start it (IShellDispatch2::ShellExecute on
+//      the desktop folder view). The new process is explorer's child, outside any job of the game, with
+//      explorer's environment, and the game never calls CreateProcess (its hooks never see it).
+//   2. "reparent": CreateProcess with PROC_THREAD_ATTRIBUTE_PARENT_PROCESS = explorer.exe: parent, job and
+//      handles come from explorer; the Steam* variables of the game's environment are dropped.
+//   3. "breakaway": CreateProcess with CREATE_BREAKAWAY_FROM_JOB (refused when the job forbids it).
+//   4. "inline": the old ShellExecute from the game (last resort, logged as such).
+// The path is a fixed name chosen by this DLL (never from SQF); args are fixed too. Logged: which way worked.
+static bool shellExecViaExplorer(const std::wstring &file, const std::wstring &args, const std::wstring &dir) {
+    HRESULT hi = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    bool ok = false;
+    IShellWindows *psw = nullptr;
+    if (SUCCEEDED(CoCreateInstance(CLSID_ShellWindows, nullptr, CLSCTX_LOCAL_SERVER, IID_PPV_ARGS(&psw))) && psw) {
+        VARIANT ve; VariantInit(&ve);
+        long hwnd = 0;
+        IDispatch *pdisp = nullptr;
+        if (psw->FindWindowSW(&ve, &ve, SWC_DESKTOP, &hwnd, SWFO_NEEDDISPATCH, &pdisp) == S_OK && pdisp) {
+            IServiceProvider *psp = nullptr;
+            if (SUCCEEDED(pdisp->QueryInterface(IID_PPV_ARGS(&psp))) && psp) {
+                IShellBrowser *psb = nullptr;
+                if (SUCCEEDED(psp->QueryService(SID_STopLevelBrowser, IID_PPV_ARGS(&psb))) && psb) {
+                    IShellView *psv = nullptr;
+                    if (SUCCEEDED(psb->QueryActiveShellView(&psv)) && psv) {
+                        IDispatch *pbg = nullptr;
+                        if (SUCCEEDED(psv->GetItemObject(SVGIO_BACKGROUND, IID_PPV_ARGS(&pbg))) && pbg) {
+                            IShellFolderViewDual *pfv = nullptr;
+                            if (SUCCEEDED(pbg->QueryInterface(IID_PPV_ARGS(&pfv))) && pfv) {
+                                IDispatch *papp = nullptr;
+                                if (SUCCEEDED(pfv->get_Application(&papp)) && papp) {
+                                    IShellDispatch2 *psd = nullptr;
+                                    if (SUCCEEDED(papp->QueryInterface(IID_PPV_ARGS(&psd))) && psd) {
+                                        BSTR bf = SysAllocString(file.c_str());
+                                        VARIANT va, vd, vo, vs;
+                                        VariantInit(&va); VariantInit(&vd); VariantInit(&vo); VariantInit(&vs);
+                                        if (!args.empty()) { va.vt = VT_BSTR; va.bstrVal = SysAllocString(args.c_str()); }
+                                        if (!dir.empty()) { vd.vt = VT_BSTR; vd.bstrVal = SysAllocString(dir.c_str()); }
+                                        vs.vt = VT_I4; vs.lVal = SW_SHOWNORMAL;
+                                        ok = bf && SUCCEEDED(psd->ShellExecute(bf, va, vd, vo, vs));
+                                        VariantClear(&va); VariantClear(&vd);
+                                        if (bf) SysFreeString(bf);
+                                        psd->Release();
+                                    }
+                                    papp->Release();
+                                }
+                                pfv->Release();
+                            }
+                            pbg->Release();
+                        }
+                        psv->Release();
+                    }
+                    psb->Release();
+                }
+                psp->Release();
+            }
+            pdisp->Release();
+        }
+        psw->Release();
+    }
+    if (SUCCEEDED(hi)) CoUninitialize();
+    return ok;
+}
+/** The environment of this process minus Steam's game variables (SteamAppId, SteamGameId, ...). */
+static std::wstring envWithoutSteam() {
+    std::wstring env;
+    if (LPWCH blk = GetEnvironmentStringsW()) {
+        for (LPWCH p = blk; *p;) {
+            size_t n = wcslen(p); std::wstring kv(p, n); p += n + 1;
+            if (_wcsnicmp(kv.c_str(), L"Steam", 5) == 0 || _wcsnicmp(kv.c_str(), L"SteamOverlay", 12) == 0) continue;
+            env += kv; env.push_back(L'\0');
+        }
+        FreeEnvironmentStringsW(blk);
+    }
+    env.push_back(L'\0');
+    return env;
+}
+static bool createDetached(const std::wstring &file, const std::wstring &args, const std::wstring &dir, bool reparent) {
+    std::wstring cmd = L"\"" + file + L"\"" + (args.empty() ? L"" : L" " + args);
+    std::vector<wchar_t> cl(cmd.begin(), cmd.end()); cl.push_back(L'\0');
+    std::wstring env = envWithoutSteam();
+    STARTUPINFOEXW si{}; si.StartupInfo.cb = sizeof(si);
+    PROCESS_INFORMATION pi{};
+    DWORD flags = CREATE_UNICODE_ENVIRONMENT | CREATE_NEW_PROCESS_GROUP | CREATE_DEFAULT_ERROR_MODE;
+    HANDLE parent = nullptr;
+    std::vector<char> abuf;
+    if (reparent) {
+        DWORD pid = 0;
+        HWND shell = GetShellWindow();
+        if (!shell || !GetWindowThreadProcessId(shell, &pid) || !pid) return false;
+        parent = OpenProcess(PROCESS_CREATE_PROCESS, FALSE, pid);
+        if (!parent) return false;
+        SIZE_T asz = 0;
+        InitializeProcThreadAttributeList(nullptr, 1, 0, &asz);
+        abuf.resize(asz);
+        si.lpAttributeList = (LPPROC_THREAD_ATTRIBUTE_LIST)abuf.data();
+        if (!InitializeProcThreadAttributeList(si.lpAttributeList, 1, 0, &asz) ||
+            !UpdateProcThreadAttribute(si.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_PARENT_PROCESS, &parent, sizeof(parent), nullptr, nullptr)) {
+            CloseHandle(parent);
+            return false;
+        }
+        flags |= EXTENDED_STARTUPINFO_PRESENT;
+    } else {
+        flags |= CREATE_BREAKAWAY_FROM_JOB;
+    }
+    BOOL ok = CreateProcessW(file.c_str(), cl.data(), nullptr, nullptr, FALSE, flags, (LPVOID)env.data(),
+                             dir.empty() ? nullptr : dir.c_str(), &si.StartupInfo, &pi);
+    if (reparent) { DeleteProcThreadAttributeList(si.lpAttributeList); CloseHandle(parent); }
+    if (!ok) return false;
+    CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
+    return true;
+}
+/** Start a program or open a URL outside the game's tree and job (see above). Returns how: explorer |
+ *  reparent | breakaway | inline | failed. Blocking (COM): call it off the game thread. */
+static std::string startDetached(const std::wstring &file, const std::wstring &args, const std::wstring &dir, bool isUrl) {
+    if (shellExecViaExplorer(file, args, dir)) return "explorer";
+    if (!isUrl && createDetached(file, args, dir, true)) return "reparent";
+    if (!isUrl && createDetached(file, args, dir, false)) return "breakaway";
+    HINSTANCE r = ShellExecuteW(nullptr, L"open", file.c_str(), args.empty() ? nullptr : args.c_str(), dir.empty() ? nullptr : dir.c_str(), SW_SHOWNORMAL);
+    return (INT_PTR)r > 32 ? "inline" : "failed";
+}
+static void startDetachedAsync(const std::wstring &file, const std::wstring &dir, bool isUrl, const std::string &what) {
+    std::thread([file, dir, isUrl, what]() {
+        std::string how = startDetached(file, L"", dir, isUrl);
+        logLine("INFO", what + " started via " + how + (how == "inline" ? " (child of the game: Steam may show the game as running until it closes)" : ""));
+    }).detach();
+}
+
 static bool validPort(const std::string &p) {
     if (p.empty() || p.size() > 5) return false;
     for (char ch : p) if (ch < '0' || ch > '9') return false;
@@ -1804,15 +1984,50 @@ static std::string openConsole(const std::string &viewIn) {
         return how;
     }
     logLine("INFO", "openConsole " + url);
-    // Off the game thread: ShellExecute can stall on a slow default-browser start.
-    std::thread([url]() {
+    // Off the game thread (a slow default-browser start can stall), and outside the game's process tree:
+    // a browser started by the game would keep Steam's "Arma 3 is running" (see startDetached).
+    {
         int n = MultiByteToWideChar(CP_UTF8, 0, url.c_str(), -1, nullptr, 0);
-        if (n <= 0) return;
+        if (n <= 0) return how;
         std::wstring w((size_t)n, L'\0');
         MultiByteToWideChar(CP_UTF8, 0, url.c_str(), -1, &w[0], n);
-        ShellExecuteW(nullptr, L"open", w.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-    }).detach();
+        w.resize(wcslen(w.c_str()));
+        startDetachedAsync(w, L"", true, "openConsole");
+    }
     return how;
+}
+
+// Workshop page of a missing mod. SQF gives only the numeric Workshop id; the URL is built here on a
+// fixed https host, so nothing from the wire or a mission script can make the game open another
+// address. At most 6 pages per 10 s. EEM_OPEN_CAPTURE records the URL instead of opening it.
+static bool validWorkshopId(const std::string &id) {
+    if (id.empty() || id.size() > 20) return false;
+    for (char ch : id) if (ch < '0' || ch > '9') return false;
+    return id.find_first_not_of('0') != std::string::npos;
+}
+static std::string openWorkshop(const std::string &idIn) {
+    static std::mutex mu;
+    static std::deque<std::chrono::steady_clock::time_point> recent;
+    std::string id = trimQ(idIn);
+    if (!validWorkshopId(id)) { logLine("INFO", "url.workshop refused: not a Workshop id"); return "error:bad-id"; }
+    {
+        std::lock_guard<std::mutex> lk(mu);
+        auto now = std::chrono::steady_clock::now();
+        while (!recent.empty() && now - recent.front() > std::chrono::seconds(10)) recent.pop_front();
+        if (recent.size() >= 6) { logLine("INFO", "url.workshop refused: rate-limited"); return "error:rate-limited"; }
+        recent.push_back(now);
+    }
+    std::string url = "https://steamcommunity.com/sharedfiles/filedetails/?id=" + id;
+    char cap[MAX_PATH] = {0};
+    if (GetEnvironmentVariableA("EEM_OPEN_CAPTURE", cap, sizeof(cap)) > 0) {
+        FILE *f = nullptr;
+        if (fopen_s(&f, cap, "ab") == 0 && f) { fprintf(f, "%s\n", url.c_str()); fclose(f); }
+        logLine("INFO", "url.workshop (captured) " + url);
+        return "ok";
+    }
+    logLine("INFO", "url.workshop " + url);
+    startDetachedAsync(std::wstring(url.begin(), url.end()), L"", true, "url.workshop");
+    return "ok";
 }
 
 // ---------------- intent -----------------------------------------------------
@@ -1894,6 +2109,9 @@ static std::string readIntent(const std::string &profileArg) {
 }
 
 static std::string findInstalledApp();
+struct AppCand;
+static bool bestApp(AppCand &best, std::string &all);
+static std::string bestAppExe();
 // ---------------- bundled local server (LAN host mode) -----------------------
 // server.start [port] / server.stop / server.status / server.token / server.addrs
 // Runs <this DLL's folder>\bin\eem-server.exe (or bin\eem-launcher.exe --eem-server) as a
@@ -1988,30 +2206,281 @@ static bool portAnswers(int port) {
 static bool srvAlive() { return g_srvProc && WaitForSingleObject(g_srvProc, 0) == WAIT_TIMEOUT; }
 static void srvClose() { if (g_srvProc) { CloseHandle(g_srvProc); g_srvProc = nullptr; } g_srvPid = 0; }
 
-static std::string srvStart(const std::string &portArg) {
-    std::lock_guard<std::mutex> lk(g_srvMu);
-    int port = 8090;
-    std::string pa = trimQ(portArg);
-    if (!pa.empty()) { if (!validPort(pa)) return "error:bad-port"; port = atoi(pa.c_str()); if (port < 1024) return "error:bad-port"; }
-    if (srvAlive()) return "already|" + std::to_string(g_srvPort) + "|" + std::to_string(g_srvPid);
-    srvClose();
-    std::string dir = dllDir();
-    if (dir.empty()) return "error:no-dll-dir";
-    // Order: the headless server, then the all-in-one app (it holds the server: --eem-server), then
-    // an installed app. Only fixed names under the mod's own bin folder / the install folder.
-    std::string exe = dir + "\\bin\\eem-server.exe", lead;
-    if (!fileExists(exe)) { exe = dir + "\\bin\\EEM.exe"; lead = " --eem-server"; }
-    if (!fileExists(exe)) { exe = findInstalledApp(); lead = " --eem-server"; }
-    if (!fileExists(exe)) return "error:no-server-binary";
-    std::string home = eemHome();
-    if (home.empty()) return "error:no-home";
-    std::string data = home + "\\local-server";
-    CreateDirectoryA(data.c_str(), nullptr);
-    std::string tok = srvToken();
-    if (tok.empty()) return "error:no-token";
-    if (portAnswers(port)) return "error:port-in-use";
+// ---------------- hosting.json: one server and at most one tunnel per PC ------------------------
+// Shared with the app (launcher/src/hosting.ts, same format and rules; EEM_EXTENSION_SPEC.md "Hosting").
+// Learned from a PC with two servers at once (the game's on 8090, the app's on 8091): whoever starts the
+// server owns it and writes %LOCALAPPDATA%\EEM\hosting.json; the other side ATTACHES instead of starting a
+// second one. An owner whose pid is dead, or whose running server no longer answers /health, is stale.
+// Read: every field validated, unknown ones dropped. Write: under hosting.lock (CREATE_NEW; a lock older
+// than 5 s is a crashed writer and is taken over), tmp file then MoveFileEx. The token is never in the file.
+static std::string srvAddrs();
+struct HostState {
+    std::string owner; DWORD pid = 0;
+    std::string sState = "stopped"; int port = 0; std::vector<std::string> lan; std::string tokenFile;
+    std::string tState = "stopped", tUrl, tErr;
+    std::string shared, mode, sid, scode, stitle;
+};
+struct JsonFlat { std::map<std::string, std::string> str, raw; std::map<std::string, std::vector<std::string>> arr; };
+static void jfWs(const std::string &s, size_t &i) { while (i < s.size() && (s[i] == ' ' || s[i] == '\t' || s[i] == '\r' || s[i] == '\n')) i++; }
+static bool jfStr(const std::string &s, size_t &i, std::string &out) {
+    if (i >= s.size() || s[i] != '"') return false;
+    i++; out.clear();
+    while (i < s.size()) {
+        char c = s[i++];
+        if (c == '"') return true;
+        if (c != '\\') { out += c; continue; }
+        if (i >= s.size()) return false;
+        char e = s[i++];
+        if (e == 'u') { if (i + 4 > s.size()) return false; unsigned v = (unsigned)strtoul(s.substr(i, 4).c_str(), nullptr, 16); i += 4; out += v < 0x80 ? (char)v : '?'; }
+        else if (e == 'n' || e == 'r' || e == 't' || e == 'b' || e == 'f') out += ' ';
+        else out += e;
+    }
+    return false;
+}
+/** A small JSON reader: strings and scalars flattened to "a.b" keys, arrays of strings kept. Depth <= 8. */
+static bool jfVal(const std::string &s, size_t &i, const std::string &path, JsonFlat &o, int depth) {
+    if (depth > 8) return false;
+    jfWs(s, i);
+    if (i >= s.size()) return false;
+    char c = s[i];
+    if (c == '{') {
+        i++; jfWs(s, i);
+        if (i < s.size() && s[i] == '}') { i++; return true; }
+        for (;;) {
+            std::string k; jfWs(s, i);
+            if (!jfStr(s, i, k)) return false;
+            jfWs(s, i);
+            if (i >= s.size() || s[i] != ':') return false;
+            i++;
+            if (!jfVal(s, i, path.empty() ? k : path + "." + k, o, depth + 1)) return false;
+            jfWs(s, i);
+            if (i < s.size() && s[i] == ',') { i++; continue; }
+            if (i < s.size() && s[i] == '}') { i++; return true; }
+            return false;
+        }
+    }
+    if (c == '[') {
+        i++; jfWs(s, i);
+        if (i < s.size() && s[i] == ']') { i++; return true; }
+        for (;;) {
+            jfWs(s, i);
+            if (i < s.size() && s[i] == '"') {
+                std::string v; if (!jfStr(s, i, v)) return false;
+                auto &a = o.arr[path]; if (a.size() < 32) a.push_back(v);
+            } else if (!jfVal(s, i, "\x01", o, depth + 1)) return false;
+            jfWs(s, i);
+            if (i < s.size() && s[i] == ',') { i++; continue; }
+            if (i < s.size() && s[i] == ']') { i++; return true; }
+            return false;
+        }
+    }
+    if (c == '"') { std::string v; if (!jfStr(s, i, v)) return false; o.str[path] = v; return true; }
+    size_t b = i;
+    while (i < s.size() && (isalnum((unsigned char)s[i]) || s[i] == '-' || s[i] == '+' || s[i] == '.')) i++;
+    if (i == b) return false;
+    o.raw[path] = s.substr(b, i - b);
+    return true;
+}
+static bool charsIn(const std::string &s, size_t max, bool alnum, const char *extra) {
+    if (s.size() > max) return false;
+    for (char c : s) {
+        bool ok = alnum && (isalnum((unsigned char)c) != 0) && (unsigned char)c < 0x80;
+        if (!ok && extra && c && strchr(extra, c)) ok = true;
+        if (!ok) return false;
+    }
+    return true;
+}
+static bool isIPv4(const std::string &s) {
+    if (s.size() < 7 || s.size() > 15) return false;
+    int parts = 0, run = 0, val = 0;
+    for (char c : s) {
+        if (c == '.') { if (run == 0) return false; parts++; run = 0; val = 0; }
+        else if (c >= '0' && c <= '9') { if (++run > 3) return false; val = val * 10 + (c - '0'); if (val > 255) return false; }
+        else return false;
+    }
+    return run > 0 && parts == 3;
+}
+/** (?:[a-z0-9]+-)+[a-z0-9]+ : what cloudflared prints for a quick tunnel (same rule as the app). */
+static bool tunLabelOk(const std::string &m) {
+    if (m.empty() || m.size() > 120) return false;
+    bool hy = false; char prev = '-';
+    for (char c : m) {
+        bool al = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
+        if (c == '-') { if (prev == '-') return false; hy = true; } else if (!al) return false;
+        prev = c;
+    }
+    return hy && prev != '-';
+}
+static const char *kTryCf = ".trycloudflare.com";
+static bool tunUrlOk(const std::string &u) {
+    if (u.compare(0, 6, "wss://") != 0 || u.size() < 6 + 18 || u.compare(u.size() - 18, 18, kTryCf) != 0) return false;
+    return tunLabelOk(u.substr(6, u.size() - 6 - 18));
+}
+/** ws:// or wss:// address without credentials, spaces or control characters; trailing '/' dropped. "" when invalid. */
+static std::string cleanWsUrl(const std::string &in) {
+    std::string u = in;
+    while (!u.empty() && u.back() == '/') u.pop_back();
+    if (u.size() > 200) return "";
+    size_t p = u.compare(0, 5, "ws://") == 0 ? 5 : (u.compare(0, 6, "wss://") == 0 ? 6 : 0);
+    if (!p || p >= u.size() || u[p] == '/' || u[p] == ':') return "";
+    for (char c : u) if ((unsigned char)c <= 0x20 || c == '@' || c == '\\' || c == '"' || (unsigned char)c >= 0x7f) return "";
+    return u;
+}
+static bool rawInt(const JsonFlat &o, const char *k, long long lo, long long hi, long long &out) {
+    auto it = o.raw.find(k);
+    if (it == o.raw.end() || it->second.empty() || it->second.size() > 15) return false;
+    for (char c : it->second) if (c < '0' || c > '9') return false;
+    long long v = _atoi64(it->second.c_str());
+    if (v < lo || v > hi) return false;
+    out = v; return true;
+}
+static std::string hostFile() { std::string h = eemHome(); return h.empty() ? "" : h + "\\hosting.json"; }
+static HostState hostRead() {
+    HostState h;
+    std::string f = hostFile();
+    if (f.empty()) return h;
+    FILE *fp = nullptr;
+    if (fopen_s(&fp, f.c_str(), "rb") != 0 || !fp) return h;
+    std::string txt; char b[4096]; size_t n;
+    while ((n = fread(b, 1, sizeof(b), fp)) > 0 && txt.size() <= 65536) txt.append(b, n);
+    fclose(fp);
+    if (txt.size() > 65536) return h;
+    if (txt.size() >= 3 && (unsigned char)txt[0] == 0xEF && (unsigned char)txt[1] == 0xBB && (unsigned char)txt[2] == 0xBF) txt.erase(0, 3);
+    JsonFlat o; size_t i = 0;
+    if (txt.empty() || txt[txt.find_first_not_of(" \t\r\n")] != '{' || !jfVal(txt, i, "", o, 0)) return h;
+    auto S = [&](const char *k) -> std::string { auto it = o.str.find(k); return it == o.str.end() ? std::string() : it->second; };
+    long long v = 0;
+    std::string ow = S("owner"); h.owner = (ow == "app" || ow == "game") ? ow : "";
+    if (rawInt(o, "pid", 1, 0xFFFFFFFFLL, v)) h.pid = (DWORD)v;
+    std::string ss = S("server.state"); h.sState = (ss == "starting" || ss == "running") ? ss : "stopped";
+    if (rawInt(o, "server.port", 1, 65535, v)) h.port = (int)v;
+    auto la = o.arr.find("server.lanAddrs");
+    if (la != o.arr.end()) for (auto &a : la->second) if (isIPv4(a) && h.lan.size() < 8) h.lan.push_back(a);
+    std::string tf = S("server.tokenFile"); if (tf.size() <= 400) h.tokenFile = tf;
+    std::string ts = S("tunnel.state"); h.tState = (ts == "starting" || ts == "up" || ts == "failed") ? ts : "stopped";
+    std::string tu = S("tunnel.url"); if (tunUrlOk(tu)) h.tUrl = tu;
+    std::string te = S("tunnel.error"); if (charsIn(te, 40, false, "abcdefghijklmnopqrstuvwxyz0123456789-")) h.tErr = te;
+    h.shared = cleanWsUrl(S("shared.url"));
+    std::string md = S("mode"); h.mode = (md == "lan" || md == "tunnel" || md == "shared") ? md : "";
+    std::string si = S("session.id"); if (charsIn(si, 64, true, "_-")) h.sid = si;
+    std::string sc = S("session.code"); if (charsIn(sc, 16, true, nullptr)) h.scode = sc;
+    std::string st = S("session.title"); if (st.size() <= 80) { for (char &c : st) if ((unsigned char)c < 0x20) c = ' '; h.stitle = st; }
+    return h;
+}
+static long long nowEpochMs() {
+    FILETIME ft; GetSystemTimeAsFileTime(&ft);
+    ULONGLONG t = ((ULONGLONG)ft.dwHighDateTime << 32) | ft.dwLowDateTime;
+    return (long long)((t - 116444736000000000ULL) / 10000ULL);
+}
+static std::string hostJson(const HostState &h) {
+    std::string lan;
+    for (auto &a : h.lan) lan += (lan.empty() ? "\"" : ",\"") + a + "\"";
+    return "{\n  \"v\": 1,\n  \"owner\": \"" + h.owner + "\",\n  \"pid\": " + std::to_string(h.pid) +
+        ",\n  \"server\": {\"state\": \"" + h.sState + "\", \"port\": " + std::to_string(h.port) + ", \"lanAddrs\": [" + lan +
+        "], \"tokenFile\": \"" + jsonEscape(h.tokenFile) + "\"},\n  \"tunnel\": {\"state\": \"" + h.tState + "\", \"url\": \"" + jsonEscape(h.tUrl) +
+        "\", \"error\": \"" + jsonEscape(h.tErr) + "\"},\n  \"shared\": {\"url\": \"" + jsonEscape(h.shared) + "\"},\n  \"mode\": \"" + h.mode +
+        "\",\n  \"session\": {\"id\": \"" + jsonEscape(h.sid) + "\", \"code\": \"" + jsonEscape(h.scode) + "\", \"title\": \"" + jsonEscape(h.stitle) +
+        "\"},\n  \"updatedAt\": " + std::to_string(nowEpochMs()) + "\n}\n";
+}
+struct HostLock {
+    HANDLE h = INVALID_HANDLE_VALUE;
+    HostLock() {
+        std::string home = eemHome();
+        if (home.empty()) return;
+        std::wstring p = widen(home + "\\hosting.lock");
+        for (int n = 0; n < 50; n++) {
+            h = CreateFileW(p.c_str(), GENERIC_WRITE, FILE_SHARE_DELETE, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
+            if (h != INVALID_HANDLE_VALUE) return;
+            WIN32_FILE_ATTRIBUTE_DATA ad;
+            if (GetFileAttributesExW(p.c_str(), GetFileExInfoStandard, &ad)) {
+                FILETIME now; GetSystemTimeAsFileTime(&now);
+                ULONGLONG a = ((ULONGLONG)ad.ftLastWriteTime.dwHighDateTime << 32) | ad.ftLastWriteTime.dwLowDateTime;
+                ULONGLONG b = ((ULONGLONG)now.dwHighDateTime << 32) | now.dwLowDateTime;
+                if (b > a && b - a > 50000000ULL) { DeleteFileW(p.c_str()); logLine("INFO", "hosting: took over a stale hosting.lock"); continue; }
+            }
+            Sleep(20);
+        }
+        logLine("INFO", "hosting: hosting.lock busy for 1 s, writing without it");
+    }
+    ~HostLock() { if (h != INVALID_HANDLE_VALUE) CloseHandle(h); }
+};
+static void hostWrite(const HostState &h) {
+    std::string f = hostFile();
+    if (f.empty()) return;
+    std::string tmp = f + "." + std::to_string(GetCurrentProcessId()) + ".tmp";
+    FILE *fp = nullptr;
+    if (fopen_s(&fp, tmp.c_str(), "wb") != 0 || !fp) { logLine("INFO", "hosting: cannot write the tmp file"); return; }
+    std::string j = hostJson(h);
+    fwrite(j.data(), 1, j.size(), fp); fclose(fp);
+    for (int n = 0; n < 5; n++) { if (MoveFileExA(tmp.c_str(), f.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return; Sleep(10); }
+    DeleteFileA(tmp.c_str());
+    logLine("INFO", "hosting: cannot replace hosting.json");
+}
+/** Read, change, write under the lock: the app's fields (mode, shared, session) are never lost. */
+static HostState hostUpdate(const std::function<void(HostState &)> &fn) {
+    HostLock L;
+    HostState h = hostRead();
+    fn(h);
+    hostWrite(h);
+    return h;
+}
+static bool hostMine(const HostState &h) { return h.owner == "game" && h.pid == GetCurrentProcessId(); }
+static void hostClearRun(HostState &x) {
+    x.owner.clear(); x.pid = 0;
+    x.sState = "stopped"; x.port = 0; x.lan.clear(); x.tokenFile.clear();
+    x.tState = "stopped"; x.tUrl.clear(); x.tErr.clear();
+}
+static bool pidAlive(DWORD pid) {
+    if (!pid) return false;
+    if (pid == GetCurrentProcessId()) return true;
+    HANDLE p = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!p) return GetLastError() == ERROR_ACCESS_DENIED;
+    bool a = WaitForSingleObject(p, 0) == WAIT_TIMEOUT;
+    CloseHandle(p);
+    return a;
+}
+/** hosting.json as it really is: a dead owner, or a "running" server that no longer answers, reads as nothing running.
+ *  Our own "starting" server that now answers is recorded as "running". */
+static HostState hostLive(bool *staleOut = nullptr) {
+    HostState h = hostRead();
+    bool stale = false;
+    if (!h.owner.empty()) {
+        if (!pidAlive(h.pid)) stale = true;
+        else if (h.sState == "running" && !srvHealthy(h.port)) stale = true;
+    }
+    if (stale) hostClearRun(h);
+    else if (hostMine(h) && h.sState == "starting" && h.port && srvHealthy(h.port)) {
+        h = hostUpdate([](HostState &x) { if (hostMine(x) && x.sState == "starting") x.sState = "running"; });
+    }
+    if (staleOut) *staleOut = stale;
+    return h;
+}
+static std::vector<std::string> hostInvite(const HostState &h) {
+    std::vector<std::string> out;
+    auto add = [&](const std::string &u) { if (!u.empty() && std::find(out.begin(), out.end(), u) == out.end()) out.push_back(u); };
+    if (h.tState == "up") add(h.tUrl);
+    add(h.shared);
+    if (h.sState == "running" && h.port) for (auto &a : h.lan) add("ws://" + a + ":" + std::to_string(h.port));
+    return out;
+}
+static std::vector<std::string> splitComma(const std::string &s) {
+    std::vector<std::string> out; size_t a = 0;
+    while (a <= s.size()) {
+        size_t b = s.find(',', a); if (b == std::string::npos) b = s.size();
+        std::string p = s.substr(a, b - a);
+        if (isIPv4(p) && out.size() < 8) out.push_back(p);
+        a = b + 1;
+    }
+    return out;
+}
+// Attached: this game uses a server it did not start (the app's, another game's, or an unrecorded EEM). Under g_srvMu.
+static std::string g_attOwner, g_attTokenFile;
+static int g_attPort = 0;
+static DWORD g_attPid = 0;
+static void attClear() { g_attOwner.clear(); g_attTokenFile.clear(); g_attPort = 0; g_attPid = 0; }
 
-    // Job object: killed with the game, whatever way the game ends.
+/** The kill-on-close job shared by the embedded server and the tunnel: both die with the game. Under g_srvMu. */
+static HANDLE ensureJob() {
     if (!g_srvJob) {
         g_srvJob = CreateJobObjectW(nullptr, nullptr);
         if (g_srvJob) {
@@ -2020,7 +2489,308 @@ static std::string srvStart(const std::string &portArg) {
             SetInformationJobObject(g_srvJob, JobObjectExtendedLimitInformation, &li, sizeof(li));
         }
     }
-    if (!g_srvJob) return "error:no-job";
+    return g_srvJob;
+}
+/** Free for a server: nothing answers, and both 127.0.0.1 and 0.0.0.0 can be bound (Windows lets 0.0.0.0 bind
+ *  next to a socket on 127.0.0.1:port, so one check is not enough). */
+static bool portBindable(int port, u_long addr) {
+    ensureWSA();
+    SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (s == INVALID_SOCKET) return false;
+    BOOL ex = TRUE;
+    setsockopt(s, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, (const char *)&ex, sizeof(ex));
+    sockaddr_in a{}; a.sin_family = AF_INET; a.sin_port = htons((u_short)port); a.sin_addr.s_addr = htonl(addr);
+    bool ok = bind(s, (sockaddr *)&a, sizeof(a)) == 0;
+    closesocket(s);
+    return ok;
+}
+static bool portFreeBoth(int port) { return !portAnswers(port) && portBindable(port, INADDR_LOOPBACK) && portBindable(port, INADDR_ANY); }
+
+// ---- cloudflared quick tunnel (tunnel.start / tunnel.stop / tunnel.status) ----
+// Fixed paths only: the pin is <mod>\bin\setup\cloudflared.json or <app>\setup\cloudflared.json (the same file the
+// app's verified downloader reads), the program is %LOCALAPPDATA%\EEM\tools\cloudflared.exe or <app>\tools\cloudflared.exe,
+// and it runs only when its SHA-256 matches the pin. No download here: the app installs it. Fixed argv; the port is
+// the one this game's server is bound to. Test hook: EEM_TUNNEL_TEST_DIR=<dir with cloudflared.exe + cloudflared.json>
+// (the hash is still checked). The public URL is returned to SQF and written to hosting.json, never logged.
+static std::mutex g_tunMu;
+static HANDLE g_tunProc = nullptr;
+static std::string g_tunState = "stopped", g_tunUrl, g_tunErr;
+static ULONGLONG g_tunStarted = 0;
+static unsigned g_tunGen = 0;
+
+static std::string tunFindHost(const std::string &s) {
+    size_t a = 0;
+    while ((a = s.find("https://", a)) != std::string::npos) {
+        a += 8;
+        size_t e = a;
+        while (e < s.size() && ((s[e] >= 'a' && s[e] <= 'z') || (s[e] >= '0' && s[e] <= '9') || s[e] == '-')) e++;
+        if (s.compare(e, 18, kTryCf) == 0 && tunLabelOk(s.substr(a, e - a))) return s.substr(a, e - a) + kTryCf;
+    }
+    return "";
+}
+static std::string readSmall(const std::string &f, size_t max) {
+    FILE *fp = nullptr;
+    if (fopen_s(&fp, f.c_str(), "rb") != 0 || !fp) return "";
+    std::string t; char b[4096]; size_t n;
+    while ((n = fread(b, 1, sizeof(b), fp)) > 0 && t.size() <= max) t.append(b, n);
+    fclose(fp);
+    return t.size() > max ? "" : t;
+}
+/** "" and exe set when a verified cloudflared exists; else error:no-pin | error:not-installed | error:hash-mismatch. */
+static std::string tunLocate(std::string &exe) {
+    std::vector<std::string> pins, exes;
+    std::string test = envVar("EEM_TUNNEL_TEST_DIR");
+    if (!test.empty()) { pins.push_back(test + "\\cloudflared.json"); exes.push_back(test + "\\cloudflared.exe"); }
+    else {
+        std::string d = dllDir();
+        if (!d.empty()) pins.push_back(d + "\\bin\\setup\\cloudflared.json");
+        std::string app = bestAppExe();
+        size_t k = app.find_last_of("\\/");
+        std::string ad = k == std::string::npos ? "" : app.substr(0, k);
+        if (!ad.empty()) pins.push_back(ad + "\\setup\\cloudflared.json");
+        std::string h = eemHome();
+        if (!h.empty()) exes.push_back(h + "\\tools\\cloudflared.exe");
+        if (!ad.empty()) exes.push_back(ad + "\\tools\\cloudflared.exe");
+    }
+    std::string pin;
+    for (auto &p : pins) {
+        std::string t = readSmall(p, 16384);
+        JsonFlat o; size_t i = 0;
+        if (t.empty() || !jfVal(t, i, "", o, 0)) continue;
+        auto it = o.str.find("sha256");
+        if (it != o.str.end() && it->second.size() == 64 && charsIn(it->second, 64, false, "0123456789abcdef")) { pin = it->second; break; }
+    }
+    if (pin.empty()) return "error:no-pin";
+    bool any = false;
+    for (auto &e : exes) {
+        if (!fileExists(e)) continue;
+        any = true;
+        std::string data = readSmall(e, 256u * 1024u * 1024u);
+        if (!data.empty() && sha256hex(data) == pin) { exe = e; return ""; }
+        logLine("INFO", "tunnel: " + e + " does not match the pinned SHA-256, not run");
+    }
+    return any ? "error:hash-mismatch" : "error:not-installed";
+}
+static void tunHostSet(const std::string &state, const std::string &url, const std::string &err) {
+    hostUpdate([&](HostState &x) { if (hostMine(x)) { x.tState = state; x.tUrl = tunUrlOk(url) ? url : ""; x.tErr = err; } });
+}
+static void tunReader(HANDLE rd, unsigned gen) {
+    std::string buf; char b[1024]; DWORD n = 0;
+    while (ReadFile(rd, b, sizeof(b), &n, nullptr) && n > 0) {
+        buf.append(b, n);
+        if (buf.size() > 16384) buf.erase(0, buf.size() - 8192);
+        std::string host = tunFindHost(buf);
+        if (host.empty()) continue;
+        buf.clear();
+        std::string url;
+        {
+            std::lock_guard<std::mutex> lk(g_tunMu);
+            if (gen == g_tunGen && g_tunState == "starting") { g_tunState = "up"; g_tunUrl = "wss://" + host; url = g_tunUrl; }
+        }
+        if (!url.empty()) { logLine("INFO", "tunnel: up"); tunHostSet("up", url, ""); }
+        // keep reading: the child must never block on a full pipe
+    }
+    CloseHandle(rd);
+    bool failed = false;
+    {
+        std::lock_guard<std::mutex> lk(g_tunMu);
+        if (gen == g_tunGen && (g_tunState == "starting" || g_tunState == "up")) { g_tunState = "failed"; g_tunErr = "exited"; g_tunUrl.clear(); failed = true; }
+    }
+    if (failed) { logLine("INFO", "tunnel: cloudflared exited"); tunHostSet("failed", "", "exited"); }
+}
+/** Under g_tunMu. True when a running cloudflared was stopped. */
+static bool tunKill() {
+    bool was = g_tunProc && WaitForSingleObject(g_tunProc, 0) == WAIT_TIMEOUT;
+    ++g_tunGen;
+    if (g_tunProc) {
+        if (was) { TerminateProcess(g_tunProc, 0); WaitForSingleObject(g_tunProc, 2000); }
+        CloseHandle(g_tunProc); g_tunProc = nullptr;
+    }
+    g_tunState = "stopped"; g_tunUrl.clear(); g_tunErr.clear();
+    return was;
+}
+static std::string tunStart() {
+    std::lock_guard<std::mutex> lk(g_srvMu);
+    int port = 0;
+    if (srvAlive()) port = g_srvPort;
+    else {
+        HostState h = hostLive();
+        if (!h.owner.empty() && !hostMine(h)) {
+            if (h.tState == "up" || h.tState == "starting") return "attached|" + h.tUrl + "|" + h.owner;
+            return "error:not-owner|" + h.owner;
+        }
+        if (g_attOwner == "other") return "error:not-owner|other";
+        return "error:no-server";
+    }
+    std::lock_guard<std::mutex> lt(g_tunMu);
+    if (g_tunProc && WaitForSingleObject(g_tunProc, 0) == WAIT_TIMEOUT) return "already|" + g_tunUrl;
+    if (g_tunProc) { CloseHandle(g_tunProc); g_tunProc = nullptr; }
+    std::string exe;
+    std::string err = tunLocate(exe);
+    if (!err.empty()) { logLine("INFO", "tunnel.start " + err); tunHostSet("failed", "", err.substr(6)); return err; }
+    HANDLE job = ensureJob();
+    if (!job) return "error:job-0";
+    SECURITY_ATTRIBUTES sa{sizeof(sa), nullptr, TRUE};
+    HANDLE rd = nullptr, wr = nullptr;
+    if (!CreatePipe(&rd, &wr, &sa, 0)) return "error:spawn-" + std::to_string(GetLastError());
+    SetHandleInformation(rd, HANDLE_FLAG_INHERIT, 0);
+    HANDLE hnul = CreateFileA("NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING, 0, nullptr);
+    if (hnul == INVALID_HANDLE_VALUE) { CloseHandle(rd); CloseHandle(wr); return "error:spawn-nul"; }
+    SIZE_T asz = 0;
+    InitializeProcThreadAttributeList(nullptr, 1, 0, &asz);
+    std::vector<char> abuf(asz);
+    LPPROC_THREAD_ATTRIBUTE_LIST al = (LPPROC_THREAD_ATTRIBUTE_LIST)abuf.data();
+    if (!InitializeProcThreadAttributeList(al, 1, 0, &asz)) { CloseHandle(rd); CloseHandle(wr); CloseHandle(hnul); return "error:spawn-attr"; }
+    HANDLE inherit[2] = { wr, hnul };
+    UpdateProcThreadAttribute(al, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherit, sizeof(inherit), nullptr, nullptr);
+    STARTUPINFOEXW si{};
+    si.StartupInfo.cb = sizeof(si);
+    si.StartupInfo.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
+    si.StartupInfo.wShowWindow = SW_HIDE;
+    si.StartupInfo.hStdInput = hnul; si.StartupInfo.hStdOutput = wr; si.StartupInfo.hStdError = wr;
+    si.lpAttributeList = al;
+    std::wstring cmd = widen("\"" + exe + "\" tunnel --no-autoupdate --url http://127.0.0.1:" + std::to_string(port));
+    std::vector<wchar_t> cl(cmd.begin(), cmd.end()); cl.push_back(L'\0');
+    std::wstring cwd = widen(eemHome());
+    PROCESS_INFORMATION pi{};
+    BOOL okc = CreateProcessW(nullptr, cl.data(), nullptr, nullptr, TRUE,
+        EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW | CREATE_SUSPENDED, nullptr, cwd.empty() ? nullptr : cwd.c_str(), &si.StartupInfo, &pi);
+    DWORD cerr = okc ? 0 : GetLastError();
+    DeleteProcThreadAttributeList(al);
+    CloseHandle(wr); CloseHandle(hnul);
+    if (!okc) { CloseHandle(rd); logLine("INFO", "tunnel.start CreateProcess failed " + std::to_string(cerr)); return "error:spawn-" + std::to_string(cerr); }
+    if (!AssignProcessToJobObject(job, pi.hProcess)) {
+        DWORD e = GetLastError();
+        TerminateProcess(pi.hProcess, 1); CloseHandle(pi.hThread); CloseHandle(pi.hProcess); CloseHandle(rd);
+        logLine("INFO", "tunnel.start AssignProcessToJobObject failed " + std::to_string(e));
+        return "error:job-" + std::to_string(e);
+    }
+    ResumeThread(pi.hThread);
+    CloseHandle(pi.hThread);
+    g_tunProc = pi.hProcess;
+    g_tunState = "starting"; g_tunUrl.clear(); g_tunErr.clear();
+    g_tunStarted = GetTickCount64();
+    unsigned gen = ++g_tunGen;
+    std::thread(tunReader, rd, gen).detach();
+    tunHostSet("starting", "", "");
+    logLine("INFO", "tunnel.start pid=" + std::to_string(pi.dwProcessId) + " port=" + std::to_string(port));
+    return "starting|" + std::to_string(port);
+}
+static std::string tunStop() {
+    bool was;
+    { std::lock_guard<std::mutex> lt(g_tunMu); was = tunKill(); }
+    if (was) { logLine("INFO", "tunnel.stop"); tunHostSet("stopped", "", ""); return "stopped"; }
+    HostState h = hostLive();
+    if (!h.owner.empty() && !hostMine(h) && (h.tState == "up" || h.tState == "starting")) return "error:not-owner|" + h.owner;
+    if (hostMine(h) && h.tState != "stopped") tunHostSet("stopped", "", "");
+    return "not-running";
+}
+// <state>|<url>|<owner>|<error>
+static std::string tunStatus() {
+    std::string st, url, err; bool timedOut = false, mine = false;
+    {
+        std::lock_guard<std::mutex> lt(g_tunMu);
+        if (g_tunProc && g_tunState == "starting" && GetTickCount64() - g_tunStarted > 45000) {
+            TerminateProcess(g_tunProc, 1);
+            ++g_tunGen;
+            g_tunState = "failed"; g_tunErr = "timeout"; g_tunUrl.clear();
+            timedOut = true;
+        }
+        mine = g_tunState != "stopped";
+        st = g_tunState; url = g_tunUrl; err = g_tunErr;
+    }
+    if (timedOut) { logLine("INFO", "tunnel: no address after 45 s, stopped"); tunHostSet("failed", "", "timeout"); }
+    if (mine) return st + "|" + url + "|game|" + err;
+    HostState h = hostLive();
+    if (!h.owner.empty() && h.tState != "stopped") return h.tState + "|" + h.tUrl + "|" + h.owner + "|" + h.tErr;
+    return "stopped|||";
+}
+static std::string hostingMode(const std::string &modeIn, const std::string &urlIn) {
+    std::string mode = trimQ(modeIn), url = trimQ(urlIn);
+    if (mode != "lan" && mode != "tunnel" && mode != "shared") return "error:bad-mode";
+    std::string clean;
+    if (!url.empty()) { clean = cleanWsUrl(url); if (clean.empty()) return "error:bad-url"; }
+    hostUpdate([&](HostState &x) { x.mode = mode; if (!url.empty()) x.shared = clean; });
+    return "ok";
+}
+static std::string hostingSession(const std::string &idIn, const std::string &codeIn, const std::string &titleIn) {
+    std::string id = trimQ(idIn), code = trimQ(codeIn), title = trimQ(titleIn);
+    if (!charsIn(id, 64, true, "_-") || !charsIn(code, 16, true, nullptr) || title.size() > 80) return "error:bad-arg";
+    for (char &c : title) if ((unsigned char)c < 0x20) c = ' ';
+    hostUpdate([&](HostState &x) { x.sid = id; x.scode = code; x.stitle = title; });
+    return "ok";
+}
+/** The admin token of the server this game attached to: read from the owner's token FILE (never from hosting.json). */
+static std::string attachedToken(const std::string &file) {
+    size_t k = file.find_last_of("\\/");
+    std::string base = lowerA(k == std::string::npos ? file : file.substr(k + 1));
+    if (file.size() < 4 || file[1] != ':' || file.find("..") != std::string::npos || (base != "admin.token" && base != "local-server.token")) return "";
+    std::string t = readSmall(file, 256);
+    while (!t.empty() && (t.back() == '\n' || t.back() == '\r' || t.back() == ' ')) t.pop_back();
+    if (t.size() < 12 || t.size() > 128 || !charsIn(t, 128, true, "_-")) return "";
+    return t;
+}
+static std::string srvTokenNow() {
+    std::string tf;
+    {
+        std::lock_guard<std::mutex> lk(g_srvMu);
+        if (!g_srvProc && !g_attOwner.empty() && g_attOwner != "other") tf = g_attTokenFile;
+    }
+    if (!tf.empty()) { std::string t = attachedToken(tf); return t.empty() ? "error:no-token" : t; }
+    std::string t = srvToken();
+    return t.empty() ? "error:no-token" : t;
+}
+
+static std::string srvStart(const std::string &portArg) {
+    std::lock_guard<std::mutex> lk(g_srvMu);
+    int port = 8090;
+    std::string pa = trimQ(portArg);
+    if (!pa.empty()) { if (!validPort(pa)) return "error:bad-port"; port = atoi(pa.c_str()); if (port < 1024) return "error:bad-port"; }
+    if (srvAlive()) return "already|" + std::to_string(g_srvPort) + "|" + std::to_string(g_srvPid);
+    srvClose();
+    // One server per PC: a live owner in hosting.json (the app, or another game) -> attach, start nothing.
+    {
+        bool stale = false;
+        HostState h = hostLive(&stale);
+        if (!h.owner.empty() && !hostMine(h) && h.sState != "stopped" && h.port) {
+            g_attOwner = h.owner; g_attPort = h.port; g_attPid = h.pid; g_attTokenFile = h.tokenFile;
+            logLine("INFO", "server.start: attached to the " + h.owner + " server on port " + std::to_string(h.port));
+            return "attached|" + std::to_string(h.port) + "|" + std::to_string(h.pid) + "|" + h.owner;
+        }
+        if (stale) { hostUpdate([](HostState &x) { hostClearRun(x); }); logLine("INFO", "server.start: cleared a stale hosting.json"); }
+    }
+    attClear();
+    // The asked port is taken: an EEM answering there is reused (attached as "other"); anything else -> the
+    // next free port of port+1..port+10, and the port actually bound is the one returned and recorded.
+    if (!portFreeBoth(port)) {
+        if (srvHealthy(port)) {
+            g_attOwner = "other"; g_attPort = port; g_attPid = 0;
+            logLine("INFO", "server.start: an EEM server already answers on port " + std::to_string(port) + ", attached");
+            return "attached|" + std::to_string(port) + "|0|other";
+        }
+        int asked = port; port = 0;
+        for (int p = asked + 1; p <= asked + 10 && p <= 65535; p++) if (portFreeBoth(p)) { port = p; break; }
+        if (!port) { logLine("INFO", "server.start: ports " + std::to_string(asked) + "-" + std::to_string(asked + 10) + " are all taken"); return "error:no-free-port"; }
+        logLine("INFO", "server.start: port " + std::to_string(asked) + " is held by another program, using " + std::to_string(port));
+    }
+    std::string dir = dllDir();
+    if (dir.empty()) return "error:no-dll-dir";
+    // Order: the headless server, then the all-in-one app (it holds the server: --eem-server), then
+    // an installed app. Only fixed names under the mod's own bin folder / the install folder.
+    std::string exe = dir + "\\bin\\eem-server.exe", lead;
+    if (!fileExists(exe)) { exe = dir + "\\bin\\EEM.exe"; lead = " --eem-server"; }
+    // No app in this mod (a game-folder @EEM, a test build): the newest EEM.exe found (Workshop or installed).
+    if (!fileExists(exe)) { exe = bestAppExe(); lead = " --eem-server"; }
+    if (!fileExists(exe)) return "error:no-server-binary";
+    std::string home = eemHome();
+    if (home.empty()) return "error:no-home";
+    std::string data = home + "\\local-server";
+    CreateDirectoryA(data.c_str(), nullptr);
+    std::string tok = srvToken();
+    if (tok.empty()) return "error:no-token";
+
+    // Job object: killed with the game, whatever way the game ends.
+    if (!ensureJob()) return "error:no-job";
 
     // stdout/stderr -> server.log (the only handles the child inherits)
     SECURITY_ATTRIBUTES sa{sizeof(sa), nullptr, TRUE};
@@ -2038,13 +2808,15 @@ static std::string srvStart(const std::string &portArg) {
     if (LPWCH blk = GetEnvironmentStringsW()) {
         for (LPWCH p = blk; *p;) {
             size_t n = wcslen(p); std::wstring kv(p, n); p += n + 1;
-            if (_wcsnicmp(kv.c_str(), L"EEM_ADMIN_TOKEN=", 16) == 0 || _wcsnicmp(kv.c_str(), L"EEM_PORT=", 9) == 0) continue;
+            if (_wcsnicmp(kv.c_str(), L"EEM_ADMIN_TOKEN=", 16) == 0 || _wcsnicmp(kv.c_str(), L"EEM_PORT=", 9) == 0 || _wcsnicmp(kv.c_str(), L"EEM_EMBEDDED=", 13) == 0) continue;
             env += kv; env.push_back(L'\0');
         }
         FreeEnvironmentStringsW(blk);
     }
     env += widen("EEM_ADMIN_TOKEN=" + tok); env.push_back(L'\0');
     env += widen("EEM_PORT=" + std::to_string(port)); env.push_back(L'\0');
+    // The server runs inside this game: the host leaving ends the session for the members (session.closed).
+    env += L"EEM_EMBEDDED=1"; env.push_back(L'\0');
     env.push_back(L'\0');
 
     std::wstring cmd = widen("\"" + exe + "\"" + lead + " --lan --port " + std::to_string(port) + " --data \"" + data + "\"");
@@ -2083,28 +2855,82 @@ static std::string srvStart(const std::string &portArg) {
     CloseHandle(pi.hThread);
     g_srvProc = pi.hProcess; g_srvPid = pi.dwProcessId; g_srvPort = port;
     logLine("INFO", "server.start pid=" + std::to_string(g_srvPid) + " port=" + std::to_string(port) + " exe=" + exe);
+    std::vector<std::string> lan = splitComma(srvAddrs());
+    std::string tokFile = home + "\\local-server.token";
+    hostUpdate([&](HostState &x) {
+        x.owner = "game"; x.pid = GetCurrentProcessId();
+        x.sState = "starting"; x.port = port; x.lan = lan; x.tokenFile = tokFile;
+        x.tState = "stopped"; x.tUrl.clear(); x.tErr.clear();
+    });
     return "starting|" + std::to_string(port) + "|" + std::to_string(g_srvPid);
 }
 static std::string srvStop() {
     std::lock_guard<std::mutex> lk(g_srvMu);
+    if (!g_srvProc && !g_attOwner.empty()) {
+        // Attached: detach only. The server belongs to its owner and keeps running.
+        std::string o = g_attOwner;
+        attClear();
+        logLine("INFO", "server.stop: detached from the " + o + " server (not stopped)");
+        return o == "other" ? "not-running" : "error:not-owner|" + o;
+    }
     if (!g_srvProc) return "not-running";
+    { std::lock_guard<std::mutex> lt(g_tunMu); if (tunKill()) logLine("INFO", "server.stop: tunnel stopped with the server"); }
     bool was = srvAlive();
+    // When this game is joined to its own server, leave first: the server then sends session.closed
+    // (host-left, kept) to the members before it is killed. Bounded: at most about 1 s on the game thread.
+    // A game that exits (Job object) cannot do this; the members fall back on their 20 s watch.
+    if (was) {
+        std::string sid; bool mine = false;
+        {
+            std::lock_guard<std::mutex> lk2(g_mu);
+            mine = g_wsUp.load() && (g_cfg.host == "127.0.0.1" || g_cfg.host == "localhost") && g_cfg.port == std::to_string(g_srvPort);
+            sid = g_cfg.sessionId;
+        }
+        if (mine && pushOutbox("{\"v\":1,\"kind\":\"session.leave\",\"sessionId\":\"" + jsonEscape(sid) + "\"}")) {
+            auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(800);
+            for (;;) {
+                bool empty;
+                { std::lock_guard<std::mutex> lk3(g_mu); empty = g_outbox.empty(); }
+                if (empty || std::chrono::steady_clock::now() >= until) break;
+                Sleep(20);
+            }
+            Sleep(200);
+            logLine("INFO", "server.stop: left the session first so the members are told");
+        }
+    }
     if (was) { TerminateProcess(g_srvProc, 0); WaitForSingleObject(g_srvProc, 3000); }
     logLine("INFO", "server.stop pid=" + std::to_string(g_srvPid));
     srvClose();
+    hostUpdate([](HostState &x) { if (hostMine(x)) hostClearRun(x); });
     return was ? "ok" : "not-running";
 }
 // stopped|0|0|no   running|port|pid|healthy-or-starting   exited|port|pid|no|exitcode
+// Attached (a server this game did not start): running|port|pid|healthy-or-starting|attached:<app|game|other>
 static std::string srvStatus() {
     std::lock_guard<std::mutex> lk(g_srvMu);
+    if (!g_srvProc && !g_attOwner.empty()) {
+        if (g_attOwner == "other") {
+            if (srvHealthy(g_attPort)) return "running|" + std::to_string(g_attPort) + "|0|healthy|attached:other";
+        } else {
+            HostState h = hostLive();
+            if (h.owner == g_attOwner && h.port == g_attPort && h.sState != "stopped")
+                return "running|" + std::to_string(h.port) + "|" + std::to_string(h.pid) + "|" + (srvHealthy(h.port) ? "healthy" : "starting") + "|attached:" + h.owner;
+        }
+        logLine("INFO", "server.status: the " + g_attOwner + " server this game used is gone");
+        attClear();
+        return "stopped|0|0|no";
+    }
     if (!g_srvProc) return "stopped|0|0|no";
     if (!srvAlive()) {
         DWORD code = 0; GetExitCodeProcess(g_srvProc, &code);
         std::string r = "exited|" + std::to_string(g_srvPort) + "|" + std::to_string(g_srvPid) + "|no|" + std::to_string(code);
         srvClose();
+        { std::lock_guard<std::mutex> lt(g_tunMu); tunKill(); }
+        hostUpdate([](HostState &x) { if (hostMine(x)) hostClearRun(x); });
         return r;
     }
     bool h = srvHealthy(g_srvPort);
+    if (h) hostLive();   // records "running" once the server answers
     return std::string("running|") + std::to_string(g_srvPort) + "|" + std::to_string(g_srvPid) + "|" + (h ? "healthy" : "starting");
 }
 /** Non-loopback IPv4 addresses of this PC, comma separated: what other players type. */
@@ -2158,6 +2984,83 @@ static std::string findInstalledApp() {
     }
     return "";
 }
+/** The FileVersion resource of an exe, packed a.b.c.d into 64 bits; 0 when it cannot be read. */
+static uint64_t exeVersion(const std::string &path) {
+    std::wstring w = widen(path);
+    DWORD h = 0;
+    DWORD n = GetFileVersionInfoSizeW(w.c_str(), &h);
+    if (!n || n > 1024 * 1024) return 0;
+    std::vector<char> b(n);
+    if (!GetFileVersionInfoW(w.c_str(), 0, n, b.data())) return 0;
+    VS_FIXEDFILEINFO *fi = nullptr;
+    UINT len = 0;
+    if (!VerQueryValueW(b.data(), L"\\", (LPVOID *)&fi, &len) || !fi || len < sizeof(VS_FIXEDFILEINFO)) return 0;
+    return ((uint64_t)fi->dwFileVersionMS << 32) | fi->dwFileVersionLS;
+}
+static std::string verText(uint64_t v) {
+    if (!v) return "?";
+    return std::to_string((v >> 48) & 0xFFFF) + "." + std::to_string((v >> 32) & 0xFFFF) + "." + std::to_string((v >> 16) & 0xFFFF);
+}
+struct AppCand { std::string exe; std::string from; uint64_t ver; };
+/** Every EEM.exe this game could start, in order of preference on a tie:
+ *  bundled   <this DLL's mod folder>\bin\EEM.exe (the app of the mod the game loaded)
+ *  workshop  <game folder>\!Workshop\<mod>\bin\EEM.exe, for a mod with addons\eem.pbo (the Steam copy)
+ *  installed the installer's folder (registry InstallDir) or %LOCALAPPDATA%\Programs\EEM
+ *  Fixed names only: nothing here comes from SQF or the network. */
+static std::vector<AppCand> appCandidates() {
+    std::vector<AppCand> out;
+    auto add = [&](const std::string &exe, const char *from) {
+        if (exe.empty() || !fileExists(exe)) return;
+        for (auto &c : out) if (lowerA(c.exe) == lowerA(exe)) return;
+        out.push_back({ exe, from, exeVersion(exe) });
+    };
+    std::string dir = dllDir();
+    if (!dir.empty()) add(dir + "\\bin\\EEM.exe", "bundled");
+    char gp[MAX_PATH] = {0};
+    DWORD gn = GetModuleFileNameA(nullptr, gp, MAX_PATH);
+    if (gn > 0 && gn < MAX_PATH) {
+        std::string game(gp, gn);
+        size_t k = game.find_last_of("\\/");
+        if (k != std::string::npos) {
+            std::string ws = game.substr(0, k) + "\\!Workshop";
+            WIN32_FIND_DATAA fd;
+            HANDLE fh = FindFirstFileA((ws + "\\*").c_str(), &fd);
+            if (fh != INVALID_HANDLE_VALUE) {
+                int seen = 0;
+                do {
+                    if (++seen > 512) break;
+                    if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || fd.cFileName[0] == '.') continue;
+                    std::string m = ws + "\\" + fd.cFileName;
+                    if (fileExists(m + "\\addons\\eem.pbo")) add(m + "\\bin\\EEM.exe", "workshop");
+                } while (FindNextFileA(fh, &fd));
+                FindClose(fh);
+            }
+        }
+    }
+    add(findInstalledApp(), "installed");
+    return out;
+}
+/** The newest EEM.exe on this PC (FileVersion); on a tie the earlier one in appCandidates() order wins, so the
+ *  mod's own app is used unless a strictly newer one exists. An older installed app is never chosen over it. */
+static bool bestApp(AppCand &best, std::string &all) {
+    std::vector<AppCand> c = appCandidates();
+    all.clear();
+    for (auto &x : c) all += (all.empty() ? "" : ", ") + x.from + " " + verText(x.ver);
+    if (c.empty()) return false;
+    best = c[0];
+    for (auto &x : c) if (x.ver > best.ver) best = x;
+    return true;
+}
+static std::string bestAppExe() {
+    AppCand b; std::string all;
+    return bestApp(b, all) ? b.exe : std::string();
+}
+/** app.find: "app" when an EEM.exe is present (bundled, Workshop or installed), "none" otherwise.
+ *  Read-only: launches nothing and opens no browser, so SQF can decide whether to call app.open. */
+static std::string appFind() {
+    AppCand b; std::string all;
+    return bestApp(b, all) ? "app" : "none";
+}
 static std::string appOpen() {
     static std::mutex mu;
     static std::chrono::steady_clock::time_point last;
@@ -2168,10 +3071,8 @@ static std::string appOpen() {
         if (haveLast && now - last < std::chrono::seconds(2)) return "error:rate-limited";
         last = now; haveLast = true;
     }
-    std::string exe;
-    std::string dir = dllDir();
-    if (!dir.empty() && fileExists(dir + "\\bin\\EEM.exe")) exe = dir + "\\bin\\EEM.exe";
-    if (exe.empty()) exe = findInstalledApp();
+    AppCand best; std::string all;
+    std::string exe = bestApp(best, all) ? best.exe : "";
     char cap[MAX_PATH] = {0};
     bool capture = GetEnvironmentVariableA("EEM_OPEN_CAPTURE", cap, sizeof(cap)) > 0;   // test hook: record, do not launch
     if (capture) {
@@ -2179,13 +3080,14 @@ static std::string appOpen() {
         if (fopen_s(&f, cap, "ab") == 0 && f) { fprintf(f, "%s\n", exe.empty() ? "download" : ("app " + exe).c_str()); fclose(f); }
         return exe.empty() ? "download" : "app";
     }
-    logLine("INFO", exe.empty() ? std::string("app.open: not installed, opening the download page") : "app.open " + exe);
+    logLine("INFO", exe.empty() ? std::string("app.open: not installed, opening the download page")
+                                : "app.open " + exe + " (" + best.from + " " + verText(best.ver) + "; found: " + all + ")");
     if (exe.empty()) {
-        std::thread([]() { ShellExecuteW(nullptr, L"open", kEemDownloadUrl, nullptr, nullptr, SW_SHOWNORMAL); }).detach();
+        startDetachedAsync(kEemDownloadUrl, L"", true, "app.open download page");
         return "download";
     }
-    std::wstring w = widen(exe), wd = widen(exe.substr(0, exe.find_last_of("\\/")));
-    std::thread([w, wd]() { ShellExecuteW(nullptr, L"open", w.c_str(), nullptr, wd.c_str(), SW_SHOWNORMAL); }).detach();
+    // Outside the game's process tree and job: Steam must not count the app as part of Arma 3 (startDetached).
+    startDetachedAsync(widen(exe), widen(exe.substr(0, exe.find_last_of("\\/"))), false, "app.open");
     return "app";
 }
 
@@ -3150,7 +4052,9 @@ __declspec(dllexport) int __stdcall RVExtensionArgs(char *output, int outputSize
         copyOut(output, outputSize, readIntent(arg(0)));
         return 0;
     }
+    if (fn == "url.workshop") { copyOut(output, outputSize, openWorkshop(arg(0))); return 0; }
     if (fn == "app.open") { copyOut(output, outputSize, appOpen()); return 0; }
+    if (fn == "app.find") { copyOut(output, outputSize, appFind()); return 0; }
     if (fn == "export.start") { copyOut(output, outputSize, exportStart(arg(0))); return 0; }
     if (fn == "export.status") { copyOut(output, outputSize, exportStatus()); return 0; }
     if (fn == "export.open") { copyOut(output, outputSize, exportOpen()); return 0; }
@@ -3170,14 +4074,44 @@ __declspec(dllexport) int __stdcall RVExtensionArgs(char *output, int outputSize
     if (fn == "server.start") { copyOut(output, outputSize, srvStart(arg(0))); return 0; }
     if (fn == "server.stop") { copyOut(output, outputSize, srvStop()); return 0; }
     if (fn == "server.status") { copyOut(output, outputSize, srvStatus()); return 0; }
-    if (fn == "server.token") { std::string t = srvToken(); copyOut(output, outputSize, t.empty() ? "error:no-token" : t); return 0; }
+    if (fn == "server.token") { copyOut(output, outputSize, srvTokenNow()); return 0; }
     if (fn == "server.addrs") { copyOut(output, outputSize, srvAddrs()); return 0; }
+    if (fn == "tunnel.start") { copyOut(output, outputSize, tunStart()); return 0; }
+    if (fn == "tunnel.stop") { copyOut(output, outputSize, tunStop()); return 0; }
+    if (fn == "tunnel.status") { copyOut(output, outputSize, tunStatus()); return 0; }
+    if (fn == "hosting.read") { copyOut(output, outputSize, hostJson(hostLive())); return 0; }
+    if (fn == "hosting.invite") {
+        std::string out;
+        for (auto &u : hostInvite(hostLive())) out += (out.empty() ? "" : "|") + u;
+        copyOut(output, outputSize, out); return 0;
+    }
+    if (fn == "hosting.mode") { copyOut(output, outputSize, hostingMode(arg(0), arg(1))); return 0; }
+    if (fn == "hosting.session") { copyOut(output, outputSize, hostingSession(arg(0), arg(1), arg(2))); return 0; }
     // ---- mission files ----
     if (fn == "mfile.bind") {
         // [missionName, worldName, profileName, getMissionPath "", isHost 0|1]
         if (argc < 5) { copyOut(output, outputSize, "usage: mfile.bind name world profile missionPath isHost"); return 1; }
-        mfCmd({"bind", trimQ(arg(0)), trimQ(arg(1)), trimQ(arg(2)), trimQ(arg(3)), trimQ(arg(4)) == "1" || trimQ(arg(4)) == "true" ? "1" : "0"});
+        mfCmd({"bind", trimQ(arg(0)), trimQ(arg(1)), trimQ(arg(2)), trimQ(arg(3)), trimQ(arg(4)) == "1" || trimQ(arg(4)) == "true" ? "1" : "0", argc >= 6 ? trimQ(arg(5)) : std::string()});
         copyOut(output, outputSize, "requested");
+        return 0;
+    }
+    if (fn == "mfile.reference") { mfEnsureThread(); mfCmd({"reference"}); copyOut(output, outputSize, "requested"); return 0; }
+    if (fn == "mfile.refinfo") {
+        // "<by>|<age in seconds>" or "-" when no reference copy is known. The age is the server's (its
+        // clock), never more than the time since this PC saw that version: a PC whose clock is ahead
+        // cannot make a recent reference look old (fn_refPublishDecide publishes over an old one).
+        std::string by, out = "-";
+        long long at = 0, seen = 0;
+        {
+            std::lock_guard<std::mutex> lk(g_mfQMu);
+            if (!g_mfRefSha.empty()) {
+                by = g_mfRefBy.empty() ? std::string("?") : g_mfRefBy; at = g_mfRefAt;
+                seen = (long long)std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - g_mfRefSeen).count();
+            }
+        }
+        for (auto &ch : by) if (ch == '\"' || ch == '|' || (unsigned char)ch < 0x20) ch = ' ';
+        if (!by.empty()) out = by + "|" + std::to_string(std::max<long long>(0, std::min<long long>(seen, (epochMsNow() - at) / 1000)));
+        copyOut(output, outputSize, out);
         return 0;
     }
     if (fn == "mfile.unbind") { mfCmd({"unbind", trimQ(arg(0))}); copyOut(output, outputSize, "requested"); return 0; }
@@ -3219,7 +4153,7 @@ __declspec(dllexport) int __stdcall RVExtensionArgs(char *output, int outputSize
         copyOut(output, outputSize, "ok");
         return 0;
     }
-    copyOut(output, outputSize, "EEM v1: connect|poll|send|resume|state|instance|intent|openConsole|server.start|server.stop|server.status|server.token|server.addrs|app.open|export.start|export.status|export.open|export.dir|report.bundle|report.status|report.open|report.dir|crash.pending|crash.ack|mfile.bind|mfile.unbind|mfile.enable|mfile.status|mfile.resolve|mfile.check|disconnect");
+    copyOut(output, outputSize, "EEM v1: connect|poll|send|resume|state|instance|intent|openConsole|server.start|server.stop|server.status|server.token|server.addrs|tunnel.start|tunnel.stop|tunnel.status|hosting.read|hosting.invite|hosting.mode|hosting.session|app.open|app.find|export.start|export.status|export.open|export.dir|report.bundle|report.status|report.open|report.dir|crash.pending|crash.ack|mfile.bind|mfile.unbind|mfile.enable|mfile.status|mfile.resolve|mfile.check|mfile.reference|mfile.refinfo|url.workshop|disconnect");
     return 3;
 }
 

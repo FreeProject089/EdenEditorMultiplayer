@@ -59,6 +59,23 @@ patch(
   'LAUNCHER_VERSION'
 );
 
+// 4b. the desktop shell (app/, Tauri): it versions WITH the launcher it runs (its sidecar), and compares the two
+//     at start (app/src/main.rs: a same or newer EEM is reused, an older one replaced). Cargo.lock carries the
+//     package version too, or `cargo check --locked` refuses the bump.
+function patchV(rel, re, replacement, why, want) {
+  const p = path.join(root, rel);
+  const before = fs.readFileSync(p, 'utf8');
+  if (!re.test(before)) {
+    console.error(`gen_version: ${rel} does not contain the ${why}. Refusing to guess.`);
+    process.exit(1);
+  }
+  const after = before.replace(re, replacement);
+  if (after !== before) { fs.writeFileSync(p, after); console.log(`  ${rel}: -> ${want}`); }
+}
+patchV('app/Cargo.toml', /^version = "[^"]*"/m, `version = "${v.launcher}"`, 'package version', v.launcher);
+patchV('app/Cargo.lock', /(name = "eem-app"\r?\nversion = )"[^"]*"/, `$1"${v.launcher}"`, 'eem-app package entry', v.launcher);
+patchV('app/tauri.conf.json', /("version":\s*)"[^"]*"/, `$1"${v.launcher}"`, '"version" field', v.launcher);
+
 // 5. the label, in the i18n source
 const stringsPath = path.join(root, 'i18n', 'strings.json');
 const s = JSON.parse(fs.readFileSync(stringsPath, 'utf8'));

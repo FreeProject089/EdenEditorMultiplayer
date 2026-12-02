@@ -35,9 +35,11 @@
     if (_kind == "session.created") then {
         private _code = _m getOrDefault ["code", ""];
         if ((_code isEqualType "") && {_code != ""}) then {
-            copyToClipboard _code;
-            private _msg = format ["Session created. Invite code %1 (copied). Give it to your friends: Join by code", _code];
-            [_msg] call EEM_fnc_dockNote;
+            // The whole invite line: fn_panelTap stores the code only after this handler.
+            private _inv = ["build", _code, (_m getOrDefault ["sessionId", ""])] call EEM_fnc_dockInvite;
+            if (_inv == "") then { _inv = _code; };
+            copyToClipboard _inv;
+            [(["dock.host.done"] call EEM_fnc_tr)] call EEM_fnc_dockNote;
         };
     };
     if ((_kind == "branch.merged") || {_kind == "branch.mergeFailed"}) then {
@@ -57,8 +59,8 @@
         private _text = "";
         private _mineNow = missionNamespace getVariable ["EEM_dockMergeMine", false];
         if (_good) then {
-            _text = format ["Merged %1 into %2: %3 change(s) applied. %4", _from, _into, _m getOrDefault ["applied", 0], _sum];
-            if (_detail != "") then { _text = _text + " Resolved: " + _detail; };
+            _text = ["tap.merged", _m getOrDefault ["applied", 0], _from, _into, _m getOrDefault ["applied", 0], _sum] call EEM_fnc_trPlural;
+            if (_detail != "") then { _text = _text + " " + (["tap.resolved", _detail] call EEM_fnc_tr); };
             [_text] call EEM_fnc_dockNote;
             missionNamespace setVariable ["EEM_dockPending", []];
             if (_mineNow isEqualTo true) then {
@@ -66,13 +68,13 @@
                 [_into] spawn {
                     params ["_back"];
                     uiSleep 1.5;
-                    private _msg2 = format ["Going back to %1 to show the merged result", _back];
+                    private _msg2 = ["tap.back", _back] call EEM_fnc_tr;
                     [_msg2] call EEM_fnc_dockNote;
                     [createHashMapFromArray [["name", _back]]] call EEM_fnc_actBranchSwitch;
                 };
             };
         } else {
-            _text = format ["Merge of %1 into %2 BLOCKED: %3. Nothing was changed. %4", _from, _into, _sum, _detail];
+            _text = ["tap.blocked", _from, _into, _sum, _detail] call EEM_fnc_tr;
             [_text, 1] call EEM_fnc_dockNote;
             missionNamespace setVariable ["EEM_dockPending", [_from, _into]];
         };
@@ -84,9 +86,9 @@
         private _cn = _m getOrDefault ["counts", createHashMap];
         private _pt = "";
         if (_cn isEqualType createHashMap) then {
-            _pt = format ["Restoring #%1 (%2) would: create %3, delete %4, change %5 object(s), %6 link(s), %7 mission setting(s)", _m getOrDefault ["revision", "?"], _m getOrDefault ["label", ""], _cn getOrDefault ["created", 0], _cn getOrDefault ["deleted", 0], _cn getOrDefault ["modified", 0], _cn getOrDefault ["connections", 0], _cn getOrDefault ["mission", 0]];
+            _pt = ["tap.preview", _m getOrDefault ["revision", "?"], _m getOrDefault ["label", ""], _cn getOrDefault ["created", 0], _cn getOrDefault ["deleted", 0], _cn getOrDefault ["modified", 0], _cn getOrDefault ["connections", 0], _cn getOrDefault ["mission", 0]] call EEM_fnc_tr;
         };
-        if ((_m getOrDefault ["identical", false]) isEqualTo true) then { _pt = "That version is identical to the mission now: restoring changes nothing"; };
+        if ((_m getOrDefault ["identical", false]) isEqualTo true) then { _pt = ["tap.identical"] call EEM_fnc_tr; };
         if (_pt != "") then { [_pt] call EEM_fnc_dockNote; };
         diag_log text format ["[EEM] dockTap: preview %1", _pt];
     };
@@ -94,12 +96,12 @@
         if ((_m getOrDefault ["ok", false]) isEqualTo true) then {
             diag_log text format ["[EEM] dockTap: session.exported %1 bytes", _m getOrDefault ["bytes", 0]];
         } else {
-            [format ["Export refused: %1", _m getOrDefault ["error", "?"]], 2] call EEM_fnc_dockNote;
+            [(["tap.exportRefused", _m getOrDefault ["error", "?"]] call EEM_fnc_tr), 2] call EEM_fnc_dockNote;
         };
     };
     if (_kind == "error") then {
         if ((diag_tickTime - (missionNamespace getVariable ["EEM_dockActAt", -100])) < 15) then {
-            private _e = format ["Refused by the server: %1 %2", _m getOrDefault ["code", "?"], _m getOrDefault ["detail", ""]];
+            private _e = ["tap.refused", _m getOrDefault ["code", "?"], _m getOrDefault ["detail", ""]] call EEM_fnc_tr;
             [_e, 2] call EEM_fnc_dockNote;
         };
     };

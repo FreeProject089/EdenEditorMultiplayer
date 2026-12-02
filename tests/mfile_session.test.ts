@@ -184,7 +184,7 @@ async function test(port: number): Promise<string> {
   assert.strictEqual(ref.code, 'mfile-denied', 'a viewer cannot write');
   assert.strictEqual((await get(viewer, 'notes.txt')).toString(), 'n2', 'but receives files');
   editor.send({ v: 1, kind: 'mfile.mission', sessionId: SID, name: 'Other', world: 'Altis' } as WsMessage);
-  assert.strictEqual((await nextWhere(editor, 'mfile.refused', () => true)).code, 'mfile-denied', 'only host/admin set the mission');
+  assert.strictEqual((await nextWhere(editor, 'mfile.refused', () => true)).code, 'mfile-mission-locked', 'a member cannot rename an announced mission');
   host.send({ v: 1, kind: 'mfile.mission', sessionId: SID, name: 'Other', world: 'Altis' } as WsMessage);
   assert.strictEqual((await nextWhere(host, 'mfile.refused', () => true)).code, 'mfile-mission-locked', 'mission locked while it has files');
 
