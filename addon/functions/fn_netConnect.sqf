@@ -57,7 +57,7 @@
     if (!(_rc isEqualType 0)) then { _rc = -99; };
     missionNamespace setVariable ["EEM_connected", (_rc == 0)];
     diag_log text format ["[EEM] transport connect rc=%1 res=%2", _rc, _res];
-    // Version handshake (docs/COMPAT.md): the server compares eemVersion with its own rules.
+    // Version handshake (docs/PROTOCOL.md): the server compares eemVersion with its own rules.
     private _eemVer = "";
     private _leaf = configFile >> "CfgPatches" >> "EEM" >> "versionStr";
     // A config entry stringifies to its path, not its value: getText is required.

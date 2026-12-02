@@ -1,90 +1,130 @@
-# Héberger un serveur EEM partagé
+# Héberger
 
-Un seul serveur EEM, lancé une fois sur un hôte public, que tous les joueurs rejoignent
-directement. Plus besoin d'ouvrir un tunnel ni un port de box pour héberger une session : on
-colle une adresse `wss://` dans le lanceur.
+Chaque session EEM tourne sur un serveur EEM. Le serveur garde la mission, fixe l'ordre des modifications et les
+envoie à tout le monde. Cette page explique où ce serveur peut tourner et comment les joueurs le rejoignent.
 
-**Ce que c'est.** Le même `server/` que celui de votre PC (aucune dépendance npm, Node 22.18+),
-démarré en *mode public* (`--public` ou `EEM_PUBLIC=1`) derrière un reverse proxy qui sert le TLS.
-Il n'existe pas d'« édition cloud » séparée : `docs/DEDICATED.md` décrit le même serveur et ses options.
+## Choisir une installation
 
-**Ce que ce n'est pas.** Le site web d'EEM est statique (Netlify). Un hôte statique ne peut ni tenir
-des connexions WebSocket ni garder l'état des sessions : le site lui-même ne peut donc pas être le
-serveur. Il faut un processus qui reste allumé : un petit VPS, Fly.io, Render, Railway, ou un PC
-de la maison. Le choix de l'hôte vous revient ; rien ici ne crée de compte pour vous.
-
-## Prérequis
-
-- Une machine ou une plateforme de conteneurs qui exécute un processus de longue durée (un VPS
-  de 1 vCPU / 512 Mo suffit pour de petits groupes ; voir `docs/CAPACITY.md`).
-- Node 22.18 ou plus récent, ou Docker.
-- Un nom de domaine et un certificat TLS, en général émis automatiquement par le proxy (Caddy le fait).
-- Un disque persistant pour `EEM_DATA` (sessions, instantanés, journaux). Sans lui, un redémarrage
-  perd les sessions.
-
-## Variables d'environnement
-
-| Variable | Défaut | Rôle |
+| Installation | Pour qui | Que faire |
 |---|---|---|
-| `EEM_PUBLIC` | désactivé | `1` active le mode public (comme `--public`). Écoute sur `0.0.0.0` sauf bind donné. |
-| `EEM_ADMIN_TOKEN` | aucun | **Obligatoire en mode public.** 12 caractères ou plus, par exemple `openssl rand -hex 24`. |
-| `EEM_PORT` | - | Port d'écoute. Prioritaire sur `PORT`. |
-| `PORT` | - | Le port injecté par Fly.io, Render, Railway et Heroku. Utilisé si `EEM_PORT` est absent ; sinon 8090. |
-| `EEM_DATA` | dossier utilisateur | Sessions, instantanés, journaux. À mettre sur un volume. |
-| `EEM_TRUST_PROXY` | désactivé | `1` quand SEUL votre reverse proxy peut joindre le port : l'adresse client donnée par `X-Real-IP` / la dernière entrée de `X-Forwarded-For` sert alors aux limites par client. Sans lui, derrière un proxy, tous les joueurs partagent un seul seau de limitation. Ne jamais l'activer si le port est joignable directement (un client choisirait son adresse). Cela ne rend jamais une requête « locale ». |
-| `EEM_MAX_CONN`, `EEM_MAX_CONN_IP`, `EEM_MAX_SESSIONS`, `EEM_MAX_PLAYERS` | 2048 / 512 / 1000 / 128 | Plafonds. |
-| `EEM_RETENTION_DAYS` | 0 (garder) | Supprime les sessions inactives depuis ce nombre de jours. |
-| `EEM_LOG_LEVEL`, `EEM_LOG_JSON` | `info`, désactivé | Journalisation. |
+| Ce PC | Vous hébergez, des amis rejoignent le temps d'une soirée | Eden > panneau EEM > **Héberger**. Rien à installer. |
+| Même réseau | Un LAN, ou des amis sur un même VPN | Comme ci-dessus. L'invitation contient votre adresse locale. |
+| Internet depuis ce PC | Des amis ailleurs, sans serveur à vous | Un tunnel depuis l'app EEM, une redirection de port sur la box, ou un VPN. |
+| Serveur partagé ou dédié | Une unité ou une communauté qui édite souvent | Le serveur tourne sur un PC toujours allumé ou un VPS. Tout le monde le rejoint. |
 
-**Le mode public refuse de démarrer sans jeton d'administration** (code de sortie 2, une ligne sur
-stderr). Aucun jeton par défaut ou aléatoire n'est généré, volontairement : un serveur public dont
-vous n'avez jamais vu le jeton est un serveur que vous ne pouvez pas exploiter. Le jeton est aussi
-exigé avec une écoute sur loopback, car un reverse proxy sur la même machine joint le serveur par
-loopback, et c'est précisément là que « sans jeton, ouvert à l'opérateur » s'appliquait. En mode
-public, aucun fichier `admin.token` par utilisateur n'est créé non plus.
+## Ce PC
 
-## Docker
+**Héberger** dans le panneau Eden démarre sur ce PC le serveur EEM fourni avec le mod, sur le port TCP 8090, à
+l'écoute du réseau local. Il s'arrête à la fermeture du jeu. L'app EEM peut aussi faire tourner un serveur sur ce
+PC : **Réglages** > **Réseau** > **Héberger depuis ce PC** > **Démarrer et utiliser**.
 
-L'image se construit depuis `server/` seul (`server/Dockerfile`, node:22-alpine, non-root, données dans `/data`) :
+La première fois que le serveur EEM tourne, Windows peut demander s'il faut l'autoriser sur le réseau. Cliquez
+sur **Autoriser l'accès**. Si la question a été annulée une fois, Windows ne la repose plus : ouvrez les
+paramètres du pare-feu Windows, choisissez **Autoriser une application via le pare-feu** et autorisez le serveur
+EEM sur les réseaux privés. Quand c'est l'app qui fait tourner le serveur, **Réglages** > **Réseau** affiche l'état
+du pare-feu et propose un bouton qui ouvre ces paramètres.
+
+<a id="meme-reseau"></a>
+
+## Même réseau
+
+Les joueurs du même réseau rejoignent avec l'invitation. L'invitation et **Copier adresse** donnent l'adresse de
+ce PC sur le réseau local, par exemple `ws://192.168.1.20:8090`.
+
+Un VPN qui met tout le monde sur le même réseau virtuel (Tailscale, ZeroTier, Radmin VPN) marche de la même façon :
+donnez l'adresse VPN de l'hôte.
+
+## Internet depuis ce PC
+
+Au choix :
+
+- **Tunnel (app EEM, Windows).** **Réglages** > **Réseau** > **Tunnel internet (cloudflared)**. **Télécharger cloudflared** récupère la version officielle de Cloudflare et vérifie son SHA-256 ; rien n'est téléchargé avant votre clic. **Démarrer le tunnel** affiche une adresse `wss://....trycloudflare.com` : envoyez-la à vos amis. Elle change à chaque démarrage du tunnel. Un tunnel ne fait que des connexions sortantes : rien à régler sur le pare-feu ni sur la box.
+- **Redirection de port.** Redirigez le port TCP 8090 de votre box vers ce PC, puis donnez `ws://<votre adresse publique>:8090`.
+- **VPN.** Voir [Même réseau](#meme-reseau).
+
+Toute personne qui a l'adresse peut tenter de rejoindre. Mettez un mot de passe à chaque session. L'app prévient
+quand le serveur n'en exige pas.
+
+<a id="serveur-partage-ou-dedie"></a>
+
+## Serveur partagé ou dédié
+
+Le serveur partagé est le même serveur EEM, lancé sur une machine qui reste allumée. Il demande Node.js 22.18 ou
+plus récent, ou Docker, et rien d'autre. Un seul port TCP transporte le WebSocket et le HTTP.
+
+Pour des joueurs sur internet, lancez-le en mode public derrière un proxy inverse qui sert le TLS, et donnez aux
+joueurs une adresse `wss://`. Une offre gratuite qui s'endort au repos coupe les sessions en cours : prenez une
+offre toujours active.
+
+### Windows
+
+- Depuis le dossier de la version : lancez `Start EEM Server.bat`. Le premier démarrage crée `eem-server.json` et `admin.token`, et affiche une fois le jeton d'administration.
+- Depuis une copie du dépôt : copiez `server\eem-server.example.json` vers `tools\eem-server.json`, réglez le jeton d'administration, puis lancez `tools\server_start.bat`. Il relance le serveur après un plantage et s'arrête sur une configuration refusée ou un arrêt propre.
+
+Un serveur lancé comme service Windows n'a pas de bureau pour afficher la question du pare-feu. Créez la règle une
+fois dans le Pare-feu Windows Defender avec fonctions avancées de sécurité : Règles de trafic entrant > Nouvelle
+règle > Port > TCP 8090.
+
+### Linux avec Docker
+
+```bash
+cp deploy/.env.example deploy/.env          # réglez EEM_ADMIN_TOKEN, ou lancez tools/docker_up.sh
+docker compose -f deploy/docker-compose.yml up -d --build
+docker compose -f deploy/docker-compose.yml logs -f
+curl http://127.0.0.1:8090/v1/info
+```
+
+`tools/docker_up.sh` (Linux) et `tools\docker_up.bat` (Windows) créent `deploy/.env` avec un jeton
+d'administration aléatoire s'il manque, puis démarrent le conteneur. L'image tourne sans droits root, garde ses
+données dans le volume `eem-data` (`/data`) et a un contrôle de santé sur `/v1/health`.
+
+Une image seule, construite à partir de `server/` :
 
 ```bash
 docker build -t eem-server server
 docker run -d --name eem --restart unless-stopped \
   -p 127.0.0.1:8090:8090 -v eem-data:/data \
-  -e EEM_ADMIN_TOKEN="$(openssl rand -hex 24)" -e EEM_TRUST_PROXY=1 \
+  -e EEM_PUBLIC=1 -e EEM_ADMIN_TOKEN="$(openssl rand -hex 24)" -e EEM_TRUST_PROXY=1 \
   eem-server
-docker logs eem        # cherchez : listening on 0.0.0.0:8090 mode=dedicated, public mode
-curl http://127.0.0.1:8090/v1/info
 ```
 
-Gardez le jeton dans un endroit où vous pourrez le relire (gestionnaire de mots de passe) : le
-conteneur ne l'affiche pas. Publier le port sur `127.0.0.1` (ci-dessus) fait que seul le proxy de
-la même machine peut l'atteindre.
+Gardez le jeton dans un gestionnaire de mots de passe : le conteneur ne l'affiche pas.
 
-Sur une plateforme qui injecte `PORT` (Fly.io, Render, Railway), définissez `EEM_ADMIN_TOKEN` comme
-secret, attachez un volume sur `/data` et ne définissez pas `EEM_PORT`. La périphérie de la plateforme
-termine déjà le TLS.
+### Linux sans Docker
 
-Sans Docker : `EEM_PUBLIC=1 EEM_ADMIN_TOKEN=... EEM_DATA=/var/lib/eem node server/src/index.ts`
-(`deploy/eem-server.service` est une unité systemd pour cela).
+`deploy/eem-server.service` est une unité systemd ; son en-tête donne les étapes d'installation. Elle lit la
+configuration dans `/etc/eem/eem-server.json` (mode 600) et ne peut écrire que sous `/var/lib/eem` : réglez donc
+`dataDir` dans la configuration sur un dossier de cet emplacement, par exemple `/var/lib/eem/data`. Lancez ensuite
+`systemctl enable --now eem-server`. `deploy/linux/start.sh` démarre le serveur depuis une archive de version.
 
-## TLS : wss:// sur 443 avec Caddy
+<a id="plateformes-dhebergement"></a>
 
-Caddy obtient et renouvelle le certificat et transmet la montée en WebSocket sans réglage.
-`Caddyfile` :
+### Plateformes d'hébergement
 
-```
+Sur une plateforme qui fournit `PORT` (Fly.io, Render, Railway), définissez `EEM_PUBLIC=1` et `EEM_ADMIN_TOKEN`
+comme secrets et montez un volume sur `/data`. La plateforme gère le TLS. Les images Docker fixent
+`EEM_PORT=8090`, qui l'emporte sur `PORT` : réglez le port interne de la plateforme sur 8090. Sans Docker, ne
+définissez pas `EEM_PORT` et le serveur utilise `PORT`.
+
+### TLS avec un proxy inverse
+
+Le serveur parle HTTP et WebSocket en clair. Les mots de passe et les codes d'invitation passent en clair sur
+`ws://` : sur internet, placez devant un proxy qui sert le TLS, et liez le serveur à l'adresse de bouclage.
+
+Caddy obtient et renouvelle le certificat, et transmet le WebSocket tout seul :
+
+```text
 eem.example.org {
     reverse_proxy 127.0.0.1:8090
 }
 ```
 
-Faites pointer le DNS de `eem.example.org` vers la machine et ouvrez les ports TCP 80 et 443. Les
-joueurs utilisent alors `wss://eem.example.org`. Vérification : `curl https://eem.example.org/v1/info`.
+Faites pointer l'enregistrement DNS vers la machine et ouvrez les ports TCP 80 et 443. Les joueurs utilisent alors
+`wss://eem.example.org`. Vérifiez avec `curl https://eem.example.org/v1/info`.
 
-nginx convient aussi, mais il faut les en-têtes d'upgrade et le vrai Host :
+nginx a besoin des en-têtes de mise à niveau. Avec `EEM_TRUST_PROXY=1`, réglez aussi `EEM_PROXY_HEADER=X-Real-IP` :
 
-```
+```nginx
 location / {
     proxy_pass http://127.0.0.1:8090;
     proxy_http_version 1.1;
@@ -96,54 +136,133 @@ location / {
 }
 ```
 
-`/v1/info` est public et ne contient aucun secret (version, durée de fonctionnement, nombre de
-sessions, `auth`).
+<a id="se-connecter-a-un-serveur"></a>
 
-## Comment les joueurs rejoignent
+## Se connecter à un serveur
 
-1. Dans le lanceur EEM : Réglages > Réseau > « Serveur EEM partagé », collez `wss://eem.example.org`,
-   Enregistrer. (Seules les adresses `ws://` et `wss://` sont acceptées, sans identifiant dans l'adresse.)
-2. Sur la page Rejoindre, « Utiliser le serveur EEM partagé » est désormais proposé en premier. Un clic
-   le sélectionne ; le lanceur sonde ensuite le serveur et dit s'il a répondu, avec le délai. Il ne dit
-   jamais « connecté » avant que le serveur lui-même ait répondu.
-3. La liste des sessions, Héberger et Rejoindre utilisent ce serveur. Sans adresse dans les réglages,
-   rien ne change : le lanceur continue d'utiliser ce PC ou le tunnel.
+- **Dans Eden :** panneau EEM > **Réglages** > **Serveur...**, saisissez l'adresse (`ws://hote:8090` ou `wss://hote`), puis **Connexion** dans l'onglet Session. Une ligne d'invitation qui nomme le serveur y bascule toute seule.
+- **Dans l'app EEM :** **Réglages** > **Réseau** > **Serveur EEM partagé**, collez l'adresse, **Enregistrer**. La carte pour rejoindre de la page **Sessions** propose alors **Utiliser le serveur EEM partagé**. Sur la page **Jouer**, **Changer de serveur** > **Ajouter un serveur** enregistre d'autres adresses.
+- **Depuis le menu principal d'Arma :** l'écran EEM liste les sessions du serveur réglé, avec **Rejoindre choix**, **Par code...** et **Héberger ici**.
 
-Un joueur peut aussi ajouter la même adresse comme serveur enregistré (« Changer de serveur » sur la page Jouer).
+Seules les adresses `ws://` et `wss://` sont acceptées, sans identifiant ni mot de passe dans l'adresse.
 
-## Notes de sécurité
+<a id="reglages"></a>
 
-- **Jeton d'administration.** Il ouvre la console et l'API HTTP d'administration. Quiconque l'a peut
-  lire et fermer toutes les sessions. Réservez-le à l'opérateur ; les joueurs n'en ont jamais besoin.
-  Pour le changer, redémarrez avec un nouveau `EEM_ADMIN_TOKEN`.
-- **« Vraiment local » ne s'applique jamais derrière un proxy.** Le serveur ne traite une requête
-  comme celle de l'opérateur que si la socket est loopback, que le `Host` désigne loopback, qu'aucun
-  en-tête de proxy n'est présent, et seulement quand aucun jeton n'est défini. En mode public un jeton
-  est toujours défini : ce chemin est fermé. Si vous faites tourner le serveur sans mode public derrière
-  nginx avec son `Host` par défaut ($proxy_host = `127.0.0.1`) et sans jeton, une requête passée par le
-  proxy peut paraître locale : utilisez le mode public, ou définissez le jeton.
-- **Sessions publiques et privées.** Une session publique est listée pour tous et n'autorise pas les
-  scripts d'init par défaut ; une session privée n'est joignable qu'avec son code. Donnez un mot de
-  passe aux sessions (l'hôte le fixe ; `sessionPasswords: required` dans un fichier de configuration
-  l'impose, voir `docs/DEDICATED.md`). Quiconque atteint le serveur peut créer des sessions : bornez
-  avec `EEM_MAX_SESSIONS` et `EEM_MAX_CONN_IP`.
-- **`allowInit`.** Les scripts d'init, et le code attaché aux objets ou à la mission, ne s'exécutent
-  chez les clients que si le réglage de session `allowInit` est actif. Actif par défaut pour les
-  sessions privées, inactif pour les publiques. Sur un serveur partagé, laissez-le inactif sauf si vous
-  faites confiance à tous les membres : un membre qui peut envoyer du code d'init exécute du code dans
-  l'Arma de tous les autres.
-- **TLS.** Utilisez `wss://`. Mots de passe de session et codes circulent en clair en `ws://`.
-- **Mises à jour.** Le serveur et l'addon doivent partager la version majeure du protocole
-  (`docs/COMPAT.md`). Reconstruisez l'image à chaque nouvelle version.
-- **Sauvegardes.** `EEM_DATA` est tout l'état.
+## Réglages
 
-## Limites, sans fard
+Ordre de priorité, du plus fort au plus faible : option de ligne de commande, variable d'environnement, fichier de
+configuration, valeur par défaut.
 
-- Netlify (l'hôte du site) ne peut pas faire tourner ceci. Le serveur partagé doit tourner ailleurs.
-- Un processus, un disque : pas de grappe. Les capacités sont dans `docs/CAPACITY.md`.
-- Les offres gratuites qui s'endorment coupent les sessions en cours et démarrent lentement ; prenez
-  une offre toujours allumée pour de vraies sessions.
-- Pas encore mesuré avec une vraie session à deux PC sur un hôte public : le protocole et le
-  comportement derrière proxy sont couverts par des tests (`tests/hosting.test.ts`), le fantôme live
-  entre deux clients Arma reste à vérifier (voir `docs/TODO.md`). L'image Docker et la recette Caddy
-  ont été écrites mais ni construites ni lancées dans cette modification.
+### Fichier de configuration
+
+Copiez `server/eem-server.example.json` vers `eem-server.json`. Chaque clé est facultative. Les clés inconnues
+sont signalées au démarrage ; les clés qui commencent par `_` ou `$` sont des commentaires.
+
+| Clé | Défaut | Rôle |
+|---|---|---|
+| `port` | 8090 | Port TCP du WebSocket et du HTTP |
+| `bind` | `127.0.0.1` (`0.0.0.0` en mode public) | Adresse d'écoute ; `0.0.0.0` pour le réseau |
+| `adminToken` / `adminTokenFile` | aucun | Jeton d'administration, 12 caractères ou plus. Chemin relatif au fichier de configuration. |
+| `dataDir` | dossier de l'utilisateur | Sessions, versions et journaux. Relatif au fichier de configuration. |
+| `maxSessions` | 1000 | Nombre maximal de sessions, de 1 à 100000 |
+| `maxClients` | 2048 | Nombre maximal de connexions, de 1 à 100000 |
+| `maxPlayersPerSession` | 128 | Membres par session, de 1 à 256 |
+| `sessionPasswords` | `optional` | `required` refuse une session sans mot de passe |
+| `logLevel` | `info` | `debug`, `info`, `warn`, `error` |
+| `retentionDays` | 0 (garder) | Supprime les sessions inactives depuis ce nombre de jours, au démarrage puis chaque jour |
+
+### Variables d'environnement
+
+| Variable | Défaut | Rôle |
+|---|---|---|
+| `EEM_PUBLIC` | non | `1` active le mode public (comme `--public`) : écoute sur `0.0.0.0` sauf si `bind` est réglé, et exige un jeton d'administration |
+| `EEM_ADMIN_TOKEN` | aucun | Jeton d'administration |
+| `EEM_PORT` | 8090 | Port d'écoute. Prioritaire sur `PORT` |
+| `PORT` | aucun | Port fourni par les plateformes d'hébergement, utilisé si `EEM_PORT` est absent |
+| `EEM_CONFIG` | aucun | Chemin du fichier de configuration (comme `--config`) |
+| `EEM_DATA` | dossier de l'utilisateur | Dossier des données. À placer sur un volume persistant |
+| `EEM_HOME` | `%LOCALAPPDATA%\EEM` ou `~/.config/eem` | Le dossier EEM de l'utilisateur |
+| `EEM_MAX_SESSIONS` | 1000 | Nombre maximal de sessions |
+| `EEM_MAX_CLIENTS` | 2048 | Nombre maximal de connexions |
+| `EEM_MAX_PLAYERS` | 128 | Membres par session, 256 au plus |
+| `EEM_MAX_CONN`, `EEM_MAX_CONN_IP` | 2048, 512 | Connexions ouvertes au total et par adresse |
+| `EEM_TRUST_PROXY` | non | `1` quand seul votre proxy inverse peut joindre le port : les limites par client utilisent alors l'adresse transmise par le proxy. Jamais si le port est joignable directement |
+| `EEM_PROXY_HEADER` | `X-Forwarded-For` | Le seul en-tête où votre proxy met l'adresse du client |
+| `EEM_RETENTION_DAYS` | 0 (garder) | Supprime les sessions inactives depuis ce nombre de jours |
+| `EEM_LOG_LEVEL`, `EEM_LOG_JSON` | `info`, non | Niveau de journal ; `1` écrit des lignes JSON |
+
+### Options de ligne de commande
+
+`--config FICHIER`, `--port N`, `--bind ADRESSE`, `--data DOSSIER`, `--admin-token T`, `--public`, `--dedicated`,
+`--require-password`, `--max-clients N`, `--max-sessions N`, `--max-players N`, `--retention-days N`.
+
+`--dedicated` refuse d'écouter sur une adresse non locale sans jeton d'administration.
+
+Sur une machine partagée, ne passez pas le jeton en ligne de commande : il apparaît dans la liste des processus.
+Utilisez `adminTokenFile` ou `EEM_ADMIN_TOKEN`.
+
+## Jeton d'administration
+
+Le jeton d'administration ouvre la console d'administration et l'API d'administration (en-tête `x-eem-admin`).
+Avec lui, on peut lire et fermer toutes les sessions. Les joueurs n'en ont jamais besoin.
+
+Où le serveur le cherche, le premier trouvé l'emporte :
+
+1. `--admin-token`, puis la variable `EEM_ADMIN_TOKEN`.
+2. Un fichier `.env` à côté du programme du serveur, dans le dossier du serveur, ou dans le dossier EEM.
+3. `admin.token` dans le dossier EEM (`%LOCALAPPDATA%\EEM\admin.token`, sous Linux `~/.config/eem/admin.token`). Créé au premier démarrage si rien d'autre n'est défini. Les journaux n'en montrent que les 4 premiers caractères.
+
+Avec un fichier de configuration (`--config`), `--dedicated` ou en mode public, c'est à vous de fournir le jeton :
+rien n'est généré. Dans ces modes, le serveur refuse de démarrer (code de sortie 2, une ligne sur stderr) s'il
+écouterait sur une adresse non locale, ou en mode public, sans jeton.
+
+Pour créer un jeton : `openssl rand -hex 24`, ou
+`node -e "console.log(require('crypto').randomBytes(24).toString('hex'))"`. Pour le changer, remplacez-le et
+redémarrez le serveur.
+
+Sans jeton, un serveur n'accorde les droits d'administration qu'aux requêtes vraiment locales : socket de
+bouclage, `Host` local et aucun en-tête de proxy. Un tunnel ou un proxy sur le même PC ne les obtient jamais.
+
+## Console d'administration
+
+- **App EEM :** page **Serveur** > **Console admin**. Pour le serveur de ce PC, l'app ajoute elle-même le jeton ; il n'atteint jamais la page ni la barre d'adresse. Pour un serveur distant, l'app demande son jeton une fois et le garde sur cet ordinateur.
+- **Navigateur :** `http://<serveur>/admin/`. Avec le jeton : toutes les sessions, les clients, le journal et les actions (versions, fermer, expulser). Avec le code d'une session : lecture seule des branches, de l'activité et de la présence de cette session, sauf si elle a un mot de passe.
+- **Dans Eden :** **Réglages** > **Console web** ouvre la console de l'app EEM quand elle tourne, sinon celle du serveur auquel vous êtes connecté.
+
+## Ports
+
+| Port | Utilisé par | À ouvrir ? |
+|---|---|---|
+| TCP 8090 | Serveur EEM (WebSocket et HTTP) | Oui, pour les joueurs des autres PC. Se change avec `--port`, `EEM_PORT` ou `port`. |
+| TCP 8181 | La page de l'app EEM | Non. Elle reste locale au PC du joueur. |
+
+`/health`, `/v1/health` et `/v1/info` sont publics et ne contiennent aucun secret. `/v1/info` renvoie la version du
+serveur, sa durée de fonctionnement, le nombre de sessions, le mode et les limites de sessions et de connexions.
+
+<a id="capacite"></a>
+
+## Capacité
+
+Le serveur tourne sur un seul fil d'exécution : la vitesse d'un cœur compte plus que leur nombre. Un VPS à 1 vCPU
+et 512 Mo suffit pour de petits groupes. Sur un processeur de bureau, une session de 128 éditeurs reste autour de
+16 ms de délai de diffusion au 95e centile, et 64 sessions de 6 personnes (384 utilisateurs) autour de 13 ms. La
+mémoire tourne autour de 90 Mo au repos, plus environ 0,3 Mo par utilisateur. La limite par défaut est de 128
+membres par session, 256 au plus. Le détail des mesures est dans [Testing](TESTING.md#capacity) (en anglais).
+
+<a id="securite"></a>
+
+## Sécurité
+
+- **Mots de passe de session.** Mettez un mot de passe aux sessions sur tout serveur joignable depuis internet. `"sessionPasswords": "required"` ou `--require-password` le rend obligatoire.
+- **Sessions publiques et privées.** Une session publique est listée pour tout le monde sur le serveur. Une session privée n'est joignable qu'avec son code.
+- **Code dans la mission.** Les champs init, les conditions, les scripts et les scripts du dossier de mission ne sont synchronisés que si la synchro du code est active pour la session. Elle est désactivée par défaut pour les sessions publiques (y compris avec **Héberger**) et active pour les privées. L'hôte la change avec `codesync on` ou `codesync off` dans la ligne de commande du panneau. Laissez-la désactivée si vous ne faites pas confiance à tout le monde : le code envoyé par un membre s'exécute dans le jeu de tous les autres.
+- **Création de sessions.** Toute personne qui joint le serveur peut créer des sessions. Limitez-les avec `EEM_MAX_SESSIONS` et `EEM_MAX_CONN_IP`.
+- **Versions.** Le serveur et le mod doivent partager la même version du protocole. Mettez le serveur à jour quand vous mettez le mod à jour.
+
+<a id="donnees-arret-et-redemarrage"></a>
+
+## Données, arrêt et redémarrage
+
+- `EEM_DATA` (ou `dataDir`) contient tout l'état : sessions, versions, journaux. Sauvegardez-le.
+- Les modifications acceptées sont ajoutées au journal de la session dès leur arrivée, et les versions sont écrites de façon atomique (fichier temporaire, puis renommage).
+- SIGINT et SIGTERM arrêtent le serveur proprement.

@@ -11,7 +11,13 @@ const OUT_SQF = path.join(ROOT, 'addon', 'functions', 'fn_tr.sqf');
 const OUT_JS = path.join(ROOT, 'launcher', 'src', 'i18n.js');
 
 const src = JSON.parse(fs.readFileSync(SRC, 'utf8'));
-const LANGS = ['en', 'fr'];
+// Adding a language: its table in i18n/strings.json and its native name "lang.xx" there; the
+// languages are the tables of strings.json (tools/lib/langs.cjs says how Arma names each one and
+// how it counts). The app lists it in its language switch by itself (name from Intl.DisplayNames);
+// plurals, numbers and dates follow Intl. In the game, fn_langList (written here) lists it.
+const { ARMA, shipped } = require('./lib/langs.cjs');
+const LANGS = shipped(src);
+const OUT_LIST = path.join(ROOT, 'addon', 'functions', 'fn_langList.sqf');
 
 /** Placeholders in a string, sorted, so ["%1","%2"] and ["%2","%1"] compare equal. */
 function placeholders(s) {
@@ -85,6 +91,14 @@ function inSqfTable(key) {
 const entries = [];
 for (const l of LANGS) for (const [k, v] of tables[l]) if (inSqfTable(k)) entries.push([`${l}.${k}`, v]);
 
+// SQF has no backslash escapes: a quote is written twice (AGENTS.md 4.3). JSON.stringify would emit
+// \" and the engine then refuses the whole file. Control characters cannot be written in a literal.
+function sqfString(s) {
+  const v = String(s);
+  if (/[\u0000-\u001f]/.test(v)) throw new Error('gen_i18n: control character in a string that goes to SQF: ' + JSON.stringify(v));
+  return '"' + v.replace(/"/g, '""') + '"';
+}
+
 const sqf = [
   '// GENERATED FILE - do not edit.',
   '// Source: i18n/strings.json   Regenerate: node tools/gen_i18n.cjs',
@@ -122,7 +136,7 @@ const sqf = [
   'private _t = missionNamespace getVariable ["EEM_trTable", nil];',
   'if (isNil "_t") then {',
   '    _t = createHashMapFromArray [',
-  ...entries.map(([k, v], i) => `        [${JSON.stringify(k)}, ${JSON.stringify(v)}]${i < entries.length - 1 ? ',' : ''}`),
+  ...entries.map(([k, v], i) => `        [${sqfString(k)}, ${sqfString(v)}]${i < entries.length - 1 ? ',' : ''}`),
   '    ];',
   '    missionNamespace setVariable ["EEM_trTable", _t];',
   '    diag_log text format ["[EEM] tr: table built, %1 entries", count _t];',
@@ -145,6 +159,22 @@ const sqf = [
 fs.mkdirSync(path.dirname(OUT_SQF), { recursive: true });
 fs.writeFileSync(OUT_SQF, sqf, 'utf8');
 
+// ------------------------------------------------------------------ language list
+// [code, native name, Arma game language, plural rule] per shipped language, English first.
+const list = [
+  '// GENERATED FILE - do not edit.',
+  '// Source: i18n/strings.json (tables and "lang.xx" names), tools/lib/langs.cjs. Regenerate: node tools/gen_i18n.cjs',
+  '//',
+  '// The UI languages of EEM:  [] call EEM_fnc_langList  ->  [[code, name, gameLanguage, plural], ...]',
+  '// gameLanguage is what the `language` command returns; plural is "one" (singular for 1 only),',
+  '// "fr" (singular for 0 and 1) or "none" (no plural form). Read by fn_langResolve and fn_trPlural.',
+  '[',
+  ...LANGS.map((l, i) => `    [${sqfString(l)}, ${sqfString(src['lang.' + l])}, ${sqfString(ARMA[l].game)}, ${sqfString(ARMA[l].plural)}]${i < LANGS.length - 1 ? ',' : ''}`),
+  ']',
+  ''
+].join('\n');
+fs.writeFileSync(OUT_LIST, list, 'utf8');
+
 // ------------------------------------------------------------------- JS
 // The launcher gets the same table, so it never reads the filesystem at runtime.
 const js = [
@@ -154,12 +184,13 @@ const js = [
   `export const LANGS = ${JSON.stringify(LANGS)};`,
   '',
   `export const STRINGS = ${JSON.stringify(
-    Object.fromEntries(LANGS.map((l) => [l, Object.fromEntries(tables[l])])),
+    // eden.* are the texts of the Eden UI only (config / stringtable), not the app's.
+    Object.fromEntries(LANGS.map((l) => [l, Object.fromEntries(tables[l].filter(([k]) => !k.startsWith('eden.')))])),
     null,
     2
   )};`,
   '',
-  '/** Current language, defaulting to the launcher locale then English. */',
+  '/** Current language: English until the user picks one (the app never reads the system locale). */',
   'let current = "en";',
   'export function setLang(l) {',
   '  if (LANGS.includes(l)) current = l;',
@@ -177,6 +208,33 @@ const js = [
   '    const i = Number(m.slice(1)) - 1;',
   '    return i < args.length && args[i] !== undefined ? String(args[i]) : "";',
   '  });',
+  '}',
+  '',
+  '/**',
+  ' * A count: %1 is n. The plural form comes from Intl.PluralRules of the current language:',
+  ' * the key `<key>.<category>` (`.one`, `.few`, ...) when the table has it, else `<key>` itself',
+  ' * (the "other" form). French counts 0 and 1 as "one", English only 1: the rules say so, not code.',
+  ' */',
+  'export function tn(key, n, ...rest) {',
+  '  let cat = "other";',
+  '  try { cat = new Intl.PluralRules(current).select(Number(n) || 0); } catch (_) { /* old engine: other */ }',
+  '  const k = key + "." + cat;',
+  '  const has = (STRINGS[current] && STRINGS[current][k] !== undefined) || STRINGS.en[k] !== undefined;',
+  '  return t(has ? k : key, fmtNum(n), ...rest);',
+  '}',
+  '/** A number in the current language (1,234 / 1 234). */',
+  'export function fmtNum(n) {',
+  '  if (typeof n !== "number" || !isFinite(n)) return String(n);',
+  '  try { return new Intl.NumberFormat(current).format(n); } catch (_) { return String(n); }',
+  '}',
+  '/** A date and time in the current language. */',
+  'export function fmtDate(ms, opts) {',
+  '  if (!ms) return "";',
+  '  try { return new Intl.DateTimeFormat(current, opts || { dateStyle: "medium", timeStyle: "short" }).format(new Date(ms)); } catch (_) { return new Date(ms).toISOString(); }',
+  '}',
+  '/** A language in its own name (English, Français), for the language lists. */',
+  'export function langName(code) {',
+  '  try { const n = new Intl.DisplayNames([code], { type: "language" }).of(code); return n ? n.charAt(0).toUpperCase() + n.slice(1) : code; } catch (_) { return code; }',
   '}',
   ''
 ].join('\n');

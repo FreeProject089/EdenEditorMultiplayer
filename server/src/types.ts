@@ -131,6 +131,10 @@ export interface ClientRecord {
   /** Joined on a different terrain, "detached": presence and lobby only. The server
    *  refuses its ops (op.rejected code 'detached') and never sends it op broadcasts. */
   detached?: boolean;
+  /** Terrain (worldName) the client said it is on at its last join; '' when it did not say.
+   *  A mission.replace that moves the session to another terrain detaches every member whose
+   *  terrain differs, before any op of the new mission is broadcast. */
+  world?: string;
 }
 
 /** Ephemeral presence entry (camera/selection), never persisted. */
@@ -175,6 +179,11 @@ export interface Op {
    *  A client on branch B gap-buffers on `seq`, never on the global
    *  `revision`, which is interleaved with other branches. */
   seq?: number;
+  /** Additive: revision of the previous op on the same branch (stamped by the server).
+   *  A client applies an op when prev <= its watermark, and parks it when prev is ahead. */
+  prev?: number;
+  /** Additive: true on ops the server generated (merge / revert / restore replays). */
+  synth?: boolean;
   v?: unknown;
   kind?: unknown;
 }

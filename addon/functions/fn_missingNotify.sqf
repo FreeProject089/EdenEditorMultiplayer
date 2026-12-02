@@ -17,7 +17,7 @@
             if (_mn == "") then { _mn = "?"; };
             private _t = ["act.missing", (_x get "count"), _mn] call EEM_fnc_tr;
             diag_log text format ["[EEM] missing content: %1", _t];
-            if (is3DEN) then { [_t, 1] call BIS_fnc_3DENNotification; };
+            [_t, 1] call EEM_fnc_notify;
         };
         _n = _n + 1;
     } forEach _by;

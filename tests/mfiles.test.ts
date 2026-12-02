@@ -32,6 +32,9 @@ function pathRules(): number {
   assert.ok(k.code && k.mergeable, 'sqf is code and mergeable');
   assert.ok(!M.validatePath('a.paa').mergeable && !M.validatePath('a.paa').code, 'paa is binary media');
   assert.ok(M.validatePath('compiled.sqfc').code && !M.validatePath('compiled.sqfc').mergeable, 'sqfc is code, not mergeable');
+  const ref = M.validatePath('EEM_Reference/Mission_Reference.sqm');
+  assert.ok(ref.ok && ref.reference === true && !ref.code && !ref.mergeable && ref.key === 'eem_reference/mission_reference.sqm', 'the reference copy is the one .sqm allowed: whole file, not code');
+  assert.ok(!M.validatePath('mission.sqm').ok && !M.validatePath('eem_reference/x.sqm').ok, 'every other .sqm stays excluded');
   return n + 4;
 }
 
@@ -197,7 +200,13 @@ function tables(): void {
     put('pic.png', 'P-dev', sha('P0'), 'Bob', 'dev');
     put('only-dev.txt', 'new', '', 'Bob', 'dev');
     assert.strictEqual(content('only-dev.txt', 'main'), '<none>', 'branches are isolated');
+    // the reference copy changed on both sides: the newer side (dev, written last) wins whole
+    put('eem_reference/mission_reference.sqm', 'R-main', '', 'Alice', 'main');
+    put('eem_reference/mission_reference.sqm', 'R-dev', '', 'Bob', 'dev');
     const mr = M.mergeTables(ms, blobs, 'dev', 'main', who('Host'), true);
+    assert.strictEqual(content('eem_reference/mission_reference.sqm'), 'R-dev', 'branch merge: the newer reference copy wins');
+    assert.ok(!mr.conflicts.includes('eem_reference/mission_reference.sqm') && !mr.skipped.includes('eem_reference/mission_reference.sqm'), 'the reference copy is never a conflict');
+    assert.ok(!Array.from(M.tableOf(ms, 'main').files.values()).some((x: any) => x.conflictOf === 'eem_reference/mission_reference.sqm'), 'and never gets a sibling');
     assert.strictEqual(content('b.sqf'), 'ONE\n2\nTHREE\n', 'branch merge: clean text merge');
     assert.strictEqual(content('only-dev.txt'), 'new', 'branch merge: new file');
     assert.ok(mr.conflicts.includes('c.sqf') && content('c.sqf').includes('<<<<<<< main'), 'branch merge: text conflict with markers');

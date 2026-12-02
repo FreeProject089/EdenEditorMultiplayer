@@ -43,7 +43,7 @@
             if (_sid == "") exitWith { ["main.pickSession"] call EEM_fnc_mainNote; };
             uiNamespace setVariable ["EEM_mmJoinSid", _sid];
             if (_pw == 1) then {
-                ["Session password", "This session is protected", "", "mmJoinPwGo"] call EEM_fnc_dockPrompt;
+                [(["act.pw.title"] call EEM_fnc_tr), (["act.pw.hint"] call EEM_fnc_tr), "", "mmJoinPwGo"] call EEM_fnc_dockPrompt;
             } else {
                 ["join", _worlds getOrDefault [_sid, _w], _sid, "", ""] call EEM_fnc_mainIntent;
             };
@@ -52,7 +52,7 @@
             _sid = uiNamespace getVariable ["EEM_mmJoinSid", ""];
             ["join", _worlds getOrDefault [_sid, _w], _sid, "", _arg] call EEM_fnc_mainIntent;
         };
-        case "mmJoinCode": { ["Join by code", "Invite code from the host (Eden opens on the terrain chosen on the right)", "", "mmJoinCodeGo"] call EEM_fnc_dockPrompt; };
+        case "mmJoinCode": { [(["main.code.title"] call EEM_fnc_tr), (["main.code.hint"] call EEM_fnc_tr), "", "mmJoinCodeGo"] call EEM_fnc_dockPrompt; };
         case "mmJoinCodeGo": {
             if ((trim _arg) == "") exitWith { ["main.noCode"] call EEM_fnc_mainNote; };
             ["join", _w, "", (trim _arg), ""] call EEM_fnc_mainIntent;
@@ -71,7 +71,7 @@
         };
         case "mmHost": { ["host", _w, "", "", ""] call EEM_fnc_mainIntent; };
         case "mmEden": { ["solo", _w, "", "", ""] call EEM_fnc_mainIntent; };
-        case "mmServer": { ["Server address", "ws://host:8090 (empty = this PC)", (missionNamespace getVariable ["EEM_menuUrl", ""]), "mmServerGo"] call EEM_fnc_dockPrompt; };
+        case "mmServer": { [(["act.server.title"] call EEM_fnc_tr), (["act.server.hint"] call EEM_fnc_tr), (missionNamespace getVariable ["EEM_menuUrl", ""]), "mmServerGo"] call EEM_fnc_dockPrompt; };
         case "mmServerGo": {
             // Drop the listen socket first: actServerSet would otherwise reconnect through the Eden path.
             [] call EEM_fnc_mainStop;
@@ -84,7 +84,7 @@
                 uiNamespace setVariable ["EEM_mmNote", _r getOrDefault ["message", "refused"]];
             };
         };
-        case "mmCmd": { ["EEM command", "connect, sessions, join <code>, help ...", "", "cmd"] call EEM_fnc_dockPrompt; };
+        case "mmCmd": { [(["main.cmd.title"] call EEM_fnc_tr), "connect, sessions, join <code>, help, lang ...", "", "cmd"] call EEM_fnc_dockPrompt; };
         case "mmClose": {
             if (!isNull _d) then { _d closeDisplay 2; };
         };

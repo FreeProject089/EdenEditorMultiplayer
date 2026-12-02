@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="fr">
+<html lang="en">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -10,6 +10,7 @@
 <title>EEM — Eden Editor Multiplayer</title>
 <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg" />
 <link rel="icon" type="image/png" sizes="512x512" href="/assets/favicon.png" />
+<script src="/theme-boot.js"></script>
 <link rel="stylesheet" href="/theme.css" />
 <link rel="stylesheet" href="/components/colorpicker.css" />
 <link rel="stylesheet" href="/launcher.css" />
@@ -98,6 +99,7 @@
     </div>
 
     <div class="rail__foot">
+      <button class="langbtn" id="btnTheme" type="button" data-i18n-title="launcher.theme.title" title="Thème" aria-label="Thème"><span id="btnThemeTxt" data-i18n="launcher.theme.system">Auto</span></button>
       <button class="langbtn mono" id="btnLang" type="button" data-i18n-title="launcher.nav.langTitle" title="Langue">FR</button>
       <span class="rail__ver mono" id="heroVersion">v—</span>
     </div>
@@ -128,6 +130,20 @@
           <h1 class="display" data-i18n="launcher.nav.play">Jouer</h1>
           <p class="lede" data-i18n="launcher.play.lede">Choisissez un serveur, puis rejoignez ou hébergez une session.</p>
         </header>
+
+        <!-- what the app knows right now: is Arma open, which EEM copy will load and why, the server, the launch path -->
+        <ul class="gstrip" id="gameStrip" data-i18n-aria="launcher.gs.aria" aria-label="État">
+          <li class="gstrip__i" id="gsArma" data-state="idle"><span class="gstrip__k" data-i18n="launcher.gs.arma">Arma 3</span><b class="gstrip__v" id="gsArmaV">—</b><small class="gstrip__s" id="gsArmaS"></small></li>
+          <li class="gstrip__i" id="gsMod" data-state="idle"><span class="gstrip__k" data-i18n="launcher.gs.mod">Mod EEM</span><b class="gstrip__v" id="gsModV">—</b><small class="gstrip__s" id="gsModS"></small><button class="btn btn--ghost btn--sm gstrip__a" id="btnGetMod" type="button" hidden data-i18n="launcher.gs.getMod">Get it on the Steam Workshop</button></li>
+          <li class="gstrip__i" id="gsServer" data-state="idle"><span class="gstrip__k" data-i18n="launcher.gs.server">Serveur</span><b class="gstrip__v" id="gsServerV">—</b><small class="gstrip__s mono" id="gsServerS"></small></li>
+          <li class="gstrip__i" id="gsLaunch" data-state="idle"><span class="gstrip__k" data-i18n="launcher.gs.launch">Lancement</span><b class="gstrip__v" id="gsLaunchV">—</b><small class="gstrip__s" id="gsLaunchS"></small></li>
+        </ul>
+
+        <!-- the Arma this app followed has exited (GET /api/arma/watch); the desktop app also comes back to the front -->
+        <p class="armaclosed" id="armaClosed" role="status" hidden>
+          <b data-i18n="launcher.arma.closed">Arma 3 fermé</b> <span id="armaClosedAt"></span>
+          <button class="btn btn--ghost btn--sm" id="btnArmaClosedOk" type="button" data-i18n="launcher.launch.dismiss">Fermer</button>
+        </p>
 
         <!-- first run: where is the server? -->
         <article class="sheet sheet--form firstrun" id="firstRun" hidden>
@@ -216,6 +232,11 @@
             <button class="pcard__pick" type="button" role="radio" id="modeJoin" data-mode="join" aria-checked="false">
               <span class="pcard__dot" aria-hidden="true"></span><span class="sheet__title" data-i18n="launcher.play.modeJoin">Rejoindre</span>
             </button>
+            <p class="pcard__next" data-i18n="launcher.play.nextJoin">Entrez le code reçu : Arma s'ouvre et Eden rejoint la session.</p>
+            <button class="btn btn--secondary btn--wide rejoin" id="btnRejoinLast" type="button" hidden>
+              <span class="rejoin__k" data-i18n="launcher.play.rejoinLast">Rejoindre la dernière session</span>
+              <b class="rejoin__t" id="rejoinTitle"></b>
+            </button>
             <label class="field">
               <span data-i18n="launcher.sessions.codeLabel">Code</span>
               <input class="input input--code mono" id="joinCode" placeholder="ABC123" maxlength="12" autocomplete="off" />
@@ -236,6 +257,7 @@
             <button class="pcard__pick" type="button" role="radio" id="modeHost" data-mode="host" aria-checked="false">
               <span class="pcard__dot" aria-hidden="true"></span><span class="sheet__title" data-i18n="launcher.play.modeHost">Héberger</span>
             </button>
+            <p class="pcard__next" data-i18n="launcher.play.nextHost">Crée la session sur ce serveur et lance Arma ; vous donnez ensuite le code à vos amis.</p>
             <label class="field">
               <span data-i18n="launcher.host.name">Titre de la session</span>
               <input class="input" id="hostTitle" maxlength="60" autocomplete="off" data-i18n-ph="launcher.host.namePh" placeholder="Opération Blackfish" />
@@ -274,10 +296,15 @@
               </label>
             </details>
             <p class="status" id="hostStatus" role="status" hidden></p>
-            <div class="created" id="hostResult" hidden>
+            <div class="created share" id="hostResult" hidden>
+              <h3 class="share__title" data-i18n="launcher.share.title">Partager</h3>
               <span class="created__k" data-i18n="launcher.host.codeIs">Code à partager</span>
               <code class="created__v mono" id="hostResultCode"></code>
+              <span class="created__k" data-i18n="launcher.share.addr">Adresse du serveur</span>
+              <ul class="share__addrs" id="shareAddrs"></ul>
+              <p class="hint" id="shareNote" hidden></p>
               <div class="btnrow btnrow--tight">
+                <button class="btn btn--primary btn--sm" id="btnHostInvite" type="button" data-i18n="launcher.share.invite">Copier l'invitation</button>
                 <button class="btn btn--ghost btn--sm" id="btnHostCopy" type="button" data-i18n="launcher.host.copyCode">Copier le code</button>
                 <button class="btn btn--secondary btn--sm" id="btnHostConsole" type="button" data-i18n="launcher.host.openConsole">Ouvrir la console</button>
               </div>
@@ -289,7 +316,7 @@
             <button class="pcard__pick" type="button" role="radio" id="modeSolo" data-mode="solo" aria-checked="true">
               <span class="pcard__dot" aria-hidden="true"></span><span class="sheet__title" data-i18n="launcher.play.modeSolo">Eden solo</span>
             </button>
-            <p class="hint" data-i18n="launcher.play.soloSub">Ouvre Eden avec vos mods, sans session.</p>
+            <p class="pcard__next" data-i18n="launcher.play.soloSub">Ouvre Eden avec vos mods, sans session.</p>
 
             <div class="ready">
               <div class="ready__head">
@@ -716,6 +743,24 @@
               <div class="you__picker" id="idPicker"></div>
             </div>
           </article>
+          <!-- two languages, kept apart: this app's, and EEM's inside Arma (sent in every launch order as `lang`) -->
+          <article class="sheet sheet--form" id="panel-lang">
+            <header class="sheet__head">
+              <h2 class="sheet__title" data-i18n="launcher.langs.title">Language</h2>
+            </header>
+            <div class="fieldrow">
+              <label class="field">
+                <span data-i18n="launcher.langs.app">App language</span>
+                <select class="input" id="setAppLang"></select>
+                <small class="field__hint" data-i18n="launcher.langs.appHint">This window only. English until you choose.</small>
+              </label>
+              <label class="field">
+                <span data-i18n="launcher.langs.eden">Language in Eden</span>
+                <select class="input" id="setEdenLang"><option value="" data-i18n="launcher.langs.followGame">Follow the game</option></select>
+                <small class="field__hint" data-i18n="launcher.langs.edenHint">EEM's menus and messages inside Arma. Applied at the next start from this app.</small>
+              </label>
+            </div>
+          </article>
         </div>
 
         <!-- GAME: the install, the game folder, the versions. -->
@@ -814,6 +859,27 @@
             <label class="check-line">
               <input type="checkbox" id="netWindowed" /> <span data-i18n="launcher.net.windowed">Lancer Arma en fenêtre</span>
             </label>
+            <label class="check-line">
+              <input type="checkbox" id="setRestoreOnArmaExit" checked /> <span data-i18n="launcher.set.restoreOnArmaExit">Réafficher cette fenêtre quand Arma se ferme</span>
+            </label>
+            <div class="fieldrow">
+              <label class="field">
+                <span data-i18n="launcher.set.launchVia">Lancer Arma</span>
+                <select class="input" id="setLaunchVia">
+                  <option value="auto" data-i18n="launcher.set.launchVia.auto">Automatique (Steam si présent)</option>
+                  <option value="steam" data-i18n="launcher.set.launchVia.steam">Toujours via Steam</option>
+                  <option value="direct" data-i18n="launcher.set.launchVia.direct">Toujours direct (arma3_x64.exe)</option>
+                </select>
+              </label>
+              <label class="field">
+                <span data-i18n="launcher.set.eemCopy">Copie d'EEM à charger</span>
+                <select class="input" id="setEemCopy">
+                  <option value="auto" data-i18n="launcher.set.eemCopy.auto">Workshop d'abord</option>
+                  <option value="local" data-i18n="launcher.set.eemCopy.local">Copie de l'app / @EEM local</option>
+                </select>
+              </label>
+            </div>
+            <p class="field__hint" id="setSteamHint" data-i18n="launcher.set.steamHint">Via Steam, Arma démarre sans BattlEye et sans le launcher Arma. Sans Steam, l'app lance arma3_x64.exe directement.</p>
             <p class="status" id="netStatus" role="status" hidden></p>
           </article>
 

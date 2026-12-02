@@ -5,8 +5,8 @@ import type { ModEntry, Permissions, Role, SettingsInput, Visibility } from './t
 /** Wire protocol version negotiated on every connect. */
 const PROTOCOL_VERSION = 1;
 
-// Must match addon CfgPatches EEM versionStr (see docs/COMPAT.md).
-const EEM_VERSION = '0.5.0';
+// Must match addon CfgPatches EEM versionStr (see docs/PROTOCOL.md).
+const EEM_VERSION = '0.6.0';
 function eemMajor(v: unknown): number | null {
   const m = String(v || '').match(/^(\d+)\./);
   return m ? parseInt(m[1], 10) : null;
@@ -23,6 +23,9 @@ const CLIENT_KINDS: Set<string> = new Set([
   // Resync (additive): the whole folded state at the head, for a client that wants to
   // reconcile its Eden against the server (create missing, delete extra, patch attributes).
   'sync.full',
+  // Mission replace (additive): a host/admin makes the mission open in its Eden the session's
+  // mission (and, with `world`, moves the session to that terrain). See docs/PROTOCOL.md.
+  'mission.replace',
   'lobby.update', 'lobby.settings', 'lobby.role', 'lobby.kick',
   // Asks the launcher to open the web control surface in the OS browser.
   'ui.open',
@@ -171,6 +174,8 @@ function sanitizeSettings(input: unknown): SettingsInput {
       const raw = typeof mm.name === 'string' && mm.name ? mm.name : (typeof mm.mod === 'string' ? mm.mod : '');
       const nm = raw.replace(/[\x00-\x1f\x7f]/g, '').trim();
       if (nm.length === 0 || nm.length > 128) continue;
+      // Official Bohemia DLC is never required content (every install has its data).
+      if (isOfficialDlc(nm)) continue;
       const e: ModEntry & { mod?: string } = {
         name: nm,
         mod: nm,
@@ -207,10 +212,40 @@ function sanitizeModList(input: unknown): ModEntry[] {
     });
 }
 
-// Names present in required but absent from client (case-insensitive).
+/** Official Bohemia content: the base game and its DLC. Every Arma 3 install ships the DLC data
+ *  (ownership only limits use in play), so none of it is ever "missing" (0.5.0 told Jets owners
+ *  that "jets" was missing). Creator DLC (gm, vn, csla, ws, spe, ef, rf) is a separate download
+ *  and is NOT in this list. Compared without case and without a leading '@'. */
+const OFFICIAL_DLC = new Set(['a3', 'arma3', 'arma 3', 'curator', 'kart', 'heli', 'mark', 'expansion', 'jets', 'argo', 'orange',
+  'tacops', 'tank', 'enoch', 'contact', 'aow', 'dlcbundle', 'dlcbundle2']);
+function modKey(name: unknown): string { return String(name || '').trim().replace(/^@+/, '').toLowerCase(); }
+function isOfficialDlc(name: unknown): boolean { return OFFICIAL_DLC.has(modKey(name)); }
+
+// The mission folder name every member saves under when the host has no saved mission yet
+// (docs/PROTOCOL.md, "Mission file name"). Same algorithm as addon fn_missionSlug.sqf; the
+// shared vectors are in tests/fixtures/mission_slug.json. ASCII letters, digits, '_' and '-'
+// are kept, a space or '.' becomes '_', anything else is dropped; '_' runs collapse; '_' and
+// '-' are trimmed at both ends; at most 40 characters; never empty; never a reserved name.
+const RESERVED_WIN = new Set(['con', 'prn', 'aux', 'nul', 'com1', 'com2', 'com3', 'com4', 'com5', 'com6', 'com7', 'com8', 'com9', 'lpt1', 'lpt2', 'lpt3', 'lpt4', 'lpt5', 'lpt6', 'lpt7', 'lpt8', 'lpt9']);
+function missionSlug(title: unknown): string {
+  const src = typeof title === 'string' ? title : '';
+  let s = '';
+  for (const ch of src) {
+    if (/^[A-Za-z0-9_-]$/.test(ch)) s += ch;
+    else if (ch === ' ' || ch === '.') s += '_';
+  }
+  const trim = (v: string): string => v.replace(/_+/g, '_').replace(/^[_-]+/, '').replace(/[_-]+$/, '');
+  s = trim(s);
+  s = trim(s.slice(0, 40));
+  if (s === '') s = 'eem_mission';
+  if (RESERVED_WIN.has(s.toLowerCase())) s = s + '_mission';
+  return s;
+}
+
+// Names present in required but absent from client (case-insensitive, '@' ignored, official DLC never missing).
 function missingMods(required: ModEntry[] | undefined, clientMods: ModEntry[] | undefined): ModEntry[] {
-  const have = new Set((clientMods || []).map((m) => String(m.name || '').toLowerCase()));
-  return (required || []).filter((r) => !have.has(String(r.name || '').toLowerCase()));
+  const have = new Set((clientMods || []).map((m) => modKey(m.name)));
+  return (required || []).filter((r) => !isOfficialDlc(r.name) && !have.has(modKey(r.name)));
 }
 
 /** True when a parsed JSON value nests at most `max` levels. Iterative: a hostile 30000-deep array is
@@ -498,5 +533,5 @@ module.exports = {
   ROLES, DEFAULT_PERMISSIONS, OP_PERMISSION,
   CODE_ALPHABET, CODE_RE, BRANCH_RE, MAX_PLAYERS_PER_SESSION,
   validateEnvelope, validateOp, jsonNestOk, errorFrame, isObject, cleanText,
-  normalizeCode, validCode, validRole, validVisibility, sanitizeSettings, sanitizeModList, missingMods
+  normalizeCode, validCode, validRole, validVisibility, sanitizeSettings, sanitizeModList, missingMods, isOfficialDlc, missionSlug
 };

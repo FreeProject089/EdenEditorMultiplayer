@@ -145,6 +145,31 @@ export const launcherFlows = [
     need(stack.spawned.length === before, 'Arma was launched although "then launch Arma" was unchecked');
   }],
 
+  ['Play button stays in view on small windows (1024x768, 960x600, FR, first-run and launch cards shown)', async ({ page, stack, sleep }) => {
+    // The reported bug: at 1024x768 the Play button sat below the fold. The worst case is forced: French
+    // (longer strings) and both optional cards of the Play view shown. No scrolling is done before measuring.
+    const sizes = [[1024, 768], [960, 600], [1280, 700]];
+    try {
+      for (const [w, h] of sizes) {
+        await page.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false });
+        await page.goto(stack.launcherUrl + '/');
+        await page.eval(`(() => { try { localStorage.setItem('eem.lang', 'fr'); } catch (_) {} })()`);
+        await page.goto(stack.launcherUrl + '/');
+        await sleep(800);
+        await page.eval(`(() => { document.querySelector('#tab-play').click(); for (const id of ['firstRun', 'launchCard']) { const e = document.getElementById(id); if (e) e.hidden = false; } const s = document.querySelector('#playSub'); if (s && document.querySelector('#btnPlay').dataset.mode === 'solo') s.textContent = '-mod=' + 'c:\\\\program files (x86)\\\\steam\\\\steamapps\\\\workshop\\\\content\\\\107410\\\\1537745369;'.repeat(60); window.scrollTo(0, 0); })()`);
+        // ^ the worst case seen in a real run: every Workshop mod enabled, the -mod= line under the button is ~5000 characters.
+        await sleep(300);
+        const m = await page.eval(`(() => { const b = document.querySelector('#btnPlay'); const r = b.getBoundingClientRect(); const at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); const act = b.closest('.go__act'); const cs = act ? getComputedStyle(act) : null; return { lang: document.documentElement.lang, top: r.top, bottom: r.bottom, w: r.width, vh: window.innerHeight, vw: window.innerWidth, hit: !!at && (at === b || b.contains(at)), why: { mq: matchMedia('(max-width:1180px),(max-height:820px)').matches, pos: cs && cs.position, act: act && [Math.round(act.getBoundingClientRect().top), Math.round(act.getBoundingClientRect().bottom)], text: b.innerText.replace(/\\s+/g, ' ').slice(0, 120), view: (document.querySelector('.table') || {}).dataset } }; })()`);
+        need(m.lang === 'fr', 'the page is not in French: ' + m.lang);
+        need(m.w > 0 && m.top >= 0 && m.bottom <= m.vh, `${w}x${h}: #btnPlay is not fully in view (top ${Math.round(m.top)}, bottom ${Math.round(m.bottom)}, viewport ${m.vw}x${m.vh}; ${JSON.stringify(m.why)})`);
+        need(m.hit, `${w}x${h}: #btnPlay is in view but covered by another element`);
+      }
+    } finally {
+      await page.eval(`(() => { try { localStorage.removeItem('eem.lang'); } catch (_) {} })()`).catch(() => null);
+      await page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false }).catch(() => null);
+    }
+  }],
+
   ['Play launches Arma with the EEM mod line (recorded, never really spawned)', async ({ page, stack, sleep }) => {
     await page.goto(stack.launcherUrl + '/');
     await sleep(700);
@@ -176,6 +201,53 @@ export const launcherFlows = [
     await until('the mods off the -mod= line', async () => !/CBA_A3/i.test(await readLine()), 5000).catch(() => null);
     const line2 = await readLine();
     need(!/CBA_A3/i.test(line2), '"disable all" left CBA_A3 in the -mod= line: ' + line2);
+  }],
+
+  ['mods: one line per row from 1024 px to ultra-wide, EEM once as a fixed row, duplicates folded', async ({ page, stack, sleep, until }) => {
+    try {
+      await page.goto(stack.launcherUrl + '/');
+      await sleep(600);
+      await page.eval(`document.querySelector('#tab-mods').click()`);
+      await sleep(900);
+      const p = await page.eval(`(() => { const e = document.querySelector('#btnModsAll'); e.scrollIntoView({ block: 'center' }); const b = e.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()`);
+      await page.clickAt(p.x, p.y);
+      const readLine = () => page.eval(`document.querySelector('#tkArg') ? document.querySelector('#tkArg').textContent : ''`);
+      await until('the enabled mods on the -mod= line', async () => /CBA_A3/i.test(await readLine()), 5000).catch(() => null);
+      const line = (await readLine()).replace(/^.*-mod=/, '').split(';');
+      need(line.filter((x) => /eem/i.test(x)).length === 1, 'EEM is not exactly once on the -mod= line: ' + line.join(';'));
+      need(line.filter((x) => /cba/i.test(x)).length === 1, 'CBA is not exactly once on the -mod= line: ' + line.join(';'));
+      for (const [w, h] of [[1024, 768], [1920, 1000], [3440, 1300]]) {
+        await page.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false });
+        await sleep(400);
+        const r = await page.eval(`(() => {
+          const rows = [...document.querySelectorAll('#modList .mod, #modListOff .mod')];
+          const bad = [];
+          for (const row of rows) {
+            const rb = row.getBoundingClientRect();
+            if (rb.height > 60) bad.push((row.textContent || '').slice(0, 40) + ' h=' + Math.round(rb.height));
+            for (const c of row.children) {
+              const cb = c.getBoundingClientRect();
+              if (cb.width && (cb.top < rb.top - 1 || cb.bottom > rb.bottom + 1 || cb.right > rb.right + 1)) bad.push((row.textContent || '').slice(0, 40) + ' child ' + c.className);
+            }
+          }
+          const first = document.querySelector('#modList').firstElementChild;
+          const names = rows.map((x) => (x.querySelector('.mod__name') || {}).textContent || '');
+          return { n: rows.length, bad, fixed: document.querySelectorAll('.mod--fixed').length, firstFixed: !!(first && first.classList.contains('mod--fixed')),
+            eemRows: names.filter((x) => /eem/i.test(x)).length, cba: names.filter((x) => /cba/i.test(x)).length,
+            copies: [...document.querySelectorAll('.mod__tag--copies')].map((x) => x.textContent) };
+        })()`);
+        need(r.n > 0, w + 'px: no mod rows');
+        need(!r.bad.length, w + 'px: a row wraps or overflows: ' + r.bad.slice(0, 4).join(' | '));
+        need(r.fixed === 1 && r.firstFixed, w + 'px: EEM is not one fixed first row: ' + JSON.stringify(r));
+        need(r.eemRows === 1, w + 'px: EEM listed ' + r.eemRows + ' times: ' + JSON.stringify(r));
+        need(r.cba === 1 && r.copies.some((x) => /2/.test(x)), w + 'px: the two CBA copies are not one row with "2 copies": ' + JSON.stringify(r));
+      }
+    } finally {
+      await page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false }).catch(() => null);
+      const q = await page.eval(`(() => { const e = document.querySelector('#btnModsNone'); if (!e) return null; e.scrollIntoView({ block: 'center' }); const b = e.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()`).catch(() => null);
+      if (q) await page.clickAt(q.x, q.y).catch(() => null);
+      await sleep(500);
+    }
   }],
 
   ['console: choosing a session shows its branches from the server', async ({ page, stack, seeded, sleep }) => {

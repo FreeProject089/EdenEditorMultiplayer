@@ -11,7 +11,8 @@ Four ways, same result (the mod in `<Arma 3>\@EEM`, the app and server on disk).
 
 All of them are **unsigned** (Windows SmartScreen: "More info", then "Run anyway") and all of them show or
 require the **Terms of Use and Privacy Policy** (`docs\legal\TERMS.md`, `PRIVACY.md`; French `*_FR.md`) and the
-`LICENSE`. Those texts are templates written by the developers, not legal advice.
+`LICENSE` (the GNU GPL v3.0). The terms and the privacy policy are templates written by the developers, not
+legal advice; `LICENSE` is the GPL itself.
 
 ## What the setups check, and what they offer
 

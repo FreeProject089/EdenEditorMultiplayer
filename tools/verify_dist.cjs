@@ -65,7 +65,7 @@ async function runServerExe(exe, label, extra) {
     const r = spawnSync(setup, ['/S', '/ARMA=' + arma, '/D=' + inst], { env, encoding: 'utf8' });
     for (let i = 0; i < 40 && !fs.existsSync(path.join(inst, 'Uninstall EEM.exe')); i++) await sleep(250);
     check(fs.existsSync(path.join(inst, 'EEM.exe')), 'nsis: EEM.exe installed' + (r.error ? ' (' + r.error.message + ')' : ''));
-    for (const f of ['eem-server.cmd', 'launcher/src/ui/index.html', 'launcher/src/i18n.js', 'build/@EEM/addons/eem.pbo', 'docs/TESTERS.md', 'Uninstall EEM.exe']) {
+    for (const f of ['eem-server.cmd', 'launcher/src/ui/index.html', 'launcher/src/i18n.js', 'build/@EEM/addons/eem.pbo', 'docs/GETTING_STARTED.md', 'Uninstall EEM.exe']) {
       check(fs.existsSync(path.join(inst, f)), 'nsis: ' + f);
     }
     for (const f of ['mod.cpp', 'EEM_x64.dll', 'addons/eem.pbo']) check(fs.existsSync(path.join(arma, '@EEM', f)), 'nsis: <Arma>/@EEM/' + f);

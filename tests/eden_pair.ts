@@ -6,7 +6,7 @@
 //   node tests/eden_pair.ts --port 8090 --session sess_pair
 //
 // Needs Arma (Eden) launched by hand with @EEM and the same session id, see
-// docs/PAIR_TEST.md. Prints PASS/FAIL and exits non-zero on failure.
+// docs/TESTING.md, "Pair test". Prints PASS/FAIL and exits non-zero on failure.
 const assert = require('assert');
 import type { SimEdenLike, WsMessage } from '../server/src/types.ts';
 const { SimEden, makeOp, newEntId, sleep }: {
@@ -52,7 +52,7 @@ async function main(): Promise<void> {
   if (!sawEden) {
     say('FATAL: no second client appeared in the lobby within ' + WAIT_S + 's.');
     say('       Launch Arma 3 with -mod=@EEM, open Eden, and set the mission');
-    say('       attribute EEM_session = ' + SESSION + ' (see docs/PAIR_TEST.md).');
+    say('       attribute EEM_session = ' + SESSION + ' (see docs/TESTING.md).');
     process.exit(2);
   }
   say('second client detected — driving the pair test');

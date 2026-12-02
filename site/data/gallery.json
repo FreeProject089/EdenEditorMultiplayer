@@ -1,9 +1,9 @@
 {
   "$comment": "The 'See it' product tour (viewer, tour rows, lightbox). Each image: src, cat (app | server | eden | site), w, h, caption_en/fr, credit. Optional tour fields: tab_en/tab_fr (short tab name), points_en/points_fr (2 to 4 short lines, numbered 1..n), spots ([{x,y}] in percent of the image, one per point, same order; measured on the shipped image). Add images with: node tools/add_gallery_image.cjs ... then node tools/build_site_docs.cjs. Real captures only.",
-  "shotsVersion": "0.5.0",
+  "shotsVersion": "0.6.0",
   "images": [
     {
-      "src": "img/gallery/launcher-play-050.webp",
+      "src": "img/gallery/launcher-play-060.webp",
       "cat": "app",
       "w": 1440,
       "h": 900,
@@ -12,22 +12,22 @@
       "tab_en": "Play",
       "tab_fr": "Jouer",
       "points_en": [
-        "Pick where the server is: a friend’s address, this PC, or a local test.",
-        "Join: paste the session code.",
-        "Host: name the session, choose public or private, pick the terrain.",
+        "Status row: Arma 3, the EEM mod, the server and the launch mode.",
+        "The server in use. Change server picks a friend’s address, this PC or a local test.",
+        "Join with the session code, or host: name, public or private, terrain.",
         "Solo Eden: checks the install, then starts Arma 3 with your mods."
       ],
       "points_fr": [
-        "Choisissez où est le serveur : l’adresse d’un ami, ce PC, ou un test local.",
-        "Rejoindre : collez le code de la session.",
-        "Héberger : nommez la session, publique ou privée, choisissez le terrain.",
+        "Ligne d’état : Arma 3, le mod EEM, le serveur et le mode de lancement.",
+        "Le serveur utilisé. Changer de serveur choisit l’adresse d’un ami, ce PC ou un test local.",
+        "Rejoindre avec le code de la session, ou héberger : nom, publique ou privée, terrain.",
         "Eden solo : vérifie l’installation, puis lance Arma 3 avec vos mods."
       ],
-      "spots": [ { "x": 16.7, "y": 19.2 }, { "x": 16.7, "y": 62.1 }, { "x": 44.2, "y": 62.1 }, { "x": 71.8, "y": 62.1 } ],
+      "spots": [ { "x": 18.1, "y": 19.2 }, { "x": 91.7, "y": 38.8 }, { "x": 19.2, "y": 56 }, { "x": 74.3, "y": 56 } ],
       "credit": "FreeProject089"
     },
     {
-      "src": "img/gallery/launcher-sessions-050.webp",
+      "src": "img/gallery/launcher-sessions-060.webp",
       "cat": "app",
       "w": 1440,
       "h": 900,
@@ -45,11 +45,11 @@
         "Filtrez la liste, actualisez-la, ouvrez la console admin ou hébergez une session.",
         "Rejoignez la salle choisie et ouvrez Eden sur son terrain, ou rejoignez avec un code."
       ],
-      "spots": [ { "x": 16.7, "y": 15.3 }, { "x": 62.9, "y": 7.9 }, { "x": 72.6, "y": 15.3 } ],
+      "spots": [ { "x": 18.4, "y": 21 }, { "x": 70.2, "y": 9.8 }, { "x": 85.1, "y": 34.3 } ],
       "credit": "FreeProject089"
     },
     {
-      "src": "img/gallery/launcher-mods-050.webp",
+      "src": "img/gallery/launcher-mods-060.webp",
       "cat": "app",
       "w": 1440,
       "h": 900,
@@ -58,46 +58,46 @@
       "tab_en": "Mods",
       "tab_fr": "Mods",
       "points_en": [
-        "Choose a session to see the mods it asks for.",
+        "Pick a session in Sessions to see the mods it needs.",
         "Every mod found on this PC, local or Workshop, with its size.",
         "The mods you enabled: empty until you tick one.",
-        "The exact -mod= line passed to Arma 3, with a Copy button."
+        "The live -mod= line passed to Arma 3, with a Copy button. Arma presets can be imported and exported."
       ],
       "points_fr": [
-        "Choisissez une session pour voir les mods qu’elle demande.",
+        "Choisissez une session dans Sessions pour voir les mods qu’elle demande.",
         "Tous les mods trouvés sur ce PC, locaux ou Workshop, avec leur taille.",
         "Les mods activés : vide tant que vous n’en cochez pas un.",
-        "La ligne -mod= exacte transmise à Arma 3, avec un bouton Copier."
+        "La ligne -mod= transmise à Arma 3, avec un bouton Copier. Les presets Arma s’importent et s’exportent."
       ],
-      "spots": [ { "x": 16.7, "y": 28.7 }, { "x": 16.7, "y": 40 }, { "x": 57.7, "y": 40 }, { "x": 16.7, "y": 92.2 } ],
+      "spots": [ { "x": 18.7, "y": 31.8 }, { "x": 18.7, "y": 43.6 }, { "x": 59.7, "y": 43.6 }, { "x": 18, "y": 86.6 } ],
       "credit": "FreeProject089"
     },
     {
-      "src": "img/gallery/launcher-settings-game-050.webp",
+      "src": "img/gallery/launcher-settings-game-060.webp",
       "cat": "app",
       "w": 1440,
       "h": 900,
-      "caption_en": "Settings: pick which Arma 3 install to use, and see the client and server versions.",
-      "caption_fr": "Réglages : choisir l’installation d’Arma 3 à utiliser, et voir les versions client et serveur.",
+      "caption_en": "Settings: the EEM install, the Arma 3 folder in use, and the client and server versions.",
+      "caption_fr": "Réglages : l’installation d’EEM, le dossier Arma 3 utilisé, et les versions client et serveur.",
       "tab_en": "Settings",
       "tab_fr": "Réglages",
       "points_en": [
-        "Install: is Arma 3 detected, is @EEM installed, which version. Install or update in one click.",
-        "Which Arma 3 folder is used, with the client and server versions side by side.",
+        "Installation: is Arma 3 detected, is @EEM installed, which version. Install or update in one click.",
+        "Game and versions: the Arma 3 folder in use, with the client and server versions.",
         "Four tabs: Profile, Game, Network and Advanced.",
         "Every Arma 3 install the launcher found, with a button to use one."
       ],
       "points_fr": [
         "Installation : Arma 3 est-il détecté, @EEM est-il installé, quelle version. Installer ou mettre à jour en un clic.",
-        "Quel dossier Arma 3 est utilisé, avec les versions du client et du serveur côte à côte.",
+        "Jeu et versions : le dossier Arma 3 utilisé, avec les versions du client et du serveur.",
         "Quatre onglets : Profil, Jeu, Réseau et Avancé.",
         "Chaque installation d’Arma 3 trouvée par le launcher, avec un bouton pour en utiliser une."
       ],
-      "spots": [ { "x": 16.7, "y": 15.3 }, { "x": 58, "y": 15.3 }, { "x": 82, "y": 7.8 }, { "x": 60, "y": 44.1 } ],
+      "spots": [ { "x": 18.7, "y": 19.2 }, { "x": 60, "y": 19.2 }, { "x": 84.7, "y": 9.9 }, { "x": 60, "y": 35.6 } ],
       "credit": "FreeProject089"
     },
     {
-      "src": "img/gallery/launcher-settings-advanced-050.webp",
+      "src": "img/gallery/launcher-settings-advanced-060.webp",
       "cat": "app",
       "w": 1440,
       "h": 900,
@@ -108,18 +108,18 @@
       "points_en": [
         "Settings has four tabs; this is Advanced.",
         "Maintenance: prepare the data or uninstall, only when something is wrong.",
-        "The admin token lets the launcher close sessions and read invitation codes. It stays on disk and is never shown in full."
+        "The admin token lets the launcher close sessions and read join codes. It stays on disk and is never shown in full."
       ],
       "points_fr": [
         "Les réglages ont quatre onglets ; voici Avancé.",
         "Maintenance : préparer les données ou désinstaller, seulement en cas de problème.",
-        "Le jeton d’administration permet au launcher de fermer des sessions et de lire les codes d’invitation. Il reste sur le disque et n’est jamais affiché en entier."
+        "Le jeton d’administration permet au launcher de fermer des sessions et de lire les codes pour rejoindre. Il reste sur le disque et n’est jamais affiché en entier."
       ],
-      "spots": [ { "x": 82, "y": 7.8 }, { "x": 16.7, "y": 15.3 }, { "x": 58, "y": 15.3 } ],
+      "spots": [ { "x": 94.7, "y": 9.9 }, { "x": 18.7, "y": 19.2 }, { "x": 60, "y": 19.2 } ],
       "credit": "FreeProject089"
     },
     {
-      "src": "img/gallery/launcher-logs-050.webp",
+      "src": "img/gallery/launcher-logs-060.webp",
       "cat": "app",
       "w": 1440,
       "h": 900,
@@ -130,18 +130,18 @@
       "points_en": [
         "Status of the log locations, and a refresh button.",
         "Report a problem: one click builds a zip with the Arma reports, the EEM logs and the versions. Passwords and tokens are masked, nothing is uploaded.",
-        "Collect the logs (crash dumps are optional), then open a GitHub ticket from the same row."
+        "Collect the logs (crash dumps are optional), then open a GitHub issue or ask on Discord from the same row."
       ],
       "points_fr": [
         "État des emplacements de journaux, et un bouton Actualiser.",
         "Signaler un problème : un clic crée un zip avec les rapports Arma, les journaux EEM et les versions. Mots de passe et jetons masqués, rien n’est envoyé.",
-        "Collectez les journaux (les dumps de plantage sont optionnels), puis ouvrez un ticket GitHub depuis la même ligne."
+        "Collectez les journaux (les dumps de plantage sont optionnels), puis ouvrez un ticket GitHub ou demandez sur Discord depuis la même ligne."
       ],
-      "spots": [ { "x": 88.9, "y": 7.9 }, { "x": 16.7, "y": 22.3 }, { "x": 18.7, "y": 37.5 } ],
+      "spots": [ { "x": 90.5, "y": 9.8 }, { "x": 18.7, "y": 25.5 }, { "x": 21.9, "y": 38.7 } ],
       "credit": "FreeProject089"
     },
     {
-      "src": "img/gallery/launcher-server-050.webp",
+      "src": "img/gallery/launcher-server-060.webp",
       "cat": "server",
       "w": 1440,
       "h": 900,
@@ -151,21 +151,21 @@
       "tab_fr": "Serveur",
       "points_en": [
         "State, address, version, uptime and session count of the server this app uses.",
-        "Start the server from here to host from this PC.",
+        "Start the server from here to host from this PC. Admin console and Refresh sit at the top.",
         "The list of sessions. Details need the admin token; a history can be imported.",
         "The server output, filtered by all, warnings or errors, with auto-scroll."
       ],
       "points_fr": [
         "État, adresse, version, durée de fonctionnement et nombre de sessions du serveur utilisé par l’appli.",
-        "Démarrez le serveur d’ici pour héberger depuis ce PC.",
+        "Démarrez le serveur d’ici pour héberger depuis ce PC. Console admin et Actualiser sont en haut.",
         "La liste des sessions. Le détail demande le jeton admin ; un historique peut être importé.",
         "La sortie du serveur, filtrée par tout, alertes ou erreurs, avec défilement automatique."
       ],
-      "spots": [ { "x": 16.7, "y": 20.7 }, { "x": 81.7, "y": 26.6 }, { "x": 16.7, "y": 41.1 }, { "x": 16.7, "y": 67.2 } ],
+      "spots": [ { "x": 18.9, "y": 25 }, { "x": 88.6, "y": 28.6 }, { "x": 16.7, "y": 42.7 }, { "x": 16.7, "y": 63.9 } ],
       "credit": "FreeProject089"
     },
     {
-      "src": "img/gallery/launcher-console-050.webp",
+      "src": "img/gallery/launcher-console-060.webp",
       "cat": "server",
       "w": 1440,
       "h": 900,
@@ -185,7 +185,7 @@
         "La réponse, en couleur : ici le résultat de status.",
         "Tapez une commande puis Exécuter. Les mêmes commandes marchent dans le jeu et dans un terminal."
       ],
-      "spots": [ { "x": 56.7, "y": 7.9 }, { "x": 17.7, "y": 42.7 }, { "x": 18.7, "y": 67.2 }, { "x": 19.9, "y": 84.7 } ],
+      "spots": [ { "x": 65.9, "y": 9.8 }, { "x": 19.7, "y": 30.4 }, { "x": 19.5, "y": 65.8 }, { "x": 19.8, "y": 84.2 } ],
       "credit": "FreeProject089"
     }
   ]

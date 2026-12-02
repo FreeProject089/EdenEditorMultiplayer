@@ -233,6 +233,24 @@ const reducedMotionCss = [
   ''
 ];
 
+// ---------------------------------------------------------------- APP (sober look, light + dark)
+//
+// One declaration per key, light-dark(L, D): the page picks the scheme with color-scheme (system by
+// default, html[data-theme] to force), so there is no second :root block and no duplicate property.
+const appKeys = Object.keys(t.app.light).filter((k) => !k.startsWith('$'));
+for (const k of appKeys) {
+  if (!/^#[0-9a-fA-F]{6}$/.test(t.app.light[k]) || !/^#[0-9a-fA-F]{6}$/.test(t.app.dark[k] || '')) throw new Error('app.' + k + ' needs a #rrggbb light AND dark value');
+}
+const appLines = [
+  '',
+  '  /* APP: the desktop app, the same sober look as the website. --ui-<key>: light-dark(light, dark). */',
+  ...appKeys.map((k) => `  --ui-${kebabD(k)}: light-dark(${t.app.light[k]}, ${t.app.dark[k]});`),
+  `  --ui-font: ${t.app.font};`,
+  `  --ui-mono: ${t.app.mono};`,
+  `  --ui-shadow: ${t.app.shadow};`,
+  `  --ui-ctl: ${t.app.ctl}px;`
+];
+
 const css = [
   '/* GENERATED FILE - do not edit.',
   '   Source: theme/tokens.json   Regenerate: node tools/gen_theme.cjs',
@@ -270,6 +288,7 @@ const css = [
     .filter(([k, v]) => LAUNCHER_EFFECTS.includes(k) && typeof v === 'string')
     .map(([k, v]) => `  --${kebab(k)}: ${v};`),
   ...acetateLines,
+  ...appLines,
   '}',
   '',
   '/* t.layout is deliberately NOT emitted here. Those are fractions of the screen',

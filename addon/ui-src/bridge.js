@@ -13,7 +13,7 @@
  *                 EEMP._push('channel', '<b64>')          unsolicited data
  *
  * Facts this file is built around (measured by the arma-webui project, cited
- * in docs/3DEN_API_AUDIT.md, NOT yet re-measured inside Eden):
+ * in docs/ARCHITECTURE.md, "Web panel bridge"):
  *   - the engine truncates page -> SQF at 10240 characters, silently, so a big
  *     message arrives as broken JSON and looks like a timeout. Anything over
  *     MAX_MSG is therefore split into CHUNK frames of CHUNK characters.

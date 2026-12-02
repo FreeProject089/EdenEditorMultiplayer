@@ -18,7 +18,7 @@
 #
 # Candidates you may need later, each with its justification:
 #   - Documentation showing a fake token shape, e.g.
-#       docs/REFERENCE.md:AKIAIOSFODNN7EXAMPLE: AWS's own documentation key
+#       docs/BUILD.md:AKIAIOSFODNN7EXAMPLE: AWS's own documentation key
 #   - security/gate.test.mjs fixtures: a synthetic finding, not a credential
 
 # --- false positives, reviewed 2026-10-14 (run 38504543210) ---------------

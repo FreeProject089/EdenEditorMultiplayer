@@ -1,30 +1,40 @@
 # AGENTS.md — EEM
 
-Conventions pour travailler sur EEM sans casser ce qui a déjà coûté du temps à stabiliser.
+Working rules for anyone changing EEM, human or AI tool. Everything listed here was
+learned from a real failure.
 
-## 1. Projet
+If you are an AI agent: you may write code for this project, but the person who opens
+the pull request writes its text themselves and must be able to explain every change.
+See "AI-assisted contributions" in [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
-EEM est un mod Arma 3 pour l'éditeur Eden. Il synchronise plusieurs éditeurs en temps réel : propriétés, objets, attributs de mission, undo/redo, présence, et un modèle de branches façon Git. Le serveur Node fait autorité.
+## 1. The project
 
-## 2. Quatre interdits
+EEM is an Arma 3 mod for the Eden editor. It keeps several editors in sync in real
+time: objects, properties, mission attributes, undo/redo, presence, and Git-style
+branches. A Node server is the authority.
 
-1. **Pas de changement cassant du protocole `v:1`.** Les messages inconnus sont ignorés. Ajouter est correct, retirer ou renommer ne l'est pas.
-2. **Pas de confiance côté client pour l'état.** Le serveur est autoritatif ; un client ne propose qu'une intention.
-3. **Pas de dépendance runtime.** Zéro paquet npm en production.
-4. **Pas de secret, pas de signature non demandée.** Pas de `.pem`, pas de clé privée, pas de signature sans demande explicite.
+## 2. Four hard rules
 
-## 3. TypeScript : type stripping, pas transpilation
+1. **No breaking change to protocol `v:1`.** Unknown messages are ignored. Adding is
+   fine; removing or renaming is not.
+2. **Never trust the client for state.** The server is authoritative; a client only
+   proposes an intent.
+3. **No runtime dependency.** Zero npm packages in production.
+4. **No secrets, no unrequested signing.** No `.pem`, no private key in the repository,
+   nothing signed unless the maintainer asks.
 
-Node >= 22.18 exécute le TypeScript en retirant les types. Conséquences :
+## 3. TypeScript: types are stripped, not transpiled
 
-| Interdit | Pourquoi | Alternative |
+Node 22.18+ runs TypeScript by removing the types. Consequences:
+
+| Do not use | Why | Use instead |
 |---|---|---|
-| `export const x` / `export class` dans un module exécuté directement | Pas de transformation runtime ; `SyntaxError` possible selon la forme | CJS `exports.x = ...` |
-| `import x = require('y')` | `import =` n'est pas géré par le retrait de types | `import ... from` + `import type` |
-| `enum` | Génère du code runtime | Union de types / constantes |
-| `namespace` runtime | Génère du code runtime | Un fichier par module |
+| `export const x` / `export class` in a module run directly | nothing is transformed at runtime; can be a `SyntaxError` | CJS `exports.x = ...` |
+| `import x = require('y')` | type stripping does not handle `import =` | `import ... from` and `import type` |
+| `enum` | generates runtime code | a union type or constants |
+| runtime `namespace` | generates runtime code | one file per module |
 
-**Motif du dépôt : CJS à l'exécution, `import type` pour les types.**
+**The pattern used here: CommonJS at runtime, `import type` for types.**
 
 ```ts
 import type { Session } from './types';
@@ -32,332 +42,381 @@ const server = require('node:http').createServer(/* ... */);
 exports.start = function (opts) { /* ... */ };
 ```
 
-`tsc --noEmit` n'attrape pas toutes ces erreurs. Vérification mécanique :
+`tsc --noEmit` does not catch all of these. This does:
 
 ```bash
 node tools/module_shape.cjs
 ```
 
-## 4. SQF : pièges déjà rencontrés
+## 4. SQF: pitfalls already hit
 
-Ces bugs ont été vus en exécution réelle. Le code compilait, se chargeait, et ne faisait pas ce qu'on croyait.
+Each of these was seen in a real run. The code compiled, loaded, and did not do what
+it looked like it did.
 
-### 4.1 `sort` ne trie pas en place
+### 4.1 `sort` does not sort in place
 
 ```sqf
-// Mauvais : compile, ne fait rien
+// wrong: compiles, does nothing
 _array = sort _array;
-// Correct
+// right
 _array = _array sort true;
 ```
 
-### 4.2 `get3DENMissionAttribute` renvoie `nil`, pas `""`
+### 4.2 `get3DENMissionAttribute` returns `nil`, not `""`
 
 ```sqf
 private _v = get3DENMissionAttribute _attr;
 if (!isNil "_v") then { /* ... */ };
 ```
 
-`nil` dans un `if` est une erreur, pas un faux.
+`nil` in an `if` is an error, not false.
 
-### 4.3 `\"` n'est pas un échappement SQF
+### 4.3 `\"` is not an escape in SQF
 
 ```sqf
-// Mauvais
+// wrong
 _tip = "Sets a \"quoted\" value";
-// Correct
+// right
 _tip = "Sets a ""quoted"" value";
 ```
 
-### 4.4 Un flag passé par `select` doit être testé explicitement
+### 4.4 A flag read with `select` must be tested explicitly
 
 ```sqf
-// Mauvais
+// wrong
 if (_this select 3) then { _doRemove = true; };
-// Correct
+// right
 _doRemove = ((_this select 3) isEqualTo true);
 ```
 
-Ne jamais passer un flag par `select` sans `isEqualTo true`.
-
-### 4.5 `sleep` est interdit hors thread schedulé
+### 4.5 `sleep` is not allowed outside a scheduled thread
 
 ```sqf
 [] spawn { sleep 2; /* ... */ };
 ```
 
-Dans Eden et les écrans, préférer `uiSleep` (temps réel) plutôt que `sleep` (temps simulation) quand un thread schedulé est nécessaire ; voir §4.27.
+In Eden and in dialogs, prefer `uiSleep` (real time) to `sleep` (simulation time) when
+a scheduled thread is needed. See 4.27.
 
-### 4.6 `set3DENMissionAttribute` : sens de l'argument
+### 4.6 `set3DENMissionAttribute`: argument direction
 
-| Opération | Argument |
+| Operation | Argument |
 |---|---|
-| Lire un attribut | `[section, property]` |
-| Écrire un attribut | `"section"` |
+| read an attribute | `[section, property]` |
+| write an attribute | `"section"` |
 
-L'inversion est silencieusement acceptée. L'écriture échoue sans erreur visible et l'attribut reste à sa valeur par défaut.
+Swapping them is accepted silently. The write fails with no visible error and the
+attribute keeps its default.
 
-### 4.7 Abort silencieux : le piège le plus coûteux
+### 4.7 Silent aborts: the most expensive pitfall
 
-`fn_setAttrSafe.sqf` a déjà été un no-op silencieux : aucune erreur, aucun log, aucun attribut écrit. Toute transformation ou attribut distant disparaissait.
+`fn_setAttrSafe.sqf` was once a silent no-op: no error, no log, no attribute written.
+Every remote transform or attribute disappeared.
 
-Règles pour le SQF du dépôt :
+Rules for all SQF in this repository:
 
-1. **Ne pas lire un local déclaré sur la ligne précédente** si la forme est fragile au préprocesseur `CfgFunctions`. Préférer l'expression directe sur une ligne.
-2. **Pas de `isNil` sur un nom lié par `params`.** Tester `(count _this) < N`.
-3. **Pas de `if/else` autour d'une écriture critique** quand une forme plus simple est possible. Utiliser des `exitWith` précoces, chacun avec une trace.
-4. **Toute sortie doit laisser une trace.** Un `exitWith {}` vide est interdit.
-5. **Une seule instruction invalide peut faire échouer la compilation du fichier entier.** L'autotest s'arrête alors sans ligne FAIL utile ; l'erreur n'apparaît qu'au chargement.
+1. **Do not read a local declared on the previous line** where the form is fragile
+   under the `CfgFunctions` preprocessor. Prefer one expression on one line.
+2. **No `isNil` on a name bound by `params`.** Test `(count _this) < N`.
+3. **No `if/else` around a critical write** when a simpler form exists. Use early
+   `exitWith` blocks, each with a log line.
+4. **Every exit leaves a trace.** An empty `exitWith {}` is forbidden.
+5. **One invalid statement can stop the whole file from compiling.** The autotest then
+   stops without a useful FAIL line; the error only shows when the mod loads.
 
-Symptôme typique : un `step NN` disparaît du log (25 puis 27, sans 26). C'est souvent un abort, pas un problème de synchro.
+Typical symptom: a `step NN` is missing from the log (25, then 27, no 26). That is
+usually an abort, not a sync problem.
 
-### 4.8 `atCheck` : le 4e argument est une chaîne
+A related failure: a function that nothing calls any more. The file loads, no error is
+logged, and the feature is gone. `tests/pump_contract.test.ts` pins the frame pump's
+call list and fails on any function without a caller.
+
+### 4.8 `atCheck`: the fourth argument is a string
 
 ```sqf
-// Mauvais : booléen ignoré comme raison de skip
+// wrong: a boolean is ignored as a skip reason
 ["AT16b.x", false, "detail", true] call EEM_fnc_atCheck;
-// Correct
-["AT16b.x", false, "detail", "raison du skip"] call EEM_fnc_atCheck;
+// right
+["AT16b.x", false, "detail", "skip reason"] call EEM_fnc_atCheck;
 ```
 
-Le test interne utilise `isEqualType ""`. Un booléen passe droit.
+The check inside uses `isEqualType ""`.
 
-### 4.9 `set3DENMissionAttribute` ne persiste pas en session Eden non sauvegardée
+### 4.9 `set3DENMissionAttribute` does not persist in an unsaved Eden session
 
-Mesuré en run réel : écrire un attribut personnalisé de mission retourne `null`, la relecture est vide. Conséquences :
+Measured in a real run: writing a custom mission attribute returns `null` and reads
+back empty. Consequences:
 
-- `AT16b` est SKIP avec raison, pas FAIL.
-- `AT17` utilise ce canal via `EEM_pair_cmd`. Tant que la mission n'est pas sauvegardée, ce canal peut rester inutilisable.
-- Ne pas utiliser une lecture qui retombe sur un défaut comme preuve que l'attribut existe.
+- `AT16b` is a SKIP with a reason, not a FAIL.
+- `AT17` uses this channel through `EEM_pair_cmd`. Until the mission is saved, the
+  channel may be unusable.
+- A read that falls back to a default does not prove the attribute exists.
 
-### 4.10 `config.cpp` : pièges du parseur
+### 4.10 `config.cpp`: parser traps
 
-Le parseur Arma n'indique pas toujours la vraie ligne fautive.
+The Arma config parser does not always point at the real line.
 
-| Erreur | Symptôme | Correctif |
+| Mistake | Symptom | Fix |
 |---|---|---|
-| `class RscText;` déclaré deux fois | `Member already defined` | Une seule déclaration |
-| `]` au lieu de `}` | Erreur de nesting loin de la faute | `node tools/config_lint.cjs` |
-| `RscCombo` avec `class Items` imbriqué | Erreur de config | Éviter cette forme |
+| `class RscText;` declared twice | `Member already defined` | declare it once |
+| `]` instead of `}` | a nesting error far from the mistake | `node tools/config_lint.cjs` |
+| `RscCombo` with a nested `class Items` | config error | avoid that form |
 
-`tools/config_lint.cjs` vérifie le fichier entier, pas seulement un bloc.
+`tools/config_lint.cjs` checks the whole file, not one block.
 
-### 4.11 `createDialog` / `onLoad` / handlers
+### 4.11 `createDialog`, `onLoad`, handlers
 
-Pièges mesurés :
+1. **`findDisplay <idd>` does not work in the display's own `onLoad`.** The display is
+   not registered yet. Wire it after `createDialog` in a `spawn` that waits for
+   `!isNull (findDisplay ...)`, or use the handler's argument.
+2. **`createDialog` returns a boolean, not a display.** Never pass it to `isNull`.
+3. **`format` with more `%N` than arguments throws.** The exception can cut the call
+   chain.
 
-1. **`findDisplay <idd>` ne marche pas dans `onLoad` du display.** Le display n'est pas encore enregistré. Câbler après `createDialog` dans un `spawn` qui attend `!isNull (findDisplay ...)`, ou utiliser l'argument du handler.
-2. **`createDialog` retourne un booléen, pas un display.** Ne jamais passer son retour à `isNull`.
-3. **`format` avec plus de `%N` que d'arguments lève.** L'exception peut interrompre la chaîne d'appels.
+A test that calls a function directly does not prove the UI is wired.
 
-Un test qui appelle une fonction directement ne prouve pas que l'UI est câblée.
+### 4.12 `RscStructuredText` markup
 
-### 4.12 Balisage `RscStructuredText`
+The engine rejects markup that looks ordinary. `<br/>` is the only reliable tag here.
+Colour and size go through the control's properties, not through markup in the string.
 
-Le moteur refuse des formes de balisage pourtant courantes. `<br/>` est le seul tag fiable dans ce contexte. Couleur/taille : passer par les propriétés du contrôle, pas par du balisage dans la chaîne.
+### 4.13 Extracting config blocks: do not search for `};` with `index()`
 
-### 4.13 Extraction de blocs config : ne pas chercher `};` par `index()`
+Every array line ends in `};` (`colorText[] = { ... };`). Taking the first `};` cuts
+the class too early. Count braces, ignoring comments and strings.
 
-Chaque ligne de tableau se termine par `};` (`colorText[] = { ... };`). Chercher le premier `};` coupe la classe trop tôt. Compter les accolades en ignorant commentaires et chaînes.
+### 4.14 A checker must tell "shown" from "wired"
 
-### 4.14 Un checker doit distinguer « affiché » de « câblé »
+A control that exists in the config is not necessarily wired. A `displayCtrl` in a loop
+only counts as wiring if the loop attaches a handler. Every checker needs a positive
+and a negative test.
 
-Un contrôle présent dans la config n'est pas forcément câblé. Un `displayCtrl` dans une boucle ne compte comme câblage que si la boucle attache un handler. Les checkers doivent avoir un test positif et un test négatif.
+### 4.15 SQF preprocessor: forms refused at compile time
 
-### 4.15 Préprocesseur SQF : formes refusées à la compilation
-
-Certaines formes passent en relecture mais sont refusées au chargement. Le contournement fiable : calculer sur une ligne, utiliser sur la suivante.
+Some forms read fine and are refused when the file loads. The reliable workaround:
+compute on one line, use on the next.
 
 ```sqf
-// Fragile ou refusé selon contexte
+// fragile or refused, depending on context
 private _t = format ["%1", _n];
 private _i = lbAdd _lbB _t;
 if (_at >= 0) then { lbSetCurSel _lbB _at; };
 
-// Forme robuste
+// robust
 _t = format ["%1", _n];
 _lbB lbAdd _t;
 if (_at >= 0) then { _lbB lbSetCurSel _at; };
 ```
 
-Règles pratiques :
+In practice:
 
-- Éviter les littéraux complexes comme arguments directs de `private` dans les formes fragiles.
-- Une commande à deux opérandes n'est pas assignée comme une commande à un opérande.
-- Un `private` écrit après un bloc peut être fragile ; déclarer les variables au bon scope.
-- `sqf_lint`, `tsc` et l'autotest ne couvrent pas tout. Le RPT est la source de vérité après un build.
+- Avoid complex literals as the direct argument of a `private` assignment in fragile
+  forms.
+- A two-operand command is not assigned like a one-operand command.
+- A `private` written after a block can be fragile; declare variables in the right
+  scope.
+- `sqf_lint`, `tsc` and the autotest do not cover everything. After a build, the RPT is
+  the source of truth.
 
-### 4.16 `forEach` : `_x` est l'élément courant
+### 4.16 `forEach`: `_x` is the current element
 
 ```sqf
 { private _cid = _x getOrDefault ["clientId", ""]; } forEach _cache;
 ```
 
-Ne pas renommer mentalement `_x` sans utiliser la syntaxe appropriée. Un `for "_i" from ... to ...` évite cette ambiguïté quand on veut un index.
+Do not name a local `_x`. Use `for "_i" from ... to ...` when you need an index.
 
-### 4.17 Un test qui partage une file ne peut pas juger une opération isolée
+### 4.17 A test that shares a queue cannot judge one operation
 
-`EEM_applyQueue` est une FIFO. Dans l'autotest, un bloc peut consommer une op antérieure. Si un test dépend d'une file partagée, le verdict peut être impossible à isoler. Dans ce cas : SKIP mesuré, pas FAIL inventé, pas PASS optimiste.
+`EEM_applyQueue` is a FIFO. In the autotest, a block can consume an earlier op. If a
+test depends on a shared queue, its verdict may be impossible to isolate. Then report a
+measured SKIP: not an invented FAIL, not a hopeful PASS.
 
-Corollaire : un test ne doit pas laisser traîner des entités ou un état qui corrompt le scénario suivant.
+A test must not leave entities or state behind that corrupt the next case.
 
-### 4.18 `allowedHTMLLoadURIs` : chaque entrée est une regex
+### 4.18 `allowedHTMLLoadURIs`: each entry is a regex
 
-Un antislash simple peut provoquer `regex_error`. Doubler les antislashs ou utiliser `/`. Le RPT ne nomme pas toujours l'entrée fautive.
+A single backslash can raise `regex_error`. Double the backslashes or use `/`. The RPT
+does not always name the entry at fault.
 
-### 4.19 Un `};` en trop dans `config.cpp` peut invalider tout l'addon
+### 4.19 One extra `};` in `config.cpp` can invalidate the whole addon
 
-Symptôme moteur : `Config : some input after EndOfFile`. Le linter doit vérifier le fichier entier.
+Engine symptom: `Config : some input after EndOfFile`. The linter checks the whole
+file.
 
-### 4.20 `all3DENEntities` : l'objet est à l'index 0
+### 4.20 `all3DENEntities`: objects are at index 0
 
-Mesure RPT : l'objet est à l'index 0, pas 6. Une constante d'index lue dans le moteur se mesure avant d'être codée.
+Measured in the RPT: objects are at index 0, not 6. An index read from the engine is
+measured before it is hardcoded.
 
-### 4.21 `connect()` ne doit pas répondre `ok` avant l'état réel
+### 4.21 `connect()` must not answer `ok` before the real state
 
-Un `ok` de réception n'est pas un `ok` d'exécution. Si la socket n'existe pas, l'action doit échouer visiblement. Ne pas afficher un succès sur un accusé de réception.
+An `ok` that means "request received" is not an `ok` that means "done". If the socket
+does not exist, the action fails visibly. Never show success on an acknowledgement.
 
-### 4.22 `preInit` ne tourne qu'au démarrage d'un monde
+### 4.22 `preInit` only runs when a world starts
 
-Un watcher lancé depuis `preInit` ne vit pas sur le menu principal. Le hook menu principal passe par `preStart`.
+A watcher started from `preInit` does not live on the main menu. The main-menu hook
+goes through `preStart`.
 
-### 4.23 Panneau web : une seule requête en vol par vue
+### 4.23 Web panel: one request in flight per view
 
-Sous rafale de rafraîchissements, jeter toute réponse "périmée" peut bloquer l'UI sur `Loading`. Règle : une requête en vol par vue ; si un rafraîchissement arrive entre-temps, le rejouer après.
+Under a burst of refreshes, dropping every "stale" answer can leave the UI on
+`Loading` forever. One request in flight per view; a refresh that arrives meanwhile is
+replayed afterwards.
 
-Corollaires :
-- Une action n'est faite que quand le serveur le confirme.
-- `appendChild` ne prend qu'un nœud. Tester le comportement réel, pas seulement l'absence d'exception.
+- An action is done only when the server confirms it.
+- `appendChild` takes one node. Test the real behaviour, not the absence of an
+  exception.
 
-### 4.24 Deux instances d'Arma sur un PC : limité
+### 4.24 Two Arma instances on one PC: limited
 
-Mesures réelles : deuxième instance fragile, `-client` sans interface, focus perdu = chargement qui cale, profil neuf = écran Welcome. Les vrais tests multijoueur demandent deux PC. Un seul PC prouve au mieux : serveur + un Arma réel + un pair scripté.
+Measured: a second instance is fragile, `-client` has no UI, a window without focus
+stalls while loading, a fresh profile shows a Welcome screen. Real multiplayer tests
+need two PCs. One PC proves at best the server, one real Arma and a scripted peer.
 
-### 4.25 Intention de lancement : contrat de champs
+### 4.25 Launch intent: a contract between tools
 
-Fichier : `%LOCALAPPDATA%\EEM\intents\<profil>.json` (`default.json` par défaut). Champs attendus : `role`, `serverUrl`. Un nom de champ écrit par un outil et lu par un autre est un contrat ; le tester des deux côtés.
+File: `%LOCALAPPDATA%\EEM\intents\<profile>.json` (`default.json` by default). Expected
+fields: `role`, `serverUrl`. A field written by one tool and read by another is a
+contract; test it on both sides.
 
-### 4.26 Aperçu Eden (« Jouer ») remplace l'espace de mission
+### 4.26 Eden preview ("Play") replaces the mission namespace
 
-Au retour d'un aperçu Eden, l'état mission peut être neuf ou remplacé, et `init3DEN` ne se redéclenche pas forcément.
+Coming back from a preview, mission state may be new or replaced, and `init3DEN` does
+not necessarily run again.
 
-Règles :
-- Tout ce qui doit survivre à un aperçu va dans `uiNamespace`.
-- Ne jamais stocker un `CONTROL` ou `DISPLAY` dans `missionNamespace`.
-- Ne pas appeler `connect` au retour si le transport est déjà actif ; réutiliser le socket et renvoyer le join.
-- Les handlers qui peuvent exister en double passent par `EEM_fnc_ehOnce`.
+- Anything that must survive a preview goes in `uiNamespace`.
+- Never store a `CONTROL` or `DISPLAY` in `missionNamespace`.
+- Do not call `connect` on return if the transport is still up; reuse the socket and
+  resend the join.
+- Handlers that can exist twice go through `EEM_fnc_ehOnce`.
 
-### 4.27 `sleep` peut rester immobile dans Eden pendant que les frames tournent
+### 4.27 `sleep` can stand still in Eden while frames keep running
 
-Des boucles schedulées ont été observées immobiles pendant que l'UI continuait à tourner. Règles :
+Scheduled loops were seen frozen while the UI kept rendering.
 
-- Dans Eden et les écrans, attendre avec `uiSleep`, pas `sleep`.
-- Ce qui ne doit pas dépendre d'un thread schedulé passe par la pompe/frame.
-- Le garde-fou de lancement envoie la demande via un chemin unique (`fn_intentRequest`) pour éviter les doublons.
+- In Eden and in dialogs, wait with `uiSleep`, not `sleep`.
+- Anything that must not depend on a scheduled thread runs from the frame pump.
+- The launch watchdog sends its request through one path (`fn_intentRequest`) so it
+  cannot go out twice.
 
-## 5. Vérifier avant de conclure
+## 5. Check before you conclude
 
 ```bash
-# Tests protocolaires
+# protocol and server tests
 node tests/run.ts
 
-# Typecheck serveur
+# server typecheck
 cd server && ./node_modules/.bin/tsc --noEmit -p tsconfig.json
 
-# Sécurité
+# security
 node security/gate.test.mjs
 node security/semgrep-sqf.test.mjs
 
-# Forme des modules
+# module shape
 node tools/module_shape.cjs
 
-# Lint SQF / config
+# SQF and config lint
 node tools/sqf_lint.cjs
 node tools/config_lint.cjs
 
 # PBO
 python tools/pack_pbo.py
 
-# Build autotest
+# autotest build
 python tools/pack_pbo.py --force-autotest
 ```
 
-Règles importantes :
+- **`EEM_test_run` does not exist.** The autotest starts when Eden opens with the
+  `@EEM-TEST` build.
+- Do not conclude that an SQF fix works because it looks right.
+- A `DONE` line from Arma with no RPT error is the minimum proof on the engine side.
+  Without it, you have only shown that the addon loads or that the static checks pass.
+- Relayed or simulated scenarios prove that the server converges, not that Eden
+  behaves.
 
-- **`EEM_test_run` n'existe pas.** Le déclencheur autotest est l'ouverture d'Eden avec le build `@EEM-TEST`.
-- Ne pas conclure qu'un correctif SQF marche parce qu'il « a l'air correct ».
-- Un `DONE` Arma sans erreur RPT est la preuve minimale côté moteur. Sans `DONE`, on prouve seulement que l'addon charge ou que les checks statiques passent.
-- Les scénarios relayés/simulés prouvent la convergence serveur, pas le comportement Eden réel.
+## 6. What has been measured, and what has not
 
-## 6. État mesuré et limites connues
-
-Le dernier run réel consigné avant le dock natif 0.4.1 datait du 2026-10-06 :
+The last recorded real run predates the native dock (2026-10-06):
 
 ```text
 DONE pass=67 fail=0 skip=3 failed=[]
-  AT16b missionRestore SKIP  (moteur ne persiste pas)
-  AT17  pair           SKIP  (aucun pair attaché)
-  AT39c localEntityUntouched SKIP  (aucun objet Eden dans la scène)
+  AT16b missionRestore SKIP  (the engine does not persist)
+  AT17  pair           SKIP  (no peer attached)
+  AT39c localEntityUntouched SKIP  (no Eden object in the scene)
 ```
 
-Ce résultat n'est pas une preuve pour les versions plus récentes. Les checks structurels peuvent être verts sans run Arma récent.
+That result proves nothing about later versions. Structural checks can be green with
+no recent Arma run.
 
-Non vérifié tant qu'il n'y a pas de run réel dédié :
+Not verified until a dedicated real run exists:
 
-- Fantôme live (drag/sélection, `live.update`, 10 Hz) entre deux vrais clients Arma.
-- Étapes menu principal -> Eden et ouverture sur le terrain de l'intention.
-- Corrélation par identifiant de requête.
-- Tout test à deux joueurs réels (deux PC).
-- Cas autotest ajoutés après le dernier run consigné.
+- the live ghost (drag and selection, `live.update`, 10 Hz) between two real Arma
+  clients;
+- the main menu to Eden steps, and opening on the intent's terrain;
+- request-id correlation;
+- anything with two real players (two PCs);
+- autotest cases added after the last recorded run.
 
-## 7. Fichiers à ne pas éditer à la main
+## 7. Files not edited by hand
 
-| Fichier / dossier | Pourquoi |
+| File or folder | Why |
 |---|---|
-| `build/` | Généré |
-| `security/reports/*` | Généré par workflows, sauf `.gitkeep` |
-| `server/node_modules/` | Dépendances dev |
-| `tests/RESULTS.md` | Généré par `node tests/run.ts` |
-| `*.pbo` | Binaire |
+| `build/` | generated |
+| `security/reports/*` | written by the workflows, except `.gitkeep` |
+| `server/node_modules/` | dev dependencies |
+| `tests/RESULTS.md` | written by `node tests/run.ts` |
+| `*.pbo` | binary |
 
-## 8. Commits et changements
+The generated source files and their generators are listed in
+`docs/CONTRIBUTING_GUIDE.md`.
 
-- Un sujet, un changement.
-- Message impératif, sans point final.
-- Corps du commit : expliquer le pourquoi, pas le quoi.
-- Pas de commit/push/merge sans demande explicite.
-- Pas de secret dans le dépôt.
-- Ne pas signer sans demande explicite.
+## 8. Commits and changes
 
-Montée de version : préparer les notes `docs/releases/vX.Y.Z.md` et `vX.Y.Z.fr.md` à partir de l'historique réel. `node tools/new_release_notes.cjs X.Y.Z` peut générer le squelette.
+- One subject, one change.
+- Imperative message, no trailing period.
+- The body explains why, not what.
+- No commit, push or merge unless asked.
+- No secret in the repository.
+- Nothing signed unless asked.
 
-## 9. Où regarder
+Version bump: write `docs/releases/vX.Y.Z.md` and `vX.Y.Z.fr.md` from the real history.
+`node tools/new_release_notes.cjs X.Y.Z` creates the skeleton.
 
-| Question | Fichier |
+## 9. Where to look
+
+| Question | File |
 |---|---|
-| Construire / installer | `docs/BUILD.md` |
-| Syntaxe SQF / TS / config | `docs/REFERENCE.md` |
-| Architecture / flux | `docs/ARCHITECTURE.md` |
-| Protocole | `docs/PROTOCOL.md` |
-| Conflits | `docs/CONFLICTS.md` |
-| Branches / merge | `docs/BRANCHES.md` |
-| Tests | `docs/TESTING.md` |
-| Runs Arma réels | `docs/3DEN_API_AUDIT.md` |
-| CI / sécurité | `docs/ci-cd.md` |
-| Guide utilisateur | `docs/GUIDE.md` |
-| Contribuer | `docs/CONTRIBUTING_GUIDE.md` |
-| Dépannage | `docs/TROUBLESHOOTING.md` |
-| Reste à faire | `docs/TODO.md` |
-| Workshop | `docs/WORKSHOP.md` |
-| Launcher | `docs/LAUNCHER.md` |
+| First session, for a user | `docs/GETTING_STARTED.md` (`.fr.md`) |
+| Every user feature | `docs/GUIDE.md` (`.fr.md`) |
+| Hosting and server settings | `docs/HOSTING.md` (`.fr.md`) |
+| Troubleshooting | `docs/TROUBLESHOOTING.md` (`.fr.md`) |
+| FAQ | `docs/FAQ.md` (`.fr.md`) |
+| Build, PBO, extension, installers | `docs/BUILD.md` |
+| Architecture and data flow | `docs/ARCHITECTURE.md` |
+| Protocol and compatibility | `docs/PROTOCOL.md` |
+| Sync coverage | `docs/SYNC.md` |
+| Conflicts and undo | `docs/CONFLICTS.md` |
+| Branches and merges | `docs/BRANCHES.md` |
+| The EEM app | `docs/LAUNCHER.md` |
+| Tests, capacity, pair test | `docs/TESTING.md` |
+| CI and security | `docs/SECURITY.md` |
+| Workshop and release checklist | `docs/WORKSHOP.md` |
+| Contributing | `CONTRIBUTING.md`, `docs/CONTRIBUTING_GUIDE.md` |
 
-## 10. La porte de sécurité se teste elle-même
+## 10. The security gate tests itself
 
 ```bash
 node security/gate.test.mjs
 node security/semgrep-sqf.test.mjs
 ```
 
-`security/gate.mjs` décide du passage de la porte. Les scanners fournissent des signaux ; la décision est codée, versionnée et testée.
+`security/gate.mjs` decides whether the gate passes. Scanners provide signals; the
+decision is code, versioned and tested.
 
-Les règles SQF sont particulières : Semgrep n'a pas de langage SQF, donc `security/semgrep-sqf.yml` utilise `generic` + `pattern-regex`. Ce sont des règles texte, avec faux positifs et angles morts connus. `semgrep-sqf.test.mjs` doit prouver les deux sens : la règle tire sur le cas fautif et reste silencieuse sur la forme corrigée. Toute règle SQF ajoutée doit venir avec ses tests.
+The SQF rules are a special case. Semgrep has no SQF language, so
+`security/semgrep-sqf.yml` uses `generic` with `pattern-regex`. These are text rules,
+with known false positives and blind spots. `semgrep-sqf.test.mjs` proves both
+directions: the rule fires on the faulty case and stays quiet on the fixed form. Any
+new SQF rule comes with its tests.

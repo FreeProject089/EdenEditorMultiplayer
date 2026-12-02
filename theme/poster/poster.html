@@ -1,0 +1,43 @@
+<!doctype html><meta charset="utf-8">
+<style>
+@font-face{font-family:EemStencil;src:url(../../launcher/src/ui/fonts/saira-stencil-400-latin.woff2)}
+*{box-sizing:border-box;margin:0}
+html,body{width:100%;height:100%;background:transparent}
+body{color:#ececea;font-family:"Segoe UI",system-ui,sans-serif;overflow:hidden;position:relative}
+.L{position:absolute;inset:0}
+.bg{background:#171717}
+.topo{background:url(topo-neutral.svg) -40px -60px/720px;-webkit-mask-image:radial-gradient(130% 95% at 88% 8%,#000 0%,rgba(0,0,0,.75) 35%,rgba(0,0,0,.25) 60%,transparent 82%);mask-image:radial-gradient(130% 95% at 88% 8%,#000 0%,rgba(0,0,0,.75) 35%,rgba(0,0,0,.25) 60%,transparent 82%)}
+.wide .topo{-webkit-mask-image:linear-gradient(90deg,transparent 30%,rgba(0,0,0,.35) 55%,#000 100%);mask-image:linear-gradient(90deg,transparent 30%,rgba(0,0,0,.35) 55%,#000 100%)}
+.head{left:64px;top:56px;right:auto;bottom:auto;display:flex;align-items:center;gap:16px}
+.head svg{width:60px;height:53px;color:#ececea}
+.head b{font:400 34px EemStencil;letter-spacing:.14em}
+.tag i{position:absolute;left:64px;bottom:356px;font:600 18px "Segoe UI";font-style:normal;letter-spacing:.16em;color:#ffb000;border:1.5px solid #ffb000;padding:7px 12px;border-radius:4px}
+.title div{position:absolute;left:64px;right:64px;bottom:128px;font:400 124px/0.92 EemStencil;text-transform:uppercase}
+.title span{color:#ffb000}
+.sub div{position:absolute;left:66px;right:64px;bottom:64px;font:400 34px "Segoe UI";color:#a9a9a5}
+/* wide 1280x720 */
+.wide .tag i{bottom:366px}
+.wide .title div{font-size:112px;bottom:150px;right:auto;width:800px}
+.wide .sub div{bottom:84px;font-size:30px;right:auto;width:900px;white-space:nowrap}
+/* steam 1024x1024: the mark and the name carry the thumbnail, which Steam shows very small */
+.steam .head{left:64px;top:150px;gap:44px}
+.steam .head svg{width:290px;height:255px;color:#ffb000}
+.steam .head b{font-size:230px;letter-spacing:.06em;line-height:1}
+.steam .tag i{bottom:330px;font-size:22px}
+.steam .title div{font-size:112px;bottom:118px}
+.steam .sub div{bottom:58px;font-size:31px}
+.steam .topo{-webkit-mask-image:radial-gradient(120% 80% at 80% 0%,#000 0%,rgba(0,0,0,.6) 40%,transparent 78%);mask-image:radial-gradient(120% 80% at 80% 0%,#000 0%,rgba(0,0,0,.6) 40%,transparent 78%)}
+.hide{visibility:hidden}
+</style>
+<body>
+<div class="L bg" data-l="bg"></div>
+<div class="L topo" data-l="topo"></div>
+<div class="L head" data-l="head"><svg viewBox="52 77 408 358" fill="currentColor"><use href="#m"/><path id="m" d="M 300.8 87.5 C 260 88.5 219 99.4 192.6 131.8 C 122.3 217.9 215.6 103.8 283.1 154 C 350.6 204.3 375 141.8 374.3 181.3 C 373.6 220.8 347.5 314.7 227.1 362.9 C 150.2 393.8 62.7 306.2 62.7 306.2 C 62.7 306.2 89.3 454.9 255.1 419 C 421 383.1 486.3 209.3 428.9 169.1 C 371.4 128.9 436.8 111.7 436.8 111.7 C 436.8 111.7 368.9 85.8 300.8 87.5 z M 333.5 101 C 337.8 100.8 341.7 101 344.8 101.6 C 378.1 108.1 361 150.6 349.9 146.1 C 332.4 120.3 304.8 121.7 275.5 120.9 C 249.7 120.2 303 102.2 333.5 101 z"/></svg><b>EEM</b></div>
+<div class="L tag" data-l="tag"><i>EARLY ACCESS</i></div>
+<div class="L title" data-l="title"><div>Eden Editor <span>Multiplayer</span></div></div>
+<div class="L sub" data-l="sub"><div>Build Arma 3 missions together, live in the Eden editor.</div></div>
+<script>
+var h=location.hash.slice(1).split(','); if(h.indexOf('wide')>=0)document.body.className='wide';if(h.indexOf('steam')>=0)document.body.className='steam';
+var only=h.filter(function(x){return x&&x!=='wide'&&x!=='steam'})[0];
+if(only)document.querySelectorAll('[data-l]').forEach(function(e){if(e.dataset.l!==only)e.className+=' hide'});
+</script>

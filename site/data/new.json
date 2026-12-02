@@ -1,0 +1,22 @@
+{
+  "$comment": "The 'New in <version>' block of the home page (tools/build_site_docs.cjs). Shown only while 'version' is the newest published release in docs/releases/. Four cards, English and French, plain words.",
+  "version": "0.6.0",
+  "cards": [
+    {
+      "h": { "en": "Everything syncs again", "fr": "Tout se synchronise à nouveau" },
+      "p": { "en": "Objects, groups, triggers, waypoints, modules, markers, weather, time and mission attributes reach everyone again. A new session is filled from the host’s mission automatically.", "fr": "Objets, groupes, déclencheurs, waypoints, modules, marqueurs, météo, heure et attributs de mission arrivent de nouveau chez tout le monde. Une nouvelle session est remplie automatiquement avec la mission de l’hôte." }
+    },
+    {
+      "h": { "en": "Host in one click, join by invite", "fr": "Héberger en un clic, rejoindre par invitation" },
+      "p": { "en": "Host session in the EEM panel starts the server, creates the session and copies an invite. Your friends paste it with Join by invite. No desktop app needed.", "fr": "Héberger, dans le panneau EEM, démarre le serveur, crée la session et copie une invitation. Vos amis la collent avec Via invitation. L’appli de bureau n’est pas nécessaire." }
+    },
+    {
+      "h": { "en": "The mission stays on every PC", "fr": "La mission reste sur chaque PC" },
+      "p": { "en": "The host can load another mission and sync it to everyone. Each member keeps a local copy, saved automatically, and a reference copy. Mission files no longer wait for the host.", "fr": "L’hôte peut charger une autre mission et l’envoyer à tous. Chaque membre garde une copie locale, enregistrée automatiquement, et une copie de référence. Les fichiers de mission n’attendent plus l’hôte." }
+    },
+    {
+      "h": { "en": "Merges, language, signed mod", "fr": "Fusions, langue, mod signé" },
+      "p": { "en": "Merging a branch works again. EEM speaks English or French, in Eden and in the app. The PBO is signed.", "fr": "La fusion de branches fonctionne de nouveau. EEM parle anglais ou français, dans Eden et dans l’appli. Le PBO est signé." }
+    }
+  ]
+}

@@ -11,8 +11,10 @@
     missionNamespace setVariable ["EEM_menuSession", ""];
     private _cid = call EEM_fnc_clientId;
     missionNamespace setVariable ["EEM_clientId", _cid];
+    // Same flow as the dock's Connect: the effective address, then the servers of this PC
+    // (8090, the EEM app's 8091), so a stale default never hides a running server.
     if ((_st == "ok") && {!(missionNamespace getVariable ["EEM_connected", false])}) then {
-        [_url, "", _cid, (call EEM_fnc_myName)] call EEM_fnc_netConnect;
+        [] call EEM_fnc_dockConnect;
     };
     // One poller per display; uiSleep because sim-time sleep can stall (AGENTS.md §4.27).
     if ((!isNull _d) && {!((_d getVariable ["EEM_polling", false]) isEqualTo true)}) then {

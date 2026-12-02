@@ -59,7 +59,17 @@ export async function startStack({ launcher = true } = {}) {
       fs.writeFileSync(path.join(armaRoot, m, 'addons', 'x.pbo'), 'x');
       fs.writeFileSync(path.join(armaRoot, m, 'mod.cpp'), `name = "${m.slice(1)}";\n`);
     }
+    // A second copy of CBA (same name: one row, "2 copies") and a leftover EEM copy (never a row, never on -mod=).
+    fs.mkdirSync(path.join(armaRoot, '@CBA_A3 copy', 'addons'), { recursive: true });
+    fs.writeFileSync(path.join(armaRoot, '@CBA_A3 copy', 'addons', 'x.pbo'), 'x');
+    fs.writeFileSync(path.join(armaRoot, '@CBA_A3 copy', 'mod.cpp'), 'name = "CBA_A3";\n');
+    fs.mkdirSync(path.join(armaRoot, '@EEM-old', 'addons'), { recursive: true });
+    fs.writeFileSync(path.join(armaRoot, '@EEM-old', 'addons', 'eem.pbo'), 'x');
     stack.arma = { root: armaRoot, exe: path.join(armaRoot, 'arma3_x64.exe') };
+    // Launch orders (intents) go to %LOCALAPPDATA%\EEM\intents: point it at the scratch folder so a test
+    // Play never leaves an order in the real profile for the next real Arma start.
+    stack.savedLocalAppData = process.env.LOCALAPPDATA;
+    process.env.LOCALAPPDATA = path.join(tmp, 'localappdata');
     const { createLauncher } = require(path.join(ROOT, 'launcher', 'src', 'index.ts'));
     const lch = createLauncher({
       serverUrl: stack.serverUrl,
@@ -70,7 +80,9 @@ export async function startStack({ launcher = true } = {}) {
       spawn: (cmd, args) => { stack.spawned.push({ cmd, args }); return { pid: 0, unref() {} }; },
       openUrl: (u) => { stack.opened.push(u); },
       openPath: (p) => { stack.openedPaths.push(p); },
-      uiPollMs: 1000
+      uiPollMs: 1000,
+      // No real Steam: the launch path and the EEM copy come from the fake Arma folder only.
+      steam: { roots: [], running: false }
     });
     stack.launcher = lch;
     stack.launcherPort = await listen(lch.httpServer);
@@ -87,6 +99,7 @@ export async function startStack({ launcher = true } = {}) {
     if (stack.launcher) await shut(stack.launcher.httpServer);
     try { server.close && server.close(); } catch (_) { /* gone */ }
     await shut(server.httpServer);
+    if (stack.launcher) { if (stack.savedLocalAppData === undefined) delete process.env.LOCALAPPDATA; else process.env.LOCALAPPDATA = stack.savedLocalAppData; }
     try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (_) { /* best effort */ }
   };
   return stack;

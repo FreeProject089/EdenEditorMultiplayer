@@ -28,7 +28,7 @@
     missionNamespace setVariable ["EEM_sessionId", ""];
     missionNamespace setVariable ["EEM_menuSession", ""];
     missionNamespace setVariable ["EEM_listening", true];
-    if (is3DEN) then { [_text, 2] call BIS_fnc_3DENNotification; };
+    [_text, 2] call EEM_fnc_notify;
     private _err = createHashMapFromArray [["code", "world-mismatch"], ["detail", _text]];
     if (!isNil "EEM_fnc_panelPush") then { ["server.error", _err] call EEM_fnc_panelPush; };
     true

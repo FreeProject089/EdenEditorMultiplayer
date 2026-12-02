@@ -111,8 +111,8 @@ kitTree('docs', 'docs/');
 // legal texts (templates, EN + FR) and the licence, readable from the zip root without installing
 put('LICENSE', fs.readFileSync(need(path.join(root, 'LICENSE'))), true);
 for (const f of fs.readdirSync(path.join(root, 'docs', 'legal'))) if (f.endsWith('.md')) put('docs/legal/' + f, fs.readFileSync(path.join(root, 'docs', 'legal', f)), true);
-put('docs/TESTERS.md', fs.readFileSync(path.join(root, 'docs', 'TESTERS.md')), true);
-put('docs/TROUBLESHOOTING.md', fs.readFileSync(path.join(root, 'docs', 'TROUBLESHOOTING.md')), true);
+// the user guides, English and French
+for (const n of ['GETTING_STARTED', 'GUIDE', 'HOSTING', 'TROUBLESHOOTING', 'FAQ']) for (const f of [n + '.md', n + '.fr.md']) put('docs/' + f, fs.readFileSync(need(path.join(root, 'docs', f))), true);
 
 // ---- changelog + the lean Workshop folder (EEM_x64.dll + addon only; tools/workshop.cjs builds it)
 const clog = path.join(dist, 'CHANGELOG-' + V + '.md');

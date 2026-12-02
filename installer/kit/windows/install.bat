@@ -34,7 +34,7 @@ goto usage
 rem ---- 0. the terms: never assumed. /ACCEPT says you read docs\legal\TERMS.md and PRIVACY.md (FR: *_FR.md) and LICENSE.
 if "%ACCEPT%"=="1" goto accepted
 if "%QUIET%"=="1" echo ERROR: /Q needs /ACCEPT ^(you accept the Terms of Use and Privacy Policy in docs\legal^). & exit /b 11
-echo EEM Terms of Use and Privacy Policy ^(template texts, not legal advice^): "%HERE%..\docs\legal\TERMS.md" and PRIVACY.md ^(FR: TERMS_FR.md, PRIVACY_FR.md^), and "%HERE%..\LICENSE".
+echo EEM Terms of Use and Privacy Policy ^(template texts, not legal advice^): "%HERE%..\docs\legal\TERMS.md" and PRIVACY.md ^(FR: TERMS_FR.md, PRIVACY_FR.md^), and "%HERE%..\LICENSE" ^(GNU GPL v3.0^).
 echo In short: self-hosted, no telemetry, session hosts see your name and IP, other members' edits can run scripts in your game, no warranty, not affiliated with Bohemia Interactive.
 set "ACCEPTANS="
 set /p "ACCEPTANS=Type Y to accept and continue: "

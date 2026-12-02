@@ -106,16 +106,32 @@
         case "op.ack": {};
         case "sync.ok": {
             missionNamespace setVariable ["EEM_lastVerifyOk", _m getOrDefault ["revision", 0]];
+            // fn_syncWatch: in sync, next check in 60 s and only when something changed.
+            missionNamespace setVariable ["EEM_syncLastOk", true];
+            missionNamespace setVariable ["EEM_syncVerifyIval", 60];
             diag_log text format ["[EEM] verify ok rev=%1", _m getOrDefault ["revision", 0]];
         };
         case "sync.mismatch": {
-            // Diverged: warn and keep editing; never wipe a live scenario.
-            systemChat ("[EEM] " + (["msg.desync"] call EEM_fnc_tr));
+            // Diverged: keep editing, never wipe a live scenario. The heal runs by itself
+            // (fn_syncWatch verifies again: 15 s, doubling to 240 s while it repeats), so the chat
+            // line is shown at most every 5 min.
+            if ((diag_tickTime - (missionNamespace getVariable ["EEM_desyncSaidAt", -1000])) > 300) then {
+                missionNamespace setVariable ["EEM_desyncSaidAt", diag_tickTime];
+                systemChat ("[EEM] " + (["msg.desync"] call EEM_fnc_tr));
+            };
+            private _wasOk = (missionNamespace getVariable ["EEM_syncLastOk", false]) isEqualTo true;
+            private _iv = missionNamespace getVariable ["EEM_syncVerifyIval", 15];
+            if (!(_iv isEqualType 0)) then { _iv = 15; };
+            if (_wasOk) then { _iv = 15; } else { _iv = (_iv * 2) min 240; };
+            missionNamespace setVariable ["EEM_syncVerifyIval", _iv];
+            missionNamespace setVariable ["EEM_syncLastOk", false];
             diag_log text format ["[EEM] mismatch rev=%1 expected=%2", _m getOrDefault ["revision", -1], _m getOrDefault ["expected", "?"]];
             missionNamespace setVariable ["EEM_desyncAt", diag_tickTime];
             // Repair only the entities that differ.
             [] call EEM_fnc_healStart;
         };
+        // Mission replace (docs/PROTOCOL.md): another mission became the session's mission.
+        case "mission.replaced": { [_m] call EEM_fnc_onMissionReplaced; };
         case "sync.digests.page": { [_m] call EEM_fnc_healOnDigests; };
         case "sync.entities.page": { [_m] call EEM_fnc_healOnEntities; };
         case "sync.full.state": { [_m] call EEM_fnc_resyncRecv; };
@@ -128,6 +144,22 @@
             if ((count _cache) > 10) then { _cache = _cache select [(count _cache) - 10, 10]; };
             missionNamespace setVariable ["EEM_snapshots", _cache];
             systemChat (["msg.snapshotSaved", _m getOrDefault ["revision", 0], _m getOrDefault ["label", ""]] call EEM_fnc_tr);
+            // A version on the server is also a moment to refresh the copy on this PC.
+            ["version"] call EEM_fnc_localCopyRun;
+        };
+        case "session.closed": {
+            // The host left or closed the session (0.6.0, no handoff): a member saves the copy on
+            // this PC, is told where it is and that anyone can host it again (fn_hostGone).
+            private _hgSid = missionNamespace getVariable ["EEM_sessionId", ""];
+            private _cSid = _m getOrDefault ["sessionId", ""];
+            private _hgRsn = _m getOrDefault ["reason", ""];
+            if ((_cSid isEqualType "") && {_cSid != ""} && {!(_cSid isEqualTo _hgSid)}) then {
+                diag_log text format ["[EEM] session.closed: %1 is not this session (%2), ignored", _cSid, _hgSid];
+            } else {
+                private _hg = ["closed", (uiNamespace getVariable ["EEM_serverEmbedded", false]) isEqualTo true, (missionNamespace getVariable ["EEM_myRole", ""]) isEqualTo "host", (missionNamespace getVariable ["EEM_joined", false]) isEqualTo true, 0, (uiNamespace getVariable ["EEM_hostGoneSid", ""]) isEqualTo _hgSid, _hgRsn] call EEM_fnc_hostGoneDecide;
+                diag_log text format ["[EEM] session.closed: %1 (reason %2, kept %3): %4", _cSid, _hgRsn, _m getOrDefault ["kept", false], _hg];
+                if (_hg select 0) then { ["closed", (_hg select 1)] call EEM_fnc_hostGone; } else { ["closed"] call EEM_fnc_localCopyRun; };
+            };
         };
         case "snapshot.list": {
             // Normalize to [revision, label, digest] rows (same as .saved).
@@ -161,9 +193,19 @@
             // rebuild like a restore.
             private _bn = _m getOrDefault ["branch", "main"];
             private _bs = _m getOrDefault ["state", nil];
-            if (isNil "_bs") then {
+            // A create answer (created, not switched) does not move this client: the server
+            // keeps it on its current branch. Adopting the state here set EEM_branch to the new
+            // name while the server still delivered the old branch's ops, so ops were filed on
+            // one branch and the scene followed another. fn_dockMine switches explicitly.
+            private _onlyCreated = ((_m getOrDefault ["created", false]) isEqualTo true) && {!((_m getOrDefault ["switched", false]) isEqualTo true)};
+            if (_onlyCreated) then {
+                diag_log text format ["[EEM] branch %1 created (fork at rev %2); staying on %3 until a switch", _bn, _m getOrDefault ["revision", 0], missionNamespace getVariable ["EEM_branch", "main"]];
+                ["branch.list", ""] call EEM_fnc_sendCtrl;
+            };
+            if ((!_onlyCreated) && {isNil "_bs"}) then {
                 diag_log text format ["[EEM] branch %1 state missing", _bn];
-            } else {
+            };
+            if ((!_onlyCreated) && {!(isNil "_bs")}) then {
                 diag_log text format ["[EEM] switching to branch %1 (rev %2)", _bn, _m getOrDefault ["revision", 0]];
                 systemChat (["msg.branchSwitched", _bn] call EEM_fnc_tr);
                 // restoreSnapshot wants a wrapper {state, revision, ...}, not the bare
@@ -216,6 +258,13 @@
         };
         case "error": {
             diag_log text format ["[EEM] server error: %1 %2", _m getOrDefault ["code", "?"], _m getOrDefault ["detail", ""]];
+            // A refused mission.replace (fn_missionShare): say why and offer it again.
+            if ((_m getOrDefault ["reqId", ""]) isEqualTo "mreplace") then {
+                missionNamespace setVariable ["EEM_replaceWait", -1];
+                missionNamespace setVariable ["EEM_missionChanged", "load"];
+                diag_log text format ["[EEM] missionShare: refused by the server (%1 %2)", _m getOrDefault ["code", "?"], _m getOrDefault ["detail", ""]];
+                [(["msg.missionShareRefused", (_m getOrDefault ["code", "?"]), (_m getOrDefault ["detail", ""])] call EEM_fnc_tr), 2] call EEM_fnc_menuSay;
+            };
             // The server refused the join (world-mismatch): say which terrain and mods it needs.
             if ((_m getOrDefault ["code", ""]) isEqualTo "world-mismatch") then {
                 private _wce = [_m] call EEM_fnc_worldCheck;
@@ -233,7 +282,7 @@
                     _wr set ["password", _lj getOrDefault ["password", ""]];
                 };
                 missionNamespace setVariable ["EEM_worldRefusal", _wr];
-                if (is3DEN) then { [_wtxt, 2] call BIS_fnc_3DENNotification; };
+                [_wtxt, 2] call EEM_fnc_notify;
             };
         };
         // Mission-file summary from the extension (transfers never reach SQF).

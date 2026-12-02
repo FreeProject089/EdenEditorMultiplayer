@@ -136,6 +136,12 @@
             [] call EEM_fnc_menuReconnect;
             _res = _ok;
         };
+        // Back into the session this game was in, with the state the server holds: the "resume"
+        // action of the panel (same function as the dock's Connect / the main menu's Rejoin).
+        case "rejoin": {
+            ["panel"] call EEM_fnc_rejoinLast;
+            _res = _ok;
+        };
         case "disconnect": {
             [] call EEM_fnc_menuDisconnect;
             missionNamespace setVariable ["EEM_sessionId", ""];
@@ -206,6 +212,9 @@
         };
         case "prefs.set": {
             _res = [_args param [0, createHashMap, [createHashMap]]] call EEM_fnc_actPrefsSet;
+        };
+        case "server.local": {
+            _res = [_args param [0, createHashMap, [createHashMap]]] call EEM_fnc_localServer;
         };
         case "verify": {
             if (!is3DEN) exitWith {

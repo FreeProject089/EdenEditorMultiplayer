@@ -12,7 +12,7 @@
     if (_base == "") then { _base = "me"; };
     if !([_base] call EEM_fnc_actValidName) then { _base = "me-" + _base; };
     if (_cur == _base) exitWith {
-        ["You are already on your own copy. Use Merge when you are done"] call EEM_fnc_dockNote;
+        [(["mine.already"] call EEM_fnc_tr)] call EEM_fnc_dockNote;
         false
     };
     private _rows = missionNamespace getVariable ["EEM_branches", []];
@@ -48,7 +48,7 @@
         private _seen = false;
         private _failed = false;
         if (!_have) then {
-            _msg = format ["Creating your copy %1 ...", _nm];
+            _msg = ["mine.creating", _nm] call EEM_fnc_tr;
             [_msg] call EEM_fnc_dockNote;
             _r = [createHashMapFromArray [["name", _nm]]] call EEM_fnc_actBranchCreate;
             // exitWith here would only leave this block and the switch below would still run.
@@ -68,7 +68,7 @@
                 _seen || {diag_tickTime - _t0 > 10}
             };
         };
-        _msg = format ["Switching to your copy %1 ...", _nm];
+        _msg = ["mine.switching", _nm] call EEM_fnc_tr;
         [_msg] call EEM_fnc_dockNote;
         _r = [createHashMapFromArray [["name", _nm]]] call EEM_fnc_actBranchSwitch;
         if !(_r getOrDefault ["ok", false]) exitWith {
@@ -79,10 +79,10 @@
             ((missionNamespace getVariable ["EEM_branch", "main"]) isEqualTo _nm) || {diag_tickTime - _t0 > 20}
         };
         if ((missionNamespace getVariable ["EEM_branch", "main"]) isEqualTo _nm) then {
-            _msg = format ["You are working on your own copy %1. Merge it back into %2 when you are done", _nm, _from];
+            _msg = ["mine.done", _nm, _from] call EEM_fnc_tr;
             [_msg] call EEM_fnc_dockNote;
         } else {
-            _msg = format ["The server did not confirm the switch to %1 (see the RPT). Use the Branch page to retry", _nm];
+            _msg = ["mine.noConfirm", _nm] call EEM_fnc_tr;
             [_msg, 1] call EEM_fnc_dockNote;
         };
         [] call EEM_fnc_dockRefresh;

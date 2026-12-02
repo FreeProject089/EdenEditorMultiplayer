@@ -2,6 +2,9 @@
     //   [] call EEM_fnc_autoSaveTick  ->  "off" | "no-session" | "not-host" | "wait" | "unchanged" | "saved"
     // Only the host (it holds the join code) asks for a version, once the interval has
     // passed and the mission changed since the last auto-save.
+    // The same 20 s loop keeps the local mission.sqm ("copy on this PC", fn_localCopyRun):
+    // a different thing from the server version decided below.
+    ["interval"] call EEM_fnc_localCopyRun;
     private _min = 0;
     private _sid = "";
     private _due = 0;

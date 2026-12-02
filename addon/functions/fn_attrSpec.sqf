@@ -17,6 +17,9 @@
     private _skip = ["position", "rotation", "itemclass", "name", "description", "init", "objecttype", "logictype", "layer", "id"];
     // A group's dump has no name or init (fn_hashAny), so they travel as generic attributes.
     if (_kind == "Group") then { _skip = ["position", "rotation", "itemclass", "description", "objecttype", "logictype", "layer", "id"]; };
+    // A waypoint's "order" is its route rank, which travels as wpIndex (fn_wpEnsureRank).
+    // As a generic attribute it was written back on rebuilt waypoints and undid the reorder.
+    if (_kind == "Waypoint") then { _skip pushBack "order"; };
     private _extNames = [];
     {
         _extNames pushBack (toLower (_x select 0));

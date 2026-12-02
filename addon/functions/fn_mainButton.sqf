@@ -10,6 +10,8 @@
     diag_log text format ["[EEM] main: hook ready (profile=%1, scheduled thread is running)", profileName];
     private _intent = [] call EEM_fnc_intentRead;
     diag_log text format ["[EEM] main: intent read, pending=%1 keys=%2", uiNamespace getVariable ["EEM_intentPending", false], count _intent];
+    // The intent may carry the app's language setting ("lang"): resolve before any EEM text shows.
+    [] call EEM_fnc_langResolve;
     if (uiNamespace getVariable ["EEM_intentPending", false]) then {
         [] spawn EEM_fnc_intentEden;
     };
@@ -23,6 +25,7 @@
     private _nullLogged = false;
     private _btn2 = controlNull;
     private _btn3 = controlNull;
+    private _btn4 = controlNull;
     private _pic = controlNull;
     private _picH = 0.03;
     private _picW = 0.03;
@@ -39,6 +42,16 @@
     private _wBtn = controlNull;
     private _wClosed = false;
     private _i0 = createHashMap;
+    private _uw = 0.04;
+    private _gw = 0.3;
+    private _gh = 0.12;
+    private _rects = [];
+    private _rc = controlNull;
+    private _top = 0;
+    private _place = [];
+    private _gx = 0;
+    private _gy = 0;
+    private _langShown = "";
     while { true } do {
         uiNamespace setVariable ["EEM_mainBeat", diag_tickTime];
         [] call EEM_fnc_edenStartApply;
@@ -63,7 +76,7 @@
                 diag_log text format ["[EEM] welcome: RscDisplayWelcome is up on the main menu (pending=%1)", uiNamespace getVariable ["EEM_intentPending", false]];
             };
             _i0 = uiNamespace getVariable ["EEM_intent", createHashMap];
-            _wPlan = [uiNamespace getVariable ["EEM_intentPending", false], _i0 getOrDefault ["autoEden", true], true, diag_tickTime - _wSeen, _wTries, diag_tickTime - _wAct] call EEM_fnc_welcomePlan;
+            _wPlan = [uiNamespace getVariable ["EEM_intentPending", false], _i0 getOrDefault ["autoEden", false], true, diag_tickTime - _wSeen, _wTries, diag_tickTime - _wAct] call EEM_fnc_welcomePlan;
             if (_wPlan == "close") then {
                 _wTries = _wTries + 1;
                 _wAct = diag_tickTime;
@@ -103,55 +116,102 @@
                 if ((_now != _cnt) && {(diag_tickTime - _lastMade) > 2}) then { _need = true; };
                 private _hint = uiNamespace getVariable ["EEM_edenHint", ""];
                 if (!(_hint isEqualTo _hintShown)) then { _need = true; };
+                // A language picked on the EEM screen re-labels the group (the app label has the logo gap).
+                if (!((missionNamespace getVariable ["EEM_lang", "en"]) isEqualTo _langShown)) then { _need = true; };
                 if (_need) then {
                     if (!isNull _btn) then { ctrlDelete _btn; };
                     if (!isNull _btn2) then { ctrlDelete _btn2; };
                     if (!isNull _pic) then { ctrlDelete _pic; };
                     if (!isNull _btn3) then { ctrlDelete _btn3; };
+                    if (!isNull _btn4) then { ctrlDelete _btn4; };
                     _hintShown = _hint;
+                    _langShown = missionNamespace getVariable ["EEM_lang", "en"];
                     _last = _m;
                     _nullLogged = false;
-                    _btn = _m ctrlCreate ["RscButtonMenu", -1];
-                    // The BI top row sits at y = safezoneY + 2u (u = pixelH * pixelGrid * 2), so the
-                    // free strip above it (h = 2u - 2 px, right aligned) is ours.
+                    // PLACEMENT. The game's top bar spans the screen at y = safezoneY + 2u .. 4u
+                    // (u = pixelH * pixelGrid * 2, RscDisplayMain), with profile (1015), quit (106)
+                    // and the Options / profile drop-downs (1004, 1005) at its RIGHT end. The EEM
+                    // group sits UNDER the bar at the LEFT edge, where the game draws nothing: it
+                    // cannot cover a game control at any resolution or UI scale. It is still tested
+                    // at run time against the real rectangles of the game's controls (fn_mainPlace),
+                    // the hidden hover drop-downs included, and moved down when one is in the way.
                     _uh = pixelH * pixelGrid * 2;
-                    _btnH = (2 * _uh) - (2 * pixelH);
-                    _btn ctrlSetPosition [safeZoneX + safeZoneW - 0.33, safeZoneY + pixelH, 0.31, _btnH];
-                    _btn ctrlSetText "EEM - Eden Multiplayer";
-                    _btn ctrlSetBackgroundColor [0.063, 0.075, 0.082, 0.92];
-                    _btn ctrlSetTextColor [0.639, 0.749, 0.208, 1];
-                    _btn ctrlSetTooltip "Open the Eden Multiplayer window (status, sessions, docs)";
-                    _btn ctrlAddEventHandler ["ButtonClick", { [] call EEM_fnc_mainOpen; }];
+                    _uw = pixelW * pixelGrid * 2;
+                    _btnH = 1.5 * _uh;
+                    _gw = 12 * _uw;
+                    _gh = (3 * _btnH) + (4 * pixelH);
+                    _rects = [];
+                    {
+                        _rc = _m displayCtrl _x;
+                        if (!isNull _rc) then { _rects pushBack (ctrlPosition _rc); };
+                    } forEach [1001, 1002, 1003, 1004, 1005, 1011, 1012, 1013, 1014, 1015, 1111, 1112, 1113, 1114, 106, 1020, 1021, 1022, 1060, 1061, 1030, 1031, 10311, 1032, 1033, 156, 104];
+                    _top = safeZoneY + (4 * _uh) + (4 * pixelH);
+                    _rc = _m displayCtrl 1011;
+                    if (!isNull _rc) then { _top = ((ctrlPosition _rc) select 1) + ((ctrlPosition _rc) select 3) + (4 * pixelH); };
+                    _place = [safeZoneX + (4 * pixelW), _top, _gw, _gh, _rects, safeZoneY + safeZoneH - (4 * _uh), 4 * pixelH] call EEM_fnc_mainPlace;
+                    _gx = _place select 0;
+                    _gy = _place select 1;
+                    diag_log text format ["[EEM] mainButton: EEM group at x=%1 y=%2 w=%3 h=%4 (u=%5, %6 game rects checked, clear=%7)", _gx, _gy, _gw, _gh, _uh, count _rects, _place select 2];
+                    _btn = _m ctrlCreate ["RscButtonMenuMain", -1];
+                    _btn ctrlSetPosition [_gx, _gy, _gw, _btnH];
+                    _btn ctrlSetText ("      " + (["mb.app"] call EEM_fnc_tr));
+                    _btn ctrlSetBackgroundColor (["color", "mmBg"] call EEM_fnc_dockGeom);
+                    _btn ctrlSetTextColor (["color", "footOn"] call EEM_fnc_dockGeom);
+                    _btn ctrlSetTooltip (["mb.app.tip"] call EEM_fnc_tr);
+                    // Without the app (or the extension) the in-game EEM screen opens too, so the
+                    // button always leads somewhere that works.
+                    _btn ctrlAddEventHandler ["ButtonClick", {
+                        private _r = [] call EEM_fnc_openApp;
+                        private _d = _r getOrDefault ["data", createHashMap];
+                        private _how = "";
+                        if (_d isEqualType createHashMap) then { _how = _d getOrDefault ["how", ""]; };
+                        diag_log text format ["[EEM] mainButton: open app -> %1", _how];
+                        if (_how != "app") then { [] call EEM_fnc_mainOpen; };
+                    }];
                     _btn ctrlEnable true;
                     _btn ctrlShow true;
                     _btn ctrlCommit 0;
                     // RscButtonMenu takes no image, so the logo is a separate picture created after
                     // the button (draws above it) and disabled (clicks go through to the button).
-                    _picH = _btnH * 0.8;
-                    _picW = _picH * pixelH / pixelW;
-                    _pic = _m ctrlCreate ["RscPicture", -1];
-                    _pic ctrlSetPosition [safeZoneX + safeZoneW - 0.33 + (0.2 * _picW), safeZoneY + pixelH + (0.1 * _btnH), _picW, _picH];
+                    // The logo: a picture drawn after the button (on top), disabled so the click
+                    // reaches the button. Square in pixels: w_ui / pixelW == h_ui / pixelH.
+                    _picH = _btnH * 0.7;
+                    _picW = _picH * pixelW / pixelH;
+                    _pic = _m ctrlCreate ["RscPictureKeepAspect", -1];
+                    _pic ctrlSetPosition [_gx + (0.3 * _uw), _gy + (0.15 * _btnH), _picW, _picH];
                     _pic ctrlSetText "\eem\data\logo_ca.paa";
                     _pic ctrlEnable false;
                     _pic ctrlCommit 0;
-                    // "Open Eden at start" toggle, under the EEM button.
-                    _btn3 = _m ctrlCreate ["RscButtonMenu", -1];
-                    _btn3 ctrlSetPosition [safeZoneX + safeZoneW - 0.33, safeZoneY + pixelH + _btnH + (2 * pixelH), 0.31, _btnH * 0.8];
+                    // The in-game EEM screen (sessions, host, join, open in Eden): works without the app.
+                    _btn4 = _m ctrlCreate ["RscButtonMenuMain", -1];
+                    _btn4 ctrlSetPosition [_gx, _gy + _btnH + (2 * pixelH), _gw, _btnH];
+                    _btn4 ctrlSetText (["mb.sessions"] call EEM_fnc_tr);
+                    _btn4 ctrlSetBackgroundColor (["color", "mmBg"] call EEM_fnc_dockGeom);
+                    _btn4 ctrlSetTextColor (["color", "footOff"] call EEM_fnc_dockGeom);
+                    _btn4 ctrlSetTooltip (["mb.sessions.tip"] call EEM_fnc_tr);
+                    _btn4 ctrlAddEventHandler ["ButtonClick", { [] call EEM_fnc_mainOpen; }];
+                    _btn4 ctrlCommit 0;
+                    // "Open Eden at start" switch, last of the group.
+                    _btn3 = _m ctrlCreate ["RscButtonMenuMain", -1];
+                    _btn3 ctrlSetPosition [_gx, _gy + (2 * _btnH) + (4 * pixelH), _gw, _btnH];
                     _btn3 ctrlSetText ([] call EEM_fnc_edenStartLabel);
-                    _btn3 ctrlSetBackgroundColor [0.063, 0.075, 0.082, 0.92];
-                    _btn3 ctrlSetTextColor [0.76, 0.79, 0.8, 1];
-                    _btn3 ctrlSetTooltip "Open the Eden editor by itself the next time the game starts (click again to turn it off)";
+                    _btn3 ctrlSetBackgroundColor (["color", "mmBg"] call EEM_fnc_dockGeom);
+                    _btn3 ctrlSetTextColor (["color", "tabOff"] call EEM_fnc_dockGeom);
+                    _btn3 ctrlSetTooltip (["mb.edenStart.tip"] call EEM_fnc_tr);
                     _btn3 ctrlAddEventHandler ["ButtonClick", { (_this select 0) ctrlSetText ([] call EEM_fnc_edenStartToggle); }];
                     _btn3 ctrlCommit 0;
+                    // fn_langApply re-labels these when the language changes on the main menu.
+                    uiNamespace setVariable ["EEM_mbCtrls", [[_btn, "", "mb.app.tip"], [_btn3, "", "mb.edenStart.tip"], [_btn4, "mb.sessions", "mb.sessions.tip"]]];
+                    uiNamespace setVariable ["EEM_mbEdenStart", _btn3];
                     if (_hint != "") then {
                         _btn2 = _m ctrlCreate ["RscButtonMenu", -1];
                         // Bottom centre, above the BI "All missions" button and clear of the spotlight tiles.
                         _hintY = safeZoneY + safeZoneH - (5 * _uh);
                         _btn2 ctrlSetPosition [0.5 - 0.405, _hintY, 0.81, 2 * _uh];
                         _btn2 ctrlSetText _hint;
-                        _btn2 ctrlSetBackgroundColor [0.063, 0.075, 0.082, 0.92];
-                        _btn2 ctrlSetTextColor [0.95, 0.75, 0.2, 1];
-                        _btn2 ctrlSetTooltip "Try to open the editor again (click Editor yourself if it fails)";
+                        _btn2 ctrlSetBackgroundColor (["color", "mmBg"] call EEM_fnc_dockGeom);
+                        _btn2 ctrlSetTextColor (["color", "footOn"] call EEM_fnc_dockGeom);
+                        _btn2 ctrlSetTooltip (["mb.retry.tip"] call EEM_fnc_tr);
                         _btn2 ctrlAddEventHandler ["ButtonClick", { [] spawn EEM_fnc_intentEden; }];
                         _btn2 ctrlCommit 0;
                     };

@@ -11,28 +11,22 @@ using EEM you agree to the points below. If you do not agree, do not install it.
 
 ## 1. What EEM is, and what it is not
 
-- EEM is **self-hosted**. There is no EEM company server, account system or cloud. A session
-  runs on a server that **someone runs** (you, a friend, a community). That person is the
-  "server operator".
-- EEM is **not affiliated with, endorsed by or sponsored by Bohemia Interactive a.s.** Arma,
-  Arma 3 and Eden Editor are trademarks of Bohemia Interactive a.s.
-- EEM is a fan-made mod. You need your own legitimate copy of Arma 3. EEM does not include
-  or distribute any Arma 3 content.
+- EEM is **self-hosted**. There is no EEM company server, account system or cloud. A session runs on a server that **someone runs** (you, a friend, a community). That person is the "server operator".
+- EEM is **not affiliated with, endorsed by or sponsored by Bohemia Interactive a.s.** Arma, Arma 3 and Eden Editor are trademarks of Bohemia Interactive a.s.
+- EEM is a fan-made mod. You need your own legitimate copy of Arma 3. EEM does not include or distribute any Arma 3 content.
 
 ## 2. Licence to use
 
-EEM is provided under the licence in the `LICENSE` file of this distribution. In short: you
-may install and use it for your own non-commercial Arma 3 play and mission making. Read
-`LICENSE` for the exact terms; where this document and `LICENSE` disagree, `LICENSE` wins.
+EEM is free software released under the GNU General Public License v3.0, in the `LICENSE`
+file of this distribution. In short: you may use, study, share and modify it, and anything you
+distribute that is based on it must stay under the same licence. Read `LICENSE` for the exact
+terms; where this document and `LICENSE` disagree, `LICENSE` wins.
 
 ## 3. Arma 3 rules still apply
 
-- Using EEM does not change the Arma 3 End User Licence Agreement or Bohemia Interactive's
-  Data Usage / mod rules. You remain bound by them.
-- The mod is **not signed** (no `.bikey`/`.bisign`). Arma must be started **without
-  BattlEye** to load it, and it will not load on a server that requires signed mods.
-- If you publish EEM or a mission made with it, you are responsible for respecting the
-  rules of the platform (for example Steam Workshop) and of the content you include.
+- Using EEM does not change the Arma 3 End User Licence Agreement or Bohemia Interactive's Data Usage / mod rules. You remain bound by them.
+- The mod is **not signed** (no `.bikey`/`.bisign`). Arma must be started **without BattlEye** to load it, and it will not load on a server that requires signed mods.
+- If you publish EEM or a mission made with it, you are responsible for respecting the rules of the platform (for example Steam Workshop) and of the content you include.
 
 ## 4. Running other people's code (read this one)
 
@@ -42,10 +36,8 @@ game may then run. A malicious or careless member could therefore make your game
 you did not write.
 
 - Only join sessions hosted by, and with, people you trust.
-- Work on a **copy** of your mission. Keep backups. Do not run EEM with a mission or a PC
-  that holds anything you cannot afford to lose.
-- The server and the mod validate and limit what they accept, but **they cannot guarantee**
-  that a script from another member is harmless.
+- Work on a **copy** of your mission. Keep backups. Do not run EEM with a mission or a PC that holds anything you cannot afford to lose.
+- The server and the mod validate and limit what they accept, but **they cannot guarantee** that a script from another member is harmless.
 
 ## 5. Data and privacy
 

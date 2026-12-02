@@ -25,6 +25,11 @@
         false
     };
     "EEM" callExtension ["mfile.enable", ["1"]];
-    _res = "EEM" callExtension ["mfile.bind", [_name, _world, _prof, _path, _host]];
+    // A member with the edit right may start file sync when nothing is announced yet, but only by
+    // saving under the session's own name (the server checks the same): the 6th argument.
+    private _sess = "";
+    if ((missionNamespace getVariable ["EEM_myRole", ""]) in ["host", "admin", "editor"]) then { _sess = (call EEM_fnc_localCopyTarget) select 0; };
+    diag_log text format ["[EEM] mfileBind: session name for a member announce: <%1>", _sess];
+    _res = "EEM" callExtension ["mfile.bind", [_name, _world, _prof, _path, _host, _sess]];
     diag_log text format ["[EEM] mfileBind: extension answered %1 (the result is in the extension log: MFILE bind candidate ...)", _res];
     true

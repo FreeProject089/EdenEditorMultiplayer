@@ -12,7 +12,7 @@
 //      generated page is not stale.
 //
 // Not proven here: SendAlert / ExecJS delivery and CT_WEBBROWSER rendering in
-// Eden, which need an engine run (docs/3DEN_API_AUDIT.md).
+// Eden, which need an engine run (docs/ARCHITECTURE.md, "Web panel bridge").
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
@@ -628,9 +628,23 @@ t('empty-state buttons switch view: no session -> Sessions; server down -> Docs'
   pg = loadPage({ hash: '#activity!nosession' });
   await settle();
   assert(pg.$('.empty-state [data-act="go:sessions"]'), 'Activity with no session offers no button');
+  // Sessions no longer waits for a connection (no `need`): offline it draws its own server card,
+  // so the player can start a server on this PC or enter an address from there.
   pg = loadPage({ hash: '#sessions!offline' });
   await settle();
-  assert(pg.$('[data-id="retry"]'), 'Sessions with the server down has no retry');
+  eq(pg.app().state.view, 'sessions');
+  assert(!pg.$('.empty-state'), 'Sessions offline still draws the server-down empty state instead of its server card');
+  assert(pg.$$('.msg.warn').some((e) => e.textContent === en('panel.sessions.offlineBody')), 'Sessions offline does not say it is not connected');
+  assert(pg.$('[data-act="local:srv-mode-addr"]'), 'Sessions offline offers no server address mode');
+  assert(pg.$('[data-act="local:srv-mode-pc"]'), 'Sessions offline offers no "this PC" mode');
+  pg.$('[data-act="local:srv-mode-pc"]').dispatch('click');
+  await settle();
+  assert(pg.$('[data-act="call:server.local"]'), 'Sessions offline offers no "start a server on this PC"');
+  // A view that needs a session still shows the server-down empty state when offline.
+  pg = loadPage({ hash: '#git!offline' });
+  await settle();
+  eq(pg.app().state.view, 'git');
+  assert(pg.$('[data-id="retry"]'), 'a view with the server down has no retry');
   assert(/launcher/i.test(pg.$('.empty-state').textContent), 'the offline state does not tell a player to open the launcher');
   assert(!pg.$('.empty-state').textContent.includes('node server/src/index.ts'), 'the repository command is shown to every player');
   assert(/Last check/.test(pg.$('.empty-state').textContent), 'no last-check line');

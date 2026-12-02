@@ -1,7 +1,7 @@
     // Console entry point: show the dock on a given page, optionally running an action.
     //   [view]          view: status | sessions | git | activity | snapshots | people | you | docs | about | content
     //   [view, action]  action: connect | disconnect | save
-    // The menu and toolbar call fn_dockAct directly.
+    // Reached from the dock command line (open <view>); the menu and toolbar call fn_dockAct directly.
     params [["_view", "status", [""]], ["_action", "", [""]]];
     private _tab = 0;
     if (_view == "people") then { _tab = 1; };

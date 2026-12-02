@@ -3,6 +3,39 @@
     // A waypoint is an array, which edenOfUuid cannot resolve.
     private _wt = _payload getOrDefault ["waypointType", nil];
     if (!isNil "_wt") exitWith { [_uuid, _wt] call EEM_fnc_applyWpType; };
+    // A marker is a string, which edenOfUuid cannot resolve either: its class (the icon)
+    // comes as objectType and is written as itemClass, then read back.
+    private _mk = [_uuid] call EEM_fnc_edenAny;
+    if ((_mk isEqualType "") && {(_mk != "")}) exitWith {
+        private _mc = _payload getOrDefault ["objectType", ""];
+        if (!(_mc isEqualType "") || {(_mc == "")}) exitWith {
+            diag_log text format ["[EEM] applyType SKIP marker uuid=%1 (no objectType string)", _uuid];
+            false
+        };
+        if (!(isClass (configFile >> "CfgMarkers" >> _mc)) && {!((toUpper _mc) in ["RECTANGLE", "ELLIPSE", "POLYLINE"])}) exitWith {
+            diag_log text format ["[EEM] applyType REFUSED marker uuid=%1 class=%2 (not in CfgMarkers here)", _uuid, _mc];
+            false
+        };
+        // fn_markerSetClass: itemClass write, else delete + recreate under the same name (the
+        // 0.6.0 run measured that the itemClass write alone is refused). A new Eden id keeps the
+        // uuid, and the old baseline key is dropped so the capture sees no delete + create.
+        private _res = [_mk, _mc] call EEM_fnc_markerSetClass;
+        private _mk2 = _res select 0;
+        private _mid0 = _res select 2;
+        private _mid1 = _res select 3;
+        if ((_mid1 isEqualType 0) && {(_mid1 >= 0)} && {!(_mid1 isEqualTo _mid0)}) then {
+            [_uuid] call EEM_fnc_forgetEntity;
+            [_uuid, _mid1] call EEM_fnc_registerEntity;
+            private _bmk = missionNamespace getVariable ["EEM_baseline", createHashMap];
+            _bmk deleteAt (str _mid0);
+            missionNamespace setVariable ["EEM_baseline", _bmk];
+            diag_log text format ["[EEM] applyType marker uuid=%1 recreated, edenId %2 -> %3, identity kept", _uuid, _mid0, _mid1];
+        };
+        private _mnow = "";
+        if ([_mk2] call EEM_fnc_entAlive) then { _mnow = [_mk2, "itemClass", ""] call EEM_fnc_attrOr; };
+        diag_log text format ["[EEM] applyType marker uuid=%1 class -> %2 read back=%3 form=%4 ok=%5", _uuid, _mc, _mnow, _res select 1, (_mnow isEqualTo _mc)];
+        (_mnow isEqualTo _mc)
+    };
     private _ent = [_uuid] call EEM_fnc_edenOfUuid;
     if (isNull _ent) exitWith {
         diag_log text format ["[EEM] applyType SKIP uuid=%1 (entity unresolved)", _uuid];

@@ -18,5 +18,6 @@
     private _eff = [] call EEM_fnc_serverUrl;
     missionNamespace setVariable ["EEM_menuUrl", _eff];
     diag_log text format ["[EEM] actServerSet: url=%1 (effective %2)", _u, _eff];
-    if (missionNamespace getVariable ["EEM_connected", false]) then { [] call EEM_fnc_menuReconnect; };
+    // Reconnect only when a real address is set. Clearing to default should not force a failing reconnect.
+    if ((_u != "") && {missionNamespace getVariable ["EEM_connected", false]}) then { [] call EEM_fnc_menuReconnect; };
     [createHashMapFromArray [["url", _eff], ["custom", _u != ""]]] call EEM_fnc_actOk

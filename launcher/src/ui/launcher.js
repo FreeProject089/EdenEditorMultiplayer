@@ -13,7 +13,7 @@
  * progress card renders GET /api/launch/state when the launcher has it and
  * degrades to "launch sent" when it does not.
  */
-import { t, setLang, getLang, LANGS } from './i18n.js';
+import { t, setLang, getLang, LANGS, tn, fmtDate, langName } from './i18n.js';
 import { renderMarkdown } from './markdown.js';
 import {
   $, el, icon, toast, api, post, postQuiet, every, ago, busy, setStatus, confirmClick, button, errText, humanError
@@ -24,12 +24,14 @@ import { initIdentity } from './identity.js';
 import { openAdminConsole, enterServerView, refreshServer, toggleServer, copyServerAddr, pickServerImport } from './serverview.js';
 
 /* ── language ──────────────────────────────────────────────────────── */
+/** English unless the user picked a language with the EN/FR switch (saved in
+ *  eem.lang, written only on click). Never the browser or system locale. */
 function detectLang() {
   try {
     const saved = localStorage.getItem('eem.lang');
     if (saved && LANGS.includes(saved)) return saved;
   } catch (_) { /* storage can be blocked */ }
-  return String(navigator.language || '').toLowerCase().startsWith('fr') ? 'fr' : 'en';
+  return 'en';
 }
 setLang(detectLang());
 document.documentElement.lang = getLang();
@@ -135,7 +137,7 @@ const DLC = {
 /* The in-launcher Docs show the user guides only. Protocol, architecture and
  * the engine audit stay in the repository: a tester has no use for them. */
 const DOC_INDEX = [
-  ['start', ['GUIDE', 'TESTERS', 'TROUBLESHOOTING', 'LAUNCHER']],
+  ['start', ['GETTING_STARTED', 'GUIDE', 'HOSTING', 'TROUBLESHOOTING', 'FAQ', 'LAUNCHER']],
   ['legal', ['TERMS', 'PRIVACY', 'TERMS_FR', 'PRIVACY_FR']]
 ];
 
@@ -164,7 +166,7 @@ function when(ms) {
   if (s < 60) return t('launcher.when.s', s);
   if (s < 3600) return t('launcher.when.min', Math.round(s / 60));
   if (s < 86400) return t('launcher.when.h', Math.round(s / 3600));
-  return new Date(ms).toLocaleString();
+  return fmtDate(ms);
 }
 
 function humanSize(n) {
@@ -330,8 +332,22 @@ function renderTicker() {
   if (!s) { tk.textContent = '—'; tk.dataset.state = 'unknown'; return; }
   if (!s.arma) { tk.textContent = t('launcher.install.armaMissing'); tk.dataset.state = 'err'; }
   else if (!s.mod.installed) { tk.textContent = t('launcher.install.notInstalled'); tk.dataset.state = 'err'; }
-  else if (s.mod.outdated) { tk.textContent = t('launcher.install.outdated'); tk.dataset.state = 'warn'; }
+  else if (s.mod.outdated) { tk.textContent = outdatedText(s.mod); tk.dataset.state = 'warn'; }
   else { tk.textContent = s.mod.version ? 'v' + s.mod.version : t('launcher.install.upToDate'); tk.dataset.state = 'ok'; }
+  tk.title = s.mod.outdated ? newerTitle(s.mod) : (s.mod.loaded && s.mod.loaded.dir ? s.mod.loaded.dir : '');
+}
+
+/* ── versions of the mod: what the game loads, and a strictly newer one if known (server: versions.ts) ── */
+function srcName(k) {
+  return t('launcher.ver.src.' + (['build', 'bundled', 'workshop', 'local'].indexOf(k) >= 0 ? k : 'build'));
+}
+/** "EEM 0.7.0 is newer (Steam Workshop: C:\...)": which version, and where it was found. */
+function newerTitle(m) {
+  return m && m.newer ? t('launcher.ver.newerFrom', m.newer.version, srcName(m.newer.source), m.newer.path) : '';
+}
+/** The badge text: never a bare "outdated", always the newer version it is compared with. */
+function outdatedText(m) {
+  return m && m.newer ? t('launcher.install.outdatedTo', m.newer.version) : t('launcher.install.outdated');
 }
 
 /** The last 30 latency samples as a polyline in a 60x14 box. Fewer than five
@@ -376,7 +392,7 @@ function eemRow() {
   const ext = state.pf && state.pf.extension;
   if (!s || !s.arma) return { st: 'unknown', label: t('launcher.pf.mod'), val: '' };
   if (!s.mod.installed) return { st: 'err', label: t('launcher.pf.modBad'), val: '' };
-  if (s.mod.outdated) return { st: 'warn', label: t('launcher.pf.modOld'), val: s.mod.version ? 'v' + s.mod.version : '' };
+  if (s.mod.outdated) return { st: 'warn', label: t('launcher.pf.modOld'), val: (s.mod.version ? 'v' + s.mod.version : '?') + (s.mod.newer ? ' → v' + s.mod.newer.version : '') };
   if (ext && ext.level === 'err') return { st: 'err', label: t('launcher.pf.fix.ext.fail'), val: '' };
   if (ext && ext.level === 'warn') return { st: 'warn', label: t('launcher.pf.fix.ext.warn'), val: '' };
   return { st: 'ok', label: t('launcher.pf.mod'), val: s.mod.version ? 'v' + s.mod.version : '' };
@@ -414,7 +430,10 @@ function playBlock() {
   const s = state.install;
   if (s && !s.arma) return 'folder';
   const m = eemRow();
-  if (m.st === 'err' || (m.st === 'warn' && s && s.mod && (!s.mod.installed || s.mod.outdated))) return 'install';
+  // A newer version known while the game loads the Workshop copy: Steam updates that copy, Install would
+  // only touch the unused game-folder copy, so it is a warning, not a block.
+  const ws = !!(s && s.mod && s.mod.loaded && s.mod.loaded.kind === 'workshop');
+  if (m.st === 'err' || (m.st === 'warn' && s && s.mod && (!s.mod.installed || (s.mod.outdated && !ws)))) return 'install';
   if (state.mode !== 'solo' && serverDown()) return 'server';
   return '';
 }
@@ -440,6 +459,8 @@ function renderPrimary() {
   else if (mode === 'join') sub = t('launcher.play.subJoin');
   else sub = state.modArg ? '-mod=' + state.modArg : '-mod=';
   $('#playSub').textContent = sub;
+  // The line is clamped on screen (launcher.css): the whole of it stays readable on hover.
+  $('#playSub').title = sub;
   const hint = { solo: 'launcher.play.hintSolo', host: 'launcher.play.hintHost', join: 'launcher.play.hintJoin' }[mode];
   $('#playHint').textContent = t(hint);
   $('#btnPlayAnyway').hidden = block !== 'install';
@@ -603,7 +624,7 @@ function hostLabel(raw) {
 }
 
 function branchLabel(n) {
-  return n === 1 ? t('launcher.lobby.branch1') : t('launcher.lobby.branchN', n);
+  return n === 1 ? t('launcher.lobby.branch1') : tn('launcher.lobby.branchN', n);
 }
 
 /** A chip on a card: terrain and mods, coloured by whether this machine has them. */
@@ -787,6 +808,13 @@ function renderRecent() {
     const l = live.get(r.sessionId);
     return l ? Object.assign({}, l, { _at: r.at }) : { sessionId: r.sessionId, title: r.title, map: r.map, players: 0, maxPlayers: 0, _at: r.at, _gone: true };
   });
+  const top = rows[0];
+  const rj = $('#btnRejoinLast');
+  if (rj) {
+    rj.hidden = !top || !!top._gone;
+    state.rejoin = top && !top._gone ? top : null;
+    $('#rejoinTitle').textContent = top ? (top.title || top.sessionId) : '';
+  }
   if (!changed('recent', rows)) return;
   list.replaceChildren();
   rows.forEach((l) => list.appendChild(recentRow(l)));
@@ -987,19 +1015,19 @@ function renderJoinPanel() {
   }
   for (const m of chk.mods) {
     const key = { ok: 'launcher.join.modOk', off: 'launcher.join.modOff', missing: 'launcher.join.modMissing' }[m.state];
-    ul.appendChild(reqLine(m.state, t(key, m.name) + (m.classes ? ' · ' + t('launcher.join.classes', m.classes) : '')));
+    ul.appendChild(reqLine(m.state, t(key, m.name) + (m.classes ? ' · ' + tn('launcher.join.classes', m.classes) : '')));
   }
   if (ul.childNodes.length) box.appendChild(ul);
 
   if (chk.activate.length) {
-    const act = button(t('launcher.join.activate', chk.activate.length), 'btn--secondary btn--sm', async (ev) => {
+    const act = button(tn('launcher.join.activate', chk.activate.length), 'btn--secondary btn--sm', async (ev) => {
       state.activating = true;
       await busy(ev.currentTarget, async () => {
         setStatus($('#joinStatus'), 'busy', t('launcher.working'));
         try {
           const n = await activateLocal(chk.activate);
-          setStatus($('#joinStatus'), 'ok', t('launcher.join.activated', n));
-          toast(t('launcher.join.activated', n), 'ok');
+          setStatus($('#joinStatus'), 'ok', tn('launcher.join.activated', n));
+          toast(tn('launcher.join.activated', n), 'ok');
         } catch (e) {
           setStatus($('#joinStatus'), 'err', t('launcher.failed', errText(e)));
         }
@@ -1094,7 +1122,7 @@ function fillTerrains() {
   let note = '';
   if (!state.terrainsLoaded) note = t('launcher.host.worldNoScan');
   else if (fromMods.length === 1) note = t('launcher.host.worldScan1');
-  else if (fromMods.length > 1) note = t('launcher.host.worldScanN', fromMods.length);
+  else if (fromMods.length > 1) note = tn('launcher.host.worldScanN', fromMods.length);
   $('#hostWorldNote').textContent = note;
   $('#hostWorldNote').hidden = !note;
 }
@@ -1132,7 +1160,7 @@ function requiredFromForm() {
 
 function syncReqMods() {
   const n = state.mods.filter((m) => m.enabled).length;
-  $('#hostReqModsText').textContent = t('launcher.host.reqMods', n);
+  $('#hostReqModsText').textContent = tn('launcher.host.reqMods', n);
   $('#hostReqMods').disabled = n === 0;
   if (n === 0) $('#hostReqMods').checked = false;
   // "Require my 0 mods" is not a choice: the line is only there when there are mods.
@@ -1176,6 +1204,7 @@ async function hostCreate() {
     setStatus(st, 'ok', t('launcher.host.created', r.code || r.sessionId));
     state.created = { sessionId: r.sessionId, code: r.code || '', password, title };
     $('#hostResultCode').textContent = r.code || r.sessionId;
+    renderShare();
     $('#hostResult').hidden = false;
     toast(t('launcher.host.created', r.code || r.sessionId), 'ok');
     focusSession(r.sessionId, r.code || '');
@@ -1475,6 +1504,12 @@ function modRow(m, index) {
   const chip = el('span', 'mod__tag', m.onDisk === false ? t('launcher.mods.notFound') : tag);
   chip.title = (m.origin ? m.origin + ' - ' : '') + (m.path || '');
   li.appendChild(chip);
+  if (m.copies > 1) {
+    // Several copies of one mod (Workshop + local, same name): one row, loaded once.
+    const cp = el('span', 'mod__tag mod__tag--copies', t('launcher.mods.copies', m.copies));
+    cp.title = t('launcher.mods.copiesHint');
+    li.appendChild(cp);
+  }
   if (m.enabled && index !== undefined && index >= 0) {
     // Load order: the position in -mod=, with buttons (a <label> row cannot be dragged reliably).
     const pos = el('span', 'mod__pos mono', String(index + 1));
@@ -1504,6 +1539,10 @@ function modRow(m, index) {
     state.modFocusKey = String(key);
     try {
       await post('/api/mods', { key, enable: want });
+      // The hidden copies of this mod (dupOf) follow the visible row: unticking it really unloads the mod.
+      for (const c of state.mods.filter((x) => x.dupOf === String(key) && !!x.enabled !== want)) {
+        await post('/api/mods', { key: c.workshopId || c.folder || c.name, enable: want });
+      }
       await reloadMods();
     } catch (e) {
       cb.checked = !want;
@@ -1571,10 +1610,36 @@ function modVisible(m) {
   return !q || String(m.name || '').toLowerCase().includes(q) || String(m.folder || '').toLowerCase().includes(q);
 }
 
+/** The fixed first row of the loaded column: EEM, always loaded, once, with the copy the game uses and its version. */
+function eemModRow() {
+  const li = el('div', 'mod mod--fixed');
+  li.dataset.key = '__eem';
+  const cb = el('input');
+  cb.type = 'checkbox'; cb.checked = true; cb.disabled = true;
+  cb.setAttribute('aria-label', t('launcher.mods.eemRequired'));
+  const name = el('span', 'mod__name', t('launcher.mods.eemRequired'));
+  li.append(cb, el('span', 'mod__pos mono', '1'), name);
+  const s = state.install && state.install.mod;
+  const kind = s && (s.kind || (s.loaded && s.loaded.kind));
+  const ver = s && s.version ? 'v' + s.version : '';
+  const tag = el('span', 'mod__tag', [kind ? srcName(kind) : '', ver].filter(Boolean).join(' - ') || 'EEM');
+  tag.title = (s && s.loaded && s.loaded.dir) || state.eemFolder || '';
+  li.appendChild(tag);
+  const n = (state.eemCopies || []).length;
+  if (n > 1) {
+    const cp = el('span', 'mod__tag mod__tag--copies', t('launcher.mods.copies', n));
+    cp.title = t('launcher.mods.eemCopiesHint') + '\n' + state.eemCopies.map((c) => c.path).join('\n');
+    li.appendChild(cp);
+  }
+  return li;
+}
+
 function renderMods() {
   const on = [];
   const off = [];
   for (const m of state.mods) {
+    // EEM has its own fixed row; a second copy of a mod is folded into the first (copies).
+    if (m.isEem || m.dupOf) continue;
     if (!modVisible(m)) continue;
     (m.enabled ? on : off).push(m);
   }
@@ -1583,13 +1648,17 @@ function renderMods() {
   $('#modEmptyOn').hidden = on.length > 0;
   $('#modEmptyOff').hidden = off.length > 0;
   renderReqBox();
-  if (!changed('mods', [state.modFilter, state.modSearch, minorityIsSteam(), on.map((m) => m.name), off.map((m) => m.name), (sessionReqs() || []).map((r) => r.name + r.state)])) return;
-  const fill = (list, rows) => {
+  const eemKey = state.install && state.install.mod ? [state.install.mod.kind, state.install.mod.version, (state.eemCopies || []).length].join('|') : '';
+  if (!changed('mods', [state.modFilter, state.modSearch, minorityIsSteam(), on.map((m) => m.name + m.copies), off.map((m) => m.name + m.copies), (sessionReqs() || []).map((r) => r.name + r.state), eemKey])) return;
+  const loaded = state.mods.filter((x) => x.enabled && !x.isEem && !x.dupOf);
+  const fill = (list, rows, withEem) => {
     list.replaceChildren();
-    rows.forEach((m, i) => list.appendChild(modRow(m, m.enabled ? (state.mods.filter((x) => x.enabled).indexOf(m)) : -1)));
+    if (withEem) list.appendChild(eemModRow());
+    // Position 1 is EEM: the mods start at 2, as on the -mod= line.
+    rows.forEach((m) => list.appendChild(modRow(m, m.enabled ? loaded.indexOf(m) + 1 : -1)));
   };
-  fill($('#modList'), on);
-  fill($('#modListOff'), off);
+  fill($('#modList'), on, true);
+  fill($('#modListOff'), off, false);
   if (state.modFocusKey) {
     // The row moved to the other column: keep the keyboard where the user was.
     const key = state.modFocusKey;
@@ -1604,6 +1673,8 @@ async function reloadMods() {
   try {
     const r = await api('/api/mods');
     state.mods = Array.isArray(r.mods) ? r.mods : [];
+    state.eemCopies = Array.isArray(r.eemCopies) ? r.eemCopies : [];
+    state.eemFolder = r.eemFolder || '';
     state.modsLoaded = true;
     state.modArg = r.modArg || '';
     state.enabledCount = r.enabledCount || 0;
@@ -1701,7 +1772,7 @@ function renderSets(sets) {
     });
     const stale = s.applicable < s.size;
     const meta = el('span', stale ? 'sets__meta sets__meta--warn' : 'sets__meta',
-      stale ? t('launcher.sets.present', s.applicable, s.size) : t('launcher.sets.mods', s.applicable));
+      stale ? t('launcher.sets.present', s.applicable, s.size) : tn('launcher.sets.mods', s.applicable));
     const del = el('button', 'sets__del', '×');
     del.type = 'button';
     del.title = t('launcher.sets.delete');
@@ -1758,7 +1829,7 @@ function selectLog(which) {
   $('#logPath').textContent = f.path || '—';
   const meta = $('#logMeta');
   if (!f.exists) meta.textContent = t('launcher.logs.missing');
-  else if (f.isRpt) meta.textContent = t('launcher.logs.rptCount', d.armaRptCount);
+  else if (f.isRpt) meta.textContent = tn('launcher.logs.rptCount', d.armaRptCount);
   else meta.textContent = humanSize(f.size) + (f.empty ? t('launcher.logs.empty') : '') + ' · ' + when(f.mtime);
   const dl = $('#btnLogDl');
   dl.hidden = !f.exists;
@@ -2003,14 +2074,15 @@ async function loadInstall() {
     $('#kvFolder').textContent = s.arma || '—';
     $('#footGameFolder').textContent = s.arma || '—';
     $('#kvInstalled').textContent = t(s.mod.installed ? 'launcher.yes' : 'launcher.no');
+    // The version of the copy the game loads, and where it is (Workshop / game folder / this app's copy).
     const v = s.mod.version;
-    $('#kvVersion').textContent = v
-      ? (s.mod.builtVersion && s.mod.builtVersion !== v ? v + ' (build ' + s.mod.builtVersion + ')' : v)
-      : '—';
+    const where = s.mod.loaded && s.mod.loaded.kind ? ' · ' + srcName(s.mod.loaded.kind) : '';
+    $('#kvVersion').textContent = v ? v + where : '—';
+    $('#kvVersion').title = [s.mod.loaded && s.mod.loaded.dir, s.mod.unused ? t('launcher.ver.unused', s.mod.unused.dir, s.mod.unused.version || '?') : ''].filter(Boolean).join('\n');
     const chip = $('#installChip');
     if (!s.arma) { chip.dataset.state = 'down'; chip.textContent = t('launcher.install.armaMissing'); }
     else if (!s.mod.installed) { chip.dataset.state = 'warn'; chip.textContent = t('launcher.install.notInstalled'); }
-    else if (s.mod.outdated) { chip.dataset.state = 'warn'; chip.textContent = t('launcher.install.outdated'); }
+    else if (s.mod.outdated) { chip.dataset.state = 'warn'; chip.textContent = outdatedText(s.mod); }
     else { chip.dataset.state = 'up'; chip.textContent = t('launcher.install.upToDate'); }
   } catch (e) {
     state.install = null;
@@ -2461,6 +2533,7 @@ function renderServerCard() {
   toggle.setAttribute('aria-expanded', String(state.srvOpen));
   toggle.textContent = t(state.srvOpen ? 'launcher.srv.close' : 'launcher.srv.change');
   $('#srvPicker').hidden = !state.srvOpen;
+  renderGsServer();
   if (!state.srvOpen) return;
 
   const rows = serverRows();
@@ -2862,7 +2935,7 @@ function renderDocList(hits) {
   list.replaceChildren();
   const names = state.docNames;
   const keep = (n) => !hits || hits.has(n);
-  const blurb = (n) => (hits ? t('launcher.docs.hits', hits.get(n)) : t('launcher.doc.' + n));
+  const blurb = (n) => (hits ? tn('launcher.docs.hits', hits.get(n)) : t('launcher.doc.' + n));
   let shown = 0;
   for (const [group, items] of DOC_INDEX) {
     const visible = items.filter((n) => names.includes(n) && keep(n));
@@ -2923,7 +2996,7 @@ async function loadDocs() {
   state.docsReady = true;
   list.replaceChildren();
   renderDocList(null);
-  if (names.length) await openDoc(names.includes('GUIDE') ? 'GUIDE' : names[0]);
+  if (names.length) await openDoc(names.includes('GETTING_STARTED') ? 'GETTING_STARTED' : names[0]);
   else $('#docBody').textContent = t('launcher.docs.pick');
 }
 
@@ -2941,9 +3014,13 @@ function renderAbout() {
   const dl = el('dl', 'kv');
   const add = (k, v) => { dl.append(el('dt', null, k), el('dd', 'mono', v)); };
   const down = t('launcher.server.downShort');
+  // Each line is read from the artefact it names: the shell (EEM.exe), this launcher, the server that answers,
+  // and the mod as the PBO the game loads says (not the server's idea of it).
+  if (c.app) add(t('launcher.credits.app'), 'v' + c.app);
   add('Launcher', 'v' + c.launcher);
   add(t('launcher.credits.server'), c.reachable && c.server ? 'v' + c.server.server : down);
-  add(t('launcher.credits.addon'), c.reachable && c.server ? 'EEM ' + c.server.eem : '—');
+  const im = state.install && state.install.mod;
+  add(t('launcher.credits.addon'), im && im.version ? 'EEM ' + im.version + (im.loaded && im.loaded.kind ? ' · ' + srcName(im.loaded.kind) : '') : '—');
   add(t('launcher.credits.protocol'), c.reachable && c.server ? 'v' + c.server.protocol : '—');
   if (c.reachable && c.server) {
     add('Node', c.server.node);
@@ -3047,6 +3124,196 @@ function wireReport() {
   loadCrashBanner();
 }
 
+/* ── the game strip: Arma, the EEM copy, the server, the launch path ── */
+/** Addresses a friend can use for the active server. A loopback address is
+ *  only reachable from this PC: then there is nothing to share but advice. */
+function shareAddresses() {
+  const n = state.net || {};
+  if (n.running && Array.isArray(n.share) && n.share.length) return { list: n.share.map((a) => String(a).replace(/^http/, 'ws')), local: false };
+  const a = activeServer();
+  const url = String(a.url || n.serverUrl || '');
+  const loop = /^((https?|wss?):\/\/)?(127\.|localhost|\[::1\])/i.test(url) || !url;
+  return { list: loop ? [] : [url], local: loop };
+}
+function renderShare() {
+  const ul = $('#shareAddrs');
+  if (!ul) return;
+  const sh = shareAddresses();
+  ul.replaceChildren();
+  for (const a of sh.list) {
+    const li = el('li', 'share__addr');
+    li.appendChild(el('code', 'mono', a));
+    const b = el('button', 'btn btn--ghost btn--sm', t('launcher.server.copy'));
+    b.type = 'button';
+    b.addEventListener('click', () => copyText(a));
+    li.appendChild(b);
+    ul.appendChild(li);
+  }
+  const note = $('#shareNote');
+  note.hidden = !sh.local;
+  note.textContent = sh.local ? t('launcher.share.localOnly') : '';
+}
+function inviteText() {
+  const c = state.created || {};
+  const sh = shareAddresses();
+  return t('launcher.share.inviteText', c.title || c.sessionId || '', sh.list[0] || '—', c.code || c.sessionId || '');
+}
+
+function gsSet(id, st, v, sub, title) {
+  const li = $('#' + id);
+  if (!li) return;
+  li.dataset.state = st;
+  $('#' + id + 'V').textContent = v;
+  $('#' + id + 'S').textContent = sub || '';
+  if (title) li.title = title; else li.removeAttribute('title');
+}
+function renderGsServer() {
+  const a = activeServer();
+  if (!state.serverKnown) gsSet('gsServer', 'idle', t('launcher.pf.checking'), a.url || '');
+  else gsSet('gsServer', state.client.reachable ? 'ok' : 'err', t(state.client.reachable ? 'launcher.gs.server.up' : 'launcher.gs.server.down'),
+    state.client.reachable ? (a.url || '') : t('launcher.gs.server.next'));
+}
+let gsBusy = false;
+async function loadGameStrip() {
+  if (gsBusy) return;
+  gsBusy = true;
+  try {
+    const [g, st] = await Promise.all([api('/api/game').catch(() => null), state.steamInfo && Date.now() - state.steamAt < 30000 ? state.steamInfo : api('/api/steam').catch(() => null)]);
+    if (st && st !== state.steamInfo) { state.steamInfo = st; state.steamAt = Date.now(); }
+    if (g) {
+      const ph = String(g.phase || 'not-running');
+      const map = { 'not-running': 'idle', 'order-waiting': 'warn', 'running': 'ok', 'in-eden': 'ok', 'in-session': 'ok' };
+      const sub = ph === 'in-session' && g.session ? (g.session.title || g.session.sessionId || '') : ph === 'order-waiting' ? t('launcher.gs.arma.waitingSub') : ph === 'not-running' ? t('launcher.gs.arma.offSub') : '';
+      gsSet('gsArma', map[ph] || 'idle', t('launcher.gs.arma.' + ph), sub);
+    }
+    if (st) {
+      const e = st.eem || {};
+      const kind = e.kind || 'none';
+      const ver = e.version ? ' ' + e.version : '';
+      // /api/steam sends mismatch as one sentence ('' when every copy is the same).
+      const mism = typeof e.mismatch === 'string' ? e.mismatch : (Array.isArray(e.mismatch) ? e.mismatch.join(', ') : '');
+      gsSet('gsMod', kind === 'none' ? 'err' : mism ? 'warn' : 'ok', t('launcher.gs.mod.' + kind) + ver,
+        mism ? t('launcher.gs.mod.mismatch', mism) : t('launcher.gs.mod.why.' + kind), [e.reason, e.dir].filter(Boolean).join('\n'));
+      // "Get the mod" while the Workshop copy is not the one in use (the URL stays on the launcher side).
+      const gm = $('#btnGetMod');
+      if (gm) gm.hidden = !st.workshopUrl || kind === 'workshop';
+      const l = st.launch || {};
+      const steamOk = st.steam && st.steam.found;
+      gsSet('gsLaunch', l.via === 'steam' || steamOk ? 'ok' : 'idle', t(l.via === 'steam' ? 'launcher.gs.launch.steam' : 'launcher.gs.launch.direct'),
+        l.via === 'steam' ? t('launcher.gs.launch.steamSub') : (steamOk ? t('launcher.gs.launch.directSub') : t('launcher.gs.launch.noSteam')), l.why || '');
+      const lv = $('#setLaunchVia');
+      if (lv && document.activeElement !== lv && l.setting) lv.value = l.setting;
+    }
+    renderGsServer();
+  } finally { gsBusy = false; }
+}
+async function saveLaunchSetting(patch, ctl) {
+  try {
+    await post('/api/settings', patch);
+    state.steamAt = 0;
+    toast(t('launcher.set.saved'), 'ok');
+    loadGameStrip();
+  } catch (e) { toast(errText(e), 'err'); }
+  ctl.disabled = false;
+}
+/* ── the Arma this app follows: "Arma 3 closed" (GET /api/arma/watch, filled by a timer in the launcher) ── */
+async function loadArmaWatch() {
+  try {
+    const w = await api('/api/arma/watch');
+    state.armaWatch = w;
+    // A close older than ten minutes when this page opens is not news; a recent one is shown.
+    if (state.armaWatchSeq === undefined) state.armaClosedSeen = w.closedAt && Date.now() - w.closedAt < 600000 ? -1 : w.seq;
+    state.armaWatchSeq = w.seq;
+  } catch (_) { state.armaWatch = null; }
+  renderArmaClosed();
+}
+function renderArmaClosed() {
+  const box = $('#armaClosed');
+  if (!box) return;
+  const w = state.armaWatch;
+  const show = !!(w && w.closedAt && !w.running && w.seq !== state.armaClosedSeen);
+  box.hidden = !show;
+  if (show) $('#armaClosedAt').textContent = t('launcher.arma.closedAt', new Date(w.closedAt).toLocaleTimeString(getLang(), { hour: '2-digit', minute: '2-digit' }));
+}
+
+/** Settings > Profile > Language: the app's own language, and EEM's language inside Eden. */
+function initLanguages() {
+  const app = $('#setAppLang');
+  const eden = $('#setEdenLang');
+  if (app) {
+    app.replaceChildren();
+    for (const l of LANGS) { const o = el('option', '', langName(l)); o.value = l; app.appendChild(o); }
+    app.value = getLang();
+    app.addEventListener('change', () => {
+      try { localStorage.setItem('eem.lang', app.value); } catch (_) { /* this session only */ }
+      location.reload();
+    });
+  }
+  if (!eden) return;
+  api('/api/settings').then((s) => {
+    const langs = (s && Array.isArray(s.edenLangs)) ? s.edenLangs : [];
+    for (const l of langs) { const o = el('option', '', langName(l)); o.value = l; eden.appendChild(o); }
+    eden.value = (s && typeof s.edenLang === 'string') ? s.edenLang : '';
+  }).catch(() => { /* default: follow the game */ });
+  eden.addEventListener('change', () => { eden.disabled = true; saveLaunchSetting({ edenLang: eden.value }, eden); });
+}
+
+function initGameStrip() {
+  const lv = $('#setLaunchVia');
+  const ec = $('#setEemCopy');
+  const ra = $('#setRestoreOnArmaExit');
+  api('/api/settings').then((s) => {
+    if (s && s.launchVia && lv) lv.value = s.launchVia;
+    if (s && s.eemCopy && ec) ec.value = s.eemCopy;
+    if (s && ra) ra.checked = s.restoreOnArmaExit !== false;
+  }).catch(() => { /* defaults stay */ });
+  if (ra) ra.addEventListener('change', () => { ra.disabled = true; saveLaunchSetting({ restoreOnArmaExit: !!ra.checked }, ra); });
+  const ok = $('#btnArmaClosedOk');
+  if (ok) ok.addEventListener('click', () => { state.armaClosedSeen = state.armaWatchSeq; renderArmaClosed(); });
+  loadArmaWatch();
+  every(loadArmaWatch, 3000);
+  if (lv) lv.addEventListener('change', () => { lv.disabled = true; saveLaunchSetting({ launchVia: lv.value }, lv); });
+  if (ec) ec.addEventListener('change', () => { ec.disabled = true; saveLaunchSetting({ eemCopy: ec.value }, ec); });
+  const rj = $('#btnRejoinLast');
+  if (rj) rj.addEventListener('click', () => { if (state.rejoin) joinRecent(state.rejoin); });
+  const gm = $('#btnGetMod');
+  if (gm) gm.addEventListener('click', async () => {
+    let r = null;
+    try { r = await post('/api/workshop/open', {}); } catch (e) { toast(t('launcher.openFailed', e.message), 'err'); return; }
+    if (!r || !r.ok) toast(t('launcher.gs.getModNone'), 'err');
+  });
+  const inv = $('#btnHostInvite');
+  if (inv) inv.addEventListener('click', async () => { await copyText(inviteText()); });
+  loadGameStrip();
+}
+
+/* Light / dark: follows the system until the user picks one. theme-boot.js
+   applies the saved choice before paint; this button cycles system -> light -> dark. */
+const THEMES = ['system', 'light', 'dark'];
+function getTheme() {
+  try { const v = localStorage.getItem('eem.theme'); return v === 'light' || v === 'dark' ? v : 'system'; } catch (_) { return 'system'; }
+}
+function applyTheme(v) {
+  if (v === 'system') document.documentElement.removeAttribute('data-theme');
+  else document.documentElement.setAttribute('data-theme', v);
+  const b = $('#btnTheme');
+  if (!b) return;
+  const label = t('launcher.theme.' + v);
+  $('#btnThemeTxt').textContent = label;
+  b.setAttribute('aria-label', t('launcher.theme.title') + ': ' + label);
+  b.dataset.theme = v;
+}
+function initThemeToggle() {
+  const b = $('#btnTheme');
+  if (!b) return;
+  applyTheme(getTheme());
+  b.addEventListener('click', () => {
+    const next = THEMES[(THEMES.indexOf(getTheme()) + 1) % THEMES.length];
+    try { if (next === 'system') localStorage.removeItem('eem.theme'); else localStorage.setItem('eem.theme', next); } catch (_) { /* this session only */ }
+    applyTheme(next);
+  });
+}
+
 /* ── wiring ────────────────────────────────────────────────────────── */
 function init() {
   applyI18n(document);
@@ -3058,6 +3325,9 @@ function init() {
     // A reload re-renders every dynamic label in the new language at once.
     location.reload();
   });
+  initThemeToggle();
+  initGameStrip();
+  initLanguages();
   try { state.setTab = localStorage.getItem(SETTAB_KEY) || 'profile'; } catch (_) { state.setTab = 'profile'; }
 
   for (const tab of document.querySelectorAll('.tab')) {
@@ -3194,6 +3464,7 @@ function init() {
   loadLaunch();
   every(loadLobbies, 8000, () => state.view === 'play' || state.view === 'sessions');
   every(loadVersions, 20000);
+  every(loadGameStrip, 5000, () => state.view === 'play');
   every(loadLaunch, 3000, () => state.launchWatch);
   every(() => { if (state.launch) renderLaunch(); }, 5000, () => state.view === 'play');
   // A second early sample, so the latency sparkline in the strip has a line to draw

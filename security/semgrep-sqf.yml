@@ -21,7 +21,7 @@
 #
 # Consequence, stated plainly: these are TEXT rules, not AST rules. They have
 # false positives and they have blind spots. They are a cheap net under the
-# engine autotest, not a replacement for it. See docs/ci-cd.md section 12.
+# engine autotest, not a replacement for it. See docs/SECURITY.md, "SQF text rules".
 #
 # STATUS: this ruleset has NEVER BEEN EXECUTED. Semgrep is not installed
 # locally and this repository has no Git remote, so no CI run has happened.
@@ -40,7 +40,7 @@ rules:
       and test with isNil:
         private _v = get3DENMissionAttribute _attr;
         if (!isNil "_v") then { ... };
-      See docs/REFERENCE.md section 2.2.
+      See AGENTS.md section 4.2.
     paths:
       include: ["addon/"]
     pattern-regex: 'if\s*\([^;\n]*get3DENMissionAttribute'
@@ -55,7 +55,7 @@ rules:
       if ($X select N) is a zero test, not a boolean test. If the argument is a
       flag, compare strictly: _b = (($this select N) isEqualTo true);
       Never pass a flag through select without isEqualTo true.
-      See docs/REFERENCE.md section 2.4 and AGENTS.md section 4.4.
+      See AGENTS.md section 4.4.
     paths:
       include: ["addon/"]
     # No pattern-not-regex: the regex already cannot match the correct form,
@@ -84,7 +84,7 @@ rules:
       sort is a unary operator; the only correct form is
       `_array = _array sort true;`. `sort _array` parses as a call to an
       unknown function and is silently ignored.
-      See docs/REFERENCE.md section 2.1.
+      See AGENTS.md section 4.1.
     paths:
       include: ["addon/"]
     pattern-regex: '(=\s*sort\s+\$?\w)|(^\s*sort\s+\$?\w)'
@@ -107,7 +107,7 @@ rules:
       sleep is not allowed outside a scheduled thread (event handler, UI
       callback, config action) and raises an engine error. Wrap the body in
       `[] spawn { ... }`. Scoped to scripts/ and config.cpp on purpose; see
-      this file's header. See docs/REFERENCE.md section 2.5.
+      this file's header. See AGENTS.md section 4.5.
     paths:
       include:
         - addon/scripts/
@@ -124,7 +124,7 @@ rules:
     message: >-
       SQF and the Arma config parser have no backslash escape. Double the quote
       (`""`) or use single quotes ('...'). In config.cpp a stray backslash stops
-      the entire addon from loading. See docs/REFERENCE.md sections 2.3 and 3.1.
+      the entire addon from loading. See AGENTS.md section 4.3.
     paths:
       include: ["addon/"]
     pattern-regex: '\\"'
@@ -147,7 +147,7 @@ rules:
       `_section set3DENMissionAttribute [class, value]` (binary operator, array
       is the value). An array on the LEFT of the operator, or the unary command
       form set3DENMissionAttribute [section, value], is silently accepted and
-      the attribute is simply not written. See docs/REFERENCE.md section 2.6.
+      the attribute is simply not written. See AGENTS.md section 4.6.
     paths:
       include: ["addon/"]
     pattern-regex: '\[[^\]]*\]\s*set3DENMissionAttribute|^\s*(?:private\s+_\w+\s*=\s*)?set3DENMissionAttribute\s*\['
@@ -165,7 +165,7 @@ rules:
       character in it makes the JSON malformed and the frame is dropped without
       an error. Escape it first:
         format [',"name":"%1"', ([_name] call EEM_fnc_jsonEscape)]
-      See docs/REFERENCE.md section 4.2.
+      See docs/BUILD.md, "JSON on the SQF side".
     paths:
       include: ["addon/"]
     pattern-regex: '"(name|strategy|value|sessionId)"\s*:\s*"%1"'

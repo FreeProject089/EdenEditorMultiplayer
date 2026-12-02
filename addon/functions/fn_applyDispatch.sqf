@@ -30,6 +30,44 @@
         missionNamespace setVariable ["EEM_captureSuspendUntil", diag_tickTime + 0.25];
         true
     };
+    // The same for a waypoint whose create waits for its group (EEM_parkedWps): an edit made
+    // meanwhile was skipped as "entity unresolved" and lost (x./a. attributes are not in the
+    // digest, so no heal brought them back). It is folded into the parked create instead.
+    private _pwl = missionNamespace getVariable ["EEM_parkedWps", []];
+    private _pwi = -1;
+    if ((_type != "entity.create") && {((count _pwl) > 0)}) then {
+        { if (((_x select 0) isEqualTo _uuid) && {((_x select 1) isEqualType createHashMap)}) then { _pwi = _forEachIndex; }; } forEach _pwl;
+    };
+    if (_pwi >= 0) exitWith {
+        private _ppl = (_pwl select _pwi) select 1;
+        if (_type == "entity.delete") then { _pwl deleteAt _pwi; };
+        if (_type == "entity.transform") then {
+            { if (_x in _payload) then { _ppl set [_x, (_payload get _x)]; }; } forEach ["position", "wpIndex"];
+        };
+        if (_type == "entity.type") then {
+            private _pwt = _payload getOrDefault ["waypointType", ""];
+            if ((_pwt isEqualType "") && {(_pwt != "")}) then { _ppl set ["class", _pwt]; };
+        };
+        if (_type == "entity.attribute") then {
+            private _pk = _payload getOrDefault ["key", ""];
+            private _pat = _ppl getOrDefault ["attrs", createHashMap];
+            if (!(_pat isEqualType createHashMap)) then { _pat = createHashMap; };
+            if ((_pk isEqualType "") && {(_pk != "")} && {((_payload getOrDefault ["remove", false]) isEqualTo true)}) then { _pat deleteAt _pk; };
+            if ((_pk isEqualType "") && {(_pk != "")} && {!((_payload getOrDefault ["remove", false]) isEqualTo true)} && {("value" in _payload)}) then { _pat set [_pk, (_payload get "value")]; };
+            _ppl set ["attrs", _pat];
+        };
+        missionNamespace setVariable ["EEM_parkedWps", _pwl];
+        diag_log text format ["[EEM] applyDispatch: %1 for parked waypoint %2 folded into its create", _type, _uuid];
+        true
+    };
+    // Layers and editor comments have their own model (fn_lcCapture / fn_lcApply).
+    if ((_type in ["entity.create", "entity.delete", "entity.transform", "entity.attribute"]) && {_payload isEqualType createHashMap} && {_uuid isEqualType ""}) then {
+        if (([_type, _uuid, _payload] call EEM_fnc_lcApply) isEqualTo true) then { _type = "lc.done"; };
+    };
+    if (_type == "lc.done") exitWith {
+        missionNamespace setVariable ["EEM_captureSuspendUntil", diag_tickTime + 0.25];
+        true
+    };
     switch (_type) do {
         case "entity.create": {
             [_uuid, _payload] call EEM_fnc_applyCreate;

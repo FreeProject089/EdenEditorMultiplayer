@@ -1,6 +1,8 @@
     // Rebuild the Eden mission from a server snapshot: delete everything, then recreate.
     //   [{state, revision[, branch, seq]}] call EEM_fnc_restoreSnapshot
     params ["_snap"];
+    // No local mission.sqm while the deletes and the new content are still arriving (fn_localCopyRun).
+    uiNamespace setVariable ["EEM_lcGraceUntil", diag_tickTime + 30];
     if (!(_snap isEqualType createHashMap)) exitWith {
         diag_log "[EEM] restoreSnapshot: argument is not a snapshot wrapper map, refused";
     };
@@ -34,6 +36,20 @@
             };
             if ((count _del) > 0) then { delete3DENEntities _del; };
         };
+        // Comments (index 7) and layers (index 6) are scalar ids: removed too, or the state's own
+        // would be created a second time beside them (fn_lcApply adopts nothing after the reset).
+        private _lcDel = 0;
+        if ((count _all) > 7) then {
+            if ((_all select 7) isEqualType []) then {
+                { if ((_x isEqualType 0) && {_x >= 0}) then { delete3DENEntities [_x]; _lcDel = _lcDel + 1; }; } forEach (_all select 7);
+            };
+        };
+        if ((count _all) > 6) then {
+            if ((_all select 6) isEqualType []) then {
+                { if ((_x isEqualType 0) && {_x >= 0}) then { remove3DENLayer _x; _lcDel = _lcDel + 1; }; } forEach (_all select 6);
+            };
+        };
+        diag_log text format ["[EEM] restore: %1 layer(s) / comment(s) removed before the rebuild", _lcDel];
     };
     // Reset before recreating: applyCreate registers uuids as it goes, and pre-restore
     // ops no longer describe this mission. "restore" keeps the inbox, which already holds
@@ -48,7 +64,13 @@
         {
             private _uuid = _x;
             private _rec = _y;
-            if ((_rec isEqualType createHashMap) && {!((_rec getOrDefault ["deleted", false]))}) then {
+            // Layers and editor comments (class "") have their own apply (fn_lcApply).
+            private _lcK = "";
+            if (_rec isEqualType createHashMap) then { _lcK = _rec getOrDefault ["kind", ""]; };
+            if ((_lcK in ["Layer", "Comment"]) && {!((_rec getOrDefault ["deleted", false]) isEqualTo true)}) then {
+                ["entity.create", _uuid, createHashMapFromArray [["kind", _lcK], ["class", ""], ["position", _rec getOrDefault ["position", [0, 0, 0]]], ["attrs", _rec getOrDefault ["attrs", createHashMap]]]] call EEM_fnc_lcApply;
+            };
+            if ((_rec isEqualType createHashMap) && {!(_lcK in ["Layer", "Comment"])} && {!((_rec getOrDefault ["deleted", false]))}) then {
                 private _cls = _rec getOrDefault ["class", ""];
                 if ((_cls isEqualType "") && {_cls != ""}) then {
                     private _cp = createHashMapFromArray [
@@ -97,6 +119,8 @@
         } forEach _miss;
     };
     missionNamespace setVariable ["EEM_baseline", call EEM_fnc_snapshotLocal];
+    // Layers and comments left from before the restore become the baseline (not re-sent).
+    ["rebase"] call EEM_fnc_lcCapture;
     call EEM_fnc_connRebase;
     missionNamespace setVariable ["EEM_rebaselinePending", false];
     missionNamespace setVariable ["EEM_applyDepth", (missionNamespace getVariable ["EEM_applyDepth", 0]) - 1];

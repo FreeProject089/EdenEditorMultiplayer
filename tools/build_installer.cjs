@@ -93,7 +93,10 @@ function main() {
   }
   copyDir(modSrc, path.join(payload, 'build', '@EEM'));
   for (const f of fs.readdirSync(path.join(payload, 'build', '@EEM'), { recursive: true })) {
-    if (/\.(pem|bikey|bisign|biprivatekey|log)$/i.test(String(f)) || /admin\.token$/.test(String(f))) fail('forbidden file in the mod folder: ' + f);
+    // The signed copy is the Workshop one (tools/workshop.cjs). Installers and archives ship the mod
+    // without its signature files, like tools/release_all.cjs; a private key or a token is an error.
+    if (/\.(bikey|bisign)$/i.test(String(f))) { fs.rmSync(path.join(payload, 'build', '@EEM', String(f)), { force: true }); continue; }
+    if (/\.(pem|biprivatekey|log)$/i.test(String(f)) || /admin\.token$/.test(String(f))) fail('forbidden file in the mod folder: ' + f);
   }
   fs.mkdirSync(path.join(payload, 'docs'), { recursive: true });
   for (const f of fs.readdirSync(path.join(root, 'docs'))) if (f.endsWith('.md')) fs.copyFileSync(path.join(root, 'docs', f), path.join(payload, 'docs', f));

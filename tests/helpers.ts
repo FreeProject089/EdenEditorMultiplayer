@@ -132,8 +132,13 @@ class WsClient {
     timeoutMs = timeoutMs || 3000;
     if (this.inbox.length) return Promise.resolve(this.inbox.shift() as WsMessage);
     return new Promise<WsMessage>((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('timeout waiting for frame')), timeoutMs);
-      this.waiters.push({ resolve, reject, timer });
+      // A timed-out waiter leaves the list: left in it, it would take (and lose) the next frame.
+      const w: Waiter = { resolve, reject, timer: setTimeout(() => {
+        const i = this.waiters.indexOf(w);
+        if (i >= 0) this.waiters.splice(i, 1);
+        reject(new Error('timeout waiting for frame'));
+      }, timeoutMs) };
+      this.waiters.push(w);
     });
   }
   // Next frame of a given kind (skips others into inbox handling via predicate loop)

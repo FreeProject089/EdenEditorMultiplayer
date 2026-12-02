@@ -1,6 +1,7 @@
     // Dock command line: runs the same actions as the buttons.   [text] call EEM_fnc_dockCmd
     //   help | connect | disconnect | sessions | invite | leave | who
-    //   host [title] [private]      join <code>
+    //   host [title] [private]      join <code or pasted invite line>
+    //   open <session|people|git|snapshots|you>  (fn_menuOpen)   howto
     //   mine                        merge [from [into]]
     //   branch list|new <n>|switch <n>|merge <from> [into]|delete <n>
     //   save [label] | restore [rev] | versions | undo | redo | resync | verify | backup | sqm | export
@@ -20,7 +21,7 @@
     diag_log text format ["[EEM] dockCmd: %1", _c];
     switch (_c) do {
         case "help": {
-            _t = "Commands: connect, disconnect, sessions, host [title], join <code>, invite, leave, who, mine, merge, branch new|switch|merge|delete|list, save [label], restore [rev], undo, redo, resync, verify, backup, sqm, name <text>, server <url>, peers, active, toasts, app, local, console, about";
+            _t = ["cmd.help"] call EEM_fnc_tr;
             [_t] call EEM_fnc_dockNote;
         };
         case "connect": { ["connect"] call EEM_fnc_dockAct; };
@@ -39,11 +40,15 @@
                 };
             };
             _a = createHashMapFromArray [["title", _arg], ["visibility", _t]];
-            [ "lobby.create", _a, "Creating the session..." ] call EEM_fnc_dockCall;
+            [ "lobby.create", _a, (["cmd.creatingSession"] call EEM_fnc_tr) ] call EEM_fnc_dockCall;
         };
-        case "join": {
-            _a = createHashMapFromArray [["code", _arg]];
-            [ "lobby.join", _a, "Joining..." ] call EEM_fnc_dockCall;
+        // Same flow as Join by invite: a bare code or the whole invite line.
+        case "join": { [_arg] call EEM_fnc_dockJoinInvite; };
+        case "open": { [toLower _arg] call EEM_fnc_menuOpen; };
+        case "howto": { ["help"] call EEM_fnc_dockAct; };
+        // lang auto | en | fr  (the language of the EEM interface)
+        case "lang": {
+            if (_arg == "") then { [(["cmd.lang"] call EEM_fnc_tr)] call EEM_fnc_dockNote; } else { ["lang", toLower _arg] call EEM_fnc_dockAct; };
         };
         case "mine": { ["mine"] call EEM_fnc_dockAct; };
         case "merge": {
@@ -62,15 +67,15 @@
             if (_sub == "list") then { ["tab2"] call EEM_fnc_dockAct; };
             if (_sub == "new") then {
                 _a = createHashMapFromArray [["name", (_rest param [1, ""])]];
-                [ "branch.create", _a, "Creating the branch..." ] call EEM_fnc_dockCall;
+                [ "branch.create", _a, (["cmd.creatingBranch"] call EEM_fnc_tr) ] call EEM_fnc_dockCall;
             };
             if (_sub == "switch") then {
                 _a = createHashMapFromArray [["name", (_rest param [1, ""])]];
-                [ "branch.switch", _a, "Switching: the mission is rebuilt from that branch" ] call EEM_fnc_dockCall;
+                [ "branch.switch", _a, (["cmd.switching"] call EEM_fnc_tr) ] call EEM_fnc_dockCall;
             };
             if (_sub == "delete") then {
                 _a = createHashMapFromArray [["name", (_rest param [1, ""])]];
-                [ "branch.delete", _a, "Deleting the branch..." ] call EEM_fnc_dockCall;
+                [ "branch.delete", _a, (["cmd.deleting"] call EEM_fnc_tr) ] call EEM_fnc_dockCall;
             };
             if (_sub == "merge") then {
                 [(_rest param [1, ""]), (_rest param [2, "main"]), "fail"] call EEM_fnc_dockMerge;
@@ -78,18 +83,20 @@
         };
         case "save": {
             _a = createHashMapFromArray [["label", _arg]];
-            [ "snapshot.save", _a, "Saving the version..." ] call EEM_fnc_dockCall;
+            [ "snapshot.save", _a, (["cmd.saving"] call EEM_fnc_tr) ] call EEM_fnc_dockCall;
         };
         case "restore": {
             _a = createHashMapFromArray [["rev", (parseNumber _arg)]];
             if (_arg == "") then { _a = createHashMapFromArray [["rev", -1]]; };
-            [ "snapshot.restore", _a, "Restoring: the mission is rebuilt from that version" ] call EEM_fnc_dockCall;
+            [ "snapshot.restore", _a, (["cmd.restoring"] call EEM_fnc_tr) ] call EEM_fnc_dockCall;
         };
         case "versions": { ["tab3"] call EEM_fnc_dockAct; };
         case "undo": { ["undo"] call EEM_fnc_dockAct; };
         case "redo": { ["redo"] call EEM_fnc_dockAct; };
         case "resync": { ["resync"] call EEM_fnc_dockAct; };
         case "verify": { ["verify"] call EEM_fnc_dockAct; };
+        // Host only (the server refuses anyone else): "codesync on" / "codesync off".
+        case "codesync": { [((toLower _arg) == "on")] call EEM_fnc_codeSyncSet; };
         case "backup": { ["backup"] call EEM_fnc_dockAct; };
         case "sqm": { ["saveDisk"] call EEM_fnc_dockAct; };
         case "export": { ["exportHistory"] call EEM_fnc_dockAct; };
@@ -103,7 +110,7 @@
         case "console": { ["console"] call EEM_fnc_dockAct; };
         case "about": { ["about"] call EEM_fnc_dockAct; };
         default {
-            _t = format ["Unknown command %1. Type help", _c];
+            _t = ["cmd.unknown", _c] call EEM_fnc_tr;
             [_t, 1] call EEM_fnc_dockNote;
         };
     };

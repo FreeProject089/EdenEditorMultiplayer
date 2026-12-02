@@ -71,6 +71,12 @@
         uiNamespace setVariable ["EEM_intentStage", "done"];
         diag_log "[EEM] intentApply: role=solo, Eden only: no session requested";
     };
+    if (_role == "server") exitWith {
+        uiNamespace setVariable ["EEM_worldSwitchTries", 0];
+        ["apply"] call EEM_fnc_intentRequest;
+        uiNamespace setVariable ["EEM_intentStage", "done"];
+        diag_log "[EEM] intentApply: role=server, server config applied";
+    };
     uiNamespace setVariable ["EEM_intentStage", "wait-socket"];
     diag_log text format ["[EEM] intentApply: start role=%1 server=%2", _role, _url];
     private _t0 = diag_tickTime;

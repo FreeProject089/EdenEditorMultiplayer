@@ -2,7 +2,12 @@
     // editing still works. A missing extension yields [] or "", never assume select 0.
     //   [ext, function, args] call EEM_fnc_extCall  ->  raw result
     params ["_ext", "_fn", "_args"];
-    private _res = _ext callExtension [_fn, _args];
+    // Autotest only (fn_autotest sets EEM_atDrySendAt): a "send" is recorded below and answered
+    // "ok" without reaching the extension, for at most 10 minutes after the autotest started.
+    private _dryAt = missionNamespace getVariable ["EEM_atDrySendAt", -1];
+    private _dry = (_fn == "send") && {(_dryAt isEqualType 0)} && {(_dryAt >= 0)} && {((diag_tickTime - _dryAt) < 600)};
+    private _res = ["ok", 0, 0];
+    if (!_dry) then { _res = _ext callExtension [_fn, _args]; };
     // The last frames sent, kept so the autotest can prove an action really sent something.
     private _sent0 = "";
     if ((_args isEqualType []) && {(count _args) > 0}) then { _sent0 = _args select 0; };

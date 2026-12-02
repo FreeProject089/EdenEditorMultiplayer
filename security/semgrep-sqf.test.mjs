@@ -199,7 +199,7 @@ t('silent on a literal section', () => {
 });
 
 // ---------------------------------------------------------------------------
-console.log('6. raw interpolation into a JSON body (REFERENCE 4.2)');
+console.log('6. raw interpolation into a JSON body (docs/BUILD.md, JSON)');
 t('fires on the shipped bug', () => {
   const bad = "    private _body = format [',\"name\":\"%1\"', _name];";
   assert(hits('eem-sqf-raw-interp-into-json', bad), 'did not match the unescaped form');
@@ -248,7 +248,7 @@ t('every rule has an id, a severity and a path scope', () => {
   }
 });
 t('the addon is not excluded from SAST', () => {
-  // The gap documented in docs/ci-cd.md section 12 is closed, so make it a
+  // The old gap (addon/ excluded from SAST, docs/SECURITY.md) is closed, so make it a
   // test: if someone excludes addon/, the gap silently reopens.
   const excluded = fs
     .readFileSync(path.join(here, '..', '.semgrepignore'), 'utf-8')

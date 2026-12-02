@@ -8,7 +8,7 @@
     if (isNil "_lid") exitWith { "" };
     if (!(_lid isEqualType 0)) exitWith { "" };
     if (_lid < 0) exitWith { "" };
-    private _nm = _lid get3DENAttribute "name";
+    private _nm = _lid get3DENAttribute "Name";
     if (isNil "_nm") exitWith { "" };
     if (!(_nm isEqualType [])) exitWith { "" };
     if ((count _nm) == 0) exitWith { "" };

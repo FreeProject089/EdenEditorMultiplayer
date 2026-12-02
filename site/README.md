@@ -47,8 +47,15 @@ Set `EEM_E2E_BROWSER` to a browser executable if none is found.
 
 ## Look, language and cache
 
-- Styles: `css/site2.css` (every page) and `css/docs2.css` (docs). Look = the sobre-ui skill: neutral palette, one amber accent defined for light and dark, system font, no gradient, no glow. Scripts: `js/theme-boot.js` (theme and stored language, applied before the first render, external because the CSP forbids inline scripts) and `js/site3.js` (language, theme, menu state, reveal, lightbox, gallery filter, architecture panel, "Join without a tunnel").
-- `/css/*` and `/js/*` are cached for a year without hashes: a changed file needs a new name (this is why the files carry the `2`).
+- Styles: `css/site2.css` (every page) and `css/docs.<hash>.css` (docs). Look = the sobre-ui skill: neutral palette, one amber accent defined for light and dark, system font, no gradient, no glow. Scripts: `js/theme-boot.js` (theme and stored language, applied before the first render, external because the CSP forbids inline scripts) and `js/site4.js` (language, theme, menu state, reveal, lightbox, gallery filter, architecture panel, "Join without a tunnel").
+- `/css/*` and `/js/*` are cached for a year: a changed file needs a new name (this is why the files carry the `2`). The docs CSS and JS are
+  written from `tools/site_docs/` as `css/docs.<hash>.css`, `js/docs.<hash>.js` and `js/docs-boot.<hash>.js` by the build, which removes the
+  older hashes; edit the sources there, never the hashed files.
+- Docs: `docs/<NAME>.html` (English) and `docs/<NAME>.fr.html` (French, when `docs/<NAME>.fr.md` exists). The EN / FR switch goes to
+  the other version of the page; a page that exists in one language stays and shows a "not translated yet" line in French. Retired
+  pages (`TESTERS`, `INSTALLERS`, `DEDICATED`, `SERVER`, `COMMANDS`, `CAPACITY`) are redirect stubs. Search is `docs/search.json`, built
+  at the same time, read in the browser ("/" or Ctrl+K). Navigation, groups and descriptions: `DOC_GROUPS` and `META` in
+  `tools/build_site_docs.cjs`.
 - Language: English is the default. French is used only after a click on the FR button, stored under `eem-site-lang2` (the old `eem-site-lang` key is ignored). `navigator.language` is never read.
 - `data/server.json` (`{ "publicServerUrl": "" }`) feeds the optional "Join without a tunnel" block; empty = hidden.
 - `js/topo.js` is no longer loaded by any page.

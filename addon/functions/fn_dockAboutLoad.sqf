@@ -4,7 +4,7 @@
     private _v = getText (configFile >> "CfgPatches" >> "EEM" >> "versionStr");
     if (_v == "") then { _v = "?"; };
     private _line = "";
-    _line = format ["Version %1 - Early Access", _v];
+    _line = ["about.version", _v] call EEM_fnc_tr;
     private _c = _d displayCtrl 313954;
     if (!isNull _c) then { _c ctrlSetText _line; };
     diag_log text format ["[EEM] dockAboutLoad: %1", _line];

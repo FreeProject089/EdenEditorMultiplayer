@@ -28,6 +28,10 @@
         diag_log text format ["[EEM] heal: rate-limited, last heal %1 s ago (min 30)", _since];
         false
     };
+    if (call EEM_fnc_missionHold) exitWith {
+        diag_log "[EEM] heal: skipped, the mission changed and the player has not answered yet";
+        false
+    };
     if ((missionNamespace getVariable ["EEM_applyDepth", 0]) > 0) exitWith {
         diag_log "[EEM] heal: skipped, an apply is in progress";
         false

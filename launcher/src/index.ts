@@ -30,6 +30,31 @@ const log = require('./logging.ts');
 const winfw: { check(port: number, exe: string): Promise<'allowed' | 'blocked' | 'absent' | 'unknown'>; openUi(): boolean } = require('./winfw.ts');
 const tunnelMod: { create(o: Record<string, unknown>): { status(): Promise<Record<string, unknown>>; startDownload(): { ok: boolean; error?: string }; start(port: number): Promise<{ ok: boolean; error?: string; detail?: string }>; stop(): boolean; isRunning(): boolean } } = require('./tunnel.ts');
 const fs = require('fs');
+// Steam first: Steam roots, the Workshop copy of EEM, and the Steam launch (launcher/src/steam.ts).
+const steamMod: {
+  workshopId(env?: Record<string, string | undefined>): string; workshopUrl(id: string): string; steamRootsFromRegistry(): string[]; steamExe(roots: string[]): string; steamArma(roots: string[]): string;
+  chooseEem(o: { steamRoots: string[]; armaDir: string; eemFolder: string; bundledPbo: string; id?: string; prefer?: string }): EemChoice;
+  steamRunning(): boolean; launchPlan(o: { mode: string; steamExe: string; second: boolean; blocked: boolean; foreign?: boolean }): { via: 'steam' | 'direct'; why: string }; steamArgs(argv: string[]): string[];
+} = require('./steam.ts');
+type EemCopyInfo = { kind: 'workshop' | 'local' | 'bundled'; dir: string; pbo: string; hasDll: boolean; version: string; hash: string; signed: boolean };
+type EemChoice = { chosen: EemCopyInfo | null; reason: string; copies: EemCopyInfo[]; mismatch: string };
+type ModViewT = { kind: string; dir: string; version: string; installed: boolean; outdated: boolean; newer: { version: string; source: string; path: string } | null; differs: boolean; unused: { dir: string; version: string } | null };
+const verMod: {
+  cmpVersion(a: unknown, b: unknown): number | null; isNewer(a: unknown, b: unknown): boolean;
+  modView(o: { choice: EemChoice | null; local: { installed: boolean; outdated: boolean; pboInstalled: boolean; extensionInstalled: boolean; extensionOutdated: boolean }; localDir: string; localVersion: string; buildPbo: string; buildVersion: string }): ModViewT;
+} = require('./versions.ts');
+type HostingT = {
+  v: 1; owner: 'app' | 'game' | ''; pid: number;
+  server: { state: 'stopped' | 'starting' | 'running'; port: number; lanAddrs: string[]; tokenFile: string };
+  tunnel: { state: 'stopped' | 'starting' | 'up' | 'failed'; url: string; error: string };
+  shared: { url: string }; mode: 'lan' | 'tunnel' | 'shared' | ''; session: { id: string; code: string; title: string }; updatedAt: number;
+};
+const hostingMod: {
+  create(o: { dir: string; alive?: (pid: number) => boolean; answers?: (port: number) => Promise<boolean> }): {
+    file: string; read(): HostingT; live(): Promise<HostingT & { stale: boolean }>; update(fn: (h: HostingT) => void): HostingT; invite(h?: HostingT): string[];
+  };
+  invite(h: HostingT): string[]; cleanWsUrl(x: unknown): string;
+} = require('./hosting.ts');
 const { spawn }: { spawn: typeof import('child_process').spawn } = require('child_process');
 const mods: {
   describe(dataDir: string, armaDir: string, eemFolder: string, more?: { steamRoots?: string[]; launcherDir?: string | null }): {
@@ -75,7 +100,7 @@ interface LauncherModState {
 }
 
 /** Launcher build version, independent from the addon and the server versions. */
-const LAUNCHER_VERSION = '0.5.0';
+const LAUNCHER_VERSION = '0.6.0';
 /** Changes on every process start: a page whose build differs from the process serving it reloads. */
 const UI_BUILD = LAUNCHER_VERSION + '-' + Date.now().toString(36);
 
@@ -134,6 +159,14 @@ eports. */
   startupMs?: number;
   /** Is arma3_x64.exe already running? Tests inject; production asks the OS. */
   isArmaRunning?: () => boolean;
+  /** How often the "Arma closed" watch looks at the game, ms (0 = never). Default 3000. */
+  armaWatchMs?: number;
+  /** Folder of hosting.json (one server per PC, shared with the game). Default %LOCALAPPDATA%\EEM; tests use a temp dir. */
+  hostingDir?: string;
+  /** Is this pid alive? Tests inject (a stale hosting.json names a dead pid). */
+  isPidAlive?: (pid: number) => boolean;
+  /** Can this app bind the port? Tests inject (a foreign process holding it). Production tries to listen. */
+  portFree?: (port: number) => Promise<boolean>;
   /** Network interfaces for the "address to share" list. Tests inject. */
   netInterfaces?: () => Record<string, { address: string; family: string | number; internal: boolean }[] | undefined>;
   /** How long to wait for the managed LAN server to answer /health, ms. */
@@ -144,6 +177,8 @@ eports. */
   launchTimeoutMs?: number;
   /** Brings the Arma window to the front (best effort). Tests inject; production uses PowerShell on Windows. */
   focusArma?: (pid: number) => void;
+  /** Steam: roots (fake trees in tests), steam.exe, is Steam running, the Workshop item id. Production reads the registry. */
+  steam?: { roots?: string[]; exe?: string; running?: () => boolean; workshopId?: string };
 }
 
 const DEFAULT_ARMA = 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Arma 3\\arma3_x64.exe';
@@ -261,7 +296,12 @@ type NetMode = 'local' | 'lan' | 'remote';
 /** A saved server (Servers list in settings). `url` keeps the scheme the user typed: ws, wss, http or https. */
 interface ServerFav { id: string; name: string; url: string }
 const MAX_FAVS = 50;
-interface LauncherSettings { armaDir?: string; armaPrompted?: boolean; firewallPrompted?: boolean; autoEden: boolean; edenDirect: boolean; edenWorld: string; windowed: boolean; netMode: NetMode; remoteUrl: string; lanPort: number; servers: ServerFav[]; activeServer: string; publicServerUrl: string }
+interface LauncherSettings { armaDir?: string; armaPrompted?: boolean; firewallPrompted?: boolean; autoEden: boolean; edenDirect: boolean; edenWorld: string; windowed: boolean; netMode: NetMode; remoteUrl: string; lanPort: number; servers: ServerFav[]; activeServer: string; publicServerUrl: string; launchVia: LaunchVia; eemCopy: EemPref; edenLang: string; restoreOnArmaExit: boolean }
+type LaunchVia = 'auto' | 'steam' | 'direct';
+type EemPref = 'auto' | 'local';
+/** Languages EEM speaks inside Eden (the addon's string table). '' = follow the game. Adding one = one entry here
+ *  plus its table in i18n/strings.json. Sent as `lang` in every launch intent (AGENTS.md 4.25). */
+const EDEN_LANGS = ['en', 'fr'];
 
 /** A favourite's URL: ws/wss/http/https (scheme optional = http), no credentials. '' when refused. */
 function cleanFavUrl(raw: unknown): string {
@@ -381,7 +421,9 @@ const FLAG_CANON: Record<string, string> = {
   '-enableht': '-enableHT', '-hugepages': '-hugePages'
 };
 const WORLD_RE = /^-world=[A-Za-z0-9_]{1,40}$/;
-const DEFAULT_LAN_PORT = 8091;
+// One EEM server per PC (hosting.ts): the app's LAN mode and the game's Host use the same port and attach to
+// whichever is running. 8091 used to be the app's, so the two started side by side with different data.
+const DEFAULT_LAN_PORT = 8090;
 /** Managed children to stop when the launcher process ends (one listener, many launchers in tests). */
 const cleanups = new Set<() => unknown>();
 process.on('exit', () => { for (const f of cleanups) { try { f(); } catch (_) { /* best effort */ } } });
@@ -467,17 +509,25 @@ function createLauncher(opts?: LauncherOpts): {
   // ---- persisted settings --------------------------------------------------
   const settingsFile = (): string => path.join(config.dataDir, 'launcher-settings.json');
   function readSettings(): LauncherSettings {
-    const out: LauncherSettings = { autoEden: true, edenDirect: false, edenWorld: '', windowed: false, netMode: 'local', remoteUrl: '', lanPort: DEFAULT_LAN_PORT, servers: [], activeServer: '', publicServerUrl: '' };
+    const out: LauncherSettings = { autoEden: false, edenDirect: false, edenWorld: '', windowed: false, netMode: 'local', remoteUrl: '', lanPort: DEFAULT_LAN_PORT, servers: [], activeServer: '', publicServerUrl: '', launchVia: 'auto', eemCopy: 'auto', edenLang: '', restoreOnArmaExit: true };
     try {
       const j = JSON.parse(fs.readFileSync(settingsFile(), 'utf8')) as Record<string, unknown>;
+      // Settings schema: 1 wrote autoEden:true as the old default, 2 honours the stored choice.
+      // An old file is migrated once so "Open Eden at start" really starts off for everyone.
+      const settingsV = typeof j.v === 'number' ? j.v : 1;
       if (typeof j.armaDir === 'string') out.armaDir = j.armaDir;
       if (j.armaPrompted === true) out.armaPrompted = true;
       if (j.firewallPrompted === true) out.firewallPrompted = true;
-      if (j.autoEden === false) out.autoEden = false;
+      if (settingsV >= 2 && j.autoEden === true) out.autoEden = true;
       // "Start directly in Eden": solo Play goes straight into the editor. OFF unless the person asked.
       if (j.edenDirect === true) out.edenDirect = true;
       if (typeof j.edenWorld === 'string' && /^[A-Za-z0-9_]{1,40}$/.test(j.edenWorld)) out.edenWorld = j.edenWorld;
       if (j.windowed === true) out.windowed = true;
+      if (j.launchVia === 'steam' || j.launchVia === 'direct') out.launchVia = j.launchVia;
+      if (j.eemCopy === 'local') out.eemCopy = 'local';
+      // Bring the app window back when the Arma it follows exits: ON unless the person turned it off.
+      if (j.restoreOnArmaExit === false) out.restoreOnArmaExit = false;
+      if (typeof j.edenLang === 'string' && EDEN_LANGS.includes(j.edenLang)) out.edenLang = j.edenLang;
       if (j.netMode === 'lan' || j.netMode === 'remote') out.netMode = j.netMode;
       if (typeof j.remoteUrl === 'string') out.remoteUrl = j.remoteUrl;
       if (typeof j.publicServerUrl === 'string') out.publicServerUrl = cleanPublicUrl(j.publicServerUrl);
@@ -501,7 +551,7 @@ function createLauncher(opts?: LauncherOpts): {
       const next = Object.assign(readSettings(), patch);
       fs.mkdirSync(config.dataDir, { recursive: true });
       const tmp = settingsFile() + '.tmp';
-      fs.writeFileSync(tmp, JSON.stringify({ v: 1, armaDir: next.armaDir, armaPrompted: next.armaPrompted, firewallPrompted: next.firewallPrompted, autoEden: next.autoEden, edenDirect: next.edenDirect, edenWorld: next.edenWorld, windowed: next.windowed, netMode: next.netMode, remoteUrl: next.remoteUrl, lanPort: next.lanPort, servers: next.servers, activeServer: next.activeServer, publicServerUrl: next.publicServerUrl }, null, 2));
+      fs.writeFileSync(tmp, JSON.stringify({ v: 2, armaDir: next.armaDir, armaPrompted: next.armaPrompted, firewallPrompted: next.firewallPrompted, autoEden: next.autoEden, edenDirect: next.edenDirect, edenWorld: next.edenWorld, windowed: next.windowed, netMode: next.netMode, remoteUrl: next.remoteUrl, lanPort: next.lanPort, servers: next.servers, activeServer: next.activeServer, publicServerUrl: next.publicServerUrl, launchVia: next.launchVia, eemCopy: next.eemCopy, edenLang: next.edenLang, restoreOnArmaExit: next.restoreOnArmaExit }, null, 2));
       fs.renameSync(tmp, settingsFile());
       return { ok: true };
     } catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
@@ -584,8 +634,36 @@ function createLauncher(opts?: LauncherOpts): {
     return inst.validModName(config.modPath) ? config.modPath : '@EEM';
   }
   const repoRoot = path.resolve(__dirname, '..', '..');
-  const srcPbo = path.join(repoRoot, 'build', '@EEM', 'addons', 'eem.pbo');
+  // Source PBO: dev/build output, bundled app, or the Workshop mod root (bin/../addons/eem.pbo).
+  // Steam Publisher forbids PBOs outside root addons/, so the Workshop bundle may not carry the
+  // duplicate under bin/build/@EEM; the mod at the workshop root is the source of truth then.
+  const srcPboCandidates = [
+    path.join(repoRoot, 'build', '@EEM', 'addons', 'eem.pbo'),
+    path.join(repoRoot, '..', 'addons', 'eem.pbo'),
+    path.join(repoRoot, '..', '..', 'addons', 'eem.pbo')
+  ];
+  const srcPbo = srcPboCandidates.find((p) => fs.existsSync(p)) || srcPboCandidates[0];
   const srcDll: string = inst.srcDllFor(srcPbo);
+
+  // ---- Steam: where Steam is, which EEM copy the game loads, how the game is started ----------------
+  let steamRootsCache: string[] | null = null;
+  function steamRoots(): string[] {
+    if (o.steam) return (o.steam.roots || []).slice();
+    if (process.env.EEM_MOD_SOURCES === 'none') return [];
+    if (!steamRootsCache) steamRootsCache = steamMod.steamRootsFromRegistry();
+    return steamRootsCache;
+  }
+  function steamExePath(): string { return o.steam && o.steam.exe !== undefined ? o.steam.exe : steamMod.steamExe(steamRoots()); }
+  function steamIsRunning(): boolean {
+    if (o.steam) return o.steam.running ? o.steam.running() : false;
+    if (process.env.EEM_MOD_SOURCES === 'none') return false;
+    return steamMod.steamRunning();
+  }
+  function wsId(): string { return o.steam && o.steam.workshopId !== undefined ? o.steam.workshopId : steamMod.workshopId(); }
+  /** Which EEM copy the game loads (Workshop first), and why, for the UI and for Play. */
+  function eemChoice(armaDir: string): EemChoice {
+    return steamMod.chooseEem({ steamRoots: steamRoots(), armaDir, eemFolder: eemFolder(), bundledPbo: srcPbo, id: wsId(), prefer: readSettings().eemCopy });
+  }
   const docsDir = path.join(repoRoot, 'docs');
 
   // ---- process / shell helpers ---------------------------------------------
@@ -865,6 +943,50 @@ function createLauncher(opts?: LauncherOpts): {
   let lanChild: ChildLike | null = null;
   let lanToken = '';
   let lanStartedPort = 0;
+  /** The server this app uses but does not own (the game's, or one left by an earlier app): attached, never killed. */
+  let lanAttached: { owner: string; port: number; pid: number } | null = null;
+  /** Why the port differs from the setting ("8090 is used by another program"), shown next to the address. */
+  let lanPortNote = '';
+  const hostingStore = hostingMod.create({
+    // EEM_MOD_SOURCES=none is the tests' "never touch the real machine" switch: the file stays in the data dir.
+    dir: o.hostingDir || (process.env.EEM_MOD_SOURCES === 'none' ? path.join(config.dataDir, 'hosting')
+      : path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'EEM')),
+    alive: o.isPidAlive,
+    answers: async (p: number) => (await probeServer('http://127.0.0.1:' + p)).ok
+  });
+  /** Can this process listen on the port? Both all interfaces (what the LAN server binds) AND loopback: on Windows a
+   *  0.0.0.0 bind succeeds next to a program holding 127.0.0.1:port, which would then get every local request. */
+  function portFree(port: number): Promise<boolean> {
+    if (o.portFree) return o.portFree(port);
+    const one = (host: string): Promise<boolean> => new Promise((resolve) => {
+      const srv = require('net').createServer();
+      srv.once('error', () => resolve(false));
+      srv.listen(port, host, () => srv.close(() => resolve(true)));
+    });
+    return one('127.0.0.1').then((a) => (a ? one('0.0.0.0') : false));
+  }
+  function lanIps(): string[] {
+    const ifs = o.netInterfaces ? o.netInterfaces() : os.networkInterfaces();
+    const out: string[] = [];
+    for (const name of Object.keys(ifs || {})) for (const a of (ifs[name] || [])) if ((a.family === 'IPv4' || a.family === 4) && !a.internal) out.push(a.address);
+    return out;
+  }
+  /** Record what this app runs in hosting.json (owner app), or clear it. Never fatal: the file is a view. */
+  function publishLan(running: boolean, tokenFile: string): void {
+    try {
+      hostingStore.update((h) => {
+        if (running) {
+          h.owner = 'app'; h.pid = process.pid;
+          h.server = { state: 'running', port: lanStartedPort, lanAddrs: lanIps(), tokenFile };
+          if (!h.mode) h.mode = 'lan';
+        } else if (h.owner === 'app' && h.pid === process.pid) {
+          h.owner = ''; h.pid = 0;
+          h.server = { state: 'stopped', port: 0, lanAddrs: [], tokenFile: '' };
+          h.tunnel = { state: 'stopped', url: '', error: '' };
+        }
+      });
+    } catch (e) { log.info('launcher.hosting_write_failed', { error: e instanceof Error ? e.message : String(e) }); }
+  }
   /** Last lines the managed server printed (the dashboard shows them). */
   const lanLog: string[] = [];
   const pushLanLog = (chunk: unknown): void => {
@@ -893,8 +1015,13 @@ function createLauncher(opts?: LauncherOpts): {
 
   function applyNetMode(): void {
     const s = readSettings();
-    if (s.netMode === 'lan') config.serverUrl = 'http://127.0.0.1:' + s.lanPort;
+    // The port really in use (ours, or the game's server we attached to), never just the setting: the Play card,
+    // the health check, the share addresses and the launch intent all read config.serverUrl.
+    if (s.netMode === 'lan') config.serverUrl = 'http://127.0.0.1:' + (lanStartedPort || (lanAttached && lanAttached.port) || s.lanPort);
     else if (s.netMode === 'remote' && cleanServerUrl(s.remoteUrl)) config.serverUrl = cleanServerUrl(s.remoteUrl);
+    // "This PC": the server this PC really runs (ours, or the game's we attached to), else the default address.
+    else if (lanChild && lanStartedPort) config.serverUrl = 'http://127.0.0.1:' + lanStartedPort;
+    else if (lanAttached) config.serverUrl = 'http://127.0.0.1:' + lanAttached.port;
     else config.serverUrl = baseServerUrl;
   }
 
@@ -912,8 +1039,8 @@ function createLauncher(opts?: LauncherOpts): {
 
   function lanStatus(): Record<string, unknown> {
     const s = readSettings();
-    const running = !!lanChild;
-    const port = running ? lanStartedPort : s.lanPort;
+    const running = !!lanChild || !!lanAttached;
+    const port = lanChild ? lanStartedPort : lanAttached ? lanAttached.port : s.lanPort;
     // Not forced (a password-less create would then be refused by the server),
     // but never silent: the UI shows these next to the share addresses.
     const warnings: string[] = [];
@@ -925,7 +1052,10 @@ function createLauncher(opts?: LauncherOpts): {
     return {
       warnings,
       mode: s.netMode, running, port, url: 'http://127.0.0.1:' + port,
-      share: lanChild ? lanAddresses(port) : [],
+      share: running ? lanAddresses(port) : [],
+      // Who runs the server this app uses: 'app' (this one), 'game' (the game's Host, attached), 'other' (an EEM
+      // already on the port), '' (none). portNote says why the port is not the one in the settings.
+      owner: lanChild ? 'app' : lanAttached ? lanAttached.owner : '', configuredPort: s.lanPort, portNote: lanPortNote,
       // The program Windows will name in its "Allow access" dialog (node.exe in the app, EEM.exe in a single executable).
       firewallExe: path.basename(process.execPath),
       remoteUrl: s.remoteUrl, serverUrl: config.serverUrl, autoEden: s.autoEden, edenDirect: s.edenDirect, edenWorld: s.edenWorld, windowed: s.windowed, activeServer: s.activeServer,
@@ -970,12 +1100,21 @@ function createLauncher(opts?: LauncherOpts): {
 
   function stopLan(): boolean {
     const c = lanChild;
+    const wasAttached = !!lanAttached;
     lanChild = null;
     lanStartedPort = 0;
-    if (!c) return false;
+    lanAttached = null; // an attached server is someone else's: detach, never kill
+    lanPortNote = '';
+    if (!c) return wasAttached;
     try { if (typeof c.kill === 'function') c.kill(); } catch (_) { /* already gone */ }
+    publishLan(false, '');
     log.info('launcher.lan_stopped', {});
     return true;
+  }
+  /** Read the token of a server we attach to from the file its owner names (never from hosting.json itself). */
+  function adoptToken(file: string): void {
+    if (!file || !/[\\/](admin|local-server)\.token$/i.test(file)) return;
+    try { const t = fs.readFileSync(file, 'utf8').trim(); if (/^[0-9A-Za-z_-]{12,128}$/.test(t)) config.adminToken = t; } catch (_) { /* keep ours */ }
   }
   cleanups.add(stopLan);
 
@@ -1004,30 +1143,85 @@ function createLauncher(opts?: LauncherOpts): {
     const s = readSettings();
     if (s.netMode === 'remote') return { ok: false, error: 'remote-mode' };
     // The port the running managed server listens on, not the setting it may have been started under.
-    let port = (lanChild && lanStartedPort) ? lanStartedPort : s.lanPort;
+    let port = (lanChild && lanStartedPort) ? lanStartedPort : lanAttached ? lanAttached.port : s.lanPort;
     if (s.netMode !== 'lan') { try { port = Number(new URL(config.serverUrl).port); } catch (_) { port = 0; } }
     if (!Number.isInteger(port) || port < 1 || port > 65535) return { ok: false, error: 'no-local-server' };
     return { ok: true, port };
   }
   async function tunnelView(): Promise<Record<string, unknown>> {
     const v = await tunnelCtl.status();
+    // hosting.json: what we run is published; what the game runs is shown (the panel and the app are two views).
+    let owner = tunnelCtl.isRunning() ? 'app' : '';
+    try {
+      const h = await hostingStore.live();
+      if (owner === 'app') {
+        const want = { state: v.state === 'up' ? 'up' : 'starting', url: String(v.address || '') };
+        if (h.owner === 'app' && h.pid === process.pid && (h.tunnel.state !== want.state || h.tunnel.url !== want.url)) {
+          hostingStore.update((x) => { x.tunnel = { state: want.state as 'up' | 'starting', url: want.url, error: '' }; if (want.state === 'up') x.mode = 'tunnel'; });
+        }
+      } else if (h.owner && h.owner !== 'app' && h.tunnel.state !== 'stopped') {
+        owner = h.owner;
+        Object.assign(v, { state: h.tunnel.state === 'up' ? 'up' : h.tunnel.state, address: h.tunnel.url });
+      } else if (h.owner === 'app' && h.pid === process.pid && h.tunnel.state !== 'stopped') {
+        hostingStore.update((x) => { x.tunnel = { state: 'stopped', url: '', error: '' }; }); // ours ended
+      }
+    } catch (_) { /* the file is a view */ }
     const warnings: string[] = [];
     const tp = tunnelPort();
     if (v.state === 'up' && tp.ok) {
       const info = await probeInfo('http://127.0.0.1:' + tp.port);
       if (info.ok === true && info.requirePassword === false) warnings.push('no-password: anyone with this address can join a session that has no password');
     }
-    return Object.assign(v, { port: tp.ok ? tp.port : 0, portError: tp.ok ? '' : tp.error, warnings });
+    return Object.assign(v, { port: tp.ok ? tp.port : 0, portError: tp.ok ? '' : tp.error, warnings, owner });
   }
 
-  /** Start the bundled EEM server as a managed child, bound to the LAN. */
-  async function startLan(): Promise<{ ok: boolean; error?: string; detail?: string }> {
-    const port = readSettings().lanPort;
-    // A child already running (it may be waiting for the Windows Firewall prompt): this is the retry.
+  /** Start the bundled EEM server as a managed child, bound to the LAN. `onlyPort` = the local address the app already talks to. */
+  async function startLan(onlyPort?: number): Promise<{ ok: boolean; error?: string; detail?: string; attached?: string; port?: number }> {
+    const wanted = onlyPort === undefined ? readSettings().lanPort : onlyPort;
+    let port = wanted;
+    // ONE server per PC. The game's Host (or another app) already runs one: use it, start nothing.
+    if (!lanChild) {
+      const h = await hostingStore.live();
+      if (h.owner && h.pid !== process.pid && h.server.state === 'running' && h.server.port) {
+        lanAttached = { owner: h.owner, port: h.server.port, pid: h.pid };
+        lanPortNote = h.server.port !== wanted ? 'attached-other-port' : '';
+        adoptToken(h.server.tokenFile);
+        applyNetMode();
+        log.info('launcher.lan_attached', { owner: h.owner, port: h.server.port });
+        return { ok: true, attached: h.owner, port: h.server.port };
+      }
+      if (h.stale) { try { hostingStore.update((x) => { x.owner = ''; x.pid = 0; x.server = { state: 'stopped', port: 0, lanAddrs: [], tokenFile: '' }; x.tunnel = { state: 'stopped', url: '', error: '' }; }); } catch (_) { /* a view */ } }
+      // Not in hosting.json, but an EEM server answers on the port (left by a closed app or game, or an older
+      // version that does not write the file): reuse it instead of dying on EADDRINUSE.
+      if (!(await portFree(port))) {
+        if ((await probeServer('http://127.0.0.1:' + port)).ok) {
+          lanAttached = { owner: 'other', port, pid: 0 };
+          lanPortNote = 'attached-existing';
+          applyNetMode();
+          log.info('launcher.lan_attached', { owner: 'other', port });
+          return { ok: true, attached: 'other', port };
+        }
+        // A program that is not EEM holds it: the next free port, and the UI says so.
+        let next = 0;
+        for (let p = port + 1; p <= Math.min(port + 10, 65535) && !next; p++) if (await portFree(p)) next = p;
+        if (!next) return { ok: false, error: 'lan-no-free-port', detail: 'ports ' + port + '-' + (port + 10) + ' are all used by other programs' };
+        lanPortNote = 'moved:' + port;
+        log.info('launcher.lan_port_moved', { from: port, to: next });
+        port = next;
+      }
+    }
+    // A child already running: reuse it when it is on the requested port (a retry, or the address
+    // the app already talks to). A child left on ANOTHER port is moved, or the app would be told
+    // "server started" while the address it talks to stays dead.
     if (lanChild) {
+      // A child moved off a busy port ("moved:8090") still answers a request for that port.
+      const samePort = lanStartedPort === port || lanPortNote === 'moved:' + port;
       const pr0 = await probeServer('http://127.0.0.1:' + lanStartedPort);
-      if (pr0.ok) return { ok: true };
-      return waitLanReady(lanChild, lanStartedPort || port);
+      if (samePort) {
+        if (pr0.ok) return { ok: true, port: lanStartedPort };
+        return waitLanReady(lanChild, lanStartedPort || port);
+      }
+      stopLan();
     }
     const entry = path.join(repoRoot, 'server', 'src', 'index.ts');
     if (!config.adminToken && tokenDirActive()) {
@@ -1035,6 +1229,9 @@ function createLauncher(opts?: LauncherOpts): {
       try { const t = envfile.ensureTokenFile(userEnv(), os.homedir()); config.adminToken = t.token; tokenSource = 'file'; } catch (_) { /* fall back to a random one for this run */ }
     }
     lanToken = config.adminToken || crypto.randomBytes(18).toString('hex');
+    // The file a party attaching to this server reads the token from (hosting.json names it; never the token).
+    let tokenFileForOthers = '';
+    try { const f = envfile.tokenFilePath(userEnv(), os.homedir()); if (tokenSource === 'file' && fs.readFileSync(f, 'utf8').trim() === lanToken) tokenFileForOthers = f; } catch (_) { /* none */ }
     let c: ChildLike;
     try {
       // Token via env, not argv: argv is visible to every process on the machine.
@@ -1056,8 +1253,10 @@ function createLauncher(opts?: LauncherOpts): {
       if (st && typeof st.on === 'function') st.on('data', pushLanLog);
     }
     if (!config.adminToken) config.adminToken = lanToken;
-    if (typeof c.on === 'function') c.on('exit', () => { if (lanChild === c) { lanChild = null; lanStartedPort = 0; } });
-    return waitLanReady(c, port);
+    if (typeof c.on === 'function') c.on('exit', () => { if (lanChild === c) { lanChild = null; lanStartedPort = 0; publishLan(false, ''); } });
+    const r = await waitLanReady(c, port);
+    if (r.ok) publishLan(true, tokenFileForOthers);
+    return Object.assign(r, { port });
   }
 
   /** Wait for the LAN server child to answer. Slow on a first run: Windows asks whether to allow it. */
@@ -1094,6 +1293,45 @@ function createLauncher(opts?: LauncherOpts): {
     return { ok: true };
   }
 
+  /**
+   * The web console and the server dashboard need a live server. When the address this app talks to is
+   * THIS PC and nothing answers, start the bundled server on that same port, so the console never opens
+   * on a dead page. A remote address is never started here: it is not our machine.
+   *   -> {ok, started, url} | {ok:false, error, detail}
+   */
+  async function ensureLocalServer(): Promise<{ ok: boolean; started?: boolean; url?: string; error?: string; detail?: string }> {
+    applyNetMode();
+    // The game's server (hosting.json) may be on another port than the one this app talks to: attach to it.
+    if (!lanChild && !lanAttached && serverIsLocal()) {
+      const h = await hostingStore.live();
+      if (h.owner && h.pid !== process.pid && h.server.state === 'running') {
+        const r = await startLan(h.server.port);
+        if (r.ok) return { ok: true, started: false, url: config.serverUrl };
+      }
+    }
+    const pr = await probeServer(config.serverUrl);
+    if (pr.ok) {
+      // Something already answers on this PC's address: record it as attached (it is not ours to stop), so the
+      // app shows it as running with its real port instead of "not running" next to a live server.
+      if (!lanChild && !lanAttached && serverIsLocal()) {
+        try { const u = new URL(config.serverUrl); const r = await startLan(Number(u.port) || 80); if (r.ok) return { ok: true, started: false, url: config.serverUrl }; } catch (_) { /* keep the plain answer */ }
+      }
+      return { ok: true, started: false, url: config.serverUrl };
+    }
+    if (!serverIsLocal()) {
+      return { ok: false, error: 'remote-unreachable', detail: 'the server ' + config.serverUrl + ' does not answer' };
+    }
+    let port = 0;
+    try {
+      const u = new URL(config.serverUrl);
+      port = Number(u.port) || (u.protocol === 'https:' ? 443 : 80);
+    } catch (_) { port = 0; }
+    if (!Number.isInteger(port) || port < 1024 || port > 65535) port = readSettings().lanPort;
+    const r = await startLan(port);
+    if (!r.ok) return { ok: false, error: r.error, detail: r.detail };
+    return { ok: true, started: true, url: config.serverUrl };
+  }
+
   // ---- launch intent: how the game learns it must join a session -----------------
   // One file per Arma profile (-name): %LOCALAPPDATA%/EEM/intents/<profile>.json, or
   // default.json for a launch without -name. The extension is given profileName and
@@ -1115,6 +1353,13 @@ function createLauncher(opts?: LauncherOpts): {
     } catch (e) { return { ok: false, path: file, error: e instanceof Error ? e.message : String(e) }; }
   }
   function removeIntent(profile: string): void { try { fs.unlinkSync(intentPath(profile)); } catch (_) { /* none */ } }
+  /** Push the current server choice to the running Arma addon (default profile) so app and game stay in step. */
+  function pushServerToArma(): void {
+    if (!armaRunning()) return;
+    if (fs.existsSync(intentPath('default'))) return; // don't overwrite a pending join/host intent
+    const ws = config.serverUrl.replace(/^http:\/\//i, 'ws://').replace(/^https:\/\//i, 'wss://');
+    writeIntent('default', { v: 1, role: 'server', serverUrl: ws, autoEden: false, lang: readSettings().edenLang, createdAt: Date.now() });
+  }
   // An order lives as long as the extension will read it (15 min by file mtime) and
   // only the extension deletes it, when the game reads it. The launcher never deletes
   // an unread order (a game still loading would lose its join), not even on exit; it
@@ -1175,18 +1420,33 @@ function createLauncher(opts?: LauncherOpts): {
   }
 
   /**
-   * Start Arma directly (arma3_x64.exe), never through Steam's launch path,
-   * arma3battleye.exe or the BI launcher: under BattlEye the unsigned extension
-   * cannot load ("Call extension 'EEM' could not be loaded"), and Steam's launch
-   * path cannot switch BattlEye off. A direct start is still a Steam-session game
-   * when the Steam client runs (steam_appid.txt sits next to the exe). The
-   * `direct` argument is kept for the API and is a no-op.
+   * Start Arma. Steam first (launcher/src/steam.ts): steam.exe -applaunch 107410 -noLauncher <args>, so the
+   * overlay and the ownership check work; -noLauncher skips the BI launcher and, without -useBE, BattlEye
+   * stays off (the extension is unsigned and BattlEye would block it). Directly (arma3_x64.exe) when Steam
+   * is not found, for a second instance, when the setting says so (launchVia), when the request asks for it
+   * (`direct`), or when the last RPT showed BattlEye blocking the extension. Never arma3battleye.exe.
    */
-  function startArma(arma: { dir: string; exe: string }, argv: string[], _direct: boolean): { via: 'direct'; pid: number; child: ChildLike } | null {
-    // -beservice makes the game wait for BattlEye; it is never passed.
-    const clean = argv.filter((a) => a.toLowerCase() !== '-beservice');
+  /** True when Steam is found but the Arma folder in use is not the one it installed. */
+  function foreignArma(dir: string): boolean {
+    const roots = steamRoots();
+    if (!roots.length || !dir) return false;
+    const sa = steamMod.steamArma(roots);
+    return !sa || path.resolve(sa).toLowerCase() !== path.resolve(dir).toLowerCase();
+  }
+
+  function startArma(arma: { dir: string; exe: string }, argv: string[], forceDirect: boolean, second?: boolean): { via: 'steam' | 'direct'; pid: number; child: ChildLike | null; why: string } | null {
+    // -beservice makes the game wait for BattlEye and -useBE asks the BI launcher for it: never passed.
+    const clean = argv.filter((a) => !/^-(beservice|usebe)$/i.test(a));
+    const exe = steamExePath();
+    const plan = steamMod.launchPlan({ mode: forceDirect ? 'direct' : readSettings().launchVia, steamExe: exe, second: second === true, blocked: !!rptBlockHint(), foreign: foreignArma(arma.dir) });
+    if (plan.via === 'steam') {
+      // steam.exe hands the arguments to the game and exits at once: there is no game pid to follow here,
+      // the launch state follows the intent file, the RPT and the server instead.
+      const s = run(exe, steamMod.steamArgs(clean), true);
+      if (s) return { via: 'steam', pid: 0, child: null, why: plan.why };
+    }
     const c = run(arma.exe, clean, true);
-    return c ? { via: 'direct', pid: c.pid || 0, child: c } : null;
+    return c ? { via: 'direct', pid: c.pid || 0, child: c, why: plan.via === 'steam' ? 'Steam could not be started, so the game was started directly' : plan.why } : null;
   }
 
   type PlayStep = { name: string; ok: boolean; detail: string };
@@ -1230,10 +1490,20 @@ function createLauncher(opts?: LauncherOpts): {
       checks.push({ id: 'arma', ok: true, level: 'ok', detail: arma.exe, fix: '' });
       const eem = eemFolder();
       const st = inst.modStatus(arma.dir, srcPbo, eem, srcDll) as { installed: boolean; outdated: boolean; pboInstalled: boolean; extensionInstalled: boolean; extensionOutdated: boolean; staleRootDll: string | null };
-      if (!st.pboInstalled) checks.push({ id: 'mod', ok: false, level: 'fail', detail: eem + ' is not installed', fix: 'Press Install / update (Installation page); Play also does it.' });
-      else if (st.outdated) checks.push({ id: 'mod', ok: false, level: 'warn', detail: eem + ' is older than the build', fix: 'Press Install / update, or just Play (it refreshes the mod).' });
-      else checks.push({ id: 'mod', ok: true, level: 'ok', detail: eem + ' is up to date', fix: '' });
-      if (!st.extensionInstalled) {
+      const view = modViewFor(arma.dir);
+      if (view.kind === 'workshop') {
+        // The game loads the Workshop copy as it is: the game-folder copy is not used, so it is not judged.
+        const from = view.newer ? ' (a newer EEM ' + view.newer.version + ' is known: ' + view.newer.source + ', ' + view.newer.path + ')' : '';
+        checks.push(view.newer
+          ? { id: 'mod', ok: false, level: 'warn', detail: 'the Steam Workshop copy is EEM ' + (view.version || '?') + from, fix: 'Steam updates the Workshop copy: restart Steam, or set "EEM copy to load" to the app copy in Settings.' }
+          : { id: 'mod', ok: true, level: 'ok', detail: 'the Steam Workshop copy, EEM ' + (view.version || '?') + (view.unused ? '; ' + view.unused.dir + ' (' + (view.unused.version || '?') + ') is not loaded' : ''), fix: '' });
+        checks.push(view.installed
+          ? { id: 'extension', ok: true, level: 'ok', detail: view.dir + '\\' + inst.EXT_NAME, fix: '' }
+          : { id: 'extension', ok: false, level: 'fail', detail: inst.EXT_NAME + ' is missing from the Workshop copy ' + view.dir, fix: 'Let Steam verify the subscribed item (unsubscribe and subscribe again).' });
+      } else if (!st.pboInstalled) checks.push({ id: 'mod', ok: false, level: 'fail', detail: eem + ' is not installed', fix: 'Press Install / update (Installation page); Play also does it.' });
+      else if (view.newer) checks.push({ id: 'mod', ok: false, level: 'warn', detail: eem + ' is EEM ' + (view.version || '?') + '; EEM ' + view.newer.version + ' is known (' + view.newer.source + ', ' + view.newer.path + ')', fix: 'Press Install / update, or just Play (it refreshes the mod).' });
+      else checks.push({ id: 'mod', ok: true, level: 'ok', detail: eem + ' is EEM ' + (view.version || '?') + (st.outdated ? ' (files differ from the build: Play refreshes them)' : ''), fix: '' });
+      if (view.kind === 'workshop') { /* reported above */ } else if (!st.extensionInstalled) {
         checks.push({ id: 'extension', ok: false, level: 'fail', detail: inst.EXT_NAME + ' is missing from ' + eem, fix: fs.existsSync(srcDll) ? 'Press Install / update: the extension is copied into ' + eem + '.' : 'Build first (python tools/pack_pbo.py puts ' + inst.EXT_NAME + ' into build/@EEM), then Install / update.' });
       } else if (st.extensionOutdated) {
         checks.push({ id: 'extension', ok: false, level: 'warn', detail: inst.EXT_NAME + ' in ' + eem + ' differs from the build', fix: 'Press Install / update (close Arma first: it locks the DLL).' });
@@ -1243,9 +1513,18 @@ function createLauncher(opts?: LauncherOpts): {
       }
     }
     const hint = rptBlockHint();
+    const plan = steamMod.launchPlan({ mode: readSettings().launchVia, steamExe: steamExePath(), second: false, blocked: !!hint, foreign: arma ? foreignArma(arma.dir) : false });
+    const how = plan.via === 'steam' ? 'Play starts the game through Steam with -noLauncher, BattlEye off' : 'Play starts arma3_x64.exe directly, BattlEye off (' + plan.why + ')';
     checks.push(hint
-      ? { id: 'battleye', ok: false, level: 'warn', detail: 'Play starts arma3_x64.exe directly, BattlEye off; but ' + hint, fix: 'Start the game with Play, not from Steam or the Arma 3 Launcher. If you must: disable BattlEye in the BI launcher (Parameters) or use Steam launch options. See docs/TROUBLESHOOTING.md.' }
-      : { id: 'battleye', ok: true, level: 'ok', detail: 'Play starts arma3_x64.exe directly: BattlEye will be off', fix: '' });
+      ? { id: 'battleye', ok: false, level: 'warn', detail: how + '; but ' + hint, fix: 'Start the game with Play, not from the Arma 3 Launcher with BattlEye on. If you start it yourself: untick BattlEye in the Arma 3 Launcher (Parameters > Advanced), or start it from Steam with -noLauncher. See docs/TROUBLESHOOTING.md.' }
+      : { id: 'battleye', ok: true, level: 'ok', detail: how, fix: '' });
+    if (arma) {
+      const ch = eemChoice(arma.dir);
+      // Copies that differ are only a problem when the one the game loads is not the newest: an old,
+      // unused @EEM next to a current Workshop copy is information, never a reason to block Play.
+      const stale = modViewFor(arma.dir).outdated;
+      checks.push({ id: 'eem-copy', ok: !!ch.chosen, level: ch.chosen ? (ch.mismatch && stale ? 'warn' : 'ok') : 'fail', detail: ch.reason + (ch.mismatch ? '; ' + ch.mismatch : ''), fix: ch.mismatch && stale ? 'Keep one EEM: unsubscribe the old Workshop item or press Install / update so every copy matches.' : '' });
+    }
     try {
       const r = await callServer(config.serverUrl, 'GET', '/health');
       checks.push(r.status === 200
@@ -1433,7 +1712,8 @@ function createLauncher(opts?: LauncherOpts): {
   async function writeSpecIntent(spec: IntentSpec, profile: string): Promise<{ ok: boolean; createdAt: number; error?: string; detail?: string }> {
     const idn = readIdentity();
     const now = Date.now();
-    const intent: Record<string, unknown> = { v: 1, role: spec.role, name: idn.name, color: idn.color, autoEden: spec.autoEden, world: spec.world, instance: spec.instance, createdAt: now, expiresAt: now + INTENT_TTL_MS };
+    // lang: the language of EEM inside Eden, '' = follow the game (the addon reads it; AGENTS.md 4.25).
+    const intent: Record<string, unknown> = { v: 1, role: spec.role, name: idn.name, color: idn.color, autoEden: spec.autoEden, world: spec.world, instance: spec.instance, lang: readSettings().edenLang, createdAt: now, expiresAt: now + INTENT_TTL_MS };
     if (spec.role !== 'solo') {
       intent.serverUrl = spec.serverUrl;
       if (spec.sessionId) intent.sessionId = spec.sessionId;
@@ -1634,7 +1914,15 @@ function createLauncher(opts?: LauncherOpts): {
     //    Missing extension = every callExtension fails = 'server OFFLINE'.
     const eem = eemFolder();
     const st = inst.modStatus(arma.dir, srcPbo, eem, srcDll) as { installed: boolean; outdated: boolean; extensionInstalled: boolean; staleRootDll: string | null };
-    if (!toOpenEden) {
+    // Steam first: a subscribed Workshop copy is loaded as it is (Steam keeps it current) and the game
+    // folder copy is not touched, so only ONE EEM is on the command line.
+    const choice = eemChoice(arma.dir);
+    const wsCopy = choice.chosen && choice.chosen.kind === 'workshop' ? choice.chosen : null;
+    steps.push({ name: 'eem-copy', ok: !!choice.chosen, detail: choice.reason });
+    if (choice.mismatch) steps.push({ name: 'eem-copy', ok: true, detail: 'WARNING ' + choice.mismatch });
+    if (!toOpenEden && wsCopy) {
+      steps.push({ name: 'install', ok: true, detail: 'the Steam Workshop copy is used; ' + eem + ' in the game folder is left as it is' });
+    } else if (!toOpenEden) {
       if (!st.installed || st.outdated) {
         if (fs.existsSync(srcPbo)) {
           const r = inst.installMod(arma.dir, srcPbo, eem, srcDll) as { ok: boolean; steps: PlayStep[] };
@@ -1665,8 +1953,15 @@ function createLauncher(opts?: LauncherOpts): {
     // Mods: the enabled set, plus the terrain's mod and the session's required
     // mods that this machine has but the user left off.
     let modArg = d.modArg;
+    if (wsCopy) {
+      // The Workshop folder replaces the game-folder @EEM; any other entry naming the same folder is dropped.
+      const rest = modArg.split(';').filter((x: string) => x && x.toLowerCase() !== eem.toLowerCase() && path.resolve(arma.dir, x).toLowerCase() !== wsCopy.dir.toLowerCase());
+      modArg = [wsCopy.dir].concat(rest).join(';');
+    }
     const have = new Set<string>(modArg.split(';').map((x) => x.toLowerCase()));
     const addMod = (f: string): void => {
+      // EEM is already the first entry (the chosen copy): a session listing @EEM never adds a second one.
+      if (/^@eem(?:[-_ ]?test)?$/i.test(f)) return;
       if (f && inst.validModName(f) && !have.has(f.toLowerCase())) { modArg = modArg ? modArg + ';' + f : f; have.add(f.toLowerCase()); steps.push({ name: 'mods', ok: true, detail: 'added ' + f + ' (required by the session)' }); }
     };
     const known = knownModFolders(arma.dir);
@@ -1721,7 +2016,7 @@ function createLauncher(opts?: LauncherOpts): {
       steps.push({ name: 'launch', ok: true, detail: 'no new Arma: the order was left for the open Eden' });
       return { status: 200, body: { ok: true, launched: false, viaOpenEden: true, sessionId: joinSession, code: joinCode, world: worldOk || 'empty', autoEden, steps, launch: await launchState() } };
     }
-    const started = startArma(arma, built.argv, body.direct === true);
+    const started = startArma(arma, built.argv, body.direct === true, second);
     if (!started) {
       steps.push({ name: 'launch', ok: false, detail: 'the process could not be started' });
       if (intentAt) removeIntent(intentProfile);
@@ -1735,10 +2030,79 @@ function createLauncher(opts?: LauncherOpts): {
       started.child.on('exit', (code: unknown) => { rec.exited = true; rec.exitCode = typeof code === 'number' ? code : null; });
     }
     scheduleFocus(rec);
-    steps.push({ name: 'launch', ok: true, detail: 'directly (' + path.basename(arma.exe) + '), BattlEye off' });
+    steps.push({ name: 'launch', ok: true, detail: started.via === 'steam' ? 'through Steam (steam.exe -applaunch 107410 -noLauncher), BattlEye off' : 'directly (' + path.basename(arma.exe) + '), BattlEye off: ' + started.why });
     log.info('launcher.play', { via: started.via, mods: d.onCommandLine, role, session: joinSession ? 'yes' : 'no' });
     const note = spec ? '' : 'Arma will open on the main menu (the "open Eden automatically" setting is off).';
     return { status: 200, body: { ok: true, launched: true, via: started.via, pid: started.pid, argv: built.argv, sessionId: joinSession, code: joinCode, world: worldOk || 'empty', autoEden, role: rec.role, note: note || undefined, hint: spec ? KEEP_OPEN_HINT : undefined, steps, launch: await launchState() } };
+  }
+
+  let armaCache = { at: 0, running: false };
+
+  // ---- the Arma this app follows -------------------------------------------------
+  // Seen running, then gone on two looks in a row = "Arma closed". Each close bumps `seq`: the desktop shell
+  // (app/src/main.rs) polls GET /api/arma/watch and brings its window back when seq moves and the setting
+  // allows it; the page shows the state. The app started from the game is not in the game's process tree
+  // (extension app.open), so it does not keep Steam's "running" state: this only makes it visible again.
+  const armaWatch = { following: false, running: false, misses: 0, closedAt: 0, seq: 0 };
+  function armaWatchTick(): void {
+    let up = false;
+    try { up = armaRunning(); } catch (_) { up = false; }
+    armaWatch.running = up;
+    armaCache = { at: Date.now(), running: up };
+    if (up) { armaWatch.following = true; armaWatch.misses = 0; armaWatch.closedAt = 0; return; }
+    if (!armaWatch.following) return;
+    if (++armaWatch.misses < 2) return;
+    armaWatch.following = false;
+    armaWatch.misses = 0;
+    armaWatch.closedAt = Date.now();
+    armaWatch.seq++;
+    log.info('launcher.arma_closed', { seq: armaWatch.seq, restore: readSettings().restoreOnArmaExit });
+  }
+  async function gameState(): Promise<Record<string, unknown>> {
+    const now = Date.now();
+    if (now - armaCache.at > 2000) armaCache = { at: now, running: armaRunning() };
+    const running = armaCache.running;
+    let pendingRole = '';
+    let pendingAge = 0;
+    try {
+      const f = intentPath('default');
+      if (fs.existsSync(f)) {
+        const j = JSON.parse(fs.readFileSync(f, 'utf8')) as { role?: unknown; createdAt?: unknown; expiresAt?: unknown };
+        // An order past its expiresAt is ignored by the extension: it is not waiting for anything.
+        const exp = Number(j.expiresAt) || ((Number(j.createdAt) || 0) + INTENT_TTL_MS);
+        if (exp > now) {
+          pendingRole = typeof j.role === 'string' ? j.role.slice(0, 16) : '?';
+          pendingAge = Math.max(0, now - (Number(j.createdAt) || now));
+        }
+      }
+    } catch (_) { pendingRole = '?'; }
+    const ls = await launchState();
+    const st = String(ls.state || 'idle');
+    // Presence on the server: the public lobby list names each session's host.
+    let hosting: { sessionId: string; title: string } | null = null;
+    const me = readIdentity().name.toLowerCase();
+    if (running && me) {
+      try {
+        const r = await callServer(config.serverUrl, 'GET', '/v1/sessions');
+        const lob = (((r.json || {}) as { lobbies?: { sessionId?: unknown; title?: unknown; hostName?: unknown }[] }).lobbies || []);
+        const hit = lob.find((x) => x && typeof x.hostName === 'string' && x.hostName.toLowerCase() === me);
+        if (hit) hosting = { sessionId: String(hit.sessionId || ''), title: String(hit.title || '') };
+      } catch (_) { /* server down: unknown */ }
+    }
+    const fromLaunch = running && (st === 'joined' || st === 'eden-open' || st === 'intent-read');
+    const inSession = running && (st === 'joined' || !!hosting);
+    const phase = !running ? (pendingRole ? 'order-waiting' : 'not-running')
+      : inSession ? 'in-session'
+        : fromLaunch && st === 'eden-open' ? 'in-eden'
+          : 'running';
+    return {
+      phase,
+      arma: { running },
+      eden: running ? (st === 'eden-open' || st === 'joined' ? 'open' : 'unknown') : 'closed',
+      session: inSession ? { sessionId: String(ls.sessionId || (hosting && hosting.sessionId) || ''), title: hosting ? hosting.title : '', how: st === 'joined' ? 'launch' : 'host' } : null,
+      intent: pendingRole ? { pending: true, role: pendingRole, ageMs: pendingAge } : { pending: false },
+      launch: ls
+    };
   }
 
   /** Retry the last launch: into the open Eden if one is running, else a fresh start. */
@@ -1762,6 +2126,19 @@ function createLauncher(opts?: LauncherOpts): {
       const m = /versionStr\s*=\s*"([0-9A-Za-z.\-+]{1,24})"/.exec(fs.readFileSync(file).toString('latin1'));
       return m ? m[1] : null;
     } catch (_) { return null; }
+  }
+  /** What the app says about the mod: the copy the game loads, its version, and a strictly newer one if known. */
+  function modViewFor(armaDir: string): ModViewT {
+    const eem = eemFolder();
+    const local = inst.modStatus(armaDir, srcPbo, eem, srcDll) as { installed: boolean; outdated: boolean; pboInstalled: boolean; extensionInstalled: boolean; extensionOutdated: boolean };
+    const dir = inst.modDirIn(armaDir, eem) || path.join(armaDir, eem);
+    let choice: EemChoice | null = null;
+    try { choice = eemChoice(armaDir); } catch (_) { /* reported as the local copy */ }
+    return verMod.modView({
+      choice, local, localDir: dir,
+      localVersion: local.pboInstalled ? (pboVersion(path.join(dir, 'addons', 'eem.pbo')) || '') : '',
+      buildPbo: srcPbo, buildVersion: fs.existsSync(srcPbo) ? (pboVersion(srcPbo) || '') : ''
+    });
   }
 
   // ---- docs ------------------------------------------------------------------
@@ -1918,16 +2295,35 @@ function createLauncher(opts?: LauncherOpts): {
     }
 
     // The Arma folder: read here, set here, persisted, effective immediately.
+    // Steam first: where Steam is, which EEM copy the game loads and why, and how Play starts the game. Read only.
+    if (p === '/api/steam' && method === 'GET') {
+      const a = resolveArma();
+      const roots = steamRoots();
+      const exe = steamExePath();
+      const ch = a ? eemChoice(a.dir) : null;
+      const plan = steamMod.launchPlan({ mode: readSettings().launchVia, steamExe: exe, second: false, blocked: !!rptBlockHint(), foreign: a ? foreignArma(a.dir) : false });
+      const steamArma = roots.length ? steamMod.steamArma(roots) : '';
+      json(res, 200, {
+        steam: { found: roots.length > 0, root: roots[0] || '', exe, running: steamIsRunning() },
+        arma: { dir: a ? a.dir : '', fromSteam: !!a && !!steamArma && path.resolve(steamArma).toLowerCase() === path.resolve(a.dir).toLowerCase() },
+        workshopId: wsId(),
+        workshopUrl: steamMod.workshopUrl(wsId()),
+        eem: ch ? { kind: ch.chosen ? ch.chosen.kind : '', dir: ch.chosen ? ch.chosen.dir : '', version: ch.chosen ? ch.chosen.version : '', signed: ch.chosen ? ch.chosen.signed : false, reason: ch.reason, mismatch: ch.mismatch, copies: ch.copies.map((c) => ({ kind: c.kind, dir: c.dir, version: c.version, hash: c.hash, signed: c.signed, hasDll: c.hasDll })) } : null,
+        launch: { via: plan.via, why: plan.why, setting: readSettings().launchVia },
+        battleye: { blocked: rptBlockHint() }
+      });
+      return;
+    }
     if (p === '/api/settings' && method === 'GET') {
       const a = resolveArma();
       const st = readSettings();
-      json(res, 200, { armaDir: a ? a.dir : '', armaExe: a ? a.exe : '', armaExists: !!a, configured: armaExplicit, autoEden: st.autoEden, edenDirect: st.edenDirect, edenWorld: st.edenWorld, windowed: st.windowed, netMode: st.netMode, remoteUrl: st.remoteUrl, lanPort: st.lanPort, publicServerUrl: st.publicServerUrl });
+      json(res, 200, { armaDir: a ? a.dir : '', armaExe: a ? a.exe : '', armaExists: !!a, configured: armaExplicit, autoEden: st.autoEden, edenDirect: st.edenDirect, edenWorld: st.edenWorld, windowed: st.windowed, netMode: st.netMode, remoteUrl: st.remoteUrl, lanPort: st.lanPort, publicServerUrl: st.publicServerUrl, launchVia: st.launchVia, eemCopy: st.eemCopy, edenLang: st.edenLang, edenLangs: EDEN_LANGS, restoreOnArmaExit: st.restoreOnArmaExit });
       return;
     }
     if (p === '/api/settings' && method === 'POST') {
-      const body = (await readBody(req)) as { armaDir?: unknown; armaPrompted?: unknown; autoEden?: unknown; edenDirect?: unknown; edenWorld?: unknown; windowed?: unknown; netMode?: unknown; remoteUrl?: unknown; lanPort?: unknown; publicServerUrl?: unknown };
+      const body = (await readBody(req)) as { armaDir?: unknown; armaPrompted?: unknown; autoEden?: unknown; edenDirect?: unknown; edenWorld?: unknown; windowed?: unknown; netMode?: unknown; remoteUrl?: unknown; lanPort?: unknown; publicServerUrl?: unknown; launchVia?: unknown; eemCopy?: unknown; edenLang?: unknown; restoreOnArmaExit?: unknown };
       // Launch / network preferences: each field is optional and validated alone.
-      if (body.armaDir === undefined && (body.armaPrompted !== undefined || body.autoEden !== undefined || body.edenDirect !== undefined || body.edenWorld !== undefined || body.windowed !== undefined || body.netMode !== undefined || body.remoteUrl !== undefined || body.lanPort !== undefined || body.publicServerUrl !== undefined)) {
+      if (body.armaDir === undefined && (body.armaPrompted !== undefined || body.autoEden !== undefined || body.edenDirect !== undefined || body.edenWorld !== undefined || body.windowed !== undefined || body.netMode !== undefined || body.remoteUrl !== undefined || body.lanPort !== undefined || body.publicServerUrl !== undefined || body.launchVia !== undefined || body.eemCopy !== undefined || body.edenLang !== undefined || body.restoreOnArmaExit !== undefined)) {
         const patch: Partial<LauncherSettings> = {};
         if (body.armaPrompted !== undefined) {
           if (body.armaPrompted !== true) { json(res, 400, { error: 'bad-arma-prompted' }); return; }
@@ -1948,6 +2344,22 @@ function createLauncher(opts?: LauncherOpts): {
         if (body.windowed !== undefined) {
           if (typeof body.windowed !== 'boolean') { json(res, 400, { error: 'bad-windowed' }); return; }
           patch.windowed = body.windowed;
+        }
+        if (body.launchVia !== undefined) {
+          if (body.launchVia !== 'auto' && body.launchVia !== 'steam' && body.launchVia !== 'direct') { json(res, 400, { error: 'bad-launch-via' }); return; }
+          patch.launchVia = body.launchVia;
+        }
+        if (body.eemCopy !== undefined) {
+          if (body.eemCopy !== 'auto' && body.eemCopy !== 'local') { json(res, 400, { error: 'bad-eem-copy' }); return; }
+          patch.eemCopy = body.eemCopy;
+        }
+        if (body.restoreOnArmaExit !== undefined) {
+          if (typeof body.restoreOnArmaExit !== 'boolean') { json(res, 400, { error: 'bad-restore-on-arma-exit' }); return; }
+          patch.restoreOnArmaExit = body.restoreOnArmaExit;
+        }
+        if (body.edenLang !== undefined) {
+          if (typeof body.edenLang !== 'string' || (body.edenLang !== '' && !EDEN_LANGS.includes(body.edenLang))) { json(res, 400, { error: 'bad-eden-lang' }); return; }
+          patch.edenLang = body.edenLang;
         }
         if (body.remoteUrl !== undefined) {
           const u = body.remoteUrl === '' ? '' : cleanServerUrl(body.remoteUrl);
@@ -1977,10 +2389,12 @@ function createLauncher(opts?: LauncherOpts): {
         if (!w2.ok) { json(res, 500, { error: 'persist-failed', detail: w2.error }); return; }
         // Leaving LAN mode (or moving its port) stops the managed server.
         const now = readSettings();
-        if (now.netMode !== 'lan' || (lanChild && lanStartedPort !== now.lanPort)) stopLan();
+        // A server moved off a busy port (lanPortNote "moved:<asked>") is still the one asked for.
+        if (now.netMode !== 'lan' || (lanChild && lanStartedPort !== now.lanPort && lanPortNote !== 'moved:' + now.lanPort)) stopLan();
         applyNetMode();
         let lan: { ok: boolean; error?: string; detail?: string } = { ok: true };
         if (now.netMode === 'lan') lan = await startLan();
+        pushServerToArma();
         json(res, lan.ok ? 200 : 502, Object.assign({ ok: lan.ok }, lan.ok ? {} : { error: lan.error, detail: lan.detail }, { net: lanStatus() }));
         return;
       }
@@ -2001,6 +2415,16 @@ function createLauncher(opts?: LauncherOpts): {
       armaExplicit = true;
       log.info('launcher.arma_dir_set', { dir });
       json(res, 200, { ok: true, armaDir: dir, armaExe: config.armaPath });
+      return;
+    }
+
+    // The dashboard and the web console need a live server: start the bundled one when the configured
+    // address is this PC and silent (POST, body ignored). A remote address is never started.
+    if (p === '/api/server/ensure' && method === 'POST') {
+      await readBody(req);
+      const r = await ensureLocalServer();
+      json(res, r.ok ? 200 : 502, Object.assign({ ok: r.ok },
+        r.ok ? { started: r.started === true, url: r.url || config.serverUrl, net: lanStatus() } : { error: r.error, detail: r.detail }));
       return;
     }
 
@@ -2036,8 +2460,16 @@ function createLauncher(opts?: LauncherOpts): {
       const body = (await readBody(req)) as { action?: unknown };
       if (body.action === 'stop') { stopLan(); json(res, 200, { ok: true, net: lanStatus() }); return; }
       if (body.action !== 'start') { json(res, 400, { error: 'unknown-action' }); return; }
-      const r = await startLan();
-      json(res, r.ok ? 200 : 502, Object.assign({ ok: r.ok }, r.ok ? {} : { error: r.error, detail: r.detail }, { net: lanStatus() }));
+      // Start on the address this app talks to when it is this PC (local mode = 8090, LAN mode = lanPort),
+      // so the dashboard never shows a running server next to a dead address. A remote address is not
+      // ours to start: starting a local one would leave the app talking to the dead remote address.
+      const rr = await ensureLocalServer();
+      if (!rr.ok && rr.error === 'remote-unreachable') {
+        json(res, 409, { ok: false, error: 'remote-mode', detail: 'this app talks to ' + config.serverUrl + ', which is not on this PC: choose "This PC" or "Remote" in the settings first', net: lanStatus() });
+        return;
+      }
+      if (rr.ok) pushServerToArma();
+      json(res, rr.ok ? 200 : 502, Object.assign({ ok: rr.ok }, rr.ok ? { net: lanStatus() } : { error: rr.error, detail: rr.detail, net: lanStatus() }));
       return;
     }
     // Saved servers. Probing only ever targets a STORED favourite (by id), never a URL
@@ -2080,6 +2512,7 @@ function createLauncher(opts?: LauncherOpts): {
         const w = writeSettings({ activeServer: '', netMode: 'remote', remoteUrl: favHttp(st.publicServerUrl) });
         if (!w.ok) { json(res, 500, { error: 'persist-failed', detail: w.error }); return; }
         stopLan(); applyNetMode();
+        pushServerToArma();
         json(res, 200, { ok: true, active: '', net: lanStatus() });
         return;
       }
@@ -2089,6 +2522,7 @@ function createLauncher(opts?: LauncherOpts): {
           const w = writeSettings({ activeServer: '', netMode: 'local' });
           if (!w.ok) { json(res, 500, { error: 'persist-failed', detail: w.error }); return; }
           stopLan(); applyNetMode();
+          pushServerToArma();
           json(res, 200, { ok: true, active: '', net: lanStatus() });
           return;
         }
@@ -2374,6 +2808,16 @@ function createLauncher(opts?: LauncherOpts): {
       return;
     }
 
+    // The live state of the game, for the app's status strip, from what already exists: is Arma running,
+    // is a launch order waiting for it, what the last Play reached (intent file, RPT markers, server
+    // members), and whether the server lists this player as the host of a session. Read only; works the
+    // same for a game started from the app, from Steam or from the Arma 3 Launcher (then only the
+    // process and the server presence are known).
+    if (p === '/api/game' && method === 'GET') {
+      json(res, 200, await gameState());
+      return;
+    }
+
     // What happened to the last Play: spawned -> intent-read -> eden-open -> joined,
     // or failed with a reason. Read on demand; the page polls it.
     if (p === '/api/launch/state' && method === 'GET') {
@@ -2434,6 +2878,20 @@ function createLauncher(opts?: LauncherOpts): {
       return;
     }
 
+    // The Arma watch (see armaWatchTick). Read only, no OS call here: the timer does the looking.
+    // restore = the desktop shell should bring its window back for this seq (the setting, read now).
+    // The hosting state of this PC (hosting.json after the liveness check) and the invite, built the same way as
+    // the extension's hosting.invite: what the game started shows here, what the app started shows in the panel.
+    if (p === '/api/hosting' && method === 'GET') {
+      const h = await hostingStore.live();
+      const view = Object.assign({}, h, { server: Object.assign({}, h.server, { tokenFile: h.server.tokenFile ? 'set' : '' }) });
+      json(res, 200, { hosting: view, invite: hostingMod.invite(h), me: { pid: process.pid, runs: !!lanChild, attached: lanAttached ? lanAttached.owner : '', portNote: lanPortNote } });
+      return;
+    }
+    if (p === '/api/arma/watch' && method === 'GET') {
+      json(res, 200, { running: armaWatch.running, following: armaWatch.following, closedAt: armaWatch.closedAt || null, seq: armaWatch.seq, restore: readSettings().restoreOnArmaExit });
+      return;
+    }
     // Cheap liveness for the app window and for a second EEM.exe: no upstream call, answers at once.
     if (p === '/api/ping' && method === 'GET') {
       json(res, 200, { ok: true, launcher: LAUNCHER_VERSION, ui: UI_BUILD, pid: process.pid });
@@ -2447,7 +2905,9 @@ function createLauncher(opts?: LauncherOpts): {
         const r = await callServer(config.serverUrl, 'GET', '/v1/version');
         if (r.status === 200) { server = r.json; reachable = true; }
       } catch (_) { /* reported as not reachable */ }
-      json(res, 200, { launcher: LAUNCHER_VERSION, server, reachable, pid: process.pid, ui: UI_BUILD });
+      // app = the desktop shell's own version (EEM.exe passes it to its sidecar), null outside the shell.
+      const appV = typeof process.env.EEM_APP_VERSION === 'string' && /^\d{1,6}\.\d{1,6}\.\d{1,6}$/.test(process.env.EEM_APP_VERSION) ? process.env.EEM_APP_VERSION : null;
+      json(res, 200, { launcher: LAUNCHER_VERSION, app: appV, server, reachable, pid: process.pid, ui: UI_BUILD });
       return;
     }
     // Desktop shortcut for the packaged EEM.exe (Windows .lnk, Linux .desktop). Loopback + CSRF checked above.
@@ -2715,8 +3175,17 @@ function createLauncher(opts?: LauncherOpts): {
       json(res, 200, { ok: true });
       return;
     }
-    // Discord. The invite is a placeholder until one exists: then NOTHING is opened and the
+    // Discord: the invite is DISCORD_URL in report.ts. If it is not a valid invite NOTHING is opened and the
     // page shows its own "no Discord for now" modal.
+    // "Get the mod": the EEM item's Steam Workshop page, built from the one id (steam.ts WORKSHOP_ID). The page
+    // never carries the URL; no id = nothing opens and the answer says so.
+    if (p === '/api/workshop/open' && method === 'POST') {
+      const u = steamMod.workshopUrl(wsId());
+      if (!u) { json(res, 200, { ok: false, error: 'no-workshop-id' }); return; }
+      openUrl(u);
+      json(res, 200, { ok: true });
+      return;
+    }
     if (p === '/api/discord/open' && method === 'POST') {
       const rep = require('./report.ts');
       if (!rep.discordReady()) { json(res, 200, { ok: false, placeholder: true }); return; }
@@ -2788,7 +3257,9 @@ function createLauncher(opts?: LauncherOpts): {
       const a = resolveArma();
       const eem = eemFolder();
       const st = a ? inst.modStatus(a.dir, srcPbo, eem, srcDll) : { installed: false, outdated: false, installedAt: null, pboInstalled: false, extensionInstalled: false, extensionOutdated: false, staleRootDll: null };
-      const installedPbo = a ? inst.modDirIn(a.dir, eem) : null;
+      // Everything shown about "the mod" describes the copy the GAME LOADS (the Workshop copy when subscribed),
+      // and "outdated" only means a strictly newer version is known (versions.ts).
+      const view = a ? modViewFor(a.dir) : null;
       json(res, 200, {
         arma: a ? a.dir : null,
         armaExe: a ? a.exe : null,
@@ -2796,11 +3267,16 @@ function createLauncher(opts?: LauncherOpts): {
         probed: inst.findArma().candidates,
         mod: {
           name: eem,
-          installed: st.installed, outdated: st.outdated, installedAt: st.installedAt,
-          pboInstalled: st.pboInstalled, extensionInstalled: st.extensionInstalled, extensionOutdated: st.extensionOutdated,
+          installed: view ? view.installed : st.installed, outdated: view ? view.outdated : false, installedAt: st.installedAt,
+          // The game-folder DLL's date says nothing about a Workshop copy the game loads instead.
+          pboInstalled: st.pboInstalled, extensionInstalled: st.extensionInstalled, extensionOutdated: view && view.kind === 'workshop' ? false : st.extensionOutdated,
           staleRootDll: st.staleRootDll,
-          version: installedPbo ? pboVersion(path.join(installedPbo, 'addons', 'eem.pbo')) : null,
-          builtVersion: pboVersion(srcPbo)
+          version: view && view.version ? view.version : null,
+          builtVersion: pboVersion(srcPbo),
+          loaded: view ? { kind: view.kind, dir: view.dir } : null,
+          newer: view ? view.newer : null,
+          differs: view ? view.differs : false,
+          unused: view ? view.unused : null
         },
         sourcePbo: srcPbo,
         sourcePboExists: fs.existsSync(srcPbo),
@@ -2899,6 +3375,10 @@ function createLauncher(opts?: LauncherOpts): {
     }
     if (p === '/api/tunnel/start' && method === 'POST') {
       await readBody(req);
+      // One owner per PC: the game's tunnel is used as is; a server the game owns gets its tunnel from the game.
+      const hh = await hostingStore.live();
+      if (hh.owner === 'game' && hh.tunnel.state !== 'stopped') { json(res, 200, { ok: true, attached: 'game', tunnel: await tunnelView() }); return; }
+      if (hh.owner === 'game' && hh.server.state === 'running') { json(res, 409, { ok: false, error: 'not-owner', detail: 'the game runs this server: start the tunnel from the EEM panel in Eden', tunnel: await tunnelView() }); return; }
       const tp = tunnelPort();
       if (!tp.ok) { json(res, 409, { ok: false, error: tp.error, tunnel: await tunnelView() }); return; }
       const pr = await probeServer('http://127.0.0.1:' + tp.port);
@@ -2914,7 +3394,10 @@ function createLauncher(opts?: LauncherOpts): {
     }
     if (p === '/api/tunnel/stop' && method === 'POST') {
       await readBody(req);
+      const hs = await hostingStore.live();
+      if (!tunnelCtl.isRunning() && hs.owner === 'game' && hs.tunnel.state !== 'stopped') { json(res, 409, { ok: false, error: 'not-owner', detail: 'the game runs this tunnel: stop it from the EEM panel in Eden', tunnel: await tunnelView() }); return; }
       tunnelCtl.stop();
+      try { hostingStore.update((x) => { if (x.owner === 'app' && x.pid === process.pid) x.tunnel = { state: 'stopped', url: '', error: '' }; }); } catch (_) { /* a view */ }
       json(res, 200, { ok: true, tunnel: await tunnelView() });
       return;
     }
@@ -3115,7 +3598,13 @@ function createLauncher(opts?: LauncherOpts): {
     openUrl,
     intervalMs: o.uiPollMs || 1000
   });
-  httpServer.on('close', () => { uiPoll.stop(); stopLan(); stopTunnel(); cleanups.delete(stopLan); cleanups.delete(stopTunnel); });
+  // The Arma watch runs while this launcher serves (the desktop shell and the page read it).
+  let armaWatchTimer: ReturnType<typeof setInterval> | null = null;
+  const armaWatchMs = o.armaWatchMs === undefined ? 3000 : o.armaWatchMs;
+  httpServer.on('listening', () => {
+    if (armaWatchMs > 0 && !armaWatchTimer) { armaWatchTimer = setInterval(armaWatchTick, armaWatchMs); armaWatchTimer.unref(); }
+  });
+  httpServer.on('close', () => { if (armaWatchTimer) clearInterval(armaWatchTimer); armaWatchTimer = null; uiPoll.stop(); stopLan(); stopTunnel(); cleanups.delete(stopLan); cleanups.delete(stopTunnel); });
   applyNetMode();
 
   return { httpServer, config, uiPoll, csrfToken, stopLan: () => stopLan(), stopTunnel: () => stopTunnel(), startup: { run: runStartup, state: () => startupState } };
@@ -3302,8 +3791,10 @@ async function main(): Promise<void> {
     });
     if (free) break;
     const who = await pingLauncher(port, 2000);
-    if (who.ok && who.launcher === LAUNCHER_VERSION) {
-      console.log('[EEM launcher] already running (version ' + who.launcher + ', pid ' + who.pid + '): reusing it');
+    // Same version, or a NEWER one: reuse it (never replace a newer EEM by an older one). Older: replace it.
+    const rel = who.ok ? verMod.cmpVersion(who.launcher, LAUNCHER_VERSION) : null;
+    if (who.ok && (who.launcher === LAUNCHER_VERSION || rel === 1 || rel === 0)) {
+      console.log('[EEM launcher] already running (version ' + who.launcher + ', pid ' + who.pid + '): reusing it' + (rel === 1 ? ' (it is newer than this ' + LAUNCHER_VERSION + ')' : ''));
       if (appMode) openAppWindow(port, () => process.exit(0), true); else process.exit(0);
       return;
     }

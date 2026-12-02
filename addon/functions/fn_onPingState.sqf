@@ -38,7 +38,7 @@
     if (!(_cid isEqualTo (missionNamespace getVariable ["EEM_clientId", ""]))) then {
         private _t = "";
         _t = ["act.pinged", _nm] call EEM_fnc_tr;
-        if (is3DEN) then { [_t, 0] call BIS_fnc_3DENNotification; };
+        [_t, 0] call EEM_fnc_notify;
         if (missionNamespace getVariable ["EEM_pingSound", true]) then {
             playSoundUI ["addItemOk", 0.5];
         };

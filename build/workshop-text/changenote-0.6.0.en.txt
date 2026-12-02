@@ -1,0 +1,36 @@
+[h1]0.6.0[/h1]
+Sync works again. Since 0.4.9 nothing a player placed or edited reached the others. Update everyone together.
+
+[h2]Fixed[/h2]
+[list]
+[*]Objects and edits were not sent to the other players
+[*]The host's existing scene was never uploaded, so joiners saw an empty session
+[*]Official DLC such as Jets was reported as a missing mod
+[*]Branch merges did not apply on other members
+[*]Remote vehicles arrived with a duplicate crew
+[*]Waypoint order did not match between players
+[*]A marker's icon change was not synced
+[*]Script error from Eden notifications at start
+[*]"Server unreachable" when the server was on another port
+[/list]
+
+[h2]New[/h2]
+[list]
+[*]New EEM panel in Eden, docked to the edge: Host session, Join by invite, Copy invite, and a status line that says what to do next
+[*]Load another mission during a session and sync it to everyone
+[*]Automatic local copy of the mission on every member's PC
+[*]Mission files start syncing as soon as someone saves; no need to wait for the host
+[*]Get the missing mods: opens their Workshop pages
+[*]Language: English or French, switchable in game
+[*]EEM screen in Arma's main menu, and "Open Eden at start" now lets you pick the terrain
+[*]Clear message when BattlEye blocks the extension
+[*]Restyled desktop app, Steam copy of the mod used first
+[/list]
+
+[h2]Known issues[/h2]
+[list]
+[*]Start Arma without BattlEye
+[*]Hosting on your own PC ends the session when your game closes; everyone keeps the mission
+[/list]
+
+Full notes: https://github.com/FreeProject089/EdenEditorMultiplayer/releases

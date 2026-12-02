@@ -31,7 +31,12 @@
     {
         _ok = ["Object", _x select 0] call EEM_fnc_classAvailable;
         if (_ok) then {
-            _e = create3DENEntity ["Object", _x select 0, _x select 1];
+            // A vehicle comes back empty (4th argument isEmpty): its crew units are records of
+            // the backup too, so Eden's own crew would double them (as in fn_applyCreate).
+            private _isVeh = ((_x select 0) isKindOf "AllVehicles") && {!((_x select 0) isKindOf "CAManBase")};
+            if (_isVeh) then { _e = create3DENEntity ["Object", _x select 0, _x select 1, true]; };
+            if (!_isVeh) then { _e = create3DENEntity ["Object", _x select 0, _x select 1]; };
+            if (isNil "_e") then { _e = objNull; };
             if (isNull _e) then {
                 _skipped = _skipped + 1;
             } else {

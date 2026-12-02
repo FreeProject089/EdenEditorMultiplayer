@@ -62,6 +62,8 @@ function seoPass(docs) {
     const file = path.join(SITE, rel);
     let h = fs.readFileSync(file, 'utf8');
     const bom = h.charCodeAt(0) === 0xfeff; if (bom) h = h.slice(1);
+    // A redirect stub (docs/<retired page>.html) keeps its own canonical and stays out of the sitemap.
+    if (/<meta http-equiv="refresh"/.test(h)) continue;
     const crlf = h.includes('\r\n'); h = h.replace(/\r\n/g, '\n');
     const inDocs = rel.startsWith('docs/'), pre = inDocs ? '../' : '', is404 = rel === '404.html';
     const title = ((/<title>(.*?)<\/title>/s.exec(h) || [])[1] || 'EEM').replace(/&amp;/g, '&');
@@ -72,10 +74,10 @@ function seoPass(docs) {
     }
     const loc = '/' + (rel === 'index.html' ? '' : rel.replace(/(^|\/)index\.html$/, '$1'));
     const url = base + loc;
-    const img = base + '/img/og-image.png';
+    const img = base + '/img/og-eem.png';
     const blk = ['<!--SEO-BEGIN-->',
       is404 ? '<meta name="robots" content="noindex">' : '<link rel="canonical" href="' + url + '">',
-      '<meta property="og:type" content="website"><meta property="og:site_name" content="EEM">',
+      '<meta property="og:type" content="website"><meta property="og:site_name" content="EEM"><meta property="og:locale" content="' + (/<html lang="fr"/.test(h) ? 'fr_FR' : 'en_US') + '">',
       '<meta property="og:title" content="' + escH(title) + '"><meta property="og:description" content="' + escH(desc) + '">',
       is404 ? '' : '<meta property="og:url" content="' + url + '">',
       '<meta property="og:image" content="' + img + '"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="EEM - Eden Editor Multiplayer: build one Arma 3 mission together, in real time.">',

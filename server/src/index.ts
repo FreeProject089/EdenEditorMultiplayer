@@ -4,7 +4,7 @@
 //   node server/src/index.ts --host        LAN/p2p: binds 0.0.0.0, token mandatory, prints addresses
 //   node server/src/index.ts --bind ADDR   explicit bind (default 127.0.0.1; a non-loopback bind mints an admin token)
 //   --require-password                     refuse session.create without a password
-//   --config FILE | EEM_CONFIG=FILE        dedicated server: JSON config (see docs/DEDICATED.md);
+//   --config FILE | EEM_CONFIG=FILE        dedicated server: JSON config (see docs/HOSTING.md);
 //                                          a non-loopback bind without an admin token is REFUSED
 //   --dedicated                            same refusal rule without a config file
 //   --public | EEM_PUBLIC=1                shared public server (docs/HOSTING.md): binds 0.0.0.0 by default, an admin
@@ -40,7 +40,7 @@ const envfile: {
   maskToken(t: string): string;
 } = require('./envfile.ts');
 
-// `.env` files and the per-user admin.token (see docs/SERVER.md): before anything reads the environment.
+// `.env` files and the per-user admin.token (see docs/HOSTING.md): before anything reads the environment.
 function exeFolder(): string {
   // Next to EEM.exe only for a single executable; from source it would be the folder of node itself.
   try { if (require('node:sea').isSea() === true) return require('node:path').dirname(process.execPath); } catch (_) { /* not a single executable */ }
@@ -61,7 +61,7 @@ try {
 if (cfg.logLevel) process.env.EEM_LOG_LEVEL = cfg.logLevel;
 
 const startedAt = Date.now();
-const opts: ServerOpts = { port: cfg.port, dataDir: cfg.dataDir, adminToken: cfg.adminToken, mode: cfg.mode, requirePassword: cfg.requirePassword };
+const opts: ServerOpts = { port: cfg.port, dataDir: cfg.dataDir, adminToken: cfg.adminToken, mode: cfg.mode, requirePassword: cfg.requirePassword, embedded: process.env.EEM_EMBEDDED === '1' };
 if (cfg.maxClients > 0) opts.maxConnections = cfg.maxClients;
 if (cfg.maxSessions > 0) opts.maxSessions = cfg.maxSessions;
 if (cfg.maxPlayersPerSession > 0) opts.maxPlayersPerSession = Math.min(256, cfg.maxPlayersPerSession);

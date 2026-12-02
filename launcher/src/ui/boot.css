@@ -1,18 +1,25 @@
-/* Start-up page: shown while EEM.exe checks its server and the firewall, and when a check fails. */
-html { color-scheme: dark; }
-body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--table); color: var(--tx-1); font: 400 16px/1.45 var(--font); }
-.boot { width: min(560px, calc(100vw - 32px)); padding: 24px 0; }
-.boot__title { margin: 0 0 4px; font-size: 28px; letter-spacing: 0.12em; color: var(--tx-1); }
-.boot__lead { margin: 0 0 16px; color: var(--tx-2, var(--tx-1)); }
+/* Start-up page: shown while EEM.exe checks its server and the firewall, and when a check fails.
+   Same sober look as the app (launcher.css): --ui-* tokens, light and dark. */
+html { color-scheme: light dark; }
+html[data-theme="light"] { color-scheme: light; }
+html[data-theme="dark"] { color-scheme: dark; }
+body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--ui-bg); color: var(--ui-ink); font: 400 var(--type-body)/1.5 var(--ui-font); }
+.boot { width: min(560px, calc(100vw - 32px)); padding: 24px; background: var(--ui-surface); border: 1px solid var(--ui-rule); border-radius: var(--r-lg); }
+.boot__title { margin: 0 0 4px; font: 600 var(--type-display)/1.15 var(--ui-font); color: var(--ui-ink); }
+.boot__lead { margin: 0 0 16px; color: var(--ui-ink-2); }
 .boot__steps { list-style: none; margin: 0 0 16px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.boot__steps li { display: flex; gap: 10px; align-items: baseline; padding: 6px 10px; border: 1px solid var(--grid); }
-.boot__steps li[data-state="ok"] .boot__mark { color: var(--ok, #6ec06e); }
-.boot__steps li[data-state="fail"] .boot__mark, .boot__steps li[data-state="action"] .boot__mark { color: var(--signal); }
+.boot__steps li { display: flex; gap: 10px; align-items: baseline; padding: 8px 12px; border: 1px solid var(--ui-rule); border-radius: var(--r-sm); }
+.boot__steps li[data-state="ok"] .boot__mark { color: var(--ui-ok); }
+.boot__steps li[data-state="fail"] .boot__mark { color: var(--ui-bad); }
+.boot__steps li[data-state="action"] .boot__mark { color: var(--ui-accent); }
 .boot__mark { width: 1.2em; text-align: center; font-weight: 700; }
-.boot__why { margin: 0 0 16px; padding: 10px; border: 1px solid var(--signal); overflow-wrap: anywhere; }
+.boot__why { margin: 0 0 16px; padding: 10px 12px; border: 1px solid var(--ui-rule); border-left: 3px solid var(--ui-bad); border-radius: var(--r-sm); overflow-wrap: anywhere; }
 .boot__row { display: flex; flex-wrap: wrap; gap: 10px; }
-.boot__row button { font: inherit; padding: 8px 14px; color: var(--tx-1); background: transparent; border: 1px solid var(--grid); cursor: pointer; }
-.boot__row button:hover { border-color: var(--signal); }
+.boot__row button { font: inherit; min-height: 44px; padding: 0 16px; color: var(--ui-ink); background: var(--ui-surface); border: 1px solid var(--ui-rule-2); border-radius: var(--r-sm); cursor: pointer; transition: background var(--dur-ink) var(--ease); }
+.boot__row button:first-child { background: var(--ui-accent); color: var(--ui-on-accent); border-color: var(--ui-accent); font-weight: 600; }
+.boot__row button:hover { background: var(--ui-sunken); }
+.boot__row button:first-child:hover { background: color-mix(in srgb, var(--ui-accent) 88%, var(--ui-ink)); }
+.boot__row button:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 2px; }
 .boot__row button:disabled { opacity: 0.5; cursor: default; }
 .boot__spin { animation: bootspin 1s steps(8) infinite; display: inline-block; }
 @keyframes bootspin { to { transform: rotate(360deg); } }

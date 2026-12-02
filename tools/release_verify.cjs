@@ -34,7 +34,7 @@ function freePort() {
   console.log(entries.length + ' files, ' + total + ' bytes unpacked\n');
   const top = entries[0].name.split('/')[0];
   const need = ['@EEM/EEM_x64.dll', '@EEM/addons/eem.pbo', '@EEM/mod.cpp', 'launcher/src/index.ts', 'server/src/index.ts',
-    'Start EEM Launcher.bat', 'Start EEM Server.bat', 'README_FIRST.txt', 'SHA256SUMS', 'docs/TESTERS.md'];
+    'Start EEM Launcher.bat', 'Start EEM Server.bat', 'README_FIRST.txt', 'SHA256SUMS', 'docs/GETTING_STARTED.md'];
   for (const n of need) if (!entries.some((e) => e.name === top + '/' + n)) fail('missing ' + n);
   for (const e of entries) {
     const rel = e.name.slice(top.length + 1);
@@ -56,6 +56,10 @@ function freePort() {
   // same steps as "Start EEM Server.bat": first_run, then the server from the config
   const fr = spawnSync(process.execPath, [path.join(dir, 'tools', 'first_run.cjs')], { cwd: dir, encoding: 'utf8' });
   if (fr.status !== 0) fail('first_run: ' + fr.stderr);
+  // The admin token is never printed: only where it is.
+  const tokNow = fs.readFileSync(path.join(dir, 'admin.token'), 'utf8').trim();
+  if (!tokNow || (fr.stdout + fr.stderr).includes(tokNow)) fail('first_run printed the admin token');
+  if (!fr.stdout.includes(path.join(dir, 'admin.token'))) fail('first_run does not say where the admin token is');
   const srv = spawn(process.execPath, [path.join(dir, 'server', 'src', 'index.ts'), '--config', path.join(dir, 'eem-server.json'),
     '--port', String(port), '--bind', '127.0.0.1'], { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'] });
   let out = '';

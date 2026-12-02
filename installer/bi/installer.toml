@@ -6,7 +6,7 @@
 # What BetterInstaller can NOT do (so the payload scripts in setup/ do it, started from the last
 # page): copy a folder into <Arma 3>, download an exe
 # that is not a zip or an installer, run something at uninstall. No firewall item: Windows asks by itself
-# the first time EEM hosts for other PCs (see docs/TROUBLESHOOTING.md). See docs/INSTALLERS.md.
+# the first time EEM hosts for other PCs (see docs/TROUBLESHOOTING.md). See docs/BUILD.md, "Windows installers".
 
 [app]
 id        = "com.freeproject089.eem"   # keys the uninstall entry; deliberately NOT "EEM" (the 0.3.0 kit used that key)
@@ -53,7 +53,7 @@ paths       = ["build/"]
 [[setup_group]]
 id          = "terms"
 label       = "Terms and privacy"
-description = "EEM is a template-licensed test build. Read and accept both texts to continue."
+description = "EEM is free software under the GNU GPL v3.0 (LICENSE). Read and accept the Terms of Use and the Privacy Policy to continue."
 always_ask  = true
 
 [[setup_option]]
@@ -69,7 +69,7 @@ localized_documents = [
 ]
 maps_to   = ["settings.terms_accepted", "settings.privacy_accepted"]
 
-# --- checked prerequisites (nothing is downloaded: see docs/INSTALLERS.md for why) -----------
+# --- checked prerequisites (nothing is downloaded: see docs/BUILD.md, "Windows installers") -----------
 [[prerequisite]]
 id             = "arma3"
 name           = "Arma 3 (Bohemia registry key)"

@@ -1,5 +1,5 @@
 # EEM - build the tester release zip on a version tag. No signing, no publishing:
-# the zip is only kept as a workflow artifact. See docs/RELEASE.md.
+# the zip is only kept as a workflow artifact. See docs/WORKSHOP.md, "Release checklist".
 name: release
 on:
   push:

@@ -10,7 +10,7 @@ reads game memory, never hooks the engine, and never reads, writes or sends
 (scripts, `description.ext`, `stringtable.xml`, images, sounds) and writes the
 versions other editors made into that folder, atomically, keeping a backup of any
 local version it replaces. That is a remote file-write surface; its rules and
-limits are listed below and in `docs/SECURITY_TRACKING.md`.
+limits are listed below and in `docs/SECURITY.md` (findings).
 
 ## Functions (array-args form: `"EEM" callExtension ["fn", args]`)
 
@@ -21,11 +21,14 @@ limits are listed below and in `docs/SECURITY_TRACKING.md`.
 | `send` | `[jsonFrame]` | `["ok", 0, 0]`; queues a frame for the socket (non-blocking) |
 | `resume` | `[token]` | `["ok", 0, 0]`; stores the per-client resume secret (hex, <= 128 chars; an empty string clears it; anything else is refused with rc 1). Spliced into the REPLAYED `session.join` on a reconnect when that frame has no `resumeToken` of its own. Cleared by `connect`. |
 | `disconnect` | `[]` | `["ok", 0, 0]`; also resets the mission-file session state |
-| `mfile.bind` | `[missionName, worldName, profileName, getMissionPath "", isHost 0/1]` | `["requested", 0, 0]`; the mfile thread looks for the folder (below) |
+| `mfile.bind` | `[missionName, worldName, profileName, getMissionPath "", isHost 0/1, sessionName?]` | `["requested", 0, 0]`; the mfile thread looks for the folder (below). `sessionName` (0.6.0): for a non-host with the edit right, the session's mission name; the extension then announces `mfile.mission` itself when nothing is announced and the open mission is saved under that name |
 | `mfile.unbind` | `[reason]` | `["requested", 0, 0]`; nothing more is read from or written to the folder |
 | `mfile.enable` | `["0" or "1"]` | `["on"/"off", 0, 0]`; the per-user switch (off: no scan, no upload, no write) |
 | `mfile.status` | `[]` | `state\|synced\|pending\|conflicts\|mission\|firstConflict\|conflictIsCode\|allowCode\|bindDetail\|total` (never an empty field: `-`) |
 | `mfile.resolve` | `["ours"/"theirs"/"both", path?]` | `["requested", 0, 0]`; sends `mfile.resolve` for the path, or the first conflicted file |
+| `mfile.reference` | `[]` | `["requested", 0, 0]`; copies `<folder>\mission.sqm` to `eem_reference/mission_reference.sqm` (only when bound, within the file cap and when the content changed), then the watcher uploads it; every outcome is logged (`MFILE reference: ...`) |
+| `mfile.refinfo` | `[]` | `<by>\|<ageSeconds>` of the session's reference copy, or `-`; the age is the server's, never more than the time this PC has seen that version |
+| `url.workshop` | `[id]` | `ok`, `error:bad-id` (1-20 digits, not all zeros) or `error:rate-limited` (6 per 10 s); opens `https://steamcommunity.com/sharedfiles/filedetails/?id=<id>` off the game thread (`EEM_OPEN_CAPTURE` records it instead) |
 | `mfile.check` | `[path]` | test hook: `ok\|<ext>\|<code 0/1>\|<mergeable 0/1>` or the error code, same rules and codes as the server |
 | `mfile.sha256` | `[text]` | test hook: SHA-256 (Windows CNG) of the argument |
 
@@ -129,6 +132,67 @@ Wire format: `docs/PROTOCOL.md`, section "Mission files". What the extension doe
   .inc .cfg .sqfc`) are neither sent nor written (the server refuses them too).
 
 Out-of-engine proof: `python extension/mfile_selftest.py` (real Node server, the DLL, a scripted host).
+
+## Hosting (EEM 0.6.0): one server and one tunnel per PC
+
+Learned from a PC running two servers at once: the game's on 8090 (`server.start`) and the app's
+LAN mode on 8091, each with its own data and token, each UI pointing at the other's port. Now the app
+and the game share one state file, and whoever starts the server owns it. The other side **attaches**
+instead of starting a second one. The app side is `launcher/src/hosting.ts` (same format, same rules).
+
+**File** `%LOCALAPPDATA%\EEM\hosting.json`. It is written under `hosting.lock` (created exclusively; a
+lock older than 5 s belongs to a crashed writer and is taken over), to a tmp file that then replaces
+the real one, so a reader never sees half a file. Every field is validated on read and unknown fields
+are dropped. The token is never in the file, only the path of the file that holds it.
+
+```json
+{ "v": 1, "owner": "app|game|", "pid": 1234,
+  "server": { "state": "stopped|starting|running", "port": 8090, "lanAddrs": ["192.168.1.20"], "tokenFile": "C:\\...\\local-server.token" },
+  "tunnel": { "state": "stopped|starting|up|failed", "url": "wss://<words>.trycloudflare.com", "error": "" },
+  "shared": { "url": "wss://host[:port]" }, "mode": "lan|tunnel|shared|",
+  "session": { "id": "", "code": "", "title": "" }, "updatedAt": 0 }
+```
+
+Rules:
+
+- There is one owner at a time. The owner is **stale** when its pid is dead, or when its server is
+  `running` but no longer answers `GET /v1/health`. A reader then treats owner, server and tunnel as
+  stopped, and the next writer clears them. `mode`, `shared` and `session` survive and may be written
+  by either side.
+- `server.start` attaches to a live owner, or to an unrecorded EEM answering on the port (`other`).
+  If the port is held by anything else, it takes the next free port of port+1..port+10, where free
+  means nothing answers and both `127.0.0.1` and `0.0.0.0` can be bound. The port actually bound is
+  the one returned and recorded.
+- The tunnel child is in the same kill-on-close job as the server: both die with the game.
+
+| Function | Returns |
+|---|---|
+| `server.start [port]` | `starting\|port\|pid` \| `already\|port\|pid` \| `attached\|port\|pid\|app\|game\|other` (pid 0 for other) \| `error:no-free-port` \| `error:...` as before |
+| `server.stop` | `ok` \| `not-running` \| `error:not-owner\|<owner>` (attached: detaches only, never stops it) |
+| `server.status` | as before; when attached a 5th field `attached:<owner>` |
+| `server.token` | own server: `local-server.token`; attached: the token read from the owner's `tokenFile` (a file named `admin.token` or `local-server.token`, content `[0-9A-Za-z_-]{12,128}`) |
+| `tunnel.start` | `starting\|port` \| `already\|url` \| `attached\|url\|owner` \| `error:no-server` \| `error:not-installed` \| `error:hash-mismatch` \| `error:no-pin` \| `error:not-owner\|<owner>` \| `error:spawn-N` \| `error:job-N` |
+| `tunnel.stop` | `stopped` \| `not-running` \| `error:not-owner\|<owner>` |
+| `tunnel.status` | `<state>\|<url>\|<owner>\|<error>` (`stopped\|\|\|` when nothing runs); errors `exited`, `timeout` (no address after 45 s), the start codes above |
+| `hosting.read` | the file after the liveness check, as JSON |
+| `hosting.invite` | share addresses, best first, `\|` separated: tunnel, shared server, then `ws://<lan ip>:<port>` |
+| `hosting.mode [mode, url]` | `ok` \| `error:bad-mode` \| `error:bad-url` (`ws://`/`wss://`, no credentials) |
+| `hosting.session [id, code, title]` | `ok` \| `error:bad-arg` |
+
+**cloudflared.** Fixed paths only. The pin is `<mod>\bin\setup\cloudflared.json` or
+`<app>\setup\cloudflared.json`, the same file the app's downloader reads. The program is
+`%LOCALAPPDATA%\EEM\tools\cloudflared.exe` or `<app>\tools\cloudflared.exe`, and it runs only when its
+SHA-256 matches the pin. There is no download in the extension: `error:not-installed` tells the player
+to install it from the app (Settings > Network). The argv is fixed:
+`tunnel --no-autoupdate --url http://127.0.0.1:<this game's server port>`. The public URL is returned
+and written to `hosting.json`, never logged. Test hook: `EEM_TUNNEL_TEST_DIR=<dir>` holding
+`cloudflared.exe` and `cloudflared.json` replaces both lookups; the hash is still checked.
+
+Out-of-engine proof: `python extension/hosting_selftest.py`, also run by `ext_selftest.py`. It uses a
+temp `LOCALAPPDATA` and a fake server and fake cloudflared compiled with MSVC (a measured SKIP without
+a compiler). It covers attach to the app, attach to an unrecorded EEM, a foreign process on the port
+(next port), a stale file, the pin and hash refusals, tunnel up / stop / stop-with-server, and the file
+read back by `hosting.ts`. Not proven: a real cloudflared, two real PCs.
 
 ## Reference implementation (`extension/eem_extension.cpp`)
 

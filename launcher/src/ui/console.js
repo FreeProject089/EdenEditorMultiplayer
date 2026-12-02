@@ -10,7 +10,7 @@
  *
  * The state of a session is the server's. This file draws what it is told and
  * asks for changes; it keeps no mission state of its own. */
-import { t } from './i18n.js';
+import { t, tn } from './i18n.js';
 import {
   $, el, sv, toast, api, post, every, ago, safeColor, colorFor, displayName, rememberPerson,
   busy, setStatus, confirmClick, button, errText
@@ -130,7 +130,7 @@ function renderMetro() {
     g.appendChild(sv('path', { d: 'M' + xb + ' ' + mainY + ' C' + (xb + 22) + ' ' + mainY + ' ' + (xb + 4) + ' ' + y + ' ' + (xb + 30) + ' ' + y + ' H' + xh, class: 'm-fork' }));
     g.appendChild(sv('circle', { cx: xb, cy: mainY, r: 5.5, class: 'm-dot' }));
     g.appendChild(sv('circle', { cx: xh, cy: y, r: 6, class: 'm-dot m-dot--head' }));
-    const text = 'r' + b.head + ' · ' + t('launcher.con.opsN', b.commits);
+    const text = 'r' + b.head + ' · ' + tn('launcher.con.opsN', b.commits);
     // ~7px per character in the label face; a label that would run off the sheet
     // moves above its lane and right-aligns on the head instead of being cut.
     const fits = xh + 12 + text.length * 7.2 < W - 6;
@@ -229,7 +229,7 @@ function showResult(box, title, res) {
   box.appendChild(head);
   const conflicts = (res.ok ? res.data && res.data.conflicts : res.data && res.data.conflicts) || [];
   if (Array.isArray(conflicts) && conflicts.length) {
-    box.appendChild(el('p', 'result__k', t('launcher.br.conflicts', conflicts.length)));
+    box.appendChild(el('p', 'result__k', tn('launcher.br.conflicts', conflicts.length)));
     const ul = el('ul', 'result__list mono');
     for (const c of conflicts.slice(0, 30)) ul.appendChild(el('li', null, conflictLine(c)));
     box.appendChild(ul);
@@ -642,7 +642,7 @@ function renderAct(d) {
 
   const chip = $('#actChip');
   chip.dataset.state = 'up';
-  chip.textContent = t('launcher.act.opsChip', d.total || 0);
+  chip.textContent = tn('launcher.act.opsChip', d.total || 0);
   $('#actRev').textContent = t('launcher.act.rev', d.revision, (d.entries || []).length, ps.length);
   renderMetro();
   con.onRev(d.revision);

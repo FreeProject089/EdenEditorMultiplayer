@@ -3,6 +3,8 @@
     // Reuses the launch-intent path: a join intent goes to uiNamespace, Eden is left
     // (fn_edenLeave) and fn_intentApply joins on the way back. A non-empty scenario needs two
     // presses within 8 s so it is never discarded silently.
+    //   [true] call EEM_fnc_worldSwitch  ->  same, without the two-press confirmation (fn_worldFollow)
+    params [["_force", false, [true]]];
     private _r = missionNamespace getVariable ["EEM_worldRefusal", createHashMap];
     private _w = "";
     if (_r isEqualType createHashMap) then { _w = _r getOrDefault ["world", ""]; };
@@ -19,7 +21,7 @@
     private _cnt = 0;
     isNil { { _cnt = _cnt + (count _x); } forEach all3DENEntities; };
     private _go = true;
-    if (_cnt > 0) then { _go = ["dock.worldSwitch", 8] call EEM_fnc_menuArm; };
+    if ((_cnt > 0) && {!_force}) then { _go = ["dock.worldSwitch", 8] call EEM_fnc_menuArm; };
     if (!_go) exitWith {
         [(["act.worldSwitchArm", _w] call EEM_fnc_tr), 1] call EEM_fnc_menuSay;
         false
@@ -31,6 +33,9 @@
         _i set ["code", _lj getOrDefault ["code", ""]];
         _i set ["password", _lj getOrDefault ["password", ""]];
     };
+    // Joined by the launcher or the browser, there is no EEM_lastJoin: the session id is enough
+    // (the resume token passes the password, fn_identityAttach).
+    if ((_i getOrDefault ["sessionId", ""]) isEqualTo "") then { _i set ["sessionId", missionNamespace getVariable ["EEM_sessionId", ""]]; };
     private _u = missionNamespace getVariable ["EEM_menuUrl", ""];
     if ((_u isEqualType "") && {_u != ""}) then { _i set ["serverUrl", _u]; };
     uiNamespace setVariable ["EEM_intent", _i];

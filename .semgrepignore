@@ -19,4 +19,4 @@
 # Note: addon/ has no Semgrep ruleset here yet. The SQF bugs this session found
 # (a `sort` used in Command Script form, an `if (nil)` that throws, a
 # backslash "escape" that does not exist) are exactly what a custom rule would
-# catch. See docs/ci-cd.md "Known gaps".
+# catch. See docs/SECURITY.md, "SQF text rules".

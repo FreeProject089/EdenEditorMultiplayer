@@ -1,164 +1,114 @@
-# Contributing — EEM
+# Contributing to EEM
 
-Ce projet est un mod Arma 3 pour l'éditeur Eden, avec un serveur Node et un
-launcher local. Les règles ci-dessous ne sont pas des préférences : chacune
-existe parce que son absence a coûté du temps.
+EEM is an Arma 3 mod for the Eden editor, with a Node server and a desktop launcher.
+Bug reports, fixes and features are welcome. This page covers what a pull request needs
+to be merged. The practical how-to lives in
+[`docs/CONTRIBUTING_GUIDE.md`](docs/CONTRIBUTING_GUIDE.md), and the engine and language
+pitfalls in [`AGENTS.md`](AGENTS.md). Read `AGENTS.md` before touching SQF.
 
-Avant de commencer, lisez [`AGENTS.md`](AGENTS.md). Il contient les pièges
-concrets, SQF et TypeScript, qui ne se devinent pas.
+## Reporting a bug
 
----
+Open an issue with:
 
-## 1. Prérequis
+- what you did, what you expected, what happened;
+- the EEM version (About screen, or `version.json`) and whether you use the Steam
+  Workshop copy;
+- a problem report if you can: in the app or in Eden, **Report a problem** builds a zip
+  with the logs and masks passwords and tokens.
 
-| Outil | Version | Pourquoi |
+Security problems do not go in a public issue: contact the maintainer privately. The
+security model and the known findings are in [`docs/SECURITY.md`](docs/SECURITY.md).
+
+## Setting up
+
+| Tool | Version | Used for |
 |---|---|---|
-| Node | >= 22.18 | exécute le TypeScript directement (type stripping) |
-| Python | 3.10+ | `tools/pack_pbo.py`, sans dépendance externe |
-| Arma 3 | Steam | seule façon de valider l'autotest |
+| Node | 22.18 or newer | runs the TypeScript directly, no build step |
+| Python | 3.10 or newer | `tools/pack_pbo.py` |
+| Arma 3 | Steam | the only way to run the in-engine autotest |
 
 ```bash
 cd server
-npm install          # dev uniquement : typescript, @types/node
+npm install    # dev dependencies only: typescript, @types/node
 ```
 
-Aucun paquet npm n'est requis à l'exécution. C'est une contrainte du projet,
-pas un oubli : voir `AGENTS.md` §2.
+Nothing from npm is needed at runtime, and it has to stay that way.
 
----
+## Before you open a pull request
 
-## 2. Boucle de vérification
-
-L'ordre compte. Chaque étape est rapide et attrape une classe d'erreur
-différente.
+Run the checks. Each one is fast and catches a different kind of mistake.
 
 ```bash
-# 1. suite protocolaire (obligatoire avant tout commit)
 node tests/run.ts
-
-# 2. types
 cd server && ./node_modules/.bin/tsc --noEmit -p tsconfig.json && cd ..
-
-# 3. les tests de sécurité
+node tools/module_shape.cjs
+node tools/sqf_lint.cjs
+node tools/config_lint.cjs
 node security/gate.test.mjs
 node security/semgrep-sqf.test.mjs
-
-# 4. empaquetage
 python tools/pack_pbo.py
-
-# 5. structure SQF (parentheses, accolades)
-node tools/sqf_lint.cjs
-
-# 6. dialogue (si vous avez touche a l'UI)
-node tools/check_dialog.cjs
-
-# 7. autotest : build puis execution reelle
-python tools/pack_pbo.py --force-autotest
-# dans Arma : arma3_x64.exe -mod=@EEM-TEST -debug, puis OUVRIR EDEN
 ```
 
-Le compte a regarder en premier est le `DONE pass=… fail=… skip=…` de l'autotest.
+If you changed the Eden UI, also run `node tools/gen_dock.cjs --check`,
+`node tools/dock_geometry.cjs` and `node tools/check_dialog.cjs`.
 
-Il n'existe **pas** de fonction `EEM_test_run` : `-exec "EEM_test_run"` ne peut
-pas lancer la suite. Le seul declencheur est l'ouverture d'Eden avec le build
-`@EEM-TEST`.
+If you changed anything under `addon/`, try it in Arma. Static checks do not load SQF,
+and a file with one refused statement does not load at all. The steps are in the
+contributor guide. Say in the pull request whether you ran it in the game and what the
+RPT showed.
 
----
+## Ground rules
 
-## 3. Conventions de code
-
-### TypeScript
-
-CJS à l'exécution, `import type` pour les types. C'est inhabituel et c'est
-obligatoire : `export const` dans un fichier exécuté directement donne un
-`SyntaxError` sous type stripping, parce que rien n'est retiré du tout. Le
-raisonnement complet est dans `AGENTS.md` §3.
-
-```ts
-import type { Session } from './types';       // ✅ type seulement
-const http = require('node:http');            // ✅ valeur en CJS
-exports.start = function (opts) { … };        // ✅ pas de export const
-```
-
-Pas de `enum`, pas de `namespace`, pas de `import x = require(…)`. Unions de
-types à la place.
-
-### SQF
-
-Relisez `AGENTS.md` §4 avant d'écrire une ligne. En résumé, les pièges déjà
-payés : forme Command de `sort`, `nil` renvoyé par
-`get3DENMissionAttribute`, `\"` inexistant, flag booléen passé par `select`,
-`sleep` hors thread schedulé, et l'asymétrie de `set3DENMissionAttribute`.
-
-Si vous ajoutez une fonction, déclarez-la dans `addon/config.cpp` sous
-`CfgFunctions`, sinon elle n'est pas appelable.
-
----
-
-## 4. Ce qui exige une validation en Arma
-
-Un test vert ne prouve pas qu'un correctif SQF marche. Quatre défauts de cette
-session étaient invisibles à la relecture et visibles à l'exécution.
-
-Si votre changement touche `addon/`, le protocole ou l'autotest :
-
-1. `python tools/pack_pbo.py --force-autotest`
-2. lancer Arma avec `-debug -exec "EEM_test_run"`
-3. lire le log, noter le compte `pass/fail/skip`
-4. mettre à jour `docs/3DEN_API_AUDIT.md` avec le résultat
-
-Ne pas conclure qu'un correctif marche parce qu'il « a l'air correct ».
-`AT18b` a été écrit spécifiquement pour isoler un bug ; sans lui, la cause
-était introuvable.
-
----
-
-## 5. Portée des changements
-
-- **Protocole `v:1`** : ajouter est correct, retirer ou renommer ne l'est pas.
-  Un champ inconnu doit être ignoré, pas rejeter le message. Voir
+- **Protocol `v:1` only grows.** Add fields and message kinds; never remove or rename
+  one. Unknown input is ignored, not rejected. Document additions in
   `docs/PROTOCOL.md`.
-- **Autorité** : le serveur décide. Un client propose une intention, jamais un
-  état.
-- **Migration de log** : le log est append-only et linéaire. Toute migration
-  doit le documenter dans `docs/PROTOCOL.md` avec un `since`.
-- **Pas de dépendance runtime.** Si vous en avez besoin, la discussion est
-  avant l'implémentation.
+- **The server decides.** A client sends an intent, never a state.
+- **No runtime dependency.** If you think you need one, open an issue first.
+- **No secrets in the repository.** No private keys, tokens or `.pem` files. Signing is
+  done by the maintainer.
+- **Generated files are not edited by hand.** The list is in the contributor guide.
+- **Behaviour changes come with their docs and a test.** A test you have never seen fail
+  proves nothing: break the code once and watch the test catch it.
 
----
+## Commits
 
-## 6. Secrets et signature
+- One subject, one change.
+- Imperative mood, no trailing period.
+- The body says why. The diff already says what.
+- Do not commit `build/`, `*.pbo` or `tests/RESULTS.md`.
 
-- Jamais de secret dans le dépôt, pas de `.pem`.
-- Ne signez rien sans demande explicite. Voir `docs/WORKSHOP.md` pour la
-  procédure, qui exige une action manuelle deliberée.
-- Pas de `Co-Authored-By` dans les commits.
+## Pull requests
 
----
+Keep them small enough to review. A pull request that mixes a fix, a refactor and a
+restyle will be sent back to be split.
 
-## 7. Commits
+The description has to answer three questions in your own words:
 
-- Un sujet, un changement. Impératif, sans point final.
-- Le corps explique **pourquoi**. Le diff montre déjà le quoi.
-- Ne commitez pas `tests/RESULTS.md` : il est généré par `node tests/run.ts`.
-  Après un run, remettez-le dans son état précédent.
-- Ne commitez pas `build/` ni `*.pbo` : artefacts de `tools/pack_pbo.py`.
-- Ne poussez, ne fusionnez, ne déployez pas sans demande explicite.
+1. What does this change, and why?
+2. How did you test it? Which checks, and was it run in Arma?
+3. What could it break?
 
----
+## AI-assisted contributions
 
-## 8. Sécurité
+You may use AI tools to write code for EEM. Two conditions apply, and a pull request
+that fails either one will not be merged.
 
-Les finding de sécurité se traitent par le pipeline décrit dans
-`docs/ci-cd.md`, pas par un échange de messages. Un gate rouge se répare en
-corrigeant le code ; une exception se justifie par écrit dans l'ignore qui
-correspond. Voir `docs/ci-cd.md` §10.
+1. **The pull request text is written by a human.** Title, description, and every reply
+   in the review are yours, typed by you. Generated summaries are not accepted, even
+   edited ones. A short, plain description is fine.
+2. **You understand what you are adding.** You must be able to explain every change in
+   your pull request and answer questions about it during review: what it does, why it
+   is correct, and how it fits the rest of the code. "The tool wrote it" is not an
+   answer.
 
----
+Say in the description which parts were written with an AI tool. You are responsible
+for the whole contribution either way, including its licence: everything you submit
+must be yours to submit under the project licence.
 
-## 9. Documentation
+Automated agents that open pull requests on their own, with nobody behind them who can
+answer for the change, are not accepted.
 
-Toute modification de comportement doit mettre à jour le document concerné.
-Le tableau de `AGENTS.md` §9 dit lequel. Les nouveaux pièges découverts
-mériment une entrée dans `AGENTS.md` : c'est le seul endroit où l'on lit avant
-de casser la même chose deux fois.
+## Licence
+
+EEM is released under the GNU General Public License v3.0 (see [`LICENSE`](LICENSE)).
+By contributing, you agree that your contribution is released under the same licence.

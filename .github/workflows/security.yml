@@ -20,7 +20,7 @@
 # This repository ships NO container image and NO deployment target: the addon
 # is a local Arma 3 mod, the server and launcher are local Node processes. So
 # trivy-image scans a documented stub, and there is deliberately no deploy
-# workflow (see docs/ci-cd.md, "Why there is no deploy job").
+# workflow (see docs/SECURITY.md, "CI").
 
 name: security
 
@@ -86,7 +86,7 @@ jobs:
                      --report-path "$REPORTS_DIR/gitleaks.json" \
                      || rc=$?
             # A weekly historical scan reports but does not block: old history
-            # needs a human decision (rotate vs rewrite), see docs/ci-cd.md.
+            # needs a human decision (rotate vs rewrite), see docs/SECURITY.md.
             rc=${rc:-0}
             [ -f "$REPORTS_DIR/gitleaks.json" ] || echo '[]' > "$REPORTS_DIR/gitleaks.json"
             if [ "$rc" -ne 0 ]; then

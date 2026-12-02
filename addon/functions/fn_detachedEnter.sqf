@@ -17,5 +17,5 @@
     missionNamespace setVariable ["EEM_listening", false];
     missionNamespace setVariable ["EEM_inbox", []];
     diag_log text format ["[EEM] detached: in session %1 WITHOUT syncing (session terrain %2, this Eden %3)", _sid, _w, worldName];
-    if (is3DEN) then { [(["act.detached", _w, worldName] call EEM_fnc_tr), 1] call BIS_fnc_3DENNotification; };
+    [(["act.detached", _w, worldName] call EEM_fnc_tr), 1] call EEM_fnc_notify;
     true
