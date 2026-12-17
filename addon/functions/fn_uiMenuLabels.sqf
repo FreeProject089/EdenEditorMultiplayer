@@ -5,6 +5,7 @@
     params [["_d", displayNull, [displayNull]]];
     if (isNull _d) exitWith { diag_log "[EEM] uiMenuLabels: no display, menu left as is"; 0 };
     private _m = controlNull;
+    // ctrlType 47 is the menu strip.
     {
         if ((isNull _m) && {(ctrlType _x) == 47}) then { _m = _x; };
     } forEach (allControls _d);
@@ -40,7 +41,8 @@
             };
         } forEach (_row select 0);
         if (_ok) then {
-            _m menuSetText [_real, [_row select 1] call EEM_fnc_tr];
+            // An entry with a shortcut also shows its current keys (fn_keys): config.cpp carries none.
+            _m menuSetText [_real, ["menuText", _row select 1] call EEM_fnc_keys];
             _n = _n + 1;
         } else {
             _miss = _miss + 1;

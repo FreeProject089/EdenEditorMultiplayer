@@ -1,8 +1,8 @@
     // Put a waypoint at the route rank the server decided.
     //   [uuid, rank] call EEM_fnc_wpEnsureRank  ->  bool (true = the route is as wanted, or nothing to do)
     // Eden's own reorder is the waypoint attribute "order" (Cfg3DEN >> Waypoint, tooltip
-    // STR_3DEN_Waypoint_Attribute_Order_tooltip: "the waypoint will take position of the
-    // selected one, pushing all other further down"). It keeps the uuid, attributes and links.
+    // STR_3DEN_Waypoint_Attribute_Order_tooltip: 'the waypoint will take position of the
+    // selected one, pushing all other further down'). It keeps the uuid, attributes and links.
     // Its numbering (0- or 1-based) is not measured, so the value is taken from the waypoint
     // that holds the wanted rank now, then from the lowest value + rank, each read back.
     // The 0.6.0 run failed because the old delete+recreate path wrote every waypoint's old

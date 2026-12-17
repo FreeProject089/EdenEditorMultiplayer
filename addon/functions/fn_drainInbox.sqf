@@ -1,5 +1,8 @@
-    // Apply queued inbound ops in arrival order. Safe to call from anywhere: it does
-    // nothing when scheduled, since collect3DENHistory needs an unscheduled context.
+    // Applies what came in from the server, in this order: a pending restore, the rebaseline
+    // (and seed), parked missing content, a resync, then the inbox in arrival order.
+    //   call EEM_fnc_drainInbox     (fn_pump each frame, and Eden's history event)
+    // Safe to call from anywhere: it does nothing when scheduled, since collect3DENHistory
+    // needs an unscheduled context.
     if (canSuspend) exitWith {};
     if (call EEM_fnc_applyBusy) exitWith {};
     // A pending restore goes first: it resets the watermark the queued ops continue from.

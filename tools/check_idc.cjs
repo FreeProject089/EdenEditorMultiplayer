@@ -12,6 +12,9 @@ const fs = require('fs');
 const path = require('path');
 
 /** Map idc -> [class names], for the classes inside RscDisplayEEM. */
+// The web window RscDisplayEEM is gone. indexOf is a prefix match, so the scan starts at the
+// first RscDisplayEEM* dialog (Input, About, Main, Setup) and runs to the end of the file. The dock
+// lives earlier, under display3DEN: tools/check_dialog.cjs checks its idcs for duplicates.
 function owners(text) {
   const start = text.indexOf('class RscDisplayEEM');
   if (start < 0) throw new Error('RscDisplayEEM not found');

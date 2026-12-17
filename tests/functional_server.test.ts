@@ -6,15 +6,15 @@
 const assert = require('assert');
 const http = require('http');
 import type { MakeOpOpts } from './helpers.ts';
-import type { MissionState, Op, SimEdenLike, WsClientLike, WsMessage } from '../server/src/types.ts';
-const { SimEden, WsClient, makeOp, sleep }: {
+import type { MissionState, Op, SimEdenLike, WsClientLike, WsMessage } from './lib/types.ts';
+const { SimEden, WsClient, makeOp, sleep, tmpDir }: {
   SimEden: new (clientId: string, sessionId: string) => SimEdenLike;
   WsClient: new () => WsClientLike;
   makeOp(opts: MakeOpOpts): Op;
   sleep(ms: number): Promise<void>;
+  tmpDir(tag: string): string;
 } = require('./helpers.ts');
-const { digestState }: { digestState(s: MissionState): string } = require('../server/src/snapshots.ts');
-const { coalesceActivity }: { coalesceActivity(e: unknown[], w?: number): { text: string; count: number; clientId: string }[] } = require('../server/src/activity.ts');
+const { digestState }: { digestState(s: MissionState): string } = require('./lib/model.ts');
 
 type Sim = SimEdenLike & { resumeToken: string };
 const RUN = String(Date.now() % 100000);
@@ -344,17 +344,8 @@ async function k4Activity(port: number, done: string[]): Promise<void> {
   const host = feed.groups.find((g) => g.clientId === 'fs_a_host');
   assert.ok(host && /^fs_a_host created 3 objects$/.test(host.text), 'creates coalesce too: ' + (host && host.text));
 
-  // The 2 s window: same author, same effect, a gap over 2 s starts a new group.
-  const e = (rev: number, at: number, cid: string, type: string, ent: string) => ({ revision: rev, at, clientId: cid, author: cid.toUpperCase(), entityId: ent, type });
-  const groups = coalesceActivity([
-    e(1, 1000, 'a', 'entity.transform', 'x1'), e(2, 1500, 'b', 'entity.transform', 'y1'), e(3, 2000, 'a', 'entity.transform', 'x2'),
-    e(4, 3900, 'a', 'entity.transform', 'x3'), // 1.9 s after rev 3: same group
-    e(5, 6200, 'a', 'entity.transform', 'x4'), // 2.3 s after: new group
-    e(6, 6300, 'a', 'entity.delete', 'x4')     // different effect: new group
-  ]);
-  assert.deepStrictEqual(groups.filter((g) => g.clientId === 'a').map((g) => g.text).sort(),
-    ['A deleted 1 object', 'A moved 1 object', 'A moved 3 objects'].sort(), 'window and effect split groups: ' + JSON.stringify(groups.map((g) => g.text)));
-  assert.strictEqual(groups.filter((g) => g.clientId === 'b').length, 1, 'interleaved authors are grouped separately');
+  // The 2 s window (same author, same effect; a longer gap or another effect starts a new group) is
+  // unit-tested on the server: server-rs activity::tests::authors_and_groups_like_node.
   await verify(H);
   obs.ws.close();
   for (const c of [H, A, B]) c.close();
@@ -432,12 +423,13 @@ async function k4History(port: number, done: string[]): Promise<void> {
   assert.strictEqual(onB.entries.length, 1);
   const onMain = (await q(mem.ws, { sessionId: sid, branch: 'main' })).data as HData;
   assert.strictEqual(onMain.total, 5, 'main is unaffected by the other branch');
-  // Membership: a stranger reads a public room, but not a private one.
+  // Membership: a stranger reads a public room, but not a private one, which answers it as an id
+  // that does not exist would (0.7.0, docs/dev/protocol.md "What does a stranger hear").
   assert.strictEqual((await q(raw, { sessionId: sid })).ok, true, 'public room is readable');
   const sid2 = 'sess_fs_hist_priv_' + RUN;
   const pr = await createSession(port, sid2, 'fs_h_priv', { visibility: 'private' });
   const denied = await q(raw, { sessionId: sid2 });
-  assert.deepStrictEqual([denied.ok, denied.error], [false, 'forbidden'], 'a non-member cannot read a private session history');
+  assert.deepStrictEqual([denied.ok, denied.error], [false, 'unknown-session'], 'a non-member cannot read a private session history');
   const prm = await observer(port, sid2, 'fs_h_privmem');
   assert.strictEqual((await q(prm.ws, { sessionId: sid2 })).ok, true, 'its member can');
   prm.ws.close();
@@ -669,15 +661,12 @@ function httpJson(port: number, method: 'GET' | 'POST', path: string, body?: unk
 async function adminRoutes(done: string[]): Promise<void> {
   const fs = require('fs');
   const path = require('path');
-  const { createServer }: { createServer(o: Record<string, unknown>): { httpServer: import('http').Server; close(): Promise<void> } } = require('../server/src/server.ts');
-  const dir = path.join(__dirname, '.tmp-data-fs-admin');
-  fs.rmSync(dir, { recursive: true, force: true });
-  const TOK = 'tok-fs-admin';
+  const { startServer } = require('./server_target.ts') as { startServer(o: Record<string, unknown>): Promise<{ port: number; close(): Promise<void> }> };
+  const dir = tmpDir('fs-admin');
+  const TOK = 'tok-fs-admin-0001';
   const adm = { 'x-eem-admin': TOK };
-  const srv = createServer({ dataDir: dir, adminToken: TOK });
-  await new Promise<void>((r) => srv.httpServer.listen(0, () => r()));
-  const a0 = srv.httpServer.address();
-  const port = typeof a0 === 'object' && a0 ? a0.port : 0;
+  const srv = await startServer({ dataDir: dir, adminToken: TOK });
+  const port = srv.port;
   const sid = 'sess_fs_adm_' + RUN;
   const BR = '/admin/api/branch';
   const opened: { close(): void }[] = [];
@@ -858,14 +847,11 @@ async function adminRoutes(done: string[]): Promise<void> {
 async function persistence(done: string[]): Promise<void> {
   const fs = require('fs');
   const path = require('path');
-  const { createServer }: { createServer(o: Record<string, unknown>): { httpServer: import('http').Server; close(): Promise<void> } } = require('../server/src/server.ts');
-  const dir = path.join(__dirname, '.tmp-data-fs-persist');
-  fs.rmSync(dir, { recursive: true, force: true });
+  const { startServer } = require('./server_target.ts') as { startServer(o: Record<string, unknown>): Promise<{ port: number; close(): Promise<void> }> };
+  const dir = tmpDir('fs-persist');
   const start = async (): Promise<{ srv: { close(): Promise<void> }; port: number }> => {
-    const srv = createServer({ dataDir: dir });
-    await new Promise<void>((r) => srv.httpServer.listen(0, () => r()));
-    const a = srv.httpServer.address();
-    return { srv, port: typeof a === 'object' && a ? a.port : 0 };
+    const srv = await startServer({ dataDir: dir });
+    return { srv, port: srv.port };
   };
   const sid = 'sess_fs_persist_' + RUN;
   let { srv, port } = await start();
@@ -973,13 +959,10 @@ async function k7Live(port: number, done: string[]): Promise<void> {
 async function k7NotPersisted(done: string[]): Promise<void> {
   const fs = require('fs');
   const path = require('path');
-  const { createServer }: { createServer(o: Record<string, unknown>): { httpServer: import('http').Server; close(): Promise<void> } } = require('../server/src/server.ts');
-  const dir = path.join(__dirname, '.tmp-data-fs-live');
-  fs.rmSync(dir, { recursive: true, force: true });
-  const srv = createServer({ dataDir: dir });
-  await new Promise<void>((r) => srv.httpServer.listen(0, () => r()));
-  const a = srv.httpServer.address();
-  const port = typeof a === 'object' && a ? a.port : 0;
+  const { startServer } = require('./server_target.ts') as { startServer(o: Record<string, unknown>): Promise<{ port: number; close(): Promise<void> }> };
+  const dir = tmpDir('fs-live');
+  const srv = await startServer({ dataDir: dir });
+  const port = srv.port;
   const sid = 'sess_fs_livep_' + RUN;
   const { host: H } = await createSession(port, sid, 'fs_lp_host', {});
   const B = await join(port, sid, 'fs_lp_b');
@@ -1037,13 +1020,10 @@ async function kLauncherHostJoinById(done: string[]): Promise<void> {
   // answered with session.state or an error frame, never silence.
   const fs = require('fs');
   const path = require('path');
-  const { createServer }: { createServer(o: Record<string, unknown>): { httpServer: import('http').Server; close(): Promise<void> } } = require('../server/src/server.ts');
-  const dir = path.join(__dirname, '.tmp-data-fs-hostjoin');
-  fs.rmSync(dir, { recursive: true, force: true });
-  const srv = createServer({ dataDir: dir });
-  await new Promise<void>((r) => srv.httpServer.listen(0, () => r()));
-  const a = srv.httpServer.address();
-  const port = typeof a === 'object' && a ? a.port : 0;
+  const { startServer } = require('./server_target.ts') as { startServer(o: Record<string, unknown>): Promise<{ port: number; close(): Promise<void> }> };
+  const dir = tmpDir('fs-hostjoin');
+  const srv = await startServer({ dataDir: dir });
+  const port = srv.port;
   const post = (p: string, body: unknown): Promise<Record<string, unknown>> => new Promise((resolve, reject) => {
     const rq = http.request({ port, host: '127.0.0.1', path: p, method: 'POST', headers: { 'content-type': 'application/json' } }, (res: import('http').IncomingMessage) => {
       let b = ''; res.on('data', (c: Buffer) => { b += c.toString('utf8'); }); res.on('end', () => resolve(JSON.parse(b)));
@@ -1096,13 +1076,10 @@ async function kJourney(done: string[]): Promise<void> {
   // password out of the order file, show who is in, and clean up an empty session.
   const fs = require('fs');
   const path = require('path');
-  const { createServer }: { createServer(o: Record<string, unknown>): { httpServer: import('http').Server; close(): Promise<void> } } = require('../server/src/server.ts');
-  const dir = path.join(__dirname, '.tmp-data-fs-journey');
-  fs.rmSync(dir, { recursive: true, force: true });
-  const srv = createServer({ dataDir: dir });
-  await new Promise<void>((r) => srv.httpServer.listen(0, () => r()));
-  const a = srv.httpServer.address();
-  const port = typeof a === 'object' && a ? a.port : 0;
+  const { startServer } = require('./server_target.ts') as { startServer(o: Record<string, unknown>): Promise<{ port: number; close(): Promise<void> }> };
+  const dir = tmpDir('fs-journey');
+  const srv = await startServer({ dataDir: dir });
+  const port = srv.port;
   const call = (method: string, p: string, body?: unknown): Promise<{ status: number; j: Record<string, unknown> }> => new Promise((resolve, reject) => {
     const rq = http.request({ port, host: '127.0.0.1', path: p, method, headers: { 'content-type': 'application/json' } }, (res: import('http').IncomingMessage) => {
       let b = ''; res.on('data', (c: Buffer) => { b += c.toString('utf8'); }); res.on('end', () => resolve({ status: res.statusCode || 0, j: JSON.parse(b || '{}') }));
@@ -1123,7 +1100,8 @@ async function kJourney(done: string[]): Promise<void> {
   // 2. members: names only; a private session answers to its code only; hostPresent turns true
   const m0 = await call('GET', '/v1/session/members?code=' + code);
   assert.deepStrictEqual([m0.j.ok, (m0.j.players as unknown[]).length, m0.j.hostPresent], [true, 0, false], 'empty at first');
-  assert.strictEqual((await call('GET', '/v1/session/members?sessionId=' + sid)).j.error, 'forbidden', 'a private session does not answer to its id alone');
+  // By id alone it answers as an id that does not exist would (0.7.0).
+  assert.strictEqual((await call('GET', '/v1/session/members?sessionId=' + sid)).j.error, 'unknown-session', 'a private session does not answer to its id alone');
   assert.strictEqual((await call('GET', '/v1/session/members?code=ZZZZZZ')).j.error, 'unknown-session', 'unknown code');
   const ws = new WsClient();
   await ws.connect(port);
@@ -1135,7 +1113,9 @@ async function kJourney(done: string[]): Promise<void> {
   assert.ok(JSON.stringify(m1.j).indexOf('jr_a') < 0 && JSON.stringify(m1.j).indexOf('resume') < 0, 'no client id or token in the answer');
 
   // 3. close-empty: needs the creator token, refuses a session with a member, works once it is empty
-  assert.strictEqual((await call('POST', '/v1/session/close-empty', { sessionId: sid, creatorToken: 'nope' })).status, 403, 'a wrong creator token is refused');
+  // Refused; this session is private, so without its creator token it answers as a missing one (0.7.0).
+  const wrongTok = await call('POST', '/v1/session/close-empty', { sessionId: sid, creatorToken: 'nope' });
+  assert.deepStrictEqual([wrongTok.status, wrongTok.j.error], [200, 'unknown-session'], 'a wrong creator token is refused');
   assert.strictEqual((await call('POST', '/v1/session/close-empty', { sessionId: sid, creatorToken: String(c1.j.creatorToken) })).j.error, 'not-empty', 'never closes a session with a live member');
   ws.close();
   await sleep(300);
@@ -1180,20 +1160,20 @@ async function kJourney(done: string[]): Promise<void> {
 
 async function test(port: number): Promise<string> {
   const done: string[] = [];
-  await k1Lobby(port, done);
-  await k2Content(port, done);
-  await k3Presence(port, done);
-  await k7Live(port, done);
-  await kReqId(port, done);
-  await k4Activity(port, done);
-  await k4History(port, done);
-  await k5Branches(port, done);
-  await k5Snapshots(port, done);
-  await adminRoutes(done);
-  await persistence(done);
-  await k7NotPersisted(done);
-  await kLauncherHostJoinById(done);
-  await kJourney(done);
+  const steps: [string, () => Promise<void>][] = [
+    ['k1Lobby', () => k1Lobby(port, done)], ['k2Content', () => k2Content(port, done)], ['k3Presence', () => k3Presence(port, done)],
+    ['k7Live', () => k7Live(port, done)], ['kReqId', () => kReqId(port, done)], ['k4Activity', () => k4Activity(port, done)],
+    ['k4History', () => k4History(port, done)], ['k5Branches', () => k5Branches(port, done)], ['k5Snapshots', () => k5Snapshots(port, done)],
+    ['adminRoutes', () => adminRoutes(done)], ['persistence', () => persistence(done)], ['k7NotPersisted', () => k7NotPersisted(done)],
+    ['kLauncherHostJoinById', () => kLauncherHostJoinById(done)], ['kJourney', () => kJourney(done)]
+  ];
+  for (const [name, run] of steps) {
+    try { await run(); } catch (e) {
+      const err = e instanceof Error ? e : new Error(String(e));
+      err.message = name + ': ' + err.message;
+      throw err;
+    }
+  }
   return 'functional server: ' + done.join(' | ');
 }
 

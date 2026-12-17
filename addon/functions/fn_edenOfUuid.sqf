@@ -1,6 +1,6 @@
-    // The Eden object or group of a uuid, objNull when unresolved (waypoints and
-    // markers too: use EEM_fnc_edenAny for those).
-    //   [uuid] call EEM_fnc_edenOfUuid
+    // The Eden object or group of a uuid. Waypoints and markers also come back as
+    // objNull: use EEM_fnc_edenAny for those.
+    //   [uuid] call EEM_fnc_edenOfUuid  ->  object or group, objNull when unresolved
     params ["_uuid"];
     // Logs are debug-only: this runs for every op and presence tick, and each RPT
     // line is a synchronous disk write on the frame thread.

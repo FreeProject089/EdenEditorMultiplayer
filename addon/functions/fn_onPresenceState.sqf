@@ -1,10 +1,39 @@
     // presence.state: keep the raw list (the panel reads it) and precompute the draw data.
     //   [clients] call EEM_fnc_onPresenceState
     params ["_clients"];
+    // Names and branch names are other members' words: cleaned once here, in the shared rows, before
+    // the panel, the 3D labels or the log read them (fn_netText; the server bounds them too).
+    if (_clients isEqualType []) then {
+        {
+            if (_x isEqualType createHashMap) then {
+                // Only strings are cleaned; a name or branch left empty is removed, so the usual
+                // fallbacks apply (the clientId as the name, "main" as the branch).
+                private _pRow = _x;
+                {
+                    private _fk = _x select 0;
+                    private _fv = _pRow getOrDefault [_fk, 0];
+                    if (_fv isEqualType "") then {
+                        _fv = [_fv, _x select 1] call EEM_fnc_netText;
+                        if (_fv == "") then { _pRow deleteAt _fk; } else { _pRow set [_fk, _fv]; };
+                    };
+                } forEach [["name", 48], ["branch", 40]];
+            };
+        } forEach _clients;
+    };
     missionNamespace setVariable ["EEM_presenceCache", _clients];
     // A malformed list is ignored rather than allowed to throw in the network handler.
     if (_clients isEqualType []) then {
-        [_clients] call EEM_fnc_presenceBuild;
+        // Every presence.update of this client comes back as a presence.state. When nothing
+        // about the other members changed, the draw data is only refreshed once a second.
+        private _meB = missionNamespace getVariable ["EEM_clientId", ""];
+        private _othersKey = str (_clients select { !((_x isEqualType createHashMap) && {(_x getOrDefault ["clientId", ""]) isEqualTo _meB}) });
+        private _lastB = missionNamespace getVariable ["EEM_presBuildLast", ["", -100]];
+        if ((_othersKey isEqualTo (_lastB select 0)) && {(diag_tickTime - (_lastB select 1)) < 1}) then {
+            missionNamespace setVariable ["EEM_presBuildSkipped", (missionNamespace getVariable ["EEM_presBuildSkipped", 0]) + 1];
+        } else {
+            missionNamespace setVariable ["EEM_presBuildLast", [_othersKey, diag_tickTime]];
+            [_clients] call EEM_fnc_presenceBuild;
+        };
     } else {
         diag_log "[EEM] onPresenceState: clients is not a list, ignored";
     };

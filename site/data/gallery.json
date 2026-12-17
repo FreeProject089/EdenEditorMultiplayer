@@ -1,191 +1,135 @@
 {
-  "$comment": "The 'See it' product tour (viewer, tour rows, lightbox). Each image: src, cat (app | server | eden | site), w, h, caption_en/fr, credit. Optional tour fields: tab_en/tab_fr (short tab name), points_en/points_fr (2 to 4 short lines, numbered 1..n), spots ([{x,y}] in percent of the image, one per point, same order; measured on the shipped image). Add images with: node tools/add_gallery_image.cjs ... then node tools/build_site_docs.cjs. Real captures only.",
-  "shotsVersion": "0.6.0",
+  "$comment": [
+    "The 'See it' rows of the home page (tools/site_pages/build.cjs). One entry per screenshot slot: the image is",
+    "site/img/shots/<file>.webp (or .png / .jpg) and is published under a content-hashed name by the build. To replace",
+    "a screenshot, drop the new file under the same name and run node tools/build_site_docs.cjs. A slot whose file is",
+    "missing is left out. 'hero': true also shows that image in the first view. 'frame': 'window' draws a window bar",
+    "around wide captures. Real captures or renders of the real UI only, never mock-ups."
+  ],
+  "lead": {
+    "en": "The EEM panel sits beside the Eden 3D view.",
+    "fr": "Le panneau EEM se trouve à côté de la vue 3D d’Eden."
+  },
   "images": [
     {
-      "src": "img/gallery/launcher-play-060.webp",
-      "cat": "app",
-      "w": 1440,
-      "h": 900,
-      "caption_en": "Play: join with a code, host from this PC, or open Eden solo.",
-      "caption_fr": "Jouer : rejoindre par code, héberger depuis ce PC, ou ouvrir Eden seul.",
-      "tab_en": "Play",
-      "tab_fr": "Jouer",
-      "points_en": [
-        "Status row: Arma 3, the EEM mod, the server and the launch mode.",
-        "The server in use. Change server picks a friend’s address, this PC or a local test.",
-        "Join with the session code, or host: name, public or private, terrain.",
-        "Solo Eden: checks the install, then starts Arma 3 with your mods."
-      ],
-      "points_fr": [
-        "Ligne d’état : Arma 3, le mod EEM, le serveur et le mode de lancement.",
-        "Le serveur utilisé. Changer de serveur choisit l’adresse d’un ami, ce PC ou un test local.",
-        "Rejoindre avec le code de la session, ou héberger : nom, publique ou privée, terrain.",
-        "Eden solo : vérifie l’installation, puis lance Arma 3 avec vos mods."
-      ],
-      "spots": [ { "x": 18.1, "y": 19.2 }, { "x": 91.7, "y": 38.8 }, { "x": 19.2, "y": 56 }, { "x": 74.3, "y": 56 } ],
+      "file": "panel-invite",
+      "hero": true,
+      "title": {
+        "en": "Host, then share one line",
+        "fr": "Hébergez, puis partagez une ligne"
+      },
+      "text": {
+        "en": "Start hosting copies an invite: the server address and a join code.",
+        "fr": "Lancer la session copie une invitation : l’adresse du serveur et un code."
+      },
+      "alt": {
+        "en": "The EEM panel, Session tab, with the invite code and the server address",
+        "fr": "Le panneau EEM, onglet Session, avec le code d’invitation et l’adresse du serveur"
+      },
+      "caption": {
+        "en": "Session tab, right after Start hosting.",
+        "fr": "Onglet Session, juste après Lancer la session."
+      },
       "credit": "FreeProject089"
     },
     {
-      "src": "img/gallery/launcher-sessions-060.webp",
-      "cat": "app",
-      "w": 1440,
-      "h": 900,
-      "caption_en": "Sessions: the public rooms on the server, with map, host and branch count.",
-      "caption_fr": "Sessions : les salles publiques du serveur, avec terrain, hôte et nombre de branches.",
-      "tab_en": "Sessions",
-      "tab_fr": "Sessions",
-      "points_en": [
-        "One card per public room: terrain, host, EEM version, branch count and how full it is.",
-        "Filter the list, refresh it, open the admin console or host a session.",
-        "Join the selected room and open Eden on its terrain, or join with a code."
-      ],
-      "points_fr": [
-        "Une carte par salle publique : terrain, hôte, version d’EEM, nombre de branches et remplissage.",
-        "Filtrez la liste, actualisez-la, ouvrez la console admin ou hébergez une session.",
-        "Rejoignez la salle choisie et ouvrez Eden sur son terrain, ou rejoignez avec un code."
-      ],
-      "spots": [ { "x": 18.4, "y": 21 }, { "x": 70.2, "y": 9.8 }, { "x": 85.1, "y": 34.3 } ],
+      "file": "panel-versions",
+      "title": {
+        "en": "Save versions, undo your own edits",
+        "fr": "Des versions, et vos modifs à annuler"
+      },
+      "text": {
+        "en": "The Work tab saves named versions on the server. Undo mine only touches your changes.",
+        "fr": "L’onglet Travail enregistre des versions nommées sur le serveur. Annuler ne touche que vos changements."
+      },
+      "alt": {
+        "en": "The EEM panel, Work tab, with a list of saved versions",
+        "fr": "Le panneau EEM, onglet Travail, avec la liste des versions enregistrées"
+      },
+      "caption": {
+        "en": "Work tab: versions saved on the server.",
+        "fr": "Onglet Travail : versions enregistrées sur le serveur."
+      },
       "credit": "FreeProject089"
     },
     {
-      "src": "img/gallery/launcher-mods-060.webp",
-      "cat": "app",
-      "w": 1440,
-      "h": 900,
-      "caption_en": "Mods: every mod found on the PC, with the -mod= line the launcher will build.",
-      "caption_fr": "Mods : tous les mods trouvés sur le PC, avec la ligne -mod= que le launcher va construire.",
-      "tab_en": "Mods",
-      "tab_fr": "Mods",
-      "points_en": [
-        "Pick a session in Sessions to see the mods it needs.",
-        "Every mod found on this PC, local or Workshop, with its size.",
-        "The mods you enabled: empty until you tick one.",
-        "The live -mod= line passed to Arma 3, with a Copy button. Arma presets can be imported and exported."
-      ],
-      "points_fr": [
-        "Choisissez une session dans Sessions pour voir les mods qu’elle demande.",
-        "Tous les mods trouvés sur ce PC, locaux ou Workshop, avec leur taille.",
-        "Les mods activés : vide tant que vous n’en cochez pas un.",
-        "La ligne -mod= transmise à Arma 3, avec un bouton Copier. Les presets Arma s’importent et s’exportent."
-      ],
-      "spots": [ { "x": 18.7, "y": 31.8 }, { "x": 18.7, "y": 43.6 }, { "x": 59.7, "y": 43.6 }, { "x": 18, "y": 86.6 } ],
+      "file": "panel-merge",
+      "title": {
+        "en": "Merge a copy back",
+        "fr": "Fusionnez une copie"
+      },
+      "text": {
+        "en": "A merge with conflicts changes nothing until you pick who wins.",
+        "fr": "Une fusion avec conflits ne change rien tant que vous n’avez pas choisi qui gagne."
+      },
+      "alt": {
+        "en": "The EEM panel listing merge conflicts with choices for copy or target",
+        "fr": "Le panneau EEM listant les conflits de fusion, avec le choix copie ou cible"
+      },
+      "caption": {
+        "en": "Work tab: merge conflicts waiting for a choice.",
+        "fr": "Onglet Travail : conflits de fusion en attente d’un choix."
+      },
       "credit": "FreeProject089"
     },
     {
-      "src": "img/gallery/launcher-settings-game-060.webp",
-      "cat": "app",
-      "w": 1440,
-      "h": 900,
-      "caption_en": "Settings: the EEM install, the Arma 3 folder in use, and the client and server versions.",
-      "caption_fr": "Réglages : l’installation d’EEM, le dossier Arma 3 utilisé, et les versions client et serveur.",
-      "tab_en": "Settings",
-      "tab_fr": "Réglages",
-      "points_en": [
-        "Installation: is Arma 3 detected, is @EEM installed, which version. Install or update in one click.",
-        "Game and versions: the Arma 3 folder in use, with the client and server versions.",
-        "Four tabs: Profile, Game, Network and Advanced.",
-        "Every Arma 3 install the launcher found, with a button to use one."
-      ],
-      "points_fr": [
-        "Installation : Arma 3 est-il détecté, @EEM est-il installé, quelle version. Installer ou mettre à jour en un clic.",
-        "Jeu et versions : le dossier Arma 3 utilisé, avec les versions du client et du serveur.",
-        "Quatre onglets : Profil, Jeu, Réseau et Avancé.",
-        "Chaque installation d’Arma 3 trouvée par le launcher, avec un bouton pour en utiliser une."
-      ],
-      "spots": [ { "x": 18.7, "y": 19.2 }, { "x": 60, "y": 19.2 }, { "x": 84.7, "y": 9.9 }, { "x": 60, "y": 35.6 } ],
+      "file": "panel-people",
+      "title": {
+        "en": "See who works where",
+        "fr": "Voyez qui travaille où"
+      },
+      "text": {
+        "en": "The People tab lists everyone. Go to their view, follow them or ping the map.",
+        "fr": "L’onglet Personnes liste tout le monde. Allez à sa vue, suivez-le ou placez un ping."
+      },
+      "alt": {
+        "en": "The EEM panel, People tab, with three members",
+        "fr": "Le panneau EEM, onglet Personnes, avec trois membres"
+      },
+      "caption": {
+        "en": "People tab: three members, one on another copy.",
+        "fr": "Onglet Personnes : trois membres, dont un sur une autre copie."
+      },
       "credit": "FreeProject089"
     },
     {
-      "src": "img/gallery/launcher-settings-advanced-060.webp",
-      "cat": "app",
-      "w": 1440,
-      "h": 900,
-      "caption_en": "Settings: the admin token stays on disk and is never shown in full.",
-      "caption_fr": "Réglages : le jeton d’administration reste sur le disque et n’est jamais affiché en entier.",
-      "tab_en": "Advanced",
-      "tab_fr": "Avancé",
-      "points_en": [
-        "Settings has four tabs; this is Advanced.",
-        "Maintenance: prepare the data or uninstall, only when something is wrong.",
-        "The admin token lets the launcher close sessions and read join codes. It stays on disk and is never shown in full."
-      ],
-      "points_fr": [
-        "Les réglages ont quatre onglets ; voici Avancé.",
-        "Maintenance : préparer les données ou désinstaller, seulement en cas de problème.",
-        "Le jeton d’administration permet au launcher de fermer des sessions et de lire les codes pour rejoindre. Il reste sur le disque et n’est jamais affiché en entier."
-      ],
-      "spots": [ { "x": 94.7, "y": 9.9 }, { "x": 18.7, "y": 19.2 }, { "x": 60, "y": 19.2 } ],
+      "file": "main-menu-screen",
+      "title": {
+        "en": "Start from the main menu",
+        "fr": "Partez du menu principal"
+      },
+      "text": {
+        "en": "The EEM screen lists a server’s sessions and opens Eden on the right terrain.",
+        "fr": "L’écran EEM liste les sessions d’un serveur et ouvre Eden sur le bon terrain."
+      },
+      "alt": {
+        "en": "The EEM screen on the Arma 3 main menu, with sessions and terrains",
+        "fr": "L’écran EEM du menu principal d’Arma 3, avec les sessions et les terrains"
+      },
+      "caption": {
+        "en": "The EEM screen on the main menu.",
+        "fr": "L’écran EEM du menu principal."
+      },
       "credit": "FreeProject089"
     },
     {
-      "src": "img/gallery/launcher-logs-060.webp",
-      "cat": "app",
-      "w": 1440,
-      "h": 900,
-      "caption_en": "Logs: one click builds a zip of the reports, with passwords and tokens masked.",
-      "caption_fr": "Journaux : un clic crée un zip des rapports, mots de passe et jetons masqués.",
-      "tab_en": "Logs",
-      "tab_fr": "Journaux",
-      "points_en": [
-        "Status of the log locations, and a refresh button.",
-        "Report a problem: one click builds a zip with the Arma reports, the EEM logs and the versions. Passwords and tokens are masked, nothing is uploaded.",
-        "Collect the logs (crash dumps are optional), then open a GitHub issue or ask on Discord from the same row."
-      ],
-      "points_fr": [
-        "État des emplacements de journaux, et un bouton Actualiser.",
-        "Signaler un problème : un clic crée un zip avec les rapports Arma, les journaux EEM et les versions. Mots de passe et jetons masqués, rien n’est envoyé.",
-        "Collectez les journaux (les dumps de plantage sont optionnels), puis ouvrez un ticket GitHub ou demandez sur Discord depuis la même ligne."
-      ],
-      "spots": [ { "x": 90.5, "y": 9.8 }, { "x": 18.7, "y": 25.5 }, { "x": 21.9, "y": 38.7 } ],
-      "credit": "FreeProject089"
-    },
-    {
-      "src": "img/gallery/launcher-server-060.webp",
-      "cat": "server",
-      "w": 1440,
-      "h": 900,
-      "caption_en": "Server: state, address, version, uptime and the output of the server.",
-      "caption_fr": "Serveur : état, adresse, version, durée de fonctionnement et sortie du serveur.",
-      "tab_en": "Server",
-      "tab_fr": "Serveur",
-      "points_en": [
-        "State, address, version, uptime and session count of the server this app uses.",
-        "Start the server from here to host from this PC. Admin console and Refresh sit at the top.",
-        "The list of sessions. Details need the admin token; a history can be imported.",
-        "The server output, filtered by all, warnings or errors, with auto-scroll."
-      ],
-      "points_fr": [
-        "État, adresse, version, durée de fonctionnement et nombre de sessions du serveur utilisé par l’appli.",
-        "Démarrez le serveur d’ici pour héberger depuis ce PC. Console admin et Actualiser sont en haut.",
-        "La liste des sessions. Le détail demande le jeton admin ; un historique peut être importé.",
-        "La sortie du serveur, filtrée par tout, alertes ou erreurs, avec défilement automatique."
-      ],
-      "spots": [ { "x": 18.9, "y": 25 }, { "x": 88.6, "y": 28.6 }, { "x": 16.7, "y": 42.7 }, { "x": 16.7, "y": 63.9 } ],
-      "credit": "FreeProject089"
-    },
-    {
-      "src": "img/gallery/launcher-console-060.webp",
-      "cat": "server",
-      "w": 1440,
-      "h": 900,
-      "caption_en": "Console: the eem command line with its examples and a live answer.",
-      "caption_fr": "Console : la ligne de commande eem avec ses exemples et une réponse en direct.",
-      "tab_en": "Console",
-      "tab_fr": "Console",
-      "points_en": [
-        "Choose a session, or type its code. Live refresh is on.",
-        "Click an example to fill the command line.",
-        "The answer, in colour: here the result of status.",
-        "Type a command and press Run. The same commands work in the game and in a terminal."
-      ],
-      "points_fr": [
-        "Choisissez une session, ou saisissez son code. L’actualisation en direct est active.",
-        "Cliquez sur un exemple pour remplir la ligne de commande.",
-        "La réponse, en couleur : ici le résultat de status.",
-        "Tapez une commande puis Exécuter. Les mêmes commandes marchent dans le jeu et dans un terminal."
-      ],
-      "spots": [ { "x": 65.9, "y": 9.8 }, { "x": 19.7, "y": 30.4 }, { "x": 19.5, "y": 65.8 }, { "x": 19.8, "y": 84.2 } ],
+      "file": "app",
+      "title": {
+        "en": "The desktop app, if you want it",
+        "fr": "L’appli de bureau, si vous voulez"
+      },
+      "text": {
+        "en": "It checks Arma, BattlEye and your mods, then starts the game. Everything also works without it.",
+        "fr": "Elle vérifie Arma, BattlEye et vos mods, puis lance le jeu. Tout marche aussi sans elle."
+      },
+      "alt": {
+        "en": "The EEM desktop app, Play page: checks, game options and this PC's server",
+        "fr": "L’appli de bureau EEM, page Jouer : vérifications, options de partie et serveur de ce PC"
+      },
+      "caption": {
+        "en": "The EEM desktop app, Play page.",
+        "fr": "L’appli de bureau EEM, page Jouer."
+      },
       "credit": "FreeProject089"
     }
   ]

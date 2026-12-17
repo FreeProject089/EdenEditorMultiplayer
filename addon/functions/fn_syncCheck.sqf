@@ -29,7 +29,6 @@
         count (missionNamespace getVariable ["EEM_peerDraw", createHashMap])];
     _lines pushBack _s;
 
-    // Peers seen.
     private _rx = missionNamespace getVariable ["EEM_presRx", createHashMap];
     private _rxAt = missionNamespace getVariable ["EEM_presRxAt", -1];
     private _seen = count _rx;
@@ -47,7 +46,6 @@
         } forEach _rx;
     };
 
-    // Sent.
     private _txAt = missionNamespace getVariable ["EEM_presTxAt", -1];
     if (_txAt < 0) then {
         _s = format ["sent presence: none yet (joined=%1)", _joined];
@@ -63,7 +61,6 @@
     };
     _lines pushBack _s;
 
-    // Received.
     private _orx = missionNamespace getVariable ["EEM_lastOpRx", []];
     if ((count _orx) >= 5) then {
         private _who = (missionNamespace getVariable ["EEM_peerNames", createHashMap]) getOrDefault [_orx select 3, _orx select 3];

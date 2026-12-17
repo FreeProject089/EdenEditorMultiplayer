@@ -1,7 +1,7 @@
     // Is this Eden on the terrain the session was made on?
     //   [session.state message] call EEM_fnc_worldCheck
     //       -> {ok:true}
-    //       -> {ok:false, world:"Tanoa", have:"Altis", mods:"@rhs (12)", message:"..."}
+    //       -> {ok:false, world:"Tanoa", have:"Altis", mods:"@rhs (12)", message:"...", terrainMod, terrainWorkshopId}
     // `world` and `requiredMods` are read at the top level or under `settings`. A session
     // without `world` (older server) is accepted rather than locking everyone out.
     // Case-insensitive: worldName says "Tanoa", a mission file may say "tanoa".
@@ -21,7 +21,6 @@
     if (_world == "") exitWith { _res };
     private _have = worldName;
     if ((toLower _world) == (toLower _have)) exitWith { _res };
-    // Name the first three required mods in the message.
     private _list = "";
     private _n = 0;
     {
@@ -40,6 +39,16 @@
     } else {
         _msg = ["act.worldMismatchMods", _world, _have, _list] call EEM_fnc_tr;
     };
+    // The terrain is not installed here and the host named the mod that brings it.
+    private _tp = [_mods] call EEM_fnc_terrainProvider;
+    private _tpMod = _tp getOrDefault ["mod", ""];
+    private _tpId = _tp getOrDefault ["workshopId", ""];
+    if ((_tpMod != "") && {!(isClass (configFile >> "CfgWorlds" >> _world))}) then {
+        _msg = ["act.worldNeedsMod", _world, _tpMod, _tpId] call EEM_fnc_tr;
+        if (_tpId == "") then { _msg = ["act.worldNeedsModLocal", _world, _tpMod] call EEM_fnc_tr; };
+    };
+    _res set ["terrainMod", _tpMod];
+    _res set ["terrainWorkshopId", _tpId];
     _res set ["ok", false];
     _res set ["world", _world];
     _res set ["have", _have];

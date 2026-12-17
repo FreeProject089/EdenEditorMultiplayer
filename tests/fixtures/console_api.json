@@ -1,0 +1,1088 @@
+{
+  "$comment": "Answers of the admin API that tests/console_dom.test.ts serves to the console. tests/console_page.test.ts checks every object here has the keys a real Node server answers with.",
+  "overview": {
+    "eem": "0.7.0",
+    "protocol": 1,
+    "uptime": 7260,
+    "sessions": [
+      {
+        "sessionId": "sess_north",
+        "code": "K7Q2MX",
+        "maxPlayers": 12,
+        "revision": 41,
+        "hasPassword": false,
+        "locked": false,
+        "allowList": false,
+        "host": "cli_alpha_7f3a9c21",
+        "createdAt": 1796750000000,
+        "players": [
+          {
+            "clientId": "cli_alpha_7f3a9c21",
+            "name": "Alpha",
+            "role": "host",
+            "ready": true,
+            "connected": true
+          },
+          {
+            "clientId": "cli_evil_0b9e6612",
+            "name": "<img src=x onerror=alert(1)>Mallory",
+            "role": "editor",
+            "ready": true,
+            "connected": true
+          }
+        ]
+      },
+      {
+        "sessionId": "sess_range",
+        "code": "FBREZK",
+        "maxPlayers": 4,
+        "revision": 3,
+        "hasPassword": true,
+        "locked": true,
+        "allowList": true,
+        "host": "cli_delta_93ac0e57",
+        "createdAt": 1796750100000,
+        "players": [
+          {
+            "clientId": "cli_delta_93ac0e57",
+            "name": "Delta",
+            "role": "host",
+            "ready": true,
+            "connected": true
+          }
+        ]
+      }
+    ]
+  },
+  "clients": {
+    "clients": [
+      {
+        "clientId": "cli_alpha_7f3a9c21",
+        "sessionId": "sess_north",
+        "listening": false,
+        "connected": true
+      },
+      {
+        "clientId": "cli_evil_0b9e6612",
+        "sessionId": "sess_north",
+        "listening": false,
+        "connected": true
+      },
+      {
+        "clientId": "cli_delta_93ac0e57",
+        "sessionId": "sess_range",
+        "listening": false,
+        "connected": true
+      }
+    ]
+  },
+  "git": {
+    "sessionId": "sess_north",
+    "revision": 41,
+    "branches": [
+      {
+        "name": "main",
+        "parent": "",
+        "base": 0,
+        "head": 41,
+        "seq": 0,
+        "merged": false,
+        "commits": 38,
+        "createdAt": 1796750000000,
+        "by": "cli_alpha_7f3a9c21",
+        "label": "main line"
+      },
+      {
+        "name": "night",
+        "parent": "main",
+        "base": 30,
+        "head": 35,
+        "seq": 1,
+        "merged": false,
+        "commits": 3,
+        "createdAt": 1796750200000,
+        "by": "cli_alpha_7f3a9c21",
+        "label": "night"
+      }
+    ],
+    "snapshots": [
+      {
+        "id": "snap_base0001",
+        "revision": 12,
+        "createdAt": 1796750300000,
+        "at": "2026-12-08T10:00:00.000Z",
+        "label": "Baseline <b>bold</b>",
+        "digest": "c5a453b1",
+        "by": "cli_alpha_7f3a9c21",
+        "byName": "Alpha"
+      },
+      {
+        "id": "snap_auto0002",
+        "revision": 30,
+        "createdAt": 1796750400000,
+        "at": "2026-12-08T10:02:00.000Z",
+        "label": "auto",
+        "digest": "19c9a291",
+        "by": "",
+        "byName": ""
+      }
+    ],
+    "byBranch": {
+      "main": [
+        "Alpha"
+      ],
+      "night": [
+        "<img src=x onerror=alert(1)>Mallory"
+      ]
+    },
+    "members": [
+      {
+        "clientId": "cli_alpha_7f3a9c21",
+        "name": "Alpha",
+        "role": "host",
+        "color": "#ffaa00",
+        "branch": "main"
+      },
+      {
+        "clientId": "cli_evil_0b9e6612",
+        "name": "<img src=x onerror=alert(1)>Mallory",
+        "role": "editor",
+        "color": "#00aaff",
+        "branch": "night"
+      }
+    ],
+    "players": [
+      {
+        "clientId": "cli_alpha_7f3a9c21",
+        "name": "Alpha",
+        "role": "host",
+        "ready": true,
+        "connected": true,
+        "branch": "main"
+      },
+      {
+        "clientId": "cli_evil_0b9e6612",
+        "name": "<img src=x onerror=alert(1)>Mallory",
+        "role": "editor",
+        "ready": true,
+        "connected": true,
+        "branch": "night"
+      }
+    ]
+  },
+  "activity": {
+    "sessionId": "sess_north",
+    "revision": 41,
+    "total": 41,
+    "entries": [
+      {
+        "revision": 41,
+        "seq": 41,
+        "branch": "main",
+        "clientId": "cli_alpha_7f3a9c21",
+        "author": "Alpha",
+        "color": "#ffaa00",
+        "role": "host",
+        "entityId": "ent_1",
+        "type": "entity.transform",
+        "text": "Alpha moved B_Soldier_F",
+        "at": 1796750500000
+      },
+      {
+        "revision": 40,
+        "seq": 40,
+        "branch": "main",
+        "clientId": "cli_alpha_7f3a9c21",
+        "author": "Alpha",
+        "color": "#ffaa00",
+        "role": "editor",
+        "entityId": "ent_2",
+        "type": "entity.transform",
+        "text": "Alpha moved B_Soldier_F",
+        "at": 1796750495000
+      },
+      {
+        "revision": 38,
+        "seq": 38,
+        "branch": "main",
+        "clientId": "cli_alpha_7f3a9c21",
+        "author": "Alpha",
+        "color": "#ffaa00",
+        "role": "editor",
+        "entityId": "ent_7",
+        "type": "entity.create",
+        "text": "Alpha created B_MRAP_01_F",
+        "at": 1796750300000
+      },
+      {
+        "revision": 35,
+        "seq": 35,
+        "branch": "night",
+        "clientId": "cli_bravo_19d0d4aa",
+        "author": "Bravo",
+        "color": "#ffaa00",
+        "role": "editor",
+        "entityId": "ent_4",
+        "type": "entity.attribute",
+        "text": "Bravo changed a light",
+        "at": 1796750250000
+      },
+      {
+        "revision": 34,
+        "seq": 34,
+        "branch": "night",
+        "clientId": "cli_bravo_19d0d4aa",
+        "author": "Bravo",
+        "color": "#ffaa00",
+        "role": "editor",
+        "entityId": "ent_5",
+        "type": "entity.create",
+        "text": "Bravo created Land_LampStreet_F",
+        "at": 1796750240000
+      },
+      {
+        "revision": 33,
+        "seq": 33,
+        "branch": "night",
+        "clientId": "cli_bravo_19d0d4aa",
+        "author": "Bravo",
+        "color": "#ffaa00",
+        "role": "editor",
+        "entityId": "ent_6",
+        "type": "entity.create",
+        "text": "Bravo created Land_LampStreet_F",
+        "at": 1796750235000
+      },
+      {
+        "revision": 31,
+        "seq": 31,
+        "branch": "main",
+        "clientId": "cli_alpha_7f3a9c21",
+        "author": "Alpha",
+        "color": "#ffaa00",
+        "role": "editor",
+        "entityId": "mission",
+        "type": "mission.attribute",
+        "text": "Alpha set Intel.timeOfChanges",
+        "at": 1796750210000
+      },
+      {
+        "revision": 2,
+        "seq": 2,
+        "branch": "main",
+        "clientId": "cli_alpha_7f3a9c21",
+        "author": "Alpha",
+        "color": "#ffaa00",
+        "role": "editor",
+        "entityId": "ent_1",
+        "type": "entity.create",
+        "text": "Alpha created Land_CratesWooden_F",
+        "at": 754321
+      }
+    ],
+    "groups": [
+      {
+        "clientId": "cli_alpha_7f3a9c21",
+        "author": "Alpha",
+        "color": "#ffaa00",
+        "verb": "moved",
+        "count": 3,
+        "ops": 3,
+        "firstAt": 1796750490000,
+        "lastAt": 1796750500000,
+        "firstRevision": 39,
+        "lastRevision": 41,
+        "text": "Alpha moved 3 objects"
+      }
+    ],
+    "authors": [
+      {
+        "clientId": "cli_alpha_7f3a9c21",
+        "name": "Alpha",
+        "role": "host",
+        "ops": 38,
+        "entities": 12,
+        "lastAt": 1796750500000
+      }
+    ],
+    "presence": []
+  },
+  "log": {
+    "log": [
+      {
+        "seq": 1,
+        "t": 1796750000000,
+        "kind": "session-create",
+        "msg": "code K7Q2MX",
+        "sessionId": "sess_north",
+        "clientId": "cli_alpha_7f3a9c21"
+      },
+      {
+        "seq": 2,
+        "t": 1796750001000,
+        "kind": "join",
+        "msg": "<img src=x onerror=alert(1)>Mallory as editor",
+        "sessionId": "sess_north",
+        "clientId": "cli_evil_0b9e6612"
+      },
+      {
+        "seq": 3,
+        "t": 1796750002000,
+        "kind": "admin-denied",
+        "msg": "bad token from 10.0.0.9 token=abcdef0123456789abcdef",
+        "sessionId": "",
+        "clientId": ""
+      }
+    ]
+  },
+  "snapshot": {
+    "ok": true,
+    "revision": 41,
+    "digest": "aa11bb22"
+  },
+  "diff": {
+    "ok": true,
+    "data": {
+      "sessionId": "sess_north",
+      "id": "snap_base0001",
+      "revision": 12,
+      "label": "Baseline",
+      "head": 41,
+      "counts": {
+        "created": 2,
+        "deleted": 1,
+        "modified": 1,
+        "connections": 0,
+        "mission": 1
+      },
+      "lines": [
+        "+ created B_MRAP_01_F ent_7 at 1 2 0"
+      ],
+      "identical": false,
+      "branch": "main",
+      "diff": {
+        "entities": [
+          {
+            "entityId": "ent_7",
+            "change": "created",
+            "fields": [],
+            "before": null,
+            "after": {
+              "entityId": "ent_7",
+              "kind": "Object",
+              "class": "B_MRAP_01_F",
+              "position": [
+                1,
+                2,
+                0
+              ],
+              "attrs": {
+                "name": "convoy_lead"
+              }
+            }
+          },
+          {
+            "entityId": "ent_8",
+            "change": "created",
+            "fields": [],
+            "before": null,
+            "after": {
+              "entityId": "ent_8",
+              "kind": "Waypoint",
+              "class": "Move",
+              "position": [
+                5,
+                5,
+                0
+              ],
+              "attrs": {}
+            }
+          },
+          {
+            "entityId": "ent_3",
+            "change": "deleted",
+            "fields": [],
+            "before": {
+              "entityId": "ent_3",
+              "kind": "Object",
+              "class": "<img src=x onerror=alert(2)>Box",
+              "attrs": {}
+            },
+            "after": null
+          },
+          {
+            "entityId": "ent_1",
+            "change": "modified",
+            "fields": [
+              "position"
+            ],
+            "before": {
+              "entityId": "ent_1",
+              "kind": "Object",
+              "class": "B_Soldier_F",
+              "attrs": {}
+            },
+            "after": {
+              "entityId": "ent_1",
+              "kind": "Object",
+              "class": "B_Soldier_F",
+              "attrs": {}
+            }
+          }
+        ],
+        "connections": [],
+        "mission": [
+          {
+            "key": "Intel.timeOfChanges",
+            "before": 1800,
+            "after": 3600
+          }
+        ],
+        "counts": {
+          "created": 2,
+          "deleted": 1,
+          "modified": 1,
+          "connections": 0,
+          "mission": 1
+        }
+      }
+    }
+  },
+  "restoreShrinks": {
+    "ok": false,
+    "error": "restore-shrinks",
+    "message": "this version has 2 entities, the mission has 7: send again with confirm"
+  },
+  "restore": {
+    "ok": true,
+    "data": {
+      "sessionId": "sess_north",
+      "id": "snap_base0001",
+      "revision": 12,
+      "label": "Baseline",
+      "applied": 2,
+      "branch": "main",
+      "head": 42,
+      "by": "cli_alpha_7f3a9c21",
+      "byName": "Alpha",
+      "verified": true
+    }
+  },
+  "merge": {
+    "ok": false,
+    "error": "merge-conflict",
+    "message": "2 conflict(s): 1 entity, 1 mission",
+    "data": {
+      "sessionId": "sess_north",
+      "branch": "night",
+      "from": "night",
+      "into": "main",
+      "conflicts": [
+        {
+          "kind": "entity",
+          "id": "ent_1",
+          "text": "B_Soldier_F ent_1: both sides changed position (unresolved)",
+          "fields": [
+            "position"
+          ],
+          "resolution": "unresolved",
+          "ekind": "Object"
+        },
+        {
+          "kind": "mission",
+          "id": "Intel.timeOfChanges",
+          "text": "mission attribute Intel.timeOfChanges: ours 1800, theirs 3600 (unresolved)",
+          "resolution": "unresolved"
+        }
+      ],
+      "conflictedEntities": [
+        "ent_1"
+      ],
+      "report": [],
+      "summary": "2 conflict(s): 1 entity, 1 mission"
+    }
+  },
+  "capable": {
+    "$comment": "Answers of a server that announces branchStats, mergeDryRun and diffAgainst (server-rs). Not compared with the Node server, which announces none of them. Also the 0.7.0 console additions: details and disk beside the overview, metrics, the trash, the bans a kick leaves (in details).",
+    "features": [
+      "role",
+      "sessionSettings",
+      "mfiles",
+      "serverInfo",
+      "mergeDryRun",
+      "diffAgainst",
+      "branchStats",
+      "versionBranch",
+      "activityBranch",
+      "sessionDetails",
+      "trash",
+      "reclaim",
+      "metrics",
+      "bans"
+    ],
+    "branches": {
+      "main": {
+        "ahead": 38,
+        "behind": 0,
+        "lastAt": 1796751000000,
+        "forkedFrom": null
+      },
+      "night": {
+        "ahead": 3,
+        "behind": 6,
+        "lastAt": 1796750900000,
+        "forkedFrom": {
+          "branch": "main",
+          "revision": 30
+        }
+      }
+    },
+    "diffVersions": {
+      "ok": true,
+      "data": {
+        "sessionId": "sess_north",
+        "id": "snap_base0001",
+        "revision": 12,
+        "label": "Baseline",
+        "by": "cli_alpha_7f3a9c21",
+        "byName": "Alpha",
+        "branch": "main",
+        "head": 41,
+        "against": "snap_auto0002",
+        "truncated": true,
+        "identical": false,
+        "counts": {
+          "created": 140,
+          "deleted": 0,
+          "modified": 12,
+          "connections": 0,
+          "mission": 0,
+          "added": 140,
+          "changed": 12,
+          "removed": 0,
+          "byKind": {
+            "Object": {
+              "added": 140,
+              "changed": 12,
+              "removed": 0
+            }
+          }
+        },
+        "lines": [],
+        "diff": {
+          "entities": [
+            {
+              "entityId": "ent_20",
+              "change": "created",
+              "name": "hq_tent",
+              "fields": [],
+              "before": null,
+              "after": {
+                "entityId": "ent_20",
+                "kind": "Object",
+                "class": "Land_MedicalTent_01_F",
+                "position": [
+                  9,
+                  9,
+                  0
+                ],
+                "attrs": {
+                  "name": "hq_tent"
+                }
+              }
+            },
+            {
+              "entityId": "ent_21",
+              "change": "created",
+              "name": "Land_HBarrier_5_F",
+              "fields": [],
+              "before": null,
+              "after": {
+                "entityId": "ent_21",
+                "kind": "Object",
+                "class": "Land_HBarrier_5_F",
+                "position": [
+                  10,
+                  9,
+                  0
+                ],
+                "attrs": {}
+              }
+            },
+            {
+              "entityId": "ent_1",
+              "change": "modified",
+              "name": "squad_lead",
+              "fields": [
+                "position"
+              ],
+              "changes": [
+                {
+                  "field": "position",
+                  "before": [
+                    1,
+                    1,
+                    0
+                  ],
+                  "after": [
+                    3,
+                    1,
+                    0
+                  ]
+                }
+              ],
+              "before": {
+                "entityId": "ent_1",
+                "kind": "Object",
+                "class": "B_Soldier_F",
+                "position": [
+                  1,
+                  1,
+                  0
+                ],
+                "attrs": {
+                  "name": "squad_lead"
+                }
+              },
+              "after": {
+                "entityId": "ent_1",
+                "kind": "Object",
+                "class": "B_Soldier_F",
+                "position": [
+                  3,
+                  1,
+                  0
+                ],
+                "attrs": {
+                  "name": "squad_lead"
+                }
+              }
+            }
+          ],
+          "connections": [],
+          "mission": [],
+          "counts": {
+            "created": 140,
+            "deleted": 0,
+            "modified": 12,
+            "connections": 0,
+            "mission": 0,
+            "added": 140,
+            "changed": 12,
+            "removed": 0,
+            "byKind": {
+              "Object": {
+                "added": 140,
+                "changed": 12,
+                "removed": 0
+              }
+            }
+          },
+          "truncated": true,
+          "rowsMax": 2000
+        }
+      }
+    },
+    "diffHead": {
+      "ok": true,
+      "data": {
+        "sessionId": "sess_north",
+        "id": "snap_base0001",
+        "revision": 12,
+        "label": "Baseline",
+        "by": "cli_alpha_7f3a9c21",
+        "byName": "Alpha",
+        "branch": "main",
+        "head": 41,
+        "against": {
+          "branch": "night"
+        },
+        "truncated": false,
+        "identical": false,
+        "counts": {
+          "created": 1,
+          "deleted": 1,
+          "modified": 0,
+          "connections": 0,
+          "mission": 0,
+          "added": 1,
+          "changed": 0,
+          "removed": 1,
+          "byKind": {
+            "Object": {
+              "added": 1,
+              "changed": 0,
+              "removed": 1
+            }
+          }
+        },
+        "lines": [],
+        "diff": {
+          "entities": [
+            {
+              "entityId": "ent_7",
+              "change": "created",
+              "name": "convoy_lead",
+              "fields": [],
+              "before": null,
+              "after": {
+                "entityId": "ent_7",
+                "kind": "Object",
+                "class": "B_MRAP_01_F",
+                "position": [
+                  1,
+                  2,
+                  0
+                ],
+                "attrs": {
+                  "name": "convoy_lead"
+                }
+              }
+            },
+            {
+              "entityId": "ent_3",
+              "change": "deleted",
+              "name": "Land_CargoBox_V1_F",
+              "fields": [],
+              "before": {
+                "entityId": "ent_3",
+                "kind": "Object",
+                "class": "Land_CargoBox_V1_F",
+                "position": [
+                  4,
+                  4,
+                  0
+                ],
+                "attrs": {}
+              },
+              "after": null
+            }
+          ],
+          "connections": [],
+          "mission": [],
+          "counts": {
+            "created": 1,
+            "deleted": 1,
+            "modified": 0,
+            "connections": 0,
+            "mission": 0,
+            "added": 1,
+            "changed": 0,
+            "removed": 1,
+            "byKind": {
+              "Object": {
+                "added": 1,
+                "changed": 0,
+                "removed": 1
+              }
+            }
+          },
+          "truncated": false,
+          "rowsMax": 2000
+        }
+      }
+    },
+    "mergePreview": {
+      "ok": true,
+      "data": {
+        "ok": true,
+        "sessionId": "sess_north",
+        "from": "night",
+        "into": "main",
+        "baseRevision": 35,
+        "targetRevision": 41,
+        "strategy": "fail",
+        "conflicts": [
+          {
+            "kind": "entity",
+            "id": "ent_1",
+            "name": "squad_lead",
+            "ekind": "Object",
+            "fields": [
+              "position"
+            ],
+            "resolution": "unresolved",
+            "base": {
+              "entityId": "ent_1",
+              "kind": "Object",
+              "class": "B_Soldier_F",
+              "position": [
+                1,
+                1,
+                0
+              ],
+              "attrs": {
+                "name": "squad_lead"
+              }
+            },
+            "ours": {
+              "entityId": "ent_1",
+              "kind": "Object",
+              "class": "B_Soldier_F",
+              "position": [
+                3,
+                1,
+                0
+              ],
+              "attrs": {
+                "name": "squad_lead"
+              }
+            },
+            "theirs": {
+              "entityId": "ent_1",
+              "kind": "Object",
+              "class": "B_Soldier_F",
+              "position": [
+                8,
+                1,
+                0
+              ],
+              "attrs": {
+                "name": "squad_lead"
+              }
+            },
+            "text": "B_Soldier_F ent_1: both sides changed position (unresolved)"
+          },
+          {
+            "kind": "mission",
+            "id": "Intel.timeOfChanges",
+            "name": "Intel.timeOfChanges",
+            "base": 1200,
+            "ours": 1800,
+            "theirs": 3600,
+            "resolution": "unresolved",
+            "text": "mission attribute Intel.timeOfChanges: ours 1800, theirs 3600 (unresolved)"
+          }
+        ],
+        "conflictedEntities": [
+          "ent_1"
+        ],
+        "unresolved": 2,
+        "counts": {
+          "created": 2,
+          "deleted": 1,
+          "modified": 0,
+          "connections": 0,
+          "mission": 1,
+          "added": 2,
+          "changed": 1,
+          "removed": 1,
+          "byKind": {
+            "Object": {
+              "added": 1,
+              "changed": 0,
+              "removed": 1
+            },
+            "Waypoint": {
+              "added": 1,
+              "changed": 0,
+              "removed": 0
+            },
+            "mission": {
+              "added": 0,
+              "changed": 0,
+              "removed": 1
+            }
+          }
+        },
+        "lines": [
+          "+ created B_MRAP_01_F ent_7",
+          "+ created Move ent_8",
+          "- deleted B_Soldier_F ent_1"
+        ],
+        "diff": {
+          "entities": [
+            {
+              "entityId": "ent_7",
+              "change": "created",
+              "name": "convoy_lead",
+              "fields": [],
+              "before": null,
+              "after": {
+                "entityId": "ent_7",
+                "kind": "Object",
+                "class": "B_MRAP_01_F",
+                "position": [
+                  1,
+                  2,
+                  0
+                ],
+                "attrs": {
+                  "name": "convoy_lead"
+                }
+              }
+            },
+            {
+              "entityId": "ent_8",
+              "change": "created",
+              "name": "Move",
+              "fields": [],
+              "before": null,
+              "after": {
+                "entityId": "ent_8",
+                "kind": "Waypoint",
+                "class": "Move",
+                "position": [
+                  5,
+                  5,
+                  0
+                ],
+                "attrs": {}
+              }
+            },
+            {
+              "entityId": "ent_1",
+              "change": "deleted",
+              "name": "squad_lead",
+              "fields": [],
+              "before": {
+                "entityId": "ent_1",
+                "kind": "Object",
+                "class": "B_Soldier_F",
+                "position": [
+                  3,
+                  1,
+                  0
+                ],
+                "attrs": {
+                  "name": "squad_lead"
+                }
+              },
+              "after": null
+            }
+          ],
+          "connections": [],
+          "mission": [
+            {
+              "key": "Intel.timeOfChanges",
+              "before": 1800
+            }
+          ],
+          "counts": {
+            "created": 2,
+            "deleted": 1,
+            "modified": 0,
+            "connections": 0,
+            "mission": 1,
+            "added": 2,
+            "changed": 1,
+            "removed": 1,
+            "byKind": {
+              "Object": {
+                "added": 1,
+                "changed": 0,
+                "removed": 1
+              },
+              "Waypoint": {
+                "added": 1,
+                "changed": 0,
+                "removed": 0
+              },
+              "mission": {
+                "added": 0,
+                "changed": 0,
+                "removed": 1
+              }
+            }
+          },
+          "truncated": false,
+          "rowsMax": 2000
+        },
+        "summary": "2 conflict(s): 1 entity, 1 mission"
+      }
+    },
+    "mergeStale": {
+      "ok": false,
+      "error": "merge-stale",
+      "message": "night is at 35, main at 42: preview again"
+    },
+    "details": {
+      "sess_north": {
+        "lastAt": 1796750400000,
+        "codeShared": true,
+        "diskBytes": 5242880,
+        "project": {
+          "epoch": 1,
+          "claimant": "cli_alpha_7f3a9c21",
+          "frozen": false
+        },
+        "bans": [
+          {
+            "clientId": "cli_gamma_0b1d2e3f",
+            "name": "Gamma",
+            "addr": "tun:203.0.113.9",
+            "at": 1796749800000,
+            "until": 1796836200000,
+            "by": "cli_alpha_7f3a9c21"
+          }
+        ]
+      },
+      "sess_range": {
+        "lastAt": 1796750100000,
+        "codeShared": false,
+        "diskBytes": 20480,
+        "project": {
+          "epoch": 2,
+          "claimant": "cli_other_00000001",
+          "frozen": true
+        },
+        "bans": []
+      }
+    },
+    "disk": {
+      "usedBytes": 943718400,
+      "capBytes": 1073741824,
+      "retentionDays": 30
+    },
+    "metrics": {
+      "ok": true,
+      "windowMs": 60000,
+      "sessions": 2,
+      "clients": 3,
+      "current": {
+        "dur": 12,
+        "opsIn": 40,
+        "opsOut": 80,
+        "framesIn": 50,
+        "framesOut": 90,
+        "bytesIn": 2048,
+        "bytesOut": 4096,
+        "maxOpMs": 3.2,
+        "avgOpMs": 0.4,
+        "snapshotMs": 0,
+        "mergeMs": 0,
+        "hashMs": 0,
+        "queueMax": 0,
+        "refusals": {}
+      },
+      "last": null,
+      "refusalsTotal": {
+        "rate-limited": 7,
+        "bad-password": 2,
+        "op-denied": 0
+      },
+      "sessionsDetail": [],
+      "clientsDetail": [],
+      "capture": {
+        "running": false,
+        "rows": []
+      }
+    },
+    "trash": {
+      "ok": true,
+      "bytes": 3145728,
+      "items": [
+        {
+          "name": "prj_0123456789abcdef-1796700000000",
+          "projectId": "prj_0123456789abcdef",
+          "sessionId": "sess_old",
+          "title": "Old <b>op</b>",
+          "world": "Stratis",
+          "trashedAt": 1796700000000,
+          "expiresAt": 1797304800000,
+          "bytes": 3145728
+        }
+      ]
+    }
+  }
+}

@@ -9,6 +9,15 @@
     private _urls = _inv getOrDefault ["urls", []];
     private _code = _inv getOrDefault ["code", ""];
     private _sid = _inv getOrDefault ["sid", ""];
+    private _key = _inv getOrDefault ["invite", ""];
+    // An invite alone names no session (the server finds the session by its id or code, then
+    // checks the invite against its list): the session picked in the public list goes with it.
+    if ((_key != "") && {_code == ""} && {_sid == ""}) then { _sid = [313887] call EEM_fnc_dockSel; };
+    if ((_key != "") && {_code == ""} && {_sid == ""}) exitWith {
+        [(["dock.join.inviteNeedSession"] call EEM_fnc_tr), 1] call EEM_fnc_dockNote;
+        diag_log "[EEM] dockJoinInvite: an invite without a code or a session, and none picked in the list";
+        false
+    };
     if ((_code == "") && {_sid == ""}) exitWith {
         [(["dock.join.bad"] call EEM_fnc_tr), 1] call EEM_fnc_dockNote;
         diag_log text format ["[EEM] dockJoinInvite: no code or session in the pasted text (%1 address(es))", count _urls];
@@ -24,6 +33,9 @@
         diag_log "[EEM] dockJoinInvite: already in a session, nothing joined";
         false
     };
+    // Kept for the join frame (fn_joinMsg), whichever address of the invite answers.
+    if (_key != "") then { ["pend", _key] call EEM_fnc_allow; };
+    uiNamespace setVariable ["EEM_joinRefused", []];
     uiNamespace setVariable ["EEM_dockFlow", (["dock.join.sending"] call EEM_fnc_tr)];
     uiNamespace setVariable ["EEM_dockFlowAt", diag_tickTime];
     [_urls, _code, _sid] spawn {
@@ -73,10 +85,15 @@
             _r = [_sid, _code, ""] call EEM_fnc_panelJoin;
             if (!((_r getOrDefault ["ok", false]) isEqualTo true)) then { _fail = _r getOrDefault ["msg", "join refused"]; };
         };
+        private _said = false;
         if (_fail == "") then {
             _t0 = diag_tickTime;
-            waitUntil { uiSleep 0.5; ((missionNamespace getVariable ["EEM_joined", false]) isEqualTo true) || {(diag_tickTime - _t0) > 15} };
-            if (!((missionNamespace getVariable ["EEM_joined", false]) isEqualTo true)) then { _fail = ["dock.flow.timeout", 15] call EEM_fnc_tr; };
+            // A lock, a list or an invite that does not open ends the wait at once (fn_allow
+            // "error" has already said why, in the footer and a toast): not a 15 s timeout.
+            waitUntil { uiSleep 0.5; ((missionNamespace getVariable ["EEM_joined", false]) isEqualTo true) || {(count (uiNamespace getVariable ["EEM_joinRefused", []])) == 3} || {(diag_tickTime - _t0) > 15} };
+            private _jr = uiNamespace getVariable ["EEM_joinRefused", []];
+            if ((_jr isEqualType []) && {(count _jr) == 3}) then { _fail = _jr select 1; _said = true; };
+            if ((_fail == "") && {!((missionNamespace getVariable ["EEM_joined", false]) isEqualTo true)}) then { _fail = ["dock.flow.timeout", 15] call EEM_fnc_tr; };
         };
         if (_need && {!((missionNamespace getVariable ["EEM_connected", false]) isEqualTo true)}) then {
             [createHashMapFromArray [["url", _prev]]] call EEM_fnc_actServerSet;
@@ -85,7 +102,8 @@
         uiNamespace setVariable ["EEM_dockFlow", ""];
         if (_fail != "") exitWith {
             diag_log text format ["[EEM] dockJoinInvite: failed: %1", _fail];
-            [_fail, 2] call EEM_fnc_dockNote;
+            // A refusal was said when it came; the footer keeps it, no second toast.
+            if (!_said) then { [_fail, 2] call EEM_fnc_dockNote; };
         };
         diag_log text format ["[EEM] dockJoinInvite: joined %1 on %2", call EEM_fnc_actSid, missionNamespace getVariable ["EEM_menuUrl", ""]];
         [(["dock.join.done"] call EEM_fnc_tr)] call EEM_fnc_dockNote;

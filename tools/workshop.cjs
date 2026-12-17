@@ -1,18 +1,17 @@
 // Assemble the Workshop-ready mod folders.
 //
-//   node tools/workshop.cjs [--full] [--lean] [--dist DIR]
+//   node tools/workshop.cjs [--full] [--lean] [--dist DIR] [--out DIR] [--vdf] [--allow-unsigned]
 //
 //   build/@EEM-workshop/            LEAN (public upload): mod + bin/ = the complete EEM app
 //   build/@EEM-workshop-full/       FULL: same contents (kept for compat)
+//   --out DIR                       writes DIR/@EEM-workshop (and DIR/@EEM-workshop-full) instead
 //
-// bin/ is the WHOLE portable app folder produced by tools/build_tauri.cjs (dist/tauri):
-// EEM.exe, eem-launcher.js, version.json, runtime/node.exe, launcher/, setup/, docs/ and
-// build/@EEM. Self-contained on purpose: the app refuses to start without runtime/node.exe
-// and eem-launcher.js next to EEM.exe ("The EEM service files are missing..."), and the
-// Workshop is the only download most players ever get. No separate eem-server.exe: the
-// extension and the app run the server through `EEM.exe --eem-server`.
+// bin/ is the app folder of tools/build_rust.cjs (dist/rust/windows): EEM.exe (the native app),
+// eem-server.exe, cli/eem.exe and setup/cloudflared.json (names: tools/lib/rust_bins.cjs). The game's
+// extension starts bin\eem-server.exe for "Host on this PC", opens bin\EEM.exe, and reads the tunnel pin
+// from bin\setup\. The Workshop is the only download most players ever get, so nothing else is needed.
 //
-// SIGNING (docs/WORKSHOP.md, "Signing"). Arma only loads signed PBOs from the Workshop, so this build refuses
+// SIGNING (docs/dev/release.md, "Signing"). Arma only loads signed PBOs from the Workshop, so this build refuses
 // to produce an unsigned folder:
 //   - a private key is configured (EEM_SIGN_KEY or tools/signing.local.json, see tools/sign_pbo.cjs):
 //     every PBO of the Workshop folder is re-signed with DSSignFile (a repack changes the bytes, so the
@@ -22,16 +21,17 @@
 //     the PBO and DSCheckSignatures accepts it; a stale or wrong .bisign blocks the build;
 //   - --allow-unsigned: a private test folder, loudly marked; never upload it.
 // No key is created and nothing is uploaded. --vdf also writes build/workshop_item.vdf for
-// `steamcmd +workshop_build_item`. The item is published (3848662766): its id comes from launcher/src/steam.ts
+// `steamcmd +workshop_build_item`. The item is published (3848662766): its id comes from app-native/src/core/game.rs
 // WORKSHOP_ID, so the .vdf UPDATES that item (publishedfileid) and keeps its visibility. 0 only if the constant is emptied.
 // Exports assemble() so tools/build_release.cjs can call it.
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const sign = require('./sign_pbo.cjs');
+const rb = require('./lib/rust_bins.cjs');
 
 const root = path.resolve(__dirname, '..');
-const FORBIDDEN = /\.(log|pem|biprivatekey|tmp|pfx|p12)$|^admin\.token$|^\.env$|^eem-server\.json$/i;
+const FORBIDDEN = /\.(log|pem|biprivatekey|tmp|pfx|p12|pdb)$|^admin\.token$|^\.env$|^eem-server\.json$/i;
 // Never ship a dev tree, a server data folder or a captured log inside the app.
 const SKIP_DIRS = new Set(['node_modules', 'data', '.git']);
 const SKIP_FILES = new Set(['admin.token', '.env']);
@@ -57,19 +57,18 @@ function listFiles(dir) {
     .flatMap((e) => (e.isDirectory() ? listFiles(path.join(dir, e.name)) : [path.join(dir, e.name)]));
 }
 
-/** The portable app folder: dist/tauri (tools/build_tauri.cjs). Empty when it was never built. */
+/** The app folder: dist/rust/windows (tools/build_rust.cjs). Empty when it was never built. */
 function appDir(dist) {
-  const t = path.join(dist, 'tauri');
-  return fs.existsSync(path.join(t, 'EEM.exe')) ? t : '';
+  const t = path.join(rb.distDir(dist), 'windows');
+  return fs.existsSync(path.join(t, rb.APP)) ? t : '';
 }
 
-/** Refuse a build whose app would fail at "Open EEM app" time. */
+/** Refuse a build whose bin/ would lack the app, the server the extension starts, or the tunnel pin. */
 function checkApp(dir) {
-  const need = ['EEM.exe', 'eem-launcher.js', path.join('runtime', 'node.exe')];
-  const missing = need.filter((f) => !fs.existsSync(path.join(dir, f)));
+  const missing = rb.checkApp(dir);
   if (missing.length) {
-    throw new Error('dist/tauri is incomplete (' + missing.join(', ') + '): run node tools/build_tauri.cjs first. '
-      + 'A Workshop build without the full app shows "The EEM service files are missing" when the player opens EEM.');
+    throw new Error('dist/rust/windows is incomplete (' + missing.join(', ') + '): run node tools/build_rust.cjs first. '
+      + 'Without bin\\eem-server.exe the game cannot host, without bin\\EEM.exe it cannot open the app.');
   }
 }
 
@@ -78,14 +77,16 @@ function assemble(opts) {
   const o = opts || {};
   const dist = path.resolve(o.dist || path.join(root, 'dist'));
   const out = path.resolve(o.out || path.join(root, 'build', o.full ? '@EEM-workshop-full' : '@EEM-workshop'));
-  const src = path.resolve(o.src || path.join(root, 'build', '@EEM'));
+  const src = path.resolve(o.src || rb.modDir());
   const warnings = [];
-  for (const f of ['mod.cpp', 'addons/eem.pbo', 'EEM_x64.dll', 'logo.paa', 'logo_over.paa', 'logo_small.paa']) {
+  // The images mod.cpp names (tools/lib/modinfo.cjs) must sit next to it.
+  const images = Object.values(require('./lib/modinfo.cjs').IMAGES).map((i) => i.file);
+  for (const f of ['mod.cpp', 'addons/eem.pbo', 'EEM_x64.dll'].concat(images)) {
     if (!fs.existsSync(path.join(src, f))) throw new Error('build/@EEM/' + f + ' is missing: run python tools/pack_pbo.py first');
   }
   const app = appDir(dist);
   if (!app) {
-    throw new Error('dist/tauri is missing: run node tools/build_tauri.cjs to build the complete app, then rebuild the Workshop folder');
+    throw new Error('dist/rust/windows is missing: run node tools/build_rust.cjs to build the app, then rebuild the Workshop folder');
   }
   checkApp(app);
   fs.rmSync(out, { recursive: true, force: true });
@@ -95,9 +96,9 @@ function assemble(opts) {
   copyTree(app, bin);
   fs.writeFileSync(path.join(bin, 'README.txt'), [
     'This folder is the complete EEM app: nothing else to download.',
-    'EEM.exe: the EEM desktop app (opens in your browser engine, no install step).',
-    'EEM.exe --eem-server: the same file runs the EEM session server (used by the mod and by "Host on this PC").',
-    'runtime/node.exe + eem-launcher.js: the service files EEM.exe needs; keep them next to EEM.exe.',
+    'EEM.exe: the EEM desktop app (no install step).',
+    'eem-server.exe: the EEM session server (the mod and the app start it for "Host on this PC"; eem-server.exe --host by hand).',
+    'cli/eem.exe: the command line (cli\\eem.exe status). setup/cloudflared.json: the pinned tunnel program, downloaded only on request.',
     'Data and log: %LOCALAPPDATA%/EEM/   Admin token (never share): %LOCALAPPDATA%/EEM/admin.token',
     '',
     'These executables are NOT code-signed: Windows SmartScreen may warn.',
@@ -106,7 +107,7 @@ function assemble(opts) {
 
   // Steam Workshop Publisher rejects PBOs outside the top-level addons/ folder. The bundled app
   // ships build/@EEM for self-contained installs, but the Workshop item already carries the mod at
-  // root - keep only the root addons/ PBO+bisign.
+  // its root, so only the root addons/ PBO and its .bisign stay.
   for (const f of listFiles(out)) {
     const rel = path.relative(out, f).split(path.sep).join('/');
     if (/^addons\//i.test(rel)) continue;
@@ -127,7 +128,7 @@ function assemble(opts) {
   // One version everywhere: a stale app, bundle or version.json is refused, not shipped.
   if (!o.skipVersionCheck) {
     const vp = checkShippedVersions(out, o.version);
-    if (vp.length) throw new Error('version mismatch in the Workshop folder (rebuild: node tools/gen_version.cjs, then node tools/build_tauri.cjs): ' + vp.join('; '));
+    if (vp.length) throw new Error('version mismatch in the Workshop folder (rebuild: node tools/gen_version.cjs, then node tools/build_rust.cjs): ' + vp.join('; '));
   }
   const bytes = files.reduce((n, f) => n + f.size, 0);
   return { out, files, bytes, warnings, signed };
@@ -247,10 +248,10 @@ function signStep(out, o, warnings) {
     + ' Sign with: node tools/sign_pbo.cjs (needs your .biprivatekey), then rebuild.');
 }
 
-/** The published item id, from its one home (launcher/src/steam.ts). '' = not published yet. */
+/** The published item id, from its one home (app-native/src/core/game.rs, WORKSHOP_ID). '' = not published yet. */
 function workshopItemId() {
   try {
-    const m = /const WORKSHOP_ID = '([0-9]*)';/.exec(fs.readFileSync(path.join(root, 'launcher', 'src', 'steam.ts'), 'utf8'));
+    const m = /pub const WORKSHOP_ID: &str = "([0-9]*)";/.exec(fs.readFileSync(path.join(root, 'app-native', 'src', 'core', 'game.rs'), 'utf8'));
     return m ? m[1] : '';
   } catch (_) { return ''; }
 }
@@ -261,7 +262,7 @@ function writeVdf(out, opts) {
   const ver = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8')).addon;
   const id = o.id !== undefined ? o.id : workshopItemId();
   const q = (v) => '"' + String(v).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
-  const preview = path.join(root, 'build', 'workshop-preview.png');
+  const preview = path.join(root, 'assets', 'banner', 'eem-poster-steam.png'); // the Workshop thumbnail
   const lines = [
     '"workshopitem"', '{',
     '\t"appid"\t\t' + q('107410'),
@@ -286,11 +287,12 @@ if (require.main === module) {
   const modes = a.includes('--full') && !a.includes('--lean') ? [true] : a.includes('--lean') && !a.includes('--full') ? [false] : [false, true];
   try {
     for (const full of modes) {
-      const r = assemble({ full, dist: argOf('--dist'), allowUnsigned: a.includes('--allow-unsigned') });
+      const outDir = argOf('--out');
+      const r = assemble({ full, dist: argOf('--dist'), out: outDir ? path.join(outDir, full ? '@EEM-workshop-full' : '@EEM-workshop') : undefined, allowUnsigned: a.includes('--allow-unsigned') });
       for (const f of r.files) console.log('  ' + String(f.size).padStart(11) + '  ' + f.rel);
       for (const w of r.warnings) console.log('[workshop] WARNING ' + w);
       const how = r.signed === 'signed' ? 'signed now' : r.signed === 'kept' ? 'existing signature verified' : 'UNSIGNED, do not upload';
-      console.log('[workshop] ' + r.out + '  ' + (r.bytes / 1048576).toFixed(1) + ' MB, ' + r.files.length + ' files (' + how + '; upload: docs/WORKSHOP.md "Publish")');
+      console.log('[workshop] ' + r.out + '  ' + (r.bytes / 1048576).toFixed(1) + ' MB, ' + r.files.length + ' files (' + how + '; upload: docs/dev/release.md "Publish")');
       if (!full && a.includes('--vdf') && r.signed !== 'unsigned') console.log('[workshop] steamcmd item file: ' + writeVdf(r.out));
     }
   } catch (e) { console.error('[workshop] ' + e.message); process.exit(1); }

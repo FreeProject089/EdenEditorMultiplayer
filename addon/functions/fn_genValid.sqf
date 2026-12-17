@@ -1,6 +1,6 @@
     // Is this value plain data that may travel as a generic ("a.") attribute?
     //   [value] call EEM_fnc_genValid  ->  bool
-    // Must match genValueOk in server/src/protocol.ts: boolean, finite number below 1e12,
+    // Must match gen_value_ok in server-rs/src/protocol.rs: boolean, finite number below 1e12,
     // string up to 20000 chars, or arrays of those at most 7 deep with at most 6000 values
     // (a big ACE loadout is a few thousand strings) and an estimated JSON size under 90000
     // chars, so the op fits the server's 96 KB limit. Iterative, so hostile depth cannot

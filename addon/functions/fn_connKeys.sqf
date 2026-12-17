@@ -1,4 +1,5 @@
-    // Every connection between two registered entities, as key -> [type, fromUuid, toUuid].
+    // Every connection between two registered entities.
+    //   call EEM_fnc_connKeys  ->  HashMap key -> [type, fromUuid, toUuid] (keys from fn_connKey)
     // get3DENConnections gives [[type, otherEntity], ...]. Empty map outside Eden.
     private _res = createHashMap;
     if (!is3DEN) exitWith { _res };

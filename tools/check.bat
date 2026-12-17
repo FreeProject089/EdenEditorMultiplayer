@@ -34,14 +34,13 @@ echo ===========================================================================
 echo.
 
 where node >nul 2>&1 || (echo   FATAL: node not on PATH ^(need 22.18+^) & set FAILED=1 & goto :eof)
-REM python is NOT required here: no check below runs it (pack_pbo.py is build.bat's).
 
 for /f "tokens=*" %%v in ('node --version') do set NODEV=%%v
 echo   node    !NODEV!
 
 REM ---------------------------------------------------------------- protocol
 echo.
-echo [1/11] protocol tests ^(fast tier^)
+echo [1/11] protocol tests ^(fast tier, Rust server; tests\run.ts builds server-rs when it is missing^)
 node tests\run.ts || set FAILED=1
 if "%DO_SLOW%"=="1" (
   echo.
@@ -51,8 +50,8 @@ if "%DO_SLOW%"=="1" (
 
 REM ---------------------------------------------------------------- types
 echo.
-echo [2/11] typescript
-pushd server
+echo [2/11] typescript ^(the test suite; its dev dependencies: cd tests ^&^& npm ci^)
+pushd tests
 call node_modules\.bin\tsc --noEmit -p tsconfig.json
 if errorlevel 1 set FAILED=1
 popd
@@ -61,6 +60,7 @@ REM ---------------------------------------------------------------- linters
 echo.
 echo [3/11] module shape ^(CJS + import type^)
 node tools\module_shape.cjs || set FAILED=1
+where cargo >nul 2>&1 && (cargo check -q --manifest-path eem-common\Cargo.toml || set FAILED=1) || echo   SKIP: cargo not on PATH, eem-common ^(server-rs json.rs + crypto.rs built alone^) not checked
 
 echo.
 echo [4/11] sqf structure
@@ -83,27 +83,35 @@ REM The repo had this - EEM_Accent and EEM_AboutT100 both claimed idc 100.
 node tools\check_idc.cjs || set FAILED=1
 
 echo.
-echo [7/11] theme, translations, generated files, panel
+echo [7/11] theme, translations, generated files
 node tools\theme.test.mjs || set FAILED=1
 node tools\i18n.test.mjs || set FAILED=1
 REM The BetterInstaller rebuild environment (low-memory cargo env, toolchain pick, OOM hint).
 node tools\bi_env.test.cjs || set FAILED=1
-REM addon\ui\panel.html is GENERATED from addon\ui-src. --check writes nothing
-REM and fails when the committed file is stale (it would otherwise be packed
-REM into the PBO unnoticed). The bridge test runs the panel's JS-to-SQF contract.
-node tools\gen_panel.cjs --check || set FAILED=1
-node tools\panel_bridge.test.mjs || set FAILED=1
-node tools\cmdref.test.mjs || set FAILED=1
-REM Dialog geometry (overlap, overflow, EN+FR text fit). Python is optional for
-REM check.bat, so it is skipped with a notice when there is no working python
-REM (the Windows Store stub answers `python` but runs nothing).
-python --version >nul 2>&1
-if errorlevel 1 (
-  echo   SKIP config_geometry.py: no working python on PATH ^(build.bat needs it anyway^)
-) else (
-  python tools\config_geometry.py || set FAILED=1
-)
-REM The docs panel renders Markdown with this. It escapes its input before
+REM What installers and packagers must never do (ship filter, registry read, NSIS uninstall list).
+node tools\installer_safety.test.cjs || set FAILED=1
+REM The docs checker and the release-notes rules, each proved on a broken case.
+node tools\docs_check.test.cjs || set FAILED=1
+node tools\release_notes.test.cjs || set FAILED=1
+REM tools\ itself: every tool in tools\dev.cjs or NOT_A_COMMAND, tools\README*.md up to date.
+node tools\dev.test.cjs || set FAILED=1
+REM The translation tables (fn_tr.sqf, fn_langList.sqf, the app's and the console's).
+node tools\gen_i18n.cjs --check || set FAILED=1
+REM The user guides the app embeds (app-native\src\gen\docs.rs), against the nav of mkdocs.yml.
+node tools\gen_app_docs.cjs --check || set FAILED=1
+REM Official mod compatibility sheets (compat\sheets) and the block they generate in config.cpp.
+node tools\compat_lint.cjs || set FAILED=1
+node tools\gen_compat.cjs --check || set FAILED=1
+REM The code gate cases shared with the server (tests\fixtures\code_keys.json), as the autotest reads them.
+node tools\gen_codekeys.cjs --check || set FAILED=1
+REM Dock geometry (overlap, overflow, EN+FR text fit) of the Eden panel.
+node tools\dock_geometry.cjs || set FAILED=1
+REM Brand copies (the site mark and social image) must equal assets\.
+node tools\sync_assets.cjs --check || set FAILED=1
+REM The one extension DLL in git (prebuilt\) must not be older than extension\'s source.
+node tools\prebuilt_dll.cjs || set FAILED=1
+node tools\prebuilt_dll.cjs --selftest || set FAILED=1
+REM The docs site renders Markdown with this. It escapes its input before
 REM generating any tag, and that is a security property, so it is checked here
 REM rather than left to be noticed in a browser.
 node --test tools\markdown.test.mjs || set FAILED=1
@@ -116,12 +124,17 @@ echo.
 echo [8/11] versions
 node --test tools\version.test.mjs || set FAILED=1
 node tools\version.selftest.cjs || set FAILED=1
+REM Every copy gen_version writes (Cargo.toml and lock, generated constants) must match version.json.
+node tools\gen_version.cjs --check || set FAILED=1
 
 REM ---------------------------------------------------------------- security
 echo.
 echo [9/11] security
 node security\gate.test.mjs || set FAILED=1
 node security\semgrep-sqf.test.mjs || set FAILED=1
+REM AGENTS.md rule 3: server-rs and eem-common lock only themselves, the app only its allowed crates.
+node security\deps.test.mjs || set FAILED=1
+node security\deps.mjs --out "%TEMP%\eem-deps-policy.json" || set FAILED=1
 REM The in-game test runner's RPT watcher: it must be able to say FAIL, not only OK.
 node tools\rpt_wait.test.mjs || set FAILED=1
 
@@ -152,7 +165,7 @@ if "%FAILED%"=="0" (
   echo     tools\build.bat
   echo     then open Eden. One DONE line in the RPT, no error.
 ) else (
-  echo   ECHEC - au moins un controle a echoue ^(voir ci-dessus^)
+  echo   FAILED - at least one check failed ^(see above^)
 )
 echo ============================================================================
 echo.

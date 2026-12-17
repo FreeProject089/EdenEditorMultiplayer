@@ -1,10 +1,19 @@
     // Handles the server frames the dock cares about (lobby list, invite code, merge verdict,
     // restore preview, export, errors). fn_panelTap calls it for every decoded message, so
     // high-rate kinds return immediately.
+    //   [message] call EEM_fnc_dockTap  ->  true (false for an ignored high-rate kind)
     params [["_m", createHashMap, [createHashMap]]];
     private _kind = _m getOrDefault ["kind", ""];
     if ((_kind == "") || {_kind == "presence.state"} || {_kind == "op.broadcast"} || {_kind == "live.state"}) exitWith { false };
+    // A reply clears the busy state. snapsho is not a typo: it is the first 7 characters of the
+    // snapshot. kinds, cut to the length of branch. so both prefixes fit one select.
+    if ((_kind in ["ui.result", "error", "join.refused", "session.created", "session.state", "session.exported"]) || {(_kind select [0, 7]) in ["branch.", "snapsho"]}) then {
+        uiNamespace setVariable ["EEM_dockBusy", []];
+        // A reply to a command typed in the command line: what this frame says is its answer.
+        ["tap"] call EEM_fnc_cmdOut;
+    };
     if (_kind == "ui.result") then {
+        // 4242: the fixed reqId fn_dockQuery puts on the dock's ui.query. Not elegant, but fixed.
         if ((_m getOrDefault ["reqId", -1]) isEqualTo 4242) then {
             private _data = _m getOrDefault ["data", createHashMap];
             private _rows = [];
@@ -20,6 +29,13 @@
                                     _lock = "  [password]";
                                     _pw = 1;
                                 };
+                                // A private session is listed only to its creator, its members and the
+                                // server's admin (creatorToken / adminToken on the query): marked so.
+                                if ((_x getOrDefault ["visibility", "public"]) isEqualTo "private") then { _lock = _lock + "  [" + (["dock.sess.private"] call EEM_fnc_tr) + "]"; };
+                                // Who may come in (0.7.0): said before anyone knocks. A join is still
+                                // allowed: the server answers, and an invite opens a listed one.
+                                if ((_x getOrDefault ["locked", false]) isEqualTo true) then { _lock = _lock + "  [" + (["dock.sess.locked"] call EEM_fnc_tr) + "]"; };
+                                if ((_x getOrDefault ["allowList", false]) isEqualTo true) then { _lock = _lock + "  [" + (["dock.sess.listed"] call EEM_fnc_tr) + "]"; };
                                 private _line = "";
                                 _line = format ["%1 - %2 - %3/%4 - %5%6", _x getOrDefault ["title", "?"], _x getOrDefault ["hostName", "?"], _x getOrDefault ["players", 0], _x getOrDefault ["maxPlayers", 0], _x getOrDefault ["world", ""], _lock];
                                 _rows pushBack [_line, [], (_x getOrDefault ["sessionId", ""]), _pw, (_x getOrDefault ["world", ""])];
@@ -29,10 +45,19 @@
                 };
             };
             missionNamespace setVariable ["EEM_dockLobbies", _rows];
-            diag_log text format ["[EEM] dockTap: %1 public session(s)", count _rows];
+            diag_log text format ["[EEM] dockTap: %1 session(s) listed", count _rows];
         };
     };
     if (_kind == "session.created") then {
+        // The host's first-start code default is its own consent (fn_setupHostCode): only for a session this PC
+        // asked for in the last two minutes, never for a session.created nobody here requested.
+        private _askedAt = uiNamespace getVariable ["EEM_createAskedAt", -1000];
+        if ((_askedAt isEqualType 0) && {(diag_tickTime - _askedAt) < 120}) then {
+            uiNamespace setVariable ["EEM_codeDefaultSid", _m getOrDefault ["sessionId", ""]];
+        } else {
+            diag_log "[EEM] dockTap: session.created this PC did not ask for, no code default";
+        };
+        uiNamespace setVariable ["EEM_createAskedAt", -1000];
         private _code = _m getOrDefault ["code", ""];
         if ((_code isEqualType "") && {_code != ""}) then {
             // The whole invite line: fn_panelTap stores the code only after this handler.
@@ -42,6 +67,16 @@
             [(["dock.host.done"] call EEM_fnc_tr)] call EEM_fnc_dockNote;
         };
     };
+    if (_kind == "lobby.state") then {
+        private _ls = _m getOrDefault ["settings", createHashMap];
+        if (!(_ls isEqualType createHashMap)) then { _ls = createHashMap; };
+        uiNamespace setVariable ["EEM_codeDefaultLobby", [_m getOrDefault ["sessionId", ""], _ls getOrDefault ["visibility", "public"], _ls getOrDefault ["allowInit", false], _m getOrDefault ["hostId", ""]]];
+        [] call EEM_fnc_setupHostCode;
+        [_m] call EEM_fnc_lobbyCode;
+    };
+    // Removed by the host (0.7.0): the server closes the socket next. Handled here so the
+    // extension does not replay the join into a ban at every reconnect.
+    if (_kind == "kicked") then { ["kicked", _m] call EEM_fnc_sessionRefused; };
     if ((_kind == "branch.merged") || {_kind == "branch.mergeFailed"}) then {
         private _good = (_kind == "branch.merged");
         private _from = _m getOrDefault ["from", (_m getOrDefault ["branch", "?"])];
@@ -74,9 +109,15 @@
                 };
             };
         } else {
-            _text = ["tap.blocked", _from, _into, _sum, _detail] call EEM_fnc_tr;
-            [_text, 1] call EEM_fnc_dockNote;
+            private _fc = _m getOrDefault ["conflicts", []];
+            if (!(_fc isEqualType [])) then { _fc = []; };
+            private _nm = { (_x isEqualType createHashMap) && {(_x getOrDefault ["kind", ""]) isEqualTo "mission"} } count _fc;
+            _text = ["dock.merge.breakdown", _from, _into, (count _fc) - _nm, _nm] call EEM_fnc_tr;
+            if ((count _fc) == 0) then { _text = ["tap.blocked", _from, _into, _sum, _detail] call EEM_fnc_tr; };
+            [(["dock.merge.blocked", _from, _into, count _fc] call EEM_fnc_tr), 1] call EEM_fnc_dockNote;
             missionNamespace setVariable ["EEM_dockPending", [_from, _into]];
+            missionNamespace setVariable ["EEM_dockMergeCount", count _fc];
+            ["merge", 313872] call EEM_fnc_dockCardOpen;
         };
         uiNamespace setVariable ["EEM_dockMergeText", _text];
         missionNamespace setVariable ["EEM_dockMergeLast", createHashMapFromArray [["ok", _good], ["from", _from], ["into", _into], ["text", _text]]];

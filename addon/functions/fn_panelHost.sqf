@@ -1,7 +1,7 @@
     // Ask the server to create a session with this client as host.
-    //   [title, visibility ("public"|"private"), password, maxPlayers] call EEM_fnc_panelHost
+    //   [title, visibility ("public"|"private"), password, maxPlayers] call EEM_fnc_panelHost  ->  {ok:true} | {ok:false, error, msg}
     // The server answers session.created {sessionId, code}, which fn_panelTap turns into
-    // the local session variables and a push to the page. A private session is not
+    // the local session variables and fn_dockTap into the invite line. A private session is not
     // listed: its code is the only way in.
     params [["_title", "", [""]], ["_vis", "public", [""]], ["_pass", "", [""]], ["_max", 8, [0]]];
     private _on = missionNamespace getVariable ["EEM_connected", false];
@@ -24,6 +24,7 @@
     // Name and colour ride along; there is no session yet, so no resume token.
     [_m, ""] call EEM_fnc_identityAttach;
     ["EEM", "send", [([_m] call EEM_fnc_msgToJson)]] call EEM_fnc_extCall;
+    uiNamespace setVariable ["EEM_createAskedAt", diag_tickTime];
     diag_log text format ["[EEM] panelHost: create requested (%1, max %2, password=%3)", _vis, _max, _pass != ""];
     [(["panel.msg.hosting"] call EEM_fnc_tr), 0] call EEM_fnc_menuSay;
     createHashMapFromArray [["ok", true]]

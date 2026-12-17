@@ -1,7 +1,7 @@
 'use strict';
 // Live test with the real game: EEM server + a scripted second "Eden" (FakePeer)
 // + Arma 3 with @EEM (the production mod, not @EEM-TEST) opened straight in 3DEN.
-// Front end: tools\test_live.bat.
+// Front end: tools\test_live.bat. CI (.github/workflows/e2e.yml) runs it with --dry-run.
 //
 //   node tools/test_live.cjs                 start everything, wait for you / Arma to exit
 //   node tools/test_live.cjs --dry-run       launch NOTHING of Arma: run the same server + peer
@@ -23,6 +23,8 @@ const net = require('node:net');
 const { spawn, spawnSync } = require('node:child_process');
 
 const ROOT = path.resolve(__dirname, '..');
+// The server is the Rust one (cargo build --release in server-rs), or the binary named in EEM_SERVER_BIN.
+const SERVER_BIN = process.env.EEM_SERVER_BIN || path.join(ROOT, 'server-rs', 'target', 'release', 'eem-server' + (process.platform === 'win32' ? '.exe' : ''));
 const argv = process.argv.slice(2);
 const has = (n) => argv.includes(n);
 const val = (n, d) => { const i = argv.indexOf(n); return i >= 0 && argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[i + 1] : d; };
@@ -60,8 +62,8 @@ const children = [];
 let scratch = '';
 function line(tag, s) { for (const l of String(s).split(/\r?\n/)) if (l.trim()) console.log(`[${tag}] ${l}`); }
 
-function run(tag, args, onLine) {
-  const c = spawn(process.execPath, args, { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+function run(tag, args, onLine, exe, env) {
+  const c = spawn(exe || process.execPath, args, { cwd: ROOT, env: env || process.env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   children.push(c);
   const feed = (d) => { line(tag, d); if (onLine) for (const l of String(d).split(/\r?\n/)) if (l) onLine(l); };
   c.stdout.on('data', feed);
@@ -113,7 +115,9 @@ async function main() {
   scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'eem-live-'));
   // 1. server (scratch data dir, never the real one)
   let listening = false;
-  const server = run('server', ['server/src/index.ts', '--port', String(port), '--data', scratch], (l) => { if (/listening on/.test(l)) listening = true; });
+  if (!fs.existsSync(SERVER_BIN)) { console.error('no server binary at ' + SERVER_BIN + ': cargo build --release in server-rs, or set EEM_SERVER_BIN'); return 1; }
+  const server = run('server', ['--port', String(port), '--data', path.join(scratch, 'data'), '--dedicated'], (l) => { if (/listening on/.test(l)) listening = true; },
+    SERVER_BIN, Object.assign({}, process.env, { EEM_HOME: path.join(scratch, 'home') }));
   server.on('exit', (code) => { if (!listening) console.error(`server exited early (code ${code})`); });
   for (let i = 0; i < 100 && !listening; i += 1) await sleep(100);
   if (!listening) { console.error('server did not start'); return 1; }
@@ -175,30 +179,30 @@ async function main() {
 
   // 3b. the real thing
   console.log(`
-============================ INSTRUCTIONS (dans Arma) ============================
-Arma demarre avec @EEM, directement dans l'editeur Eden.
+============================ INSTRUCTIONS (in Arma) ==============================
+Arma starts with @EEM, straight into the Eden editor.
 
- 1. Outils > EEM. Adresse du serveur :  ws://127.0.0.1:${port}
- 2. ${sid ? `Rejoindre / heberger la session "${sid}".` : 'Onglet Sessions : heberger un lobby PUBLIC. FakePeer attend ce lobby et le rejoint tout seul.'}
+ 1. Tools > EEM. Server address:  ws://127.0.0.1:${port}
+ 2. ${sid ? `Join / host the session "${sid}".` : 'Sessions tab: host a PUBLIC lobby. FakePeer waits for that lobby and joins it on its own.'}
 
-CE QUE VOUS DEVEZ VOIR (FakePeer, en orange) :
-   - FakePeer dans la liste des joueurs
-   - sa camera qui tourne autour de la position carte ~4000,4000
-   - sa SELECTION : un halo autour de la caisse qu'il a selectionnee
-   - une caisse (Box_NATO_Ammo_F) qui apparait, puis un soldat
-   - pendant 3 secondes, un FANTOME de la caisse qui GLISSE le long d'un trajet,
-     dans la couleur de FakePeer (c'est le flux live K7, pas une operation) ;
-     au relachement le fantome disparait et la caisse est a sa position finale
-   - la caisse pivote de 90 deg puis disparait, puis le soldat ; le cycle recommence
+WHAT YOU SHOULD SEE (FakePeer, in orange):
+   - FakePeer in the player list
+   - its camera circling around map position ~4000,4000
+   - its SELECTION: a halo around the crate it selected
+   - a crate (Box_NATO_Ammo_F) that appears, then a soldier
+   - for 3 seconds, a GHOST of the crate GLIDING along a path,
+     in FakePeer's colour (that is the K7 live stream, not an operation);
+     on release the ghost disappears and the crate sits at its final position
+   - the crate turns 90 deg then disappears, then the soldier; the cycle starts again
 
-POUR TESTER L'AUTRE SENS (Eden vers FakePeer) :
-   - selectionnez un objet : la ligne  "<- presence Eden ... selection=[...]"  apparait ici tout de suite
-   - placez / deplacez / supprimez un objet : lignes  "<- op ..."
-   - maintenez la souris pour GLISSER un objet : des lignes  "<- live Eden drag ..."
-     defilent (~10 par seconde) puis  "<- live Eden end"  au relachement
-   Si rien ne s'affiche ici, le probleme est du cote Eden (pas du pair).
+TO TEST THE OTHER WAY (Eden to FakePeer):
+   - select an object: the line  "<- presence Eden ... selection=[...]"  shows here at once
+   - place / move / delete an object: lines  "<- op ..."
+   - hold the mouse to DRAG an object: lines  "<- live Eden drag ..."
+     scroll by (~10 a second), then  "<- live Eden end"  on release
+   If nothing shows here, the problem is on the Eden side (not the peer).
 
-Ctrl-C ici (ou fermer Arma) arrete le pair, le serveur et nettoie.
+Ctrl-C here (or closing Arma) stops the peer and the server, and cleans up.
 ===============================================================================
 `);
   if (NO_ARMA) console.log('(--no-arma: start Arma yourself)\n');

@@ -1,5 +1,5 @@
     // Stream the transform of the objects the local user is dragging.
-    //   call EEM_fnc_liveTick        every frame from the pump; throttles itself
+    //   call EEM_fnc_liveTick  ->  true when a frame went out   (every frame from the pump; throttles itself)
     // A drag is: left button down (EEM_mouseDown, set in init3DEN) and a selected object
     // moved since the press. Eden has no reliable "is dragging" flag. getPosATL / getDir
     // follow the gizmo before Eden commits history.

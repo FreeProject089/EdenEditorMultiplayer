@@ -1,0 +1,96 @@
+{
+  "format": 2,
+  "generator": "tools/gen_compat.cjs",
+  "official": true,
+  "mods": [
+    {
+      "id": "3den_enhanced",
+      "name": "3den Enhanced",
+      "version": "1.1.0",
+      "authors": [
+        "EEM contributors"
+      ],
+      "target": "3denEnhanced",
+      "workshopId": "623475643",
+      "steamUrl": "https://steamcommunity.com/sharedfiles/filedetails/?id=623475643",
+      "source": "https://github.com/FreeProject089/EdenEditorMultiplayer/tree/main/addons/3den_enhanced",
+      "role": "editor",
+      "tier": 2,
+      "status": "partial",
+      "notes": {
+        "en": "Its object, group, marker and mission attributes and its custom connections sync on their own. Code fields, hold actions, airdrop and respawn code sync only when the host allows init code. Its layer option and its editor preferences stay on each PC.",
+        "fr": "Ses attributs d'objet, de groupe, de marqueur et de mission et ses connexions personnalisées se synchronisent seuls. Les champs de code, les actions maintenues, le largage et le code de réapparition ne passent que si l'hôte autorise le code. Son option de calque et ses préférences d'éditeur restent sur chaque PC."
+      },
+      "minEem": "0.7.0",
+      "carriesCode": true,
+      "pbo": "eem_addon_3den_enhanced.pbo"
+    },
+    {
+      "id": "cba",
+      "name": "CBA_A3",
+      "version": "1.0.0",
+      "authors": [
+        "EEM contributors"
+      ],
+      "target": "cba_settings",
+      "workshopId": "450814997",
+      "steamUrl": "https://steamcommunity.com/sharedfiles/filedetails/?id=450814997",
+      "source": "https://github.com/FreeProject089/EdenEditorMultiplayer/tree/main/addons/cba",
+      "modSource": "https://github.com/CBATeam/CBA_A3",
+      "role": "content",
+      "tier": 3,
+      "status": "supported",
+      "notes": {
+        "en": "Mission settings (Addon Options, Mission tab) sync setting by setting: two people changing different settings both keep their change. Text settings count as code and wait for code sync. EEM does not need CBA.",
+        "fr": "Les réglages de mission (Options des addons, onglet Mission) se synchronisent réglage par réglage : deux personnes qui changent des réglages différents gardent chacune leur changement. Les réglages texte comptent comme du code et attendent la synchronisation du code. EEM n'a pas besoin de CBA."
+      },
+      "minEem": "0.7.0",
+      "carriesCode": true,
+      "pbo": "eem_addon_cba.pbo"
+    },
+    {
+      "id": "deformer",
+      "name": "Deformer",
+      "version": "1.0.1",
+      "authors": [
+        "EEM contributors"
+      ],
+      "target": "GF_Deformer",
+      "workshopId": "2822758266",
+      "steamUrl": "https://steamcommunity.com/sharedfiles/filedetails/?id=2822758266",
+      "source": "https://github.com/FreeProject089/EdenEditorMultiplayer/tree/main/addons/deformer",
+      "role": "content",
+      "tier": 3,
+      "status": "partial",
+      "notes": {
+        "en": "Terrain edits travel as a whole after each Deformer save: the last complete save wins, and Deformer's own undo does not follow a remote change.",
+        "fr": "Les déformations voyagent en bloc après chaque sauvegarde de Deformer : la dernière sauvegarde complète gagne, et l'annulation propre à Deformer ne suit pas un changement distant."
+      },
+      "minEem": "0.7.0",
+      "carriesCode": true,
+      "pbo": "eem_addon_deformer.pbo"
+    },
+    {
+      "id": "mp_object_scaler",
+      "name": "Multiplayer Object Scaler",
+      "version": "1.0.1",
+      "authors": [
+        "EEM contributors"
+      ],
+      "target": "PHEN_MP_ObjectScaler",
+      "workshopId": "3591015353",
+      "steamUrl": "https://steamcommunity.com/sharedfiles/filedetails/?id=3591015353",
+      "source": "https://github.com/FreeProject089/EdenEditorMultiplayer/tree/main/addons/mp_object_scaler",
+      "role": "content",
+      "tier": 2,
+      "status": "supported",
+      "notes": {
+        "en": "The scale travels as a number and is set on every member's object, also in the first seconds after Eden opens, before the mod's own functions exist.",
+        "fr": "L'échelle voyage comme un nombre et elle est appliquée sur l'objet de chaque membre, y compris dans les premières secondes après l'ouverture d'Eden, avant que les fonctions du mod existent."
+      },
+      "minEem": "0.7.0",
+      "carriesCode": true,
+      "pbo": "eem_addon_mp_object_scaler.pbo"
+    }
+  ]
+}

@@ -7,8 +7,10 @@ const crypto = require('crypto');
 const { applyOpToState, emptyMissionState }: {
   applyOpToState(state: MissionState, op: Op): MissionState;
   emptyMissionState(): MissionState;
-} = require('../server/src/snapshots.ts');
-import type { MissionState, Op, WsMessage } from '../server/src/types.ts';
+} = require('./lib/model.ts');
+// Every wait below goes through the suite's one deadline policy (tests/lib/deadline.ts).
+const { scaled }: { scaled(ms: number): number } = require('./lib/deadline.ts');
+import type { MissionState, Op, WsMessage } from './lib/types.ts';
 
 let opCounter = 0;
 let entCounter = 0;
@@ -125,11 +127,14 @@ class WsClient {
     for (let i = 0; i < data.length; i++) masked[i] = data[i] ^ mask[i % 4];
     let header: Buffer;
     if (data.length < 126) { header = Buffer.alloc(2); header[0] = 0x81; header[1] = 0x80 | data.length; }
-    else { header = Buffer.alloc(4); header[0] = 0x81; header[1] = 0x80 | 126; header.writeUInt16BE(data.length, 2); }
+    else if (data.length < 65536) { header = Buffer.alloc(4); header[0] = 0x81; header[1] = 0x80 | 126; header.writeUInt16BE(data.length, 2); }
+    else { header = Buffer.alloc(10); header[0] = 0x81; header[1] = 0x80 | 127; header.writeBigUInt64BE(BigInt(data.length), 2); }
     this.socket.write(Buffer.concat([header, mask, masked]));
   }
-  next(timeoutMs?: number): Promise<WsMessage> {
-    timeoutMs = timeoutMs || 3000;
+  /** The next frame, within `timeoutMs` (default 3000) as the deadline policy scales it. */
+  next(timeoutMs?: number): Promise<WsMessage> { return this._next(scaled(timeoutMs || 3000)); }
+  /** next() with a limit already scaled (the loops below share one deadline). */
+  _next(timeoutMs: number): Promise<WsMessage> {
     if (this.inbox.length) return Promise.resolve(this.inbox.shift() as WsMessage);
     return new Promise<WsMessage>((resolve, reject) => {
       // A timed-out waiter leaves the list: left in it, it would take (and lose) the next frame.
@@ -143,14 +148,22 @@ class WsClient {
   }
   // Next frame of a given kind (skips others into inbox handling via predicate loop)
   async nextKind(kind: string, timeoutMs?: number): Promise<WsMessage> {
-    const deadline = Date.now() + (timeoutMs || 5000);
+    const limit = scaled(timeoutMs || 5000);
+    return this._nextKindBy(kind, Date.now() + limit, limit);
+  }
+  /** nextKind() against an absolute deadline already scaled; `limit` is only for the message. */
+  async _nextKindBy(kind: string, deadline: number, limit: number): Promise<WsMessage> {
+    // The error names what was awaited and what came instead: a bare "timeout waiting for frame"
+    // from the inner next() said neither, and a dozen of them under load looked all alike.
+    const timeout = (): Error => new Error(`timeout after ${limit} ms waiting for kind=${kind} (inbox: ${this.inbox.map((m) => m.kind).join(',') || 'empty'})`);
     for (;;) {
       for (let i = 0; i < this.inbox.length; i++) {
         if (this.inbox[i].kind === kind) return this.inbox.splice(i, 1)[0];
       }
-      if (Date.now() >= deadline) throw new Error('timeout waiting for kind=' + kind);
+      if (Date.now() >= deadline) throw timeout();
       const seq = this._seq || 0;
-      const msg = await this.next(Math.max(1, deadline - Date.now()));
+      let msg: WsMessage;
+      try { msg = await this._next(Math.max(1, deadline - Date.now())); } catch (_) { throw timeout(); }
       if (msg.kind === kind) return msg;
       this.inbox.push(msg);
       if ((this._seq || 0) === seq) {
@@ -217,9 +230,9 @@ class SimEden {
     // back onto ws.inbox would make next() return the same frame forever (microtask livelock).
     let st: WsMessage | null = null;
     const parked: WsMessage[] = [];
-    const deadline = Date.now() + 8000;
+    const deadline = Date.now() + scaled(8000);
     while (!st) {
-      const m = await this.ws.next(Math.max(1, deadline - Date.now()));
+      const m = await this.ws._next(Math.max(1, deadline - Date.now()));
       if (m.kind === 'session.state') st = m;
       else if (m.kind === 'error') throw new Error('join refused: ' + String(m.code) + (m.detail ? ' (' + String(m.detail) + ')' : ''));
       else parked.push(m);
@@ -231,7 +244,8 @@ class SimEden {
     const loop = async (): Promise<void> => {
       while (this._pump) {
         let msg: WsMessage;
-        try { msg = await this.ws.next(8000); } catch (_) { return; }
+        // A quiet socket is not a closed one: keep pumping until close() or the socket ends.
+        try { msg = await this.ws.next(8000); } catch (_) { if (this.ws.socket.destroyed || !this.ws.socket.readable) return; continue; }
         this._onFrame(msg);
       }
     };
@@ -314,7 +328,7 @@ class SimEden {
   /** Take the oldest received frame of `kind`. SimEden's read loop routes every
    *  non-op frame into `this.broadcasts`, so `ws.inbox` / `ws.next()` never see replies. */
   async waitFor(kind: string, timeoutMs?: number): Promise<WsMessage> {
-    const deadline = Date.now() + (timeoutMs || 5000);
+    const deadline = Date.now() + scaled(timeoutMs || 5000);
     for (;;) {
       for (let i = 0; i < this.broadcasts.length; i++) {
         if (this.broadcasts[i].kind === kind) return this.broadcasts.splice(i, 1)[0];
@@ -327,7 +341,7 @@ class SimEden {
     }
   }
   async waitForRevision(rev: number, timeoutMs?: number): Promise<boolean> {
-    const deadline = Date.now() + (timeoutMs || 5000);
+    const deadline = Date.now() + scaled(timeoutMs || 5000);
     while (Date.now() < deadline) {
       if (this.lastApplied >= rev) return true;
       await new Promise((r) => setTimeout(r, 25));
@@ -349,4 +363,17 @@ class SimEden {
 
 function sleep(ms: number): Promise<void> { return new Promise((r) => setTimeout(r, ms)); }
 
-module.exports = { WsClient, SimEden, makeOp, newOpId, newEntId, sleep };
+/** A fresh, private data folder under the OS temp folder. Never a fixed path: two runs at once would share it. */
+function tmpDir(tag: string): string { return require('fs').mkdtempSync(require('path').join(require('os').tmpdir(), 'eem-' + tag + '-')); }
+
+/** Poll `fn` until it is true; the error names `what` and the time waited. */
+async function until(what: string, fn: () => boolean, ms?: number): Promise<void> {
+  const limit = scaled(ms || 5000);
+  const deadline = Date.now() + limit;
+  while (!fn()) {
+    if (Date.now() > deadline) throw new Error('timeout after ' + limit + ' ms: ' + what);
+    await sleep(15);
+  }
+}
+
+module.exports = { WsClient, SimEden, makeOp, newOpId, newEntId, sleep, tmpDir, until, scaled };

@@ -11,7 +11,7 @@ REM    tools\test_duo.bat --timeout 300 --port 8095 --keep-open --keep-logs --no
 REM
 REM  Does NOT build: run tools\build.bat first (uses @EEM, not @EEM-TEST). Set EEM_ARMA_DIR
 REM  if Arma is not in the default Steam folder. The launch-intent + [EEM-DUO] scenario
-REM  contract is at the top of tools\test_duo.cjs and in docs\TESTING.md.
+REM  contract is at the top of tools\test_duo.cjs and in docs\dev\testing.md.
 REM
 REM  EXIT CODE  0 = verdict OK, 1 = a check failed, 4 = environment.
 REM ===========================================================================
@@ -19,7 +19,7 @@ setlocal
 cd /d "%~dp0.."
 where node >nul 2>&1
 if errorlevel 1 (
-  echo   ECHEC - node introuvable dans le PATH
+  echo   FAILED - node is not on PATH
   endlocal & exit /b 4
 )
 node tools\test_duo.cjs %*

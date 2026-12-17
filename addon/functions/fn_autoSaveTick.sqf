@@ -1,5 +1,5 @@
     // One decision of the auto-save loop.
-    //   [] call EEM_fnc_autoSaveTick  ->  "off" | "no-session" | "not-host" | "wait" | "unchanged" | "saved"
+    //   [] call EEM_fnc_autoSaveTick  ->  "off" | "no-session" | "server-auto" | "not-host" | "wait" | "unchanged" | "saved"
     // Only the host (it holds the join code) asks for a version, once the interval has
     // passed and the mission changed since the last auto-save.
     // The same 20 s loop keeps the local mission.sqm ("copy on this PC", fn_localCopyRun):
@@ -15,6 +15,9 @@
     if (_min <= 0) exitWith { "off" };
     _sid = call EEM_fnc_actSid;
     if (_sid == "") exitWith { "no-session" };
+    // A server with the "projects" feature takes its own checkpoints (docs/PROJECTS.md section 5):
+    // no periodic named version from the client, which the server would keep forever.
+    if ((missionNamespace getVariable ["EEM_serverProjects", false]) isEqualTo true) exitWith { "server-auto" };
     if ((missionNamespace getVariable ["EEM_joinCode", ""]) == "") exitWith { "not-host" };
     _due = (missionNamespace getVariable ["EEM_autoSaveAt", 0]) + (_min * 60);
     if (diag_tickTime < _due) exitWith { "wait" };

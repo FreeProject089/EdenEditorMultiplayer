@@ -1,0 +1,11 @@
+{#- The repository link without Material's live GitHub counters: they call api.github.com from the reader's browser,
+    which the site's Content-Security-Policy refuses (connect-src 'self') and which would tell GitHub who reads the docs. -#}
+<a href="{{ config.repo_url }}" title="{{ lang.t('source') }}" class="md-source">
+  <div class="md-source__icon md-icon">
+    {% set icon = config.theme.icon.repo or "fontawesome/brands/git-alt" %}
+    {% include ".icons/" ~ icon ~ ".svg" %}
+  </div>
+  <div class="md-source__repository">
+    {{ config.repo_name }}
+  </div>
+</a>

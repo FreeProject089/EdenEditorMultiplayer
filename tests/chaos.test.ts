@@ -7,7 +7,7 @@
 // is no repair/NACK path, so a lost op.broadcast stalls that client. That matters
 // because the Eden client polls through callExtension (EEM_fnc_netPollTick).
 const assert = require('assert');
-import type { Op, SimEdenLike } from '../server/src/types.ts';
+import type { Op, SimEdenLike } from './lib/types.ts';
 const { WsRelay, stats, resetStats }: {
   WsRelay: new (up: FaultPolicy, down: FaultPolicy) => { listen(targetPort: number): Promise<number>; stop(): Promise<void> };
   stats: { frames: number; delivered: number; dropped: number; duplicated: number; overtakes: number };

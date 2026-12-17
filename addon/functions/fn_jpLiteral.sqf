@@ -1,4 +1,6 @@
-    // true | false | null at cursor. Returns value or nil.
+    // JSON parser: true, false or null at the cursor  ->  the value, or nil.
+    // null and garbage both return nil. Only null moves the cursor, and that is how
+    // fn_jpArray tells them apart.
     private _a = missionNamespace getVariable "EEM_jp";
     private _p = missionNamespace getVariable "EEM_jpPos";
     private _rest = "";

@@ -1,6 +1,6 @@
 'use strict';
 // Gaps found by the 0.6.0 sync audit, on the server side of each fix (the Eden side is
-// AT98, AT99g/h, AT81, AT158-AT160 in the autotest):
+// AT98, AT99g/h, AT81, AT315-AT317 in the autotest):
 // - a marker's icon (its class) changed in place travels as entity.type objectType: accepted,
 //   folded into the class every client reads back, and the digest equals that of a marker
 //   created with the new class (peers converge);
@@ -15,7 +15,7 @@
 //   and does not move anything in the fold.
 const assert = require('assert');
 import type { MakeOpOpts } from './helpers.ts';
-import type { Op, WsClientLike, WsMessage } from '../server/src/types.ts';
+import type { Op, WsClientLike, WsMessage } from './lib/types.ts';
 const { WsClient, makeOp, newEntId }: {
   WsClient: new () => WsClientLike;
   makeOp(opts: MakeOpOpts): Op;
@@ -25,8 +25,8 @@ const { applyOpToState, emptyMissionState, digestState }: {
   applyOpToState(s: unknown, op: Op): any;
   emptyMissionState(): any;
   digestState(s: unknown): string;
-} = require('../server/src/snapshots.ts');
-const { validateOp }: { validateOp(o: unknown): string | null } = require('../server/src/protocol.ts');
+} = require('./lib/model.ts');
+const { Verdicts }: { Verdicts: new (sid: string) => { open(p: number): Promise<{ verdict(o: Op): Promise<string | null>; close(): void }> } } = require('./lib/wire.ts');
 
 function op(entityId: string, type: string, payload: Record<string, unknown>): Op {
   return makeOp({ clientId: 'c', sessionId: 's', entityId, type, payload, baseRevision: 0 } as MakeOpOpts);
@@ -55,8 +55,14 @@ async function joinFold(port: number, sid: string, clientId: string): Promise<an
 }
 
 async function test(port: number): Promise<string> {
+  // Validity is the Rust server's answer, op by op: null is an ack, a string the code it refused with.
+  const V = await new Verdicts('sess_v_sync_gaps').open(port);
+  const validateOp = (o: Op): Promise<string | null> => V.verdict(o);
+  for (const [id, p] of [['m1', { kind: 'Marker', class: 'mil_dot', position: [10, 20, 0] }], ['t1', { kind: 'Trigger', class: 'EmptyDetector', position: [0, 0, 0] }], ['t2', { kind: 'Trigger', class: 'EmptyDetector', position: [0, 0, 0] }], ['l1', { kind: 'Logic', class: 'Logic', position: [0, 0, 0] }], ['l2', { kind: 'Logic', class: 'Logic', position: [0, 0, 0] }]] as [string, Record<string, unknown>][]) {
+    assert.strictEqual(await validateOp(op(id, 'entity.create', p)), null, 'setup: ' + id + ' exists on the server');
+  }
   // ---- marker class (icon) change: fold and digest ----
-  assert.strictEqual(validateOp(op('m1', 'entity.type', { objectType: 'mil_flag' })), null, 'a marker class change is a valid entity.type');
+  assert.strictEqual(await validateOp(op('m1', 'entity.type', { objectType: 'mil_flag' })), null, 'a marker class change is a valid entity.type');
   let a = emptyMissionState();
   a = applyOpToState(a, op('m1', 'entity.create', { kind: 'Marker', class: 'mil_dot', position: [10, 20, 0], rotation: [0, 0, 0] }));
   a = applyOpToState(a, op('m1', 'entity.type', { objectType: 'mil_flag' }));
@@ -73,7 +79,7 @@ async function test(port: number): Promise<string> {
   const d0 = digestState(c);
   const links: [string, string][] = [['t1', 't2'], ['l1', 'l2'], ['l1', 't1']];
   for (const [f, t] of links) {
-    assert.strictEqual(validateOp(op('conn', 'connection.add', { connection: 'Sync', from: f, to: t })), null, `Sync ${f} -> ${t} is valid`);
+    assert.strictEqual(await validateOp(op('conn', 'connection.add', { connection: 'Sync', from: f, to: t })), null, `Sync ${f} -> ${t} is valid`);
     c = applyOpToState(c, op('conn', 'connection.add', { connection: 'Sync', from: f, to: t }));
     c = applyOpToState(c, op('conn', 'connection.add', { connection: 'Sync', from: f, to: t }));
   }
@@ -144,6 +150,7 @@ async function test(port: number): Promise<string> {
   assert.deepStrictEqual(route, [w[2], w[0], w[1]], 'the route follows wpIndex, not a.order');
   A.close();
   B.close();
+  V.close();
   return 'marker class change folded and digested like a fresh create; trigger/module Sync links relayed, folded once, digested, late join; crewed vehicle = vehicle + crew units in any order; wpIndex reorders, legacy a.order accepted and inert';
 }
 

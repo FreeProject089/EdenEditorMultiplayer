@@ -1,6 +1,6 @@
     // Reference copy: after a local save, a member whose scene is complete publishes its
     // mission.sqm through mission-file sync, as eem_reference\mission_reference.sqm in the mission
-    // folder (Eden never loads it). Whole file, last complete writer wins (docs/SYNC.md).
+    // folder (Eden never loads it). Whole file, last complete writer wins (docs/dev/sync.md).
     //   [] call EEM_fnc_refPublish  ->  bool (true = the extension was asked to copy and upload)
     // Called 1.5 s after OnMissionSave (fn_localCopySaved), so the file Eden wrote is complete.
     // The extension copies only when the folder is bound and the content changed.

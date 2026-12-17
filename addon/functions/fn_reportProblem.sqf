@@ -1,9 +1,13 @@
-    // "Report a problem": the extension writes one redacted zip (RPTs, EEM logs, versions, mods,
-    // settings) to %LOCALAPPDATA%\EEM\reports; crash dumps are included only on request.
-    //   [includeDumps] call EEM_fnc_reportProblem  ->  true when started
+    // The problem report, today's backend of fn_report: the extension writes one redacted zip (RPTs,
+    // EEM logs, versions, mods, settings) to %LOCALAPPDATA%\EEM\reports; crash dumps only on request.
+    //   [includeDumps, options] call EEM_fnc_reportProblem  ->  true when started
+    // options: "dumps=1;mission=1;perf=1;missionDir=<path>" (fn_report); the eem/*.json parts were
+    // handed over before with report.put.
     // SQF only supplies the text parts. A spawn polls report.status; only "done" counts as
-    // success, never the acknowledgement (AGENTS.md §4.21).
-    params [["_dumps", false, [false]]];
+    // success, never the acknowledgement (AGENTS.md §4.21). The outcome goes to uiNamespace
+    // EEM_reportState [state, path, message], which the report view shows.
+    // The declare-then-assign pairs below are the AGENTS.md 4.15 form, on purpose: keep them.
+    params [["_dumps", false, [false]], ["_opts", "", [""]]];
     private _nl = "";
     private _res = [];
     private _out = "";
@@ -40,7 +44,7 @@
     _p = format ["connected=%1", _on];
     _set = _set + _nl;
     _set = _set + _p;
-    _p = format ["session=%1", _sid];
+    _p = format ["inSession=%1", _sid != "?"];
     _set = _set + _nl;
     _set = _set + _p;
     _p = format ["branch=%1", _br];
@@ -58,6 +62,10 @@
     _p = format ["dockSide=%1", profileNamespace getVariable ["EEM_dockSide", "left"]];
     _set = _set + _nl;
     _set = _set + _p;
+    // Unsynced record: counts per reason only, never names, values or paths.
+    _p = format ["unsynced=%1", ["summary"] call EEM_fnc_unsyncedList];
+    _set = _set + _nl;
+    _set = _set + _p;
     private _mods = "";
     private _mn = "";
     {
@@ -66,21 +74,32 @@
         _mods = _mods + _nl;
     } forEach getLoadedModsInfo;
     if ((count _mods) > 6000) then { _mods = _mods select [0, 6000]; };
-    _res = "EEM" callExtension ["report.bundle", [_flag, _set, _arma, _mods, _versions]];
+    _versions = _versions + _nl;
+    _versions = _versions + format ["game.version=%1", _pv select 2];
+    _versions = _versions + _nl;
+    _versions = _versions + format ["game.build=%1", _pvBuild];
+    _versions = _versions + _nl;
+    _versions = _versions + format ["language=%1", language];
+    _res = "EEM" callExtension ["report.bundle", [_flag, _set, _arma, _mods, _versions, _opts]];
     if ((_res isEqualType []) && {(count _res) > 0}) then { _out = _res select 0; };
     if !(_out isEqualType "") then { _out = ""; };
     if (_out == "") exitWith {
         diag_log "[EEM] reportProblem: the EEM extension is not loaded, no bundle can be written";
-        ["The EEM extension is not loaded: no report can be written. Send the Arma .rpt from %LOCALAPPDATA%\Arma 3 instead.", 2] call EEM_fnc_dockNote;
+        uiNamespace setVariable ["EEM_reportState", ["error", "", (["dock.rep.noExt"] call EEM_fnc_tr)]];
+        [(["dock.rep.noExt"] call EEM_fnc_tr), 2] call EEM_fnc_dockNote;
+        if (is3DEN) then { [] call EEM_fnc_dockRefresh; };
         false
     };
     if ((_out select [0, 5]) == "error") exitWith {
         diag_log text format ["[EEM] reportProblem: extension refused: %1", _out];
-        [format ["Report refused: %1", _out], 2] call EEM_fnc_dockNote;
+        uiNamespace setVariable ["EEM_reportState", ["error", "", (["dock.rep.failed", _out] call EEM_fnc_tr)]];
+        [(["dock.rep.failed", _out] call EEM_fnc_tr), 2] call EEM_fnc_dockNote;
+        if (is3DEN) then { [] call EEM_fnc_dockRefresh; };
         false
     };
     diag_log text format ["[EEM] reportProblem: started dumps=%1 (%2)", _flag, _out];
-    ["Collecting the logs..."] call EEM_fnc_dockNote;
+    uiNamespace setVariable ["EEM_reportState", ["busy", "", (["dock.rep.busy"] call EEM_fnc_tr)]];
+    if (is3DEN) then { [] call EEM_fnc_dockRefresh; };
     [] spawn {
         private _t = diag_tickTime;
         private _st = "";
@@ -95,17 +114,23 @@
             if ((_st select [0, 4]) == "done") then {
                 _end = true;
                 _parts = _st splitString "|";
-                copyToClipboard (_parts select 1);
                 "EEM" callExtension ["crash.ack", []];
-                "EEM" callExtension ["report.open", []];
                 diag_log text format ["[EEM] reportProblem: done %1", _st];
-                [format ["Report ready (path copied): %1. Send this zip.", _parts select 1]] call EEM_fnc_dockNote;
+                uiNamespace setVariable ["EEM_reportState", ["done", _parts select 1, (["dock.rep.done", _parts select 1] call EEM_fnc_tr)]];
+                [(["dock.rep.done", _parts select 1] call EEM_fnc_tr)] call EEM_fnc_dockNote;
             };
             if ((_st select [0, 5]) == "error") then {
                 _end = true;
-                [format ["Report failed: %1", _st], 2] call EEM_fnc_dockNote;
+                diag_log text format ["[EEM] reportProblem: failed %1", _st];
+                uiNamespace setVariable ["EEM_reportState", ["error", "", (["dock.rep.failed", _st] call EEM_fnc_tr)]];
+                [(["dock.rep.failed", _st] call EEM_fnc_tr), 2] call EEM_fnc_dockNote;
             };
         };
-        if (!_end) then { ["Report timed out after 300 s", 2] call EEM_fnc_dockNote; };
+        if (!_end) then {
+            diag_log "[EEM] reportProblem: timed out after 300 s";
+            uiNamespace setVariable ["EEM_reportState", ["error", "", (["dock.rep.timeout"] call EEM_fnc_tr)]];
+            [(["dock.rep.timeout"] call EEM_fnc_tr), 2] call EEM_fnc_dockNote;
+        };
+        if (is3DEN) then { [] call EEM_fnc_dockRefresh; };
     };
     true

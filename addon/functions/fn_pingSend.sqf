@@ -11,7 +11,7 @@
     };
     private _g = [true] call EEM_fnc_actGuard;
     if (_g isEqualType createHashMap) exitWith {
-        ["Join a session to ping", 1] call EEM_fnc_dockNote;
+        [(["dock.ping.needSession"] call EEM_fnc_tr), 1] call EEM_fnc_dockNote;
         false
     };
     missionNamespace setVariable ["EEM_pingLastAt", _now];

@@ -56,7 +56,12 @@
     private _have = (_inst select 0) isEqualTo true;
     private _txt = "";
     if (_have) then { _txt = ["msg.worldMoved", _byName, _w] call EEM_fnc_tr; } else { _txt = ["msg.worldMissing", _byName, _w] call EEM_fnc_tr; };
-    private _info = createHashMapFromArray [["world", _w], ["mods", _names], ["message", _txt], ["have", _have], ["by", _byName]];
+    private _rm = _m getOrDefault ["requiredMods", []];
+    if !(_rm isEqualType []) then { _rm = []; };
+    private _tp = [_rm] call EEM_fnc_terrainProvider;
+    private _tpMod = _tp getOrDefault ["mod", ""];
+    if ((!_have) && {_tpMod != ""}) then { _txt = ["msg.worldMissingMod", _byName, _w, _tpMod] call EEM_fnc_tr; };
+    private _info = createHashMapFromArray [["world", _w], ["mods", _names], ["message", _txt], ["have", _have], ["by", _byName], ["terrainMod", _tpMod], ["terrainWorkshopId", (_tp getOrDefault ["workshopId", ""])]];
     missionNamespace setVariable ["EEM_worldFollowAuto", _info];
     if (_have) then { missionNamespace setVariable ["EEM_worldFollowAt", diag_tickTime + 8]; };
     diag_log text format ["[EEM] mission.replaced: the session moved to %1 (installed here=%2, mods %3); this Eden on %4 is detached", _w, _have, _names, worldName];

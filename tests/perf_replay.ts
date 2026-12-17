@@ -9,7 +9,7 @@
 // SimEden does no 3DEN work: these numbers cover the server and the protocol,
 // not snapshotLocal / apply in the engine (that is the RPT's "[EEM-PERF]" lines,
 // fn_perfNote.sqf).
-import type { Op, SimEdenLike } from '../server/src/types.ts';
+import type { Op, SimEdenLike } from './lib/types.ts';
 import type { MakeOpOpts } from './helpers.ts';
 
 const { SimEden, makeOp, newEntId, sleep }: {

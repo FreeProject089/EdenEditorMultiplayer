@@ -1,8 +1,9 @@
     // After a mission New / Load while in a session (init3DEN sets EEM_missionChanged "new"/"load"):
     //   ["share"] call EEM_fnc_dockMissionShare   make the mission open here the session mission
     //   ["keep"]  call EEM_fnc_dockMissionShare   keep the session mission, stop asking
-    // The sync work is EEM_fnc_missionShare / EEM_fnc_missionKeep (sync side). Until they exist the
-    // panel says what to do by hand. EEM_missionChanged is cleared here once handled.
+    // The sync work is EEM_fnc_missionShare / EEM_fnc_missionKeep. A build without them gets a
+    // note saying what to do by hand. EEM_missionChanged is cleared here once handled.
+    //   -> true when handled
     params [["_mode", "share", [""]]];
     private _was = missionNamespace getVariable ["EEM_missionChanged", ""];
     if (_mode == "keep") exitWith {

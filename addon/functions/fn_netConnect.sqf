@@ -23,7 +23,11 @@
     // Prefer the display name chosen in the panel over the bare profile name.
     if ((_name == "") || {_name == profileName}) then { _name = call EEM_fnc_myName; };
     missionNamespace setVariable ["EEM_sessionId", _sessionId];
+    // The server address half of the code-consent key (fn_codeConsent); uiNamespace survives a preview.
+    if (_url isEqualType "") then { uiNamespace setVariable ["EEM_connUrl", _url]; };
     missionNamespace setVariable ["EEM_clientId", _clientId];
+    // A connect with a session id joins it: its refusal (unknown-session, banned) is a join answer.
+    if ((_sessionId isEqualType "") && {_sessionId != ""}) then { missionNamespace setVariable ["EEM_joinAsk", [_sessionId, diag_tickTime]]; };
     // Assume the socket is coming up until fn_extWsState (polled at 1 Hz) says otherwise.
     missionNamespace setVariable ["EEM_wsUp", true];
     missionNamespace setVariable ["EEM_wsConfirmed", false];
@@ -33,14 +37,14 @@
     if (_keep == "") then {
         _res = "EEM" callExtension ["connect", [_url, _sessionId, _clientId, _name]];
     } else {
-        diag_log text format ["[EEM] transport kept: the extension socket is %1, no connect (session=%2)", _keep, _sessionId];
+        ["info", "transport", "kept", ["socket", _keep, "sid", _sessionId]] call EEM_fnc_log;
     };
     // An extension that did not load (["",-1,403] is the BattlEye block) makes everything
     // below useless: say why and stop. There is no retry; the user presses Connect again.
     private _es = [_res] call EEM_fnc_extState;
     if (_es != "ok") exitWith {
         missionNamespace setVariable ["EEM_connected", false];
-        diag_log text format ["[EEM] transport NOT started: extension %1 res=%2 - %3", _es, _res, (["panel.msg.extBlocked"] call EEM_fnc_tr)];
+        ["error", "transport", "not started", ["ext", _es, "res", _res]] call EEM_fnc_log;
         [(["panel.msg.extBlocked"] call EEM_fnc_tr), 2] call EEM_fnc_menuSay;
         false
     };
@@ -56,13 +60,13 @@
     if ((_res isEqualType []) && {(count _res) > 1}) then { _rc = _res select 1; };
     if (!(_rc isEqualType 0)) then { _rc = -99; };
     missionNamespace setVariable ["EEM_connected", (_rc == 0)];
-    diag_log text format ["[EEM] transport connect rc=%1 res=%2", _rc, _res];
-    // Version handshake (docs/PROTOCOL.md): the server compares eemVersion with its own rules.
+    [(["warn", "info"] select (_rc == 0)), "transport", "connect", ["rc", _rc, "res", _res]] call EEM_fnc_log;
+    // Version handshake (docs/dev/protocol.md): the server compares eemVersion with its own rules.
     private _eemVer = "";
     private _leaf = configFile >> "CfgPatches" >> "EEM" >> "versionStr";
     // A config entry stringifies to its path, not its value: getText is required.
     private _v = getText _leaf;
-    diag_log text format ["[EEM] versionStr probe entry=%1 value=%2", _leaf, _v];
+    ["info", "transport", "version probe", ["entry", _leaf, "value", _v]] call EEM_fnc_log;
     if (!isNil "_v") then {
         if ((_v isEqualType "") && {_v != ""}) then { _eemVer = _v; };
     };
@@ -71,7 +75,7 @@
     if ((productVersion isEqualType "") && {productVersion != ""}) then { _armaVer = productVersion; };
     missionNamespace setVariable ["EEM_eemVersion", _eemVer];
     missionNamespace setVariable ["EEM_armaVersion", _armaVer];
-    diag_log text format ["[EEM] version handshake eem=%1 arma=%2", _eemVer, _armaVer];
+    ["info", "transport", "version handshake", ["eem", _eemVer, "arma", _armaVer]] call EEM_fnc_log;
 
     // Listen mode: an empty sessionId means connected but in no session, waiting for a
     // join.request; a session.join with an empty id would be refused as unknown-session.
@@ -82,7 +86,7 @@
         // that carries it, so session.list must include it.
         private _q = [createHashMapFromArray [["v", 1], ["kind", "session.list"], ["clientId", _clientId], ["name", _name], ["caps", ["frag"]]]] call EEM_fnc_msgToJson;
         ["EEM", "send", [_q]] call EEM_fnc_extCall;
-        diag_log text format ["[EEM] listening: connected as %1, not joined, waiting for a join.request", _clientId];
+        ["info", "transport", "listening", ["cid", _clientId, "then", "waiting for a join.request"]] call EEM_fnc_log;
     } else {
         missionNamespace setVariable ["EEM_listening", false];
         // identityAttach adds the colour and, on a reconnect, the resume token: the server

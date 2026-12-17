@@ -79,7 +79,7 @@ async function ensureLinuxNode() {
   const line = fs.readFileSync(path.join(work, 'SHASUMS256.txt'), 'utf8').split('\n').find((l) => l.endsWith('  ' + tarName));
   if (!line) throw new Error(tarName + ' is not in SHASUMS256.txt');
   if (line.split(/\s+/)[0] !== sha256(path.join(work, tarName))) throw new Error('SHA-256 mismatch for ' + tarName);
-  const tarExe = isWin ? path.join(process.env.SystemRoot || 'C:\Windows', 'System32', 'tar.exe') : 'tar';
+  const tarExe = isWin ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe') : 'tar';
   const x = spawnSync(tarExe, ['-xf', tarName, '-C', work, 'node-v' + v + '-linux-x64/bin/node'], { cwd: work, stdio: 'inherit' });
   const got = path.join(work, 'node-v' + v + '-linux-x64', 'bin', 'node');
   if (x.status !== 0 || !fs.existsSync(got)) throw new Error('could not extract bin/node from ' + tarName);

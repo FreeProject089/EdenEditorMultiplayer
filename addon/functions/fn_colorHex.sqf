@@ -6,7 +6,8 @@
     params ["_dir", "_value"];
 
     // Copy the params into plain locals and use only those: a `params` name read
- // inside exitWith or the for loop gave "Variable undefined".
+    // inside exitWith or the for loop gave "Variable undefined". The copies look pointless.
+    // Removing them is how you find out they are not.
     private _d = _dir;
     private _v = _value;
 
@@ -32,7 +33,7 @@
         };
         // Clamp rather than reject: a peer's colour may drift a hair outside 0..1
         // after a few HSV round trips. Keep these lines simple: a long folded
- // if/then/else here failed to compile.
+        // if/then/else here failed to compile.
         private _hex = "#";
         for "_i" from 0 to 2 do {
             private _n = round (((((_v select _i) max 0)) min 1) * 255);

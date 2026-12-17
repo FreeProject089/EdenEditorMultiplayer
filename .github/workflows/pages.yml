@@ -1,10 +1,11 @@
-# Publishes site/ to GitHub Pages. Static files, no build step.
+# Publishes site/ to GitHub Pages: MkDocs renders docs/ into site/docs/, then tools/build_site_docs.cjs builds the
+# rest (releases, credits, tech page, redirects from the old docs addresses, sitemap). Build-time tools only.
 # One-time setup: repository Settings > Pages > Source = "GitHub Actions".
 name: pages
 on:
   push:
     branches: [main]
-    paths: ['site/**', 'docs/**', 'version.json', 'tools/build_site_docs.cjs', 'launcher/src/ui/markdown.js', '.github/workflows/pages.yml']
+    paths: ['site/**', 'docs/**', 'version.json', 'tools/build_site_docs.cjs', 'tools/site_docs/**', 'tools/mkdocs/**', 'mkdocs.yml', 'requirements-docs.txt', 'tools/site_pages/**', 'tools/site_seo.cjs', 'tools/gen_site_tech.cjs', 'theme/tokens.json', 'assets/**', 'addons/**', 'tools/gen_compat.cjs', 'tools/lib/markdown.mjs', '.github/workflows/pages.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -28,7 +29,16 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Render the docs to site/docs (no dependency)
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements-docs.txt
+      - name: Install the docs tools (pinned)
+        run: pip install -r requirements-docs.txt
+      - name: Render the docs to site/docs
+        run: python -m mkdocs build --strict
+      - name: Build the rest of the site
         run: node tools/build_site_docs.cjs
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

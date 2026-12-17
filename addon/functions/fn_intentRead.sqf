@@ -21,6 +21,7 @@
     private _out = [_raw] call EEM_fnc_intentParse;
     if ((count _out) > 0) then {
         uiNamespace setVariable ["EEM_intent", _out];
+        ["take", _out] call EEM_fnc_intentSeat;
         uiNamespace setVariable ["EEM_intentPending", true];
         uiNamespace setVariable ["EEM_intentStage", ""];
     };

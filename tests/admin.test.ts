@@ -6,9 +6,9 @@ const http = require('http');
 const vm = require('vm');
 const path = require('path');
 const fs = require('fs');
-const { createServer }: { createServer(o?: Record<string, unknown>): { httpServer: import('http').Server; close(): Promise<void> } } = require('../server/src/server.ts');
-import type { Op, SimEdenLike } from '../server/src/types.ts';
-const { SimEden, makeOp }: { SimEden: new (clientId: string, sessionId: string) => SimEdenLike; makeOp(o: unknown): Op } = require('./helpers.ts');
+const { startServer } = require('./server_target.ts') as { startServer(o: Record<string, unknown>): Promise<{ port: number; srv: any; close(): Promise<void> }> };
+import type { Op, SimEdenLike } from './lib/types.ts';
+const { SimEden, makeOp, tmpDir }: { SimEden: new (clientId: string, sessionId: string) => SimEdenLike; makeOp(o: unknown): Op; tmpDir(tag: string): string } = require('./helpers.ts');
 
 interface Res { status: number; location: string; body: string; type: string }
 
@@ -127,7 +127,51 @@ async function test(port: number): Promise<string> {
   const missing = await get(port, '/nope');
   assert.strictEqual(missing.status, 404, 'unknown path is 404, got ' + missing.status);
 
+  // ---- the activity feed ------------------------------------------------
+  // Ops go through the real submission path, so the feed reads the same log as replay.
+  const sid = 'sess_admin';
+  const e1 = 'ent_act1';
+  A.local(makeOp({ clientId: 'cli_admin', sessionId: sid, entityId: e1, type: 'entity.create', payload: { class: 'Land_CamoBox', position: [10, 0, 20] } }));
+  await A.waitForRevision(1, 5000);
+  A.local(makeOp({ clientId: 'cli_admin', sessionId: sid, entityId: e1, type: 'entity.attribute', payload: { key: 'description', value: 'poste de comando' } }));
+  await A.waitForRevision(2, 5000);
+  A.local(makeOp({ clientId: 'cli_admin', sessionId: sid, entityId: e1, type: 'entity.transform', payload: { position: [11.5, 0, 21] } }));
+  await A.waitForRevision(3, 5000);
+
+  const actRes = await get(port, '/admin/api/activity?sessionId=' + sid);
+  assert.strictEqual(actRes.status, 200, '/admin/api/activity is 200');
+  const a = JSON.parse(actRes.body) as {
+    total: number;
+    entries: { revision: number; author: string; text: string; type: string; branch: string }[];
+    authors: { clientId: string; name: string; ops: number; entities: number }[];
+    presence: { clientId: string; name: string }[];
+  };
+  assert.ok(a.total >= 3, 'the feed counts the submitted ops, got ' + a.total);
+  // Newest first: descending revisions.
+  const revs = a.entries.map((e) => e.revision);
+  assert.deepStrictEqual(revs.slice().sort((x, y) => y - x), revs, 'the feed must be newest first');
+  assert.ok(revs.length <= 80, 'the feed honours its limit, got ' + revs.length);
+
+  const byType = (t: string) => a.entries.find((e) => e.type === t);
+  assert.ok(byType('entity.create'), 'the create is in the feed');
+  assert.match(String(byType('entity.create')!.text), /created Land_CamoBox/, 'create reads as a sentence, got ' + byType('entity.create')!.text);
+  assert.match(String(byType('entity.attribute')!.text), /description/, 'the attribute name is in the sentence');
+  // A rounded coordinate, not 11.500000000000002 and not 11.5.000.
+  assert.match(String(byType('entity.transform')!.text), /11\.5 0 21/, 'the new position is readable, got ' + byType('entity.transform')!.text);
+  assert.ok(a.entries.every((e) => typeof e.text === 'string' && e.text.length > 0), 'every entry has a sentence');
+  assert.ok(a.entries.every((e) => e.branch === 'main' || typeof e.branch === 'string'), 'every entry names a branch');
+
+  // The author is resolved to a display name, not a clientId, and the same
+  // resolver serves the per-author totals.
+  assert.ok(a.entries.every((e) => e.author === 'cli_admin'), 'the author is the display name, got ' + JSON.stringify(a.entries.map((e) => e.author)));
+  const me = a.authors.find((x) => x.clientId === 'cli_admin' || x.name === 'cli_admin');
+  assert.ok(me, 'the author appears in the totals');
+  assert.ok(me!.ops >= 3, 'the author total counts their ops, got ' + me!.ops);
+  assert.strictEqual(me!.entities, 1, 'one entity touched across three ops, got ' + me!.entities);
+
   // ---- the git view ----------------------------------------------------
+  // After the activity ops: an empty session keeps no automatic snapshot, and the list
+  // comparison below needs one.
   // The route reuses branchList/snapshotList so the browser and Eden cannot disagree:
   // the test asserts that agreement, not the shape.
   // Wire replies are collected before HTTP is asked: the HTTP call materialises the first
@@ -179,47 +223,6 @@ async function test(port: number): Promise<string> {
   const ghost = JSON.parse((await get(port, '/admin/api/git?sessionId=nope')).body) as { error?: string };
   assert.strictEqual(ghost.error, 'unknown-session', 'unknown session is reported, not faked as empty');
 
-  // ---- the activity feed ------------------------------------------------
-  // Ops go through the real submission path, so the feed reads the same log as replay.
-  const sid = 'sess_admin';
-  const e1 = 'ent_act1';
-  A.local(makeOp({ clientId: 'cli_admin', sessionId: sid, entityId: e1, type: 'entity.create', payload: { class: 'Land_CamoBox', position: [10, 0, 20] } }));
-  await A.waitForRevision(1, 5000);
-  A.local(makeOp({ clientId: 'cli_admin', sessionId: sid, entityId: e1, type: 'entity.attribute', payload: { key: 'description', value: 'poste de comando' } }));
-  await A.waitForRevision(2, 5000);
-  A.local(makeOp({ clientId: 'cli_admin', sessionId: sid, entityId: e1, type: 'entity.transform', payload: { position: [11.5, 0, 21] } }));
-  await A.waitForRevision(3, 5000);
-
-  const actRes = await get(port, '/admin/api/activity?sessionId=' + sid);
-  assert.strictEqual(actRes.status, 200, '/admin/api/activity is 200');
-  const a = JSON.parse(actRes.body) as {
-    total: number;
-    entries: { revision: number; author: string; text: string; type: string; branch: string }[];
-    authors: { clientId: string; name: string; ops: number; entities: number }[];
-    presence: { clientId: string; name: string }[];
-  };
-  assert.ok(a.total >= 3, 'the feed counts the submitted ops, got ' + a.total);
-  // Newest first: descending revisions.
-  const revs = a.entries.map((e) => e.revision);
-  assert.deepStrictEqual(revs.slice().sort((x, y) => y - x), revs, 'the feed must be newest first');
-  assert.ok(revs.length <= 80, 'the feed honours its limit, got ' + revs.length);
-
-  const byType = (t: string) => a.entries.find((e) => e.type === t);
-  assert.ok(byType('entity.create'), 'the create is in the feed');
-  assert.match(String(byType('entity.create')!.text), /created Land_CamoBox/, 'create reads as a sentence, got ' + byType('entity.create')!.text);
-  assert.match(String(byType('entity.attribute')!.text), /description/, 'the attribute name is in the sentence');
-  // A rounded coordinate, not 11.500000000000002 and not 11.5.000.
-  assert.match(String(byType('entity.transform')!.text), /11\.5 0 21/, 'the new position is readable, got ' + byType('entity.transform')!.text);
-  assert.ok(a.entries.every((e) => typeof e.text === 'string' && e.text.length > 0), 'every entry has a sentence');
-  assert.ok(a.entries.every((e) => e.branch === 'main' || typeof e.branch === 'string'), 'every entry names a branch');
-
-  // The author is resolved to a display name, not a clientId, and the same
-  // resolver serves the per-author totals.
-  assert.ok(a.entries.every((e) => e.author === 'cli_admin'), 'the author is the display name, got ' + JSON.stringify(a.entries.map((e) => e.author)));
-  const me = a.authors.find((x) => x.clientId === 'cli_admin' || x.name === 'cli_admin');
-  assert.ok(me, 'the author appears in the totals');
-  assert.ok(me!.ops >= 3, 'the author total counts their ops, got ' + me!.ops);
-  assert.strictEqual(me!.entities, 1, 'one entity touched across three ops, got ' + me!.entities);
 
   // presence: the same projection Eden receives. It is opt-in per client, so a client
   // that never reported one is absent.
@@ -348,31 +351,29 @@ async function test(port: number): Promise<string> {
   const html = page.body;
   assert.ok(!/(src|href)\s*=\s*["']?(https?:)?\/\//i.test(html), 'the console loads nothing from another origin');
   assert.ok(!/@import|<link\b(?![^>]*\brel="icon"[^>]*href="data:)|url\(\s*["']?https?:/i.test(html), 'the console has no external stylesheet, font or import');
-  assert.ok(/#ffb000/i.test(html) && /#12140f/i.test(html) && /#ece5d2/i.test(html), 'the console carries the ACETATE palette');
-  const navViews = Array.from(html.matchAll(/<a href="#([a-z]+)" data-v="([a-z]+)">/g)).map((m) => [m[1], m[2]]);
-  assert.deepStrictEqual(navViews.map((n) => n[0]), ['sessions', 'clients', 'git', 'activity'], 'four views in the nav');
-  assert.ok(navViews.every((n) => n[0] === n[1]), 'each nav link targets the view it names');
-  const fence = /\/\*VIEW-BEGIN\*\/([\s\S]*?)\/\*VIEW-END\*\//.exec(html);
-  assert.ok(fence, 'viewFromHash is fenced so it can be tested alone');
-  const viewFromHash = vm.runInNewContext((fence as RegExpExecArray)[1] + '; viewFromHash') as (h: string) => string;
+  const tokens = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'theme', 'tokens.json'), 'utf8'));
+  assert.ok(html.includes(tokens.app.light.accent) && html.includes(tokens.app.dark.accent), 'the console carries the generated app palette, light and dark');
+  const fence = /\/\*ROUTE-BEGIN\*\/([\s\S]*?)\/\*ROUTE-END\*\//.exec(html);
+  assert.ok(fence, 'route() is fenced so it can be tested alone');
+  const route = vm.runInNewContext((fence as RegExpExecArray)[1] + '; route') as (h: string) => { view: string; sid?: string; tab?: string };
   const want: [string, string][] = [
-    ['#git', 'git'], ['#activity', 'activity'], ['#sessions', 'sessions'], ['#clients', 'clients'],
-    ['#status', 'sessions'], ['', 'sessions'], ['#', 'sessions'], ['#nope', 'sessions'], ['#GIT', 'sessions'], ['#<script>', 'sessions'], ['#a/b', 'sessions'], ['#git/x', 'git']
+    ['#git', 'session/versions'], ['#activity', 'session/activity'], ['#sessions', 'sessions'], ['#clients', 'clients'], ['#logs', 'logs'], ['#settings', 'settings'],
+    ['#status', 'overview'], ['', 'overview'], ['#', 'overview'], ['#nope', 'overview'], ['#GIT', 'overview'], ['#<script>', 'overview'], ['#a/b', 'overview'],
+    ['#sessions/sess_a', 'session/members'], ['#sessions/sess_a/branches', 'session/branches'], ['#sessions/sess_a/nope', 'session/members'], ['#sessions/<img>/files', 'sessions']
   ];
-  for (const [hh, vv] of want) assert.strictEqual(viewFromHash(hh), vv, 'hash ' + JSON.stringify(hh) + ' -> ' + vv + ', got ' + viewFromHash(hh));
+  const show = (r: { view: string; tab?: string }) => r.view + (r.tab ? '/' + r.tab : '');
+  for (const [hh, vv] of want) assert.strictEqual(show(route(hh)), vv, 'hash ' + JSON.stringify(hh) + ' -> ' + vv + ', got ' + show(route(hh)));
   // Every token the addon can send lands on a real page.
   for (const v of ['git', 'activity', 'clients', 'status', 'sessions']) {
-    assert.ok(['git', 'activity', 'sessions', 'clients'].includes(viewFromHash('#' + v)), 'addon view ' + v + ' lands on a real page');
+    assert.ok(['session', 'sessions', 'clients', 'overview'].includes(route('#' + v).view), 'addon view ' + v + ' lands on a real page');
   }
 
   // ---- a session member reads without the admin token -------------------
   // The join code is what a player already holds. With an admin token set, the
   // read-only views of one session open to that code; everything else does not.
-  const tdir = path.join(__dirname, '.tmp-data-admin-member');
-  fs.rmSync(tdir, { recursive: true, force: true });
-  const tsrv = createServer({ dataDir: tdir, adminToken: 'tok-console' });
-  await new Promise<void>((r) => tsrv.httpServer.listen(0, () => r()));
-  const tp = (tsrv.httpServer.address() as import('net').AddressInfo).port;
+  const tdir = tmpDir('admin-member');
+  const tsrv = await startServer({ dataDir: tdir, adminToken: 'tok-console-0001' });
+  const tp = tsrv.port;
   try {
     const mk = JSON.parse((await post(tp, '/v1/session', { sessionId: 'sess_member', settings: { title: 'crew' } })).body) as { code: string };
     assert.ok(mk.code, 'the token server made a session');
@@ -397,10 +398,10 @@ async function test(port: number): Promise<string> {
     const closeTry = await post(tp, '/admin/api/close', { sessionId: 'sess_member', code: mk.code });
     assert.strictEqual(closeTry.status, 403, 'a code never authorises an action');
     assert.strictEqual((await get(tp, '/admin/api/git?sessionId=nope')).status, 403, 'an unknown session and a wrong code look the same');
-    assert.strictEqual((await get(tp, '/admin/api/overview', { 'x-eem-admin': 'tok-console' })).status, 200, 'the admin token still opens everything');
+    assert.strictEqual((await get(tp, '/admin/api/overview', { 'x-eem-admin': 'tok-console-0001' })).status, 200, 'the admin token still opens everything');
     // A password-protected session is not readable with the code alone.
     await post(tp, '/v1/session', { sessionId: 'sess_locked', settings: { password: 'pw' } });
-    const lk = JSON.parse((await get(tp, '/admin/api/overview', { 'x-eem-admin': 'tok-console' })).body) as { sessions: { sessionId: string; code: string }[] };
+    const lk = JSON.parse((await get(tp, '/admin/api/overview', { 'x-eem-admin': 'tok-console-0001' })).body) as { sessions: { sessionId: string; code: string }[] };
     const lc = (lk.sessions.find((x) => x.sessionId === 'sess_locked') || { code: '' }).code;
     assert.strictEqual((await get(tp, '/admin/api/git?sessionId=sess_locked', { 'x-eem-code': lc })).status, 403, 'a password session is not opened by its code');
   } finally {
@@ -431,12 +432,9 @@ async function test(port: number): Promise<string> {
     assert.strictEqual(JSON.parse(un.body).error, 'unknown-session', 'unknown session reported');
   }
 
-  // People on the console: one colorFor, names not ids.
-  assert.ok(/function colorFor\(/.test(html) && (html.match(/function colorFor\(/g) || []).length === 1, 'the console has exactly one colorFor');
-  assert.ok(!/function pencil\(/.test(html) && !/pencil\(/.test(html), 'the old second colour function is gone');
-  assert.ok((html.match(/charCodeAt\(/g) || []).length === 1, 'only colorFor hashes a name');
-  assert.ok(/pin\(colorFor\(/.test(html) && /displayName\(a\)/.test(html) && /displayName\(p\)/.test(html), 'people rows use colorFor and displayName');
-  assert.ok(!/h\('span', \{ class: 'mono dim' \}, \[c\.clientId\]\)/.test(html), 'the clients list does not print the full client id');
+  // Names, titles and log lines are hostile: the console never parses server text as HTML.
+  assert.ok(!/\.innerHTML\s*=|insertAdjacentHTML|outerHTML\s*=|document\.write/.test(html), 'the console writes no HTML from strings');
+  assert.ok(/function shortId\(/.test(html), 'client ids are shortened where a name is missing');
 
   A.close();
   return 'admin: /admin/ page served, API 200, git view matches v:1, activity readable, lobby map published, ui.open queued, join over HTTP works, client.join routes, clients list reports placement, console landing self-contained + view hash, member code reads one session only, 404 fallback OK';

@@ -1,5 +1,6 @@
     // Refills a dock list only when its rows changed, to avoid flicker; the selection is kept by key.
-    //   [idc, rows] call EEM_fnc_dockLists   rows = [[text, [r,g,b,a] or [], lbData, lbValue], ...]
+    //   [idc, rows] call EEM_fnc_dockLists  ->  true when refilled
+    //   rows = [[text, [r,g,b,a] or [], lbData, lbValue], ...]
     params [["_idc", 0, [0]], ["_rows", [], [[]]]];
     private _lb = [_idc] call EEM_fnc_dockCtrl;
     if (isNull _lb) exitWith { false };

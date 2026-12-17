@@ -8,6 +8,9 @@ rem   /DEST  where the launcher and server go (default %LOCALAPPDATA%\Programs\E
 rem   /Q     quiet: never ask, fail instead
 rem Environment hooks (tests): EEM_STATE, EEM_DEST, EEM_SHORTCUTS_DIR, EEM_DESKTOP_DIR, EEM_NO_REG=1
 set "HERE=%~dp0"
+rem helpers by full path: a bare name is looked up in the current folder first
+set "SYS=%SystemRoot%\System32"
+rem (unquoted inside for /f below: cmd /c would strip the outer quotes; %SystemRoot% has no spaces)
 set "ARMA="
 set "DEST="
 set "QUIET=0"
@@ -55,7 +58,7 @@ if "%NOMOD%"=="1" goto armadone
 if defined ARMA goto armacheck
 set "FINDARGS="
 if not "%QUIET%"=="1" set "FINDARGS=-Choose"
-for /f "usebackq delims=" %%A in (`powershell -NoProfile -ExecutionPolicy Bypass -File "%HERE%find-arma.ps1" %FINDARGS%`) do set "ARMA=%%A"
+for /f "usebackq delims=" %%A in (`%SYS%\WindowsPowerShell\v1.0\powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%find-arma.ps1" %FINDARGS%`) do set "ARMA=%%A"
 if defined ARMA call :log "Arma 3 found: %ARMA%"
 :armacheck
 if defined ARMA if exist "%ARMA%\arma3_x64.exe" goto armadone
@@ -78,7 +81,7 @@ set "NOMOD=1"
 rem ---- 2. the mod
 if "%NOMOD%"=="1" goto moddone
 if exist "%ARMA%\@EEM\mod.cpp" rmdir /s /q "%ARMA%\@EEM"
-xcopy "%HERE%mod\@EEM" "%ARMA%\@EEM\" /E /I /Y /Q >nul
+"%SYS%\xcopy.exe" "%HERE%mod\@EEM" "%ARMA%\@EEM\" /E /I /Y /Q >nul
 if errorlevel 1 echo ERROR: could not copy @EEM into "%ARMA%". Is the folder writable? & call :log "copy @EEM failed" & exit /b 4
 echo Mod installed: %ARMA%\@EEM
 call :log "mod -> %ARMA%\@EEM"
@@ -87,7 +90,7 @@ call :log "mod -> %ARMA%\@EEM"
 rem ---- 3. launcher and server
 rem An EEM.exe still running keeps serving its OLD pages and blocks the copy: stop it, drop old binaries and the
 rem browser caches of the app window, so an upgrade really shows the new version.
-if not "%EEM_NO_REG%"=="1" taskkill /im EEM.exe /f >nul 2>nul
+if not "%EEM_NO_REG%"=="1" "%SYS%\taskkill.exe" /im EEM.exe /f >nul 2>nul
 if exist "%DEST%\eem-launcher.exe" del /q "%DEST%\eem-launcher.exe"
 if exist "%DEST%\eem-launcher-win-x64.exe" del /q "%DEST%\eem-launcher-win-x64.exe"
 for %%D in ("Cache" "Code Cache" "GPUCache" "Service Worker" "Default\Cache" "Default\Code Cache" "Default\GPUCache" "Default\Service Worker") do if exist "%LOCALAPPDATA%\EEM\app-profile\%%~D" rmdir /s /q "%LOCALAPPDATA%\EEM\app-profile\%%~D"
@@ -96,6 +99,15 @@ if not exist "%DEST%" mkdir "%DEST%"
 copy /Y "%HERE%EEM.exe" "%DEST%\" >nul
 if errorlevel 1 echo ERROR: could not write to "%DEST%". Is EEM.exe running? & call :log "copy exe failed" & exit /b 5
 copy /Y "%HERE%eem-server.exe" "%DEST%\" >nul
+rem the tunnel pin goes to setup\ next to EEM.exe (the app and the game's extension read it there); the command line to cli\
+if not exist "%DEST%\setup" mkdir "%DEST%\setup"
+copy /Y "%HERE%setup\cloudflared.json" "%DEST%\setup\" >nul
+if not exist "%DEST%\cli" mkdir "%DEST%\cli"
+copy /Y "%HERE%cli\eem.exe" "%DEST%\cli\" >nul
+rem what the 0.6 app (Tauri shell + Node sidecar) left next to EEM.exe
+if exist "%DEST%\runtime" rmdir /s /q "%DEST%\runtime"
+if exist "%DEST%\launcher" rmdir /s /q "%DEST%\launcher"
+if exist "%DEST%\eem-launcher.js" del /q "%DEST%\eem-launcher.js"
 copy /Y "%HERE%eem.ico" "%DEST%\" >nul
 copy /Y "%HERE%uninstall.bat" "%DEST%\" >nul
 echo Program files: %DEST%
@@ -109,13 +121,13 @@ if not defined DKDIR set "DKDIR=%USERPROFILE%\Desktop"
 if "%NOSC%"=="1" goto scdone
 set "LARGS="
 if "%NOMOD%"=="0" set "LARGS=--arma ""%ARMA%\arma3_x64.exe"""
-powershell -NoProfile -ExecutionPolicy Bypass -File "%HERE%make-shortcut.ps1" -Link "%SMDIR%\EEM.lnk" -Target "%DEST%\EEM.exe" -Arguments "%LARGS%" -Icon "%DEST%\eem.ico" -WorkDir "%DEST%"
-powershell -NoProfile -ExecutionPolicy Bypass -File "%HERE%make-shortcut.ps1" -Link "%SMDIR%\EEM Server (host a session).lnk" -Target "%DEST%\eem-server.exe" -Arguments "--host" -Icon "%DEST%\eem.ico" -WorkDir "%DEST%"
-powershell -NoProfile -ExecutionPolicy Bypass -File "%HERE%make-shortcut.ps1" -Link "%SMDIR%\Uninstall EEM.lnk" -Target "%DEST%\uninstall.bat" -Icon "%DEST%\eem.ico" -WorkDir "%DEST%"
+"%SYS%\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "%HERE%make-shortcut.ps1" -Link "%SMDIR%\EEM.lnk" -Target "%DEST%\EEM.exe" -Arguments "%LARGS%" -Icon "%DEST%\eem.ico" -WorkDir "%DEST%"
+"%SYS%\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "%HERE%make-shortcut.ps1" -Link "%SMDIR%\EEM Server (host a session).lnk" -Target "%DEST%\eem-server.exe" -Arguments "--host" -Icon "%DEST%\eem.ico" -WorkDir "%DEST%"
+"%SYS%\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "%HERE%make-shortcut.ps1" -Link "%SMDIR%\Uninstall EEM.lnk" -Target "%DEST%\uninstall.bat" -Icon "%DEST%\eem.ico" -WorkDir "%DEST%"
 call :log "shortcuts -> %SMDIR%"
 echo Start menu: %SMDIR%
 if exist "%DKDIR%\EEM Launcher.lnk" del /q "%DKDIR%\EEM Launcher.lnk"
-if "%DESK%"=="1" powershell -NoProfile -ExecutionPolicy Bypass -File "%HERE%make-shortcut.ps1" -Link "%DKDIR%\EEM.lnk" -Target "%DEST%\EEM.exe" -Arguments "%LARGS%" -Icon "%DEST%\eem.ico" -WorkDir "%DEST%"
+if "%DESK%"=="1" "%SYS%\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "%HERE%make-shortcut.ps1" -Link "%DKDIR%\EEM.lnk" -Target "%DEST%\EEM.exe" -Arguments "%LARGS%" -Icon "%DEST%\eem.ico" -WorkDir "%DEST%"
 if "%DESK%"=="1" call :log "shortcut -> %DKDIR%"
 :scdone
 
@@ -126,10 +138,10 @@ rem ---- 5. what uninstall.bat needs
 >> "%EEM_STATE%\install.txt" echo SMDIR=%SMDIR%
 >> "%EEM_STATE%\install.txt" echo DKDIR=%DKDIR%
 if "%EEM_NO_REG%"=="1" goto regdone
-reg add "HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\EEM" /v DisplayName /d "EEM - Eden Editor Multiplayer" /f >nul
-reg add "HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\EEM" /v DisplayIcon /d "%DEST%\eem.ico" /f >nul
-reg add "HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\EEM" /v UninstallString /d "\"%DEST%\uninstall.bat\"" /f >nul
-reg add "HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\EEM" /v Publisher /d "EEM" /f >nul
+"%SYS%\reg.exe" add "HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\EEM" /v DisplayName /d "EEM - Eden Editor Multiplayer" /f >nul
+"%SYS%\reg.exe" add "HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\EEM" /v DisplayIcon /d "%DEST%\eem.ico" /f >nul
+"%SYS%\reg.exe" add "HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\EEM" /v UninstallString /d "\"%DEST%\uninstall.bat\"" /f >nul
+"%SYS%\reg.exe" add "HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\EEM" /v Publisher /d "EEM" /f >nul
 :regdone
 call :log "done"
 echo.

@@ -5,7 +5,7 @@
     params ["_uuid", "_payload"];
     private _gu = _payload getOrDefault ["group", ""];
     if (!(_gu isEqualType "") || {(_gu == "")}) exitWith {
-        diag_log text format ["[EEM] applyCreateWaypoint REFUSED uuid=%1 (payload carries no group uuid)", _uuid];
+        ["error", "apply", "create refused", ["uuid", _uuid, "kind", "Waypoint", "why", "payload carries no group uuid"]] call EEM_fnc_log;
     };
     private _grp = [_gu] call EEM_fnc_edenAny;
     if (!([_grp] call EEM_fnc_entAlive)) then {
@@ -16,9 +16,9 @@
         private _parked = missionNamespace getVariable ["EEM_parkedWps", []];
         if ((count _parked) < 200) then {
             _parked pushBack [_uuid, _payload, diag_tickTime];
-            diag_log text format ["[EEM] applyCreateWaypoint PARKED uuid=%1 (group %2 not resolved yet)", _uuid, _gu];
+            ["info", "apply", "waypoint parked", ["uuid", _uuid, "group", _gu, "why", "group not resolved yet"]] call EEM_fnc_log;
         } else {
-            diag_log text format ["[EEM] applyCreateWaypoint DROPPED uuid=%1 (200 waypoints already parked)", _uuid];
+            ["error", "apply", "waypoint dropped", ["uuid", _uuid, "why", "200 waypoints already parked"]] call EEM_fnc_log;
         };
         missionNamespace setVariable ["EEM_parkedWps", _parked];
     };
@@ -26,7 +26,8 @@
     private _pos = _payload getOrDefault ["position", [0, 0, 0]];
     private _wp = [_grp, _class, _pos] call EEM_fnc_createWaypoint;
     if (!([_wp] call EEM_fnc_entAlive)) exitWith {
-        diag_log text format ["[EEM] applyCreateWaypoint FAILED uuid=%1 group=%2 class=%3 (no waypoint was created)", _uuid, _gu, _class];
+        ["op.fail", "waypoint-failed"] call EEM_fnc_diagCount;
+        ["error", "apply", "waypoint failed", ["uuid", _uuid, "group", _gu, "class", _class]] call EEM_fnc_log;
     };
     [_uuid, (get3DENEntityID _wp)] call EEM_fnc_registerEntity;
     [_uuid] call EEM_fnc_missingDrop;
@@ -39,7 +40,7 @@
         } forEach _attrs;
     };
     [_uuid, "Waypoint"] call EEM_fnc_baselineSet;
-    diag_log text format ["[EEM] applyCreateWaypoint ok uuid=%1 group=%2 class=%3 id=%4", _uuid, _gu, _class, get3DENEntityID _wp];
+    ["info", "apply", "waypoint created", ["uuid", _uuid, "group", _gu, "cls", _class, "id", get3DENEntityID _wp]] call EEM_fnc_log;
     // Eden appends the waypoint; move it to the server's rank (may rebuild the route's tail).
     private _wpr = _payload getOrDefault ["wpIndex", nil];
     if (!isNil "_wpr") then { [_uuid, _wpr] call EEM_fnc_wpEnsureRank; };

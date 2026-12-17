@@ -1,6 +1,6 @@
 'use strict';
 // Eden layers and editor comments as entities (0.6.0, kind "Layer" / "Comment"; the Eden side is
-// fn_lcCapture / fn_lcApply and AT171 in the autotest), and the server answers the trace of the
+// fn_lcCapture / fn_lcApply and AT290 in the autotest), and the server answers the trace of the
 // concurrency scenarios found reading the code:
 // - a Layer / Comment create (class "") is a valid op, folded, renamed, moved and deleted like
 //   any entity, relayed to a member and held by a late joiner;
@@ -16,7 +16,7 @@
 //   an ack or a rejection with a code; nothing is dropped silently.
 const assert = require('assert');
 import type { MakeOpOpts } from './helpers.ts';
-import type { Op, WsClientLike, WsMessage } from '../server/src/types.ts';
+import type { Op, WsClientLike, WsMessage } from './lib/types.ts';
 const { WsClient, makeOp, newEntId }: {
   WsClient: new () => WsClientLike;
   makeOp(opts: MakeOpOpts): Op;
@@ -27,8 +27,8 @@ const { applyOpToState, emptyMissionState, digestState, entityDigests }: {
   emptyMissionState(): any;
   digestState(s: unknown): string;
   entityDigests(s: unknown, off: number, lim: number): { total: number; entries: { id: string; d: string }[] };
-} = require('../server/src/snapshots.ts');
-const { validateOp }: { validateOp(o: unknown): string | null } = require('../server/src/protocol.ts');
+} = require('./lib/model.ts');
+const { Verdicts }: { Verdicts: new (sid: string) => { open(p: number): Promise<{ verdict(o: Op): Promise<string | null>; close(): void }> } } = require('./lib/wire.ts');
 
 function op(entityId: string, type: string, payload: Record<string, unknown>): Op {
   return makeOp({ clientId: 'c', sessionId: 's', entityId, type, payload, baseRevision: 0 } as MakeOpOpts);
@@ -61,14 +61,17 @@ async function joinFold(port: number, sid: string, clientId: string): Promise<an
 }
 
 async function test(port: number): Promise<string> {
+  // Validity is the Rust server's answer, op by op: null is an ack, a string the code it refused with.
+  const V = await new Verdicts('sess_v_layers_comments').open(port);
+  const validateOp = (o: Op): Promise<string | null> => V.verdict(o);
   // ---- validation and fold ----
   const layerCreate = { kind: 'Layer', class: '', position: [0, 0, 0], rotation: [0, 0, 0], attrs: { name: 'Base', 'x.visibility': true, 'x.transformation': false } };
   const commentCreate = { kind: 'Comment', class: '', position: [100.5, 200.25, 0], rotation: [0, 0, 0], attrs: { name: 'Note', description: 'Check the bridge' } };
-  assert.strictEqual(validateOp(op('L1', 'entity.create', layerCreate)), null, 'a layer create (class "") is valid');
-  assert.strictEqual(validateOp(op('C1', 'entity.create', commentCreate)), null, 'a comment create is valid');
-  assert.strictEqual(validateOp(op('L1', 'entity.attribute', { key: 'name', value: 'Base 2' })), null, 'a layer rename is valid');
-  assert.strictEqual(validateOp(op('L1', 'entity.attribute', { key: 'x.visibility', value: false })), null, 'a layer visibility change is valid');
-  assert.strictEqual(validateOp(op('C1', 'entity.transform', { position: [1, 2, 0], rotation: [0, 0, 0] })), null, 'a comment move is valid');
+  assert.strictEqual(await validateOp(op('L1', 'entity.create', layerCreate)), null, 'a layer create (class "") is valid');
+  assert.strictEqual(await validateOp(op('C1', 'entity.create', commentCreate)), null, 'a comment create is valid');
+  assert.strictEqual(await validateOp(op('L1', 'entity.attribute', { key: 'name', value: 'Base 2' })), null, 'a layer rename is valid');
+  assert.strictEqual(await validateOp(op('L1', 'entity.attribute', { key: 'x.visibility', value: false })), null, 'a layer visibility change is valid');
+  assert.strictEqual(await validateOp(op('C1', 'entity.transform', { position: [1, 2, 0], rotation: [0, 0, 0] })), null, 'a comment move is valid');
   let s = emptyMissionState();
   s = applyOpToState(s, op('O1', 'entity.create', { kind: 'Object', class: 'B_Soldier_F', position: [1, 1, 0], rotation: [0, 0, 0] }));
   const onlyObject = digestState(s);
@@ -178,6 +181,7 @@ async function test(port: number): Promise<string> {
   assert.ok(rejected.every((c) => c.length > 0), 'a rejected op carries a code the client can show');
   A.close();
   B.close();
+  V.close();
   return `layer / comment create, rename, move, delete validated, folded, relayed, late join; undo of a layer rename folded, foreign undo denied; outside the digest and heal pages; heal beyond head -> resync.required; concurrent edits acked and folded by revision; burst of ${N}: ${acks} acked, ${rejected.length} rejected with a code (${[...new Set(rejected)].join(',') || 'none'})`;
 }
 

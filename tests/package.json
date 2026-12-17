@@ -1,0 +1,18 @@
+{
+  "name": "eem-tests",
+  "version": "0.0.0",
+  "private": true,
+  "description": "EEM protocol and tool tests: build-time TypeScript typecheck only, nothing here ships",
+  "type": "commonjs",
+  "scripts": {
+    "test": "node run.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.3",
+    "typescript": "^7.0.2"
+  }
+}

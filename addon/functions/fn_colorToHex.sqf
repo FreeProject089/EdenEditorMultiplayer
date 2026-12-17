@@ -1,5 +1,6 @@
-    // [r,g,b] or [r,g,b,a] (0..1) -> "#rrggbb", or "#rrggbbaa" when alpha < 1.
-    // Any input EEM_fnc_colorParse accepts is accepted here (a hex string comes
+    // A colour as hex text.
+    //   [color] call EEM_fnc_colorToHex  ->  "#rrggbb", or "#rrggbbaa" when alpha < 1
+    // color is [r,g,b] or [r,g,b,a] in 0..1. Any input EEM_fnc_colorParse accepts is accepted here (a hex string comes
     // back normalised to lower case), so callers do not branch on the stored form.
     params [["_v", []]];
     private _c = [_v] call EEM_fnc_colorParse;

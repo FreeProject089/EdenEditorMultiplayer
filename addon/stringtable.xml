@@ -3,11 +3,6 @@
 <Project name="EEM">
   <Package name="EEM">
     <Container name="eden">
-      <Key ID="STR_EEM_dock_sec_tip">
-        <Original>Open this section (the other sections fold)</Original>
-        <English>Open this section (the other sections fold)</English>
-        <French>Ouvrir cette section (les autres se replient)</French>
-      </Key>
       <Key ID="STR_EEM_eden_EEM_AClose">
         <Original>Close</Original>
         <English>Close</English>
@@ -38,6 +33,26 @@
         <English>Copy the GitHub link to the clipboard</English>
         <French>Copier le lien GitHub dans le presse-papiers</French>
       </Key>
+      <Key ID="STR_EEM_eden_EEM_ACopyKofi">
+        <Original>Copy</Original>
+        <English>Copy</English>
+        <French>Copier</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_ACopyKofi_tip">
+        <Original>Copy the Ko-fi link to the clipboard. EEM stays free; support is optional.</Original>
+        <English>Copy the Ko-fi link to the clipboard. EEM stays free; support is optional.</English>
+        <French>Copier le lien Ko-fi dans le presse-papiers. EEM reste gratuit ; le soutien est facultatif.</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_ACopyWebsite">
+        <Original>Copy</Original>
+        <English>Copy</English>
+        <French>Copier</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_ACopyWebsite_tip">
+        <Original>Copy the website address to the clipboard.</Original>
+        <English>Copy the website address to the clipboard.</English>
+        <French>Copier l'adresse du site web dans le presse-papiers.</French>
+      </Key>
       <Key ID="STR_EEM_eden_EEM_ACopyWorkshop">
         <Original>Copy</Original>
         <English>Copy</English>
@@ -48,35 +63,40 @@
         <English>Copy the Steam Workshop link to the clipboard</English>
         <French>Copier le lien Steam Workshop dans le presse-papiers</French>
       </Key>
+      <Key ID="STR_EEM_eden_EEM_ALicence">
+        <Original>Read the licence</Original>
+        <English>Read the licence</English>
+        <French>Lire la licence</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_ALicence_tip">
+        <Original>The full GPL-3.0 text, in a window you can scroll</Original>
+        <English>The full GPL-3.0 text, in a window you can scroll</English>
+        <French>Le texte complet de la GPL-3.0, dans une fenêtre qui défile</French>
+      </Key>
       <Key ID="STR_EEM_eden_EEM_ALine0">
         <Original>Eden Editor Multiplayer</Original>
         <English>Eden Editor Multiplayer</English>
         <French>Eden Editor Multiplayer</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_ALine10">
-        <Original>LICENCE</Original>
-        <English>LICENCE</English>
-        <French>LICENCE</French>
+        <Original>Licence</Original>
+        <English>Licence</English>
+        <French>Licence</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_ALine11">
         <Original>GPL-3.0. Full text: the LICENSE file shipped with EEM.</Original>
         <English>GPL-3.0. Full text: the LICENSE file shipped with EEM.</English>
-        <French>GPL-3.0. Texte complet : le fichier LICENSE fourni avec EEM.</French>
+        <French>GPL-3.0. Texte complet : fichier LICENSE fourni avec EEM.</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_ALine12">
-        <Original>The optional cloudflared tunnel keeps its own licence.</Original>
-        <English>The optional cloudflared tunnel keeps its own licence.</English>
-        <French>Le tunnel cloudflared, optionnel, garde sa propre licence.</French>
+        <Original>cloudflared (optional tunnel) keeps its own licence.</Original>
+        <English>cloudflared (optional tunnel) keeps its own licence.</English>
+        <French>cloudflared (tunnel optionnel) garde sa propre licence.</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_ALine13">
-        <Original>Arma 3 and Eden Editor are trademarks of Bohemia Interactive a.s.</Original>
-        <English>Arma 3 and Eden Editor are trademarks of Bohemia Interactive a.s.</English>
-        <French>Arma 3 et Eden Editor sont des marques de Bohemia Interactive a.s.</French>
-      </Key>
-      <Key ID="STR_EEM_eden_EEM_ALine14">
-        <Original>EEM is not affiliated with Bohemia Interactive.</Original>
-        <English>EEM is not affiliated with Bohemia Interactive.</English>
-        <French>EEM n'est pas affilié à Bohemia Interactive.</French>
+        <Original>Arma 3 and Eden Editor are trademarks of Bohemia Interactive a.s. EEM is not affiliated with Bohemia Interactive.</Original>
+        <English>Arma 3 and Eden Editor are trademarks of Bohemia Interactive a.s. EEM is not affiliated with Bohemia Interactive.</English>
+        <French>Arma 3 et Eden Editor sont des marques de Bohemia Interactive a.s. EEM n'est pas affilié à Bohemia Interactive.</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_ALine2">
         <Original>By FreeProject (FreeProject089)</Original>
@@ -89,9 +109,9 @@
         <French>Plusieurs personnes éditent la même mission Eden en même temps, synchronisées par un serveur EEM.</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_ALine4">
-        <Original>LINKS</Original>
-        <English>LINKS</English>
-        <French>LIENS</French>
+        <Original>Links</Original>
+        <English>Links</English>
+        <French>Liens</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_ALinkDiscord">
         <Original>Discord</Original>
@@ -103,6 +123,16 @@
         <English>Source code (GitHub)</English>
         <French>Code source (GitHub)</French>
       </Key>
+      <Key ID="STR_EEM_eden_EEM_ALinkKofi">
+        <Original>Support EEM (Ko-fi)</Original>
+        <English>Support EEM (Ko-fi)</English>
+        <French>Soutenir EEM (Ko-fi)</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_ALinkWebsite">
+        <Original>Website and documentation</Original>
+        <English>Website and documentation</English>
+        <French>Site web et documentation</French>
+      </Key>
       <Key ID="STR_EEM_eden_EEM_ALinkWorkshop">
         <Original>Steam Workshop</Original>
         <English>Steam Workshop</English>
@@ -113,20 +143,170 @@
         <English>About EEM</English>
         <French>À propos d'EEM</French>
       </Key>
+      <Key ID="STR_EEM_eden_EEM_AdBack">
+        <Original>« Settings</Original>
+        <English>« Settings</English>
+        <French>« Réglages</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_AdBack_tip">
+        <Original>Back to the settings</Original>
+        <English>Back to the settings</English>
+        <French>Retour aux réglages</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_AdDiag_tip">
+        <Original>Log each mod attribute sent, applied or refused in the RPT (filter on compatDiag). For a bug report</Original>
+        <English>Log each mod attribute sent, applied or refused in the RPT (filter on compatDiag). For a bug report</English>
+        <French>Note dans le RPT chaque attribut de mod envoyé, appliqué ou refusé (filtre compatDiag). Pour un rapport de bug</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_AdEmpty">
+        <Original>No Eden mod found in this game. The base game's objects and settings sync without any addon.</Original>
+        <English>No Eden mod found in this game. The base game's objects and settings sync without any addon.</English>
+        <French>Aucun mod d'Eden dans ce jeu. Les objets et réglages du jeu de base se synchronisent sans addon.</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_AdIntro">
+        <Original>Eden mods loaded in this game. A switch changes this PC only.</Original>
+        <English>Eden mods loaded in this game. A switch changes this PC only.</English>
+        <French>Mods d'Eden chargés dans ce jeu. Un interrupteur ne change que ce PC.</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_AdManage">
+        <Original>Addons folder: add or check…</Original>
+        <English>Addons folder: add or check…</English>
+        <French>Dossier des addons…</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_AdManage_tip">
+        <Original>Opens the Addons window: the folder EEM reads addons from, what is in it, and how to add one</Original>
+        <English>Opens the Addons window: the folder EEM reads addons from, what is in it, and how to add one</English>
+        <French>Ouvre la fenêtre Addons : le dossier où EEM lit les addons, ce qu’il contient, et comment en ajouter un</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_AdPolAll">
+        <Original>All</Original>
+        <English>All</English>
+        <French>Tous</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_AdPolAll_tip">
+        <Original>Every addon, reviewed or not. Only with people you trust</Original>
+        <English>Every addon, reviewed or not. Only with people you trust</English>
+        <French>Tous les addons, relus ou non. Seulement entre personnes de confiance</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_AdPolAllTx">
+        <Original>All: any addon, trusted people only</Original>
+        <English>All: any addon, trusted people only</English>
+        <French>Tous : tout addon, entre gens sûrs</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_AdPolOff">
+        <Original>Off</Original>
+        <English>Off</English>
+        <French>Aucun</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_AdPolOff_tip">
+        <Original>No addon runs its mod's code. Their values still sync</Original>
+        <English>No addon runs its mod's code. Their values still sync</English>
+        <French>Aucun addon n'exécute le code de son mod. Leurs valeurs restent synchronisées</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_AdPolOffTx">
+        <Original>Off: no mod code runs</Original>
+        <English>Off: no mod code runs</English>
+        <French>Aucun : aucun code de mod</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_AdPolRev">
+        <Original>Reviewed</Original>
+        <English>Reviewed</English>
+        <French>Relus</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_AdPolRev_tip">
+        <Original>Only addons whose every function EEM has reviewed (the default)</Original>
+        <English>Only addons whose every function EEM has reviewed (the default)</English>
+        <French>Seuls les addons dont EEM a relu chaque fonction (par défaut)</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_AdPolRevTx">
+        <Original>Reviewed: only code EEM checked</Original>
+        <English>Reviewed: only code EEM checked</English>
+        <French>Relus : seul le code vérifié</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_AdSlot0_tip">
+        <Original>Switch EEM's addon for this mod on or off on this PC. Off, EEM syncs the mod like any other</Original>
+        <English>Switch EEM's addon for this mod on or off on this PC. Off, EEM syncs the mod like any other</English>
+        <French>Active ou coupe l'addon EEM de ce mod sur ce PC. Coupé, EEM synchronise le mod comme un autre</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_AdSlot1_tip">
+        <Original>Switch EEM's addon for this mod on or off on this PC. Off, EEM syncs the mod like any other</Original>
+        <English>Switch EEM's addon for this mod on or off on this PC. Off, EEM syncs the mod like any other</English>
+        <French>Active ou coupe l'addon EEM de ce mod sur ce PC. Coupé, EEM synchronise le mod comme un autre</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_AdSlot2_tip">
+        <Original>Switch EEM's addon for this mod on or off on this PC. Off, EEM syncs the mod like any other</Original>
+        <English>Switch EEM's addon for this mod on or off on this PC. Off, EEM syncs the mod like any other</English>
+        <French>Active ou coupe l'addon EEM de ce mod sur ce PC. Coupé, EEM synchronise le mod comme un autre</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_AdSlot3_tip">
+        <Original>Switch EEM's addon for this mod on or off on this PC. Off, EEM syncs the mod like any other</Original>
+        <English>Switch EEM's addon for this mod on or off on this PC. Off, EEM syncs the mod like any other</English>
+        <French>Active ou coupe l'addon EEM de ce mod sur ce PC. Coupé, EEM synchronise le mod comme un autre</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_AllowAdd">
+        <Original>Add selected</Original>
+        <English>Add selected</English>
+        <French>Ajouter la sélection</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_AllowAdd_tip">
+        <Original>Puts the member selected in the list above on the list (they must have proven who they are to this server)</Original>
+        <English>Puts the member selected in the list above on the list (they must have proven who they are to this server)</English>
+        <French>Met sur la liste le membre sélectionné plus haut (il doit avoir prouvé qui il est à ce serveur)</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_AllowInvite">
+        <Original>Invite</Original>
+        <English>Invite</English>
+        <French>Inviter</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_AllowInvite_tip">
+        <Original>Makes an invite and copies it: one person, one use, good for 7 days</Original>
+        <English>Makes an invite and copies it: one person, one use, good for 7 days</English>
+        <French>Crée une invitation et la copie : une personne, une fois, valable 7 jours</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_AllowList_tip">
+        <Original>Only the people on the list below come in; anyone else needs an invite</Original>
+        <English>Only the people on the list below come in; anyone else needs an invite</English>
+        <French>Seules les personnes de la liste ci-dessous entrent ; les autres ont besoin d'une invitation</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_AllowLock_tip">
+        <Original>Locked: nobody new comes in. Everyone here keeps their place, and comes back after a preview</Original>
+        <English>Locked: nobody new comes in. Everyone here keeps their place, and comes back after a preview</English>
+        <French>Verrouillée : personne de nouveau n'entre. Tous ceux qui sont là gardent leur place, et reviennent après un aperçu</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_AllowRemove">
+        <Original>Remove</Original>
+        <English>Remove</English>
+        <French>Retirer</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_AllowRemove_tip">
+        <Original>Takes the selected person off the list (asks first). Someone here now keeps their place</Original>
+        <English>Takes the selected person off the list (asks first). Someone here now keeps their place</English>
+        <French>Retire de la liste la personne sélectionnée (demande d'abord). Si elle est là, elle garde sa place</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_AllowRevoke">
+        <Original>Withdraw invites</Original>
+        <English>Withdraw invites</English>
+        <French>Retirer les invitations</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_AllowRevoke_tip">
+        <Original>Every invite not used yet stops working (asks first)</Original>
+        <English>Every invite not used yet stops working (asks first)</English>
+        <French>Toutes les invitations pas encore utilisées cessent de marcher (demande d'abord)</French>
+      </Key>
       <Key ID="STR_EEM_eden_EEM_Banner">
-        <Original>Not synced: different map</Original>
-        <English>Not synced: different map</English>
-        <French>Non synchronisé : autre carte</French>
+        <Original>Not synced: other terrain</Original>
+        <English>Not synced: other terrain</English>
+        <French>Non synchronisé : autre terrain</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_BannerSwitch">
-        <Original>Switch</Original>
-        <English>Switch</English>
-        <French>Changer</French>
+        <Original>See the choices</Original>
+        <English>See the choices</English>
+        <French>Voir les choix</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_BannerSwitch_tip">
-        <Original>Switch to the terrain of the session</Original>
-        <English>Switch to the terrain of the session</English>
-        <French>Passer sur le terrain de la session</French>
+        <Original>Opens Session: switch to the session terrain or stay here</Original>
+        <English>Opens Session: switch to the session terrain or stay here</English>
+        <French>Ouvre Session : passer sur le terrain de la session ou rester ici</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_BrDelete">
         <Original>Delete</Original>
@@ -138,30 +318,20 @@
         <English>Delete the highlighted copy (not main)</English>
         <French>Supprimer la copie sélectionnée (pas main)</French>
       </Key>
-      <Key ID="STR_EEM_eden_EEM_BrKeepMain">
-        <Original>Keep target</Original>
-        <English>Keep target</English>
-        <French>Garder la cible</French>
-      </Key>
       <Key ID="STR_EEM_eden_EEM_BrKeepMain_tip">
-        <Original>After a conflict: the target branch wins every conflicting object</Original>
-        <English>After a conflict: the target branch wins every conflicting object</English>
-        <French>Après un conflit : la branche cible gagne sur chaque objet en conflit</French>
-      </Key>
-      <Key ID="STR_EEM_eden_EEM_BrKeepMine">
-        <Original>Keep my copy</Original>
-        <English>Keep my copy</English>
-        <French>Garder ma copie</French>
+        <Original>Merge again: on every conflict, the target keeps its version</Original>
+        <English>Merge again: on every conflict, the target keeps its version</English>
+        <French>Refusionner : à chaque conflit, la cible garde sa version</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_BrKeepMine_tip">
-        <Original>After a conflict: my copy wins every conflicting object</Original>
-        <English>After a conflict: my copy wins every conflicting object</English>
-        <French>Après un conflit : ma copie gagne sur chaque objet en conflit</French>
+        <Original>Merge again: on every conflict, the copy being merged wins</Original>
+        <English>Merge again: on every conflict, the copy being merged wins</English>
+        <French>Refusionner : à chaque conflit, la copie fusionnée gagne</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_BrMerge">
-        <Original>MERGE MY COPY BACK</Original>
-        <English>MERGE MY COPY BACK</English>
-        <French>FUSIONNER MA COPIE</French>
+        <Original>Merge mine</Original>
+        <English>Merge mine</English>
+        <French>Fusionner</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_BrMerge_tip">
         <Original>Merge this branch into the one you came from. Conflicts are listed, nothing is overwritten silently</Original>
@@ -169,9 +339,9 @@
         <French>Fusionne cette branche dans celle d'origine. Les conflits sont listés, rien n'est écrasé en silence</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_BrMergeInto">
-        <Original>Merge into...</Original>
-        <English>Merge into...</English>
-        <French>Fusionner dans</French>
+        <Original>Merge into…</Original>
+        <English>Merge into…</English>
+        <French>Fusionner…</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_BrMergeInto_tip">
         <Original>Merge the highlighted copy into another one you name</Original>
@@ -179,9 +349,9 @@
         <French>Fusionner la copie sélectionnée dans une autre que vous nommez</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_BrMine">
-        <Original>WORK ON MY OWN COPY</Original>
-        <English>WORK ON MY OWN COPY</English>
-        <French>TRAVAILLER EN COPIE</French>
+        <Original>My own copy</Original>
+        <English>My own copy</English>
+        <French>Ma copie</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_BrMine_tip">
         <Original>Create a branch named after you and switch to it. Nothing you do there touches main until you merge</Original>
@@ -189,9 +359,9 @@
         <French>Crée une branche à votre nom et y bascule. Rien de ce que vous y faites ne touche main avant la fusion</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_BrNew">
-        <Original>New...</Original>
-        <English>New...</English>
-        <French>Nouvelle...</French>
+        <Original>New…</Original>
+        <English>New…</English>
+        <French>Nouvelle…</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_BrNew_tip">
         <Original>Fork a new copy from main under a name you type</Original>
@@ -199,9 +369,9 @@
         <French>Créer une copie de main sous un nom que vous tapez</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_BrSwitch">
-        <Original>Switch</Original>
-        <English>Switch</English>
-        <French>Basculer</French>
+        <Original>Switch to</Original>
+        <English>Switch to</English>
+        <French>Passer sur</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_BrSwitch_tip">
         <Original>Rebuild the mission from the highlighted copy</Original>
@@ -214,9 +384,9 @@
         <French>Déplier le panneau EEM</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_CmdEdit_tip">
-        <Original>Command line. Type help, or: connect, host, join CODE, who, mine, merge, branch new NAME, save, undo ...</Original>
-        <English>Command line. Type help, or: connect, host, join CODE, who, mine, merge, branch new NAME, save, undo ...</English>
-        <French>Ligne de commande. Tapez help, ou : connect, host, join CODE, who, mine, merge, branch new NOM, save, undo ...</French>
+        <Original>Command line. Type help, or: connect, host, join CODE, who, mine, merge, branch new NAME, save, undo… Enter runs, Up and Down recall</Original>
+        <English>Command line. Type help, or: connect, host, join CODE, who, mine, merge, branch new NAME, save, undo… Enter runs, Up and Down recall</English>
+        <French>Ligne de commande. Tapez help, ou : connect, host, join CODE, who, mine, merge, branch new NOM, save, undo… Entrée lance, Haut et Bas rappellent</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_CmdRun">
         <Original>Run</Original>
@@ -228,35 +398,195 @@
         <English>Run the command</English>
         <French>Lancer la commande</French>
       </Key>
+      <Key ID="STR_EEM_eden_EEM_CodeToggle_tip">
+        <Original>Host: shares init and code fields with everyone. Member: runs the shared scripts on this PC, or keeps them off</Original>
+        <English>Host: shares init and code fields with everyone. Member: runs the shared scripts on this PC, or keeps them off</English>
+        <French>Hôte : partage les champs init et code avec tous. Membre : exécute les scripts partagés sur ce PC, ou les laisse désactivés</French>
+      </Key>
       <Key ID="STR_EEM_eden_EEM_Collapse_tip">
         <Original>Fold the panel to a tab on the screen edge</Original>
         <English>Fold the panel to a tab on the screen edge</English>
         <French>Replier le panneau en onglet sur le bord de l'écran</French>
       </Key>
-      <Key ID="STR_EEM_eden_EEM_FootApp">
-        <Original>EEM app</Original>
-        <English>EEM app</English>
-        <French>App EEM</French>
+      <Key ID="STR_EEM_eden_EEM_ConfirmNo">
+        <Original>Cancel</Original>
+        <English>Cancel</English>
+        <French>Annuler</French>
       </Key>
-      <Key ID="STR_EEM_eden_EEM_FootApp_tip">
-        <Original>Open the EEM desktop app</Original>
-        <English>Open the EEM desktop app</English>
-        <French>Ouvrir l'app de bureau EEM</French>
+      <Key ID="STR_EEM_eden_EEM_ConfirmNo_tip">
+        <Original>Change nothing</Original>
+        <English>Change nothing</English>
+        <French>Ne rien changer</French>
       </Key>
-      <Key ID="STR_EEM_eden_EEM_FootHelp">
-        <Original>Help</Original>
-        <English>Help</English>
-        <French>Aide</French>
+      <Key ID="STR_EEM_eden_EEM_ConfirmYes">
+        <Original>Confirm</Original>
+        <English>Confirm</English>
+        <French>Confirmer</French>
       </Key>
-      <Key ID="STR_EEM_eden_EEM_FootHelp_tip">
-        <Original>Show the three steps on the Session page</Original>
-        <English>Show the three steps on the Session page</English>
-        <French>Afficher les trois étapes dans l'onglet Session</French>
+      <Key ID="STR_EEM_eden_EEM_ConfirmYes_tip">
+        <Original>Do what the question above says</Original>
+        <English>Do what the question above says</English>
+        <French>Faire ce que dit la question ci-dessus</French>
       </Key>
-      <Key ID="STR_EEM_eden_EEM_HostMode_tip">
-        <Original>How this PC hosts: its own server on the local network, the same plus an internet tunnel, or another server</Original>
-        <English>How this PC hosts: its own server on the local network, the same plus an internet tunnel, or another server</English>
-        <French>Comment ce PC héberge : son propre serveur sur le réseau local, le même avec un tunnel internet, ou un autre serveur</French>
+      <Key ID="STR_EEM_eden_EEM_CopyCode">
+        <Original>Copy the code</Original>
+        <English>Copy the code</English>
+        <French>Copier le code</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_CopyCode_tip">
+        <Original>The join code alone: with the server address, it lets a friend in (a private session needs it)</Original>
+        <English>The join code alone: with the server address, it lets a friend in (a private session needs it)</English>
+        <French>Le code seul : avec l'adresse du serveur, il fait entrer un ami (obligatoire pour une session privée)</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_CopyIp">
+        <Original>Copy IP:port</Original>
+        <English>Copy IP:port</English>
+        <French>Copier IP:port</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_CopyIp_tip">
+        <Original>The address as IP:port, for a field that asks for a host and a port (the EEM app)</Original>
+        <English>The address as IP:port, for a field that asks for a host and a port (the EEM app)</English>
+        <French>L'adresse sous la forme IP:port, pour un champ qui demande hôte et port (l'appli EEM)</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_CopyLan">
+        <Original>LAN</Original>
+        <English>LAN</English>
+        <French>Réseau local</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_CopyLan_tip">
+        <Original>The address for a friend on the same network (ws://, this PC's LAN address)</Original>
+        <English>The address for a friend on the same network (ws://, this PC's LAN address)</English>
+        <French>L'adresse pour un ami sur le même réseau (ws://, l'adresse locale de ce PC)</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_CopyLocal">
+        <Original>Same PC</Original>
+        <English>Same PC</English>
+        <French>Même PC</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_CopyLocal_tip">
+        <Original>The address for a second game on this computer (ws://127.0.0.1)</Original>
+        <English>The address for a second game on this computer (ws://127.0.0.1)</English>
+        <French>L'adresse pour un second jeu sur cet ordinateur (ws://127.0.0.1)</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_CopyNet">
+        <Original>Internet</Original>
+        <English>Internet</English>
+        <French>Par internet</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_CopyNet_tip">
+        <Original>The address for a friend over the internet (the tunnel's wss:// address)</Original>
+        <English>The address for a friend over the internet (the tunnel's wss:// address)</English>
+        <French>L'adresse pour un ami par internet (l'adresse wss:// du tunnel)</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_CpassCopy">
+        <Original>Copy link</Original>
+        <English>Copy link</English>
+        <French>Copier le lien</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_CpassCopy_tip">
+        <Original>Asks the server for a pass and copies the link, to open it elsewhere or give it to a friend</Original>
+        <English>Asks the server for a pass and copies the link, to open it elsewhere or give it to a friend</English>
+        <French>Demande un passe au serveur et copie le lien, pour l'ouvrir ailleurs ou le donner à un ami</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_CpassEnd">
+        <Original>End pass</Original>
+        <English>End pass</English>
+        <French>Fin du passe</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_CpassEnd_tip">
+        <Original>Ends the pass the server gave you: the link stops working at once</Original>
+        <English>Ends the pass the server gave you: the link stops working at once</English>
+        <French>Termine le passe que le serveur vous a donné : le lien cesse de marcher aussitôt</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_CpassNote">
+        <Original>Whoever has the link can manage this session's members and settings for 12 hours. Give it only to someone you trust; never post it.</Original>
+        <English>Whoever has the link can manage this session's members and settings for 12 hours. Give it only to someone you trust; never post it.</English>
+        <French>Qui a le lien peut gérer les membres et les réglages de cette session pendant 12 heures. Ne le donnez qu'à une personne de confiance, ne le publiez jamais.</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_CpassOpen">
+        <Original>Open</Original>
+        <English>Open</English>
+        <French>Ouvrir</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_CpassOpen_tip">
+        <Original>Asks the server for a pass and opens the console in your browser, on this session</Original>
+        <English>Asks the server for a pass and opens the console in your browser, on this session</English>
+        <French>Demande un passe au serveur et ouvre la console dans votre navigateur, sur cette session</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_EpAccept">
+        <Original>Accept</Original>
+        <English>Accept</English>
+        <French>Accepter</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_EpAccept_tip">
+        <Original>Apply the changes listed above on this PC. Your current values are kept first, for Put my preferences back</Original>
+        <English>Apply the changes listed above on this PC. Your current values are kept first, for Put my preferences back</English>
+        <French>Applique sur ce PC les changements listés au-dessus. Vos valeurs actuelles sont gardées avant, pour Remettre mes préférences</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_EpLater">
+        <Original>Not now</Original>
+        <English>Not now</English>
+        <French>Pas maintenant</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_EpLater_tip">
+        <Original>Set this offer aside. The same offer is never asked again</Original>
+        <English>Set this offer aside. The same offer is never asked again</English>
+        <French>Écarte cette offre. La même offre ne sera plus jamais proposée</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_EpMute_tip">
+        <Original>Offers from the others are dropped without a notice while this is on</Original>
+        <English>Offers from the others are dropped without a notice while this is on</English>
+        <French>Les offres des autres sont ignorées sans avis tant que ceci est coché</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_EpNever">
+        <Original>Never</Original>
+        <English>Never</English>
+        <French>Jamais</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_EpNever_tip">
+        <Original>No more offers from this player</Original>
+        <English>No more offers from this player</English>
+        <French>Plus aucune offre de ce joueur</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_EpRestore">
+        <Original>Put my preferences back</Original>
+        <English>Put my preferences back</English>
+        <French>Remettre mes préférences</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_EpRestore_tip">
+        <Original>Put back the values you had before the last offer you accepted. Older backups stay for the next click</Original>
+        <English>Put back the values you had before the last offer you accepted. Older backups stay for the next click</English>
+        <French>Remet les valeurs d'avant la dernière offre acceptée. Les sauvegardes plus anciennes restent pour le clic suivant</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_EpShare">
+        <Original>Share my editor preferences</Original>
+        <English>Share my editor preferences</English>
+        <French>Partager mes préférences</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_EpShare_tip">
+        <Original>Offer your grid steps, snapping and camera speeds to the others. Nothing changes on their PC unless they accept</Original>
+        <English>Offer your grid steps, snapping and camera speeds to the others. Nothing changes on their PC unless they accept</English>
+        <French>Propose vos pas de grille, aimantation et vitesses de caméra aux autres. Rien ne change sur leur PC sauf s'ils acceptent</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_HostLan_tip">
+        <Original>Friends on the same network join this PC</Original>
+        <English>Friends on the same network join this PC</English>
+        <French>Les amis du même réseau rejoignent ce PC</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_HostOther_tip">
+        <Original>Everyone joins a server that runs elsewhere (give its address)</Original>
+        <English>Everyone joins a server that runs elsewhere (give its address)</English>
+        <French>Tout le monde rejoint un serveur qui tourne ailleurs (donnez son adresse)</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_HostPrivate_tip">
+        <Original>Private: only people you give the invite to, and this server's admins, can see or join it</Original>
+        <English>Private: only people you give the invite to, and this server's admins, can see or join it</English>
+        <French>Privée : seules les personnes à qui vous donnez l'invitation, et les admins de ce serveur, peuvent la voir ou la rejoindre</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_HostPublic_tip">
+        <Original>Public: the session is listed on this server, anyone connected to it can see and join it</Original>
+        <English>Public: the session is listed on this server, anyone connected to it can see and join it</English>
+        <French>Publique : la session est listée sur ce serveur, toute personne connectée peut la voir et la rejoindre</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_HostServer_tip">
         <Original>Start or stop the EEM server of this PC</Original>
@@ -264,19 +594,129 @@
         <French>Démarrer ou arrêter le serveur EEM de ce PC</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_HostShared">
-        <Original>Server address...</Original>
-        <English>Server address...</English>
-        <French>Adresse du serveur...</French>
+        <Original>Server address…</Original>
+        <English>Server address…</English>
+        <French>Adresse du serveur…</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_HostShared_tip">
         <Original>The address of the shared server (wss://host or ws://host:port)</Original>
         <English>The address of the shared server (wss://host or ws://host:port)</English>
         <French>L'adresse du serveur partagé (wss://hôte ou ws://hôte:port)</French>
       </Key>
+      <Key ID="STR_EEM_eden_EEM_HostTun_tip">
+        <Original>Friends anywhere join through an internet tunnel to this PC, no router setting</Original>
+        <English>Friends anywhere join through an internet tunnel to this PC, no router setting</English>
+        <French>Les amis où qu'ils soient rejoignent ce PC par un tunnel internet, sans réglage de box</French>
+      </Key>
       <Key ID="STR_EEM_eden_EEM_HostTunnel_tip">
         <Original>Start or stop the internet tunnel, so friends on another network can join</Original>
         <English>Start or stop the internet tunnel, so friends on another network can join</English>
         <French>Démarrer ou arrêter le tunnel internet, pour que des amis sur un autre réseau puissent rejoindre</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_ImpCancel">
+        <Original>Cancel</Original>
+        <English>Cancel</English>
+        <French>Annuler</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_ImpCancel_tip">
+        <Original>Closes the import; nothing is changed</Original>
+        <English>Closes the import; nothing is changed</English>
+        <French>Ferme l'import ; rien ne change</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_ImpNew">
+        <Original>Import only</Original>
+        <English>Import only</English>
+        <French>Importer seul</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_ImpNew_tip">
+        <Original>Adds the file to the server as a new session (Public or Private: the button below); you stay where you are</Original>
+        <English>Adds the file to the server as a new session (Public or Private: the button below); you stay where you are</English>
+        <French>Ajoute le fichier au serveur comme nouvelle session (publique ou privée : le bouton dessous) ; vous restez où vous êtes</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_ImpOpen">
+        <Original>Look at this file</Original>
+        <English>Look at this file</English>
+        <French>Voir ce fichier</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_ImpOpen_tip">
+        <Original>Shows the title, terrain, size and date of the selected file. Nothing is imported yet</Original>
+        <English>Shows the title, terrain, size and date of the selected file. Nothing is imported yet</English>
+        <French>Montre le titre, le terrain, la taille et la date du fichier choisi. Rien n'est encore importé</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_ImpPath">
+        <Original>Paste a path</Original>
+        <English>Paste a path</English>
+        <French>Coller un chemin</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_ImpPath_tip">
+        <Original>A session file somewhere else: paste its full path (C:\...\file.json)</Original>
+        <English>A session file somewhere else: paste its full path (C:\...\file.json)</English>
+        <French>Un fichier de session ailleurs : collez son chemin complet (C:\...\fichier.json)</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_ImpReplace">
+        <Original>Import and open</Original>
+        <English>Import and open</English>
+        <French>Importer, ouvrir</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_ImpReplace_tip">
+        <Original>Imports the file as a session and opens it here, in place of what Eden shows now</Original>
+        <English>Imports the file as a session and opens it here, in place of what Eden shows now</English>
+        <French>Importe le fichier comme session et l'ouvre ici, à la place de ce qu'Eden montre</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_ImpSwap">
+        <Original>Replace this session</Original>
+        <English>Replace this session</English>
+        <French>Remplacer cette session</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_ImpSwap_tip">
+        <Original>Host or admin: the file's content takes the place of this session's, for everyone in it. Asks first; the old content goes to the server's trash</Original>
+        <English>Host or admin: the file's content takes the place of this session's, for everyone in it. Asks first; the old content goes to the server's trash</English>
+        <French>Hôte ou admin : le contenu du fichier prend la place de celui de cette session, pour tous ceux qui y sont. Demande d'abord ; l'ancien contenu part dans la corbeille du serveur</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_ImpVis">
+        <Original>Visibility: Private</Original>
+        <English>Visibility: Private</English>
+        <French>Visibilité : privée</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_ImpVis_tip">
+        <Original>Public or Private for the session Import makes. It starts on the file's choice; press to switch</Original>
+        <English>Public or Private for the session Import makes. It starts on the file's choice; press to switch</English>
+        <French>Publique ou privée pour la session que crée l'import. Part du choix du fichier ; appuyez pour changer</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_Key_tip">
+        <Original>Click, then press the new keys: Ctrl, Shift or Alt with a key. Esc cancels, Backspace clears</Original>
+        <English>Click, then press the new keys: Ctrl, Shift or Alt with a key. Esc cancels, Backspace clears</English>
+        <French>Cliquez, puis appuyez sur les nouvelles touches : Ctrl, Maj ou Alt avec une touche. Échap annule, Retour arrière efface</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_KeysHelp">
+        <Original>Click a row, then press the new keys. Esc cancels, Backspace or Delete clears.</Original>
+        <English>Click a row, then press the new keys. Esc cancels, Backspace or Delete clears.</English>
+        <French>Cliquez sur une ligne, puis appuyez sur les nouvelles touches. Échap annule, Retour arrière ou Suppr efface.</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_KeysReset">
+        <Original>Reset to defaults</Original>
+        <English>Reset to defaults</English>
+        <French>Rétablir les défauts</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_KeysReset_tip">
+        <Original>Put every EEM shortcut back on its default keys</Original>
+        <English>Put every EEM shortcut back on its default keys</English>
+        <French>Remettre chaque raccourci EEM sur ses touches par défaut</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_LicClose">
+        <Original>Close</Original>
+        <English>Close</English>
+        <French>Fermer</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_LicClose_tip">
+        <Original>Close the licence</Original>
+        <English>Close the licence</English>
+        <French>Fermer la licence</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_LicTitle">
+        <Original>Licence: GNU GPL 3.0</Original>
+        <English>Licence: GNU GPL 3.0</English>
+        <French>Licence : GNU GPL 3.0</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MAbout">
         <Original>About / Credits</Original>
@@ -296,7 +736,7 @@
       <Key ID="STR_EEM_eden_EEM_MActive_tip">
         <Original>Toggle: others fade when idle</Original>
         <English>Toggle: others fade when idle</English>
-        <French>Bascule : les autres s'estompent quand ils sont inactifs</French>
+        <French>Bascule : les autres s'estompent quand ils sont inactifs</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MAdmin">
         <Original>Admin console</Original>
@@ -394,14 +834,14 @@
         <French>Liste des copies</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MBrList_tip">
-        <Original>Open the Copies page</Original>
-        <English>Open the Copies page</English>
-        <French>Ouvrir l'onglet Copies</French>
+        <Original>Open Work &gt; Copies and branches</Original>
+        <English>Open Work &gt; Copies and branches</English>
+        <French>Ouvrir Travail &gt; Copies et branches</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MBrMerge">
-        <Original>Merge selected copy into...</Original>
-        <English>Merge selected copy into...</English>
-        <French>Fusionner la copie choisie dans...</French>
+        <Original>Merge selected copy into…</Original>
+        <English>Merge selected copy into…</English>
+        <French>Fusionner la copie choisie dans…</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MBrMerge_tip">
         <Original>Merge the highlighted copy into another</Original>
@@ -409,9 +849,9 @@
         <French>Fusionner la copie sélectionnée dans une autre</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MBrNew">
-        <Original>New copy...</Original>
-        <English>New copy...</English>
-        <French>Nouvelle copie...</French>
+        <Original>New copy…</Original>
+        <English>New copy…</English>
+        <French>Nouvelle copie…</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MBrNew_tip">
         <Original>Fork a named copy from main</Original>
@@ -421,7 +861,7 @@
       <Key ID="STR_EEM_eden_EEM_MBrSwitch">
         <Original>Switch to selected copy</Original>
         <English>Switch to selected copy</English>
-        <French>Basculer sur la copie choisie</French>
+        <French>Passer sur la copie choisie</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MBrSwitch_tip">
         <Original>Rebuild the mission from the copy highlighted in the Copies page</Original>
@@ -451,7 +891,7 @@
       <Key ID="STR_EEM_eden_EEM_MConnect">
         <Original>Connect</Original>
         <English>Connect</English>
-        <French>Connexion</French>
+        <French>Se connecter</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MConnect_tip">
         <Original>Connect to the EEM server (rejoins the session this game was in, if any)</Original>
@@ -481,17 +921,17 @@
       <Key ID="STR_EEM_eden_EEM_MDisconnect">
         <Original>Disconnect</Original>
         <English>Disconnect</English>
-        <French>Déconnexion</French>
+        <French>Se déconnecter</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MDisconnect_tip">
         <Original>Leave the server; local objects are kept</Original>
         <English>Leave the server; local objects are kept</English>
-        <French>Quitter le serveur ; les objets locaux sont gardés</French>
+        <French>Quitter le serveur ; les objets locaux sont gardés</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MDisk">
-        <Original>Save mission to disk...</Original>
-        <English>Save mission to disk...</English>
-        <French>Enregistrer la mission sur le disque...</French>
+        <Original>Save mission to disk…</Original>
+        <English>Save mission to disk…</English>
+        <French>Enregistrer la mission sur le disque…</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MDisk_tip">
         <Original>Eden Save As with the name EEM_&lt;session&gt;_r&lt;version&gt; on the clipboard</Original>
@@ -519,14 +959,14 @@
         <French>L'historique dans un fichier</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MExportHist">
-        <Original>Export history...</Original>
-        <English>Export history...</English>
-        <French>Exporter l'historique...</French>
+        <Original>Export history…</Original>
+        <English>Export history…</English>
+        <French>Exporter l'historique…</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MExportHist_tip">
-        <Original>Save copies, versions and who changed what to a file (Ctrl+Shift+X)</Original>
-        <English>Save copies, versions and who changed what to a file (Ctrl+Shift+X)</English>
-        <French>Enregistrer copies, versions et qui a changé quoi dans un fichier (Ctrl+Maj+X)</French>
+        <Original>Save copies, versions and who changed what to a file</Original>
+        <English>Save copies, versions and who changed what to a file</English>
+        <French>Enregistrer copies, versions et qui a changé quoi dans un fichier</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MExportOpen">
         <Original>Open exports folder</Original>
@@ -538,16 +978,6 @@
         <English>Open the folder the exports are saved in</English>
         <French>Ouvrir le dossier des exports</French>
       </Key>
-      <Key ID="STR_EEM_eden_EEM_MFBoth">
-        <Original>Conflict: keep both</Original>
-        <English>Conflict: keep both</English>
-        <French>Conflit : garder les deux</French>
-      </Key>
-      <Key ID="STR_EEM_eden_EEM_MFBoth_tip">
-        <Original>Text: both edits one after the other. Image or sound: both files kept</Original>
-        <English>Text: both edits one after the other. Image or sound: both files kept</English>
-        <French>Texte : les deux modifications l'une après l'autre. Image ou son : les deux fichiers gardés</French>
-      </Key>
       <Key ID="STR_EEM_eden_EEM_MFMods">
         <Original>Get the missing mods</Original>
         <English>Get the missing mods</English>
@@ -558,25 +988,15 @@
         <English>Opens the Workshop page of each mod whose objects are missing on this PC (when the session knows its Workshop id)</English>
         <French>Ouvre la page Workshop de chaque mod dont des objets manquent sur ce PC (quand la session connaît son identifiant Workshop)</French>
       </Key>
-      <Key ID="STR_EEM_eden_EEM_MFOurs">
-        <Original>Conflict: keep the first version</Original>
-        <English>Conflict: keep the first version</English>
-        <French>Conflit : garder la première version</French>
-      </Key>
-      <Key ID="STR_EEM_eden_EEM_MFOurs_tip">
-        <Original>For the first conflicted file: keep the version the session had first (git --ours)</Original>
-        <English>For the first conflicted file: keep the version the session had first (git --ours)</English>
-        <French>Pour le premier fichier en conflit : garder la version que la session avait d'abord (git --ours)</French>
-      </Key>
       <Key ID="STR_EEM_eden_EEM_MFSave">
         <Original>Save mission (starts file sync)</Original>
         <English>Save mission (starts file sync)</English>
-        <French>Sauver la mission (lance la synchro des fichiers)</French>
+        <French>Enregistrer la mission (lance la synchro des fichiers)</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MFSave_tip">
         <Original>Save the mission in Eden: a saved folder is needed before its files can sync</Original>
         <English>Save the mission in Eden: a saved folder is needed before its files can sync</English>
-        <French>Sauvegarder la mission dans Eden : un dossier sauvegardé est nécessaire pour synchroniser ses fichiers</French>
+        <French>Sauvegarder la mission dans Eden : un dossier sauvegardé est nécessaire pour synchroniser ses fichiers</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MFStatus">
         <Original>Mission files status</Original>
@@ -588,25 +1008,45 @@
         <English>Say what the mission file sync is doing (synced, waiting for a save, conflicts)</English>
         <French>Dire ce que fait la synchro des fichiers (synchronisé, attente d'une sauvegarde, conflits)</French>
       </Key>
-      <Key ID="STR_EEM_eden_EEM_MFTheirs">
+      <Key ID="STR_EEM_eden_EEM_MFileBoth">
+        <Original>Conflict: keep both</Original>
+        <English>Conflict: keep both</English>
+        <French>Conflit : garder les deux</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_MFileBoth_tip">
+        <Original>Text: both edits one after the other. Image or sound: both files kept</Original>
+        <English>Text: both edits one after the other. Image or sound: both files kept</English>
+        <French>Texte : les deux modifications l'une après l'autre. Image ou son : les deux fichiers gardés</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_MFileOurs">
+        <Original>Conflict: keep the first version</Original>
+        <English>Conflict: keep the first version</English>
+        <French>Conflit : garder la première version</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_MFileOurs_tip">
+        <Original>For the first conflicted file: keep the version the session had first (git --ours)</Original>
+        <English>For the first conflicted file: keep the version the session had first (git --ours)</English>
+        <French>Pour le premier fichier en conflit : garder la version que la session avait d'abord (git --ours)</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_MFileTheirs">
         <Original>Conflict: keep the second version</Original>
         <English>Conflict: keep the second version</English>
-        <French>Conflit : garder la deuxième version</French>
+        <French>Conflit : garder la deuxième version</French>
       </Key>
-      <Key ID="STR_EEM_eden_EEM_MFTheirs_tip">
+      <Key ID="STR_EEM_eden_EEM_MFileTheirs_tip">
         <Original>For the first conflicted file: keep the version that arrived second (git --theirs)</Original>
         <English>For the first conflicted file: keep the version that arrived second (git --theirs)</English>
-        <French>Pour le premier fichier en conflit : garder la version arrivée en second (git --theirs)</French>
+        <French>Pour le premier fichier en conflit : garder la version arrivée en second (git --theirs)</French>
       </Key>
-      <Key ID="STR_EEM_eden_EEM_MFToggle">
+      <Key ID="STR_EEM_eden_EEM_MFileToggle">
         <Original>Sync mission files on / off</Original>
         <English>Sync mission files on / off</English>
         <French>Synchro des fichiers oui / non</French>
       </Key>
-      <Key ID="STR_EEM_eden_EEM_MFToggle_tip">
+      <Key ID="STR_EEM_eden_EEM_MFileToggle_tip">
         <Original>Your setting: off = nothing of your mission folder is sent or written</Original>
         <English>Your setting: off = nothing of your mission folder is sent or written</English>
-        <French>Votre réglage : non = rien de votre dossier de mission n'est envoyé ni écrit</French>
+        <French>Votre réglage : non = rien de votre dossier de mission n'est envoyé ni écrit</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MFiles">
         <Original>Mission files</Original>
@@ -644,14 +1084,14 @@
         <French>Liste des versions</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MHistory_tip">
-        <Original>Open the Saves page: version, author and time (Ctrl+Shift+H)</Original>
-        <English>Open the Saves page: version, author and time (Ctrl+Shift+H)</English>
-        <French>Ouvrir l'onglet Versions : version, auteur et heure (Ctrl+Maj+H)</French>
+        <Original>Open Work &gt; Versions: version, author and time</Original>
+        <English>Open Work &gt; Versions: version, author and time</English>
+        <French>Ouvrir Travail &gt; Versions : version, auteur et heure</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MHost">
-        <Original>Host session with a title...</Original>
-        <English>Host session with a title...</English>
-        <French>Héberger avec un titre...</French>
+        <Original>Host a session with a title…</Original>
+        <English>Host a session with a title…</English>
+        <French>Héberger avec un titre…</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MHost_tip">
         <Original>Same, with a title shown in the sessions list</Original>
@@ -659,9 +1099,9 @@
         <French>Pareil, avec un titre affiché dans la liste des sessions</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MHostNow">
-        <Original>Host session</Original>
-        <English>Host session</English>
-        <French>Héberger</French>
+        <Original>Host a session</Original>
+        <English>Host a session</English>
+        <French>Héberger une session</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MHostNow_tip">
         <Original>Start a session (on this PC when not connected) and get an invite</Original>
@@ -676,17 +1116,7 @@
       <Key ID="STR_EEM_eden_EEM_MHowTo_tip">
         <Original>The four steps: host, share, join, edit together</Original>
         <English>The four steps: host, share, join, edit together</English>
-        <French>Les quatre étapes : héberger, partager, rejoindre, éditer ensemble</French>
-      </Key>
-      <Key ID="STR_EEM_eden_EEM_MInfo">
-        <Original>Copy diagnostics</Original>
-        <English>Copy diagnostics</English>
-        <French>Copier le diagnostic</French>
-      </Key>
-      <Key ID="STR_EEM_eden_EEM_MInfo_tip">
-        <Original>Put the version line on the clipboard</Original>
-        <English>Put the version line on the clipboard</English>
-        <French>Copier la ligne de version dans le presse-papiers</French>
+        <French>Les quatre étapes : héberger, partager, rejoindre, éditer ensemble</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MInvite">
         <Original>Copy invite</Original>
@@ -699,9 +1129,9 @@
         <French>Copier la ligne d'invitation (adresse du serveur et code) de cette session</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MJoinCode">
-        <Original>Join by invite...</Original>
-        <English>Join by invite...</English>
-        <French>Rejoindre par invitation...</French>
+        <Original>Join by invite…</Original>
+        <English>Join by invite…</English>
+        <French>Rejoindre par invitation…</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MJoinCode_tip">
         <Original>Paste the invite a host sent you (address and code), or just a code</Original>
@@ -753,6 +1183,16 @@
         <English>Version, author, licence</English>
         <French>Version, auteur, licence</French>
       </Key>
+      <Key ID="STR_EEM_eden_EEM_MMAddons">
+        <Original>Addons</Original>
+        <English>Addons</English>
+        <French>Addons…</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_MMAddons_tip">
+        <Original>The addons folder: what is in it, add one, check it again</Original>
+        <English>The addons folder: what is in it, add one, check it again</English>
+        <French>Le dossier des addons : son contenu, en ajouter un, le revérifier</French>
+      </Key>
       <Key ID="STR_EEM_eden_EEM_MMClose">
         <Original>Close</Original>
         <English>Close</English>
@@ -764,9 +1204,9 @@
         <French>Fermer cette fenêtre</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MMCmd">
-        <Original>Command line...</Original>
-        <English>Command line...</English>
-        <French>Commande...</French>
+        <Original>Command line…</Original>
+        <English>Command line…</English>
+        <French>Ligne de commande…</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MMCmd_tip">
         <Original>Type an EEM command (help lists them)</Original>
@@ -776,7 +1216,7 @@
       <Key ID="STR_EEM_eden_EEM_MMConnect">
         <Original>Connect</Original>
         <English>Connect</English>
-        <French>Connexion</French>
+        <French>Se connecter</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MMConnect_tip">
         <Original>Connect to the EEM server to list its sessions</Original>
@@ -796,17 +1236,17 @@
       <Key ID="STR_EEM_eden_EEM_MMHost">
         <Original>Host on terrain</Original>
         <English>Host on terrain</English>
-        <French>Héberger ici</French>
+        <French>Héberger sur ce terrain</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MMHost_tip">
-        <Original>Open Eden on the chosen terrain and host a new public session</Original>
-        <English>Open Eden on the chosen terrain and host a new public session</English>
-        <French>Ouvrir Eden sur le terrain choisi et héberger une nouvelle session publique</French>
+        <Original>Open Eden on the chosen terrain and host a new session (public or private, as picked in the Eden panel's Host card). Starts the server of this PC when none runs.</Original>
+        <English>Open Eden on the chosen terrain and host a new session (public or private, as picked in the Eden panel's Host card). Starts the server of this PC when none runs.</English>
+        <French>Ouvrir Eden sur le terrain choisi et héberger une nouvelle session (publique ou privée, selon la carte Héberger du panneau Eden). Lance le serveur de ce PC s'il n'y en a pas.</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MMJoin">
         <Original>Join selected</Original>
         <English>Join selected</English>
-        <French>Rejoindre choix</French>
+        <French>Rejoindre</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MMJoin_tip">
         <Original>Open Eden on the terrain of the highlighted session and join it</Original>
@@ -814,9 +1254,9 @@
         <French>Ouvrir Eden sur le terrain de la session sélectionnée et la rejoindre</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MMJoinCode">
-        <Original>Join by code...</Original>
-        <English>Join by code...</English>
-        <French>Par code...</French>
+        <Original>Join by code…</Original>
+        <English>Join by code…</English>
+        <French>Rejoindre par code…</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MMJoinCode_tip">
         <Original>Open Eden on the chosen terrain and join with an invite code</Original>
@@ -826,7 +1266,7 @@
       <Key ID="STR_EEM_eden_EEM_MMLang_tip">
         <Original>Language of the EEM interface: Auto follows the game. Click to change</Original>
         <English>Language of the EEM interface: Auto follows the game. Click to change</English>
-        <French>Langue de l'interface EEM : Auto suit le jeu. Cliquer pour changer</French>
+        <French>Langue de l'interface EEM : Auto suit le jeu. Cliquer pour changer</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MMRefresh">
         <Original>Refresh</Original>
@@ -841,7 +1281,7 @@
       <Key ID="STR_EEM_eden_EEM_MMRejoin">
         <Original>Rejoin last</Original>
         <English>Rejoin last</English>
-        <French>Rejoindre dernière</French>
+        <French>Revenir à la dernière</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MMRejoin_tip">
         <Original>Open Eden and join the session you were in last time</Original>
@@ -849,9 +1289,9 @@
         <French>Ouvrir Eden et rejoindre la session de la dernière fois</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MMServer">
-        <Original>Server...</Original>
-        <English>Server...</English>
-        <French>Serveur...</French>
+        <Original>Server…</Original>
+        <English>Server…</English>
+        <French>Serveur…</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MMServer_tip">
         <Original>Change the address of the EEM server</Original>
@@ -869,9 +1309,9 @@
         <French>EEM - Eden Editor Multiplayer</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MMWorldHead">
-        <Original>Terrain</Original>
-        <English>Terrain</English>
-        <French>Terrain</French>
+        <Original>Terrain (required)</Original>
+        <English>Terrain (required)</English>
+        <French>Terrain (obligatoire)</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MMapMem">
         <Original>Show members on map</Original>
@@ -889,9 +1329,9 @@
         <French>Fusionner ma copie</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MMergeMine_tip">
-        <Original>Merge into the copy you came from (Ctrl+Shift+M)</Original>
-        <English>Merge into the copy you came from (Ctrl+Shift+M)</English>
-        <French>Fusionner dans la copie d'origine (Ctrl+Maj+M)</French>
+        <Original>Merge into the copy you came from</Original>
+        <English>Merge into the copy you came from</English>
+        <French>Fusionner dans la copie d'origine</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MMine">
         <Original>Work on my own copy</Original>
@@ -899,14 +1339,14 @@
         <French>Travailler sur ma copie</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MMine_tip">
-        <Original>Create a copy named after you and switch to it (Ctrl+Shift+C)</Original>
-        <English>Create a copy named after you and switch to it (Ctrl+Shift+C)</English>
-        <French>Crée une copie à votre nom et y bascule (Ctrl+Maj+C)</French>
+        <Original>Create a copy named after you and switch to it</Original>
+        <English>Create a copy named after you and switch to it</English>
+        <French>Crée une copie à votre nom et y bascule</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MName">
-        <Original>My name...</Original>
-        <English>My name...</English>
-        <French>Mon nom...</French>
+        <Original>My name…</Original>
+        <English>My name…</English>
+        <French>Mon nom…</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MName_tip">
         <Original>Change the name others see</Original>
@@ -939,9 +1379,9 @@
         <French>Ping ici</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MPing_tip">
-        <Original>Place a temporary ping in your colour at the middle of the view (Alt+Q: at the cursor)</Original>
-        <English>Place a temporary ping in your colour at the middle of the view (Alt+Q: at the cursor)</English>
-        <French>Poser un ping temporaire à votre couleur au milieu de la vue (Alt+Q : au curseur)</French>
+        <Original>Place a temporary ping in your colour at the middle of the view (its keyboard shortcut: at the cursor)</Original>
+        <English>Place a temporary ping in your colour at the middle of the view (its keyboard shortcut: at the cursor)</English>
+        <French>Poser un ping temporaire à votre couleur au milieu de la vue (son raccourci clavier : au curseur)</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MPingSnd">
         <Original>Ping sound on / off</Original>
@@ -984,24 +1424,14 @@
         <French>Rejoindre la session où vous étiez, sur le même serveur. Sans mot de passe tant que ce jeu garde son jeton de reprise</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MReport">
-        <Original>Report a problem...</Original>
-        <English>Report a problem...</English>
-        <French>Signaler un problème...</French>
+        <Original>Create a problem report…</Original>
+        <English>Create a problem report…</English>
+        <French>Créer un rapport de problème…</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MReport_tip">
-        <Original>Collect the Arma and EEM logs into one zip (secrets masked) and show it in Explorer</Original>
-        <English>Collect the Arma and EEM logs into one zip (secrets masked) and show it in Explorer</English>
-        <French>Rassembler les journaux d'Arma et d'EEM dans un zip (secrets masqués) et l'afficher dans l'Explorateur</French>
-      </Key>
-      <Key ID="STR_EEM_eden_EEM_MReportD">
-        <Original>Report a problem with crash dumps...</Original>
-        <English>Report a problem with crash dumps...</English>
-        <French>Signaler un problème avec les dumps...</French>
-      </Key>
-      <Key ID="STR_EEM_eden_EEM_MReportD_tip">
-        <Original>Same, and add the crash dumps of the last 24 hours (large, they cannot be masked)</Original>
-        <English>Same, and add the crash dumps of the last 24 hours (large, they cannot be masked)</English>
-        <French>Pareil, avec les dumps de plantage des dernières 24 heures (gros, ils ne peuvent pas être masqués)</French>
+        <Original>Collects the Arma and EEM logs into one zip to send when something goes wrong</Original>
+        <English>Collects the Arma and EEM logs into one zip to send when something goes wrong</English>
+        <French>Rassemble les journaux d'Arma et d'EEM dans un zip à envoyer quand quelque chose ne va pas</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MRestore">
         <Original>Restore selected version</Original>
@@ -1014,9 +1444,9 @@
         <French>Remplacer cette mission par la version sélectionnée</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MResync">
-        <Original>Resync from server</Original>
-        <English>Resync from server</English>
-        <French>Resynchroniser depuis le serveur</French>
+        <Original>Repair from the server</Original>
+        <English>Repair from the server</English>
+        <French>Réparer depuis le serveur</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MResync_tip">
         <Original>Repair what differs from the server</Original>
@@ -1029,14 +1459,14 @@
         <French>Enregistrer une version</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MSaveNow_tip">
-        <Original>Save a version of the mission on the server (Ctrl+Shift+B)</Original>
-        <English>Save a version of the mission on the server (Ctrl+Shift+B)</English>
-        <French>Enregistrer une version de la mission sur le serveur (Ctrl+Maj+B)</French>
+        <Original>Save a version of the mission on the server</Original>
+        <English>Save a version of the mission on the server</English>
+        <French>Enregistrer une version de la mission sur le serveur</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MSaveVer">
-        <Original>Save a version with a name...</Original>
-        <English>Save a version with a name...</English>
-        <French>Enregistrer une version nommée...</French>
+        <Original>Save a version with a name…</Original>
+        <English>Save a version with a name…</English>
+        <French>Enregistrer une version nommée…</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MSaveVer_tip">
         <Original>Save a version and give it a name</Original>
@@ -1054,9 +1484,9 @@
         <French>Versions, enregistrement auto, sur le disque</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MServer">
-        <Original>Server...</Original>
-        <English>Server...</English>
-        <French>Serveur...</French>
+        <Original>Server…</Original>
+        <English>Server…</English>
+        <French>Serveur…</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MServer_tip">
         <Original>Change the server address</Original>
@@ -1084,24 +1514,24 @@
         <French>Afficher les sessions publiques</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MSetPage">
-        <Original>Settings page</Original>
-        <English>Settings page</English>
-        <French>Onglet Réglages</French>
+        <Original>Open settings</Original>
+        <English>Open settings</English>
+        <French>Ouvrir les réglages</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MSetPage_tip">
-        <Original>Open the Setup page</Original>
-        <English>Open the Setup page</English>
+        <Original>Open the Settings page</Original>
+        <English>Open the Settings page</English>
         <French>Ouvrir l'onglet Réglages</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MSyncMission">
-        <Original>Sync mission</Original>
-        <English>Sync mission</English>
-        <French>Partager la mission</French>
+        <Original>Use this mission for everyone</Original>
+        <English>Use this mission for everyone</English>
+        <French>Prendre cette mission pour tous</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MSyncMission_tip">
         <Original>After a mission New / Load in a session: make this mission the session mission</Original>
         <English>After a mission New / Load in a session: make this mission the session mission</English>
-        <French>Après Nouvelle / Ouvrir mission pendant une session : faire de cette mission celle de la session</French>
+        <French>Après Nouvelle / Ouvrir mission pendant une session : faire de cette mission celle de la session</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MToasts">
         <Original>Notifications on / off</Original>
@@ -1119,9 +1549,9 @@
         <French>Afficher / masquer le panneau EEM</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MToggle_tip">
-        <Original>Show or hide the compact EEM panel (Ctrl+Shift+E)</Original>
-        <English>Show or hide the compact EEM panel (Ctrl+Shift+E)</English>
-        <French>Afficher ou masquer le panneau compact EEM (Ctrl+Maj+E)</French>
+        <Original>Show or hide the compact EEM panel</Original>
+        <English>Show or hide the compact EEM panel</English>
+        <French>Afficher ou masquer le panneau compact EEM</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MUndo">
         <Original>Undo my last change</Original>
@@ -1134,8 +1564,8 @@
         <French>Envoyer l'inverse de votre dernière modification</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MVerify">
-        <Original>Verify sync</Original>
-        <English>Verify sync</English>
+        <Original>Check sync</Original>
+        <English>Check sync</English>
         <French>Vérifier la synchro</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_MVerify_tip">
@@ -1163,6 +1593,121 @@
         <English>List the people in the session with their colours and copies</English>
         <French>Lister les membres de la session avec leurs couleurs et leurs copies</French>
       </Key>
+      <Key ID="STR_EEM_eden_EEM_MergeApply">
+        <Original>Apply</Original>
+        <English>Apply</English>
+        <French>Appliquer</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_MergeApply_tip">
+        <Original>Merge again: each row keeps the side shown in front of it</Original>
+        <English>Merge again: each row keeps the side shown in front of it</English>
+        <French>Refusionner : chaque ligne garde le côté affiché devant elle</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_MergeRowMain">
+        <Original>Target</Original>
+        <English>Target</English>
+        <French>Cible</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_MergeRowMain_tip">
+        <Original>The selected conflict keeps the target's version. The other rows follow the choice per type</Original>
+        <English>The selected conflict keeps the target's version. The other rows follow the choice per type</English>
+        <French>Le conflit choisi garde la version de la cible. Les autres lignes suivent le choix par type</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_MergeRowMine">
+        <Original>Copy</Original>
+        <English>Copy</English>
+        <French>Copie</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_MergeRowMine_tip">
+        <Original>The selected conflict keeps the copy being merged. The other rows follow the choice per type</Original>
+        <English>The selected conflict keeps the copy being merged. The other rows follow the choice per type</English>
+        <French>Le conflit choisi garde la copie fusionnée. Les autres lignes suivent le choix par type</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_MfBoth">
+        <Original>Both</Original>
+        <English>Both</English>
+        <French>Les deux</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_MfBoth_tip">
+        <Original>File conflict: keep both, the other one renamed</Original>
+        <English>File conflict: keep both, the other one renamed</English>
+        <French>Conflit de fichiers : garder les deux, l'autre renommé</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_MfBring">
+        <Original>To bring another mission into the session: open it in Eden (Scenario, Open), then press Use the open mission.</Original>
+        <English>To bring another mission into the session: open it in Eden (Scenario, Open), then press Use the open mission.</English>
+        <French>Pour amener une autre mission dans la session : ouvrez-la dans Eden (Scénario, Ouvrir), puis Utiliser la mission ouverte.</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_MfOurs">
+        <Original>Mine</Original>
+        <English>Mine</English>
+        <French>Les miens</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_MfOurs_tip">
+        <Original>File conflict: the files of this PC win</Original>
+        <English>File conflict: the files of this PC win</English>
+        <French>Conflit de fichiers : ceux de ce PC gagnent</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_MfTheirs">
+        <Original>Session</Original>
+        <English>Session</English>
+        <French>Session</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_MfTheirs_tip">
+        <Original>File conflict: the session files win</Original>
+        <English>File conflict: the session files win</English>
+        <French>Conflit de fichiers : ceux de la session gagnent</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_MfToggle">
+        <Original>Pause or resume file sync</Original>
+        <English>Pause or resume file sync</English>
+        <French>Suspendre ou reprendre</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_MfToggle_tip">
+        <Original>Stops or restarts the sync of the mission folder files</Original>
+        <English>Stops or restarts the sync of the mission folder files</English>
+        <French>Arrête ou relance la synchro des fichiers du dossier de mission</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_MfUse">
+        <Original>Use the open mission</Original>
+        <English>Use the open mission</English>
+        <French>Utiliser la mission ouverte</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_MfUse_tip">
+        <Original>The mission open in Eden becomes the session mission for everyone</Original>
+        <English>The mission open in Eden becomes the session mission for everyone</English>
+        <French>La mission ouverte dans Eden devient celle de la session pour tous</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_NotOk">
+        <Original>OK</Original>
+        <English>OK</English>
+        <French>D’accord</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_NotOk_tip">
+        <Original>Close this notice (Enter or Escape also do); it is not shown again</Original>
+        <English>Close this notice (Enter or Escape also do); it is not shown again</English>
+        <French>Ferme cet avis (Entrée ou Échap aussi) ; il ne revient pas</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_NotText">
+        <Original>EEM is free software under the GNU GPL v3: no warranty; you may use, study, share and modify it under that licence.</Original>
+        <English>EEM is free software under the GNU GPL v3: no warranty; you may use, study, share and modify it under that licence.</English>
+        <French>EEM est un logiciel libre sous GNU GPL v3 : sans garantie ; vous pouvez l’utiliser, l’étudier, le partager et le modifier selon cette licence.</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_NotTitle">
+        <Original>EEM is free software</Original>
+        <English>EEM is free software</English>
+        <French>EEM est un logiciel libre</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_NotView">
+        <Original>View licence</Original>
+        <English>View licence</English>
+        <French>Voir la licence</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_NotView_tip">
+        <Original>The full text of the GNU General Public License v3</Original>
+        <English>The full text of the GNU General Public License v3</English>
+        <French>Le texte complet de la GNU General Public License v3</French>
+      </Key>
       <Key ID="STR_EEM_eden_EEM_PCancel">
         <Original>Cancel</Original>
         <English>Cancel</English>
@@ -1183,9 +1728,24 @@
         <English>Confirm</English>
         <French>Valider</French>
       </Key>
+      <Key ID="STR_EEM_eden_EEM_PeopleCount_tip">
+        <Original>People in the session, you included</Original>
+        <English>People in the session, you included</English>
+        <French>Personnes dans la session, vous compris</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_PeopleFollow">
+        <Original>Follow</Original>
+        <English>Follow</English>
+        <French>Suivre</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_PeopleFollow_tip">
+        <Original>Your camera follows the selected person until you move it</Original>
+        <English>Your camera follows the selected person until you move it</English>
+        <French>Votre caméra suit la personne choisie jusqu'à ce que vous la bougiez</French>
+      </Key>
       <Key ID="STR_EEM_eden_EEM_PeopleGoto">
-        <Original>Go to person</Original>
-        <English>Go to person</English>
+        <Original>Go to</Original>
+        <English>Go to</English>
         <French>Aller vers</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_PeopleGoto_tip">
@@ -1193,65 +1753,240 @@
         <English>Move the Eden camera to where the highlighted person is looking</English>
         <French>Placer la caméra Eden là où regarde la personne sélectionnée</French>
       </Key>
+      <Key ID="STR_EEM_eden_EEM_PeopleKick">
+        <Original>Remove from the session</Original>
+        <English>Remove from the session</English>
+        <French>Retirer de la session</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_PeopleKick_tip">
+        <Original>Host only: the selected person leaves the session</Original>
+        <English>Host only: the selected person leaves the session</English>
+        <French>Hôte seulement : la personne choisie quitte la session</French>
+      </Key>
       <Key ID="STR_EEM_eden_EEM_PeoplePing">
         <Original>Ping here</Original>
         <English>Ping here</English>
         <French>Ping ici</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_PeoplePing_tip">
-        <Original>Place a temporary ping in your colour at the middle of the view (Alt+Q or Shift+middle click: at the cursor). Everybody on your copy sees it for 8 s</Original>
-        <English>Place a temporary ping in your colour at the middle of the view (Alt+Q or Shift+middle click: at the cursor). Everybody on your copy sees it for 8 s</English>
-        <French>Poser un ping temporaire à votre couleur au milieu de la vue (Alt+Q ou Maj+clic milieu : au curseur). Visible 8 s par tous sur votre copie</French>
+        <Original>Place a temporary ping in your colour at the middle of the view (its keyboard shortcut or Shift+middle click: at the cursor). Everybody on your copy sees it for 8 s</Original>
+        <English>Place a temporary ping in your colour at the middle of the view (its keyboard shortcut or Shift+middle click: at the cursor). Everybody on your copy sees it for 8 s</English>
+        <French>Poser un ping temporaire à votre couleur au milieu de la vue (son raccourci clavier ou Maj+clic milieu : au curseur). Visible 8 s par tous sur votre copie</French>
       </Key>
-      <Key ID="STR_EEM_eden_EEM_QMerge">
-        <Original>Merge</Original>
-        <English>Merge</English>
-        <French>Fusion</French>
+      <Key ID="STR_EEM_eden_EEM_PeopleRole">
+        <Original>Editor / viewer</Original>
+        <English>Editor / viewer</English>
+        <French>Éditeur / lecteur</French>
       </Key>
-      <Key ID="STR_EEM_eden_EEM_QMerge_tip">
-        <Original>Merge my copy back into the branch I came from (main), with a conflict summary</Original>
-        <English>Merge my copy back into the branch I came from (main), with a conflict summary</English>
-        <French>Fusionner ma copie dans la branche d'origine (main), avec un résumé des conflits</French>
+      <Key ID="STR_EEM_eden_EEM_PeopleRole_tip">
+        <Original>Host only: switch the selected person between editor and viewer (asks first)</Original>
+        <English>Host only: switch the selected person between editor and viewer (asks first)</English>
+        <French>Hôte seulement : passe la personne choisie d'éditeur à lecteur ou l'inverse (demande d'abord)</French>
       </Key>
-      <Key ID="STR_EEM_eden_EEM_QMine">
-        <Original>Copy</Original>
-        <English>Copy</English>
-        <French>Copie</French>
+      <Key ID="STR_EEM_eden_EEM_PeopleUnban">
+        <Original>Let back in</Original>
+        <English>Let back in</English>
+        <French>Laisser revenir</French>
       </Key>
-      <Key ID="STR_EEM_eden_EEM_QMine_tip">
-        <Original>Work on my own copy: a branch named after you, switched to in one click</Original>
-        <English>Work on my own copy: a branch named after you, switched to in one click</English>
-        <French>Travailler sur ma copie : une branche à votre nom, ouverte en un clic</French>
+      <Key ID="STR_EEM_eden_EEM_PeopleUnban_tip">
+        <Original>Host or admin: lets a person who was removed join again before the 24 hours are over</Original>
+        <English>Host or admin: lets a person who was removed join again before the 24 hours are over</English>
+        <French>Hôte ou admin : laisse une personne retirée revenir avant la fin des 24 heures</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_QRedo">
-        <Original>Redo</Original>
-        <English>Redo</English>
-        <French>Rétab.</French>
+        <Original>Redo mine</Original>
+        <English>Redo mine</English>
+        <French>Rétablir</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_QRedo_tip">
-        <Original>Redo the change I just undid</Original>
-        <English>Redo the change I just undid</English>
-        <French>Rétablir la modification que je viens d'annuler</French>
-      </Key>
-      <Key ID="STR_EEM_eden_EEM_QSave">
-        <Original>Save</Original>
-        <English>Save</English>
-        <French>Sauver</French>
-      </Key>
-      <Key ID="STR_EEM_eden_EEM_QSave_tip">
-        <Original>Save a version of the mission now, for the whole session (Ctrl+Shift+B). Name it from the Saves page</Original>
-        <English>Save a version of the mission now, for the whole session (Ctrl+Shift+B). Name it from the Saves page</English>
-        <French>Enregistrer une version de la mission pour toute la session (Ctrl+Maj+B). Nommez-la depuis l'onglet Versions</French>
+        <Original>Redo your own last undone change</Original>
+        <English>Redo your own last undone change</English>
+        <French>Rétablit votre dernière modification annulée</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_QUndo">
-        <Original>Undo</Original>
-        <English>Undo</English>
-        <French>Annul.</French>
+        <Original>Undo mine</Original>
+        <English>Undo mine</English>
+        <French>Annuler</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_QUndo_tip">
-        <Original>Undo my last change (everybody sees it)</Original>
-        <English>Undo my last change (everybody sees it)</English>
-        <French>Annuler ma dernière modification (tout le monde la voit)</French>
+        <Original>Undo your own last change, for everyone</Original>
+        <English>Undo your own last change, for everyone</English>
+        <French>Annule votre dernière modification, pour tous</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_RepBack">
+        <Original>« Help</Original>
+        <English>« Help</English>
+        <French>« Aide</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_RepBack_tip">
+        <Original>Back to Help</Original>
+        <English>Back to Help</English>
+        <French>Revenir à l'Aide</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_RepCopyPath">
+        <Original>Copy path</Original>
+        <English>Copy path</English>
+        <French>Copier le chemin</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_RepCopyPath_tip">
+        <Original>Copies where the zip is, to paste in a message</Original>
+        <English>Copies where the zip is, to paste in a message</English>
+        <French>Copie l'emplacement du zip, à coller dans un message</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_RepCreate">
+        <Original>Create the report</Original>
+        <English>Create the report</English>
+        <French>Créer le rapport</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_RepCreate_tip">
+        <Original>Collects all of the above into one zip in your EEM reports folder</Original>
+        <English>Collects all of the above into one zip in your EEM reports folder</English>
+        <French>Rassemble tout cela dans un zip, dans votre dossier des rapports EEM</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_RepDiag">
+        <Original>Copy diagnostic</Original>
+        <English>Copy diagnostic</English>
+        <French>Copier le diagnostic</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_RepDiag_tip">
+        <Original>Copies the versions, the server and the session on one line, for a quick question in a chat</Original>
+        <English>Copies the versions, the server and the session on one line, for a quick question in a chat</English>
+        <French>Copie sur une ligne les versions, le serveur et la session, pour une question rapide dans une discussion</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_RepDiscord">
+        <Original>Copy the Discord link</Original>
+        <English>Copy the Discord link</English>
+        <French>Copier le lien Discord</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_RepDiscord_tip">
+        <Original>Copies the address of the EEM Discord, where you can post the zip</Original>
+        <English>Copies the address of the EEM Discord, where you can post the zip</English>
+        <French>Copie l'adresse du Discord d'EEM, où vous pouvez déposer le zip</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_RepDumps">
+        <Original>Include crash dumps</Original>
+        <English>Include crash dumps</English>
+        <French>Inclure les fichiers de vidage</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_RepDumps_tip">
+        <Original>Adds the crash dumps of the last 24 hours. They are large and cannot be masked.</Original>
+        <English>Adds the crash dumps of the last 24 hours. They are large and cannot be masked.</English>
+        <French>Ajoute les fichiers de vidage (dumps) des plantages des dernières 24 heures. Ils sont lourds et ne peuvent pas être masqués.</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_RepDumpsNote">
+        <Original>Adds the crash dumps of the last 24 hours: a copy of Arma's memory, large and not masked.</Original>
+        <English>Adds the crash dumps of the last 24 hours: a copy of Arma's memory, large and not masked.</English>
+        <French>Ajoute les fichiers de vidage des dernières 24 heures : une copie de la mémoire d'Arma, lourde et non masquée.</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_RepHas">
+        <Original>It contains the Arma logs (.rpt), the EEM logs, the versions, the list of mods and the EEM settings. Passwords and tokens are masked.</Original>
+        <English>It contains the Arma logs (.rpt), the EEM logs, the versions, the list of mods and the EEM settings. Passwords and tokens are masked.</English>
+        <French>Il contient les journaux d'Arma (.rpt), ceux d'EEM, les versions, la liste des mods et les réglages d'EEM. Mots de passe et jetons sont masqués.</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_RepIntro">
+        <Original>Creates one zip to send when something goes wrong. Nothing is sent: you send the zip yourself.</Original>
+        <English>Creates one zip to send when something goes wrong. Nothing is sent: you send the zip yourself.</English>
+        <French>Crée un zip à envoyer quand quelque chose ne va pas. Rien n'est envoyé : c'est vous qui envoyez le zip.</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_RepIssue">
+        <Original>Copy the GitHub issues link</Original>
+        <English>Copy the GitHub issues link</English>
+        <French>Copier le lien des issues GitHub</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_RepIssue_tip">
+        <Original>Copies the address of the EEM GitHub issues, where you can attach the zip</Original>
+        <English>Copies the address of the EEM GitHub issues, where you can attach the zip</English>
+        <French>Copie l'adresse des issues GitHub d'EEM, où vous pouvez joindre le zip</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_RepMasked">
+        <Original>Masked in the zip: people's names, IP addresses, join codes and tokens. Nothing is sent: you send the zip yourself.</Original>
+        <English>Masked in the zip: people's names, IP addresses, join codes and tokens. Nothing is sent: you send the zip yourself.</English>
+        <French>Masqués dans le zip : les noms des personnes, les adresses IP, les codes pour rejoindre et les jetons. Rien n'est envoyé : c'est vous qui envoyez le zip.</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_RepMission">
+        <Original>Include the mission folder</Original>
+        <English>Include the mission folder</English>
+        <French>Inclure le dossier de la mission</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_RepMission_tip">
+        <Original>Adds the text files of the mission open in Eden (mission.sqm, scripts), masked like the logs, so the problem can be reproduced.</Original>
+        <English>Adds the text files of the mission open in Eden (mission.sqm, scripts), masked like the logs, so the problem can be reproduced.</English>
+        <French>Ajoute les fichiers texte de la mission ouverte dans Eden (mission.sqm, scripts), masqués comme les journaux, pour reproduire le problème.</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_RepMissionNote">
+        <Original>Adds the mission's text files (mission.sqm, scripts), masked like the logs. No images or sounds.</Original>
+        <English>Adds the mission's text files (mission.sqm, scripts), masked like the logs. No images or sounds.</English>
+        <French>Ajoute les fichiers texte de la mission (mission.sqm, scripts), masqués comme les journaux. Ni images ni sons.</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_RepNever">
+        <Original>It never contains your passwords, your files or your missions, except what you tick below.</Original>
+        <English>It never contains your passwords, your files or your missions, except what you tick below.</English>
+        <French>Il ne contient jamais vos mots de passe, vos fichiers ni vos missions, sauf ce que vous cochez ci-dessous.</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_RepOpen">
+        <Original>Open folder</Original>
+        <English>Open folder</English>
+        <French>Ouvrir le dossier</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_RepOpen_tip">
+        <Original>Shows the zip in Explorer</Original>
+        <English>Shows the zip in Explorer</English>
+        <French>Affiche le zip dans l'Explorateur</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_RepPerf">
+        <Original>Record 30 s of performance</Original>
+        <English>Record 30 s of performance</English>
+        <French>Mesurer 30 s de performances</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_RepPerf_tip">
+        <Original>Measures frame times for 30 seconds before the zip is made. Keep Eden open meanwhile.</Original>
+        <English>Measures frame times for 30 seconds before the zip is made. Keep Eden open meanwhile.</English>
+        <French>Mesure la durée des images pendant 30 secondes avant de créer le zip. Laissez Eden ouvert pendant ce temps.</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_RepPerfNote">
+        <Original>Records 30 s of frame times before the zip is made. Keep editing meanwhile.</Original>
+        <English>Records 30 s of frame times before the zip is made. Keep editing meanwhile.</English>
+        <French>Mesure la durée des images pendant 30 s avant de créer le zip. Continuez à éditer pendant ce temps.</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_RepSteam">
+        <Original>Copy the Steam discussion link</Original>
+        <English>Copy the Steam discussion link</English>
+        <French>Copier le lien de la discussion Steam</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_RepSteam_tip">
+        <Original>Copies the address of the bug discussion on the EEM Workshop page</Original>
+        <English>Copies the address of the bug discussion on the EEM Workshop page</English>
+        <French>Copie l'adresse de la discussion des bugs sur la page Workshop d'EEM</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SafetyBack">
+        <Original>Put back a safety copy</Original>
+        <English>Put back a safety copy</English>
+        <French>Remettre une copie de sécurité</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SafetyBack_tip">
+        <Original>Before a restore, a join or a switch replaces this Eden, EEM keeps a copy of it in your profile. This puts the newest one back, as new objects.</Original>
+        <English>Before a restore, a join or a switch replaces this Eden, EEM keeps a copy of it in your profile. This puts the newest one back, as new objects.</English>
+        <French>Avant qu'une restauration, un ralliement ou une bascule remplace cet Eden, EEM en garde une copie dans votre profil. Ceci remet la plus récente, en nouveaux objets.</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SafetyKeep">
+        <Original>Copy now</Original>
+        <English>Copy now</English>
+        <French>Copier maintenant</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SafetyKeep_tip">
+        <Original>Keep a safety copy of this Eden now, in the Arma profile. The oldest of the 5 goes</Original>
+        <English>Keep a safety copy of this Eden now, in the Arma profile. The oldest of the 5 goes</English>
+        <French>Garde maintenant une copie de sécurité de cet Eden, dans le profil Arma. La plus ancienne des 5 part</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SafetyRestore">
+        <Original>Put back…</Original>
+        <English>Put back…</English>
+        <French>Remettre…</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SafetyRestore_tip">
+        <Original>Put the selected copy back into this Eden as new objects, after a confirmation. Nothing in the scene is removed</Original>
+        <English>Put the selected copy back into this Eden as new objects, after a confirmation. Nothing in the scene is removed</English>
+        <French>Remet la copie choisie dans cet Eden en nouveaux objets, après confirmation. Rien n'est retiré de la scène</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SaveAuto_tip">
         <Original>Auto-save a version every N minutes while you host (off, 5, 10, 30). Click to change</Original>
@@ -1259,9 +1994,9 @@
         <French>Enregistrer une version toutes les N minutes quand vous hébergez (off, 5, 10, 30). Cliquer pour changer</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SaveBackup">
-        <Original>Backup</Original>
-        <English>Backup</English>
-        <French>Sauvegarde</French>
+        <Original>Back up now</Original>
+        <English>Back up now</English>
+        <French>Sauvegarder</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SaveBackup_tip">
         <Original>Keep a local copy of the session in your profile (last 5 are kept)</Original>
@@ -1271,12 +2006,12 @@
       <Key ID="STR_EEM_eden_EEM_SaveDisk">
         <Original>Save to disk</Original>
         <English>Save to disk</English>
-        <French>Sur le disque</French>
+        <French>Écrire sur disque</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SaveDisk_tip">
         <Original>Eden Save As with the name EEM_&lt;session&gt;_r&lt;version&gt; on the clipboard: a real mission folder with an .sqm</Original>
         <English>Eden Save As with the name EEM_&lt;session&gt;_r&lt;version&gt; on the clipboard: a real mission folder with an .sqm</English>
-        <French>Enregistrer sous d'Eden avec le nom EEM_&lt;session&gt;_r&lt;version&gt; dans le presse-papiers : un vrai dossier de mission avec un .sqm</French>
+        <French>Enregistrer sous d'Eden avec le nom EEM_&lt;session&gt;_r&lt;version&gt; dans le presse-papiers : un vrai dossier de mission avec un .sqm</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SaveExport">
         <Original>Export</Original>
@@ -1284,14 +2019,14 @@
         <French>Exporter</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SaveExport_tip">
-        <Original>Export the history (copies, versions, who changed what) to a file (Ctrl+Shift+X)</Original>
-        <English>Export the history (copies, versions, who changed what) to a file (Ctrl+Shift+X)</English>
-        <French>Exporter l'historique (copies, versions, qui a changé quoi) dans un fichier (Ctrl+Maj+X)</French>
+        <Original>Export the history (copies, versions, who changed what) to a file</Original>
+        <English>Export the history (copies, versions, who changed what) to a file</English>
+        <French>Exporter l'historique (copies, versions, qui a changé quoi) dans un fichier</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SaveFolder">
         <Original>Open folder</Original>
         <English>Open folder</English>
-        <French>Ouvrir dossier</French>
+        <French>Ouvrir le dossier</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SaveFolder_tip">
         <Original>Open the folder the exports are saved in</Original>
@@ -1299,29 +2034,19 @@
         <French>Ouvrir le dossier des exports</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SaveNamed">
-        <Original>Save as...</Original>
-        <English>Save as...</English>
-        <French>Nommer...</French>
+        <Original>Shared version…</Original>
+        <English>Shared version…</English>
+        <French>Version partagée…</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SaveNamed_tip">
-        <Original>Save a version and give it a name</Original>
-        <English>Save a version and give it a name</English>
-        <French>Enregistrer une version et lui donner un nom</French>
-      </Key>
-      <Key ID="STR_EEM_eden_EEM_SaveNew">
-        <Original>Save now</Original>
-        <English>Save now</English>
-        <French>Enregistrer</French>
-      </Key>
-      <Key ID="STR_EEM_eden_EEM_SaveNew_tip">
-        <Original>Save a version of the mission now (Ctrl+Shift+B)</Original>
-        <English>Save a version of the mission now (Ctrl+Shift+B)</English>
-        <French>Enregistrer une version de la mission maintenant (Ctrl+Maj+B)</French>
+        <Original>Keep the mission as it is now on the server, shared with everyone in the session, under a name you choose</Original>
+        <English>Keep the mission as it is now on the server, shared with everyone in the session, under a name you choose</English>
+        <French>Garde la mission telle quelle sur le serveur, partagée avec toute la session, sous le nom choisi</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SavePreview">
-        <Original>Preview</Original>
-        <English>Preview</English>
-        <French>Aperçu</French>
+        <Original>Compare</Original>
+        <English>Compare</English>
+        <French>Comparer</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SavePreview_tip">
         <Original>Show what Restore would change, without changing anything</Original>
@@ -1334,109 +2059,249 @@
         <French>Actualiser</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SaveRefresh_tip">
-        <Original>Ask the server for the list of versions</Original>
-        <English>Ask the server for the list of versions</English>
-        <French>Demander au serveur la liste des versions</French>
+        <Original>Ask the server for the list of versions again</Original>
+        <English>Ask the server for the list of versions again</English>
+        <French>Redemande la liste des versions au serveur</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SaveRestore">
-        <Original>Restore</Original>
-        <English>Restore</English>
-        <French>Restaurer</French>
+        <Original>Restore…</Original>
+        <English>Restore…</English>
+        <French>Restaurer…</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SaveRestore_tip">
         <Original>Replace this mission with the highlighted version (asks first)</Original>
         <English>Replace this mission with the highlighted version (asks first)</English>
         <French>Remplacer cette mission par la version sélectionnée (demande d'abord)</French>
       </Key>
-      <Key ID="STR_EEM_eden_EEM_SecAll">
-        <Original>ALL COPIES</Original>
-        <English>ALL COPIES</English>
-        <French>TOUTES LES COPIES</French>
+      <Key ID="STR_EEM_eden_EEM_SecAdCode">
+        <Original>Mod code in the session</Original>
+        <English>Mod code in the session</English>
+        <French>Code des mods en session</French>
       </Key>
-      <Key ID="STR_EEM_eden_EEM_SecAuto">
-        <Original>AUTO-SAVE AND FILES</Original>
-        <English>AUTO-SAVE AND FILES</English>
-        <French>AUTO ET FICHIERS</French>
+      <Key ID="STR_EEM_eden_EEM_SecAddr">
+        <Original>Addresses and code</Original>
+        <English>Addresses and code</English>
+        <French>Adresses et code</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SecAddr_tip">
+        <Original>Copy the code or one address: same PC, LAN or internet</Original>
+        <English>Copy the code or one address: same PC, LAN or internet</English>
+        <French>Copier le code ou une adresse : même PC, réseau local ou internet</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SecAll">
+        <Original>Copies and branches</Original>
+        <English>Copies and branches</English>
+        <French>Copies et branches</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SecAll_tip">
+        <Original>Work on your own copy, switch, merge</Original>
+        <English>Work on your own copy, switch, merge</English>
+        <French>Travailler sur sa copie, basculer, fusionner</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SecAllow">
+        <Original>Who may come in</Original>
+        <English>Who may come in</English>
+        <French>Qui peut entrer</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SecAllow_tip">
+        <Original>Host or admin: lock the session, or let in listed people only, and make invites</Original>
+        <English>Host or admin: lock the session, or let in listed people only, and make invites</English>
+        <French>Hôte ou admin : verrouiller la session, ou ne laisser entrer que les personnes de la liste, et créer des invitations</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SecCmd">
-        <Original>COMMAND LINE</Original>
-        <English>COMMAND LINE</English>
-        <French>LIGNE DE COMMANDE</French>
+        <Original>Command line</Original>
+        <English>Command line</English>
+        <French>Ligne de commande</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SecCmd_tip">
+        <Original>Type an EEM command (help lists them)</Original>
+        <English>Type an EEM command (help lists them)</English>
+        <French>Tapez une commande EEM (help les liste)</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SecCode">
+        <Original>Init and code fields</Original>
+        <English>Init and code fields</English>
+        <French>Champs init et code</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SecCode_tip">
+        <Original>Whether init and code fields of objects reach everyone</Original>
+        <English>Whether init and code fields of objects reach everyone</English>
+        <French>Si les champs init et code des objets arrivent chez tous</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SecConn">
-        <Original>CONNECTION</Original>
-        <English>CONNECTION</English>
-        <French>CONNEXION</French>
+        <Original>Connection</Original>
+        <English>Connection</English>
+        <French>Connexion</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SecConn_tip">
+        <Original>The server this game uses, and opening Eden at start</Original>
+        <English>The server this game uses, and opening Eden at start</English>
+        <French>Le serveur utilisé par ce jeu, et l'ouverture d'Eden au démarrage</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SecCpass">
+        <Original>Manage in the console</Original>
+        <English>Manage in the console</English>
+        <French>Gérer dans la console</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SecCpass_tip">
+        <Original>Host or admin: a link that opens the web console on this session, for you or a friend you trust</Original>
+        <English>Host or admin: a link that opens the web console on this session, for you or a friend you trust</English>
+        <French>Hôte ou admin : un lien qui ouvre la console web sur cette session, pour vous ou un ami de confiance</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SecDisplay">
-        <Original>DISPLAY</Original>
-        <English>DISPLAY</English>
-        <French>AFFICHAGE</French>
+        <Original>Display</Original>
+        <English>Display</English>
+        <French>Affichage</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SecDisplay_tip">
+        <Original>What you see of the other members</Original>
+        <English>What you see of the other members</English>
+        <French>Ce que vous voyez des autres membres</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SecEprefs">
+        <Original>Editor preferences</Original>
+        <English>Editor preferences</English>
+        <French>Préférences de l'éditeur</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SecEprefs_tip">
+        <Original>Share your grid steps, snapping and camera speeds, or take someone else's. Nothing changes until you accept, and you can always put yours back</Original>
+        <English>Share your grid steps, snapping and camera speeds, or take someone else's. Nothing changes until you accept, and you can always put yours back</English>
+        <French>Partagez vos pas de grille, aimantation et vitesses de caméra, ou prenez ceux d'un autre. Rien ne change avant que vous acceptiez, et vous pouvez toujours remettre les vôtres</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SecHelp">
-        <Original>HELP AND TOOLS</Original>
-        <English>HELP AND TOOLS</English>
-        <French>AIDE ET OUTILS</French>
+        <Original>Tools</Original>
+        <English>Tools</English>
+        <French>Outils</French>
       </Key>
-      <Key ID="STR_EEM_eden_EEM_SecHosting">
-        <Original>HOSTING</Original>
-        <English>HOSTING</English>
-        <French>HÉBERGEMENT</French>
+      <Key ID="STR_EEM_eden_EEM_SecHost">
+        <Original>Host a session</Original>
+        <English>Host a session</English>
+        <French>Héberger une session</French>
       </Key>
-      <Key ID="STR_EEM_eden_EEM_SecMine">
-        <Original>MY COPY</Original>
-        <English>MY COPY</English>
-        <French>MA COPIE</French>
+      <Key ID="STR_EEM_eden_EEM_SecHost_tip">
+        <Original>Choose where the session runs, then start it: the invite is copied for you</Original>
+        <English>Choose where the session runs, then start it: the invite is copied for you</English>
+        <French>Choisissez où tourne la session, puis lancez-la : l'invitation est copiée pour vous</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SecJoin">
+        <Original>Join a session</Original>
+        <English>Join a session</English>
+        <French>Rejoindre une session</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SecJoin_tip">
+        <Original>Paste the invite a friend sent you</Original>
+        <English>Paste the invite a friend sent you</English>
+        <French>Collez l'invitation qu'un ami vous a envoyée</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SecLeave">
+        <Original>Leave</Original>
+        <English>Leave</English>
+        <French>Quitter</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SecMerge">
+        <Original>Merge conflicts</Original>
+        <English>Merge conflicts</English>
+        <French>Conflits de fusion</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SecMerge_tip">
+        <Original>The last merge stopped: choose who wins</Original>
+        <English>The last merge stopped: choose who wins</English>
+        <French>La dernière fusion s'est arrêtée : choisissez qui gagne</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SecMission">
-        <Original>MISSION</Original>
-        <English>MISSION</English>
-        <French>MISSION</French>
+        <Original>Mission files</Original>
+        <English>Mission files</English>
+        <French>Fichiers de mission</French>
       </Key>
-      <Key ID="STR_EEM_eden_EEM_SecPeople">
-        <Original>MEMBERS</Original>
-        <English>MEMBERS</English>
-        <French>MEMBRES</French>
+      <Key ID="STR_EEM_eden_EEM_SecMission_tip">
+        <Original>The mission folder on each PC: save, conflicts, bring another mission</Original>
+        <English>The mission folder on each PC: save, conflicts, bring another mission</English>
+        <French>Le dossier de mission sur chaque PC : sauver, conflits, amener une autre mission</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SecPanel">
+        <Original>Panel width</Original>
+        <English>Panel width</English>
+        <French>Largeur du panneau</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SecPanel_tip">
+        <Original>How wide this panel is and which side it sits on</Original>
+        <English>How wide this panel is and which side it sits on</English>
+        <French>La largeur de ce panneau et son côté</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SecPublic">
+        <Original>Server and public list</Original>
+        <English>Server and public list</English>
+        <French>Serveur et liste publique</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SecPublic_tip">
+        <Original>The server address, connect, and the public sessions on it</Original>
+        <English>The server address, connect, and the public sessions on it</English>
+        <French>L'adresse du serveur, la connexion, et ses sessions publiques</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SecSafety">
+        <Original>Safety copies</Original>
+        <English>Safety copies</English>
+        <French>Copies de sécurité</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SecSafety_tip">
+        <Original>Copies EEM keeps on this PC before it replaces the mission. Only the 5 newest are kept</Original>
+        <English>Copies EEM keeps on this PC before it replaces the mission. Only the 5 newest are kept</English>
+        <French>Copies qu'EEM garde sur ce PC avant de remplacer la mission. Seules les 5 plus récentes sont gardées</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SecSaves">
-        <Original>VERSIONS</Original>
-        <English>VERSIONS</English>
-        <French>VERSIONS</French>
+        <Original>Versions</Original>
+        <English>Versions</English>
+        <French>Versions</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SecSaves_tip">
+        <Original>Saved versions of the session mission: restore or compare</Original>
+        <English>Saved versions of the session mission: restore or compare</English>
+        <French>Versions enregistrées de la mission de session : restaurer ou comparer</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SecSaving">
-        <Original>SAVING</Original>
-        <English>SAVING</English>
-        <French>SAUVEGARDE</French>
+        <Original>Saving</Original>
+        <English>Saving</English>
+        <French>Sauvegarde</French>
       </Key>
-      <Key ID="STR_EEM_eden_EEM_SecSession">
-        <Original>SESSION</Original>
-        <English>SESSION</English>
-        <French>SESSION</French>
+      <Key ID="STR_EEM_eden_EEM_SecSaving_tip">
+        <Original>Copies of the mission on this PC: the automatic copy, a .sqm, a backup, the history export</Original>
+        <English>Copies of the mission on this PC: the automatic copy, a .sqm, a backup, the history export</English>
+        <French>Copies de la mission sur ce PC : la copie automatique, un .sqm, une sauvegarde, l'export de l'historique</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SecShare">
-        <Original>SHARE</Original>
-        <English>SHARE</English>
-        <French>PARTAGER</French>
+        <Original>Invite</Original>
+        <English>Invite</English>
+        <French>Inviter</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SecShare_tip">
+        <Original>What to send to the people who join you</Original>
+        <English>What to send to the people who join you</English>
+        <French>Ce qu'il faut envoyer aux personnes qui vous rejoignent</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SecSync">
-        <Original>SYNC</Original>
-        <English>SYNC</English>
-        <French>SYNCHRO</French>
+        <Original>Sync</Original>
+        <English>Sync</English>
+        <French>Synchro</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SecSync_tip">
+        <Original>Whether changes flow, check and repair</Original>
+        <English>Whether changes flow, check and repair</English>
+        <French>Si les changements circulent, vérifier et réparer</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SecYou">
-        <Original>YOU</Original>
-        <English>YOU</English>
-        <French>VOUS</French>
+        <Original>You</Original>
+        <English>You</English>
+        <French>Vous</French>
       </Key>
-      <Key ID="STR_EEM_eden_EEM_SessAdv_tip">
-        <Original>Server address, connect to another server, public sessions</Original>
-        <English>Server address, connect to another server, public sessions</English>
-        <French>Adresse du serveur, connexion à un autre serveur, sessions publiques</French>
+      <Key ID="STR_EEM_eden_EEM_SecYou_tip">
+        <Original>Your name in the session and the language of EEM</Original>
+        <English>Your name in the session and the language of EEM</English>
+        <French>Votre nom dans la session et la langue d'EEM</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SessCheck">
         <Original>Check sync</Original>
         <English>Check sync</English>
-        <French>Vérifier la synchro</French>
+        <French>Vérifier</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SessCheck_tip">
         <Original>Who you see, the last presence received per member, the last operation sent and received. Printed to the log and put on the clipboard</Original>
@@ -1446,67 +2311,77 @@
       <Key ID="STR_EEM_eden_EEM_SessConnect">
         <Original>Connect</Original>
         <English>Connect</English>
-        <French>Connexion</French>
+        <French>Se connecter</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SessConnect_tip">
         <Original>Connect to the EEM server (listen mode)</Original>
         <English>Connect to the EEM server (listen mode)</English>
         <French>Se connecter au serveur EEM (mode écoute)</French>
       </Key>
-      <Key ID="STR_EEM_eden_EEM_SessCopyAddr">
-        <Original>Copy address</Original>
-        <English>Copy address</English>
-        <French>Copier adresse</French>
-      </Key>
-      <Key ID="STR_EEM_eden_EEM_SessCopyAddr_tip">
-        <Original>Copy only the server address (ws://...)</Original>
-        <English>Copy only the server address (ws://...)</English>
-        <French>Copie seulement l'adresse du serveur (ws://...)</French>
-      </Key>
       <Key ID="STR_EEM_eden_EEM_SessDisconnect">
         <Original>Disconnect</Original>
         <English>Disconnect</English>
-        <French>Déconnexion</French>
+        <French>Se déconnecter</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SessDisconnect_tip">
         <Original>Leave the server. Local objects stay; remote changes stop</Original>
         <English>Leave the server. Local objects stay; remote changes stop</English>
-        <French>Quitter le serveur. Les objets locaux restent ; les changements distants s'arrêtent</French>
+        <French>Quitter le serveur. Les objets locaux restent ; les changements distants s'arrêtent</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SessExport">
+        <Original>Export session</Original>
+        <English>Export session</English>
+        <French>Exporter la session</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SessExport_tip">
+        <Original>Saves the mission, then writes the whole session (versions, branches, who changed what) to one file</Original>
+        <English>Saves the mission, then writes the whole session (versions, branches, who changed what) to one file</English>
+        <French>Enregistre la mission, puis écrit toute la session (versions, branches, qui a changé quoi) dans un fichier</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SessHost">
-        <Original>Host session</Original>
-        <English>Host session</English>
-        <French>Héberger</French>
+        <Original>Start hosting</Original>
+        <English>Start hosting</English>
+        <French>Lancer la session</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SessHost_tip">
-        <Original>Start a session. Not connected: EEM starts the server bundled with the mod on this PC first</Original>
-        <English>Start a session. Not connected: EEM starts the server bundled with the mod on this PC first</English>
-        <French>Démarrer une session. Hors connexion : EEM lance d'abord sur ce PC le serveur fourni avec le mod</French>
+        <Original>Starts the server where you chose, creates the session and copies the invite</Original>
+        <English>Starts the server where you chose, creates the session and copies the invite</English>
+        <French>Démarre le serveur choisi, crée la session et copie l'invitation</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SessImport">
+        <Original>Import session</Original>
+        <English>Import session</English>
+        <French>Importer une session</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SessImport_tip">
+        <Original>Brings a session file back: shows what it holds and what it would change before anything is done</Original>
+        <English>Brings a session file back: shows what it holds and what it would change before anything is done</English>
+        <French>Reprend un fichier de session : montre ce qu'il contient et ce qu'il changerait avant de rien faire</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SessInvite">
-        <Original>Copy invite</Original>
-        <English>Copy invite</English>
-        <French>Inviter (copier)</French>
+        <Original>Copy the invite</Original>
+        <English>Copy the invite</English>
+        <French>Copier l'invitation</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SessInvite_tip">
         <Original>Copy one line with the server address and the code: your friends paste it in Join by invite</Original>
         <English>Copy one line with the server address and the code: your friends paste it in Join by invite</English>
-        <French>Copie une ligne avec l'adresse du serveur et le code : vos amis la collent dans Via invitation</French>
+        <French>Copie une ligne avec l'adresse du serveur et le code : vos amis la collent dans Via invitation</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SessJoinCode">
-        <Original>Join by invite</Original>
-        <English>Join by invite</English>
-        <French>Via invitation</French>
+        <Original>Paste an invite…</Original>
+        <English>Paste an invite…</English>
+        <French>Coller une invitation…</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SessJoinCode_tip">
-        <Original>Paste the invite a host sent you (address and code), or just a code</Original>
-        <English>Paste the invite a host sent you (address and code), or just a code</English>
-        <French>Collez l'invitation reçue de l'hôte (adresse et code), ou juste un code</French>
+        <Original>Paste the whole invite line (or just the code): EEM finds the server and joins</Original>
+        <English>Paste the whole invite line (or just the code): EEM finds the server and joins</English>
+        <French>Collez la ligne d'invitation entière (ou le code) : EEM trouve le serveur et rejoint</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SessJoinSel">
         <Original>Join selected</Original>
         <English>Join selected</English>
-        <French>Rejoindre choix</French>
+        <French>Rejoindre</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SessJoinSel_tip">
         <Original>Join the session highlighted in the list</Original>
@@ -1514,19 +2389,19 @@
         <French>Rejoindre la session sélectionnée dans la liste</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SessKeepMission">
-        <Original>Keep session's</Original>
-        <English>Keep session's</English>
-        <French>Garder session</French>
+        <Original>Keep the session mission</Original>
+        <English>Keep the session mission</English>
+        <French>Garder celle de la session</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SessKeepMission_tip">
         <Original>Keep the mission of the session; this one is not shared</Original>
         <English>Keep the mission of the session; this one is not shared</English>
-        <French>Garder la mission de la session ; celle-ci n'est pas partagée</French>
+        <French>Garder la mission de la session ; celle-ci n'est pas partagée</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SessLeave">
         <Original>Leave session</Original>
         <English>Leave session</English>
-        <French>Quitter session</French>
+        <French>Quitter la session</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SessLeave_tip">
         <Original>Leave the current session (a local backup is kept)</Original>
@@ -1534,29 +2409,49 @@
         <French>Quitter la session (une sauvegarde locale est gardée)</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SessList">
-        <Original>Refresh list</Original>
-        <English>Refresh list</English>
-        <French>Actualiser</French>
+        <Original>Refresh the list</Original>
+        <English>Refresh the list</English>
+        <French>Actualiser la liste</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SessList_tip">
         <Original>Ask the server for the public sessions</Original>
         <English>Ask the server for the public sessions</English>
         <French>Demander au serveur les sessions publiques</French>
       </Key>
+      <Key ID="STR_EEM_eden_EEM_SessRejoin">
+        <Original>Rejoin the last session</Original>
+        <English>Rejoin the last session</English>
+        <French>Revenir à la session</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SessRejoin_tip">
+        <Original>Back into the session this game was in</Original>
+        <English>Back into the session this game was in</English>
+        <French>Retour dans la session où était ce jeu</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SessRename">
+        <Original>Rename</Original>
+        <English>Rename</English>
+        <French>Renommer</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SessRename_tip">
+        <Original>Host or admin: change the session's name in the list; everyone sees the new name</Original>
+        <English>Host or admin: change the session's name in the list; everyone sees the new name</English>
+        <French>Hôte ou admin : change le nom de la session dans la liste ; tout le monde voit le nouveau nom</French>
+      </Key>
       <Key ID="STR_EEM_eden_EEM_SessSaveMission">
-        <Original>Save mission</Original>
-        <English>Save mission</English>
-        <French>Sauver mission</French>
+        <Original>Save on this PC</Original>
+        <English>Save on this PC</English>
+        <French>Enregistrer ici</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SessSaveMission_tip">
-        <Original>Save the mission in Eden: its folder is what lets the mission files (scripts, images, sounds) sync</Original>
-        <English>Save the mission in Eden: its folder is what lets the mission files (scripts, images, sounds) sync</English>
-        <French>Sauvegarder la mission dans Eden : son dossier permet de synchroniser ses fichiers (scripts, images, sons)</French>
+        <Original>Save the mission file on this PC (Eden's Save). In a session it goes to the session's own folder, never over a mission of yours</Original>
+        <English>Save the mission file on this PC (Eden's Save). In a session it goes to the session's own folder, never over a mission of yours</English>
+        <French>Enregistre le fichier de mission sur ce PC (Enregistrer d'Eden). En session, il va dans le dossier propre à la session, jamais par-dessus une de vos missions</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SessServer">
-        <Original>Server address...</Original>
-        <English>Server address...</English>
-        <French>Adresse du serveur...</French>
+        <Original>Server address…</Original>
+        <English>Server address…</English>
+        <French>Adresse du serveur…</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SessServer_tip">
         <Original>The address of the EEM server, ws://host:port. Empty = the server of this PC</Original>
@@ -1571,12 +2466,12 @@
       <Key ID="STR_EEM_eden_EEM_SessStay_tip">
         <Original>Stay here, work locally: you see the session (people, presence) but nothing is sent or applied</Original>
         <English>Stay here, work locally: you see the session (people, presence) but nothing is sent or applied</English>
-        <French>Rester ici, en local : vous voyez la session (membres, présence) mais rien n'est envoyé ni appliqué</French>
+        <French>Rester ici, en local : vous voyez la session (membres, présence) mais rien n'est envoyé ni appliqué</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SessSwitch">
-        <Original>Switch map</Original>
-        <English>Switch map</English>
-        <French>Changer carte</French>
+        <Original>Change terrain</Original>
+        <English>Change terrain</English>
+        <French>Changer de terrain</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SessSwitch_tip">
         <Original>Close Eden and reopen it on the terrain of the session</Original>
@@ -1584,14 +2479,19 @@
         <French>Fermer Eden et le rouvrir sur le terrain de la session</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SessSyncMission">
-        <Original>Sync mission</Original>
-        <English>Sync mission</English>
-        <French>Partager mission</French>
+        <Original>Use this mission for everyone</Original>
+        <English>Use this mission for everyone</English>
+        <French>Prendre cette mission pour tous</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SessSyncMission_tip">
         <Original>Make the mission open here the mission of the session</Original>
         <English>Make the mission open here the mission of the session</English>
         <French>Faire de la mission ouverte ici la mission de la session</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SessVisFlip_tip">
+        <Original>Switch the running session between public and private (host only)</Original>
+        <English>Switch the running session between public and private (host only)</English>
+        <French>Passer la session en cours de publique à privée, ou l'inverse (hôte seulement)</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SetAbout">
         <Original>About</Original>
@@ -1606,7 +2506,17 @@
       <Key ID="STR_EEM_eden_EEM_SetActive_tip">
         <Original>ON: others are drawn only while they edit or move. OFF (default): always visible</Original>
         <English>ON: others are drawn only while they edit or move. OFF (default): always visible</English>
-        <French>OUI : les autres ne sont dessinés que pendant qu'ils éditent ou bougent. NON (défaut) : toujours visibles</French>
+        <French>OUI : les autres ne sont dessinés que pendant qu'ils éditent ou bougent. NON (défaut) : toujours visibles</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SetAddons">
+        <Original>Mod compatibility…</Original>
+        <English>Mod compatibility…</English>
+        <French>Compatibilité des mods…</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SetAddons_tip">
+        <Original>The Eden mods loaded here, how EEM syncs each one, and the session's rule for mod code</Original>
+        <English>The Eden mods loaded here, how EEM syncs each one, and the session's rule for mod code</English>
+        <French>Les mods d'Eden chargés ici, comment EEM synchronise chacun, et la règle de la session pour leur code</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SetApp">
         <Original>Open EEM app</Original>
@@ -1616,7 +2526,7 @@
       <Key ID="STR_EEM_eden_EEM_SetApp_tip">
         <Original>Open the EEM desktop app (launcher). Not installed: its download page opens; everything also works from this panel</Original>
         <English>Open the EEM desktop app (launcher). Not installed: its download page opens; everything also works from this panel</English>
-        <French>Ouvrir l'app EEM (launcher). Pas installée : sa page de téléchargement s'ouvre ; tout marche aussi depuis ce panneau</French>
+        <French>Ouvrir l'app EEM (launcher). Pas installée : sa page de téléchargement s'ouvre ; tout marche aussi depuis ce panneau</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SetConsole">
         <Original>Web console</Original>
@@ -1629,39 +2539,54 @@
         <French>Ouvrir la console web EEM dans un navigateur</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SetCopy">
-        <Original>Sync check</Original>
-        <English>Sync check</English>
-        <French>Vérif. synchro</French>
+        <Original>Check sync</Original>
+        <English>Check sync</English>
+        <French>Vérifier la synchro</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SetCopy_tip">
         <Original>Who you see, the last presence received per member, the last operation sent and received. Printed to the log and put on the clipboard</Original>
         <English>Who you see, the last presence received per member, the last operation sent and received. Printed to the log and put on the clipboard</English>
         <French>Qui vous voyez, la dernière présence reçue par membre, la dernière opération envoyée et reçue. Écrit dans le journal et copié</French>
       </Key>
+      <Key ID="STR_EEM_eden_EEM_SetDebug">
+        <Original>Write debug lines to the log</Original>
+        <English>Write debug lines to the log</English>
+        <French>Écrire les lignes de débogage dans le journal</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SetDebug_tip">
+        <Original>More detail in the Arma .rpt and the EEM traffic log, for a problem report. Turn it off afterwards: it writes a lot.</Original>
+        <English>More detail in the Arma .rpt and the EEM traffic log, for a problem report. Turn it off afterwards: it writes a lot.</English>
+        <French>Plus de détails dans le .rpt d'Arma et le journal réseau d'EEM, pour un rapport de problème. Désactivez-le ensuite : il écrit beaucoup.</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SetDebugChk_tip">
+        <Original>Write debug lines to the log</Original>
+        <English>Write debug lines to the log</English>
+        <French>Écrire les lignes de débogage dans le journal</French>
+      </Key>
       <Key ID="STR_EEM_eden_EEM_SetEdenStart_tip">
         <Original>When the game starts, open the Eden editor by itself (also switchable on the main menu). Takes effect once per game start</Original>
         <English>When the game starts, open the Eden editor by itself (also switchable on the main menu). Takes effect once per game start</English>
         <French>Au démarrage du jeu, ouvrir l'éditeur Eden tout seul (réglable aussi au menu principal). Pris en compte une fois par démarrage</French>
       </Key>
-      <Key ID="STR_EEM_eden_EEM_SetHelp">
-        <Original>How it works</Original>
-        <English>How it works</English>
-        <French>Mode d'emploi</French>
+      <Key ID="STR_EEM_eden_EEM_SetKeys">
+        <Original>Keyboard shortcuts…</Original>
+        <English>Keyboard shortcuts…</English>
+        <French>Raccourcis clavier…</French>
       </Key>
-      <Key ID="STR_EEM_eden_EEM_SetHelp_tip">
-        <Original>Show the three steps on the Session page</Original>
-        <English>Show the three steps on the Session page</English>
-        <French>Afficher les trois étapes dans l'onglet Session</French>
+      <Key ID="STR_EEM_eden_EEM_SetKeys_tip">
+        <Original>Change or clear EEM's keyboard shortcuts</Original>
+        <English>Change or clear EEM's keyboard shortcuts</English>
+        <French>Changer ou effacer les raccourcis clavier d'EEM</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SetLang_tip">
         <Original>Language of the EEM interface: Auto follows the game. Click to change; applied at once and saved in your profile</Original>
         <English>Language of the EEM interface: Auto follows the game. Click to change; applied at once and saved in your profile</English>
-        <French>Langue de l'interface EEM : Auto suit le jeu. Cliquer pour changer ; appliqué tout de suite et gardé dans votre profil</French>
+        <French>Langue de l'interface EEM : Auto suit le jeu. Cliquer pour changer ; appliqué tout de suite et gardé dans votre profil</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SetLocalCopy_tip">
         <Original>Keep a copy of the session's mission on this PC (mission.sqm, saved by Eden every few minutes, on every version and when you leave). Click to change: off, 2, 5 or 10 minutes.</Original>
         <English>Keep a copy of the session's mission on this PC (mission.sqm, saved by Eden every few minutes, on every version and when you leave). Click to change: off, 2, 5 or 10 minutes.</English>
-        <French>Garder une copie de la mission de la session sur ce PC (mission.sqm, enregistrée par Eden toutes les quelques minutes, à chaque version et quand vous quittez). Cliquez pour changer : non, 2, 5 ou 10 minutes.</French>
+        <French>Garder une copie de la mission de la session sur ce PC (mission.sqm, enregistrée par Eden toutes les quelques minutes, à chaque version et quand vous quittez). Cliquez pour changer : non, 2, 5 ou 10 minutes.</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SetMapMem_tip">
         <Original>Draw the other members (arrow, name, selection) on the Eden 2D map</Original>
@@ -1669,9 +2594,9 @@
         <French>Dessiner les autres membres (flèche, nom, sélection) sur la carte 2D d'Eden</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SetName">
-        <Original>My name...</Original>
-        <English>My name...</English>
-        <French>Mon nom...</French>
+        <Original>My name…</Original>
+        <English>My name…</English>
+        <French>Mon nom…</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SetName_tip">
         <Original>The name other people see</Original>
@@ -1689,39 +2614,214 @@
         <French>Jouer un son discret quand quelqu'un pose un ping</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SetReport">
-        <Original>Report problem</Original>
-        <English>Report problem</English>
-        <French>Signaler</French>
+        <Original>Create a problem report…</Original>
+        <English>Create a problem report…</English>
+        <French>Créer un rapport de problème…</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SetReport_tip">
-        <Original>Collect the Arma and EEM logs into one zip (secrets masked) and show it in Explorer. Send that zip when something breaks</Original>
-        <English>Collect the Arma and EEM logs into one zip (secrets masked) and show it in Explorer. Send that zip when something breaks</English>
-        <French>Rassembler les journaux d'Arma et d'EEM dans un zip (secrets masqués) et l'afficher dans l'Explorateur. Envoyez ce zip quand quelque chose casse</French>
+        <Original>Collects the Arma and EEM logs into one zip to send when something goes wrong</Original>
+        <English>Collects the Arma and EEM logs into one zip to send when something goes wrong</English>
+        <French>Rassemble les journaux d'Arma et d'EEM dans un zip à envoyer quand quelque chose ne va pas</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SetServer">
-        <Original>Server...</Original>
-        <English>Server...</English>
-        <French>Serveur...</French>
+        <Original>Server…</Original>
+        <English>Server…</English>
+        <French>Serveur…</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_SetServer_tip">
         <Original>Address of the EEM server</Original>
         <English>Address of the EEM server</English>
         <French>Adresse du serveur EEM</French>
       </Key>
+      <Key ID="STR_EEM_eden_EEM_SetSetup">
+        <Original>First-start setup…</Original>
+        <English>First-start setup…</English>
+        <French>Configuration de départ…</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SetSetup_tip">
+        <Original>Run the first-start setup again</Original>
+        <English>Run the first-start setup again</English>
+        <French>Relancer la configuration de départ</French>
+      </Key>
       <Key ID="STR_EEM_eden_EEM_SetSide_tip">
         <Original>Dock the panel on the left or on the right of the 3D view</Original>
         <English>Dock the panel on the left or on the right of the 3D view</English>
         <French>Placer le panneau à gauche ou à droite de la vue 3D</French>
       </Key>
+      <Key ID="STR_EEM_eden_EEM_SetSupport">
+        <Original>Support EEM (Ko-fi)</Original>
+        <English>Support EEM (Ko-fi)</English>
+        <French>Soutenir EEM (Ko-fi)</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SetSupport_tip">
+        <Original>Copies ko-fi.com/freeproject to the clipboard. EEM stays free; support is optional.</Original>
+        <English>Copies ko-fi.com/freeproject to the clipboard. EEM stays free; support is optional.</English>
+        <French>Copie ko-fi.com/freeproject dans le presse-papiers. EEM reste gratuit ; le soutien est facultatif.</French>
+      </Key>
       <Key ID="STR_EEM_eden_EEM_SetToasts_tip">
         <Original>Notifications such as: Alice moved 3 objects</Original>
         <English>Notifications such as: Alice moved 3 objects</English>
-        <French>Notifications du type : Alice a déplacé 3 objets</French>
+        <French>Notifications du type : Alice a déplacé 3 objets</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SetUnsynced_tip">
+        <Original>A chat line when one of your changes is not shared with the others</Original>
+        <English>A chat line when one of your changes is not shared with the others</English>
+        <French>Une ligne dans le chat quand une de vos modifications n'est pas partagée</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SetW0">
+        <Original>Compact</Original>
+        <English>Compact</English>
+        <French>Étroit</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SetW0_tip">
+        <Original>As wide as Eden's own panels</Original>
+        <English>As wide as Eden's own panels</English>
+        <French>Aussi large que les panneaux d'Eden</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SetW1">
+        <Original>Normal</Original>
+        <English>Normal</English>
+        <French>Moyen</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SetW1_tip">
+        <Original>A little wider than Eden's panels (default)</Original>
+        <English>A little wider than Eden's panels (default)</English>
+        <French>Un peu plus large que les panneaux d'Eden (défaut)</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SetW2">
+        <Original>Wide</Original>
+        <English>Wide</English>
+        <French>Large</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SetW2_tip">
+        <Original>Wide, for large or ultrawide screens</Original>
+        <English>Wide, for large or ultrawide screens</English>
+        <French>Large, pour les grands écrans ou les écrans ultra-larges</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_StatusWord">
         <Original>Offline</Original>
         <English>Offline</English>
         <French>Hors ligne</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SuCode">
+        <Original>Init and code</Original>
+        <English>Init and code</English>
+        <French>Init et code</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SuCodeWhy">
+        <Original>When you host. Public: off is recommended, because code from other members runs on every PC when the mission is played.</Original>
+        <English>When you host. Public: off is recommended, because code from other members runs on every PC when the mission is played.</English>
+        <French>Quand vous hébergez. Public : non conseillé, car le code des autres membres s'exécute sur chaque PC quand la mission est jouée.</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SuCopy">
+        <Original>Copy on this PC</Original>
+        <English>Copy on this PC</English>
+        <French>Copie sur ce PC</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SuGo">
+        <Original>Continue</Original>
+        <English>Continue</English>
+        <French>Continuer</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SuGo_tip">
+        <Original>Save these choices and start</Original>
+        <English>Save these choices and start</English>
+        <French>Garder ces choix et commencer</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SuIntro">
+        <Original>Recommended values are selected. You can change all of this later in Settings.</Original>
+        <English>Recommended values are selected. You can change all of this later in Settings.</English>
+        <French>Les valeurs conseillées sont choisies. Tout se change plus tard dans Réglages.</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SuLang">
+        <Original>Language</Original>
+        <English>Language</English>
+        <French>Langue</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SuLangPick_tip">
+        <Original>Click for the next language. A partial translation shows its percentage; English fills the rest.</Original>
+        <English>Click for the next language. A partial translation shows its percentage; English fills the rest.</English>
+        <French>Cliquez pour la langue suivante. Une traduction partielle affiche son pourcentage ; l'anglais complète le reste.</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SuLangWhy">
+        <Original>Auto follows the language of the game.</Original>
+        <English>Auto follows the language of the game.</English>
+        <French>Auto suit la langue du jeu.</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SuLeft">
+        <Original>Left</Original>
+        <English>Left</English>
+        <French>Gauche</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SuName">
+        <Original>Your name</Original>
+        <English>Your name</English>
+        <French>Votre nom</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SuNameWhy">
+        <Original>Shown to the others in a session.</Original>
+        <English>Shown to the others in a session.</English>
+        <French>Affiché aux autres dans une session.</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SuPanel">
+        <Original>Panel</Original>
+        <English>Panel</English>
+        <French>Panneau</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SuPanelWhy">
+        <Original>Where the panel docks, and how wide it is.</Original>
+        <English>Where the panel docks, and how wide it is.</English>
+        <French>Où se place le panneau, et sa largeur.</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SuPriv">
+        <Original>Private sessions</Original>
+        <English>Private sessions</English>
+        <French>Sessions privées</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SuPrivOff">
+        <Original>Off</Original>
+        <English>Off</English>
+        <French>Non</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SuPrivOn">
+        <Original>On</Original>
+        <English>On</English>
+        <French>Oui</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SuPub">
+        <Original>Public sessions</Original>
+        <English>Public sessions</English>
+        <French>Sessions publiques</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SuPubOff">
+        <Original>Off</Original>
+        <English>Off</English>
+        <French>Non</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SuPubOn">
+        <Original>On</Original>
+        <English>On</English>
+        <French>Oui</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SuRight">
+        <Original>Right</Original>
+        <English>Right</English>
+        <French>Droite</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SuTitle">
+        <Original>Set up EEM</Original>
+        <English>Set up EEM</English>
+        <French>Configurer EEM</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SyncRepair">
+        <Original>Repair</Original>
+        <English>Repair</English>
+        <French>Réparer</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_SyncRepair_tip">
+        <Original>Asks the server for the session state and fixes what differs here</Original>
+        <English>Asks the server for the session state and fixes what differs here</English>
+        <French>Redemande l'état de la session au serveur et corrige ce qui diffère ici</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_Tab0">
         <Original>Session</Original>
@@ -1729,9 +2829,9 @@
         <French>Session</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_Tab0_tip">
-        <Original>Session: host, join, share</Original>
-        <English>Session: host, join, share</English>
-        <French>Session : héberger, rejoindre, partager</French>
+        <Original>Session: host, join, invite, hosting, leave</Original>
+        <English>Session: host, join, invite, hosting, leave</English>
+        <French>Session : héberger, rejoindre, inviter, hébergement, quitter</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_Tab1">
         <Original>People</Original>
@@ -1739,29 +2839,24 @@
         <French>Membres</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_Tab1_tip">
-        <Original>Who is here</Original>
-        <English>Who is here</English>
-        <French>Qui est là</French>
+        <Original>People: who is here, go to, follow, roles</Original>
+        <English>People: who is here, go to, follow, roles</English>
+        <French>Membres : qui est là, aller vers, suivre, rôles</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_Tab2">
-        <Original>Copies</Original>
-        <English>Copies</English>
-        <French>Copies</French>
+        <Original>Work</Original>
+        <English>Work</English>
+        <French>Travail</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_Tab2_tip">
-        <Original>Branches: work on a copy, merge it back</Original>
-        <English>Branches: work on a copy, merge it back</English>
-        <French>Branches : travailler sur une copie, la fusionner</French>
-      </Key>
-      <Key ID="STR_EEM_eden_EEM_Tab3">
-        <Original>Saves</Original>
-        <English>Saves</English>
-        <French>Versions</French>
+        <Original>Work: versions, copies and merge, mission files, sync</Original>
+        <English>Work: versions, copies and merge, mission files, sync</English>
+        <French>Travail : versions, copies et fusion, fichiers de mission, synchro</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_Tab3_tip">
-        <Original>Saved versions</Original>
-        <English>Saved versions</English>
-        <French>Versions enregistrées</French>
+        <Original>Help: the steps and the tools</Original>
+        <English>Help: the steps and the tools</English>
+        <French>Aide : les étapes et les outils</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_Tab4">
         <Original>Settings</Original>
@@ -1769,9 +2864,9 @@
         <French>Réglages</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_Tab4_tip">
-        <Original>Language, display, name, tools</Original>
-        <English>Language, display, name, tools</English>
-        <French>Langue, affichage, nom, outils</French>
+        <Original>Settings: language, name, panel width and side, display</Original>
+        <English>Settings: language, name, panel width and side, display</English>
+        <French>Réglages : langue, nom, largeur et côté du panneau, affichage</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_ToolbarApp_tip">
         <Original>Open the EEM desktop app</Original>
@@ -1789,14 +2884,174 @@
         <French>Travailler sur ma propre copie (branche à mon nom)</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_ToolbarOpen_tip">
-        <Original>Show or hide the EEM panel (Ctrl+Shift+E)</Original>
-        <English>Show or hide the EEM panel (Ctrl+Shift+E)</English>
-        <French>Afficher ou masquer le panneau EEM (Ctrl+Maj+E)</French>
+        <Original>Show or hide the EEM panel</Original>
+        <English>Show or hide the EEM panel</English>
+        <French>Afficher ou masquer le panneau EEM</French>
       </Key>
       <Key ID="STR_EEM_eden_EEM_Top_tip">
         <Original>Eden Multiplayer</Original>
         <English>Eden Multiplayer</English>
         <French>Eden Multiplayer</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_UnAct_tip">
+        <Original>Does what the line above suggests</Original>
+        <English>Does what the line above suggests</English>
+        <French>Fait ce que propose la ligne au-dessus</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_UnBack">
+        <Original>« Work</Original>
+        <English>« Work</English>
+        <French>« Travail</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_UnBack_tip">
+        <Original>Back to the Work tab</Original>
+        <English>Back to the Work tab</English>
+        <French>Retour à l'onglet Travail</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_UnClear">
+        <Original>Clear all</Original>
+        <English>Clear all</English>
+        <French>Tout effacer</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_UnClear_tip">
+        <Original>Empty the list. A change that is still not shared comes back at its next edit.</Original>
+        <English>Empty the list. A change that is still not shared comes back at its next edit.</English>
+        <French>Vide la liste. Une modification toujours non partagée revient à sa prochaine édition.</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_UnDismiss">
+        <Original>Dismiss</Original>
+        <English>Dismiss</English>
+        <French>Retirer</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_UnDismiss_tip">
+        <Original>Remove this row from the list. The change itself stays as it is.</Original>
+        <English>Remove this row from the list. The change itself stays as it is.</English>
+        <French>Retire cette ligne de la liste. La modification elle-même ne change pas.</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_UnEmpty">
+        <Original>Everything you changed is shared.</Original>
+        <English>Everything you changed is shared.</English>
+        <French>Tout ce que vous avez modifié est partagé.</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_UnIntro">
+        <Original>Changes the others do not get, newest first. Select one to see why.</Original>
+        <English>Changes the others do not get, newest first. Select one to see why.</English>
+        <French>Ce que les autres ne reçoivent pas, le plus récent d'abord. Choisissez une ligne pour voir pourquoi.</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_UnLb_tip">
+        <Original>Select a row to see why it is not shared; an object row also selects it in Eden</Original>
+        <English>Select a row to see why it is not shared; an object row also selects it in Eden</English>
+        <French>Choisissez une ligne pour voir pourquoi elle n'est pas partagée ; une ligne d'objet le sélectionne aussi dans Eden</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_WorkOff">
+        <Original>Versions, copies and mission files live in a session. Host or join one first (Session tab).</Original>
+        <English>Versions, copies and mission files live in a session. Host or join one first (Session tab).</English>
+        <French>Versions, copies et fichiers de mission vivent dans une session. Hébergez ou rejoignez-en une d'abord (onglet Session).</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_WorkUnsynced">
+        <Original>Not shared</Original>
+        <English>Not shared</English>
+        <French>Non partagé</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_WorkUnsynced_tip">
+        <Original>Changes the other editors do not get, and why</Original>
+        <English>Changes the other editors do not get, and why</English>
+        <French>Les modifications que les autres éditeurs ne reçoivent pas, et pourquoi</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_XAdd">
+        <Original>Add from this path</Original>
+        <English>Add from this path</English>
+        <French>Ajouter ce chemin</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_XAdd_tip">
+        <Original>Paste the full path of a mod folder or a .zip (for example C:\Downloads\@MyAddon.zip). It is copied into the addons folder, never downloaded</Original>
+        <English>Paste the full path of a mod folder or a .zip (for example C:\Downloads\@MyAddon.zip). It is copied into the addons folder, never downloaded</English>
+        <French>Collez le chemin complet d’un dossier de mod ou d’un .zip (par exemple C:\Téléchargements\@MonAddon.zip). Il est copié dans le dossier des addons, jamais téléchargé</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_XCheck">
+        <Original>Check again</Original>
+        <English>Check again</English>
+        <French>Revérifier</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_XCheck_tip">
+        <Original>Unpack the .zip files in the folder and read every item again</Original>
+        <English>Unpack the .zip files in the folder and read every item again</English>
+        <French>Décompresse les .zip du dossier et relit chaque élément</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_XClose">
+        <Original>Close</Original>
+        <English>Close</English>
+        <French>Fermer</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_XClose_tip">
+        <Original>Close the Addons window</Original>
+        <English>Close the Addons window</English>
+        <French>Ferme la fenêtre Addons</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_XIntro">
+        <Original>An addon tells EEM how to sync another mod. Put its mod folder or its .zip in the addons folder, then Check again. Arma reads mods only when it starts: a new addon works after a restart with it in your mod list.</Original>
+        <English>An addon tells EEM how to sync another mod. Put its mod folder or its .zip in the addons folder, then Check again. Arma reads mods only when it starts: a new addon works after a restart with it in your mod list.</English>
+        <French>Un addon dit à EEM comment synchroniser un autre mod. Mettez son dossier de mod ou son .zip dans le dossier des addons, puis Revérifier. Arma ne lit les mods qu’au démarrage : un nouvel addon marche après un redémarrage avec lui dans la liste des mods.</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_XOpen">
+        <Original>Open the addons folder</Original>
+        <English>Open the addons folder</English>
+        <French>Ouvrir le dossier des addons</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_XOpen_tip">
+        <Original>Opens the folder in Explorer: drop a mod folder or a .zip there, then Check again</Original>
+        <English>Opens the folder in Explorer: drop a mod folder or a .zip there, then Check again</English>
+        <French>Ouvre le dossier dans l’Explorateur : déposez-y un dossier de mod ou un .zip, puis Revérifier</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_XTitle">
+        <Original>Addons</Original>
+        <English>Addons</English>
+        <French>Les addons</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_XToggle">
+        <Original>Turn off</Original>
+        <English>Turn off</English>
+        <French>Désactiver</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_XToggle_tip">
+        <Original>Switch this addon's sheet off or on, on this PC only</Original>
+        <English>Switch this addon's sheet off or on, on this PC only</English>
+        <French>Désactive ou réactive la fiche de cet addon, sur ce PC seulement</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_XTrust">
+        <Original>Allow its code…</Original>
+        <English>Allow its code…</English>
+        <French>Autoriser son code…</French>
+      </Key>
+      <Key ID="STR_EEM_eden_EEM_XTrust_tip">
+        <Original>This addon calls code EEM's maintainers have not read. Nothing of it runs from EEM until you say yes here (and the host allows such code)</Original>
+        <English>This addon calls code EEM's maintainers have not read. Nothing of it runs from EEM until you say yes here (and the host allows such code)</English>
+        <French>Cet addon appelle du code que les mainteneurs d’EEM n’ont pas relu. EEM n’en lance rien tant que vous n’avez pas dit oui ici (et que l’hôte autorise ce code)</French>
+      </Key>
+      <Key ID="STR_EEM_mod_name">
+        <Original>Eden Editor Multiplayer (EEM)</Original>
+        <English>Eden Editor Multiplayer (EEM)</English>
+        <French>Eden Editor Multiplayer (EEM)</French>
+      </Key>
+      <Key ID="STR_EEM_mod_tooltip">
+        <Original>Eden Editor Multiplayer (EEM) 0.7.0</Original>
+        <English>Eden Editor Multiplayer (EEM) 0.7.0</English>
+        <French>Eden Editor Multiplayer (EEM) 0.7.0</French>
+      </Key>
+      <Key ID="STR_EEM_mod_description">
+        <Original>Several people edit the same Eden mission at once, kept in sync by an EEM server.</Original>
+        <English>Several people edit the same Eden mission at once, kept in sync by an EEM server.</English>
+        <French>Plusieurs personnes éditent la même mission Eden en même temps, synchronisées par un serveur EEM.</French>
+      </Key>
+      <Key ID="STR_EEM_mod_overview">
+        <Original>Several people edit the same Eden mission at once, kept in sync by an EEM server.&lt;br/&gt;Version 0.7.0 - Early Access&lt;br/&gt;By FreeProject (FreeProject089)&lt;br/&gt;&lt;br/&gt;&lt;t color='#c3e04a'&gt;EEM is free. If it saves your group time, a tip on Ko-fi helps keep it maintained:&lt;/t&gt; &lt;a href='https://ko-fi.com/freeproject'&gt;ko-fi.com/freeproject&lt;/a&gt;&lt;br/&gt;&lt;br/&gt;&lt;a href='https://edeneditor-multiplayer.netlify.app'&gt;Website and documentation&lt;/a&gt;  |  &lt;a href='https://steamcommunity.com/sharedfiles/filedetails/?id=3848662766'&gt;Steam Workshop&lt;/a&gt;  |  &lt;a href='https://discord.gg/9nv24TgwMu'&gt;Discord&lt;/a&gt;  |  &lt;a href='https://github.com/FreeProject089/EdenEditorMultiplayer'&gt;Source code (GitHub)&lt;/a&gt;&lt;br/&gt;&lt;br/&gt;&lt;t color='#8b959b'&gt;GPL-3.0. Full text: the LICENSE file shipped with EEM. Arma 3 and Eden Editor are trademarks of Bohemia Interactive a.s. EEM is not affiliated with Bohemia Interactive.&lt;/t&gt;</Original>
+        <English>Several people edit the same Eden mission at once, kept in sync by an EEM server.&lt;br/&gt;Version 0.7.0 - Early Access&lt;br/&gt;By FreeProject (FreeProject089)&lt;br/&gt;&lt;br/&gt;&lt;t color='#c3e04a'&gt;EEM is free. If it saves your group time, a tip on Ko-fi helps keep it maintained:&lt;/t&gt; &lt;a href='https://ko-fi.com/freeproject'&gt;ko-fi.com/freeproject&lt;/a&gt;&lt;br/&gt;&lt;br/&gt;&lt;a href='https://edeneditor-multiplayer.netlify.app'&gt;Website and documentation&lt;/a&gt;  |  &lt;a href='https://steamcommunity.com/sharedfiles/filedetails/?id=3848662766'&gt;Steam Workshop&lt;/a&gt;  |  &lt;a href='https://discord.gg/9nv24TgwMu'&gt;Discord&lt;/a&gt;  |  &lt;a href='https://github.com/FreeProject089/EdenEditorMultiplayer'&gt;Source code (GitHub)&lt;/a&gt;&lt;br/&gt;&lt;br/&gt;&lt;t color='#8b959b'&gt;GPL-3.0. Full text: the LICENSE file shipped with EEM. Arma 3 and Eden Editor are trademarks of Bohemia Interactive a.s. EEM is not affiliated with Bohemia Interactive.&lt;/t&gt;</English>
+        <French>Plusieurs personnes éditent la même mission Eden en même temps, synchronisées par un serveur EEM.&lt;br/&gt;Version 0.7.0 - Accès anticipé&lt;br/&gt;Par FreeProject (FreeProject089)&lt;br/&gt;&lt;br/&gt;&lt;t color='#c3e04a'&gt;EEM est gratuit. S'il fait gagner du temps à votre groupe, un pourboire sur Ko-fi aide à le maintenir :&lt;/t&gt; &lt;a href='https://ko-fi.com/freeproject'&gt;ko-fi.com/freeproject&lt;/a&gt;&lt;br/&gt;&lt;br/&gt;&lt;a href='https://edeneditor-multiplayer.netlify.app'&gt;Site web et documentation&lt;/a&gt;  |  &lt;a href='https://steamcommunity.com/sharedfiles/filedetails/?id=3848662766'&gt;Steam Workshop&lt;/a&gt;  |  &lt;a href='https://discord.gg/9nv24TgwMu'&gt;Discord&lt;/a&gt;  |  &lt;a href='https://github.com/FreeProject089/EdenEditorMultiplayer'&gt;Code source (GitHub)&lt;/a&gt;&lt;br/&gt;&lt;br/&gt;&lt;t color='#8b959b'&gt;GPL-3.0. Texte complet : fichier LICENSE fourni avec EEM. Arma 3 et Eden Editor sont des marques de Bohemia Interactive a.s. EEM n'est pas affilié à Bohemia Interactive.&lt;/t&gt;</French>
+      </Key>
+      <Key ID="STR_EEM_mod_actionName">
+        <Original>Credits and links</Original>
+        <English>Credits and links</English>
+        <French>Crédits et liens</French>
       </Key>
     </Container>
   </Package>

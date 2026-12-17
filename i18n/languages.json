@@ -1,0 +1,39 @@
+{
+  "$comment": [
+    "The UI languages EEM knows. One line per language. Read by tools/lib/langs.cjs.",
+    "A language is shipped when it also has translations: its table in i18n/strings.json (en, fr today)",
+    "or its own file i18n/<code>.json (node tools/i18n_new.cjs <code> creates it).",
+    "code    2 or 3 lowercase letters (ISO 639); it becomes an SQF class name and a Rust constant",
+    "native  the language in its own name, shown in every language picker",
+    "english the language in English, for tools and docs",
+    "arma    the stringtable.xml column, one of the 24 names of Arma 3's dta/languageList.bin;",
+    "        game true = BI's own a3/language_f translates it, so `language` can return it",
+    "plural  how EEM_fnc_trPlural counts: one (singular for 1), fr (singular for 0 and 1), none",
+    "script  ISO 15924; the native app needs a system font for anything but Latn, Cyrl, Grek",
+    "required true: must be complete (a gap is an error, not English); the layout is sized for these"
+  ],
+  "languages": [
+    { "code": "en", "native": "English", "english": "English", "arma": "English", "game": true, "plural": "one", "script": "Latn", "required": true },
+    { "code": "fr", "native": "Français", "english": "French", "arma": "French", "game": true, "plural": "fr", "script": "Latn", "required": true },
+    { "code": "de", "native": "Deutsch", "english": "German", "arma": "German", "game": true, "plural": "one", "script": "Latn" },
+    { "code": "it", "native": "Italiano", "english": "Italian", "arma": "Italian", "game": true, "plural": "one", "script": "Latn" },
+    { "code": "es", "native": "Español", "english": "Spanish", "arma": "Spanish", "game": true, "plural": "one", "script": "Latn" },
+    { "code": "pt", "native": "Português", "english": "Portuguese", "arma": "Portuguese", "game": true, "plural": "fr", "script": "Latn" },
+    { "code": "cs", "native": "Čeština", "english": "Czech", "arma": "Czech", "game": true, "plural": "one", "script": "Latn" },
+    { "code": "pl", "native": "Polski", "english": "Polish", "arma": "Polish", "game": true, "plural": "one", "script": "Latn" },
+    { "code": "ru", "native": "Русский", "english": "Russian", "arma": "Russian", "game": true, "plural": "one", "script": "Cyrl" },
+    { "code": "tr", "native": "Türkçe", "english": "Turkish", "arma": "Turkish", "game": true, "plural": "one", "script": "Latn" },
+    { "code": "ja", "native": "日本語", "english": "Japanese", "arma": "Japanese", "game": true, "plural": "none", "script": "Jpan" },
+    { "code": "ko", "native": "한국어", "english": "Korean", "arma": "Korean", "game": true, "plural": "none", "script": "Kore" },
+    { "code": "zh", "native": "简体中文", "english": "Chinese (Simplified)", "arma": "Chinesesimp", "game": true, "plural": "none", "script": "Hans" },
+    { "code": "hu", "native": "Magyar", "english": "Hungarian", "arma": "Hungarian", "game": true, "plural": "one", "script": "Latn" },
+    { "code": "uk", "native": "Українська", "english": "Ukrainian", "arma": "Ukrainian", "game": true, "plural": "one", "script": "Cyrl" },
+    { "code": "nl", "native": "Nederlands", "english": "Dutch", "arma": "Dutch", "game": false, "plural": "one", "script": "Latn" },
+    { "code": "sv", "native": "Svenska", "english": "Swedish", "arma": "Swedish", "game": false, "plural": "one", "script": "Latn" },
+    { "code": "fi", "native": "Suomi", "english": "Finnish", "arma": "Finnish", "game": false, "plural": "one", "script": "Latn" },
+    { "code": "da", "native": "Dansk", "english": "Danish", "arma": "Danish", "game": false, "plural": "one", "script": "Latn" },
+    { "code": "nb", "native": "Norsk", "english": "Norwegian", "arma": "Norwegian", "game": false, "plural": "one", "script": "Latn" },
+    { "code": "sk", "native": "Slovenčina", "english": "Slovak", "arma": "Slovak", "game": false, "plural": "one", "script": "Latn" },
+    { "code": "bg", "native": "Български", "english": "Bulgarian", "arma": "Bulgarian", "game": false, "plural": "one", "script": "Cyrl" }
+  ]
+}

@@ -27,10 +27,10 @@
     uiNamespace setVariable ["EEM_hostGone", _nw];
     uiNamespace setVariable ["EEM_hostGoneFocus", true];
     // Left on this side, as fn_actLobbyLeave does, without sending session.leave.
-    uiNamespace setVariable ["EEM_panelJoinedSid", ""];
     uiNamespace setVariable ["EEM_leftSid", _sid];
     profileNamespace setVariable ["EEM_lastSession", []];
     ["session"] call EEM_fnc_resetSessionState;
+    ["clear", "the session ended"] call EEM_fnc_hostingState;
     "EEM" callExtension ["mfile.unbind", ["the host left the session"]];
     missionNamespace setVariable ["EEM_joined", false];
     missionNamespace setVariable ["EEM_sessionId", ""];
@@ -43,6 +43,5 @@
     missionNamespace setVariable ["EEM_wsDownAt", -1];
     ["EEM", "disconnect", []] call EEM_fnc_extCall;
     missionNamespace setVariable ["EEM_connected", false];
-    uiNamespace setVariable ["EEM_panelDirtyAt", diag_tickTime];
     diag_log text format ["[EEM] hostGone: session %1 left on this PC, socket closed, Host session offered", _sid];
     true

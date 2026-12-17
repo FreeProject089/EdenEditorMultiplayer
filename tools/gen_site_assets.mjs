@@ -1,6 +1,8 @@
-// Generates the site's raster brand assets from the logo and a background photo (headless Edge/Chrome via CDP):
+// Generates the site's raster brand assets from the logo (assets/logo/eem-mark-site.svg) and a background photo (headless Edge/Chrome via CDP):
 //   site/img/og-image.png (1200x630), site/img/favicon-32.png, site/img/apple-touch-icon.png (180), site/favicon.ico (PNG-in-ICO, 48)
 //   node tools/gen_site_assets.mjs
+// Run by hand when the logo or the background changes; the outputs are committed under site/.
+// The pages below are served from a throwaway 127.0.0.1 server so url(/img/...) resolves.
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
@@ -9,7 +11,7 @@ import { launchBrowser } from '../tests/e2e/cdp.mjs';
 
 const SITE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'site');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const mark = fs.readFileSync(path.join(SITE, 'img', 'eem-mark.svg'), 'utf8');
+const mark = fs.readFileSync(path.join(SITE, '..', 'assets', 'logo', 'eem-mark-site.svg'), 'utf8');
 const BG = 'img/bg/arma-dusk-jets.webp';
 
 const pages = {
@@ -55,7 +57,8 @@ try {
   await shot(180, 180, '/icon.html', 'img/apple-touch-icon.png', true);
   await shot(32, 32, '/icon.html', 'img/favicon-32.png', true);
   const p48 = await shot(48, 48, '/icon.html', null, true);
-  // ICO container holding one PNG image.
+  // An ICO with one PNG frame, written by hand: the 6-byte ICONDIR, one 16-byte entry (48x48,
+  // 32 bpp, data at offset 22), then the PNG itself. Browsers take a PNG frame as is.
   const head = Buffer.alloc(22);
   head.writeUInt16LE(0, 0); head.writeUInt16LE(1, 2); head.writeUInt16LE(1, 4);
   head[6] = 48; head[7] = 48; head.writeUInt16LE(1, 10); head.writeUInt16LE(32, 12);

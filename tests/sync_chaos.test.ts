@@ -4,7 +4,7 @@
 // equally wrong clients would still agree with each other). Unlike chaos.test.ts,
 // the mechanisms run together with concurrent writers and several seeds each.
 // Faults are synthetic (TCP never reorders or duplicates); see tests/relay.ts and
-// docs/TESTING.md.
+// docs/dev/testing.md.
 const assert = require('assert');
 import type { ScenarioResult, ScenarioSpec } from './scenarios.ts';
 const { runScenario, startEnv }: {

@@ -1,6 +1,7 @@
     // Apply the op that is next in revision order, then advance the watermark.
     // Both the in-order path and the gap-buffer drain of fn_applyRemoteOp go through
     // here, so an op is treated the same however it arrived.
+    //   [op] call EEM_fnc_applyOrdered
     //
     // Own ops come back from the server, and the change already happened locally;
     // re-applying it could snap a twice-dragged object back. For an own echo:
@@ -49,7 +50,10 @@
         };
     };
 
-    diag_log text format ["[EEM] apply rev=%1 type=%2 uuid=%3 own=%4 skipMutation=%5", _rev, _type, _uuid, _isOwn, _skip];
+    // One line per applied op only at debug level (`log debug on`): 1462 lines for 27 units on
+    // 2026-12-14, each one a synchronous RPT write inside the apply step. Counted always.
+    missionNamespace setVariable ["EEM_appliedCount", (missionNamespace getVariable ["EEM_appliedCount", 0]) + 1];
+    if ((missionNamespace getVariable ["EEM_debug", false]) isEqualTo true) then { diag_log text format ["[EEM] apply rev=%1 type=%2 uuid=%3 own=%4 skipMutation=%5", _rev, _type, _uuid, _isOwn, _skip]; };
     // Last op received from a peer, shown by the sync check.
     if (!_isOwn) then {
         private _plRx = _op getOrDefault ["payload", createHashMap];

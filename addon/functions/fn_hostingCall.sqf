@@ -9,8 +9,8 @@
     params [["_fn", "", [""]], ["_args", [], [[]]]];
     private _known = createHashMapFromArray [
         ["server.start", ["starting", "already", "attached"]],
-        ["server.stop", ["ok", "not-running"]],
-        ["server.status", ["running", "starting", "stopped", "exited"]],
+        ["server.stop", ["stopping", "ok", "not-running"]],
+        ["server.status", ["running", "starting", "stopping", "stopped", "exited"]],
         ["tunnel.start", ["starting", "already", "attached"]],
         ["tunnel.stop", ["stopped", "not-running"]],
         ["tunnel.status", ["stopped", "starting", "up", "failed"]],

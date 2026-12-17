@@ -1,7 +1,7 @@
 'use strict';
 // Members of ONE session working on DIFFERENT branches at the same time.
 //
-// Real server, real sockets. The rules under test (docs/BRANCHES.md, "Each member
+// Real server, real sockets. The rules under test (docs/dev/sync.md, "Each member
 // has their own branch"):
 //   * every member has a current branch; an old client that never says anything
 //     is on main;
@@ -11,7 +11,7 @@
 //   * a lock held by a member of another branch neither warns nor blocks;
 //   * a merge replays ops onto the TARGET branch and only its members receive them.
 const assert = require('assert');
-import type { MissionState, Op, SimEdenLike, WsMessage } from '../server/src/types.ts';
+import type { MissionState, Op, SimEdenLike, WsMessage } from './lib/types.ts';
 const { SimEden, makeOp, newEntId, sleep }: {
   SimEden: new (clientId: string, sessionId: string) => SimEdenLike;
   makeOp(opts: { clientId?: string; sessionId?: string; entityId: string; type: string; payload?: unknown; baseRevision?: number }): Op;

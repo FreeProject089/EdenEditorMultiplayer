@@ -8,8 +8,10 @@ const { ensurePostject } = require('./tools.cjs');
 
 const FUSE = 'NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2';
 
-/** Make the blob with the RUNNING node: it must be the same version as the binary it is injected into. */
-/** assets: optional { key: filePath } embedded in the blob (node:sea getAsset). */
+/**
+ * Make the blob with the RUNNING node: it must be the same version as the binary it is injected into.
+ * assets: optional { key: filePath } embedded in the blob (node:sea getAsset).
+ */
 function makeBlob(bundleJs, blobOut, assets) {
   const cfg = bundleJs + '.sea.json';
   fs.writeFileSync(cfg, JSON.stringify(Object.assign({ main: bundleJs, output: blobOut, disableExperimentalSEAWarning: true, useSnapshot: false, useCodeCache: false }, assets ? { assets } : {})));

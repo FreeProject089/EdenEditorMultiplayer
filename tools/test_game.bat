@@ -33,7 +33,7 @@ REM             1 = anything else: a failing check, engine errors, a timeout,
 REM                 Arma exiting early, a build failure. The reason is printed.
 REM
 REM  WHY IT DOES NOT START THE EEM SERVER
-REM    The autotest is hermetic: docs\TESTING.md, "run with no EEM server
+REM    The autotest is hermetic: docs\dev\testing.md, "run with no EEM server
 REM    listening - a live server perturbs the synthetic-op suite". AT17 (the pair
 REM    test) therefore SKIPs; run it separately with tests\eden_pair.ts.
 REM
@@ -77,7 +77,7 @@ echo.
 
 where node >nul 2>&1
 if errorlevel 1 (
-  echo   ECHEC - node introuvable dans le PATH
+  echo   FAILED - node is not on PATH
   endlocal & exit /b 1
 )
 
@@ -90,46 +90,46 @@ if "%DRY%"=="1" goto :launch
 
 REM ------------------------------------------------------------------- build
 if "%NO_BUILD%"=="0" (
-  echo [1/3] build + installation de @EEM-TEST
+  echo [1/3] build + install @EEM-TEST
   call tools\build.bat --test
   if errorlevel 1 (
     echo.
-    echo   ECHEC - le build a echoue, rien n'est lance ^(voir ci-dessus^)
+    echo   FAILED - the build failed, nothing was started ^(see above^)
     endlocal & exit /b 1
   )
 ) else (
-  echo [1/3] build ignore ^(--no-build^) : on teste ce qui est deja installe
+  echo [1/3] build skipped ^(--no-build^): testing what is already installed
 )
 
 if not exist "!EXE!" (
-  echo   ECHEC - arma3_x64.exe introuvable sous !ARMA_DIR!
-  echo   Definissez EEM_ARMA_DIR, par exemple : set EEM_ARMA_DIR=D:\SteamLibrary\steamapps\common\Arma 3
+  echo   FAILED - arma3_x64.exe not found under !ARMA_DIR!
+  echo   Set EEM_ARMA_DIR, for example: set EEM_ARMA_DIR=D:\SteamLibrary\steamapps\common\Arma 3
   endlocal & exit /b 1
 )
 if not exist "!ARMA_DIR!\@EEM-TEST\addons\eem.pbo" (
-  echo   ECHEC - @EEM-TEST n'est pas installe sous !ARMA_DIR!
-  echo   Lancez sans --no-build pour le construire et l'installer.
+  echo   FAILED - @EEM-TEST is not installed under !ARMA_DIR!
+  echo   Run without --no-build to build and install it.
   endlocal & exit /b 1
 )
 
 if not exist "!ARMA_DIR!\@EEM-TEST\EEM_x64.dll" (
-  echo   ECHEC - @EEM-TEST ne contient pas EEM_x64.dll : sans l'extension, tout
-  echo   callExtension echoue ^(serveur OFFLINE^). Lancez sans --no-build.
+  echo   FAILED - @EEM-TEST has no EEM_x64.dll: without the extension every
+  echo   callExtension fails ^(server OFFLINE^). Run without --no-build.
   endlocal & exit /b 1
 )
-if exist "!ARMA_DIR!\EEM_x64.dll" echo   ATTENTION : EEM_x64.dll perime a la racine du jeu ^(non utilise, supprimez-le a la main^)
+if exist "!ARMA_DIR!\EEM_x64.dll" echo   WARNING: a stale EEM_x64.dll sits in the game root ^(not used, delete it by hand^)
 
 REM ---------------------------------------------------- refuse a second Arma
 tasklist /FI "IMAGENAME eq arma3_x64.exe" 2>nul | find /I "arma3_x64.exe" >nul
 if not errorlevel 1 (
-  echo   ECHEC - Arma 3 est deja en cours d'execution. Fermez-le : une seconde
-  echo   instance ignorerait -mod=@EEM-TEST et le verdict serait celui d'un autre run.
+  echo   FAILED - Arma 3 is already running. Close it: a second instance
+  echo   would ignore -mod=@EEM-TEST and the verdict would belong to another run.
   endlocal & exit /b 1
 )
 
 :launch
 echo.
-echo [2/3] lancement d'Arma 3 dans Eden, puis attente du DONE ^(timeout !TIMEOUT! s^)
+echo [2/3] starting Arma 3 in Eden, then waiting for DONE ^(timeout !TIMEOUT! s^)
 set WATCH=node tools\rpt_wait.cjs --exe "!EXE!" --timeout !TIMEOUT!
 if "%KEEP%"=="1" set WATCH=!WATCH! --keep-open
 if "%VERBOSE%"=="1" set WATCH=!WATCH! --verbose
@@ -140,22 +140,22 @@ if "%DRY%"=="1" set WATCH=!WATCH! --dry-run
 set RC=!errorlevel!
 if "%DRY%"=="1" (
   echo.
-  echo   dry-run : rien n'a ete lance.
+  echo   dry-run: nothing was started.
   endlocal & exit /b 0
 )
 
 echo.
 echo [3/3] verdict
 if "!RC!"=="0" (
-  echo   OK  -  DONE sans echec et sans erreur moteur.
+  echo   OK  -  DONE with no failure and no engine error.
 ) else if "!RC!"=="1" (
-  echo   ECHEC - un controle de l'autotest a echoue, ou le RPT contient des erreurs moteur.
+  echo   FAILED - an autotest check failed, or the RPT holds engine errors.
 ) else if "!RC!"=="2" (
-  echo   ECHEC - delai depasse : pas de ligne DONE. Eden ne s'est pas ouvert, ou @EEM-TEST n'est pas arme.
+  echo   FAILED - timed out: no DONE line. Eden did not open, or @EEM-TEST is not armed.
 ) else if "!RC!"=="3" (
-  echo   ECHEC - Arma s'est ferme avant le DONE ^(plantage ou erreur de compilation^).
+  echo   FAILED - Arma closed before DONE ^(a crash, or a compile error^).
 ) else (
-  echo   ECHEC - erreur d'utilisation ^(code !RC!^).
+  echo   FAILED - usage error ^(code !RC!^).
 )
 echo ============================================================================
 echo.

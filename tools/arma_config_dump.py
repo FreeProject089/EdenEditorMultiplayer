@@ -60,6 +60,8 @@ def cstr(b, p):
 
 
 def cint(b, p):
+    # raP "compressed integer": 7 bits per byte, low bits first, high bit set
+    # means another byte follows. Used for every count in the file.
     v = 0
     s = 0
     while True:
@@ -139,6 +141,7 @@ def read_class(b, p, name, out, depth):
             else:
                 raise ValueError('bad value subtype %d' % st)
         elif t == 2 or t == 5:
+            # 5 is an array with a flag word in front: 1 means `+=`, 2 means `-=`.
             op = '='
             if t == 5:
                 fl = struct.unpack_from('<I', b, p)[0]
@@ -167,6 +170,8 @@ def derap(blob):
     if blob[:4] != b'\0raP':
         return blob.decode('latin-1')  # already text (config.cpp)
     out = []
+    # The 16-byte header is the signature, two constant ints and the offset of
+    # the enum table (not dumped). The root class body starts right after it.
     read_class(blob, 16, None, out, 0)
     return '\n'.join(out) + '\n'
 

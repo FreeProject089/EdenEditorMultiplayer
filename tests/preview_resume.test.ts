@@ -9,7 +9,7 @@
 //     and a kicked member is not re-admitted by its old token.
 const assert = require('assert');
 import type { MakeOpOpts } from './helpers.ts';
-import type { Op, WsClientLike, WsMessage } from '../server/src/types.ts';
+import type { Op, WsClientLike, WsMessage } from './lib/types.ts';
 const { WsClient, makeOp, newEntId }: {
   WsClient: new () => WsClientLike;
   makeOp(opts: MakeOpOpts): Op;

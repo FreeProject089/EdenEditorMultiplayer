@@ -5,7 +5,7 @@
     // is off. set3DENAttribute is what the Attributes dialog itself calls.
     params ["_ent", "_kind", "_key", "_val"];
     if (!([_ent] call EEM_fnc_entAlive)) exitWith {
-        diag_log text format ["[EEM] extWrite SKIP key=%1 (entity not live)", _key];
+        ["warn", "apply", "ext attribute skipped", ["attr", _key, "why", "entity not live"]] call EEM_fnc_log;
         false
     };
     private _name = _key;
@@ -16,19 +16,19 @@
         if ((_x select 0) == _name) then { _known = true; _isCode = _x select 1; };
     } forEach ([_kind] call EEM_fnc_extSpec);
     if (!_known) exitWith {
-        diag_log text format ["[EEM] extWrite REFUSED kind=%1 key=%2 (not in the spec)", _kind, _key];
+        ["warn", "apply", "ext attribute refused", ["kind", _kind, "attr", _key, "why", "not in the spec"]] call EEM_fnc_log;
         false
     };
     if (!([_val, _isCode] call EEM_fnc_extValid)) exitWith {
-        diag_log text format ["[EEM] extWrite REFUSED kind=%1 key=%2 (value not bounded/typed)", _kind, _key];
+        ["warn", "apply", "ext attribute refused", ["kind", _kind, "attr", _key, "why", "value not bounded/typed"]] call EEM_fnc_log;
         false
     };
     if (_isCode && {!(missionNamespace getVariable ["EEM_allowInit", false])}) exitWith {
-        diag_log text format ["[EEM] extWrite REFUSED kind=%1 key=%2 (code while EEM_allowInit is off)", _kind, _key];
+        ["warn", "apply", "ext attribute refused", ["kind", _kind, "attr", _key, "why", "code while EEM_allowInit is off"]] call EEM_fnc_log;
         false
     };
     if ((_kind == "Group") && {(_val isEqualType "")} && {(_val == "")}) exitWith {
-        diag_log text format ["[EEM] extWrite SKIP group key=%1 (empty value)", _key];
+        ["info", "apply", "ext attribute skipped", ["kind", "Group", "attr", _key, "why", "empty value"]] call EEM_fnc_log;
         false
     };
     // The leader is the uuid of a unit, not an Eden attribute (fn_groupLeader).
@@ -43,7 +43,7 @@
     // A callsign that does not take is otherwise silent (seen in the 0.6.0 run, AT80b):
     // another group of the same side probably holds it already.
     if ((_kind == "Group") && {(_name == "groupID")} && {!((groupId _ent) isEqualTo _val)}) then {
-        diag_log text format ["[EEM] extWrite group callsign not taken: wanted %1, reads %2 (another group of side %3 may hold it)", _val, groupId _ent, side _ent];
+        ["warn", "apply", "callsign not taken", ["want", _val, "reads", groupId _ent, "side", side _ent, "why", "another group of the side may hold it"]] call EEM_fnc_log;
     };
     if (missionNamespace getVariable ["EEM_debug", false]) then {
         diag_log text format ["[EEM] extWrite kind=%1 %2=%3", _kind, _name, _val];

@@ -1,5 +1,5 @@
     // Resolve the other members into what the map overlay draws, so the draw event only draws.
-    //   [] call EEM_fnc_mapBuild  ->  bool        (from drawMap, at most twice a second)
+    //   [] call EEM_fnc_mapBuild  ->  true        (from drawMap, at most twice a second)
     // Reads EEM_peerDraw (from presenceBuild) and EEM_presenceCache (camera, detached flag).
     // Result in EEM_mapDraw:
     //   [[label, rgba, [x,y], angleDeg, [[x,y], ...selection]], ...]   max 16 members, 12 marks each

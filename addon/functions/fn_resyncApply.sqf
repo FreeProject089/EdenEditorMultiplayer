@@ -1,6 +1,7 @@
     // Resync step 2: diff the server state against this Eden by uuid and queue the work
     // in EEM_resyncQueue as [type, uuid, payload]; fn_resyncStep applies it.
-    //   [sync.full.state msg] call EEM_fnc_resyncApply          unscheduled, from drainInbox
+    //   [sync.full.state msg] call EEM_fnc_resyncApply  ->  true (false: no usable state)
+    // Unscheduled, from drainInbox.
     // Order: creates (objects, markers, groups, waypoints), patches, connections, deletes,
     // so a structure exists before it is linked and a delete never removes a link target.
     //   create   the server has it, this Eden does not (missing mods park, as for a remote create)
@@ -99,6 +100,7 @@
                     if ((_kind != "Group") && {(_spos isEqualType [])} && {((count _spos) == 3)}) then {
                         private _lpos = [_ent, "position", []] call EEM_fnc_attrOr;
                         private _lrot = [_ent, "rotation", []] call EEM_fnc_attrOr;
+                        if (_lrot isEqualType 0) then { _lrot = [0, 0, _lrot]; };
                         private _dp = true;
                         if ((_lpos isEqualType []) && {((count _lpos) == 3)}) then {
                             _dp = ((abs ((_lpos select 0) - (_spos select 0))) > 0.05) || {((abs ((_lpos select 1) - (_spos select 1))) > 0.05)} || {((abs ((_lpos select 2) - (_spos select 2))) > 0.05)};
@@ -232,6 +234,8 @@
         };
     } forEach _base;
 
+    // Entities are about to be deleted: a copy is kept first (fn_safetyCopy).
+    if (_nDel > 0) then { ["resync"] call EEM_fnc_safetyCopy; };
     private _q = [];
     { _q append _x; } forEach _b;
     // Ops up to this revision are already in the state just diffed.

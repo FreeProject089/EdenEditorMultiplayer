@@ -13,7 +13,8 @@
 # Arma PBO: the packer writes binary content.
 *.pbo binary
 *.key text eol=lf
-*.bikey text eol=lf
+# A .bikey is binary (keys/EEM.bikey): a line-ending rewrite would corrupt the public key.
+*.bikey binary
 *.pbo.* binary
 
 # Workflows and CI

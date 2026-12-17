@@ -1,22 +1,31 @@
     // Per-frame capture driver: runs captureDiff once the history has been quiet for
     // the debounce time and nothing blocks it.
+    //   call EEM_fnc_captureTick      from fn_pump, every frame
     // Entity-count watch, twice a second while joined: an entity created or deleted without a
     // history event still arms the capture. The fourth 0.6.0 run (2026-12-02 11:28) measured
     // that do3DENAction "PasteUnitOrig" / "PasteItems" fire neither OnHistoryChange nor a
     // selection the capture knew: the pasted soldier was only sent 14 s later, by the next
     // attribute edit (run 3 passed by luck: a Save As dialog closed right after the paste).
     if ((missionNamespace getVariable ["EEM_joined", false]) isEqualTo true) then {
-        if ((diag_tickTime - (missionNamespace getVariable ["EEM_countWatchAt", -10])) >= 0.5) then {
-            missionNamespace setVariable ["EEM_countWatchAt", diag_tickTime];
-            private _sig = (all3DENEntities select [0, 6]) apply { if (_x isEqualType []) then { count _x } else { -1 } };
+        if ((diag_tickTime - (missionNamespace getVariable ["EEM_countWatchAt", -10])) >= (missionNamespace getVariable ["EEM_countWatchGap", 0.5])) then {
+            private _cw0 = diag_tickTime;
+            missionNamespace setVariable ["EEM_countWatchAt", _cw0];
+            // Layers (index 6) and comments (index 7) too, measured in the third 0.6.0 run (fn_lcCapture):
+            // a layer removed by a tool with no history entry (3den Enhanced "Delete empty layers") or a
+            // comment made from a script arms the capture like an object does. AT358 checks it.
+            private _sig = call EEM_fnc_countSig;
+            // all3DENEntities grows with the mission: on a large one the watch backs off so it
+            // never takes more than about 2% of the time (camera stutter on big scenes).
+            missionNamespace setVariable ["EEM_countWatchGap", (((diag_tickTime - _cw0) * 50) max 0.5) min 5];
             private _was = missionNamespace getVariable ["EEM_countWatchSig", []];
             missionNamespace setVariable ["EEM_countWatchSig", _sig];
             if (((count _was) > 0) && {!(_sig isEqualTo _was)} && {(missionNamespace getVariable ["EEM_captureTimer", -1]) < 0}) then {
                 missionNamespace setVariable ["EEM_captureTimer", diag_tickTime];
                 missionNamespace setVariable ["EEM_countWatchArms", (missionNamespace getVariable ["EEM_countWatchArms", 0]) + 1];
-                diag_log text format ["[EEM] captureTick: entity count %1 -> %2 with no capture armed, capture armed", _was, _sig];
+                ["info", "capture", "count watch armed", ["was", _was, "now", _sig]] call EEM_fnc_log;
             };
         };
+        call EEM_fnc_loadoutWatch;
     };
     private _t = missionNamespace getVariable ["EEM_captureTimer", -1];
     // Per-frame: the normal skips below (idle, debounce, apply in progress) return false without
@@ -31,7 +40,7 @@
     // Unscheduled only: a scheduled diff is time-sliced and not atomic against a
     // remote apply (see fn_pump).
     if (canSuspend) exitWith {
-        if (!(missionNamespace getVariable ["EEM_onceCaptureSched", false])) then { missionNamespace setVariable ["EEM_onceCaptureSched", true]; diag_log "[EEM] captureTick: called from a scheduled context, skipped (logged once)"; };
+        if (!(missionNamespace getVariable ["EEM_onceCaptureSched", false])) then { missionNamespace setVariable ["EEM_onceCaptureSched", true]; ["error", "capture", "scheduled call skipped", ["then", "logged once"]] call EEM_fnc_log; };
         false
     };
     // Out of a session, diffing would advance the baseline over edits never sent.

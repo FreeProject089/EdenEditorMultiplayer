@@ -6,7 +6,7 @@
     // Keys: "L<id>" for a layer, "C<id>" for a comment. They live in their own baseline
     // (EEM_lcBase: key -> [uuid, fields]) and their own identity map (EEM_lcU2K: uuid -> key),
     // never in EEM_baseline: the convergence digest leaves both kinds out on the server and here
-    // (server/src/snapshots.ts DIGEST_SKIP_KINDS), so an older client that refuses their
+    // (server-rs/src/snapshots.rs, canonical_state), so an older client that refuses their
     // class-less create does not heal forever.
     // Fields (Cfg3DEN >> Layer / Comment >> AttributeCategories, config dump of 3den.pbo):
     //   Layer   Name, Transformation, Visibility    -> name, x.transformation, x.visibility
@@ -54,7 +54,9 @@
                 private _list = _all select _ix;
                 if (_list isEqualType []) then {
                     {
-                        if ((_x isEqualType 0) && {_x >= 0}) then {
+                        // A layer a restore just removed is gone at the end of the frame:
+                        // never adopted, captured or put into (fn_layerGone).
+                        if ((_x isEqualType 0) && {_x >= 0} && {!((_k == "Layer") && {[_x] call EEM_fnc_layerGone})}) then {
                             _out set [_pf + (str _x), [_k, _x, ([_k, _x] call _fieldsOf)]];
                         };
                     } forEach _list;
@@ -77,7 +79,7 @@
         _op set ["payload", _pl];
         // Undo preimage in fn_invertOp's shapes: a transform keeps [oldPos, rot]; an attribute keeps
         // a dump [pos, rot, class, name, description, init, [[ext name, value], ...]]. A create
-        // inverts to a delete with none; a delete has none (its undo is refused, docs/SYNC.md).
+        // inverts to a delete with none; a delete has none (its undo is refused, docs/dev/sync.md).
         _op set ["_pre", _pv];
         _op
     };

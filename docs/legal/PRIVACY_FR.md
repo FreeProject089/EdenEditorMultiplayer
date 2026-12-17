@@ -3,7 +3,7 @@
 > **MODELE, PAS UN AVIS JURIDIQUE.** Ecrit par les developpeurs, non relu par un juriste. Il
 > decrit ce que fait le logiciel. Si vous hebergez un serveur pour d'autres personnes, vous
 > avez peut-etre des obligations propres (par exemple le RGPD) et devez faire relire ce
-> texte. Version 0.3.0, mis a jour le 2026-10-21. La version anglaise (`PRIVACY.md`) fait
+> texte. Version 0.3.0, mis a jour le 2026-12-10. La version anglaise (`PRIVACY.md`) fait
 > foi en cas de doute.
 
 ## 1. En bref
@@ -62,6 +62,7 @@ en local, pour vous aider a gerer vos mods.
 - `127.0.0.1:8181`, la page du lanceur sur votre PC, jamais exposee.
 - Si vous le choisissez (Parametres > Reseau > Demarrer le tunnel) : un tunnel rapide Cloudflare via `cloudflared`, qui expose votre serveur sur internet. Le trafic vers votre serveur passe alors par Cloudflare, un service tiers avec sa propre politique ; l'adresse change a chaque demarrage. Il ne fait que des connexions sortantes.
 - `github.com` (et les hotes GitHub vers lesquels il redirige), uniquement quand vous cliquez sur *Telecharger cloudflared* dans le lanceur, ou le cochez dans l'installateur : la version officielle est telechargee et verifiee contre un SHA-256 fige dans EEM. Rien n'est telecharge avant votre demande, et le lanceur vous indique d'abord la source et la taille.
+- `api.github.com`, uniquement quand vous cliquez sur *Rechercher une mise a jour* dans l'appli EEM (Aide > Mises a jour) : une requete pour la derniere version d'EEM. Elle n'envoie rien d'autre que la requete elle-meme, ni compte ni information sur votre PC ; GitHub voit votre adresse IP, comme pour toute connexion. Si vous cliquez ensuite pour mettre a jour le mod, le zip est telecharge depuis `github.com` (et les hotes GitHub vers lesquels il redirige) et verifie contre son SHA-256 avant de remplacer quoi que ce soit. EEM ne cherche jamais de mise a jour tout seul.
 
 ## 6. Enfants
 

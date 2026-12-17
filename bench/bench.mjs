@@ -98,6 +98,15 @@ function budget(label, value, max, unit) {
   return ok;
 }
 
+// A yes/no rule. budget(label, flag ? 1 : 0, 1) reads "0 (max 1)" as fine, so for years a
+// throttle that had gone printed "ok" next to a 0.
+function need(label, holds) {
+  if (!want('budget')) return true;
+  if (!holds) budgetFail.push(`${label}: no longer true`);
+  console.log(`  ${holds ? 'ok  ' : 'GONE'} ${label.padEnd(46)} ${(holds ? 'yes' : 'no').padStart(9)}`);
+  return holds;
+}
+
 // ---------------------------------------------------------------- timings
 if (want('timing')) {
   console.log('  TIMINGS');
@@ -157,111 +166,93 @@ if (want('budget')) {
   // call-site count is kept only as a tripwire for a runaway refactor.
   const trCalls = (sqf.match(/call EEM_fnc_tr\b/g) || []).length;
   // 140 after the panel, history, saves and lock notices moved user-visible text
-  // into SQF notifications; every call is a hash hit (EEM_trTable), so the cost
-  // is per call, not per entry.
-  budget('tr: call sites (all cache hits)', trCalls, 160, '');
+  // into SQF notifications. 680 measured on 2026-12-09: the native dock says every
+  // label, note and confirmation through tr since the web panel left Eden. Every
+  // call is a hash hit (EEM_trTable), so the limit only trips on a runaway
+  // refactor; raise it in the same change that legitimately needs more.
+  budget('tr: call sites (all cache hits)', trCalls, 1000, '');
 
   // 2. The extension poll must not run per frame. 60 round-trips a second to
   //    carry a 2 Hz presence frame.
   const poll = read('addon/functions/fn_netPollTick.sqf');
   const throttled = /EEM_lastPoll/.test(poll) && /0\.1/.test(poll);
-  budget('netPollTick: has a per-frame throttle', throttled ? 1 : 0, 1, '');
+  need('netPollTick: has a per-frame throttle', throttled);
   const pollsInFrame = (poll.match(/callExtension/g) || []).length;
   budget('netPollTick: extension calls per invocation', pollsInFrame, 1, '');
 
   // 3. Presence drawing is O(peers x selection). Cap the fan-out so a busy
-  //    session cannot spend a frame on it.
+  //    session cannot spend a frame on it. It is no longer throttled to 2 Hz, on
+  //    purpose: a Draw3D primitive lasts one frame, so a skipped frame flickers
+  //    (fn_drawPresence.sqf). The cost is held by the box cap below and by
+  //    fn_presenceBuild resolving positions off the draw path.
   const draw = read('addon/functions/fn_drawPresence.sqf');
-  const drawThrottled = /EEM_lastDraw/.test(draw) && /0\.5/.test(draw);
-  budget('drawPresence: throttled to 2 Hz', drawThrottled ? 1 : 0, 1, '');
   // The fan-out is capped by a per-frame box budget (EEM_peerMaxBoxes, default
   // in the getVariable), not by a per-peer selection count any more: one total
   // across all peers is the stricter bound.
   const selCap = /EEM_peerMaxBoxes",\s*(\d+)/.exec(draw);
   budget('drawPresence: boxes drawn per frame (cap)', selCap ? Number(selCap[1]) : 999, 32, '');
 
-  // 4. Per-frame handlers must not do string-heavy work.
-  const frameFns = fn('').filter((f) => /eachFrame|onEachFrame/.test(read(path.join('addon', 'functions', f))));
-  budget('functions bound to EachFrame', frameFns.length, 3, '');
-  const perFrameMaps = frameFns.reduce((n, f) => {
-    const t = read(path.join('addon', 'functions', f));
-    return n + (t.match(/createHashMapFromArray/g) || []).length;
-  }, 0);
-  budget('EachFrame functions building a HashMap', perFrameMaps, 0, '');
+  // 4. Per-frame work goes through one pump. Since 0.7 the EachFrame handler is
+  //    bound in init3DEN.sqf (generation-checked wrapper) and calls fn_pump only;
+  //    the old count looked in addon/functions alone and read 0 for years.
+  const init = read('addon/scripts/init3DEN.sqf');
+  const frameSrc = [init, ...fn('').map((f) => read(path.join('addon', 'functions', f)))].join('\n').replace(/^\s*\/\/.*$/gm, '');
+  const frameBinds = (frameSrc.match(/\[\s*"EachFrame"\s*,/g) || []).length + (frameSrc.match(/\bonEachFrame\b/g) || []).length;
+  budget('handlers bound to EachFrame', frameBinds, 1, '');
+  const pumpBody = /\["EachFrame",\s*"EEM_h_pump",\s*\{([\s\S]*?)\}\]\s*call/.exec(init);
+  need('the EachFrame handler runs fn_pump and nothing else', !!pumpBody && (pumpBody[1].match(/call\s+EEM_fnc_\w+/g) || []).filter((c) => !/EEM_fnc_ehOnce/.test(c)).join() === 'call EEM_fnc_pump');
+  const pump = read('addon/functions/fn_pump.sqf').replace(/\/\/.*$/gm, '');
+  budget('fn_pump building a HashMap per frame', (pump.match(/createHashMap/g) || []).length, 0, '');
 
   // 5. The generated table size, which is what the cache above is protecting.
-  const entries = (read('addon/functions/fn_tr.sqf').match(/^\s+\["(en|fr)\./gm) || []).length;
-  // The regex counts one entry per (language, key). Since the in-Eden panel
-  // took over the page text, the SQF table carries only the keys SQF asks for
-  // (launcher.* and page-only panel.* stay in the JS table, tools/gen_i18n.cjs):
-  // 126 entries = 63 keys x 2 languages when this was last set. The limit is
-  // 250, about 2x: enough for ~60 more SQF-side keys, small enough that a
-  // regression which re-emits the whole 536-key table into SQF (about 1070
-  // entries, built at load) is caught. It was 1200 for a while; that number was
-  // a fit to the pre-panel table and would have hidden exactly that regression.
-  budget('tr: generated entries', entries, 250, '');
+  //    One entry per (language, key), whatever the language.
+  const entries = (read('addon/functions/fn_tr.sqf').match(/^\s+\["[a-z]{2}(?:-[a-z]+)?\./gm) || []).length;
+  // The game reads every dock label through tr, so the table holds the keys SQF names (about 1540, in en and
+  // fr: 3074 entries at 0.7.0). gen_i18n keeps launcher.*, app.*, console.* and any panel.* key no SQF names out
+  // of SQF. strings.json holds about 3400 keys, so a regression that emits all of them (6800 entries, built at
+  // load and again after every preview) trips the 3600 limit, which still leaves room for about 260 more SQF keys.
+  budget('tr: generated entries', entries, 3600, '');
 
-  // 6. The dialog's per-open cost: localize + wire + tab, all of which run
-  //    synchronously when the menu opens. The entries are [idc, "key"], so the
-  //    key is the SECOND field - a regex that looked for ["key" read 0 and
-  //    reported an empty dialog as costing nothing.
-  const locCalls = (read('addon/functions/fn_menuLocalize.sqf').match(/\[\d+,\s*"[a-z]+\.[A-Za-z0-9_.]+"/g) || []).length;
-  budget('menuLocalize: labels set per open', locCalls, 60, '');
-  const buttons = (cfg.match(/class\s+EEM_\w+\s*:\s*RscButton/g) || []).length;
-  budget('dialog: total buttons', buttons, 80, '');
-
-  // 7. The picker is 8 x 5, generated from tokens. A hand-listed palette would
-  //    not show up here, but a regenerated config with the wrong shape would.
-  const cells = (cfg.match(/class EEM_Cell\d+/g) || []).length;
-  budget('picker: cells in config', cells, 40, '');
+  // 6. The dock's per-open cost: fn_uiLabels sets every text and tooltip of
+  //    display 313 from fn_uiStrings (generated) on each non-auto layout: open,
+  //    width, collapse, language. Each row is a cached tr hit and a ctrlSetText.
+  //    175 rows measured on 2026-12-09. The old fn_menuLocalize budget read a
+  //    file that no longer exists.
+  const uiStr = read('addon/functions/fn_uiStrings.sqf');
+  const dockAt = uiStr.indexOf('_w isEqualTo 313)');
+  const dockEnd = uiStr.indexOf('if (_w isEqualTo', dockAt + 10);
+  const dockRows = dockAt < 0 ? 0 : (uiStr.slice(dockAt, dockEnd < 0 ? undefined : dockEnd).match(/^\s+\[\d{6},/gm) || []).length;
+  need('fn_uiStrings has the dock (display 313) rows', dockRows > 0);
+  budget('dock: labels set per open', dockRows, 250, '');
+  // The RscButton dialog and the 8 x 5 colour picker left with the old panels;
+  // their counts read 0 against any limit, so they are gone from here.
   const literalIdc = (cfg.match(/idc\s*=\s*\d+\s*[+]/g) || []).length;
   budget('config: idc computed from a variable', literalIdc, 0, '');
 
-  // 8. The web panel is one generated file, loaded and parsed by CT_WEBBROWSER
-  //    on every open of the panel, and shipped inside the PBO. 140717 bytes when
-  //    this budget was set (gen_panel output, i18n tables inlined); the limit is
-  //    200 KB, about +40 %. It exists to catch an accidental inline of a font, an
-  //    image or a second copy of the string table, not to police normal growth:
-  //    if a feature legitimately needs more, raise it in the same change and say
-  //    why here.
-  const panelPath = path.join(root, 'addon', 'ui', 'panel.html');
-  const panelBytes = fs.existsSync(panelPath) ? fs.statSync(panelPath).size : 0;
-  // The page inlines the docs, the colour picker, the logo and the contour
-  // texture: 330 KB measured on 2026-10-06. It is loaded once per open from the
-  // PBO, never sent over the network.
-  // 2026-10-14: 465 KB measured (363 KB at 0039a75, before the versions view,
-  // the quick actions and the command console landed). Mostly inlined data and
-  // the shared markdown renderer, not a font or an image. The limit is 500 KB: it
-  // still trips on an accidental inline of a font or a second string table, and
-  // it is a size budget, not a CI-runner timing, so it is the same on every machine.
-  budget('panel.html: generated size (bytes)', panelBytes, 500000, ' B');
-  // A file that is missing or empty must not pass as "0 bytes, within budget".
-  budget('panel.html: exists and is not empty', panelBytes > 1000 ? 1 : 0, 1, '');
-  // 9. Frame-time safety of the Eden-side pipeline (read out of the source, not
+  // 7. Frame-time safety of the Eden-side pipeline (read out of the source, not
   //    measured: the engine is the only thing that can time SQF; the timing
-  //    lines it writes are "[EEM-PERF]", see fn_perfNote.sqf and docs/TESTING.md).
+  //    lines it writes are "[EEM-PERF]", see fn_perfNote.sqf and docs/dev/testing.md).
   //    - inbound apply must be time-budgeted and leave the rest for the next frame
   //    - the capture timing must be reported
   //    - the capture debounce must widen with the measured diff cost
   const drain = read('addon/functions/fn_drainInbox.sqf').replace(/\/\/.*$/gm, '');
-  budget('drainInbox: time-budgeted apply loop', /EEM_drainBudgetSec/.test(drain) && /diag_tickTime - _t0/.test(drain) ? 1 : 0, 1, '');
-  budget('drainInbox: reports [EEM-PERF] apply', /perfNote/.test(drain) ? 1 : 0, 1, '');
+  need('drainInbox: time-budgeted apply loop', /EEM_drainBudgetSec/.test(drain) && /diag_tickTime - _t0/.test(drain));
+  need('drainInbox: reports [EEM-PERF] apply', /perfNote/.test(drain));
   const capt = read('addon/functions/fn_captureTick.sqf').replace(/\/\/.*$/gm, '');
-  budget('captureTick: reports [EEM-PERF] capture', /perfNote/.test(capt) ? 1 : 0, 1, '');
-  budget('captureTick: adaptive debounce', /EEM_perfDiffLast/.test(capt) ? 1 : 0, 1, '');
+  need('captureTick: reports [EEM-PERF] capture', /perfNote/.test(capt));
+  need('captureTick: adaptive debounce', /EEM_perfDiffLast/.test(capt));
   const budgetMs = /EEM_drainBudgetSec", ([0-9.]+)/.exec(drain);
   budget('drainInbox: default apply budget (ms/frame)', budgetMs ? Number(budgetMs[1]) * 1000 : 999, 16, ' ms');
-  // Every Tools-menu entry goes through ONE helper (fn_menuOpen), or a wrapper
-  // that reports a visible result; none may call systemChat-only functions.
-  const menuDirect = (cfg.match(/action = "\[\] call EEM_fnc_(menu(?:Status|Connect|Disconnect|SaveSnapshot|Snapshots|Restore|Branches|BranchCreate|BranchSwitch|BranchMerge))/g) || []).length;
-  budget('config menu: entries bypassing fn_menuOpen', menuDirect, 0, '');
+  // The Tools-menu budget (no entry bypassing fn_menuOpen) matched a menu that is
+  // gone: the EEM menu dispatches through fn_dockAct, and tools/check_dialog.cjs
+  // fails on any entry that does not.
   console.log('');
 }
 
 console.log('='.repeat(72));
 if (budgetFail.length) {
   failed = 1;
-  console.log(`  ${budgetFail.length} BUDGET(S) DEPASSES :`);
+  console.log(`  ${budgetFail.length} BUDGET(S) EXCEEDED:`);
   for (const b of budgetFail) console.log('    ' + b);
   console.log('='.repeat(72) + '\n');
   process.exit(1);

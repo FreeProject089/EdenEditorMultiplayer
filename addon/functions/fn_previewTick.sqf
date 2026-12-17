@@ -1,7 +1,16 @@
     // Per-frame preview bookkeeping, called by fn_pump: pump heartbeat (a stopped beat means a
     // dead runtime), 1 Hz session mirror, and one verify after a resume once joined and drained.
+    //   [] call EEM_fnc_previewTick  ->  true on the frame the verify is sent
     // A digest mismatch starts the heal, so frames dropped during the preview are recovered.
     uiNamespace setVariable ["EEM_pumpBeat", diag_tickTime];
+    // Back in Eden: the extension's hosting and app commands work again (raised by fn_previewSave). Only once
+    // fn_previewResume has cleared EEM_previewActive: the frames Eden still draws between OnMissionPreview and
+    // the mission start must not lower it.
+    if (((uiNamespace getVariable ["EEM_extPreview", false]) isEqualTo true) && {!((uiNamespace getVariable ["EEM_previewActive", false]) isEqualTo true)}) then {
+        uiNamespace setVariable ["EEM_extPreview", false];
+        "EEM" callExtension ["preview.state", ["0"]];
+        diag_log "[EEM] preview: back in Eden, the extension accepts hosting and app commands again";
+    };
     [false] call EEM_fnc_previewMirror;
     private _va = missionNamespace getVariable ["EEM_resumeVerifyAt", -1];
     if (!(_va isEqualType 0)) exitWith { false };

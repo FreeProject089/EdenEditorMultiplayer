@@ -6,7 +6,7 @@
 #   head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n' | sudo tee /etc/eem/admin.token
 #   sudo chown root:eem /etc/eem/admin.token && sudo chmod 640 /etc/eem/admin.token
 #   sudo cp /opt/eem/eem-server.service /etc/systemd/system/ && sudo systemctl enable --now eem-server
-# With the standalone binary instead of node, change ExecStart to /opt/eem/eem-server-linux-x64 --config ...
+# /opt/eem/eem-server is the static binary of the tarball: nothing else to install.
 [Unit]
 Description=EEM dedicated server
 After=network-online.target
@@ -17,7 +17,7 @@ User=eem
 Group=eem
 # the data directory is /var/lib/eem (StateDirectory), whatever "dataDir" says in the config
 Environment=EEM_DATA=/var/lib/eem
-ExecStart=/usr/bin/node /opt/eem/eem-server.js --config /etc/eem/eem-server.json
+ExecStart=/opt/eem/eem-server --config /etc/eem/eem-server.json
 StateDirectory=eem
 Restart=on-failure
 RestartSec=3

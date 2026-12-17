@@ -1,5 +1,6 @@
     // Drop reassembly buffers not completed within 30 s (a lost part would otherwise
     // keep them for the whole session).
+    //   call EEM_fnc_fragSweep  ->  true
     private _frags = missionNamespace getVariable ["EEM_frags", createHashMap];
     missionNamespace setVariable ["EEM_frags", _frags];
     if ((count _frags) == 0) exitWith { true };

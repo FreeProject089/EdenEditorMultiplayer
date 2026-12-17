@@ -5,11 +5,12 @@
 // it must be runnable on a bare `node security/gate.mjs` so an auditor can
 // reproduce a verdict by hand.
 //
-// Rules (docs/SECURITY.md, "The gate"):
+// Rules (docs/dev/security.md, "The gate"):
 //   LOW / INFO          never block
 //   MEDIUM              block only if the effective threshold is 'medium'
 //   HIGH / CRITICAL     block by default (threshold 'high')
 //   secret found        blocks, unless SECURITY_BLOCK_SECRETS=false
+//   dependency policy   a breach of AGENTS.md rule 3 (security/deps.mjs) always blocks: no switch turns it off
 //   no published fix    reported; blocks only if SECURITY_BLOCK_UNFIXED=true
 //   MISSING REPORT      FAILS. A scanner that did not run has not "found nothing".
 //
@@ -38,7 +39,13 @@ export const REQUIRED_REPORTS = [
   { tool: 'trivy-image', file: 'trivy-image.json', kind: 'deps' },
   { tool: 'nuclei', file: 'nuclei.json', kind: 'dast' },
   { tool: 'zap', file: 'zap.json', kind: 'dast' },
+  // What ships is Rust with no registry crate in the server and an allow-list in the app: the check that it stays
+  // that way is security/deps.mjs, and its report is required like any scanner's.
+  { tool: 'deps-policy', file: 'deps-policy.json', kind: 'deps' },
 ];
+
+/** Tools whose findings block whatever the severity threshold says. */
+const ALWAYS_BLOCKS = ['deps-policy'];
 
 // trivy-image needs a container image. This project ships no image, so the
 // workflow writes a well-formed "scanned 0 images" stub. We still require the
@@ -143,7 +150,8 @@ function parseNuclei(doc) {
     out.push({
       severity: f.severity || 'INFO',
       title: `${f['template-id'] || f.templateID || 'template'}`,
-      detail: [f.matched-at, f.matcher_name].filter(Boolean).join(' '),
+      // 'matched-at' needs brackets: f.matched-at reads as f.matched minus an undefined `at` and throws.
+      detail: [f['matched-at'], f.matcher_name].filter(Boolean).join(' '),
       fixAvailable: false, // nuclei reports exposure, not a package fix
     });
   }
@@ -170,7 +178,18 @@ function parseZap(doc) {
   return out;
 }
 
+function parseDepsPolicy(doc) {
+  if (!doc || typeof doc !== 'object' || !Array.isArray(doc.findings)) throw new Error('deps-policy.json has no findings array');
+  return doc.findings.filter((x) => x && typeof x === 'object').map((x) => ({
+    severity: 'CRITICAL', // a crate the rule does not allow ships in every download
+    title: `dependency policy: ${x.title || 'breach'}`,
+    detail: x.detail || '',
+    fixAvailable: true,
+  }));
+}
+
 const PARSERS = {
+  'deps-policy': parseDepsPolicy,
   gitleaks: parseGitleaks,
   semgrep: parseSemgrep,
   'trivy-fs': parseTrivy,
@@ -213,7 +232,7 @@ export function decide(findingsByTool, opts = {}) {
       // A secret blocks independently of the severity mapping and of the
       // threshold, unless explicitly disabled: a live credential is not a
       // severity debate.
-      const blocks = isSecretTool ? blockSecrets : (thr >= 0 && r >= floor);
+      const blocks = ALWAYS_BLOCKS.includes(tool) ? true : isSecretTool ? blockSecrets : (thr >= 0 && r >= floor);
       // "no published fix" is advisory by default.
       if (!f.fixAvailable) unfixed.push({ tool, ...f });
       const row = { tool, severity: sev(f.severity), title: f.title, detail: f.detail, blocks };
@@ -239,11 +258,11 @@ function loadReports(dir) {
     let doc;
     try {
       doc = JSON.parse(fs.readFileSync(p, 'utf8'));
+      findingsByTool[req.tool] = (PARSERS[req.tool] || (() => []))(doc);
     } catch (e) {
       malformed.push(`${req.file}: ${e.message}`);
       continue;
     }
-    findingsByTool[req.tool] = (PARSERS[req.tool] || (() => []))(doc);
   }
   return { findingsByTool, missing, malformed };
 }
@@ -273,7 +292,7 @@ export function renderMarkdown(state, meta) {
   L.push('| Tool | Blocks at |');
   L.push('|---|---|');
   for (const req of REQUIRED_REPORTS) {
-    L.push(`| ${req.tool} | \`${thresholdFor(req.tool)}\` |`);
+    L.push(`| ${req.tool} | \`${ALWAYS_BLOCKS.includes(req.tool) ? 'always' : thresholdFor(req.tool)}\` |`);
   }
   L.push('');
   L.push(`- secrets block: \`${envFlag('SECURITY_BLOCK_SECRETS', true)}\``);

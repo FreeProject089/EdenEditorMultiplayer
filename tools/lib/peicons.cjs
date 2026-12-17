@@ -3,6 +3,7 @@
 //   listIcons(file) -> { groups: [{ id, entries: [{w,h,bits,iconId,bytes}] }], icons: count }
 //   setIcon(exe, ico) replaces RT_GROUP_ICON/RT_ICON through the Win32 UpdateResource API
 //   (PowerShell + P/Invoke, nothing to download). Run it BEFORE postject injects the SEA blob.
+//   node tools/lib/peicons.cjs <file.exe>   prints the icon table (what tools/verify_release.cjs checks)
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');

@@ -6,7 +6,17 @@
     private _newDump = (_new select 2);
     private _uuid = (_new select 0);
     private _baseRev = missionNamespace getVariable ["EEM_lastApplied", 0];
-    if ((_oldDump select 0) isNotEqualTo (_newDump select 0) || {(_oldDump select 1) isNotEqualTo (_newDump select 1)}) then {
+    // A position change under 1 mm on every axis is no move (Deformer nudges every nearby object by
+    // 1e-5 m on each stroke, and every object by 1e-7 m after a preview, to make Eden redraw them).
+    // The record then keeps the position last sent, so small steps add up until one is sent.
+    private _po = _oldDump select 0;
+    private _pn = _newDump select 0;
+    private _moved = _po isNotEqualTo _pn;
+    if (_moved && {(_po isEqualType [])} && {(_pn isEqualType [])} && {(count _po) == 3} && {(count _pn) == 3} && {({_x isEqualType 0} count (_po + _pn)) == 6}) then {
+        _moved = (((abs ((_pn select 0) - (_po select 0))) max (abs ((_pn select 1) - (_po select 1)))) max (abs ((_pn select 2) - (_po select 2)))) >= 0.001;
+        if (!_moved) then { _newDump set [0, +_po]; };
+    };
+    if (_moved || {(_oldDump select 1) isNotEqualTo (_newDump select 1)}) then {
         private _op = createHashMap;
         _op set ["operationId", call EEM_fnc_newOpId];
         _op set ["clientId", missionNamespace getVariable ["EEM_clientId", ""]];
@@ -26,6 +36,11 @@
     // (fn_attrAllowed) and the digests would never match again.
     private _allowInit = missionNamespace getVariable ["EEM_allowInit", false];
     private _keys = ["name", "description", "init"];
+    // Unsynced detector: an init edited while code sync is off stays on this PC (fn_unsyncedNote).
+    if ((!_allowInit) && {((_oldDump select 5) isNotEqualTo (_newDump select 5))} && {(missionNamespace getVariable ["EEM_unsyncedOn", true]) isEqualTo true}) then {
+        [_uuid, "init", "code_off", [(_newDump select 5)] call EEM_fnc_unsyncedFp, [(_oldDump select 5)] call EEM_fnc_unsyncedFp, [(_new param [4, 0])] call EEM_fnc_kindAt, _newDump select 2, ""] call EEM_fnc_unsyncedNote;
+    };
+    if (_allowInit && {((_oldDump select 5) isNotEqualTo (_newDump select 5))}) then { [_uuid, "init"] call EEM_fnc_unsyncedClear; };
     {
       if ((_x != "init") || {_allowInit}) then {
         private _i = 3 + _forEachIndex;

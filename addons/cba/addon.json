@@ -1,0 +1,27 @@
+{
+  "id": "cba",
+  "name": "CBA_A3",
+  "version": "1.0.0",
+  "authors": ["EEM contributors"],
+  "target": "cba_settings",
+  "workshopId": "450814997",
+  "url": "https://steamcommunity.com/sharedfiles/filedetails/?id=450814997",
+  "source": "https://github.com/FreeProject089/EdenEditorMultiplayer/tree/main/addons/cba",
+  "modSource": "https://github.com/CBATeam/CBA_A3",
+  "role": "content",
+  "minEem": "0.7.0",
+  "status": "supported",
+  "notes": {
+    "en": "Mission settings (Addon Options, Mission tab) sync setting by setting: two people changing different settings both keep their change. Text settings count as code and wait for code sync. EEM does not need CBA.",
+    "fr": "Les réglages de mission (Options des addons, onglet Mission) se synchronisent réglage par réglage : deux personnes qui changent des réglages différents gardent chacune leur changement. Les réglages texte comptent comme du code et attendent la synchronisation du code. EEM n'a pas besoin de CBA."
+  },
+  "read": [
+    { "pbo": "cba_settings.pbo", "file": "addons/settings at tag v3.20.0: Cfg3DEN.hpp, fnc_set.sqf, fnc_check.sqf, fnc_get.sqf, fnc_initDisplay3DEN.sqf, fnc_init.sqf, fnc_gui_saveTempData.sqf, XEH_preInit.sqf, XEH_PREP.hpp, script_component.hpp", "version": "3.20.0" },
+    { "pbo": "cba_hashes.pbo", "file": "addons/hashes at tag v3.20.0: fnc_hashCreate.sqf, script_hashes.hpp", "version": "3.20.0" },
+    { "pbo": "cba_diagnostic.pbo", "file": "config.bin (Cfg3DEN Mission Scenario EnableTargetDebug)", "version": "3.20.0" },
+    { "pbo": "cba_common.pbo", "file": "config.bin (Cfg3DEN Group Callsign expression), fnc_setCallsign.sqf", "version": "3.20.0" },
+    { "pbo": "cba_modules.pbo", "file": "addons/modules at tag v3.20.0: CfgVehicles.hpp, fnc_moduleAttack.sqf, fnc_moduleDefend.sqf, fnc_modulePatrol.sqf, fnc_getPosFromString.sqf", "version": "3.20.0" },
+    { "pbo": "cba_ui.pbo", "file": "addons/ui at tag v3.20.0: fnc_openLobbyManager.sqf, fnc_initDisplay3DEN.sqf, fnc_preload3DEN.sqf", "version": "3.20.0" }
+  ],
+  "reviewed": ["EEM_addon_cba_fnc_export", "EEM_addon_cba_fnc_import", "cba_settings_fnc_set"]
+}

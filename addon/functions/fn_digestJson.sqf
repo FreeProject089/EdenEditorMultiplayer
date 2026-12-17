@@ -1,7 +1,8 @@
     // A value as the server's JSON.stringify writes it, for digest lines only.
-    //   ["say ""hi"""] call EEM_fnc_digestJson  ->  "say \"hi\"" in quotes
+    //   [value] call EEM_fnc_digestJson  ->  a JSON literal, quotes included
     // The wire escape (EEM_fnc_jsonEscape) writes a quote as " for callExtension's
-    // sake; JSON.stringify writes \", so a name with a quote never matched.
+    // sake; JSON.stringify writes backslash-quote, so a name with a quote never matched.
+    // A value that is not a string goes through EEM_fnc_valToJson.
     params ["_v"];
     private _out = [34];
     private _hex = toArray "0123456789abcdef";

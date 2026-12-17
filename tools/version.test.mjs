@@ -1,11 +1,16 @@
 // Every generated version constant must match version.json, and no other file may
-// declare a version literal of its own. The last test proves the comparison can fail.
+// declare a version literal of its own.
+//   node --test tools/version.test.mjs     (tools/check.bat runs it, then version.selftest.cjs)
+// The real proof that these checks can fail is tools/version.selftest.cjs: it breaks
+// config.cpp on purpose and expects this file to go red. The last test here only shows
+// that the versionStr pattern still matches.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const v = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
@@ -35,42 +40,32 @@ test('version.json is the only place a version is written', () => {
   assert.ok(v.label && v.label.addon, 'version.json must say how the addon version is labelled');
 });
 
-test('the addon version is the same in the config and in the server protocol', () => {
+test('the addon version is the same in the config and in the server', () => {
   const cfg = grab('addon/config.cpp', /versionStr = "([^"]*)";/);
-  const proto = grab('server/src/protocol.ts', /const EEM_VERSION = '([^']*)';/);
+  const srv = grab('server-rs/src/version.rs', /pub const EEM_VERSION: &str = "([^"]*)";/);
   assert.ok(cfg, 'addon/config.cpp has no versionStr');
-  assert.ok(proto, 'server/src/protocol.ts has no EEM_VERSION');
+  assert.ok(srv, 'server-rs/src/version.rs has no EEM_VERSION');
   assert.equal(cfg, v.addon, `config.cpp says ${cfg}, version.json says ${v.addon}. Run: node tools/gen_version.cjs`);
-  assert.equal(proto, v.addon, `protocol.ts says ${proto}, version.json says ${v.addon}. Run: node tools/gen_version.cjs`);
+  assert.equal(srv, v.addon, `version.rs says ${srv}, version.json says ${v.addon}. Run: node tools/gen_version.cjs`);
 });
 
-test('the server and launcher versions are their own, and are written down', () => {
-  const srv = grab('server/src/server.ts', /const SERVER_VERSION = '([^']*)';/);
-  const lau = grab('launcher/src/index.ts', /const LAUNCHER_VERSION = '([^']*)';/);
-  assert.equal(srv, v.server, `server.ts says ${srv}, version.json says ${v.server}`);
-  assert.equal(lau, v.launcher, `index.ts says ${lau}, version.json says ${v.launcher}`);
-});
-
-test('the desktop shell (app/) carries the launcher version, in the manifest, the lock and the Tauri config', () => {
-  // EEM.exe's ProductVersion comes from these; the shell compares it with the launcher it finds on its port.
-  const cargo = grab('app/Cargo.toml', /^version = "([^"]*)"/m);
-  const lock = grab('app/Cargo.lock', /name = "eem-app"\r?\nversion = "([^"]*)"/);
-  const conf = JSON.parse(fs.readFileSync(path.join(root, 'app', 'tauri.conf.json'), 'utf8')).version;
-  assert.equal(cargo, v.launcher, `app/Cargo.toml says ${cargo}, version.json launcher says ${v.launcher}. Run: node tools/gen_version.cjs`);
-  assert.equal(lock, v.launcher, `app/Cargo.lock (eem-app) says ${lock}, version.json launcher says ${v.launcher}. Run: node tools/gen_version.cjs`);
-  assert.equal(conf, v.launcher, `app/tauri.conf.json says ${conf}, version.json launcher says ${v.launcher}. Run: node tools/gen_version.cjs`);
-  const gen = fs.readFileSync(path.join(root, 'tools', 'gen_version.cjs'), 'utf8');
-  for (const f of ['app/Cargo.toml', 'app/Cargo.lock', 'app/tauri.conf.json']) assert.ok(gen.includes(`'${f}'`), `gen_version.cjs does not rewrite ${f}`);
+test('the server version is its own, in the generated constants, the manifest and the lock', () => {
+  const srv = grab('server-rs/src/version.rs', /pub const SERVER_VERSION: &str = "([^"]*)";/);
+  const cargo = grab('server-rs/Cargo.toml', /^version = "([^"]*)"/m);
+  const lock = grab('server-rs/Cargo.lock', /name = "eem-server"\r?\nversion = "([^"]*)"/);
+  for (const [where, got] of [['version.rs', srv], ['Cargo.toml', cargo], ['Cargo.lock', lock]]) {
+    assert.equal(got, v.server, `server-rs ${where} says ${got}, version.json says ${v.server}. Run: node tools/gen_version.cjs`);
+  }
 });
 
 test('the protocol number is the one the server speaks', () => {
-  const proto = grab('server/src/protocol.ts', /const PROTOCOL_VERSION = (\d+);/);
-  assert.ok(proto, 'server/src/protocol.ts has no PROTOCOL_VERSION');
-  assert.equal(Number(proto), v.protocol, `protocol.ts says v${proto}, version.json says v${v.protocol}`);
+  const proto = grab('server-rs/src/protocol.rs', /pub const PROTOCOL_VERSION: i64 = (\d+);/);
+  assert.ok(proto, 'server-rs/src/protocol.rs has no PROTOCOL_VERSION');
+  assert.equal(Number(proto), v.protocol, `protocol.rs says v${proto}, version.json says v${v.protocol}`);
 });
 
 test('the dialog prints the addon version as a product, not as a dependency', () => {
-  const s = JSON.parse(fs.readFileSync(path.join(root, 'i18n', 'strings.json'), 'utf8'));
+  const s = createRequire(import.meta.url)('./lib/langs.cjs').readTables(root);
   for (const lang of ['en', 'fr']) {
     const got = s[lang]['tools.addon'];
     assert.equal(got, `${v.label.addon} %1`,
@@ -87,9 +82,6 @@ test('no other file declares a version literal of its own', () => {
     'tools/version.test.mjs',
     'tools/make_manifest.mjs',
     'theme/tokens.json',
-    'server/src/protocol.ts',
-    'server/src/server.ts',
-    'launcher/src/index.ts',
     'addon/config.cpp',
   ]);
   const suspects = [];
@@ -107,7 +99,7 @@ test('no other file declares a version literal of its own', () => {
     }
   };
   walk('.');
-  // Build outputs that git ignores (app/stage, app/target) copy a source file verbatim; they are not
+  // Build outputs that git ignores (build/, target folders) copy a source file verbatim; they are not
   // sources and go stale between builds. Tracked and new unignored files are all still checked.
   const ignored = gitIgnored(suspects);
   const real = suspects.filter((f) => !ignored.has(f));

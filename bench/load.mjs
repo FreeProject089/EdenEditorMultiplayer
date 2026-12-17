@@ -22,6 +22,7 @@
 //
 // An .mjs file is an ES module by extension, so `require` does not exist in it;
 // createRequire is the bridge, and everything required through it is CommonJS.
+import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -37,7 +38,7 @@ function arg(name, def) {
 }
 
 async function main() {
-  const { createServer } = require(path.join(ROOT, 'server', 'src', 'server.ts'));
+  const { startServer } = require(path.join(ROOT, 'tests', 'server_target.ts'));
   const { runLoad, scaleWorkloads, contentionWorkloads } = require(path.join(ROOT, 'tests', 'load.ts'));
   const base = require('./load-baseline.cjs');
 
@@ -47,9 +48,10 @@ async function main() {
   const out = path.resolve(ROOT, arg('--out', base.RESULTS));
 
   const dataDir = path.join(ROOT, 'bench', '.tmp-load');
-  const { httpServer } = createServer({ dataDir });
-  await new Promise((r) => httpServer.listen(0, () => r()));
-  const port = httpServer.address().port;
+  // The Rust server (EEM_SERVER_BIN, else server-rs/target/release/eem-server: cargo build --release first).
+  fs.rmSync(dataDir, { recursive: true, force: true });
+  const srv = await startServer({ dataDir, maxConnectionsPerIp: 100000 });
+  const port = srv.port;
 
   console.log(`\nBENCH - load, real server, real sockets, ${samples} sample(s) per scenario (median, p95)\n`);
   console.log('='.repeat(84));
@@ -99,7 +101,7 @@ async function main() {
     console.log(`  baseline written: ${base.BASELINE} (${Object.keys(entries).length} scenarios)`);
   }
   console.log('='.repeat(84) + '\n');
-  httpServer.close();
+  await srv.close();
 
   // A scenario that did not converge is always a failure: the bad-link profile is
   // not part of this list, so anything failing here is news.

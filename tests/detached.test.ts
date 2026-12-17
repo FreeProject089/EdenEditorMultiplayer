@@ -5,10 +5,10 @@
 // (op.rejected code 'detached'), it receives no op.broadcast, and re-joining without the flag
 // puts the terrain check back.
 const assert = require('assert');
-import type { WsClientLike, WsMessage } from '../server/src/types.ts';
+import type { WsClientLike, WsMessage } from './lib/types.ts';
 const { WsClient, makeOp, newEntId, sleep }: {
   WsClient: new () => WsClientLike;
-  makeOp(opts: import('./helpers.ts').MakeOpOpts): import('../server/src/types.ts').Op;
+  makeOp(opts: import('./helpers.ts').MakeOpOpts): import('./lib/types.ts').Op;
   newEntId(): string;
   sleep(ms: number): Promise<void>;
 } = require('./helpers.ts');

@@ -1,0 +1,31 @@
+{
+  "$comment": "names: the people's names SQF hands over to be masked as whole words in any case (report.put names; Options.names in eem-common). A planted source tree for the problem report builders (eem-common report::build, the extension's report.bundle). Paths are relative to a temp root: la = %LOCALAPPDATA%, tmp = %TEMP%, data = EEM_DATA, mission = the bound mission folder. Every value in 'planted' must be absent from the zip (case-insensitive); 'kept' must be present. {RPT_FILLER} becomes 300 lines of noise. ageHours sets the file time back.",
+  "user": "Zorglub",
+  "names": [ "Kestrel77", "Brightwing" ],
+  "planted": [
+    "Zorglub", "hunter2-secret", "K7QX2P", "76561198012345678", "203.0.113.77", "192.168.1.66",
+    "brave-otter-lamp-sky", "0123456789abcdef0123456789abcdef", "AdmTok-9f8e7d6c", "LocalTok-5a4b3c2d",
+    "secret_mission_code", "eyJhbGciOiJIUzI1NiJ9abc", "bob:pw99", "Op Nightfall", "sess_planted1", "Kestrel77", "Brightwing"
+  ],
+  "kept": [ "[EEM] error apply create failed", "Error Zero divisor", "fn_pump.sqf", "127.0.0.1:8090", "<public-ip>", "<lan-ip>", "steam:" ],
+  "files": {
+    "la/Arma 3/Arma3_x64_r1.rpt": { "ageHours": 0, "text": "== C:\\Program Files (x86)\\Steam\\steamapps\\common\\Arma 3\\arma3_x64.exe\nOriginal output filename: Arma3Retail_DX11_x64\nExe timestamp: 2026/11/20 10:00:00\nCurrent time:  2026/12/08 14:44:53\nType: Public\nBuild: Stable\nVersion: 2.18.152405\n\nAllocator: C:\\Users\\Zorglub\\AppData\\Local\\Arma 3\\Dll\\tbb4malloc_bi_x64.dll [2017.0.0.0]\nCommand line: -mod=@EEM -password=hunter2-secret -connect=203.0.113.77\n{RPT_FILLER} 14:50:01 [EEM] info transport up cause=connect url=ws://192.168.1.66:8090\n 14:50:02 [EEM] error apply create failed kind=Object op=entity.create reason=no-entity\n 14:50:02 [EEM] perf pump window dur=60 frames=3600 avgMs=0.20 maxMs=12.40 worst=drain over4=2 over8=1 over16=0 fps=58 fpsMin=31\n 14:50:03 [EEM] info peer join steam=76561198012345678 from=203.0.113.77 local=127.0.0.1:8090\n 14:50:04 Error in expression <secret_mission_code = 1;\nplayer setDamage 1;>\n 14:50:04   Error position: <setDamage 1;>\n 14:50:04   Error Generic error in expression\n 14:50:04 File mpmissions\\__cur_mp.Altis\\init.sqf..., line 3\n 14:50:05 Error in expression <_q = _x select 9;>\n 14:50:05   Error position: <select 9;>\n 14:50:05   Error Zero divisor\n 14:50:05 File \\eem\\functions\\fn_pump.sqf [EEM_fnc_pump]..., line 12\n 14:50:06 [EEM] info hosting state url=wss://brave-otter-lamp-sky.trycloudflare.com invite=[code K7QX2P]\n" },
+    "la/Arma 3/Arma3_x64_r2.rpt": { "ageHours": 1, "text": "Version: 2.18.152405\nC:\\Users\\Zorglub\\Documents\\Arma 3 - Other Profiles\\Kestrel77\\x\n{RPT_FILLER} 10:00:00 [EEM] warn transport down cause=timeout\n 10:00:01 [EEM] mfileBind raw: getMissionPath=<> missionName=<> worldName=<Altis> profileName=<Kestrel77> host=0 enabled=true\n 10:00:02 [EEM] presence: Brightwing joined, colour #ff8800\n 10:00:03 [EEM] info presence peer=BRIGHTWING colour=#00ff00\n" },
+    "la/Arma 3/Arma3_x64_r3.rpt": { "ageHours": 2, "text": "Version: 2.18.152405\n{RPT_FILLER} 10:00:00 [EEM] info init done\n" },
+    "la/Arma 3/Arma3_x64_r4.rpt": { "ageHours": 3, "text": "Version: 2.18.152405\n{RPT_FILLER}" },
+    "la/Arma 3/Arma3_x64_old_8days.rpt": { "ageHours": 200, "text": "Version: 2.16\n" },
+    "la/Arma 3/arma3_fresh.mdmp": { "ageHours": 1, "text": "MDMP raw" },
+    "la/Arma 3/acre2_plugin.log": "acre noise\n",
+    "la/EEM/hosting.json": "{\"v\":1,\"owner\":\"game\",\"pid\":4242,\"server\":{\"state\":\"running\",\"port\":8090,\"lanAddrs\":[\"192.168.1.66\"],\"tokenFile\":\"C:\\\\Users\\\\Zorglub\\\\AppData\\\\Local\\\\EEM\\\\local-server.token\"},\"tunnel\":{\"state\":\"up\",\"url\":\"wss://brave-otter-lamp-sky.trycloudflare.com\",\"error\":\"\"},\"mode\":\"tunnel\",\"session\":{\"id\":\"sess_planted1\",\"code\":\"K7QX2P\",\"title\":\"Op Nightfall\"},\"updatedAt\":1}",
+    "la/EEM/intents/default.json": "{\"role\":\"join\",\"serverUrl\":\"ws://203.0.113.77:8090\",\"password\":\"hunter2-secret\",\"code\":\"K7QX2P\",\"name\":\"Zorglub\",\"world\":\"Altis\"}",
+    "la/EEM/local-server.token": "LocalTok-5a4b3c2d\n",
+    "la/EEM/admin.token": "AdmTok-9f8e7d6c\n",
+    "la/EEM/crash-pending.txt": "pid=12 start=C:\\Users\\Zorglub\\x\n",
+    "tmp/EEM_traffic.log": "14:50:00.001 INFO connect ws://192.168.1.66:8090 session=sess_x\n14:50:00.100 SEND {\"kind\":\"session.join\",\"code\":\"K7QX2P\",\"adminToken\":\"AdmTok-9f8e7d6c\",\"resumeToken\":\"0123456789abcdef0123456789abcdef\"}\n14:50:00.200 INFO auth Bearer eyJhbGciOiJIUzI1NiJ9abc url https://bob:pw99@example.com/x\n",
+    "data/eem-server.log": "server start\nclient 203.0.113.77 joined steam 76561198012345678\nadmin token=AdmTok-9f8e7d6c\n",
+    "data/eem-launcher.log": "app start C:\\Users\\Zorglub\\EEM\\data\nlocal token LocalTok-5a4b3c2d\n",
+    "mission/mission.sqm": "class Mission { author=\"Zorglub\"; };\n",
+    "mission/init.sqf": "hint \"hi\";\n",
+    "mission/data/pic.paa": "PAA binary"
+  }
+}

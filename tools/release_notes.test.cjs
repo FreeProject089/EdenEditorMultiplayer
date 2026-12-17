@@ -1,6 +1,7 @@
 'use strict';
 // Every version that has notes has both languages with the same section structure, and the version in
 // version.json has notes (AGENTS.md §8). Also exercises the scaffold's keyword grouping.
+//   node tools/release_notes.test.cjs
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert');

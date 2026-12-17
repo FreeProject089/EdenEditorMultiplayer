@@ -6,12 +6,12 @@
 //   node tests/eden_pair.ts --port 8090 --session sess_pair
 //
 // Needs Arma (Eden) launched by hand with @EEM and the same session id, see
-// docs/TESTING.md, "Pair test". Prints PASS/FAIL and exits non-zero on failure.
+// docs/dev/testing.md, "Pair test". Prints PASS/FAIL and exits non-zero on failure.
 const assert = require('assert');
-import type { SimEdenLike, WsMessage } from '../server/src/types.ts';
+import type { SimEdenLike, WsMessage } from './lib/types.ts';
 const { SimEden, makeOp, newEntId, sleep }: {
   SimEden: new (clientId: string, sessionId: string) => SimEdenLike;
-  makeOp(opts: { clientId?: string; sessionId?: string; entityId: string; type: string; payload?: unknown; baseRevision?: number }): import('../server/src/types.ts').Op;
+  makeOp(opts: { clientId?: string; sessionId?: string; entityId: string; type: string; payload?: unknown; baseRevision?: number }): import('./lib/types.ts').Op;
   newEntId(): string;
   sleep(ms: number): Promise<void>;
 } = require('./helpers.ts');
@@ -25,8 +25,8 @@ const PORT = parseInt(arg('--port', '8090'), 10);
 const SESSION = arg('--session', 'sess_pair');
 const WAIT_S = parseInt(arg('--wait', '90'), 10);
 
-function t0(): number { return Date.now(); }
-function el(): string { return ((Date.now() - t0()) / 1000).toFixed(1) + 's'; }
+const T0 = Date.now();
+function el(): string { return ((Date.now() - T0) / 1000).toFixed(1) + 's'; }
 function say(msg: string): void { console.log('[' + el().padStart(6) + '] ' + msg); }
 
 async function main(): Promise<void> {
@@ -52,7 +52,7 @@ async function main(): Promise<void> {
   if (!sawEden) {
     say('FATAL: no second client appeared in the lobby within ' + WAIT_S + 's.');
     say('       Launch Arma 3 with -mod=@EEM, open Eden, and set the mission');
-    say('       attribute EEM_session = ' + SESSION + ' (see docs/TESTING.md).');
+    say('       attribute EEM_session = ' + SESSION + ' (see docs/dev/testing.md).');
     process.exit(2);
   }
   say('second client detected — driving the pair test');

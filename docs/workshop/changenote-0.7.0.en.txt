@@ -1,0 +1,21 @@
+[h1]0.7.0[/h1]
+A new server and a new app, both in the download, official support for the Eden mods you use, a rebuilt panel, and control over who joins. Update everyone together, and start Arma without BattlEye.
+
+[list]
+[*]New Eden panel: Session, Work and People tabs, a first-start screen, no more flicker
+[*]Hosting asks Public or Private. A private session is seen only by the people you invite and the server's admins
+[*]Lock a session, or let in listed people only, with one-time invites for newcomers (People tab > Who may come in)
+[*]Removing someone changes the join code and keeps them out for 24 hours, unless the host or an admin lets them back in
+[*]Manage in the console: give a friend a 12-hour pass for your session. Server owners give admin and moderator accounts, no passwords
+[*]Export session and Import session, in the panel and in the app: the whole session, history and branches included, in one file
+[*]Far fewer changes per placed unit (one soldier with script sharing on: 100 keys and 77 extra changes before, 41 keys and none now)
+[*]Big Deformer states now decode in the game, and a message that cannot be read no longer freezes the session
+[*]3den Enhanced, MP Object Scaler, Deformer and CBA_A3 settings now sync. Other addons: the new Addons window takes a folder or a zip
+[*]Ping here in Eden's right-click menu, rebindable shortcuts, editor preferences you can offer to the others
+[*]The server, the eem command and the app are Rust programs: nothing else to install, a much smaller download, one local server shared by the app and the game. Play starts your newest EEM copy
+[*]Linux: the app hosts and manages a server; the Linux server and a Docker image are in the download
+[*]Fixed: waypoint type changes, safety-copy buttons, the "mission changed" warning, scale after a remote move, arsenal loadouts, link repair, history dates
+[*]A problem? Send the report zip on Discord, then in the bug discussion, or on GitHub
+[/list]
+
+Full notes: https://edeneditor-multiplayer.netlify.app/docs/releases/v0.7.0/

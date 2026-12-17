@@ -1,4 +1,4 @@
-    // djb2 hash of a string, reduced mod 2^32, as 8 lowercase hex digits (server: snapshots.ts djb2).
+    // djb2 hash of a string, reduced mod 2^32, as 8 lowercase hex digits (server: djb2 in server-rs/src/snapshots.rs).
     //   [text] call EEM_fnc_djb2hex  ->  "1a2b3c4d"
     // SQF numbers are 32-bit floats: exact only up to 2^24, and h * 33 passes that after three
     // characters. So h is kept as two 16-bit limbs (hi * 65536 + lo); every intermediate here

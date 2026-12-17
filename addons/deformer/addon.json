@@ -1,0 +1,21 @@
+{
+  "id": "deformer",
+  "name": "Deformer",
+  "version": "1.0.1",
+  "authors": ["EEM contributors"],
+  "target": "GF_Deformer",
+  "workshopId": "2822758266",
+  "url": "https://steamcommunity.com/sharedfiles/filedetails/?id=2822758266",
+  "source": "https://github.com/FreeProject089/EdenEditorMultiplayer/tree/main/addons/deformer",
+  "role": "content",
+  "minEem": "0.7.0",
+  "status": "partial",
+  "notes": {
+    "en": "Terrain edits travel as a whole after each Deformer save: the last complete save wins, and Deformer's own undo does not follow a remote change.",
+    "fr": "Les déformations voyagent en bloc après chaque sauvegarde de Deformer : la dernière sauvegarde complète gagne, et l'annulation propre à Deformer ne suit pas un changement distant."
+  },
+  "read": [
+    { "pbo": "GF_Deformer.pbo", "file": "config.bin (Cfg3DEN Mission GF_deformMission), functions/fn_deformSet.sqf, functions/fn_deformFunc.sqf (compressMap, uncompressMap)", "version": "Workshop copy of 2026-08-19" }
+  ],
+  "reviewed": ["EEM_addon_deformer_fnc_export", "EEM_addon_deformer_fnc_import", "EEM_addon_deformer_fnc_objects", "GF_fnc_deformSet"]
+}

@@ -1,5 +1,5 @@
 'use strict';
-// File sync that does not wait for the host (docs/SYNC.md "Mission files", docs/PROTOCOL.md "mfile.mission"),
+// File sync that does not wait for the host (docs/dev/sync.md "Mission files", docs/dev/protocol.md "mfile.mission"),
 // the reference copy path, and the host leaving an embedded server:
 //  1. the host never saves; an editor announces the session's own name (session.state.missionFile) and
 //     the mission is locked to it; a second member gets the manifest and the files; the host saving
@@ -17,9 +17,9 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const nodeCrypto = require('crypto');
-import type { WsClientLike, WsMessage } from '../server/src/types.ts';
+import type { WsClientLike, WsMessage } from './lib/types.ts';
 const { WsClient }: { WsClient: new () => WsClientLike } = require('./helpers.ts');
-const { createServer }: { createServer(o: Record<string, unknown>): { httpServer: import('http').Server; close(): Promise<void> } } = require('../server/src/server.ts');
+const { startServer } = require('./server_target.ts') as { startServer(o: Record<string, unknown>): Promise<{ port: number; close(): Promise<void> }> };
 
 const sha = (b: string): string => nodeCrypto.createHash('sha256').update(Buffer.from(b)).digest('hex');
 const REF = 'eem_reference/mission_reference.sqm';
@@ -132,9 +132,8 @@ async function lockJourney(port: number): Promise<void> {
 
 async function embeddedJourney(): Promise<void> {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'eem-emb-'));
-  const srv = createServer({ dataDir, embedded: true });
-  await new Promise<void>((r) => srv.httpServer.listen(0, '127.0.0.1', () => r()));
-  const port = (srv.httpServer.address() as { port: number }).port;
+  const srv = await startServer({ dataDir, embedded: true });
+  const port = srv.port;
   try {
     const SID = 'sess_emb_1';
     const host = await open(port);

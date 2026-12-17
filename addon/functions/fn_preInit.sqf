@@ -1,4 +1,5 @@
 // preInit: fills missionNamespace defaults and starts the main-menu watcher.
+//   [] call EEM_fnc_preInit  ->  true      (safe to call again: it only fills what is nil)
 // The engine runs it when a world loads (including an Eden preview); preStart and init3DEN also
 // call it, since it is not guaranteed to have run (AGENTS.md §4.22). Every default is guarded by isNil.
 if (isNil "EEM_uuidToEden") then { missionNamespace setVariable ["EEM_uuidToEden", createHashMap]; };
@@ -25,6 +26,7 @@ if (isNil "EEM_debug") then { missionNamespace setVariable ["EEM_debug", false];
 // Remote `init` attributes carry SQF that runs on every collaborator's machine,
 // so they are refused unless a session explicitly opts in (fn_attrAllowed).
 if (isNil "EEM_allowInit") then { missionNamespace setVariable ["EEM_allowInit", false]; };
+if (isNil "EEM_allowInitServer") then { missionNamespace setVariable ["EEM_allowInitServer", false]; };
 // The server has answered a join. Capture and presence stay off until then.
 if (isNil "EEM_joined") then { missionNamespace setVariable ["EEM_joined", false]; };
 if (isNil "EEM_capturingSince") then { missionNamespace setVariable ["EEM_capturingSince", -1]; };

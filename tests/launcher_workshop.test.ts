@@ -25,9 +25,6 @@ function fakeExe(v: string): Buffer {
   const u = (s: string): Buffer => Buffer.from(s, 'utf16le');
   return Buffer.concat([Buffer.from('MZ fake'), u('ProductVersion\0'), Buffer.alloc(2), u(v + '\0'), u('FileVersion\0'), u(v + '\0')]);
 }
-// Built from parts: tools/version.test.mjs rejects any file that spells a version constant out.
-const fakeBundle = (v: { addon: string; server: string; launcher: string }): string =>
-  [['LAUNCHER', v.launcher], ['SERVER', v.server], ['EEM', v.addon]].map(([n, x]) => 'const ' + n + '_' + 'VERSION' + ' = ' + "'" + x + "';").join('\n') + '\n';
 const sign: {
   findKey(env: Record<string, string | undefined>, files?: string[]): { key: string; why?: string; source?: string };
   verifyMod(dir: string, o: { tools?: string; run?: Run }): { ok: boolean; problems: string[]; checked: boolean };
@@ -60,22 +57,27 @@ const fakeRun: Run = (exe, args) => {
 async function test(): Promise<string> {
   const t = fs.mkdtempSync(path.join(os.tmpdir(), 'eem-ws-'));
   try {
-    // A built mod and a portable app, the two inputs of assemble().
+    // A built mod and the app folder of tools/build_rust.cjs (dist/rust/windows), the two inputs of assemble().
     const src = path.join(t, 'build', '@EEM');
-    for (const f of ['mod.cpp', 'EEM_x64.dll', 'logo.paa', 'logo_over.paa', 'logo_small.paa']) put(path.join(src, f), f);
+    for (const f of ['mod.cpp', 'EEM_x64.dll', 'logo.paa', 'logo_over.paa', 'logo_small.paa', 'picture.paa']) put(path.join(src, f), f);
     put(path.join(src, 'addons', 'eem.pbo'), 'PBO v1 versionStr = "' + VJ.addon + '";');
     const dist = path.join(t, 'dist');
-    put(path.join(dist, 'tauri', 'runtime', 'node.exe'), 'x');
-    put(path.join(dist, 'tauri', 'EEM.exe'), fakeExe(VJ.launcher));
-    put(path.join(dist, 'tauri', 'eem-launcher.js'), fakeBundle(VJ));
-    put(path.join(dist, 'tauri', 'version.json'), JSON.stringify(VJ));
-    put(path.join(dist, 'tauri', 'build', '@EEM', 'addons', 'eem.pbo'), 'dup');
+    const app = path.join(dist, 'rust', 'windows');
+    put(path.join(app, 'EEM.exe'), fakeExe(VJ.launcher));
+    put(path.join(app, 'eem-server.exe'), 'MZ server');
+    put(path.join(app, 'cli', 'eem.exe'), 'MZ cli');
+    put(path.join(app, 'setup', 'cloudflared.json'), '{}');
     // The owner's key lives OUTSIDE the mod: <t>/keys/EEM.biprivatekey + EEM.bikey (DSCreateKey writes both).
     const key = path.join(t, 'keys', 'EEM.biprivatekey');
     put(key, 'PRIVATE');
     put(path.join(t, 'keys', 'EEM.bikey'), 'PUBLIC');
     const out = path.join(t, 'out');
     const base = { src, dist, out, tools: 'C:\\fake-tools', run: fakeRun, bikeySearch: [path.join(t, 'keys')] };
+
+    // 0. An app folder without the server the extension starts is refused before anything is written.
+    fs.renameSync(path.join(app, 'eem-server.exe'), path.join(app, 'eem-server.off'));
+    assert.throws(() => ws.assemble(Object.assign({}, base, { key: '' })), /incomplete \(eem-server\.exe\).*build_rust\.cjs/s, 'a bin/ without eem-server.exe is refused');
+    fs.renameSync(path.join(app, 'eem-server.off'), path.join(app, 'eem-server.exe'));
 
     // 1. No key and an unsigned PBO: refused, with the reason and the way out.
     assert.throws(() => ws.assemble(Object.assign({}, base, { key: '' })), /not validly signed.*not signed.*sign_pbo\.cjs/s, 'an unsigned build is refused');
@@ -89,6 +91,7 @@ async function test(): Promise<string> {
     assert.ok(rels.includes('addons/eem.pbo.EEM.bisign') && rels.includes('keys/EEM.bikey'), 'bisign beside the PBO and bikey in keys/: ' + rels.join(' '));
     assert.ok(!rels.some((x) => /biprivatekey|\.pem$/i.test(x)), 'no private key in the folder');
     assert.ok(!rels.some((x) => /^bin\/.*\.(pbo|bisign)$/i.test(x)), 'no PBO outside the root addons/ (Publisher rule)');
+    for (const f of ['bin/EEM.exe', 'bin/eem-server.exe', 'bin/cli/eem.exe', 'bin/setup/cloudflared.json']) assert.ok(rels.includes(f), 'bin/ is the app folder: ' + f);
     assert.ok(!fs.existsSync(path.join(src, 'addons', 'eem.pbo.EEM.bisign')), 'the source build is not touched');
     // Signing twice gives one signature, not two.
     ws.assemble(Object.assign({}, base, { key }));
@@ -132,9 +135,9 @@ async function test(): Promise<string> {
     assert.ok(vp.some((p) => /bin\/EEM\.exe: ProductVersion 0\.4\.9/.test(p)), 'an old EEM.exe is named');
     assert.ok(vp.some((p) => /stale\.js: .*earlier EEM release/.test(p)), 'an old version literal in shipped code is named');
     assert.ok(!vp.some((p) => /docs\//.test(p)), 'docs may mention earlier releases');
-    put(path.join(dist, 'tauri', 'eem-launcher.js'), fakeBundle(Object.assign({}, VJ, { launcher: older })));
-    assert.throws(() => ws.assemble(Object.assign({}, base, { key })), /version mismatch.*LAUNCHER_VERSION 0\.4\.9/s, 'a stale bundle blocks the Workshop build');
-    put(path.join(dist, 'tauri', 'eem-launcher.js'), fakeBundle(VJ));
+    put(path.join(app, 'EEM.exe'), fakeExe(older));
+    assert.throws(() => ws.assemble(Object.assign({}, base, { key })), /version mismatch.*bin\/EEM\.exe: ProductVersion 0\.4\.9/s, 'a stale app blocks the Workshop build');
+    put(path.join(app, 'EEM.exe'), fakeExe(VJ.launcher));
 
     // 7. A private key in keys/ is a hard failure.
     put(path.join(out, 'keys', 'EEM.biprivatekey'), 'x');
@@ -159,7 +162,7 @@ async function test(): Promise<string> {
     const v2 = fs.readFileSync(ws.writeVdf(out, { id: '3401234567', file: path.join(t, 'item2.vdf') }), 'utf8');
     assert.ok(/"publishedfileid"\s+"3401234567"/.test(v2) && !/visibility/.test(v2), 'an update keeps the item and its visibility');
     // The item is published: the default .vdf (no id passed) UPDATES item 3848662766, never creates one.
-    assert.strictEqual(ws.workshopItemId(), '3848662766', 'item id read from launcher/src/steam.ts');
+    assert.strictEqual(ws.workshopItemId(), '3848662766', 'item id read from app-native/src/core/game.rs');
     const v3 = fs.readFileSync(ws.writeVdf(out, { file: path.join(t, 'item3.vdf') }), 'utf8');
     assert.ok(/"publishedfileid"\s+"3848662766"/.test(v3) && !/visibility/.test(v3), 'the default steamcmd file updates the published item: ' + v3);
   } finally { fs.rmSync(t, { recursive: true, force: true }); }

@@ -1,5 +1,6 @@
     // Forget per-session / per-mission state, so a join, a mission change and a restore
     // all reset the same things.
+    //   [mode] call EEM_fnc_resetSessionState  ->  true
     //   "session"  everything; e.g. a stale revision watermark from session A would make
     //              B's early ops look already applied.
     //   "restore"  like "session" but keeps the inbox: it already holds the ops that
@@ -22,6 +23,7 @@
     missionNamespace setVariable ["EEM_myOps", []];
     missionNamespace setVariable ["EEM_myPreimages", createHashMap];
     missionNamespace setVariable ["EEM_redoStack", []];
+    missionNamespace setVariable ["EEM_genLeftOut", createHashMap];
     missionNamespace setVariable ["EEM_effectOps", createHashMap];
     missionNamespace setVariable ["EEM_entTouched", createHashMap];
     missionNamespace setVariable ["EEM_parkedConns", []];
@@ -29,6 +31,10 @@
     missionNamespace setVariable ["EEM_parkedWps", []];
     missionNamespace setVariable ["EEM_parkedCrew", []];
     missionNamespace setVariable ["EEM_genBase", createHashMap];
+    // Values held for attributes of mods this PC lacks, and the bridge transfer state.
+    missionNamespace setVariable ["EEM_genHeld", createHashMap];
+    missionNamespace setVariable ["EEM_compatBridgeSt", createHashMap];
+    missionNamespace setVariable ["EEM_loadoutSig", createHashMap];
     missionNamespace setVariable ["EEM_genCursor", 0];
     missionNamespace setVariable ["EEM_leaderWants", createHashMap];
     missionNamespace setVariable ["EEM_rebaselinePending", true];
@@ -36,6 +42,8 @@
     if (_mode == "mission") exitWith { true };
     missionNamespace setVariable ["EEM_detached", false];
     missionNamespace setVariable ["EEM_worldRefusal", createHashMap];
+    // What the server said about the members of the old session (fn_people).
+    uiNamespace setVariable ["EEM_people", ["", createHashMap]];
     // Missing-content records belong to their session; a restore re-parks what it still
     // cannot create. "mission" mode keeps them, they are not Eden ids.
     missionNamespace setVariable ["EEM_ghosts", createHashMap];
@@ -58,6 +66,7 @@
         // says otherwise (fn_applySessionSettings). A restore keeps it.
         missionNamespace setVariable ["EEM_allowInit", false];
         missionNamespace setVariable ["EEM_allowInitKnown", false];
+        missionNamespace setVariable ["EEM_allowInitServer", false];
         missionNamespace setVariable ["EEM_inbox", []];
         missionNamespace setVariable ["EEM_restorePending", nil];
         missionNamespace setVariable ["EEM_missionChanged", ""];
@@ -65,6 +74,8 @@
         missionNamespace setVariable ["EEM_seedPending", false];
         missionNamespace setVariable ["EEM_seedRefused", false];
         missionNamespace setVariable ["EEM_missionFile", createHashMap];
+        missionNamespace setVariable ["EEM_serverProjects", false];
+        missionNamespace setVariable ["EEM_project", createHashMap];
         missionNamespace setVariable ["EEM_mfStatus", ""];
         missionNamespace setVariable ["EEM_worldFollowAt", -1];
         missionNamespace setVariable ["EEM_syncLastOk", false];

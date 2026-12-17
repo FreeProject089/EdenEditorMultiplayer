@@ -1,4 +1,5 @@
     // Record the uuid <-> Eden id mapping in both identity maps.
+    //   [uuid, edenId] call EEM_fnc_registerEntity
     params ["_uuid", "_edenId"];
     // getVariable with a default returns a throwaway map when the variable is unset,
     // so the maps must be written back or every registration is lost.

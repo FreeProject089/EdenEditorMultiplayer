@@ -1,0 +1,325 @@
+{
+ "/admin/api/overview": {
+  "eem": "0.6.0",
+  "protocol": 1,
+  "uptime": 52.918,
+  "sessions": [
+   {
+    "sessionId": "sess_dates2",
+    "code": "U2KFYE",
+    "players": [
+     {
+      "clientId": "c_host",
+      "name": "Hanna",
+      "role": "host",
+      "ready": false,
+      "connected": true
+     }
+    ],
+    "maxPlayers": 16,
+    "revision": 3,
+    "hasPassword": false,
+    "host": "c_host",
+    "createdAt": 1797319858568
+   }
+  ],
+  "lobbies": [
+   {
+    "sessionId": "sess_dates",
+    "title": "Date check",
+    "map": "Altis",
+    "visibility": "public",
+    "branches": 2,
+    "hostName": "Hanna",
+    "terrain": {
+     "world": "Altis",
+     "mod": "",
+     "workshopId": "",
+     "description": ""
+    }
+   },
+   {
+    "sessionId": "sess_dates2",
+    "title": "Date check",
+    "map": "Altis",
+    "visibility": "public",
+    "branches": 2,
+    "hostName": "Hanna",
+    "terrain": {
+     "world": "Altis",
+     "mod": "",
+     "workshopId": "",
+     "description": ""
+    }
+   }
+  ],
+  "details": {
+   "sess_dates": {
+    "lastAt": 1797319809890,
+    "codeShared": false,
+    "diskBytes": 3395,
+    "project": {
+     "epoch": 1,
+     "claimant": "c_host",
+     "frozen": false
+    },
+    "bans": []
+   },
+   "sess_dates2": {
+    "lastAt": 1797319859450,
+    "codeShared": false,
+    "diskBytes": 3397,
+    "project": {
+     "epoch": 1,
+     "claimant": "c_host",
+     "frozen": false
+    },
+    "bans": []
+   }
+  },
+  "disk": {
+   "usedBytes": 732,
+   "capBytes": null,
+   "retentionDays": 0
+  }
+ },
+ "/v1/sessions?all=1": {
+  "v": 1,
+  "lobbies": [
+   {
+    "sessionId": "sess_dates2",
+    "title": "Date check",
+    "topic": "",
+    "visibility": "public",
+    "hostName": "Hanna",
+    "players": 1,
+    "maxPlayers": 16,
+    "hasPassword": false,
+    "revision": 3,
+    "createdAt": 1797319858568,
+    "requiredMods": [],
+    "enforceMods": false,
+    "eemVersion": "",
+    "map": "Altis",
+    "world": "Altis",
+    "branches": 2,
+    "terrain": {
+     "world": "Altis",
+     "mod": "",
+     "workshopId": "",
+     "description": ""
+    }
+   },
+   {
+    "sessionId": "sess_dates",
+    "title": "Date check",
+    "topic": "",
+    "visibility": "public",
+    "hostName": "Hanna",
+    "players": 0,
+    "maxPlayers": 16,
+    "hasPassword": false,
+    "revision": 3,
+    "createdAt": 1797319809024,
+    "requiredMods": [],
+    "enforceMods": false,
+    "eemVersion": "",
+    "map": "Altis",
+    "world": "Altis",
+    "branches": 2,
+    "terrain": {
+     "world": "Altis",
+     "mod": "",
+     "workshopId": "",
+     "description": ""
+    }
+   }
+  ],
+  "server": "0.6.0"
+ },
+ "/admin/api/git?sessionId=sess_dates2": {
+  "sessionId": "sess_dates2",
+  "revision": 3,
+  "branches": [
+   {
+    "name": "main",
+    "parent": "",
+    "base": 0,
+    "head": 3,
+    "seq": 3,
+    "merged": false,
+    "commits": 3,
+    "createdAt": 1797319858568,
+    "by": "",
+    "label": "main line"
+   },
+   {
+    "name": "alt",
+    "parent": "main",
+    "base": 3,
+    "head": 3,
+    "seq": 0,
+    "merged": false,
+    "commits": 0,
+    "createdAt": 1797319859864,
+    "by": "c_host",
+    "label": ""
+   }
+  ],
+  "snapshots": [
+   {
+    "id": "snap_c8ccbb00",
+    "revision": 3,
+    "createdAt": 1797319859450,
+    "at": "2026-12-15 07:30",
+    "label": "before",
+    "digest": "01875a03",
+    "by": "c_host",
+    "byName": "Hanna"
+   }
+  ],
+  "byBranch": {
+   "main": [
+    "Hanna"
+   ]
+  },
+  "members": [
+   {
+    "clientId": "c_host",
+    "name": "Hanna",
+    "role": "host",
+    "color": "#174a52",
+    "branch": "main"
+   }
+  ],
+  "players": [
+   {
+    "clientId": "c_host",
+    "name": "Hanna",
+    "role": "host",
+    "ready": false,
+    "connected": true,
+    "branch": "main"
+   }
+  ],
+  "lastActive": {
+   "c_host": {
+    "lastAt": 754321,
+    "lastSeen": 1797319859450
+   }
+  },
+  "branchStats": {
+   "main": {
+    "ahead": 0,
+    "behind": 0,
+    "lastAt": 754321,
+    "forkedFrom": null,
+    "headCommit": "d7fb7e6168d5a4970364a2ecdc4598d802cc8d1b8f021efefb91ec2fdd7443cd",
+    "commitsAhead": 0,
+    "commitsBehind": 0
+   },
+   "alt": {
+    "ahead": 0,
+    "behind": 0,
+    "lastAt": null,
+    "forkedFrom": {
+     "branch": "main",
+     "revision": 3
+    },
+    "headCommit": "d7fb7e6168d5a4970364a2ecdc4598d802cc8d1b8f021efefb91ec2fdd7443cd",
+    "commitsAhead": 0,
+    "commitsBehind": 0
+   }
+  },
+  "versionBranch": {
+   "snap_c8ccbb00": "main"
+  }
+ },
+ "/admin/api/activity?sessionId=sess_dates2&limit=80": {
+  "sessionId": "sess_dates2",
+  "revision": 3,
+  "total": 3,
+  "entries": [
+   {
+    "revision": 3,
+    "seq": 3,
+    "branch": "main",
+    "clientId": "c_host",
+    "author": "Hanna",
+    "color": "#174a52",
+    "role": "host",
+    "entityId": "e2",
+    "type": "entity.create",
+    "text": "created B_Soldier_F e2 at 1 2 3",
+    "at": 754321
+   },
+   {
+    "revision": 2,
+    "seq": 2,
+    "branch": "main",
+    "clientId": "c_host",
+    "author": "Hanna",
+    "color": "#174a52",
+    "role": "host",
+    "entityId": "e1",
+    "type": "entity.create",
+    "text": "created B_Soldier_F e1 at 1 2 3",
+    "at": 1797319859137
+   },
+   {
+    "revision": 1,
+    "seq": 1,
+    "branch": "main",
+    "clientId": "c_host",
+    "author": "Hanna",
+    "color": "#174a52",
+    "role": "host",
+    "entityId": "e0",
+    "type": "entity.create",
+    "text": "created B_Soldier_F e0 at 1 2 3",
+    "at": 1797319858982
+   }
+  ],
+  "groups": [
+   {
+    "clientId": "c_host",
+    "author": "Hanna",
+    "color": "#174a52",
+    "verb": "created",
+    "count": 1,
+    "ops": 1,
+    "firstAt": 754321,
+    "lastAt": 754321,
+    "firstRevision": 3,
+    "lastRevision": 3,
+    "text": "Hanna created 1 object",
+    "branch": "main"
+   },
+   {
+    "clientId": "c_host",
+    "author": "Hanna",
+    "color": "#174a52",
+    "verb": "created",
+    "count": 2,
+    "ops": 2,
+    "firstAt": 1797319858982,
+    "lastAt": 1797319859137,
+    "firstRevision": 1,
+    "lastRevision": 2,
+    "text": "Hanna created 2 objects",
+    "branch": "main"
+   }
+  ],
+  "authors": [
+   {
+    "clientId": "c_host",
+    "name": "Hanna",
+    "role": "host",
+    "ops": 3,
+    "entities": 3,
+    "lastAt": 1797319859137
+   }
+  ],
+  "presence": []
+ }
+}

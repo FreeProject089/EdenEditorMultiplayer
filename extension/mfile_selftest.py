@@ -2,7 +2,7 @@ import ctypes, socket, threading, hashlib, base64, struct, time, json, sys, os, 
 
 # Out-of-engine self-test of the mission-file sync in the extension (Windows, 64-bit Python).
 #   python extension/mfile_selftest.py [path\to\EEM_x64.dll]
-# Starts the REAL Node server (server/src/server.ts) on an ephemeral port, loads the DLL through the same
+# Starts the REAL server (the Rust eem-server, EEM_SERVER_BIN or server-rs/target/release) on a free port, loads the DLL through the same
 # RVExtensionArgs entry point Arma uses (the "Bob" editor), and drives a scripted WebSocket peer (the
 # "Alice" host). The mission folder lives in a temp "Documents" (EEM_DOCUMENTS test hook) and the index in
 # a temp LOCALAPPDATA, so nothing of the user's is touched.
@@ -46,22 +46,35 @@ def wr(p, b):
     with open(p, 'wb') as f: f.write(b if isinstance(b, bytes) else b.encode())
 
 # ---------------------------------------------------------------- real server
-node_js = (
-    "const {createServer}=require(process.argv[1]);"
-    "const {httpServer}=createServer({dataDir:process.argv[2],maxConnectionsPerIp:1000});"
-    "httpServer.listen(0,'127.0.0.1',()=>{console.log('PORT '+httpServer.address().port);});"
-)
-srv = subprocess.Popen(['node', '-e', node_js, os.path.join(ROOT, 'server', 'src', 'server.ts'), os.path.join(TMP, 'data')],
-                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, cwd=ROOT, text=True, encoding='utf-8', errors='replace')
-port = None
-t0 = time.time()
-while time.time() - t0 < 30:
-    line = srv.stdout.readline()
-    if not line: break
-    if line.startswith('PORT '): port = int(line.split()[1]); break
+SERVER_BIN = os.environ.get('EEM_SERVER_BIN') or os.path.join(ROOT, 'server-rs', 'target', 'release', 'eem-server' + ('.exe' if os.name == 'nt' else ''))
+if not os.path.exists(SERVER_BIN):
+    print('FAIL no server binary at %s: cargo build --release in server-rs, or set EEM_SERVER_BIN' % SERVER_BIN); sys.exit(1)
+
+def start_server(data):
+    """The server binary on a free loopback port with its own data and home folders: (process, port)."""
+    probe = socket.socket(); probe.bind(('127.0.0.1', 0)); p = probe.getsockname()[1]; probe.close()
+    env = {k: v for k, v in os.environ.items() if not k.startswith('EEM_')}
+    env['EEM_HOME'] = os.path.join(data + '-home')
+    env['EEM_MAX_CONN_IP'] = '1000'
+    proc = subprocess.Popen([SERVER_BIN, '--port', str(p), '--data', data, '--dedicated'], stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, cwd=ROOT, env=env, text=True, encoding='utf-8', errors='replace')
+    threading.Thread(target=lambda: [None for _ in proc.stdout], daemon=True).start()
+    t0 = time.time()
+    while time.time() - t0 < 30:
+        if proc.poll() is not None: return proc, None
+        try:
+            c = socket.create_connection(('127.0.0.1', p), timeout=1)
+            c.sendall(b'GET /v1/health HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n')
+            ok = c.recv(64).startswith(b'HTTP/1.1 200') or False
+            c.close()
+            if ok: return proc, p
+        except OSError: pass
+        time.sleep(0.1)
+    proc.kill(); return proc, None
+
+srv, port = start_server(os.path.join(TMP, 'data'))
 if not port:
     print('FAIL server did not start'); srv.kill(); sys.exit(1)
-threading.Thread(target=lambda: [None for _ in srv.stdout], daemon=True).start()
 
 # ---------------------------------------------------------------- scripted peer (Alice, host)
 class Peer:
@@ -208,6 +221,18 @@ check('bound through the Documents candidates', wait(lambda: status()[8].lower()
 check('bound note to SQF', wait(note('bound', ''), 5), notes[-1:] if notes else None)
 
 check('remote file written', wait(lambda: os.path.exists(os.path.join(MISSION, 'remote.txt')) and rd(os.path.join(MISSION, 'remote.txt')) == b'hello from alice\n', 15))
+# C1: scripts (.sqf/.ext and the reference) move only with THIS PC's consent for THIS session (mfile.allowCode,
+# sent by fn_codeConsent), whatever the server's manifest says. Plain files move without it.
+time.sleep(4)
+check('no consent: the remote script is not written', not os.path.exists(os.path.join(MISSION, 'scripts', 'a.sqf')))
+check('no consent: the local init.sqf is not uploaded', alice.entry('init.sqf') is None, alice.entry('init.sqf'))
+check('no consent: status field 8 says code is off here', status()[7] == '0', status())
+check('mfile.allowCode refuses a bad session id', call('mfile.allowCode', '1', '../x')[1] == 'error:bad-session')
+check('consent for another session answers on', call('mfile.allowCode', '1', 'sess_other')[1] == 'on')
+time.sleep(3)
+check('consent for another session: the script is still not written', not os.path.exists(os.path.join(MISSION, 'scripts', 'a.sqf')))
+check('consent for this session answers on', call('mfile.allowCode', '1', SID)[1] == 'on')
+check('consent: status field 8 says code is on', wait(lambda: status()[7] == '1', 5), status())
 check('remote file in a sub folder written', wait(lambda: os.path.exists(os.path.join(MISSION, 'scripts', 'a.sqf')), 10))
 check('unsynced local version replaced by the session one', wait(lambda: rd(os.path.join(MISSION, 'shared.txt')) == b'server version\n', 10))
 bk = os.path.join(MISSION, '.eem-backup')
@@ -279,6 +304,22 @@ check('server accepts the path (it is valid)', r and r.get('done'), r)
 time.sleep(4)
 check('junction: nothing written outside the folder', not os.listdir(OUTSIDE), os.listdir(OUTSIDE))
 check('junction: refused note', wait(note('refused', 'evil/x.txt'), 5), [n for n in notes if n['action'] == 'refused'][-2:])
+# containment on the READ side: a file of the folder that is a hard link to a file outside it is the
+# outside file's content. The scan sees a plain file; the read (mfReadLocal) refuses it, so it is
+# never uploaded. (A symbolic link needs admin rights here; a junction is not walked at all.)
+SECRET_DIR = os.path.join(os.path.dirname(OUTSIDE), 'secret-outside')
+os.makedirs(SECRET_DIR, exist_ok=True)
+wr(os.path.join(SECRET_DIR, 'secret.txt'), b'outside the mission folder\n')
+try:
+    os.link(os.path.join(SECRET_DIR, 'secret.txt'), os.path.join(MISSION, 'hardlinked.txt'))
+    linked = True
+except OSError as e:
+    linked = False
+    print('SKIP hard link not possible here: %s' % e)
+if linked:
+    check('hard link inside the folder: refused note', wait(note('refused', 'hardlinked.txt'), 15), [n for n in notes if n['action'] == 'refused'][-2:])
+    check('hard link inside the folder: never uploaded', alice.entry('hardlinked.txt') is None, alice.entry('hardlinked.txt'))
+    os.remove(os.path.join(MISSION, 'hardlinked.txt'))
 
 # unbind
 call('mfile.unbind', 'test')
@@ -291,14 +332,7 @@ check('status has 10 fields, none empty', len(status()) == 10 and all(f != '' fo
 # the same session id on a server that knows no file (re-created session, wiped data): nothing is deleted
 # locally, the files are sent again
 before_files = sorted(f for f in os.listdir(MISSION) if not f.startswith('.'))
-srv2 = subprocess.Popen(['node', '-e', node_js, os.path.join(ROOT, 'server', 'src', 'server.ts'), os.path.join(TMP, 'data2')],
-                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, cwd=ROOT, text=True, encoding='utf-8', errors='replace')
-port2 = None
-while True:
-    line = srv2.stdout.readline()
-    if not line: break
-    if line.startswith('PORT '): port2 = int(line.split()[1]); break
-threading.Thread(target=lambda: [None for _ in srv2.stdout], daemon=True).start()
+srv2, port2 = start_server(os.path.join(TMP, 'data2'))
 alice2 = Peer(port2)
 alice2.send({'v': 1, 'kind': 'session.create', 'sessionId': SID, 'clientId': 'mf_alice', 'name': 'Alice', 'caps': ['frag', 'mfile'], 'settings': {'visibility': 'private', 'world': 'Altis'}})
 alice2.take(lambda f: f.get('kind') == 'session.created')
@@ -325,14 +359,7 @@ srv2.kill()
 
 # a member (not the host) starts file sync: the host never saved, Bob saves under the session's own name
 # (mfile.bind 6th argument), the extension announces it and the server locks it; a wrong name is not announced
-srv3 = subprocess.Popen(['node', '-e', node_js, os.path.join(ROOT, 'server', 'src', 'server.ts'), os.path.join(TMP, 'data3')],
-                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, cwd=ROOT, text=True, encoding='utf-8', errors='replace')
-port3 = None
-while True:
-    line = srv3.stdout.readline()
-    if not line: break
-    if line.startswith('PORT '): port3 = int(line.split()[1]); break
-threading.Thread(target=lambda: [None for _ in srv3.stdout], daemon=True).start()
+srv3, port3 = start_server(os.path.join(TMP, 'data3'))
 SID3 = 'sess_mf_member'
 alice3 = Peer(port3)
 alice3.send({'v': 1, 'kind': 'session.create', 'sessionId': SID3, 'clientId': 'mf_alice', 'name': 'Alice', 'caps': ['frag', 'mfile'], 'settings': {'visibility': 'private', 'world': 'Altis', 'title': 'Night Raid'}})
@@ -340,6 +367,9 @@ alice3.take(lambda f: f.get('kind') == 'session.created')
 call('mfile.unbind', 'test')
 call('connect', 'ws://127.0.0.1:%d' % port3, SID3, 'mf_bob', 'Bob')
 call('send', json.dumps({'v': 1, 'kind': 'session.join', 'sessionId': SID3, 'clientId': 'mf_bob', 'name': 'Bob', 'caps': ['frag'], 'world': 'Altis'}))
+# The reference is a mission.sqm: code (C4). connect cleared the consent; this member accepts this session's scripts.
+check('mfile.check: the reference copy counts as code', call('mfile.check', 'eem_reference/mission_reference.sqm')[1] == 'ok|sqm|1|0', call('mfile.check', 'eem_reference/mission_reference.sqm')[1])
+call('mfile.allowCode', '1', SID3)
 NR = os.path.join(DOCS, 'Arma 3', 'missions', 'Night_Raid.Altis')
 OTHER = os.path.join(DOCS, 'Arma 3', 'missions', 'my_test.Altis')
 SQM3 = b'version=54;\nclass Mission { night=1; };\n'
@@ -401,6 +431,115 @@ check('only the two Workshop URLs were opened', opened == ['https://steamcommuni
 lim = [call('url.workshop', '843425103')[1] for _ in range(6)]
 check('url.workshop rate limit: 6 pages per 10 s', lim[:4] == ['ok'] * 4 and lim[4:] == ['error:rate-limited'] * 2, lim)
 kernel.SetEnvironmentVariableW('EEM_OPEN_CAPTURE', None)
+
+# ---------------------------------------------------------------- session file over the socket (0.7.0)
+# export.socket and import.put against the REAL server, the DLL joined with caps ["frag"] as the game
+# is: the export parts arrive as frag frames the DLL reassembles, the upload goes out in 128 KiB chunks
+# paced by the acks, and the small answers (session.import.inspect, session.imported) reach "SQF" (poll).
+srv4, port4 = start_server(os.path.join(TMP, 'data4'))
+check('server 4 (session file) started', bool(port4))
+got4 = []
+def pump4():
+    rc, out = call('poll', size=10240)
+    try:
+        for f in json.loads(out):
+            if isinstance(f, str):
+                try: f = json.loads(f)
+                except Exception: continue
+            if isinstance(f, dict): got4.append(f)
+    except Exception:
+        pass
+def take4(kind, secs=20, pred=lambda f: True):
+    def one():
+        pump4()
+        for i, f in enumerate(got4):
+            if f.get('kind') == kind and pred(f): return got4.pop(i)
+        return None
+    return wait(one, secs, 0.1)
+def status4(fn, secs=60):
+    return wait(lambda: (lambda v: v if (v.startswith('done') or v.startswith('error') or v.startswith('sent')) else None)(call(fn)[1]), secs, 0.2) or call(fn)[1]
+if port4:
+    SID4 = 'sess_sx'
+    call('connect', 'ws://127.0.0.1:%d' % port4, '', 'sx_bob', 'Bob')
+    time.sleep(1.0)
+    call('send', json.dumps({'v': 1, 'kind': 'session.create', 'sessionId': SID4, 'clientId': 'sx_bob', 'name': 'Bob', 'caps': ['frag'], 'world': 'Altis', 'visibility': 'public'}))
+    check('sx: session created', bool(take4('session.state', 15)))
+    # 70 objects with 2.5 KB descriptions: an archive past 128 KiB, so the export comes in parts.
+    for i in range(70):
+        call('send', json.dumps({'v': 1, 'kind': 'op.submit', 'op': {'operationId': 'op_sx_%d' % i, 'clientId': 'sx_bob', 'sessionId': SID4, 'revision': 0, 'entityId': 'ent_sx_%03d' % i, 'baseRevision': 0, 'type': 'entity.create', 'payload': {'kind': 'Object', 'class': 'Land_Box_F', 'position': [i, 2, 0], 'rotation': [0, 0, 0], 'attrs': {'description': ('café "q" \\ ' * 220) + str(i)}}, 'timestamp': 0}}))
+    acks = wait(lambda: (pump4() or True) and len([f for f in got4 if f.get('kind') == 'op.ack']) >= 70 and True, 30, 0.2)
+    check('sx: 70 ops acked', acks, len([f for f in got4 if f.get('kind') == 'op.ack']))
+    check('export.socket starts', call('export.socket', SID4)[1] == 'ok|started', call('export.status')[1])
+    check('export.socket: a second job is refused while one runs', call('export.socket', SID4)[1] == 'error:busy', '')
+    st4 = status4('export.status', 60)
+    check('export.socket finishes', st4.startswith('done|'), st4)
+    jp4 = st4.split('|')[1] if st4.startswith('done|') else ''
+    body4 = rd(jp4) if jp4 and os.path.exists(jp4) else b''
+    try: arch4 = json.loads(body4.decode('utf-8'))
+    except Exception: arch4 = {}
+    check('export.socket: the archive is the session (eem.history, 70 entities)', arch4.get('kind') == 'eem.history' and (arch4.get('stats') or {}).get('entities') == 70, (arch4.get('stats'), len(body4)))
+    check('export.socket: it came in more than one part (past 128 KiB)', len(body4) > 131072, len(body4))
+    md4 = st4.split('|')[3] if st4.count('|') >= 3 else ''
+    check('export.socket: the md summary follows', bool(md4) and os.path.exists(md4) and rd(md4).startswith(b'#'), md4)
+    check('export.socket: no .part left, names built here', jp4 and not [f for f in os.listdir(os.path.dirname(jp4)) if f.endswith('.part')] and os.path.basename(jp4).startswith(SID4 + '-'), jp4)
+    check('sx: no export frame leaked to SQF', not [f for f in got4 if f.get('kind') in ('session.exported', 'frag')], [f.get('kind') for f in got4][:8])
+    # Import that very file back as a new session.
+    put = call('import.put', jp4)[1]
+    check('import.put starts', put.startswith('ok|started|%d|' % len(body4)), put)
+    st5 = status4('import.status', 60)
+    check('import.put: every chunk acked and sent', st5.startswith('sent|'), st5)
+    ins4 = take4('session.import.inspect', 20)
+    check('import.put: SQF gets the server\'s inspect (staged, 70 entities, same bytes)', bool(ins4) and ins4.get('ok') is True and ins4.get('staged') is True and ins4.get('entities') == 70 and ins4.get('bytes') == len(body4), ins4)
+    check('sx: no ack leaked to SQF on a good upload', not [f for f in got4 if f.get('kind') == 'session.import.ack'], '')
+    call('send', json.dumps({'v': 1, 'kind': 'session.import', 'action': 'commit', 'mode': 'new', 'visibility': 'private', 'title': 'Copy'}))
+    imp4 = take4('session.imported', 20)
+    check('commit new: a new session of the server\'s choosing, with its code', bool(imp4) and imp4.get('ok') is True and str(imp4.get('sessionId', '')).startswith('imp_') and bool(imp4.get('code')), imp4)
+    call('send', json.dumps({'v': 1, 'kind': 'session.import', 'action': 'commit', 'mode': 'new'}))
+    again4 = take4('session.imported', 20)
+    check('commit again: nothing-staged (one upload, one import)', bool(again4) and again4.get('error') == 'nothing-staged', again4)
+    # Replace needs its flag; the staged copy survives a refusal.
+    time.sleep(3.2)
+    call('import.put', jp4); status4('import.status', 60); take4('session.import.inspect', 20)
+    call('send', json.dumps({'v': 1, 'kind': 'session.import', 'action': 'commit', 'mode': 'replace'}))
+    rf4 = take4('session.imported', 20)
+    check('commit replace without replace:true is refused (replace-needs-flag)', bool(rf4) and rf4.get('error') == 'replace-needs-flag', rf4)
+    call('send', json.dumps({'v': 1, 'kind': 'session.import', 'action': 'commit', 'mode': 'replace', 'replace': True}))
+    rp4 = take4('session.imported', 20)
+    check('commit replace by the host: replaced, or no-trash on a server without a project folder', bool(rp4) and ((rp4.get('ok') is True and rp4.get('replaced') is True) or rp4.get('error') in ('no-trash',)), rp4)
+    # Again at once. The server's own machine is outside the 3 s upload pace (a stranger is not:
+    # server-rs/tests/imports.rs a_cut_or_empty_archive_is_never_staged_and_this_machine_has_no_upload_pace),
+    # and this test runs on it, so the upload goes through and its inspect is taken here: left in
+    # the DLL's queue, it would be read as the answer to the next file.
+    call('send', json.dumps({'v': 1, 'kind': 'session.import', 'action': 'cancel'}))
+    take4('session.import.ack', 10)
+    put2 = call('import.put', jp4)[1]
+    st6 = status4('import.status', 30)
+    ins6 = take4('session.import.inspect', 20)
+    check('import.put again at once from the server\'s own machine: no pace, sent and inspected', put2.startswith('ok|') and st6.startswith('sent|') and bool(ins6) and ins6.get('ok') is True, (put2, st6, ins6))
+    check('sx: no ack leaked to SQF on that upload', not [f for f in got4 if f.get('kind') == 'session.import.ack'], [f for f in got4 if f.get('kind') == 'session.import.ack'][:2])
+    # A one-chunk file (most session files): the extension stops listening once its only chunk is
+    # out, so the server's answer, refusal included, reaches SQF (fn_sessImport "acked"/"inspected").
+    small = os.path.join(TMP, 'small.json')
+    with open(small, 'wb') as fh: fh.write(b'{"v":1,"kind":"eem.history","format":1}')
+    time.sleep(3.2)
+    got4.clear()
+    call('import.put', small); st7 = status4('import.status', 20)
+    first = take4('session.import.inspect', 10)
+    check('one chunk: sent, the server\'s inspect reaches SQF (refused: not a whole archive)', st7 == 'sent|1' and bool(first) and first.get('ok') is False and bool(first.get('error')), (st7, first))
+    call('send', json.dumps({'v': 1, 'kind': 'session.import', 'action': 'commit', 'mode': 'new'}))
+    nc = take4('session.imported', 20)
+    check('one chunk: nothing of it can be committed (nothing-staged)', bool(nc) and nc.get('error') == 'nothing-staged', nc)
+    call('import.put', small); st8 = status4('import.status', 20)
+    ref = take4('session.import.inspect', 10)
+    check('one chunk again at once: the same refusal reaches SQF with its code', st8 == 'sent|1' and bool(ref) and ref.get('ok') is False and ref.get('error') == (first or {}).get('error'), (st8, ref))
+    # Export again at once: the server's one export per 3 s answers part 0 with its code, which the
+    # extension reports as the job's error (the frame carries the session id it waits for).
+    call('export.socket', SID4); status4('export.status', 60)
+    check('export.socket right after another', call('export.socket', SID4)[1] == 'ok|started', '')
+    st9 = status4('export.status', 20)
+    check('export.socket inside 3 s: error:export-rate-limited, not a timeout', st9 == 'error:export-rate-limited', st9)
+    call('disconnect')
+    srv4.kill()
 
 try: alice.s.close()
 except Exception: pass

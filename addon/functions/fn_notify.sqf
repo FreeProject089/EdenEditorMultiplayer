@@ -3,6 +3,10 @@
     // BIS_fnc_3DENNotification derives its default duration from a division by the banner's line
     // height, which is 0 while the Eden display is not ready: uiSleep then gets NaN and throws.
     params [["_text", "", [""]], ["_type", 0, [0]]];
+    // Often a server's words (a refusal, a member's name): no control, bidi or zero-width
+    // characters (line feeds kept), and at most 400 characters, so a long reply cannot cover the
+    // editor (fn_netText).
+    _text = [_text, 400, true] call EEM_fnc_netText;
     if (!is3DEN) exitWith { false };
     if (_text == "") exitWith { diag_log "[EEM] notify: empty text, nothing shown"; false };
     if (isNull (findDisplay 313)) exitWith { diag_log text format ["[EEM] notify: Eden display not ready, not shown: %1", _text]; false };

@@ -1,16 +1,23 @@
 // Brace, bracket and declaration checks for addon/config.cpp. The engine reports a
 // nesting path, not the faulty line, and refuses the whole addon (AGENTS.md §4.10, §4.19).
-// Run: node tools/config_lint.cjs
+// Run: node tools/config_lint.cjs from the repository root (the path is relative).
+// tools/check.bat runs it. Run it by hand after tools/gen_dock.cjs rewrites config.cpp.
 
 const fs = require('node:fs');
 const path = require('node:path');
 
 const file = path.join('addon', 'config.cpp');
 const raw = fs.readFileSync(file, 'utf8');
+// "the RscDisplayEEM block" is a prefix match: the web window of that name is gone, so the block
+// starts at the first RscDisplayEEM* dialog and runs to the end of the file. The whole-file
+// pass below covers everything before it, the dock included.
 const start = raw.indexOf('class RscDisplayEEM');
 if (start < 0) { console.error('RscDisplayEEM not found'); process.exit(1); }
 
 // Braces inside a line comment or a string are not structure.
+// This pass treats a backslash as a string escape, which config does not do (the whole-file
+// pass below has it right). Harmless while no string in the block contains a backslash-quote,
+// which is the case today; if one ever appears, align this regex with the one below first.
 const body = raw.slice(start)
   .replace(/\/\/[^\n]*/g, '')
   .replace(/"(?:[^"\\]|\\.)*"/g, '""');

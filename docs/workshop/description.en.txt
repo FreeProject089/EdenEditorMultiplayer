@@ -1,0 +1,87 @@
+[h1]Eden Editor Multiplayer (EEM)[/h1]
+Build Arma 3 missions together, live in the Eden editor. One person hosts, the others join with an invite, and when you move a tank your friends see it move.
+
+[b]Start Arma without BattlEye.[/b] It blocks the EEM extension, and Eden does not need it.
+Problem? [url=https://discord.gg/9nv24TgwMu]Discord[/url] first, then the [url=https://steamcommunity.com/workshop/filedetails/discussion/3848662766/570430548526364304/]bug discussion[/url], or a [url=https://github.com/FreeProject089/EdenEditorMultiplayer/issues]GitHub issue[/url].
+
+[h2]New in 0.7[/h2]
+[list]
+[*]A rebuilt Eden panel: Session, Work and People tabs, a first-start screen, no more flicker
+[*]You decide who comes in: Public or Private, lock a session, or let in listed people only with one-time invites
+[*]A kick that holds: the join code changes and the person stays out for 24 hours, unless you let them back in
+[*]Let a friend manage your session with a 12-hour pass, without the admin key. Server owners give admin and moderator accounts by invite link, no passwords
+[*]Export a whole session to one file and import it again, from the Eden panel or the app
+[*]3den Enhanced, MP Object Scaler, Deformer and CBA_A3 settings travel between editors, and other addons can be added from a folder or a zip
+[*]Far fewer changes sent per placed unit, big Deformer states now decode and go out in smaller pieces, and an unreadable message no longer freezes the session
+[*]"Not shared" lists any change EEM kept back, with the reason and what to do
+[*]New server and desktop app, both included: nothing else to install, and a much smaller download. The app and the game share one local server, and Play starts your newest EEM copy
+[*]Ping here from Eden's right-click menu, rebindable EEM shortcuts, and editor preferences you can offer to the others
+[*]Clearer saving: save on this PC, shared versions and safety copies are kept apart in the Work tab
+[/list]
+
+[h2]How to start[/h2]
+[b]1. Install.[/b] Subscribe, enable EEM in the Arma 3 Launcher, and start the game without BattlEye.
+[b]2. Host.[/b] Open Eden. In the EEM panel, Session tab, open [b]Host a session[/b] and press [b]Start hosting[/b]. The invite is copied for you. The first time, Windows asks about the network: click [b]Allow access[/b].
+[b]3. Join.[/b] Your friend opens Eden on the same terrain, opens [b]Join a session[/b], presses [b]Paste an invite…[/b] and pastes the line.
+
+[h2]What syncs[/h2]
+[list]
+[*]Objects, units, vehicles, buildings and props
+[*]Groups, waypoints (with their order), triggers, modules and markers
+[*]Links between entities, crews and seats, inventories and loadouts
+[*]Weather, date, time and the other mission settings
+[*]The mission folder: scripts, description.ext, string tables, images and sounds
+[/list]
+
+[h2]Mods[/h2]
+[b]Required:[/b] nothing but EEM. Everyone needs the same terrain and the mods the mission uses.
+[b]Optional, supported out of the box:[/b] the official compatibility addons ship inside @EEM and only wake up when their mod is loaded.
+[list]
+[*][url=https://steamcommunity.com/sharedfiles/filedetails/?id=623475643]3den Enhanced[/url]
+[*][url=https://steamcommunity.com/sharedfiles/filedetails/?id=3591015353]MP Object Scaler[/url]
+[*][url=https://steamcommunity.com/sharedfiles/filedetails/?id=2822758266]Deformer[/url]
+[*][url=https://steamcommunity.com/sharedfiles/filedetails/?id=450814997]CBA_A3[/url] (optional: EEM does not need it)
+[/list]
+
+[h2]Who can reach the host[/h2]
+[list]
+[*][b]Same home or LAN:[/b] works directly with [b]This PC (LAN)[/b].
+[*][b]Friends over the internet:[/b] [b]This PC + internet tunnel[/b] gives a wss:// address with no router setting. The EEM app downloads the tunnel: start it once from the app before using it from Eden.
+[*][b]Port forward or VPN[/b] (Tailscale, ZeroTier, Radmin): forward TCP 8090, or use the host's VPN address.
+[*][b]A shared or dedicated server:[/b] everyone connects to its address. A Linux build of the server is on GitHub.
+[/list]
+If a friend cannot join: use the whole invite line, check that the host clicked "Allow access", and be on the same terrain with the same mods.
+
+[h2]Also in the box[/h2]
+[list]
+[*]Versions you can save and restore for the whole session
+[*]Copies and merges, like Git branches, with conflicts you pick one by one
+[*]A local copy of the mission on every member's PC
+[*]Undo and redo per person, presence and pings on the map
+[*]The EEM app (in the mod's bin folder): host, join, manage mods and start Arma from one window
+[*]English and French, switchable in game
+[/list]
+
+[h2]Good to know[/h2]
+[list]
+[*]The mod includes a DLL extension and the EEM app (EEM.exe, eem-server.exe, eem.exe) in @EEM\bin. They are not code-signed, so Windows SmartScreen or an antivirus may warn. The source is public.
+[*]If you host on your own PC, the session ends when your game closes. Everyone keeps the mission.
+[*]Early Access: expect rough edges, and tell us about them.
+[/list]
+
+[h2]Links[/h2]
+Documentation: [url=https://edeneditor-multiplayer.netlify.app/docs/]edeneditor-multiplayer.netlify.app/docs[/url]
+Website: [url=https://edeneditor-multiplayer.netlify.app]edeneditor-multiplayer.netlify.app[/url]
+Source code: [url=https://github.com/FreeProject089/EdenEditorMultiplayer]GitHub[/url]
+Discord: [url=https://discord.gg/9nv24TgwMu]discord.gg/9nv24TgwMu[/url]
+Support the project: [url=https://ko-fi.com/freeproject]Ko-fi[/url]
+
+[h2]Report a problem[/h2]
+Make a problem report from the Help page in Eden or in the EEM app, then send the zip:
+[olist]
+[*][url=https://discord.gg/9nv24TgwMu]Discord[/url]
+[*]The [url=https://steamcommunity.com/workshop/filedetails/discussion/3848662766/570430548526364304/]bug discussion[/url] on this page
+[*][url=https://github.com/FreeProject089/EdenEditorMultiplayer/issues]GitHub issues[/url] otherwise
+[/olist]
+
+Free and open source under GPL-3.0. Not affiliated with Bohemia Interactive.

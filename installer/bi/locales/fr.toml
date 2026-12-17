@@ -1,4 +1,4 @@
-# Installateur EEM : textes en francais (copie dans le paquet par tools/build_installer.cjs).
+# EEM installer: the French texts (copied into the package by tools/build_installer.cjs).
 [meta]
 name = "Français"
 

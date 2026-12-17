@@ -1,36 +1,28 @@
 'use strict';
-// Where the admin token lives. Self-contained (child process): it spawns its own servers.
-//   1. the .env parser and the precedence of the places a value can come from
-//   2. the generated token file: location in each mode, permissions, reuse, never logged in full
-//   3. a real server process: generates on first start, reads on the second, honours .env and
-//      the environment, prints 4 characters only
-//   4. the launcher: state / generate / copy / open-folder endpoints, and the token it hands to
-//      the server it starts
-process.env.EEM_MOD_SOURCES = 'none';
+// Where the admin token lives, from the outside. Self-contained (child process): it spawns its own
+// servers, each with a throwaway EEM_HOME.
+//   1. tools/setup_env.cjs and the .env.example files an operator starts from
+//   2. a real server process: generates on first start, reads on the second, honours .env and the
+//      environment, prints 4 characters only
+//   3. the .env parser as the server applies it, where admin.token goes (EEM_HOME, LOCALAPPDATA,
+//      XDG_CONFIG_HOME, ~/.config), a too-short file replaced, nothing made when a token or a config
+//      file is given
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const http = require('http');
 const net = require('net');
+const { serverCommand } = require('./server_target.ts') as { serverCommand(): { cmd: string; args: string[] } };
 const { spawn } = require('child_process');
 import type { IncomingMessage } from 'http';
 
-const envfile: {
-  parseEnv(t: string): Record<string, string>;
-  appDir(env: Record<string, string | undefined>, home: string): string;
-  tokenFilePath(env: Record<string, string | undefined>, home: string): string;
-  maskToken(t: string): string;
-  envFileCandidates(env: Record<string, string | undefined>, home: string, exeDir: string, serverDir: string): string[];
-  loadEnvFiles(env: Record<string, string | undefined>, files: string[]): string[];
-  ensureTokenFile(env: Record<string, string | undefined>, home: string): { token: string; source: string; file: string };
-  readTokenFile(env: Record<string, string | undefined>, home: string): string;
-  regenerateTokenFile(env: Record<string, string | undefined>, home: string): { token: string; source: string; file: string };
-  prepareServerEnv(argv: string[], env: Record<string, string | undefined>, home: string, exeDir: string, serverDir: string): { files: string[]; given: boolean; token?: { token: string; source: string } };
-} = require('../server/src/envfile.ts');
-const { createLauncher }: {
-  createLauncher(o: Record<string, unknown>): { httpServer: import('http').Server; config: { adminToken: string }; csrfToken: string };
-} = require('../launcher/src/index.ts');
+import type { Proc } from './lib/proc.ts';
+const proc: {
+  start(args: string[], env?: Record<string, string>, bin?: string): Proc;
+  refused(args: string[], env: Record<string, string> | undefined, re: RegExp, what: string): Promise<string>;
+  call(port: number, method: string, p: string, headers?: Record<string, string>, body?: unknown): Promise<{ status: number; body: string; json: Record<string, unknown> }>;
+} = require('./lib/proc.ts');
 const setup: { setupEnv(dir: string): { created: boolean; file: string; token: string } } = require('../tools/setup_env.cjs');
 
 const ROOT = path.join(__dirname, '..');
@@ -68,7 +60,8 @@ function stop(child: import('child_process').ChildProcess): Promise<void> {
 }
 function startServer(port: number, env: Record<string, string>, args?: string[]): { child: import('child_process').ChildProcess; out: () => string } {
   const clean: Record<string, string | undefined> = Object.assign({}, process.env, { EEM_ADMIN_TOKEN: '', EEM_CONFIG: '', EEM_PORT: '', EEM_DATA: '', LOCALAPPDATA: '', XDG_CONFIG_HOME: '' }, env);
-  const child = spawn(process.execPath, ['server/src/index.ts', '--port', String(port)].concat(args || []), { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'], env: clean });
+  const cmd = serverCommand();
+  const child = spawn(cmd.cmd, cmd.args.concat(['--port', String(port)], args || []), { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'], env: clean });
   let buf = '';
   child.stdout.on('data', (c: Buffer) => { buf += c; });
   child.stderr.on('data', (c: Buffer) => { buf += c; });
@@ -83,101 +76,7 @@ function getJson(port: number, p: string): Promise<Record<string, unknown>> {
     }).on('error', reject);
   });
 }
-function lreq(port: number, csrf: string, method: string, route: string, body?: unknown): Promise<{ status: number; body: string }> {
-  return new Promise((resolve, reject) => {
-    const data = body === undefined ? '' : JSON.stringify(body);
-    const h: Record<string, string | number> = {};
-    if (method !== 'GET') { h['Content-Type'] = 'application/json'; h['x-eem-csrf'] = csrf; h['Content-Length'] = Buffer.byteLength(data); }
-    const r = http.request({ host: '127.0.0.1', port, path: route, method, headers: h }, (res: IncomingMessage) => {
-      let raw = '';
-      res.on('data', (c: Buffer) => { raw += c.toString('utf8'); });
-      res.on('end', () => resolve({ status: res.statusCode || 0, body: raw }));
-    });
-    r.on('error', reject);
-    if (method !== 'GET') r.write(data);
-    r.end();
-  });
-}
-
-function testParse(): void {
-  const kv = envfile.parseEnv('\uFEFF# comment\r\nEEM_ADMIN_TOKEN=abc123abc123abc\r\n\r\nexport EEM_PORT = 9000\nEEM_A="quoted # not a comment"\nEEM_B=\'single\'\nEEM_C=plain # trailing comment\nBAD LINE\n=novalue\nEEM_EMPTY=\n');
-  assert.strictEqual(kv.EEM_ADMIN_TOKEN, 'abc123abc123abc', 'BOM and CRLF are tolerated');
-  assert.strictEqual(kv.EEM_PORT, '9000', 'export prefix and spaces around =');
-  assert.strictEqual(kv.EEM_A, 'quoted # not a comment', 'double quotes keep the # inside');
-  assert.strictEqual(kv.EEM_B, 'single', 'single quotes');
-  assert.strictEqual(kv.EEM_C, 'plain', 'an inline comment after whitespace is dropped');
-  assert.strictEqual(kv.EEM_EMPTY, '', 'an empty value is kept as empty');
-  assert.ok(!('BAD LINE' in kv) && !('' in kv), 'garbage lines are ignored');
-  assert.deepStrictEqual(envfile.parseEnv(''), {}, 'empty text');
-}
-
-function testPrecedence(): void {
-  const d = tmp('prec');
-  const f1 = path.join(d, 'one.env');
-  const f2 = path.join(d, 'two.env');
-  fs.writeFileSync(f1, 'EEM_ADMIN_TOKEN=from_first_file_1\nEEM_PORT=7001\nNOT_EEM=x\n');
-  fs.writeFileSync(f2, 'EEM_ADMIN_TOKEN=from_second_file\nEEM_LOG_LEVEL=debug\nEEM_RETENTION_DAYS=\n');
-  const env: Record<string, string | undefined> = { EEM_PORT: '9999' };
-  const used = envfile.loadEnvFiles(env, [path.join(d, 'missing.env'), f1, f2]);
-  assert.deepStrictEqual(used, [f1, f2], 'only the files that exist are read, in order');
-  assert.strictEqual(env.EEM_PORT, '9999', 'a real environment variable beats a file');
-  assert.strictEqual(env.EEM_ADMIN_TOKEN, 'from_first_file_1', 'an earlier file beats a later one');
-  assert.strictEqual(env.EEM_LOG_LEVEL, 'debug', 'later files still fill the gaps');
-  assert.ok(env.NOT_EEM === undefined, 'only EEM_* names are taken');
-  assert.ok(env.EEM_RETENTION_DAYS === undefined, 'an empty value does not set anything');
-  const c = envfile.envFileCandidates({ LOCALAPPDATA: 'C:\\U\\AppData\\Local' }, 'C:\\U', '/exe', '/repo/server/src');
-  assert.ok(c.length >= 3 && new Set(c).size === c.length, 'candidates are distinct');
-  assert.ok(c[0].endsWith('.env') && c[0].replace(/\\/g, '/').indexOf('/exe/') >= 0, 'next to the exe first');
-  assert.ok(c.some((p) => /EEM[\\/]\.env$/.test(p)), 'and the EEM folder last');
-  fs.rmSync(d, { recursive: true, force: true });
-}
-
-function testTokenFile(): void {
-  // location in each mode
-  assert.strictEqual(envfile.tokenFilePath({ LOCALAPPDATA: 'C:\\Users\\me\\AppData\\Local' }, 'C:\\Users\\me'), path.join('C:\\Users\\me\\AppData\\Local', 'EEM', 'admin.token'), 'Windows: %LOCALAPPDATA%\\EEM\\admin.token');
-  assert.strictEqual(envfile.tokenFilePath({}, '/home/me'), path.join('/home/me', '.config', 'eem', 'admin.token'), 'Linux: ~/.config/eem/admin.token');
-  assert.strictEqual(envfile.tokenFilePath({ XDG_CONFIG_HOME: '/x/cfg' }, '/home/me'), path.join('/x/cfg', 'eem', 'admin.token'), 'XDG_CONFIG_HOME is honoured');
-  assert.strictEqual(envfile.tokenFilePath({ EEM_HOME: '/srv/eem', LOCALAPPDATA: 'C:\\L' }, '/h'), path.join('/srv/eem', 'admin.token'), 'EEM_HOME moves it');
-
-  const home = tmp('file');
-  const env = { EEM_HOME: path.join(home, 'nested', 'EEM') };
-  assert.strictEqual(envfile.readTokenFile(env, home), '', 'nothing to read yet');
-  const a = envfile.ensureTokenFile(env, home);
-  assert.strictEqual(a.source, 'created', 'first call creates');
-  assert.strictEqual(a.file, path.join(env.EEM_HOME, 'admin.token'), 'in the EEM folder');
-  assert.ok(/^[0-9a-f]{48}$/.test(a.token), 'a random 48-hex token');
-  assert.strictEqual(fs.readFileSync(a.file, 'utf8').trim(), a.token, 'the file holds it');
-  if (!isWin) {
-    assert.strictEqual(fs.statSync(a.file).mode & 0o777, 0o600, 'file mode 600');
-    assert.strictEqual(fs.statSync(path.dirname(a.file)).mode & 0o777, 0o700, 'folder mode 700');
-  }
-  const b = envfile.ensureTokenFile(env, home);
-  assert.deepStrictEqual([b.source, b.token], ['file', a.token], 'second call reuses the same token');
-  fs.writeFileSync(a.file, 'short\n');
-  const c = envfile.ensureTokenFile(env, home);
-  assert.ok(c.source === 'created' && c.token !== a.token && c.token.length >= 12, 'a too-short file is replaced');
-  const r = envfile.regenerateTokenFile(env, home);
-  assert.ok(r.token !== c.token && envfile.readTokenFile(env, home) === r.token, 'regenerate writes a new token');
-  if (!isWin) assert.strictEqual(fs.statSync(r.file).mode & 0o777, 0o600, 'regenerated file is still mode 600');
-
-  assert.strictEqual(envfile.maskToken(r.token), r.token.slice(0, 4) + '\u2026', 'masked: 4 characters');
-  assert.ok(envfile.maskToken(r.token).length === 5, 'and an ellipsis, nothing more');
-  assert.strictEqual(envfile.maskToken(''), '(none)', 'masking nothing');
-
-  // prepareServerEnv: who is responsible for the token
-  const e1: Record<string, string | undefined> = { EEM_HOME: path.join(home, 'p1') };
-  const p1 = envfile.prepareServerEnv([], e1, home, path.join(home, 'noexe'), path.join(home, 'noserver'));
-  assert.ok(p1.token && p1.token.source === 'created' && e1.EEM_ADMIN_TOKEN === p1.token.token, 'nothing set: created and exported');
-  const e2: Record<string, string | undefined> = { EEM_HOME: path.join(home, 'p2'), EEM_ADMIN_TOKEN: 'given_by_the_operator' };
-  const p2 = envfile.prepareServerEnv([], e2, home, home, home);
-  assert.ok(p2.given && !p2.token && !fs.existsSync(path.join(home, 'p2', 'admin.token')), 'EEM_ADMIN_TOKEN given: no file is made');
-  const e3: Record<string, string | undefined> = { EEM_HOME: path.join(home, 'p3') };
-  const p3 = envfile.prepareServerEnv(['--config', 'x.json'], e3, home, home, home);
-  assert.ok(!p3.token && !fs.existsSync(path.join(home, 'p3')), 'a config file is responsible for the token: nothing generated');
-  const e4: Record<string, string | undefined> = { EEM_HOME: path.join(home, 'p4') };
-  assert.ok(!envfile.prepareServerEnv(['--admin-token', 'abcdefghijklmnop'], e4, home, home, home).token, '--admin-token given: nothing generated');
-  fs.rmSync(home, { recursive: true, force: true });
-
+function testSetupEnv(): void {
   // tools/setup_env.cjs: creates from the example, never overwrites
   const sd = tmp('setup');
   fs.writeFileSync(path.join(sd, '.env.example'), '# x\nEEM_ADMIN_TOKEN=\nEEM_PORT=8090\n');
@@ -207,8 +106,16 @@ async function testServerProcess(): Promise<void> {
   const tokenFile = path.join(eemHome, 'admin.token');
   assert.ok(fs.existsSync(tokenFile), 'the server created ' + tokenFile);
   const token = fs.readFileSync(tokenFile, 'utf8').trim();
-  assert.ok(token.length >= 12, 'a usable token');
-  const out1 = srv.out();
+  assert.ok(/^[0-9a-f]{48}$/.test(token), 'a random 48-hex token');
+  if (!isWin) {
+    assert.strictEqual(fs.statSync(tokenFile).mode & 0o777, 0o600, 'file mode 600');
+    assert.strictEqual(fs.statSync(eemHome).mode & 0o777, 0o700, 'folder mode 700');
+  }
+  // Listening comes before the console line reaches this process: wait for the line, not for luck.
+  // The listening socket opens before the start lines are flushed to the pipe: under load a
+  // single read of the output right after waitListening missed them. Wait for the line, 20 s.
+  const outHas = async (re: RegExp): Promise<string> => { const end = Date.now() + 20000; while (!re.test(srv.out()) && Date.now() < end) await new Promise((r) => setTimeout(r, 50)); return srv.out(); };
+  const out1 = await outHas(/admin token created: /);
   assert.ok(out1.indexOf('admin token created: ' + token.slice(0, 4)) >= 0, 'it says it created one, with 4 characters: ' + out1);
   assert.ok(out1.indexOf(tokenFile) >= 0, 'and where: ' + out1);
   assert.ok(out1.indexOf(token) < 0, 'the full token is NOT in the output');
@@ -220,6 +127,7 @@ async function testServerProcess(): Promise<void> {
   srv = startServer(port2, { EEM_HOME: eemHome }, ['--data', dataDir]);
   await waitListening(port2, 20000);
   assert.strictEqual(fs.readFileSync(tokenFile, 'utf8').trim(), token, 'the file is untouched');
+  await outHas(/admin token read: /);
   assert.ok(/admin token read: /.test(srv.out()) && srv.out().indexOf(token) < 0, 'second start reads it: ' + srv.out());
   await stop(srv.child);
 
@@ -231,6 +139,8 @@ async function testServerProcess(): Promise<void> {
   const port3 = await freePort();
   srv = startServer(port3, { EEM_HOME: home3 }, ['--data', dataDir]);
   await waitListening(port3, 20000);
+  await outHas(/admin token: /);
+  await outHas(/settings read from /);
   assert.ok(!fs.existsSync(path.join(home3, 'admin.token')), 'a token from .env means no admin.token is created');
   assert.ok(srv.out().indexOf('settings read from ' + path.join(home3, '.env')) >= 0, 'it says which .env it read: ' + srv.out());
   assert.ok(srv.out().indexOf('admin token: ' + envToken.slice(0, 4)) >= 0 && srv.out().indexOf(envToken) < 0, 'prints 4 characters only: ' + srv.out());
@@ -241,6 +151,7 @@ async function testServerProcess(): Promise<void> {
   const envWins = 'fromenvvar_' + 'k1j2h3g4f5d6';
   srv = startServer(port4, { EEM_HOME: home3, EEM_ADMIN_TOKEN: envWins }, ['--data', dataDir]);
   await waitListening(port4, 20000);
+  await outHas(/admin token: /);
   assert.ok(srv.out().indexOf('admin token: ' + envWins.slice(0, 4)) >= 0 && srv.out().indexOf(envWins) < 0, 'the variable wins and is masked: ' + srv.out());
   await stop(srv.child);
 
@@ -256,86 +167,101 @@ async function testServerProcess(): Promise<void> {
   fs.rmSync(home, { recursive: true, force: true });
 }
 
-async function testLauncher(): Promise<void> {
-  const home = tmp('lch');
-  const tokDir = path.join(home, 'EEM');
-  const opened: string[] = [];
-  const copied: string[] = [];
-  const spawned: { env: Record<string, string> }[] = [];
-  const l = createLauncher({
-    port: 0, serverUrl: 'http://127.0.0.1:1', dataDir: path.join(home, 'data'), adminTokenDir: tokDir,
-    openPath: (t: string) => { opened.push(t); }, copyText: (t: string) => { copied.push(t); return true; }, lanReadyMs: 3000, lanSettleMs: 50,
-    netInterfaces: () => ({}), isArmaRunning: () => false,
-    spawn: (_c: string, _a: string[], o: { env: Record<string, string> }) => { spawned.push({ env: o.env }); return { pid: 1, unref() { /* recorder */ }, kill() { /* recorder */ }, on() { /* recorder */ } }; }
+/** One start on a port the system picks; `fn` gets the process and its port. */
+async function once(args: string[], env: Record<string, string>, fn: (p: Proc, port: number) => Promise<void>, bin?: string): Promise<void> {
+  const p = proc.start(args.concat(['--port', '0']), Object.assign({ EEM_SHUTDOWN_ON_STDIN: '1' }, env), bin);
+  try { await fn(p, (await p.listening()).port); } finally { await p.stop(); }
+}
+const opens = async (port: number, token: string): Promise<boolean> => (await proc.call(port, 'GET', '/admin/api/overview', { 'x-eem-admin': token })).status === 200;
+
+async function testRules(): Promise<void> {
+  const home = tmp('rules');
+  const data = path.join(home, 'data');
+
+  // The .env parser, as the server applies it: BOM, CRLF, comments, `export`, spaces around =, a
+  // quoted value keeps its #, an unquoted one loses a trailing comment, junk lines are skipped and an
+  // empty value sets nothing.
+  const h1 = path.join(home, 'h1');
+  fs.mkdirSync(h1, { recursive: true });
+  fs.writeFileSync(path.join(h1, '.env'), '﻿# comment\r\nexport EEM_ADMIN_TOKEN = "dq token # kept_1"\r\n\r\nEEM_MAX_SESSIONS=7 # trailing comment\r\nBAD LINE\r\n=novalue\r\nEEM_MAX_CLIENTS=\r\n');
+  await once(['--data', data], { EEM_HOME: h1 }, async (p, port) => {
+    assert.ok(await opens(port, 'dq token # kept_1'), 'the double-quoted token, # and all: ' + p.out());
+    const info = (await proc.call(port, 'GET', '/v1/info')).json;
+    assert.strictEqual(info.maxSessions, 7, 'an inline comment after a value is dropped');
+    assert.strictEqual(info.maxClients, null, 'an empty value sets nothing');
+    assert.ok(!fs.existsSync(path.join(h1, 'admin.token')), 'a token from .env: no admin.token');
   });
-  await new Promise<void>((r) => l.httpServer.listen(0, '127.0.0.1', () => r()));
-  const port = (l.httpServer.address() as { port: number }).port;
-  const csrf = l.csrfToken;
-  try {
-    const s0 = JSON.parse((await lreq(port, csrf, 'GET', '/api/admin-token')).body) as { set: boolean; preview: string; file: string; dir: string; source: string };
-    assert.strictEqual(s0.set, false, 'no token yet');
-    assert.strictEqual(s0.file, path.join(tokDir, 'admin.token'), 'it says where the token will live');
-    assert.strictEqual(s0.dir, tokDir, 'and the folder');
-    assert.strictEqual((await lreq(port, csrf, 'POST', '/api/admin-token/copy', {})).status, 404, 'nothing to copy');
-    assert.strictEqual((await lreq(port, 'wrong', 'POST', '/api/admin-token/generate', {})).status, 403, 'generate needs the CSRF token');
+  fs.writeFileSync(path.join(h1, '.env'), "EEM_ADMIN_TOKEN='single_quoted_1'\n");
+  await once(['--data', data], { EEM_HOME: h1 }, async (_p, port) => { assert.ok(await opens(port, 'single_quoted_1'), 'single quotes'); });
 
-    const g = await lreq(port, csrf, 'POST', '/api/admin-token/generate', {});
-    assert.strictEqual(g.status, 200, 'generate: ' + g.body);
-    const gj = JSON.parse(g.body) as { set: boolean; preview: string; source: string; generated: boolean };
-    const file = path.join(tokDir, 'admin.token');
-    const token = fs.readFileSync(file, 'utf8').trim();
-    assert.ok(gj.set && gj.generated && gj.source === 'file' && gj.preview === token.slice(0, 4) + '\u2026', 'now set, 4 characters shown: ' + g.body);
-    assert.ok(g.body.indexOf(token) < 0, 'the full token is not in the response');
-    assert.strictEqual(l.config.adminToken, token, 'the launcher uses it');
-    if (!isWin) assert.strictEqual(fs.statSync(file).mode & 0o777, 0o600, 'token file mode 600');
-    assert.ok((await lreq(port, csrf, 'GET', '/api/config')).body.indexOf('"adminTokenSet":true') >= 0, '/api/config says it is set');
-
-    const cp = await lreq(port, csrf, 'POST', '/api/admin-token/copy', {});
-    assert.strictEqual(cp.status, 200, 'copy ok');
-    assert.deepStrictEqual(copied, [token], 'the launcher put the token on the clipboard');
-    assert.ok(cp.body.indexOf(token) < 0, 'and did not send it to the page');
-
-    const op = await lreq(port, csrf, 'POST', '/api/open', { target: 'admin' });
-    assert.strictEqual(op.status, 200, 'open folder: ' + op.body);
-    assert.deepStrictEqual(opened, [tokDir], 'opens the EEM folder');
-
-    const g2 = JSON.parse((await lreq(port, csrf, 'POST', '/api/admin-token/generate', {})).body) as { preview: string };
-    assert.notStrictEqual(fs.readFileSync(file, 'utf8').trim(), token, 'generating again replaces it');
-    assert.ok(g2.preview.length === 5, 'still only a preview');
-
-    // the server the launcher starts gets that token, in the environment and never on argv
-    const tok2 = fs.readFileSync(file, 'utf8').trim();
-    const lr = await lreq(port, csrf, 'POST', '/api/settings', { netMode: 'lan', lanPort: 8099 });
-    void lr; // the fake child never listens: the start may report failure, the spawn is what counts
-    assert.ok(spawned.length >= 1, 'the launcher started its server');
-    const sp = spawned[spawned.length - 1];
-    assert.strictEqual(sp.env.EEM_ADMIN_TOKEN, tok2, 'EEM_ADMIN_TOKEN in the child environment is the saved token');
-  } finally {
-    await new Promise<void>((r) => l.httpServer.close(() => r()));
+  // Where admin.token goes when EEM_HOME is not set: %LOCALAPPDATA%\EEM, then $XDG_CONFIG_HOME/eem,
+  // then ~/.config/eem.
+  const places: Array<[Record<string, string>, string, string]> = [
+    [{ LOCALAPPDATA: path.join(home, 'lad') }, path.join(home, 'lad', 'EEM', 'admin.token'), 'LOCALAPPDATA'],
+    [{ XDG_CONFIG_HOME: path.join(home, 'xdg') }, path.join(home, 'xdg', 'eem', 'admin.token'), 'XDG_CONFIG_HOME'],
+    [{ HOME: path.join(home, 'hm'), USERPROFILE: path.join(home, 'hm') }, path.join(home, 'hm', '.config', 'eem', 'admin.token'), '~/.config']
+  ];
+  for (const [env, file, what] of places) {
+    await once(['--data', data], Object.assign({ EEM_HOME: '' }, env), async (p, port) => {
+      assert.ok(fs.existsSync(file), what + ': ' + file + ': ' + p.out());
+      assert.ok(await opens(port, fs.readFileSync(file, 'utf8').trim()), what + ': and the server uses it');
+    });
   }
 
-  // a launcher started with a token file already there reads it (and a .env next to it)
-  const l2 = createLauncher({ port: 0, serverUrl: 'http://127.0.0.1:1', dataDir: path.join(home, 'data2'), adminTokenDir: tokDir });
-  assert.strictEqual(l2.config.adminToken, fs.readFileSync(path.join(tokDir, 'admin.token'), 'utf8').trim(), 'a new launcher picks up admin.token');
-  l2.httpServer.close();
-  const tok3 = path.join(home, 'EEM3');
-  fs.mkdirSync(tok3, { recursive: true });
-  fs.writeFileSync(path.join(tok3, '.env'), 'EEM_ADMIN_TOKEN=launcher_dotenv_token_1\n');
-  const l3 = createLauncher({ port: 0, serverUrl: 'http://127.0.0.1:1', dataDir: path.join(home, 'data3'), adminTokenDir: tok3 });
-  assert.strictEqual(l3.config.adminToken, 'launcher_dotenv_token_1', 'and a .env in the EEM folder');
-  l3.httpServer.close();
-  const l4 = createLauncher({ port: 0, serverUrl: 'http://127.0.0.1:1', dataDir: path.join(home, 'data4'), adminTokenDir: path.join(home, 'none'), adminToken: 'explicit_option_token' });
-  assert.strictEqual(l4.config.adminToken, 'explicit_option_token', 'an explicit option wins');
-  l4.httpServer.close();
+  // EEM_HOME beats LOCALAPPDATA.
+  const h4 = path.join(home, 'h4');
+  await once(['--data', data], { EEM_HOME: h4, LOCALAPPDATA: path.join(home, 'lad2') }, async () => { /* started */ });
+  assert.ok(fs.existsSync(path.join(h4, 'admin.token')) && !fs.existsSync(path.join(home, 'lad2')), 'EEM_HOME beats LOCALAPPDATA');
+
+  // Which .env wins: next to the executable, then the folder above it, then the EEM folder. Run on a
+  // private copy of the binary, so no .env lands beside the one the other test files use.
+  const binDir = path.join(home, 'kit', 'bin');
+  fs.mkdirSync(binDir, { recursive: true });
+  const bin = path.join(binDir, path.basename(serverCommand().cmd));
+  fs.copyFileSync(serverCommand().cmd, bin);
+  const h5 = path.join(home, 'h5');
+  fs.mkdirSync(h5, { recursive: true });
+  fs.writeFileSync(path.join(binDir, '.env'), 'EEM_ADMIN_TOKEN=from_exe_dir_0001\n');
+  fs.writeFileSync(path.join(home, 'kit', '.env'), 'EEM_ADMIN_TOKEN=from_parent_dir_01\nEEM_MAX_SESSIONS=11\n');
+  fs.writeFileSync(path.join(h5, '.env'), 'EEM_ADMIN_TOKEN=from_eem_folder_01\nEEM_MAX_SESSIONS=22\nEEM_MAX_CLIENTS=33\n');
+  await once(['--data', data], { EEM_HOME: h5 }, async (p, port) => {
+    assert.ok(await opens(port, 'from_exe_dir_0001'), 'the .env next to the executable wins: ' + p.out());
+    assert.ok(!(await opens(port, 'from_parent_dir_01')) && !(await opens(port, 'from_eem_folder_01')), 'the others do not');
+    const info = (await proc.call(port, 'GET', '/v1/info')).json;
+    assert.deepStrictEqual([info.maxSessions, info.maxClients], [11, 33], 'later files still fill the gaps, in order');
+    for (const f of [path.join(binDir, '.env'), path.join(home, 'kit', '.env'), path.join(h5, '.env')]) assert.ok(p.out().indexOf('settings read from ' + f) >= 0, 'it names ' + f + ': ' + p.out());
+  }, bin);
+  // Only EEM_* names are taken from a .env: PORT there changes nothing (the refusal names the port).
+  fs.writeFileSync(path.join(binDir, '.env'), 'PORT=10000\nEEM_ADMIN_TOKEN=\n');
+  fs.rmSync(path.join(home, 'kit', '.env'));
+  fs.writeFileSync(path.join(h5, '.env'), '# nothing\n');
+  const rp = proc.start(['--dedicated', '--bind', '0.0.0.0', '--data', data], { EEM_HOME: h5 }, bin);
+  assert.strictEqual(await rp.exited(15000), 2, 'refused without a token: ' + rp.out());
+  assert.ok(/refusing to bind 0\.0\.0\.0:8090 /.test(rp.out()), 'PORT from a .env is not taken: ' + rp.out());
+
+  // A file too short to be a token is replaced, not trusted.
+  const h2 = path.join(home, 'h2');
+  fs.mkdirSync(h2, { recursive: true });
+  fs.writeFileSync(path.join(h2, 'admin.token'), 'short\n');
+  await once(['--data', data], { EEM_HOME: h2 }, async (p, port) => {
+    const t = fs.readFileSync(path.join(h2, 'admin.token'), 'utf8').trim();
+    assert.ok(/^[0-9a-f]{48}$/.test(t) && /admin token created: /.test(p.out()), 'a too-short file is replaced: ' + p.out());
+    assert.ok(!(await opens(port, 'short')) && await opens(port, t), 'and the new one is the token');
+  });
+
+  // Who is responsible for the token: a given one or a config file means none is made.
+  const h3 = path.join(home, 'h3');
+  await once(['--admin-token', 'abcdefghijklmnop', '--data', data], { EEM_HOME: h3 }, async (_p, port) => { assert.ok(await opens(port, 'abcdefghijklmnop'), '--admin-token'); });
+  const cfg = path.join(home, 'x.json');
+  fs.writeFileSync(cfg, JSON.stringify({ bind: '127.0.0.1', dataDir: 'data' }));
+  await once(['--config', cfg], { EEM_HOME: h3 }, async () => { /* started */ });
+  assert.ok(!fs.existsSync(h3), '--admin-token or a config file: nothing generated, not even the folder');
   fs.rmSync(home, { recursive: true, force: true });
 }
-
 async function main(): Promise<void> {
-  testParse();
-  testPrecedence();
-  testTokenFile();
+  testSetupEnv();
   await testServerProcess();
-  await testLauncher();
-  console.log('admin token: .env parser and precedence, admin.token location/permissions/reuse, 4-character logs, real server first/second start, launcher state/generate/copy/open and token handed to its server OK');
+  await testRules();
+  console.log('admin token: setup_env and .env.example, real server first/second start, .env and environment precedence, 4-character logs, .env parsing as applied, admin.token in each place, short file replaced, nothing made for a given token or config OK');
 }
 main().then(() => process.exit(0), (e) => { console.error('FAIL:', e && e.stack || e); process.exit(1); });

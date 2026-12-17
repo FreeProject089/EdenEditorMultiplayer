@@ -1,8 +1,9 @@
-// Pins the launcher's markdown renderer, above all that everything it emits is
+// Pins the docs site's markdown renderer (tools/lib/markdown.mjs), above all that everything it emits is
 // escaped: a doc is a file in the checkout, and whoever can write it can write script.
+//   node --test tools/markdown.test.mjs      (tools/check.bat runs it)
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { renderMarkdown, slug, esc } from '../launcher/src/ui/markdown.js';
+import { renderMarkdown, slug, esc } from './lib/markdown.mjs';
 
 test('headings become elements and are collected for the contents list', () => {
   const { html, headings } = renderMarkdown('# Title\n\n## Section Two\n\ntext');

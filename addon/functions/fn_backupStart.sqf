@@ -8,6 +8,7 @@
     [] spawn {
         while { true } do {
             uiSleep 120;
+            // isNil with code: runs the backup unscheduled, in one piece. Not a test.
             isNil { ["timer"] call EEM_fnc_backupNow; };
         };
     };

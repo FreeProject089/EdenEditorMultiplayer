@@ -1,11 +1,18 @@
 'use strict';
 // Verify dist/EEM-<v>-all.zip (made by tools/release_all.cjs).
-//   node tools/verify_release.cjs [--install] [--wsl] [--dist DIR]
+//   node tools/verify_release.cjs [--install] [--no-bi] [--wsl] [--dist DIR]
 //
-// Always:   layout, no secrets, SHA256SUMS, line endings, exec bits inside the zip, icons in the exes
+// Always:   the docs (tools/docs_check.cjs), layout, no secrets, SHA256SUMS, line endings, exec bits inside the zip, icons in the exes
 // --install runs windows/install.bat then uninstall.bat against a FAKE Arma folder in %TEMP%
 //           (state, program folder, shortcuts and registry are redirected to temp: nothing real is touched)
-// --wsl     runs linux/install.sh --user under WSL in a temp HOME, starts the server, GET /v1/health, uninstalls
+//           and the BetterInstaller setup silently into a temp folder (it writes a real HKCU Apps & features entry
+//           and Start menu shortcut, then its uninstall removes them; --no-bi leaves that part out)
+// --wsl     runs linux/install.sh --user under WSL in a temp HOME, starts the server, GET /v1/health, eem status, uninstalls
+// Always too: dist/EEM-<v>.zip (tools/release.cjs) is what the app's Help > Updates installs over a local @EEM
+// (app-native/src/core/update.rs). It is checked the way the app reads it: its .sha256, its line in dist/SHA256SUMS,
+// names the app accepts, stored or deflated entries, an @EEM/addons/eem.pbo equal to the release's.
+// --no-portable leaves that part out (a build with --skip-zip).
+// tools/build_release.cjs runs it with --install (and --wsl unless --no-wsl).
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -15,11 +22,14 @@ const crypto = require('node:crypto');
 const { spawn, spawnSync } = require('node:child_process');
 const { readZip } = require('./zip.cjs');
 const { listIcons } = require('./lib/peicons.cjs');
+const rb = require('./lib/rust_bins.cjs');
+const { exeVersionString } = require('./workshop.cjs');
 
 const root = path.resolve(__dirname, '..');
 const args = process.argv.slice(2);
 const dist = path.resolve(args.includes('--dist') ? args[args.indexOf('--dist') + 1] : path.join(root, 'dist'));
-const V = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8')).addon;
+const VJ = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
+const V = VJ.addon;
 const top = 'EEM-' + V + '/';
 let failed = 0;
 const pass = (m) => console.log('PASS  ' + m);
@@ -37,17 +47,19 @@ const CRLF_FILES = /\.(bat|ps1|txt)$/i;
 const REQUIRED = [
   'README.txt', 'VERSION.txt', 'SHA256SUMS',
   'windows/EEM-' + V + '-setup.exe', 'windows/EEM-' + V + '.msi', 'windows/EEM-' + V + '-installer.exe', 'windows/install.bat', 'windows/uninstall.bat',
-  'windows/start-server.bat', 'windows/start-launcher.bat', 'windows/eem-server.exe', 'windows/EEM.exe', 'windows/eem.ico',
+  'windows/start-server.bat', 'windows/start-launcher.bat', 'windows/eem.ico',
   'windows/find-arma.ps1', 'windows/make-shortcut.ps1',
   'windows/mod/@EEM/mod.cpp', 'windows/mod/@EEM/addons/eem.pbo', 'windows/mod/@EEM/EEM_x64.dll',
-  'linux/eem-server', 'linux/eem', 'linux/eem.png', 'linux/install-app.sh', 'linux/uninstall-app.sh', 'linux/install.sh', 'linux/uninstall.sh', 'linux/start.sh', 'linux/eem-server.service',
-  'linux/server-js/eem-server.js', 'linux/server-js/eem-server.example.json',
+  'linux/eem-server', 'linux/eem', 'linux/install.sh', 'linux/uninstall.sh', 'linux/start.sh', 'linux/eem-server.service', 'linux/eem-server.example.json',
   'docker/Dockerfile', 'docker/docker-compose.yml', 'docker/.env.example',
-  'cli/eem.bat', 'cli/eem.sh', 'cli/tools/eem.cjs', 'cli/launcher/src/ui/components/commands.js',
+  'cli/eem.bat', 'cli/eem.sh', 'cli/eem.exe', 'cli/eem',
   'LICENSE', 'docs/legal/TERMS.md', 'docs/legal/PRIVACY.md', 'docs/legal/TERMS_FR.md', 'docs/legal/PRIVACY_FR.md',
-  'docs/INSTALL_WINDOWS.md', 'docs/INSTALL_LINUX.md', 'docs/SERVER.md', 'docs/COMMANDS.md', 'docs/GETTING_STARTED.md', 'docs/TROUBLESHOOTING.md'
-];
-const isExec = (rel) => /\.sh$/.test(rel) || rel === 'linux/eem-server' || rel === 'linux/eem';
+  'docs/INSTALL_WINDOWS.md', 'docs/INSTALL_LINUX.md', 'docs/SERVER.md', 'docs/COMMANDS.md',
+  'docs/user/first-session.md', 'docs/user/first-session.fr.md', 'docs/user/troubleshooting.md', 'docs/user/troubleshooting.fr.md'
+].concat(rb.APP_FILES.map((f) => 'windows/' + f));
+// What no longer ships: the 0.6 Node sidecar and its web UI, the Node CLI, the Node server bundle, the Linux app.
+const GONE = /^(windows\/(runtime|launcher)\/|windows\/eem-launcher\.js$|linux\/(server-js\/|eem\.png$|install-app\.sh$|uninstall-app\.sh$)|cli\/(tools|launcher)\/)/;
+const isExec = (rel) => /\.sh$/.test(rel) || /^linux(-arm64)?\/(eem-server|eem)$/.test(rel) || rel === 'cli/eem';
 
 function extract(entries, to) {
   for (const e of entries) {
@@ -59,6 +71,12 @@ function extract(entries, to) {
 }
 
 async function main() {
+  // The docs first: a release whose docs name a gone label, file or command, or another version, is not shipped.
+  {
+    const problems = await require('./docs_check.cjs').check(root);
+    for (const p of problems.slice(0, 20)) console.error('      ' + p);
+    check(problems.length === 0, 'docs are up to date (tools/docs_check.cjs' + (problems.length ? ': ' + problems.length + ' problem(s)' : '') + ')');
+  }
   const zp = path.join(dist, 'EEM-' + V + '-all.zip');
   if (!fs.existsSync(zp)) { fail('missing ' + zp + ' (run tools/release_all.cjs)'); return; }
   const zbuf = fs.readFileSync(zp);
@@ -73,6 +91,24 @@ async function main() {
   // layout
   const missing = REQUIRED.filter((r) => !byRel.has(r));
   check(missing.length === 0, 'layout: ' + REQUIRED.length + ' required files present' + (missing.length ? ' (missing: ' + missing.join(', ') + ')' : ''));
+  const stale = [...byRel.keys()].filter((r) => GONE.test(r));
+  check(stale.length === 0, 'layout: nothing of the 0.6 Node app or Node server ships' + (stale.length ? ' (' + stale.slice(0, 5).join(', ') + ')' : ''));
+  // The Linux app is built in Docker and may be left out on purpose (--skip-linux-app): say so, do not fail.
+  {
+    const app = 'linux/eem-app-' + V + '-linux-x64.tar.gz';
+    if (byRel.has(app)) pass('layout: ' + app + ' present');
+    else console.log('NOTE  layout: ' + app + ' is not in the zip (built without Docker or with --skip-linux-app)');
+  }
+  {
+    const e = byRel.get('windows/' + rb.APP);
+    if (e) {
+      const b = e.data(), fv = exeVersionString(b, 'FileVersion'), pv = exeVersionString(b, 'ProductVersion');
+      check(fv === VJ.launcher && pv === VJ.launcher, 'windows/EEM.exe FileVersion/ProductVersion ' + fv + '/' + pv + ' = version.json launcher ' + VJ.launcher + ' (the extension picks the newest EEM.exe by it)');
+    }
+  }
+  for (const [a, b] of [['windows/' + rb.CLI_DIR + '/' + rb.CLI, 'cli/' + rb.CLI], ['linux/eem', 'cli/eem']]) {
+    if (byRel.has(a) && byRel.has(b)) check(sha(byRel.get(a).data()) === sha(byRel.get(b).data()), a + ' and ' + b + ' are the same build');
+  }
 
   // secrets
   const bad = [...byRel.keys()].filter((r) => FORBIDDEN_NAME.test(r));
@@ -102,7 +138,7 @@ async function main() {
   for (const [rel, e] of byRel) {
     // Program trees are copied as built (cli sources, the app bundled in the Workshop folder): only loose
     // text files a user opens are held to the rule.
-    if (!TEXT.test(rel) || /^(cli\/(tools|launcher))\//.test(rel) || /^workshop\/@EEM[^/]*\/bin\//.test(rel) || rel.startsWith('linux/server-js/') || rel === 'SHA256SUMS') continue;
+    if (!TEXT.test(rel) || /^workshop\/@EEM[^/]*\/bin\//.test(rel) || rel === 'SHA256SUMS') continue;
     const s = e.data().toString('utf8');
     const crlf = (s.match(/\r\n/g) || []).length, lf = (s.match(/\n/g) || []).length;
     if (CRLF_FILES.test(rel) ? crlf !== lf : crlf !== 0) eolBad.push(rel);
@@ -118,12 +154,13 @@ async function main() {
     const want = isExec(rel) ? 0o755 : 0o644;
     if (e.mode !== want) execBad.push(rel + ' mode=' + (e.mode === null ? 'none' : e.mode.toString(8)));
   }
-  check(execBad.length === 0, 'unix modes in the zip: *.sh and linux/eem-server are 755, everything else 644' + (execBad.length ? ' (' + execBad.slice(0, 5).join(', ') + ')' : ''));
+  check(execBad.length === 0, 'unix modes in the zip: *.sh, linux/eem-server, linux/eem and cli/eem are 755, everything else 644' + (execBad.length ? ' (' + execBad.slice(0, 5).join(', ') + ')' : ''));
 
   // icons
   const t = fs.mkdtempSync(path.join(os.tmpdir(), 'eem-ico-'));
   const sizesOf = (rel) => { const f = path.join(t, path.basename(rel)); fs.writeFileSync(f, byRel.get(rel).data()); const g = listIcons(f).groups; return g.length ? g[0].entries.map((x) => x.w).join(',') : ''; };
-  for (const rel of ['windows/eem-server.exe', 'windows/EEM.exe', 'windows/EEM-' + V + '-setup.exe', 'windows/EEM-' + V + '-installer.exe']) {
+  // eem-server.exe and eem.exe carry no icon (server-rs has no build script); the shortcuts use EEM.exe's.
+  for (const rel of ['windows/EEM.exe', 'windows/EEM-' + V + '-setup.exe', 'windows/EEM-' + V + '-installer.exe']) {
     if (!byRel.has(rel)) continue;
     const s = sizesOf(rel);
     check(/(^|,)256(,|$)/.test(s) && /(^|,)16(,|$)/.test(s), rel + ' carries the EEM icon (sizes ' + s + ')');
@@ -132,8 +169,40 @@ async function main() {
   const ico = byRel.get('windows/eem.ico').data();
   check(ico.readUInt16LE(2) === 1 && ico.readUInt16LE(4) === 7, 'windows/eem.ico has 7 sizes');
 
-  if (args.includes('--install')) { await installTest(entries); await installersTest(entries); }
+  if (args.includes('--no-portable')) skip('portable zip: EEM-' + V + '.zip (--no-portable)'); else portableTest(byRel);
+
+  if (args.includes('--install')) {
+    await installTest(entries);
+    if (args.includes('--no-bi')) skip('installer: the BetterInstaller silent install (--no-bi)'); else await installersTest(entries);
+  }
   if (args.includes('--wsl')) wslTest(zp);
+}
+
+// The mod zip the app updates from. Without it, or without a hash the app can find for it, the app never offers
+// "Update the mod" and sends the player to the release page instead.
+function portableTest(byRel) {
+  const name = 'EEM-' + V + '.zip', zp = path.join(dist, name);
+  if (!fs.existsSync(zp)) { fail('portable zip: missing ' + zp + ' (tools/release.cjs; the in-app update needs it)'); return; }
+  const buf = fs.readFileSync(zp), h = sha(buf);
+  const side = fs.existsSync(zp + '.sha256') ? fs.readFileSync(zp + '.sha256', 'utf8') : '';
+  // update.rs sums_entry: "<hex>  <name>" or "<hex> *<name>", one per line, the name compared exactly.
+  const line = (text) => text.split(/\r?\n/).map((l) => l.trim().split(/\s+/)).find((w) => w.length >= 2 && w[1].replace(/^\*/, '').split(/[\\/]/).pop() === name);
+  const s = line(side);
+  check(!!s && s[0] === h, name + '.sha256 names ' + name + ' with its SHA-256 (what the app reads)');
+  const sums = fs.existsSync(path.join(dist, 'SHA256SUMS')) ? fs.readFileSync(path.join(dist, 'SHA256SUMS'), 'utf8') : '';
+  const l = line(sums);
+  check(!!l && l[0] === h, 'dist/SHA256SUMS lists ' + name + ' with the same SHA-256');
+  check(buf.length < 256 * 1024 * 1024, name + ' is under the app\'s 256 MB ceiling (' + buf.length + ' bytes)');
+  let entries = [];
+  try { entries = readZip(buf); } catch (e) { fail(name + ' reads as a zip: ' + e.message); return; }
+  // update.rs under_eem: no backslash, colon, leading slash, empty, "." or ".." segment.
+  const unsafe = entries.filter((e) => /[\\:]/.test(e.name) || e.name.startsWith('/') || e.name.replace(/\/$/, '').split('/').some((x) => x === '' || x === '.' || x === '..'));
+  check(unsafe.length === 0, name + ': every entry name is one the app accepts' + (unsafe.length ? ' (' + unsafe.slice(0, 3).map((e) => e.name).join(', ') + ')' : ''));
+  const odd = entries.filter((e) => !e.name.endsWith('/') && e.method !== 0 && e.method !== 8);
+  check(odd.length === 0, name + ': entries are stored or deflated');
+  const pbo = entries.find((e) => /(^|\/)@EEM\/addons\/eem\.pbo$/i.test(e.name));
+  const ref = byRel.get('windows/mod/@EEM/addons/eem.pbo');
+  check(!!pbo && !!ref && sha(pbo.data()) === sha(ref.data()), name + ': @EEM/addons/eem.pbo is the same PBO as the release folder\'s');
 }
 
 function sh(cmd, env, cwd) { return spawnSync('cmd.exe', ['/d', '/s', '/c', '"' + cmd + '"'], { windowsVerbatimArguments: true, env: Object.assign({}, process.env, env), cwd, encoding: 'utf8' }); }
@@ -169,7 +238,7 @@ async function installTest(entries) {
   const r = sh('"' + path.join(w, 'install.bat') + '" /Q /ACCEPT /ARMA "' + arma + '" /DESKTOP', env, w);
   check(r.status === 0, 'install.bat exit 0' + (r.status ? '\n' + r.stdout + r.stderr : ''));
   for (const f of ['mod.cpp', 'addons/eem.pbo', 'EEM_x64.dll']) check(fs.existsSync(path.join(arma, '@EEM', f)), 'install: <Arma>/@EEM/' + f);
-  for (const f of ['EEM.exe', 'eem-server.exe', 'eem.ico', 'uninstall.bat']) check(fs.existsSync(path.join(env.EEM_DEST, f)), 'install: program folder has ' + f);
+  for (const f of rb.APP_FILES.concat(['eem.ico', 'uninstall.bat'])) check(fs.existsSync(path.join(env.EEM_DEST, f)), 'install: program folder has ' + f);
   const lnks = ['EEM.lnk', 'EEM Server (host a session).lnk', 'Uninstall EEM.lnk'].map((n) => path.join(env.EEM_SHORTCUTS_DIR, n));
   check(lnks.every((l) => fs.existsSync(l)) && fs.existsSync(path.join(env.EEM_DESKTOP_DIR, 'EEM.lnk')), 'install: 3 Start menu shortcuts + desktop shortcut');
   const ic = spawnSync('powershell.exe', ['-NoProfile', '-Command', "(New-Object -ComObject WScript.Shell).CreateShortcut('" + lnks[0] + "').IconLocation"], { encoding: 'utf8' });
@@ -181,11 +250,14 @@ async function installTest(entries) {
   // the installed server answers
   const port = await freePort(), data = path.join(t, 'sdata');
   let childOut = '';
-  const child = spawn(path.join(env.EEM_DEST, 'eem-server.exe'), ['--port', String(port), '--data', data], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+  // EEM_HOME in temp: the server never reads or mints the real %LOCALAPPDATA%\EEM\admin.token.
+  const senv = Object.assign({}, process.env, { EEM_HOME: path.join(t, 'home') });
+  const child = spawn(path.join(env.EEM_DEST, 'eem-server.exe'), ['--port', String(port), '--bind', '127.0.0.1', '--data', data], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env: senv });
   child.stdout.on('data', (d) => { childOut += d; }); child.stderr.on('data', (d) => { childOut += d; });
   child.on('error', (e) => { childOut += String(e); });
   let h = null; for (let i = 0; i < 40 && !h; i++) { h = await get(port, '/v1/health'); if (!h) await sleep(250); }
   check(h && h.status === 200 && /"ok":true/.test(h.body), 'installed eem-server.exe answers /v1/health' + (h && h.status === 200 ? '' : ' ' + childOut.slice(-600)));
+  cliStatus(path.join(env.EEM_DEST, rb.CLI_DIR, rb.CLI), port, 'install', senv);
   spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F']); await sleep(500);
 
   const u = sh('"' + path.join(env.EEM_DEST, 'uninstall.bat') + '"', env, t);
@@ -198,17 +270,17 @@ async function installTest(entries) {
   fs.rmSync(t, { recursive: true, force: true });
 }
 
+/** `eem status` against the server on `port`: exit 0, and it names the server. */
+function cliStatus(exe, port, where, env) {
+  const r = spawnSync(exe, ['status', '--server', 'http://127.0.0.1:' + port], { encoding: 'utf8', timeout: 20000, windowsHide: true, env: env || process.env });
+  const out = (r.stdout || '') + (r.stderr || '');
+  check(r.status === 0 && out.trim().length > 0, where + ': cli\\eem.exe status answers (exit ' + r.status + ')' + (r.status === 0 ? '' : '\n' + out.slice(-400)));
+}
+
 // BetterInstaller setup: silent install into a temp folder with a fake Arma 3, the helper scripts, the installed
 // server, then uninstall. The setup writes its Apps & features entry (HKCU) and Start menu shortcut for real
 // (it has no redirect switch); the uninstall removes them and this test checks it did.
 // The NSIS setup and the msi need administrator rights (UAC) and are only built and inspected here, not run.
-/** The launcher without a window: the sidecar of the Tauri app (node.exe + eem-launcher.js), else the single executable. */
-function sidecarCmd(prog, extra) {
-  const node = path.join(prog, 'runtime', 'node.exe'), js = path.join(prog, 'eem-launcher.js');
-  if (fs.existsSync(node) && fs.existsSync(js)) return [node, [js].concat(extra)];
-  return [path.join(prog, 'EEM.exe'), extra];
-}
-
 async function installersTest(entries) {
   const name = 'EEM-' + V + '-installer.exe';
   const e = entries.find((x) => x.name === top + 'windows/' + name);
@@ -220,6 +292,7 @@ async function installersTest(entries) {
   fs.mkdirSync(arma, { recursive: true }); fs.writeFileSync(path.join(arma, 'arma3_x64.exe'), '');
   fs.mkdirSync(prog, { recursive: true });
   fs.writeFileSync(path.join(prog, 'eem-launcher.exe'), 'old'); fs.writeFileSync(path.join(prog, 'uninstall.bat'), 'old'); // what a 0.3.0 install left
+  fs.mkdirSync(path.join(prog, 'runtime'), { recursive: true }); fs.writeFileSync(path.join(prog, 'runtime', 'node.exe'), 'old'); fs.writeFileSync(path.join(prog, 'eem-launcher.js'), 'old'); // what a 0.6 install left
   const env = Object.assign({}, process.env, { EEM_STATE: state, EEM_SHORTCUTS_DIR: sm, EEM_NO_REG: '1', EEM_NOPAUSE: '1', EEM_SKIP_REG: '1', EEM_STEAM_DIR: path.join(t, 'nosteam') });
   const run = (a, o) => spawnSync(exe, a, Object.assign({ encoding: 'utf8', env: process.env, timeout: 240000 }, o || {}));
   const ps = (file, a) => spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(prog, 'setup', file)].concat(a || []), { env, encoding: 'utf8', timeout: 60000 });
@@ -234,13 +307,7 @@ async function installersTest(entries) {
   const hadDesk = fs.existsSync(deskLnk); // never delete a shortcut that was there before this test
   r = run(['--mode', 'install', '--quiet', '--accept-terms', '--accept-privacy', '--dir', prog, '--lang', 'en', '--shortcuts', 'desktop,startmenu', '--log', path.join(t, 'bi.log')]);
   check(r.status === 0, 'installer: silent install exit 0' + (r.status ? '\n' + r.stdout + r.stderr : ''));
-  // the Tauri app: EEM.exe is the shell, the sidecar is the OFFICIAL node.exe (signature intact) + the JS bundle
-  for (const f of ['runtime/node.exe', 'eem-launcher.js', 'launcher/src/ui/index.html']) check(fs.existsSync(path.join(prog, f)), 'installer: installed ' + f);
-  {
-    const sg = spawnSync('powershell.exe', ['-NoProfile', '-Command', '(Get-AuthenticodeSignature -LiteralPath "' + path.join(prog, 'runtime', 'node.exe') + '").Status'], { encoding: 'utf8' });
-    check(/Valid/.test(sg.stdout || ''), 'installer: runtime/node.exe keeps its valid OpenJS Foundation signature (' + String(sg.stdout || '').trim() + ')');
-  }
-  for (const f of ['EEM.exe', 'build/@EEM/mod.cpp', 'build/@EEM/addons/eem.pbo', 'build/@EEM/EEM_x64.dll', 'TERMS.md', 'PRIVACY.md', 'TERMS_FR.md', 'PRIVACY_FR.md', 'LICENSE.txt', 'docs/legal/TERMS.md', 'setup/finish-setup.cmd', 'setup/cloudflared.json', 'setup/get-cloudflared.cmd', 'setup/find-arma.ps1', 'uninstall.exe']) {
+  for (const f of rb.APP_FILES.concat(['build/@EEM/mod.cpp', 'build/@EEM/addons/eem.pbo', 'build/@EEM/EEM_x64.dll', 'TERMS.md', 'PRIVACY.md', 'TERMS_FR.md', 'PRIVACY_FR.md', 'LICENSE.txt', 'docs/legal/TERMS.md', 'setup/finish-setup.cmd', 'setup/get-cloudflared.cmd', 'setup/find-arma.ps1', 'uninstall.exe'])) {
     check(fs.existsSync(path.join(prog, f)), 'installer: installed ' + f);
   }
   check(spawnSync('reg', ['query', regKey], { encoding: 'utf8' }).status === 0, 'installer: Apps & features entry written');
@@ -251,6 +318,7 @@ async function installersTest(entries) {
   check(r.status === 0, 'finish-setup: exit 0' + (r.status ? '\n' + r.stdout + r.stderr : ''));
   for (const f of ['mod.cpp', 'addons/eem.pbo', 'EEM_x64.dll']) check(fs.existsSync(path.join(arma, '@EEM', f)), 'finish-setup: <Arma>/@EEM/' + f);
   check(!fs.existsSync(path.join(prog, 'eem-launcher.exe')) && !fs.existsSync(path.join(prog, 'uninstall.bat')), 'finish-setup: stale 0.3.0 files removed (eem-launcher.exe, uninstall.bat)');
+  check(!fs.existsSync(path.join(prog, 'runtime')) && !fs.existsSync(path.join(prog, 'eem-launcher.js')), 'finish-setup: stale 0.6 files removed (runtime\\, eem-launcher.js)');
   check(fs.existsSync(path.join(sm, 'EEM Server (host a session).lnk')), 'finish-setup: Start menu entry to host a session');
   check(fs.existsSync(path.join(prog, 'arma-dir.txt')), 'finish-setup: arma-dir.txt recorded');
   r = ps('finish-setup.ps1', ['-Quiet', '-NoLegacy']);
@@ -266,40 +334,24 @@ async function installersTest(entries) {
   {
     let pin = {};
     try { pin = JSON.parse(fs.readFileSync(path.join(prog, 'setup', 'cloudflared.json'), 'utf8')); } catch (_) { /* checked below */ }
-    check(/^[0-9a-f]{64}$/.test(String(pin.sha256 || '')) && String(pin.url || '').startsWith('https://github.com/cloudflare/cloudflared/releases/download/' + pin.version + '/'), 'get-cloudflared: setup/cloudflared.json pins an official release with a SHA-256 (the launcher reads the same file)');
+    check(/^[0-9a-f]{64}$/.test(String(pin.sha256 || '')) && String(pin.url || '').startsWith('https://github.com/cloudflare/cloudflared/releases/download/' + pin.version + '/'), 'get-cloudflared: setup/cloudflared.json pins an official release with a SHA-256 (the app and the extension read the same file)');
     check(!/[0-9a-f]{64}/i.test(fs.readFileSync(path.join(prog, 'setup', 'get-cloudflared.ps1'), 'utf8')), 'get-cloudflared: the script holds no second pin');
   }
 
-  // the installed EEM.exe serves the NEWEST launcher: version, build id and every page of this release
+  // the installed app carries this release's version (the extension picks the newest EEM.exe by it)
   {
-    const lport = await freePort();
-    const lch = spawn(...sidecarCmd(prog, ['--no-app', '--port', String(lport)]), { stdio: 'ignore', windowsHide: true });
-    lch.on('error', () => {});
-    let pg = null; for (let i = 0; i < 60 && !pg; i++) { pg = await get(lport, '/api/ping'); if (!pg) await sleep(250); }
-    const pj = pg && pg.status === 200 ? JSON.parse(pg.body) : null;
-    check(pj && pj.launcher === V, 'installed EEM.exe serves launcher version ' + V + ' (' + (pj ? pj.launcher : 'no answer') + ')');
-    const idx = await get(lport, '/'), js = await get(lport, '/launcher.js'), tr = await get(lport, '/i18n.js');
-    const html = idx ? idx.body : '', all = html + (js ? js.body : '') + (tr ? tr.body : '');
-    for (const [label, mark] of [['Server page', 'id="view-server"'], ['command reference', 'id="cmdCard"'], ['Arma chooser', 'id="armaPrompt"'], ['Arma rescan', 'id="btnArmaRescan"'],
-      ['mods load order', 'launcher.mods.order'], ['Legal section', 'launcher.docs.group.legal'], ['ui build id', 'name="eem-ui-build" content="' + (pj ? pj.ui : '?') + '"']]) {
-      check(all.includes(mark), 'installed EEM.exe serves the ' + label);
-    }
-    check(/\/launcher\.js\?v=/.test(html), 'installed EEM.exe versions its asset URLs');
-    const vv = await get(lport, '/api/version');
-    check(vv && vv.status === 200 && JSON.parse(vv.body).launcher === V, 'installed EEM.exe reports launcher ' + V + ' on /api/version');
-    // a second start on the same port reuses it instead of failing
-    const sc2 = sidecarCmd(prog, ['--no-app', '--port', String(lport)]);
-    const second = spawnSync(sc2[0], sc2[1], { encoding: 'utf8', timeout: 30000 });
-    check(second.status === 0 && /reusing it/.test(second.stdout || ''), 'a second EEM.exe on the same port reuses the running one (exit ' + second.status + ')');
-    spawnSync('taskkill', ['/PID', String(lch.pid), '/T', '/F']); await sleep(500);
+    const b = fs.readFileSync(path.join(prog, rb.APP));
+    check(exeVersionString(b, 'FileVersion') === VJ.launcher, 'installer: installed EEM.exe FileVersion is ' + VJ.launcher);
   }
 
-  // the installed EEM.exe is the server too
+  // the installed server answers, and the installed command line talks to it; EEM_HOME keeps the token in temp
   const port = await freePort(), data = path.join(t, 'sdata');
-  const child = spawn(path.join(prog, 'EEM.exe'), ['--eem-server', '--port', String(port), '--data', data], { stdio: 'ignore', windowsHide: true });
+  const senv = Object.assign({}, process.env, { EEM_HOME: path.join(t, 'home') });
+  const child = spawn(path.join(prog, rb.SERVER), ['--port', String(port), '--bind', '127.0.0.1', '--data', data], { stdio: 'ignore', windowsHide: true, env: senv });
   child.on('error', () => {});
   let h = null; for (let i = 0; i < 40 && !h; i++) { h = await get(port, '/v1/health'); if (!h) await sleep(250); }
-  check(h && h.status === 200 && /"ok":true/.test(h.body), 'installer: installed EEM.exe --eem-server answers /v1/health');
+  check(h && h.status === 200 && /"ok":true/.test(h.body), 'installer: installed eem-server.exe answers /v1/health');
+  cliStatus(path.join(prog, rb.CLI_DIR, rb.CLI), port, 'installer', senv);
   spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F']); await sleep(500);
 
   r = ps('remove-mod.ps1', ['-Arma', arma]);
@@ -340,13 +392,11 @@ function wslTest(zp) {
     'echo "TOKENMODE:$(stat -c %a $HOME/.config/eem/admin.token)"',
     '$P/start.sh --port ' + port + ' > $W/run.out 2>&1 &', 'S=$!', 'i=0; while [ $i -lt 30 ]; do curl -s http://127.0.0.1:' + port + '/v1/health >/dev/null 2>&1 && break; i=$((i+1)); sleep 0.5; done',
     'echo "BIN:$(curl -s http://127.0.0.1:' + port + '/v1/health)"',
+    // the command line, through the link install.sh made
+    '$HOME/.local/bin/eem status --server http://127.0.0.1:' + port + ' > $W/cli.out 2>&1; echo "CLI:$?"',
     'kill $S 2>/dev/null; pkill -f "$P/eem-server" 2>/dev/null; sleep 1',
-    // the node bundle too, with the binary hidden
-    'mv $P/eem-server $P/eem-server.off; $P/start.sh --port ' + (port + 1) + ' > $W/run2.out 2>&1 &', 'S2=$!', 'i=0; while [ $i -lt 30 ]; do curl -s http://127.0.0.1:' + (port + 1) + '/v1/health >/dev/null 2>&1 && break; i=$((i+1)); sleep 0.5; done',
-    'echo "JS:$(curl -s http://127.0.0.1:' + (port + 1) + '/v1/health)"',
-    'kill $S2 2>/dev/null; pkill -f eem-server.js 2>/dev/null; sleep 1; mv $P/eem-server.off $P/eem-server',
     '$P/uninstall.sh --user > $W/un.out 2>&1; echo "UNINSTALL:$?"',
-    'echo "GONE:$(test ! -e $P/start.sh && test ! -e $HOME/.config/systemd/user/eem-server.service && test ! -e $HOME/.local/bin/eem-server && echo yes || echo no)"',
+    'echo "GONE:$(test ! -e $P/start.sh && test ! -e $HOME/.config/systemd/user/eem-server.service && test ! -e $HOME/.local/bin/eem-server && test ! -e $HOME/.local/bin/eem && echo yes || echo no)"',
     'echo "KEPT:$(test -f $HOME/.config/eem/admin.token && echo yes || echo no)"',
     'cd /; rm -rf "$W"', ''].join('\n');
   const f = path.join(os.tmpdir(), 'eem-verify-rel.sh'), pyf = path.join(os.tmpdir(), 'eem-verify-rel.py');
@@ -358,7 +408,7 @@ function wslTest(zp) {
   check(/INSTALL:0/.test(out) && /FILES:yes/.test(out), 'wsl: install.sh --user installed binary, config, token and systemd user unit');
   check(/TOKENMODE:600/.test(out), 'wsl: admin.token has mode 600');
   check(/BIN:\{"ok":true/.test(out), 'wsl: installed start.sh (binary) answers /v1/health');
-  check(/JS:\{"ok":true/.test(out), 'wsl: installed start.sh (node + eem-server.js fallback) answers /v1/health');
+  check(/CLI:0/.test(out), 'wsl: the installed eem command line answers status (through ~/.local/bin/eem)');
   check(/UNINSTALL:0/.test(out) && /GONE:yes/.test(out), 'wsl: uninstall.sh removed the install, the unit and the link');
   check(/KEPT:yes/.test(out), 'wsl: uninstall.sh kept the config and admin.token');
   if (r.status !== 0 || /:no/.test(out)) console.log(out + (r.stderr || ''));

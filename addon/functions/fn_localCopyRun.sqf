@@ -51,7 +51,7 @@
         ["hold", call EEM_fnc_missionHold], ["busy", _busy],
         ["preview", (uiNamespace getVariable ["EEM_previewActive", false]) isEqualTo true],
         ["dialog", (_s getOrDefault ["dialog", false]) isEqualTo true],
-        ["target", _tName], ["nameOk", _nameOk],
+        ["target", _tName], ["nameOk", _nameOk], ["owned", [missionName, worldName] call EEM_fnc_localCopyOwned],
         ["asks", _s getOrDefault ["asks", 0]], ["askAt", _s getOrDefault ["askAt", -100000]]
     ];
     private _d = [_f] call EEM_fnc_localCopyDecide;
@@ -64,6 +64,8 @@
         diag_log text format ["[EEM] missionAutoSave: %1 (%2, reason %3, target %4.%5, loaded '%6')", _act, _why, _reason, _tName, _tWorld, missionName];
     };
     _s set ["lastWhy", _why];
+    // State for the UI (read only): uiNamespace EEM_localCopyNeed = "" | "needs-name" | "not-ours".
+    uiNamespace setVariable ["EEM_localCopyNeed", ["", _why] select (_why in ["needs-name", "not-ours"])];
     if (_act == "ask") exitWith { [_tName, _tWorld] call EEM_fnc_localCopyAsk; "ask" };
     if (_act != "save") exitWith { _act };
     _s set ["reqAt", _now];

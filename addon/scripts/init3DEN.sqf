@@ -3,6 +3,8 @@
 if (!is3DEN) exitWith {};
 // Also run by fn_previewResume after a preview (AGENTS.md §4.26). Skip a second call only while
 // this namespace's runtime is alive: init marker plus a pump beat in the last 5 s (or a fresh marker).
+// Before editing: assume this file runs twice in the same mission namespace, because it does
+// (preview, dead runtime). Anything below must be safe to run twice; sooner or later it will.
 if (((missionNamespace getVariable ["EEM_edenInitAt", -1]) isEqualType 0) && {((missionNamespace getVariable ["EEM_edenInitAt", -1]) >= 0)} && {(((diag_tickTime - (uiNamespace getVariable ["EEM_pumpBeat", -100])) < 5) || {((diag_tickTime - (missionNamespace getVariable ["EEM_edenInitAt", -1])) < 5)})}) exitWith {
     diag_log "[EEM] init3DEN: already ran in this mission namespace and its pump is beating, second call skipped";
 };
@@ -50,7 +52,8 @@ if (_intent isEqualType createHashMap) then {
 };
 private _url = [] call EEM_fnc_serverUrl;
 // The session to join, or empty to listen. A shared mission file may carry EEM_session.
-// get3DENMissionAttribute returns nil for an unknown attribute (AGENTS.md §4.2).
+// get3DENMissionAttribute returns nil for an unknown attribute, not an empty string (AGENTS.md
+// §4.2), and nil in a condition is an error rather than false. Hence isNil first, every time.
 private _sessionId = "Scenario" get3DENMissionAttribute "EEM_session";
 if (isNil "_sessionId" || {_sessionId == ""}) then { _sessionId = ""; };
 // On resume, use the session and server from before the preview.
@@ -103,7 +106,12 @@ uiNamespace setVariable ["EEM_ehGen", _gen];
 private _ehWrap = {
     params ["_key", "_body"];
     uiNamespace setVariable [_key, _body];
-    compile format ["if ((uiNamespace getVariable ['EEM_ehGen', -1]) isEqualTo %1) then { _this call (uiNamespace getVariable ['%2', {}]) } else { if (isNil {uiNamespace getVariable '%2_stale'}) then { uiNamespace setVariable ['%2_stale', 1]; diag_log 'EEM: stale handler %2 of generation %1 ignored (a copy from an earlier init survived)'; }; };", _gen, _key]
+    // EachFrame and Draw3D pass no arguments, and `nil call code` runs nothing and raises no
+    // error. Inferred from the 2026-12-09 run: the live EachFrame pump body never ran
+    // (eachFrameFires=false, ~10 pump frames a second from the fallback loop at fps 128) while the
+    // same wrapper's stale branch, which does not use _this, fired (AT132). The log line below
+    // about a handler that receives no _this is there to measure it.
+    compile format ["if ((uiNamespace getVariable ['EEM_ehGen', -1]) isEqualTo %1) then { if (isNil '_this') then { if (isNil {uiNamespace getVariable '%2_noArgs'}) then { uiNamespace setVariable ['%2_noArgs', 1]; diag_log 'EEM: handler %2 of generation %1 receives no _this, its body runs with []'; }; [] call (uiNamespace getVariable ['%2', {}]) } else { _this call (uiNamespace getVariable ['%2', {}]) }; } else { if (isNil {uiNamespace getVariable '%2_stale'}) then { uiNamespace setVariable ['%2_stale', 1]; diag_log 'EEM: stale handler %2 of generation %1 ignored (a copy from an earlier init survived)'; }; };", _gen, _key]
 };
 private _eh3 = { params ["_ev", "_key", "_body"]; add3DENEventHandler [_ev, ([_key, _body] call _ehWrap)] };
 private _ehM = { params ["_ev", "_key", "_body"]; addMissionEventHandler [_ev, ([_key, _body] call _ehWrap)] };
@@ -151,6 +159,8 @@ missionNamespace setVariable ["EEM_ehMissionNew", ["OnMissionNew", "EEM_h_mnew",
         missionNamespace setVariable ["EEM_rebaselinePending", true];
     };
     diag_log "[EEM] OnMissionNew - identity, undo stacks and watermark reset";
+    uiNamespace setVariable ["EEM_loadAt", diag_tickTime];
+    uiNamespace setVariable ["EEM_editAt", -1];
     "EEM" callExtension ["mfile.unbind", ["new mission (not saved yet)"]];
     [] spawn { uiSleep 2; [] call EEM_fnc_mfileBind; };
     private _joined = missionNamespace getVariable ["EEM_joined", false];
@@ -161,7 +171,7 @@ missionNamespace setVariable ["EEM_ehMissionNew", ["OnMissionNew", "EEM_h_mnew",
     if (_joined) then {
         missionNamespace setVariable ["EEM_missionChanged", "new"];
         diag_log "[EEM] OnMissionNew while in session: local mission changed, session sync required";
-        [["mission changed while in session; use Session > Sync mission to share this mission", 1]] call EEM_fnc_menuSay;
+        [(["dock.next.missionChanged"] call EEM_fnc_tr), 1] call EEM_fnc_menuSay;
     };
 }] call _eh3];
 missionNamespace setVariable ["EEM_ehMissionLoad", ["OnMissionLoad", "EEM_h_mload", {
@@ -176,6 +186,8 @@ missionNamespace setVariable ["EEM_ehMissionLoad", ["OnMissionLoad", "EEM_h_mloa
         [] spawn { uiSleep 1; [] call EEM_fnc_mfileBind; };
     };
     diag_log "[EEM] OnMissionLoad - identity and undo stacks reset, re-baselining";
+    uiNamespace setVariable ["EEM_loadAt", diag_tickTime];
+    uiNamespace setVariable ["EEM_editAt", -1];
     "EEM" callExtension ["mfile.unbind", ["mission loaded"]];
     [] spawn { uiSleep 2; [] call EEM_fnc_mfileBind; };
     private _joined = missionNamespace getVariable ["EEM_joined", false];
@@ -185,7 +197,7 @@ missionNamespace setVariable ["EEM_ehMissionLoad", ["OnMissionLoad", "EEM_h_mloa
     if (_joined) then {
         missionNamespace setVariable ["EEM_missionChanged", "load"];
         diag_log "[EEM] OnMissionLoad while in session: local mission changed, session sync required";
-        [["mission loaded while in session; use Session > Sync mission to share this mission", 1]] call EEM_fnc_menuSay;
+        [(["dock.next.missionChanged"] call EEM_fnc_tr), 1] call EEM_fnc_menuSay;
     };
 }] call _eh3];
 // A save or Save As may create or rename the mission folder. OnMissionSave is not confirmed in
@@ -250,16 +262,19 @@ if (_resuming) then {
 
 // One pump (fn_pump: capture, poll, drain, presence) on EachFrame, which is unscheduled, so a
 // capture diff is atomic against a remote apply. The scheduled loop is only a fallback for when
-// EachFrame does not fire, and still runs the pump unscheduled through isNil.
+// EachFrame does not fire, and still runs the pump unscheduled through isNil. It takes over
+// whenever the live EachFrame body has not run for 0.5 s (never started, or stopped later), not
+// only before its first frame.
 missionNamespace setVariable ["EEM_lastPresence", diag_tickTime];
 ["EachFrame", "EEM_h_pump", {
     missionNamespace setVariable ["EEM_eachFrameFires", true];
+    uiNamespace setVariable ["EEM_eachFrameAt", diag_tickTime];
     if (["EEM_f_pump"] call EEM_fnc_ehOnce) then { call EEM_fnc_pump; };
 }] call _ehM;
 [] spawn {
     uiSleep 3;
     while { missionNamespace getVariable ["EEM_running", false] } do {
-        if (!(missionNamespace getVariable ["EEM_eachFrameFires", false])) then {
+        if ((!(missionNamespace getVariable ["EEM_eachFrameFires", false])) || {((diag_tickTime - (uiNamespace getVariable ["EEM_eachFrameAt", -100])) > 0.5)}) then {
             isNil { call EEM_fnc_pump; };
         };
         uiSleep 0.1;
@@ -312,5 +327,8 @@ if (_resuming) then { _at = 0; diag_log "[EEM] preview: resume mode, autotest no
 if (!isNil "_at" && {_at isEqualTo 1}) then {
     // Called, not spawned: collect3DENHistory in the tests needs an unscheduled context.
     missionNamespace setVariable ["EEM_debug", true];
+    // Outlives the mission namespace (previews in the run, a return to the main menu): nothing may
+    // pop up over this game once the autotest has started in it (fn_licenceNotice).
+    uiNamespace setVariable ["EEM_autotestRan", true];
     call EEM_fnc_autotest;
 };

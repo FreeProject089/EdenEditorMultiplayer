@@ -1,0 +1,268 @@
+# The documentation site: docs/ (Markdown, English x.md + French x.fr.md) -> site/docs/ (HTML).
+#   python -m mkdocs build --strict          # what Netlify and the Pages workflow run (zero warnings)
+#   python -m mkdocs serve                   # live preview on http://127.0.0.1:8000/docs/
+# Build-time tools only (requirements-docs.txt); nothing here ships to players. The page list is also kept in
+# tools/site_docs/nav.cjs (read by the native app's build and by tools/docs_check.cjs, which fails when the two differ).
+site_name: EEM documentation
+site_url: https://edeneditor-multiplayer.netlify.app/docs/
+site_description: Edit one Arma 3 mission together in Eden. Install, host, join, and the developer reference.
+repo_url: https://github.com/FreeProject089/EdenEditorMultiplayer
+repo_name: EdenEditorMultiplayer
+edit_uri: edit/main/docs/
+copyright: GPL-3.0. Not affiliated with Bohemia Interactive. Arma 3 is a trademark of Bohemia Interactive a.s.
+
+docs_dir: docs
+site_dir: site/docs
+use_directory_urls: true
+strict: true
+
+# docs/img holds old QA captures (not published); the release-notes template is a skeleton, not a page;
+# docs/workshop holds the Steam Workshop page texts (BBCode for the Publisher, not site pages).
+exclude_docs: |
+  img/
+  releases/_TEMPLATE*.md
+  workshop/
+
+# The French legal texts keep their historical names (the installer and the app point at them): built, and shown
+# in the French navigation in place of the English ones (hooks.py), never listed twice.
+not_in_nav: |
+  legal/*_FR.md
+
+validation:
+  nav:
+    omitted_files: warn
+    not_found: warn
+    absolute_links: warn
+  links:
+    not_found: warn
+    anchors: warn
+    absolute_links: relative_to_docs
+    unrecognized_links: warn
+
+hooks:
+  - tools/mkdocs/hooks.py
+
+theme:
+  name: material
+  custom_dir: tools/mkdocs/overrides
+  language: en
+  font: false
+  favicon: brand/favicon-32.png
+  icon:
+    repo: fontawesome/brands/github
+    edit: material/pencil-outline
+  # Dark first (the default), light on the toggle; the colours come from theme/tokens.json (hooks.py).
+  palette:
+    - scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-sunny
+        name: Light theme
+    - scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-night
+        name: Dark theme
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - navigation.indexes
+    - toc.follow
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - content.action.edit
+    - content.tabs.link
+
+extra_css:
+  - stylesheets/eem.css
+
+extra_javascript:
+  - javascripts/diagrams.js
+
+extra:
+  homepage: https://edeneditor-multiplayer.netlify.app/
+  generator: false
+  social:
+    - icon: fontawesome/brands/discord
+      link: https://discord.gg/9nv24TgwMu
+      name: Discord
+    - icon: fontawesome/brands/steam
+      link: https://steamcommunity.com/sharedfiles/filedetails/?id=3848662766
+      name: Steam Workshop
+    - icon: fontawesome/brands/github
+      link: https://github.com/FreeProject089/EdenEditorMultiplayer
+      name: GitHub
+    - icon: simple/kofi
+      link: https://ko-fi.com/freeproject
+      name: Ko-fi
+
+markdown_extensions:
+  - abbr
+  - admonition
+  - attr_list
+  - def_list
+  - footnotes
+  - md_in_html
+  - tables
+  - toc:
+      permalink: "#"
+      permalink_title: Link to this section
+      slugify: !!python/object/apply:pymdownx.slugs.slugify
+        kwds:
+          case: lower
+  - pymdownx.details
+  - pymdownx.keys
+  - pymdownx.mark
+  - pymdownx.highlight:
+      anchor_linenums: false
+      use_pygments: true
+  - pymdownx.inlinehilite
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: diagram
+          format: !!python/name:pymdownx.superfences.fence_code_format
+
+plugins:
+  - search
+  - i18n:
+      docs_structure: suffix
+      fallback_to_default: true
+      reconfigure_material: true
+      reconfigure_search: true
+      languages:
+        - locale: en
+          name: English
+          default: true
+          build: true
+        - locale: fr
+          name: Français
+          build: true
+          site_name: Documentation EEM
+          site_description: Éditer une même mission Arma 3 à plusieurs dans Eden. Installer, héberger, rejoindre, et la référence développeur.
+          nav_translations:
+            Home: Accueil
+            Using EEM: Utiliser EEM
+            Get started: Démarrer
+            Install: Installation
+            First session: Première session
+            Everyday use: Au quotidien
+            Hosting and joining: Héberger et rejoindre
+            The Eden panel: Le panneau Eden
+            Saving and versions: Sauvegardes et versions
+            Copies and merges: Copies et fusions
+            Mission files and code: Fichiers de mission et code
+            Mods: Mods
+            The EEM app: L’appli EEM
+            Help: Aide
+            Troubleshooting: Dépannage
+            FAQ: FAQ
+            Firewall, addresses and servers: Pare-feu, adresses et serveurs
+            Settings, menu and shortcuts: Réglages, menu et raccourcis
+            Mod addons: Addons de mods
+            "Troubleshooting: connecting": "Dépannage : connexion"
+            "Troubleshooting: editing": "Dépannage : édition"
+            Building EEM: Construire EEM
+            How it works: Fonctionnement
+            Architecture: Architecture
+            Protocol: Protocole
+            Sync model: Modèle de synchro
+            The server: Le serveur
+            The extension: L’extension
+            The app, internals: L’appli, en interne
+            Projects (design spec): Projets (spécification)
+            Work on EEM: Travailler sur EEM
+            Contributing: Contribuer
+            Build: Compilation
+            Testing: Tests
+            Modding EEM: Adapter un mod à EEM
+            Make your mod sync: Faire synchroniser votre mod
+            Mod compatibility, in full: Compatibilité des mods, en détail
+            Tools and the local API: Outils et API locale
+            Translating EEM: Traduire EEM
+            Translate EEM: Traduire EEM, pas à pas
+            Translating, in full: Traduction, en détail
+            Debugging: Débogage
+            Problem reports and logs: Rapports de problème et journaux
+            Diagnostics, in full: Diagnostic, en détail
+            Security: Sécurité
+            Release: Publication
+            Releases: Versions
+            All releases: Toutes les versions
+            Legal: Légal
+            Terms of use: Conditions d’utilisation
+            Privacy policy: Confidentialité
+
+nav:
+  - Home: index.md
+  - Using EEM:
+      - Get started:
+          - Install: user/install.md
+          - First session: user/first-session.md
+      - Everyday use:
+          - Hosting and joining: user/hosting.md
+          - Firewall, addresses and servers: user/network.md
+          - The Eden panel: user/panel.md
+          - Settings, menu and shortcuts: user/panel-settings.md
+          - Saving and versions: user/versions.md
+          - Copies and merges: user/branches.md
+          - Mission files and code: user/mission-files.md
+          - Mods: user/mods.md
+          - Mod addons: user/addons.md
+          - The EEM app: user/app.md
+      - Help:
+          - "Troubleshooting: connecting": user/troubleshooting.md
+          - "Troubleshooting: editing": user/editing-problems.md
+          - FAQ: user/faq.md
+  - Building EEM:
+      - How it works:
+          - Architecture: dev/architecture.md
+          - Protocol: dev/protocol.md
+          - Sync model: dev/sync.md
+          - The server: dev/server.md
+          - The extension: dev/extension.md
+          - The app, internals: dev/app.md
+          - Projects (design spec): PROJECTS.md
+      - Work on EEM:
+          - Contributing: dev/contributing.md
+          - Build: dev/build.md
+          - Testing: dev/testing.md
+          - Security: dev/security.md
+          - Release: dev/release.md
+  - Modding EEM:
+      - Make your mod sync: user/modding.md
+      - Mod compatibility, in full: dev/mod-compat.md
+      - Tools and the local API: dev/tools.md
+  - Translating EEM:
+      - Translate EEM: user/translating.md
+      - Translating, in full: dev/translating.md
+  - Debugging:
+      - Problem reports and logs: user/debugging.md
+      - Diagnostics, in full: dev/diagnostics.md
+  - Releases:
+      - All releases: releases/index.md
+      - v0.7.0: releases/v0.7.0.md
+      - v0.6.0: releases/v0.6.0.md
+      - v0.5.0: releases/v0.5.0.md
+      - v0.4.9: releases/v0.4.9.md
+      - v0.4.8: releases/v0.4.8.md
+      - v0.4.7: releases/v0.4.7.md
+      - v0.4.6: releases/v0.4.6.md
+      - v0.4.5: releases/v0.4.5.md
+      - v0.4.4: releases/v0.4.4.md
+      - v0.4.3: releases/v0.4.3.md
+      - v0.4.2: releases/v0.4.2.md
+      - v0.4.1: releases/v0.4.1.md
+      - v0.4.0: releases/v0.4.0.md
+      - v0.3.0: releases/v0.3.0.md
+      - v0.2.0: releases/v0.2.0.md
+  - Legal:
+      - Terms of use: legal/TERMS.md
+      - Privacy policy: legal/PRIVACY.md

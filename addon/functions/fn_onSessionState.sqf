@@ -1,5 +1,7 @@
     // Join bulk state: the ops tail, plus the snapshot when the tail alone cannot
     // bring this client up to date. Only queues; the unscheduled drains apply.
+    //   [msg] call EEM_fnc_onSessionState      msg: session.state or snapshot.state
+    // Only session.state marks the client joined; snapshot.state (resync, restore) just queues.
     params ["_m"];
     private _kind = _m getOrDefault ["kind", ""];
     private _rev = _m getOrDefault ["revision", 0];
@@ -66,6 +68,21 @@
         // The session's mission folder name (server 0.6.0; fn_localCopyTarget falls back to a slug).
         private _mfi = _m getOrDefault ["missionFile", createHashMap];
         if (_mfi isEqualType createHashMap) then { missionNamespace setVariable ["EEM_missionFile", _mfi]; };
+        // Server features (docs/PROJECTS.md section 17): "projects" means commits, checkpoints and the
+        // project block below; absent on 0.6 servers.
+        private _fts = _m getOrDefault ["features", []];
+        if !(_fts isEqualType []) then { _fts = []; };
+        missionNamespace setVariable ["EEM_serverProjects", ("projects" in _fts)];
+        // Every feature, for the parts that need one (fn_eprefShare sends prefs.offer only with "prefsOffer").
+        missionNamespace setVariable ["EEM_serverFeatures", (_fts select { _x isEqualType "" })];
+        // ...and which server said so: a later connection elsewhere must not inherit them (fn_sessImport).
+        missionNamespace setVariable ["EEM_serverFeaturesUrl", uiNamespace getVariable ["EEM_connUrl", ""]];
+        // Identity (0.7.0): remembered per address so the next join there asks for a secret, and
+        // forgotten when the server stops announcing it (fn_idSecret).
+        ["features", missionNamespace getVariable ["EEM_serverFeatures", []]] call EEM_fnc_idSecret;
+        private _prj = _m getOrDefault ["project", createHashMap];
+        if !(_prj isEqualType createHashMap) then { _prj = createHashMap; };
+        missionNamespace setVariable ["EEM_project", _prj];
         // fn_syncWatch verifies on its own about 5 s after the join has settled.
         missionNamespace setVariable ["EEM_syncLastOk", false];
         missionNamespace setVariable ["EEM_syncVerifyIval", 15];

@@ -1,0 +1,56 @@
+/* GENERATED FILE - do not edit.
+   Source: theme/tokens.json (app)   Regenerate: node tools/gen_theme.cjs, then node tools/gen_console.cjs */
+:root {
+  color-scheme: light;
+  --bg: #f7f7f6;
+  --surface: #ffffff;
+  --sunken: #f1f1ef;
+  --ink: #1b1b1a;
+  --ink-2: #5c5c59;
+  --ink-3: #6f6f6b;
+  --rule: #e7e7e4;
+  --rule-2: #d6d6d2;
+  --accent: #bf4f00;
+  --accent-hover: #a84300;
+  --accent-press: #963b00;
+  --on-accent: #ffffff;
+  --select: #f6ecd9;
+  --ok: #2c6a26;
+  --bad: #b3261e;
+  --warn: #7d5400;
+  --info: #245a78;
+  --code-bg: #1d1d1d;
+  --code-ink: #ececea;
+  --code-warn: #e0a83a;
+  --code-bad: #f0857a;
+  --code-info: #7ab3d6;
+  --sans: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif;
+  --mono: 'Cascadia Mono', Consolas, ui-monospace, monospace;
+  --display: 'Saira Stencil One', Impact, 'Arial Narrow Bold', sans-serif;
+  --shadow: 0 12px 32px -12px rgba(20, 30, 50, .35);
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #171717;
+  --surface: #1d1d1d;
+  --sunken: #242424;
+  --ink: #ececea;
+  --ink-2: #a9a9a5;
+  --ink-3: #8a8a86;
+  --rule: #2c2c2c;
+  --rule-2: #3b3b3b;
+  --accent: #ffb000;
+  --accent-hover: #ffc233;
+  --accent-press: #e69e00;
+  --on-accent: #1a1200;
+  --select: #2b2417;
+  --ok: #6fbf4a;
+  --bad: #f0857a;
+  --warn: #e0a83a;
+  --info: #7ab3d6;
+  --code-bg: #111111;
+  --code-ink: #ececea;
+  --code-warn: #e0a83a;
+  --code-bad: #f0857a;
+  --code-info: #7ab3d6;
+}

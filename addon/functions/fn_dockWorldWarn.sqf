@@ -2,8 +2,9 @@
     //   ["show", {world, mods:[...], message}] call EEM_fnc_dockWorldWarn   sync side: raise the warning
     //   ["switch"] / ["stay"] call EEM_fnc_dockWorldWarn                     the player's answer (Leave session stays the dock button)
     // The warning lives in EEM_worldWarn; fn_dockRefresh turns it into the banner and the
-    // Switch map / Stay here row. The sync side answers through EEM_fnc_worldFollow (switch) and
-    // EEM_fnc_worldDetach (stay) when it has them; otherwise the join-refusal handlers run.
+    // Switch map / Stay here row. The answer goes to EEM_fnc_worldFollow (switch) or
+    // EEM_fnc_worldDetach (stay); a build without them falls back to the join-refusal handlers
+    // (fn_worldSwitch, fn_worldStay).
     params [["_mode", "show", [""]], ["_info", createHashMap, [createHashMap]]];
     if (_mode == "show") exitWith {
         private _mods = _info getOrDefault ["mods", []];

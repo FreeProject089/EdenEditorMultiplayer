@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { decide, renderMarkdown, REQUIRED_REPORTS } from './gate.mjs';
 
 let passed = 0;
@@ -178,6 +179,7 @@ const cleanReports = () => ({
   'trivy-image.json': { Results: [] },
   'nuclei.json': { findings: [] },
   'zap.json': { site: [] },
+  'deps-policy.json': { tool: 'deps-policy', checked: [], findings: [] },
 });
 
 t('all-clean reports => exit 0 and PASS', () => {
@@ -205,7 +207,7 @@ t('UNPARSEABLE report => exit 1', () => {
 t('a HIGH finding in trivy => exit 1', () => {
   const reports = cleanReports();
   reports['trivy-fs.json'] = {
-    Results: [{ Target: 'server/package.json', Vulnerabilities: [{ VulnerabilityID: 'CVE-2026-1', Severity: 'HIGH', PkgName: 'x', InstalledVersion: '1.0.0', FixedVersion: '1.0.1' }] }],
+    Results: [{ Target: 'tests/package-lock.json', Vulnerabilities: [{ VulnerabilityID: 'CVE-2026-1', Severity: 'HIGH', PkgName: 'x', InstalledVersion: '1.0.0', FixedVersion: '1.0.1' }] }],
   };
   const r = runGateWith(reports);
   assert.equal(r.code, 1);
@@ -238,10 +240,59 @@ t('ZAP riskcode 4 (risk confirmed) is treated as high, not informational', () =>
   assert.ok(r.md.includes('| zap | HIGH |'), 'riskcode 4 must map to HIGH');
 });
 
+t('a nuclei finding with matched-at is parsed (it used to throw a ReferenceError) and a HIGH one blocks', () => {
+  const reports = cleanReports();
+  reports['nuclei.json'] = { findings: [{ 'template-id': 'exposed-admin', severity: 'high', 'matched-at': 'http://127.0.0.1:8090/admin', matcher_name: 'm' }] };
+  const r = runGateWith(reports);
+  assert.equal(r.code, 1, 'a high nuclei finding blocks; stderr=' + r.stderr);
+  assert.ok(r.md.includes('http://127.0.0.1:8090/admin'), 'matched-at reaches the summary');
+  assert.ok(!r.md.includes('[!CAUTION]'), 'the report is not called unparseable');
+});
+
+t('a dependency-policy breach blocks, even with every threshold at none', () => {
+  const reports = cleanReports();
+  reports['deps-policy.json'] = { findings: [{ title: 'app-native: crate reqwest is not allowed', detail: 'rule 3' }] };
+  const r = runGateWith(reports, { SECURITY_BLOCK_LEVEL: 'none', SECURITY_BLOCK_LEVEL_DEPS_POLICY: 'none' });
+  assert.equal(r.code, 1, 'a rule 3 breach must block');
+  assert.ok(r.md.includes('reqwest'));
+  assert.equal(decide({ 'deps-policy': [f('LOW')] }, { thresholdFor: () => 'none' }).pass, false, 'decide(): always blocks');
+});
+
+t('a clean dependency-policy report passes; a missing or shapeless one fails', () => {
+  assert.equal(runGateWith(cleanReports()).code, 0);
+  const gone = cleanReports();
+  delete gone['deps-policy.json'];
+  const r = runGateWith(gone);
+  assert.equal(r.code, 1, 'a missing deps-policy.json fails the gate');
+  assert.ok(r.md.includes('deps-policy.json'));
+  const shapeless = cleanReports();
+  shapeless['deps-policy.json'] = { ok: true };
+  assert.equal(runGateWith(shapeless).code, 1, 'a report without a findings array is not taken as clean');
+});
+
 t('the required-report list covers every scanner the workflows produce', () => {
   const files = REQUIRED_REPORTS.map((r) => r.file);
-  for (const f2 of ['gitleaks.json', 'semgrep.json', 'trivy-fs.json', 'trivy-image.json', 'nuclei.json', 'zap.json']) {
+  for (const f2 of ['gitleaks.json', 'semgrep.json', 'trivy-fs.json', 'trivy-image.json', 'nuclei.json', 'zap.json', 'deps-policy.json']) {
     assert.ok(files.includes(f2), 'gate.mjs must require ' + f2);
+  }
+});
+
+// A gitleaks allow-list entry is file:rule:line. When the file moves or the line shifts, the
+// entry silently allows nothing and the false positive comes back as a red scan (the AT27
+// fixture once stayed listed at addon/functions/fn_autotest.sqf:717 after it moved to at/).
+t('every .gitleaksignore entry names a file that exists and a line holding a literal', () => {
+  const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const lines = fs.readFileSync(path.join(root, '.gitleaksignore'), 'utf8').replace(/^﻿/, '').split(/\r?\n/);
+  for (const raw of lines) {
+    const e = raw.trim();
+    if (!e || e.startsWith('#')) continue;
+    const m = /^(.+):([\w-]+):(\d+)$/.exec(e);
+    if (!m) continue; // a bare fingerprint hash from a history scan: nothing to check here
+    const file = path.join(root, m[1]);
+    assert.ok(fs.existsSync(file), `.gitleaksignore names ${m[1]}, which does not exist`);
+    const text = fs.readFileSync(file, 'utf8').split(/\r?\n/)[Number(m[3]) - 1] || '';
+    // A flagged value is a long run of token characters: quoted in code, bare in a header or a `token=` log line.
+    assert.ok(/[\w.+\/=-]{16,}/.test(text), `.gitleaksignore names ${m[1]} line ${m[3]}, which holds no long literal: the line moved`);
   }
 });
 

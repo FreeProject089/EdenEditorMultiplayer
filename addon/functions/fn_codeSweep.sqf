@@ -19,6 +19,7 @@
                     _total = _total + 1;
                     if ((count _ops) < 100) then {
                         _ops pushBack ([(_rec select 0), "init", _init] call EEM_fnc_makeAttrOp);
+                        [(_rec select 0), "init"] call EEM_fnc_unsyncedClear;
                     };
                 };
             };

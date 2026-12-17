@@ -1,5 +1,5 @@
 {
-  "$comment": "Shared by tests/report.test.ts (launcher/src/report.ts) and extension/ext_selftest.py (the DLL). One input line, the exact expected output. Both implementations must agree on every line.",
+  "$comment": "Shared by app-native/src/core/report.rs (shared_redaction_fixtures, the app) and extension/ext_selftest.py (the DLL). One input line, the exact expected output. Both implementations must agree on every line.",
   "cases": [
     { "in": "{\"adminToken\":\"abc123secret\",\"x\":1}", "out": "{\"adminToken\":\"***\",\"x\":1}" },
     { "in": "resumeToken=deadbeef12 joined", "out": "resumeToken=*** joined" },

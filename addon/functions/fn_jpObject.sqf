@@ -1,5 +1,5 @@
-    // JSON object; the cursor is just past the opening brace.
-    // Returns the map, or nil when the input is malformed or truncated.
+    // JSON parser: an object, the cursor just past the opening brace.
+    //   [depth] call EEM_fnc_jpObject  ->  HashMap, or nil when malformed or truncated
     // exitWith inside the loop would only leave the loop, not the function, and a
     // truncated payload would decode as a shorter valid map. So failures clear _ok
     // and the last statement decides.
@@ -9,7 +9,10 @@
     if (_c == 125) exitWith { call EEM_fnc_jpNext; _m };
     private _ok = true;
     private _done = false;
-    while { _ok && !_done } do {
+    // A for loop with a far bound, not while: an unscheduled while stops after 10000 rounds
+    // (fn_jpString), and an array of more than 10000 values would come back cut.
+    for "_round" from 0 to 16777215 do {
+        if ((!_ok) || {_done}) exitWith { _ok };
         if ((call EEM_fnc_jpPeek) != 34) then { _ok = false; };
         if (_ok) then {
             call EEM_fnc_jpNext;

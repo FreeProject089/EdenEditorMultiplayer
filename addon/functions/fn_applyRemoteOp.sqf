@@ -1,10 +1,15 @@
     // Entry point for an op.broadcast: validate, then apply in revision order,
     // buffering ops that arrive ahead of a gap.
+    //   [op] call EEM_fnc_applyRemoteOp
     params ["_op"];
+    // Every op that reaches the client, readable or not as an op: fn_requestSync compares this
+    // count before and after a replay to tell "the replay came and did not fill the gap" from
+    // "the replay is still on its way".
+    missionNamespace setVariable ["EEM_opsInCount", (missionNamespace getVariable ["EEM_opsInCount", 0]) + 1];
     // Validate the shape first: a malformed op must not touch the watermark or the
     // applier, where a throw would strand EEM_applyDepth (see fn_applyBusy).
     if (!(_op isEqualType createHashMap)) exitWith {
-        diag_log "[EEM] skip non-map op";
+        ["warn", "apply", "op skipped", ["why", "not a map"]] call EEM_fnc_log;
     };
     private _reqOk =
         ((_op getOrDefault ["operationId", nil]) isEqualType "") &&
@@ -15,7 +20,7 @@
     if (!_reqOk) exitWith {
         private _keys = [];
         { _keys pushBack _x; } forEach _op;
-        diag_log text format ["[EEM] skip malformed op keys=%1", _keys];
+        ["warn", "apply", "op skipped", ["why", "malformed", "keys", _keys]] call EEM_fnc_log;
         private _seenX = missionNamespace getVariable ["EEM_seenOpIds", []];
         if (!("malformed-seen" in _seenX)) then { _seenX pushBack "malformed-seen"; };
         missionNamespace setVariable ["EEM_seenOpIds", _seenX];
@@ -26,7 +31,7 @@
     if (isNil "_pl") then { _op set ["payload", createHashMap]; };
     if (!isNil "_pl") then {
         if (!(_pl isEqualType createHashMap)) then {
-            diag_log text format ["[EEM] op %1: payload is not a map, replaced by an empty one", (_op get "operationId")];
+            ["warn", "apply", "payload replaced", ["op", (_op getOrDefault ["operationId", ""]), "why", "not a map"]] call EEM_fnc_log;
             _op set ["payload", createHashMap];
         };
     };
@@ -38,7 +43,7 @@
     // the seen set (own ids are recorded at send time).
     private _seen = missionNamespace getVariable ["EEM_seenOpIds", []];
     if ((!_isOwn) && {(_opId in _seen)}) exitWith {
-        diag_log text format ["[EEM] duplicate op %1 ignored (already applied)", _opId];
+        ["info", "apply", "duplicate op ignored", ["op", _opId]] call EEM_fnc_log;
     };
 
     // Ordering. Revisions are global across branches, so an op's own line can skip
@@ -53,10 +58,10 @@
     private _ready = (_rev == (_last + 1));
     if (_prev >= 0) then { _ready = (_prev <= _last); };
     if (_rev <= _last) exitWith {
-        diag_log text format ["[EEM] drop stale rev=%1 last=%2 type=%3", _rev, _last, (_op get "type")];
+        ["info", "apply", "stale op dropped", ["rev", _rev, "last", _last, "type", (_op getOrDefault ["type", ""])]] call EEM_fnc_log;
     };
     if (!_ready) exitWith {
-        diag_log text format ["[EEM] park gap rev=%1 prev=%2 last=%3 type=%4", _rev, _prev, _last, (_op get "type")];
+        ["warn", "apply", "op parked on a gap", ["rev", _rev, "prev", _prev, "last", _last, "type", (_op getOrDefault ["type", ""])]] call EEM_fnc_log;
         private _pending = missionNamespace getVariable ["EEM_pendingOps", createHashMap];
         _pending set [str _rev, _op];
         missionNamespace setVariable ["EEM_pendingOps", _pending];
@@ -96,7 +101,7 @@
     } forEach _order;
     private _lastNow = missionNamespace getVariable ["EEM_lastApplied", 0];
     if ((count _pending) > 1000) then {
-        diag_log text format ["[EEM] pendingOps overflow (%1), cleared; a resync will refill it", count _pending];
+        ["error", "apply", "pending overflow", ["ops", count _pending, "then", "cleared, a resync refills it"]] call EEM_fnc_log;
         _pending = createHashMap;
     };
     missionNamespace setVariable ["EEM_pendingOps", _pending];

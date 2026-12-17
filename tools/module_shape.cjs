@@ -4,14 +4,14 @@
 //      values must be `require`d, only `import type` is allowed.
 //   2. `export const/function/class` throws "Unexpected token 'export'"; values
 //      go through module.exports. `export type` / `export interface` erase fine.
-// Not checked: launcher/src/ui/* (not modules) and tests/* (either form).
+// Checked: tests/lib, the modules the test files require. Not checked: the test files themselves (either form).
 //
-// Run: node tools/module_shape.cjs
+// Run: node tools/module_shape.cjs   (tools/check.bat and .github/workflows/performance.yml run it)
 
 const fs = require('node:fs');
 const path = require('node:path');
 
-const ROOTS = ['server/src', 'launcher/src'];
+const ROOTS = ['tests/lib'];
 
 function walk(dir, out = []) {
   let entries = [];
@@ -31,7 +31,7 @@ function walk(dir, out = []) {
 let errors = 0;
 let checked = 0;
 
-/** A line is a comment if, after trimming, it starts with // or *. */
+/** A line is a comment if, after trimming, it starts with //, /* or *. Good enough for line starts. */
 function isComment(line) {
   const t = line.trim();
   return t.startsWith('//') || t.startsWith('*') || t.startsWith('/*');

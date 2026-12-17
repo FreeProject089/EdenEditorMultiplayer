@@ -23,6 +23,7 @@
     };
     if (!([_val] call EEM_fnc_genValid)) exitWith {
         diag_log text format ["[EEM] genWrite REFUSED kind=%1 key=%2 (value not plain data within bounds)", _kind, _prop];
+        ["refused", _uuid, _kind, "", _prop, "remote_too_large", ""] call EEM_fnc_unsyncedRemote;
         false
     };
     private _class = "";
@@ -31,20 +32,45 @@
     if (!(_class isEqualType "")) then { _class = ""; };
     private _known = false;
     private _isCode = false;
+    private _typed = "";
     {
-        if ((_x select 0) isEqualTo _prop) then { _known = true; _isCode = _x select 1; };
+        if ((_x select 0) isEqualTo _prop) then { _known = true; _isCode = _x select 1; _typed = _x param [2, ""]; };
     } forEach ([_kind, _class] call EEM_fnc_attrSpec);
+    private _diag = missionNamespace getVariable ["EEM_compatDiag", false];
     if (!_known) exitWith {
+        // Kept for this uuid: a delete's undo preimage carries it back (fn_makeDeleteOp), so a
+        // member without the mod never drops the value from the session.
+        private _held = missionNamespace getVariable ["EEM_genHeld", createHashMap];
+        missionNamespace setVariable ["EEM_genHeld", _held];
+        private _hm = _held getOrDefault [_uuid, createHashMap];
+        if (((count _hm) < 200) && {((count _held) < 5000)}) then { _hm set [_prop, _val]; _held set [_uuid, _hm]; };
         private _sk = missionNamespace getVariable ["EEM_genSkipped", createHashMap];
         missionNamespace setVariable ["EEM_genSkipped", _sk];
         if ((!(_prop in _sk)) && {((count _sk) < 200)}) then {
             _sk set [_prop, _class];
-            diag_log text format ["[EEM] genWrite SKIP kind=%1 class=%2 key=%3 (attribute not defined in this installation; a mod used by the sender may be missing)", _kind, _class, _prop];
+            diag_log text format ["[EEM] genWrite SKIP kind=%1 class=%2 key=%3 (attribute not defined in this installation; a mod used by the sender may be missing; the value is kept in the session)", _kind, _class, _prop];
         };
+        if (_diag) then { diag_log text format ["[EEM] compatDiag HELD kind=%1 key=a.%2 uuid=%3 (not defined here, kept untouched)", _kind, _prop, _uuid]; };
+        ["refused", _uuid, _kind, _class, _prop, "remote_mod_missing", ""] call EEM_fnc_unsyncedRemote;
         false
     };
     if (_isCode && {!(missionNamespace getVariable ["EEM_allowInit", false])}) exitWith {
         diag_log text format ["[EEM] genWrite REFUSED kind=%1 key=%2 (code while EEM_allowInit is off)", _kind, _prop];
+        if (_diag) then { diag_log text format ["[EEM] compatDiag REFUSED kind=%1 key=a.%2 uuid=%3 (code sync off)", _kind, _prop, _uuid]; };
+        ["refused", _uuid, _kind, _class, _prop, "remote_code_off", ""] call EEM_fnc_unsyncedRemote;
+        false
+    };
+    if ((_typed != "") && {_val isEqualType ""} && {!(missionNamespace getVariable ["EEM_allowInit", false])}) exitWith {
+        diag_log text format ["[EEM] genWrite REFUSED kind=%1 key=%2 (text in an attribute the config types %3 is treated as code while EEM_allowInit is off)", _kind, _prop, _typed];
+        if (_diag) then { diag_log text format ["[EEM] compatDiag REFUSED kind=%1 key=a.%2 uuid=%3 (text in a %4 attribute, code sync off)", _kind, _prop, _uuid, _typed]; };
+        ["refused", _uuid, _kind, _class, _prop, "remote_code_off", ""] call EEM_fnc_unsyncedRemote;
+        false
+    };
+    private _why = [_kind, _prop, _val] call EEM_fnc_compatRule;
+    if (_why != "") exitWith {
+        diag_log text format ["[EEM] genWrite REFUSED kind=%1 key=%2 (%3)", _kind, _prop, _why];
+        if (_diag) then { diag_log text format ["[EEM] compatDiag REFUSED kind=%1 key=a.%2 uuid=%3 (%4)", _kind, _prop, _uuid, _why]; };
+        ["refused", _uuid, _kind, _class, _prop, (["remote_rule", "remote_code_off"] select (((_why find "allow init") >= 0) || {(_why find "<execute") >= 0})), ""] call EEM_fnc_unsyncedRemote;
         false
     };
     // A man's inventory is not an Eden attribute (see fn_attrOr): write it like the Arsenal
@@ -80,4 +106,7 @@
         private _now = [_ent, _prop, []] call EEM_fnc_attrOr;
         if (!(_now isEqualTo [])) then { _mine set [_prop, _now]; };
     };
+    if (_diag) then { diag_log text format ["[EEM] compatDiag APPLIED kind=%1 key=a.%2 uuid=%3", _kind, _prop, _uuid]; };
+    [_kind, _prop, _ent, _val] call EEM_fnc_compatRefresh;
+    ["applied", _uuid, _prop] call EEM_fnc_unsyncedRemote;
     true

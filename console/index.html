@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<!--CSP-->
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow">
+<title>EEM server console</title>
+<!--ICON-->
+<!-- tools/gen_console.cjs folds this page into one document: it swaps the three markers (CSP, ICON, LOGO) and
+     replaces the two stylesheet lines and the two script lines below, each pair matched as written on
+     consecutive lines, with one inline block apiece. Edit those four lines and the generator stops.
+     The page has no style attribute and no inline handler: the CSP allows neither, and the generator refuses both. -->
+<link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="console.css">
+<script src="i18n.js"></script>
+<script src="console.js"></script>
+</head>
+<body>
+<svg class="sprite" aria-hidden="true" focusable="false">
+  <!--LOGO-->
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="m3 11 9-7 9 7"/><path d="M5 10v10h14V10"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></symbol>
+  <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 7V3M15 7V3M6 7h12v4a6 6 0 0 1-12 0zM12 17v4"/></symbol>
+  <symbol id="i-log" viewBox="0 0 24 24"><path d="M4 4h16v16H4z"/><path d="M8 9h8M8 13h8M8 17h5"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+  <symbol id="i-out" viewBox="0 0 24 24"><path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a1 1 0 0 1 1-1h10"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v12M6 10l6 6 6-6M4 20h16"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17h.01"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+  <symbol id="i-lang" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 5v14M15 5v14"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="m8 5 11 7-11 7z"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></symbol>
+</svg>
+
+<div id="boot" class="boot"><div><span data-t="console.boot">Connecting to the server</span><div class="boot-bar"></div></div></div>
+
+<div id="signin" class="signin" hidden></div>
+
+<div id="app" hidden>
+  <header class="topbar">
+    <button id="menuBtn" class="btn ghost icon" type="button" data-t-label="console.menu"><svg class="ico"><use href="#i-menu"/></svg></button>
+    <a class="brand" href="#overview" data-t-label="console.brand"><svg class="logo" aria-hidden="true"><use href="#i-logo"/></svg><span class="bn">EEM</span><span class="bt" data-t="console.brandSub">Server console</span></a>
+    <span class="top-title" id="topTitle"></span>
+    <span class="server-pill" id="serverPill"><i class="dot" id="liveDot"></i><span id="liveText"></span></span>
+    <div class="top-actions">
+      <button class="btn ghost sm" id="langBtn" type="button" data-t-label="console.lang.switch"><svg class="ico"><use href="#i-lang"/></svg><span id="langText"></span></button>
+      <button class="btn ghost icon" id="themeBtn" type="button" data-keep data-t-label="console.theme.switch"><svg class="ico"><use href="#i-moon"/></svg></button>
+      <button class="btn ghost sm" id="signOutBtn" type="button"><svg class="ico"><use href="#i-out"/></svg><span data-t="console.signout">Sign out</span></button>
+    </div>
+  </header>
+  <div id="netBanner" hidden></div>
+  <div class="shell">
+    <nav class="sidebar" id="sidebar" data-t-label="console.nav.label"></nav>
+    <div class="nav-scrim" id="navScrim"></div>
+    <main id="main" tabindex="-1"></main>
+  </div>
+  <nav class="tabbar" id="tabbar" data-t-label="console.nav.label"></nav>
+</div>
+<div class="toast-wrap" id="toasts" aria-live="polite"></div>
+</body>
+</html>

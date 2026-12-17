@@ -2,6 +2,9 @@
     //   ["fail"]                 my branch into the one I came from (or main), refuse on conflict
     //   ["ours"] / ["theirs"]    retry the last refused merge keeping the target's / my version
     //   [from, into, strategy]   explicit merge from the Branch page
+    //   ... call EEM_fnc_dockMerge  ->  true when the request was sent
+    // Editors and viewers are stopped here before main, only to spare them a round trip: the
+    // server checks the role again.
     private _from = "";
     private _into = "";
     private _strat = "fail";
@@ -38,6 +41,11 @@
     if (_from == "") exitWith { diag_log "[EEM] dockMerge: no source branch, nothing sent"; false };
     if (_from == "main") exitWith {
         [(["merge.onMain"] call EEM_fnc_tr), 1] call EEM_fnc_dockNote;
+        false
+    };
+    if ((_into == "main") && {(missionNamespace getVariable ["EEM_myRole", ""]) in ["editor", "viewer"]}) exitWith {
+        diag_log text format ["[EEM] dockMerge: %1 into main refused here, role %2", _from, missionNamespace getVariable ["EEM_myRole", ""]];
+        [(["dock.merge.roleMain"] call EEM_fnc_tr), 1] call EEM_fnc_dockNote;
         false
     };
     missionNamespace setVariable ["EEM_dockMergeMine", _mine];

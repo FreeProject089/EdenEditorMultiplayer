@@ -1,3 +1,5 @@
+    // Builds the entity.delete op for an entity that just left Eden (fn_captureDiff, autotests).
+    //   ["entity.delete", oldRecord] call EEM_fnc_makeDeleteOp  ->  op (HashMap)
     params ["_tag", "_old"];
     // _old: [uuid, hash, dump, entity, catIndex]
     // The preimage keeps what can no longer be read once the entity is gone, so undo
@@ -25,6 +27,13 @@
             } forEach _gbm;
         };
     };
+    // Values of attributes this installation does not define (a mod it lacks) were kept by
+    // fn_genWrite: they go into the preimage too, so an undo gives them back to the session.
+    private _hm = (missionNamespace getVariable ["EEM_genHeld", createHashMap]) getOrDefault [_uuid, createHashMap];
+    {
+        private _hk = _x;
+        if (({(_x select 0) isEqualTo _hk} count _gpairs) == 0) then { _gpairs pushBack [_hk, _y]; };
+    } forEach _hm;
     private _grpU = "";
     {
         private _cr = _y;

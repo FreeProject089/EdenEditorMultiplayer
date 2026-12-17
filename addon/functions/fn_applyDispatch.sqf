@@ -7,12 +7,13 @@
     // where the change really ran, so captureDiff does not re-emit it.
     private _q = missionNamespace getVariable ["EEM_applyQueue", []];
     if ((count _q) == 0) exitWith {
-        diag_log "[EEM] applyDispatch: queue empty, a history block ran with nothing pushed";
+        ["warn", "apply", "queue empty", ["why", "a history block ran with nothing pushed"]] call EEM_fnc_log;
     };
     private _item = _q select 0;
     _q deleteAt 0;
     missionNamespace setVariable ["EEM_applyQueue", _q];
     private _type = _item select 0;
+    ["op", "in"] call EEM_fnc_diagCount;
     private _uuid = _item select 1;
     private _payload = _item select 2;
     if (missionNamespace getVariable ["EEM_debug", false]) then {
@@ -57,7 +58,7 @@
             _ppl set ["attrs", _pat];
         };
         missionNamespace setVariable ["EEM_parkedWps", _pwl];
-        diag_log text format ["[EEM] applyDispatch: %1 for parked waypoint %2 folded into its create", _type, _uuid];
+        ["info", "apply", "folded into parked waypoint", ["type", _type, "uuid", _uuid]] call EEM_fnc_log;
         true
     };
     // Layers and editor comments have their own model (fn_lcCapture / fn_lcApply).
@@ -91,6 +92,8 @@
         case "connection.add": { [_payload] call EEM_fnc_applyConnAdd; };
         case "connection.remove": { [_payload] call EEM_fnc_applyConnRemove; };
         case "mission.attribute": { [_payload] call EEM_fnc_applyMissionAttr; };
-        default { diag_log text format ["[EEM] applyDispatch: unknown type %1", _type]; };
+        default { ["op.fail", "unknown-type"] call EEM_fnc_diagCount; ["error", "apply", "unknown type", ["type", _type]] call EEM_fnc_log; };
     };
+    // The capture stands down for 0.25 s so the edit just applied is not read back and sent
+    // out as this client's own.
     missionNamespace setVariable ["EEM_captureSuspendUntil", diag_tickTime + 0.25];

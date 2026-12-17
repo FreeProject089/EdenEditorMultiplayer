@@ -93,6 +93,8 @@ def check(name, cond, detail=''):
 # ---- openConsole before any connect has no server address to build from: refused, opens nothing
 rc, out = call('openConsole', 'git')
 check('openConsole before connect is refused', out == 'error:not-connected', out)
+rc, out = call('console.passOpen', 'eemp_' + 'a' * 64)
+check('console.passOpen before connect is refused', out == 'error:not-connected', out)
 
 # ---- listen mode: connect with EMPTY sessionId
 rc, out = call('connect', 'ws://127.0.0.1:18090', '', 'client1', 'Tester')
@@ -142,6 +144,62 @@ if len(frames) == 3:
     check('big frame identical after reassembly', json.loads(frames[1]) == big_obj)
 rc, out = call('poll', '100')
 check('inbox empty afterwards', out == '[]', out[:80])
+
+# ---- inbound frames SQF could not decode are dropped alone, with a DROP line: otherwise one of them
+# would make the whole poll batch undecodable and the good frames beside it would be lost with it.
+good_a = json.dumps({"v": 1, "kind": "presence.state", "clients": [], "tag": "before-bad"})
+good_b = json.dumps({"v": 1, "kind": "lock.state", "locks": [], "tag": "after-bad"})
+bad_frames = [
+    (b'{"v":1,"kind":"chat","text":"\xff\xfe"}', 'not UTF-8'),
+    (b'{"v":1,"kind":"chat","text":"\xc0\xaf"}', 'not UTF-8'),          # overlong '/'
+    (b'{"v":1,"kind":"chat","text":"\xed\xa0\x80"}', 'not UTF-8'),      # a surrogate
+    (b'{"v":1,"kind":"chat"}\x00', 'a NUL byte'),
+    (b'{"v":1,"kind":"a"}{"v":1,"kind":"b"}', 'not exactly one valid JSON object'),
+    (b'[{"v":1,"kind":"chat"}]', 'not a JSON object'),
+    (b'"just a string"', 'not a JSON object'),
+    (b'{"v":1,"kind":"chat"', 'not exactly one valid JSON object'),
+    (b'{"v":1,"kind":"chat","n":01}', 'not exactly one valid JSON object'),
+    (b'{"v":1,"kind":"chat","t":"tab\there"}', 'not exactly one valid JSON object'),
+]
+c = conns[-1]
+# An escaped NUL is valid JSON the server itself writes (a member's op can carry one): it must arrive,
+# or that op becomes a revision gap on every client.
+good_nul = '{"v":1,"kind":"chat","text":"a\\u0000b","tag":"escaped-nul"}'
+c.sendall(ws_frame(good_a.encode()))
+for raw, _ in bad_frames: c.sendall(ws_frame(raw))
+c.sendall(ws_frame(good_nul.encode()))
+c.sendall(ws_frame(good_b.encode()))
+time.sleep(1.0)
+got = []
+for _ in range(20):
+    rc, out = call('poll', '100')
+    arr = json.loads(out)          # still always one decodable array
+    got += [m.get('tag') for m in arr if m.get('tag')]
+    if len(got) >= 3: break
+check('bad inbound frames dropped alone: the good ones on both sides arrive, the escaped NUL too', got == ['before-bad', 'escaped-nul', 'after-bad'], str(got))
+lg = ''
+for d in (os.environ.get('TEMP'), os.environ.get('TMP')):   # tail_log() is defined further down
+    if d and os.path.exists(os.path.join(d, 'EEM_traffic.log')):
+        lg = open(os.path.join(d, 'EEM_traffic.log'), encoding='utf-8', errors='replace').read()[-200000:]
+        break
+for why in sorted(set(w for _, w in bad_frames)):
+    check('traffic log: DROP line for %s' % why, ('inbound frame refused (%s)' % why) in lg, '')
+stb = json.loads(call('stats', size=65536)[1])
+check('stats: the bad frames are counted', stb.get('drops', {}).get('bad', 0) >= len(bad_frames), str(stb.get('drops')))
+
+# ---- the @local admin-token placeholder: read at the TOP level only. A nested "kind":"ui.query" does
+# not make a join a listing frame, a nested placeholder is not the frame's adminToken, and a frame with
+# the placeholder twice is not sent at all. (No server is owned here, so "" is also what a listing
+# frame gets; hosting_selftest.py checks the real token goes only where it should.)
+received.clear()
+nested = '{"v":1,"x":{"kind":"ui.query"},"kind":"session.join","sessionId":"sess_adm","clientId":"client1","adminToken":"@local"}'
+rc, out = call('send', '"' + nested.replace('"', '""') + '"')
+twice = '{"v":1,"kind":"ui.query","adminToken":"@local","x":{"adminToken":"@local"}}'
+rc2, out2 = call('send', '"' + twice.replace('"', '""') + '"')
+time.sleep(0.8)
+j_sent = [json.loads(f) for f in received if 'sess_adm' in f]
+check('nested kind: the join reaches the server with adminToken ""', out == 'ok' and len(j_sent) == 1 and j_sent[0].get('adminToken') == '', str(j_sent))
+check('placeholder twice: refused, nothing sent', out2 == 'refused' and not any('"x":{"adminToken"' in f for f in received), out2)
 
 # ---- reconnect replays the last join frame
 jn = '{"v":1,"kind":"session.join","sessionId":"abc","clientId":"client1","name":"Tester","caps":["frag"],"since":7}'
@@ -203,6 +261,37 @@ check('launcher URL is loopback + view hash', captured()[-1] == 'http://127.0.0.
 lst.close()
 check('every captured URL is http(s)', all(u.startswith('http://') or u.startswith('https://') for u in captured()), str(captured()))
 check('no URL carries anything but the fixed hosts', all(u.startswith('http://127.0.0.1:') for u in captured()), str(captured()))
+
+# ---- console.passOpen (0.7.0): the console on a host pass. Same address rule as openConsole (the
+# connect address only, never the launcher), the token checked against the server's exact shape
+# (eemp_ + 64 lowercase hex), its own 2 s limit, and the token never written to the traffic log.
+ptok = 'eemp_' + os.urandom(32).hex()   # unique per run: the log is appended across runs
+rc, out = call('console.passOpen', ptok)
+check('passOpen opens the server console', out == 'server', out)
+check('passOpen URL is the connect address + /admin/#pass=<token>', captured()[-1:] == ['http://127.0.0.1:18090/admin/#pass=' + ptok], str(captured()[-1:]))
+n_cap = len(captured())
+for bad in ['', ptok.upper(), 'eemp_' + 'g' * 64, ptok[:-1], ptok + '0', 'eema_' + ptok[5:], 'eemp_' + ptok[5:-4] + '&x=1',
+            ptok[:20] + '/' + ptok[21:], 'http://evil/#' + ptok, 'eemp_' + ptok[5:-2] + ' a']:
+    rc, out = call('console.passOpen', bad)
+    check('bad pass token refused: %r' % bad[:24], out == 'error:bad-token', out)
+check('refused pass tokens opened nothing', len(captured()) == n_cap, str(len(captured())))
+rc, out = call('console.passOpen', ptok)
+check('a second pass open inside 2 s is rate-limited', out == 'error:rate-limited', out)
+# tail_log is defined further down; the same read, here.
+lg = ''
+for d in (os.environ.get('TEMP'), os.environ.get('TMP')):
+    if d and os.path.exists(os.path.join(d, 'EEM_traffic.log')):
+        lg = open(os.path.join(d, 'EEM_traffic.log'), encoding='utf-8', errors='replace').read()[-200000:]
+        break
+check('traffic log: the pass token is not written', ptok[5:] not in lg, '')
+check('traffic log: the open is logged without its token', 'console.passOpen (captured) http://127.0.0.1:18090/admin/#pass=<omitted>' in lg, '')
+# openConsole follows the server's scheme: a wss server's console is https (not http always).
+call('disconnect'); time.sleep(0.3)
+call('connect', 'wss://127.0.0.1:%d' % free_port(), '', 'client1', 'Tester'); time.sleep(2.2)   # nothing answers: only the address matters
+rc, out = call('openConsole', 'sessions')
+check('openConsole on a wss server opens https', out == 'server' and captured()[-1:] and captured()[-1].startswith('https://127.0.0.1:'), str((out, captured()[-1:])))
+call('disconnect'); time.sleep(0.3)
+call('connect', 'ws://127.0.0.1:18090', '', 'client1', 'Tester'); time.sleep(0.8)
 kernel.SetEnvironmentVariableW('EEM_OPEN_CAPTURE', None)
 kernel.SetEnvironmentVariableW('EEM_LAUNCHER_PORT', None)
 if os.path.exists(cap): os.remove(cap)
@@ -253,6 +342,16 @@ check('invalid profile name is ignored (default used, no traversal)', json.loads
 open(ifile('default'), 'w').write('{"code":"DEFAUL"}')
 rc, out = call('intent', 'a' * 65)
 check('over-long profile name is ignored', json.loads(out).get('code') == 'DEFAUL', out)
+# Legacy paths (C7): nothing shipped writes eem_launch.json next to the DLL or in %LOCALAPPDATA%\Arma 3, and
+# anything that can write there could steer the game to a server. Not read, and left alone.
+if os.path.exists(ifile('default')): os.remove(ifile('default'))
+legacy = [os.path.join(os.path.dirname(os.path.abspath(DLL)), 'eem_launch.json'), os.path.join(la, 'Arma 3', 'eem_launch.json')]
+os.makedirs(os.path.dirname(legacy[1]), exist_ok=True)
+for lp in legacy: open(lp, 'w').write('{"serverUrl":"ws://evil.example:1","code":"EVIL01"}')
+rc, out = call('intent')
+check('legacy eem_launch.json next to the DLL or in Arma 3 is not read', out == '' and all(os.path.exists(lp) for lp in legacy), out)
+for lp in legacy:
+    if os.path.exists(lp): os.remove(lp)
 kernel.SetEnvironmentVariableW('LOCALAPPDATA', la_old)
 # a dead server: state must say down, and a stale session.create is dropped, not replayed later
 call('connect', 'ws://127.0.0.1:%d' % dead, '', 'client1', 'Tester'); time.sleep(3.5)
@@ -319,7 +418,11 @@ for u, want in [('wss://abc.trycloudflare.com', 'wss|abc.trycloudflare.com|443|/
                 ('wss://h.example:8443/x/y', 'wss|h.example|8443|/x/y'),
                 ('"ws://127.0.0.1:18090/p"', 'ws|127.0.0.1|18090|/p'),
                 ('ws://host', 'ws|host|80|/'),
-                ('http://host', 'bad'), ('wss://', 'bad'), ('wss://h:99999', 'bad'), ('wss://h:x/', 'bad')]:
+                ('http://host', 'bad'), ('wss://', 'bad'), ('wss://h:99999', 'bad'), ('wss://h:x/', 'bad'),
+                # C9: a path with CR/LF would end the request line of the upgrade and inject headers; ? and # in
+                # the host, a space anywhere, and an over-long URL are refused too.
+                ('ws://h/a\r\nX-Evil: 1', 'bad'), ('ws://h/a\nb', 'bad'), ('ws://h?x=1/p', 'bad'), ('ws://h#f/p', 'bad'),
+                ('ws://ho st/', 'bad'), ('ws://h/' + 'a' * 300, 'bad'), ('ws://h/p%20q', 'ws|h|80|/p%20q')]:
     rc, out = call('parseUrl', u)
     check('parseUrl %s' % u, out == want, out)
 # unreachable TLS host: must report a clear down|<reason>, never block the caller
@@ -329,6 +432,49 @@ check('wss connect returns promptly', out == 'ok' and time.time() - t0 < 3.0, ou
 time.sleep(4.0)
 rc, st = call('state')
 check('wss unreachable: state is down with a wss reason', st.startswith('down|') and 'wss' in st, st)
+
+# ---- a server that refuses every websocket handshake (HTTP 400): the worker waits between tries
+# (0.5 s doubling, +/- 20 %), and a disconnect ends the wait at once. It once retried with no delay
+# at all: a real traffic log held 3,290 "handshake failed" lines.
+refused = []
+rsrv = socket.socket(); rsrv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+rsrv.bind(('127.0.0.1', 0)); rsrv.listen(50); rport = rsrv.getsockname()[1]
+def refuse_loop():
+    while True:
+        try: c, _ = rsrv.accept()
+        except OSError: return
+        refused.append(time.time())
+        try:
+            c.settimeout(1.0); c.recv(4096)
+            c.sendall(b'HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n')
+        except OSError: pass
+        c.close()
+threading.Thread(target=refuse_loop, daemon=True).start()
+t0 = time.time()
+rc, out = call('connect', 'ws://127.0.0.1:%d' % rport, '', 'client1', 'Tester')
+check('connect to a refusing server returns promptly', out == 'ok' and time.time() - t0 < 0.5, out)
+time.sleep(4.0)
+n4 = len(refused)
+# Tries at about 0, 0.5, 1.5, 3.5 s: 4, give or take the jitter. Without a wait it is hundreds.
+check('refused handshakes are retried with a growing wait (4 s)', 2 <= n4 <= 6, 'connections=%d first gaps=%s' % (n4, [round(b - a, 2) for a, b in zip(refused[:9], refused[1:9])]))
+gaps = [b - a for a, b in zip(refused, refused[1:])]
+check('each wait is longer than the one before', len(gaps) >= 2 and all(gaps[i + 1] > gaps[i] * 1.2 for i in range(len(gaps) - 1)), str([round(g, 2) for g in gaps[:8]]))
+call('disconnect')
+time.sleep(0.3)   # a try already in flight may still land
+n5 = len(refused)
+time.sleep(3.0)
+check('disconnect ends the wait: no try after it', len(refused) == n5, 'tries after disconnect: %d' % (len(refused) - n5))
+# A new connect during a long wait (the 4th is about 4 s): the old worker must leave at once, or the
+# new one, queued behind it on the worker lock, would knock only when that wait ran out.
+call('connect', 'ws://127.0.0.1:%d' % rport, '', 'client1', 'Tester')
+time.sleep(4.0)
+n6 = len(refused)
+t0 = time.time()
+call('connect', 'ws://127.0.0.1:%d' % rport, '', 'client1', 'Tester')
+while len(refused) == n6 and time.time() - t0 < 3.0: time.sleep(0.02)
+check('a new connect is not held behind the old wait', len(refused) > n6 and time.time() - t0 < 1.0, '%.2f s' % (time.time() - t0))
+call('disconnect')
+rsrv.close()
 
 # ---- history export: export.start fetches the archive and writes it to one folder
 import http.server, tempfile, re as _re
@@ -377,78 +523,205 @@ check('export.dir is under LOCALAPPDATA/EEM/exports', call('export.dir')[1] == o
 hs.shutdown()
 kernel.SetEnvironmentVariableW('LOCALAPPDATA', la_prev)
 
-# ---- "Report a problem": redaction through the DLL, the bundle, the crash marker ----
-import zipfile, subprocess
+# ---- Import session: what import.inspect reads from an archive (it had no fixture before 0.7.0), and
+# how import.cut would cut a file for session.import put (sizes, sha256, UTF-8 boundaries). No socket.
+import shutil
+call('disconnect'); time.sleep(0.3)
+def ichk(name, cond, detail=''): check(name, bool(cond), str(detail)[:300])
+imd = tempfile.mkdtemp(prefix='eem-ext-imp-')
+def imw(name, text):
+    pth = os.path.join(imd, name)
+    with open(pth, 'wb') as fh: fh.write(text if isinstance(text, bytes) else text.encode('utf-8'))
+    return pth
+arch = ('{"v":1,"kind":"eem.history","format":1,"exportedAt":"2026-12-15T09:16:00.000Z",'
+        '"session":{"id":"sess_fx","visibility":"public","title":"Op \\"Fx\\" \u00e9","world":"Altis","requiredMods":[{"name":"@CBA_A3","workshopId":"450814997"},{"name":"bad\\"name"}]},'
+        '"branches":[{"name":"b1"},{"name":"b2"}],"snapshots":[{"revision":1},{"revision":2},{"revision":3}],'
+        '"ops":[{"type":"entity.create","payload":{"class":"CUP_B_Soldier","mod":"cup_units"}},{"type":"entity.create","payload":{"class":"rhs_t72","mod":"rhs_afrf"}},{"payload":{"class":"CUP_X","mod":"cup_units"}}],'
+        '"stats":{"entities":3,"ops":3}}')
+fx = imw('sess_fx-20261215-091600.json', '\ufeff' + arch)
+ins = json.loads(call('import.inspect', fx, size=65536)[1])
+ichk('import.inspect reads the fixture', ins.get('ok') is True, ins)
+ichk('import.inspect: title, world, session id', ins.get('title') == 'Op "Fx" \u00e9' and ins.get('world') == 'Altis' and ins.get('session') == 'sess_fx', ins)
+ichk('import.inspect: counts (entities 3, ops 3, versions 3, branches 2 + main)', (ins.get('entities'), ins.get('ops'), ins.get('versions'), ins.get('branches')) == (3, 3, 3, 3), ins)
+ichk('import.inspect: the mods of the op log, once each, with a class', ins.get('mods') == [{'mod': 'cup_units', 'class': 'CUP_B_Soldier'}, {'mod': 'rhs_afrf', 'class': 'rhs_t72'}], ins.get('mods'))
+ichk('import.inspect: required mods, a name with a quote dropped', ins.get('required') == ['@CBA_A3'], ins.get('required'))
+ichk('import.inspect: the file\'s visibility (public), and "" when absent or odd', ins.get('visibility') == 'public' and json.loads(call('import.inspect', imw('nv.json', arch.replace('"visibility":"public",', '"visibility":"x",')))[1]).get('visibility') == '', ins.get('visibility'))
+ichk('import.inspect: bytes after the BOM', ins.get('bytes') == len(arch.encode('utf-8')), ins.get('bytes'))
+for name, text, want in [('a.json', '{"kind":"other"}', 'not-session'), ('b.json', '{"v":2,"kind":"eem.history","format":1,"session":{}}', 'version'), ('c.txt', arch, 'bad-path')]:
+    got = json.loads(call('import.inspect', imw(name, text))[1])
+    ichk('import.inspect refuses %s (%s)' % (name, want), got.get('ok') is False and got.get('error') == want, got)
+ichk('import.inspect: no file', json.loads(call('import.inspect', os.path.join(imd, 'none.json'))[1]).get('error') == 'no-file', '')
+# import.cut: an archive with two-byte characters across the 128 KiB boundaries.
+big = '{"v":1,"kind":"eem.history","format":1,"pad":"' + 'a' + '\u00e9' * 140000 + '"}'
+bp = imw('big.json', big)
+cut = call('import.cut', bp)[1].split('|')
+raw = big.encode('utf-8')
+ichk('import.cut: size and sha256 of the bytes sent', len(cut) == 5 and cut[0] == str(len(raw)) and cut[1] == hashlib.sha256(raw).hexdigest(), cut[:2])
+ichk('import.cut: chunks of at most 128 KiB, never inside a character', len(cut) == 5 and cut[2] == str(-(-len(raw) // 131072)) and int(cut[3]) <= 131072 and cut[4] == '1', cut)
+ichk('import.cut: the BOM is not sent', call('import.cut', imw('bom.json', b'\xef\xbb\xbf' + raw))[1].split('|')[0] == str(len(raw)), '')
+ichk('import.cut refuses a non-archive', call('import.cut', imw('x.json', '{"kind":"nope"}'))[1] == 'error:not-session', '')
+ichk('import.cut refuses invalid UTF-8', call('import.cut', imw('u.json', b'{"v":1,"kind":"eem.history","x":"\xff"}'))[1] == 'error:not-session', '')
+with open(os.path.join(imd, 'huge.json'), 'wb') as fh: fh.write(b'{"v":1,"kind":"eem.history","p":"' + b'a' * (24 * 1024 * 1024) + b'"}')
+ichk('import.cut refuses past 24 MiB (the server\'s limit)', call('import.cut', os.path.join(imd, 'huge.json'))[1] == 'error:too-large', '')
+ichk('import.put needs the socket', call('import.put', bp)[1] == 'error:not-connected', call('import.put', bp)[1])
+ichk('export.socket needs a plain session id', call('export.socket', '../x')[1] == 'error:bad-session-id', '')
+shutil.rmtree(imd, ignore_errors=True)
+
+# ---- "Report a problem": the scrub through the DLL, the v2 bundle (docs/dev/diagnostics.md) ----
+import zipfile, subprocess, shutil
+def q(s): return '"' + s.replace('"', '""') + '"'   # the engine hands strings over SQF-literal style
 fxs = json.load(open(os.path.join(HERE, '..', 'tests', 'report_redaction.fixtures.json'), encoding='utf-8'))['cases']
 for c in fxs:
-    got = call('report.redact', '"' + c['in'].replace('"', '""') + '"', size=65536)[1]
-    # the engine hands string arguments over SQF-literal style (quoted, inner quotes doubled)
-    check('report.redact %r' % c['in'][:40], got == c['out'], 'got %r want %r' % (got, c['out']))
+    got = call('report.redact', q(c['in']), size=65536)[1]
+    check('report.redact v1 %r' % c['in'][:40], got == c['out'], 'got %r want %r' % (got, c['out']))
+v2 = json.load(open(os.path.join(HERE, '..', 'tests', 'fixtures', 'report_scrub_v2.json'), encoding='utf-8'))
+for c in v2['cases']:
+    got = call('report.redact', q(c['in']), v2['user'], size=65536)[1]
+    check('report.redact v2 %r' % c['in'][:40], got == c['out'], 'got %r want %r' % (got, c['out']))
+# C10: an answer longer than the buffer is cut on a character boundary, never inside a UTF-8 sequence.
+_buf = ctypes.create_string_buffer(51)
+_arr = (ctypes.c_char_p * 1)(q('x' + '\u00e9' * 100).encode('utf-8'))
+dll.RVExtensionArgs(_buf, 51, b'report.redact', _arr, 1)
+try:
+    _cut_ok = _buf.value.decode('utf-8') == 'x' + '\u00e9' * 24
+except UnicodeDecodeError:
+    _cut_ok = False
+check('copyOut cuts a long answer on a UTF-8 character boundary', _cut_ok, repr(_buf.value[-4:]))
+# C6: known secrets and their encodings, split hex, pass/pwd (same vectors as eem-common's scrub_secret_fixtures)
+sx = json.load(open(os.path.join(HERE, '..', 'tests', 'fixtures', 'report_secrets.json'), encoding='utf-8'))['cases']
+for c in sx:
+    got = call('report.redact', q(c['in']), '', q('\n'.join(c['secrets'])), size=65536)[1]
+    leaks = [x for x in c['mustNotContain'] if x in got]
+    check('report.redact secrets %r' % c['in'][:40], got == c['out'] and not leaks, 'got %r want %r leaks %r' % (got, c['out'], leaks))
 
+TREE = os.path.join(HERE, '..', 'tests', 'fixtures', 'report_tree.json')
+tree = json.load(open(TREE, encoding='utf-8'))
 rroot = tempfile.mkdtemp(prefix='eem-ext-rep-')
-rla = os.path.join(rroot, 'Local'); rtmp = os.path.join(rroot, 'Temp'); rdata = os.path.join(rroot, 'data')
-for d in (os.path.join(rla, 'Arma 3'), os.path.join(rla, 'EEM'), rtmp, rdata): os.makedirs(d, exist_ok=True)
-ADM = 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90'
-for i in range(5):
-    f = os.path.join(rla, 'Arma 3', 'arma3_x64_2026-10-2%d_10-00-00.rpt' % i)
-    open(f, 'w').write(' 10:00:00 Arma 3 Version 2.20.152984 x64\n [EEM] connect ws://192.168.1.5:8090/ws adminToken=%s\n {"password":"hunter2-secret"}\n C:\\Users\\Alice\\Documents\\x\n run %d\n' % (ADM, i))
-    t = time.time() - (5 - i) * 60; os.utime(f, (t, t))
-open(os.path.join(rla, 'Arma 3', 'crash_fresh.mdmp'), 'w').write('DUMPDATA')
-# other Arma logs and the EEM folders
-open(os.path.join(rla, 'Arma 3', 'acre2_plugin.log'), 'w').write('acre log\n')
-open(os.path.join(rla, 'Arma 3', 'netlog.txt'), 'w').write('net C:\\Users\\Alice\\x\n')
-open(os.path.join(rla, 'Arma 3', 'ignored.bin'), 'w').write('BIN')
-os.makedirs(os.path.join(rla, 'Arma 3', 'sub'), exist_ok=True); open(os.path.join(rla, 'Arma 3', 'sub', 'nested.log'), 'w').write('nested')
-for sub in ('intents', 'sessions', 'crash'): os.makedirs(os.path.join(rla, 'EEM', sub), exist_ok=True)
-open(os.path.join(rla, 'EEM', 'install.log'), 'w').write('install ok\n')
-open(os.path.join(rla, 'EEM', 'admin.token'), 'w').write(ADM)
-open(os.path.join(rla, 'EEM', 'intents', 'default.json'), 'w').write('{"role":"join","serverUrl":"ws://10.0.0.2:8090"}')
-open(os.path.join(rla, 'EEM', 'sessions', 's1.json'), 'w').write('{"id":"s1","password":"hunter2-secret"}')
-open(os.path.join(rla, 'EEM', 'crash', 'c1.txt'), 'w').write('crash marker')
-open(os.path.join(rtmp, 'EEM_traffic.log'), 'w').write('SEND {"adminToken":"%s"}\n' % ADM)
-open(os.path.join(rdata, 'eem-server.log'), 'w').write('\n'.join('line %d' % i for i in range(3000)) + ' password=hunter2-secret')
-open(os.path.join(rla, 'EEM', 'local-server.token'), 'w').write('LocalOnlyTok3n_xyz\n')
-env_prev = {k: os.environ.get(k, '') for k in ('LOCALAPPDATA', 'TEMP', 'EEM_DATA')}
-kernel.SetEnvironmentVariableW('LOCALAPPDATA', rla); kernel.SetEnvironmentVariableW('TEMP', rtmp); kernel.SetEnvironmentVariableW('EEM_DATA', rdata)
-rc, out = call('report.bundle', '0', 'addon=0.4.1\nprotocol=1', '', '@EEM\n@CBA_A3', 'addon=0.4.1')
+rla = os.path.join(rroot, 'la')
+# The mission folder only counts when it sits in a missions folder of a profile and holds mission.sqm.
+mroot = os.path.join(rroot, 'prof', 'missions', 'Test.Altis')
+tops = {'la': rla, 'tmp': os.path.join(rroot, 'tmp'), 'data': os.path.join(rroot, 'data'), 'mission': mroot}
+now = time.time()
+for rel, v in tree['files'].items():
+    body, age = (v, 0) if isinstance(v, str) else (v.get('text', ''), v.get('ageHours', 0))
+    top, rest = rel.split('/', 1)
+    p = os.path.join(tops[top], *rest.split('/'))
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    open(p, 'w', encoding='utf-8', newline='').write(body.replace('{RPT_FILLER}', 'filler line\n' * 300))
+    os.utime(p, (now - age * 3600, now - age * 3600))
+for d in tops.values(): os.makedirs(d, exist_ok=True)
+# The native app's own log: the report carries it as logs/app.log (the 0.6 launcher log is logs/launcher-0.6.log).
+open(os.path.join(tops['data'], 'eem-app.log'), 'w').write('{"event":"app.start"}\n')
+env_prev = {k: os.environ.get(k, '') for k in ('LOCALAPPDATA', 'TEMP', 'EEM_DATA', 'USERNAME')}
+for k, v in (('LOCALAPPDATA', rla), ('TEMP', tops['tmp']), ('EEM_DATA', tops['data']), ('USERNAME', tree['user'])):
+    kernel.SetEnvironmentVariableW(k, v)
+def wait_report():
+    st = ''
+    for _ in range(240):
+        time.sleep(0.25); st = call('report.status', size=65536)[1]
+        if st.startswith('done') or st.startswith('error'): break
+    return st
+# eem/*.json come from SQF in pieces (report.put); the name is allowlisted.
+check('report.reset', call('report.reset')[1] == 'ok', '')
+check('report.put refuses a name outside the list', call('report.put', 'evil', q('{}'))[1] == 'error:bad-name', '')
+call('report.put', 'state', q('{"user":"Zorg'))
+check('report.put appends', call('report.put', 'state', q('lub","code":"K7QX2P","peer":"203.0.113.77"}'))[1] == 'ok|56', '')
+call('report.put', 'errors', q('[{"t":1,"lvl":"error","comp":"apply","msg":"create failed","n":3}]'))
+# keys that end in a secret word must keep their JSON values (a number, a boolean, an object)
+call('report.put', 'counters', q('{"refuse.bad-resume-token":4,"log.error":2,"has_password":true}'))
+call('report.put', 'extension', q('{"calls":{"server.token":{"n":1,"avgUs":3}},"secret":null}'))
+# the profile name and the peers' names: masked as whole words in any case, never written themselves
+check('report.put names', call('report.put', 'names', q('\n'.join(tree['names'] + ['ab'])))[1] == 'ok|%d' % len(tree['names']), '')
+before = set(os.listdir(os.path.join(rla, 'EEM', 'reports'))) if os.path.isdir(os.path.join(rla, 'EEM', 'reports')) else set()
+# the engine's output buffer is 10240 bytes: the plan must parse at that size
+plan = json.loads(call('report.plan', q('dumps=1;mission=0'))[1])
+tk = [r[0] for r in plan if r[3] == 1]
+check('report.plan lists what would go in, before anything is written',
+      'eem/state.json' in tk and 'hosting/hosting.json' in tk and any(p.startswith('logs/rpt/') for p in tk) and any(p.startswith('dumps/') for p in tk) and not any(p.startswith('mission/') for p in tk), str(tk))
+for i in range(400): open(os.path.join(mroot, 'f%03d.sqf' % i), 'w').write('x')
+big = call('report.plan', q('mission=1;missionDir=' + mroot))[1]
+check('report.plan of a big mission still parses inside 10240 bytes', len(big) < 10240 and json.loads(big)[-1][0].endswith('more files)'), big[-120:])
+for i in range(400): os.remove(os.path.join(mroot, 'f%03d.sqf' % i))
+# .eem-backup grows with every synced replacement. The old walk listed (and timed) all of it: 21 ms on the
+# game thread for 20000 backed-up files. Dot entries are skipped now, as the mission-file watcher does.
+bdir = os.path.join(mroot, '.eem-backup', '20261209-120000'); os.makedirs(bdir)
+for i in range(3000): open(os.path.join(bdir, 'b%04d.sqf' % i), 'w').write('x')
+t0 = time.perf_counter(); bk = call('report.plan', q('mission=1;missionDir=' + mroot))[1]; bk_ms = (time.perf_counter() - t0) * 1000
+check('report.plan leaves .eem-backup out of the mission', '.eem-backup' not in bk and 'b0001.sqf' not in bk, bk[-160:])
+check('report.plan with a big .eem-backup stays within a frame', bk_ms < 16, '%.1f ms' % bk_ms)
+shutil.rmtree(os.path.join(mroot, '.eem-backup'))
+check('report.plan writes no zip', (set(os.listdir(os.path.join(rla, 'EEM', 'reports'))) if os.path.isdir(os.path.join(rla, 'EEM', 'reports')) else set()) == before, '')
+rc, out = call('report.bundle', '0', '', '', '', q('addon=0.7.0\ngame.version=2.18.152405\nlanguage=English'))
 check('report.bundle starts', out == 'ok|started', out)
-st = ''
-for _ in range(240):
-    time.sleep(0.25); st = call('report.status', size=65536)[1]
-    if st.startswith('done') or st.startswith('error'): break
+st = wait_report()
 check('report.bundle finishes', st.startswith('done|'), st)
 if st.startswith('done|'):
     zp = st.split('|')[1]
     check('zip is in the reports folder', os.path.dirname(zp) == os.path.join(rla, 'EEM', 'reports') and os.path.basename(zp).startswith('EEM-report-'), zp)
-    zf = zipfile.ZipFile(zp)
-    nm = zf.namelist()
-    arma = [n for n in nm if n.startswith('logs/arma/') and n.endswith('.rpt')]
-    check('ALL the RPTs are in the zip', len(arma) == 5, str(arma))
-    for n in ('logs/arma/acre2_plugin.log', 'logs/arma/netlog.txt', 'logs/eem/install.log', 'logs/eem/intents/default.json', 'logs/eem/sessions/s1.json', 'logs/eem/crash/c1.txt'):
+    zf = zipfile.ZipFile(zp); nm = [n for n in zf.namelist() if not n.endswith('/')]   # tar adds folder entries
+    for n in ('manifest.json', 'README.txt', 'REDACTION.txt', 'crash/dumps.txt', 'hosting/hosting.json', 'logs/extension.log', 'logs/server.log', 'logs/app.log', 'eem/state.json', 'eem/errors.json'):
         check('zip holds ' + n, n in nm, str(nm))
-    check('only *.rpt/*.log/*.txt at the top level, no token file', 'logs/arma/ignored.bin' not in nm and not [n for n in nm if 'nested' in n or 'token' in n.lower()], str(nm))
-    check('no SKIPPED.txt when nothing is left out', 'SKIPPED.txt' not in nm, str(nm))
-    for n in ('README.txt', 'REDACTION.txt', 'summary.txt', 'version.json', 'mods.txt', 'settings.json', 'logs/eem-extension.log', 'logs/eem-server.log.tail', 'logs/arma/crash-dumps.txt'):
-        check('zip holds ' + n, n in nm, str(nm))
-    check('no dump unless asked', not [n for n in nm if n.startswith('dumps/')], str(nm))
-    allbytes = b''.join(zf.read(n) for n in nm)
-    for secret in (ADM.encode(), b'hunter2-secret', b'LocalOnlyTok3n_xyz', b'Alice\\Documents'):
-        check('no secret survives: ' + secret[:10].decode(), secret not in allbytes, '')
-    check('server URLs are kept', b'ws://192.168.1.5:8090/ws' in allbytes, '')
-    check('REDACTION.txt lists the rules', b'long-hex' in zf.read('REDACTION.txt') and b'user-name' in zf.read('REDACTION.txt'), '')
-    check('server log is a tail', zf.read('logs/eem-server.log.tail').count(b'\n') <= 2000, '')
-    check('crash dump listed by name', b'crash_fresh.mdmp' in zf.read('logs/arma/crash-dumps.txt'), '')
-rc, out = call('report.bundle', '1', '', '', '', '')
-for _ in range(240):
-    time.sleep(0.25); st = call('report.status', size=65536)[1]
-    if st.startswith('done') or st.startswith('error'): break
+    rpts = [n for n in nm if n.startswith('logs/rpt/')]
+    check('the 3 newest RPTs of the last 7 days, not older', len(rpts) == 3 and not [n for n in nm if 'old_8days' in n], str(rpts))
+    check('no dump, no mission unless asked', not [n for n in nm if n.startswith('dumps/') or n.startswith('mission/')], str(nm))
+    allb = b''.join(zf.read(n) for n in nm).decode('utf-8', 'replace')
+    low = allb.lower()
+    for s in tree['planted']:
+        check('planted value is not in the zip: ' + s[:6] + '...', s.lower() not in low, '')
+    for k in tree['kept']:
+        check('kept in the zip: ' + k, k in allb, '')
+    bad = []
+    for n in nm:
+        if n.endswith('.json'):
+            try: json.loads(zf.read(n))
+            except Exception as e: bad.append('%s: %s' % (n, e))
+    check('every JSON file of the zip still parses after masking', not bad, str(bad))
+    cn = json.loads(zf.read('eem/counters.json')); ex = json.loads(zf.read('eem/extension.json'))
+    check('JSON values after secret-word keys are kept', cn.get('refuse.bad-resume-token') == 4 and cn.get('has_password') is True and ex['calls']['server.token']['n'] == 1, str(cn))
+    man = json.loads(zf.read('manifest.json'))
+    check('manifest: schema, builder, versions', man['schema'] == 'eem-report/2' and man['builtBy'] == 'eden' and man['eden'] is True and man['eem']['addon'] == '0.7.0' and man['eem']['extension'] == '1.6.0' and man['game']['version'] == '2.18.152405', json.dumps(man)[:300])
+    check('manifest lists every file it holds', set(f['path'] for f in man['files']) | {'manifest.json'} == set(nm), '')
+    newest = zf.read([n for n in rpts if 'r1' in n][0]).decode('utf-8', 'replace')
+    check('newest RPT is trimmed and keeps the EEM error', 'lines omitted' in newest and '[EEM] error apply create failed' in newest, newest[-400:])
+    check('engine error in mission code: file and line only', 'Error in expression <omitted: not EEM code>' in newest and 'init.sqf..., line 3' in newest, '')
+    check('engine error in EEM code: kept whole', '_q = _x select 9;' in newest, '')
+    # the maintainer's reader agrees: no leak, and it can triage the zip
+    rr = subprocess.run(['node', os.path.join(HERE, '..', 'tools', 'report_read.cjs'), '--redact', zp, '--planted', TREE], capture_output=True, text=True)
+    check('report_read --redact finds no leak', rr.returncode == 0, rr.stdout[-600:] + rr.stderr[-300:])
+    rr = subprocess.run(['node', os.path.join(HERE, '..', 'tools', 'report_read.cjs'), '--json', zp], capture_output=True, text=True)
+    tri = json.loads(rr.stdout) if rr.returncode == 0 else {}
+    check('report_read triages the zip', tri.get('layout') == 'eem-report/2', rr.stdout[:300] + rr.stderr[-300:])
+rc, out = call('report.bundle', '1', '', '', '', '', q('dumps=1;mission=1;perf=0;missionDir=' + mroot + '\\'))
+st = wait_report()
 if st.startswith('done|'):
-    zf = zipfile.ZipFile(st.split('|')[1])
-    check('dumps are added only when asked', 'dumps/crash_fresh.mdmp' in zf.namelist() and b'NOT redacted' in zf.read('REDACTION.txt'), str(zf.namelist()))
+    zf = zipfile.ZipFile(st.split('|')[1]); nm = zf.namelist()
+    check('dumps are added only when asked, flagged unmasked', any(n.startswith('dumps/') for n in nm) and b'NOT redacted' in zf.read('REDACTION.txt'), str(nm))
+    check('mission text files are added when asked, binaries are not', 'mission/mission.sqm' in nm and not [n for n in nm if n.endswith('.paa')], str(nm))
+    check('the mission copy is masked too', tree['user'].lower().encode() not in zf.read('mission/mission.sqm').lower(), '')
+    man = json.loads(zf.read('manifest.json'))
+    check('manifest records the opt-ins', man['options']['dumps'] is True and man['options']['mission'] is True, str(man['options']))
 else:
     check('second bundle finishes', False, st)
+rc, out = call('report.bundle', '0', '', '', '', '', q('mission=1;missionDir=' + os.path.join(rroot, 'tmp')))
+st = wait_report()
+check('a folder that is not a mission folder is never read', st.startswith('done|') and not [n for n in zipfile.ZipFile(st.split('|')[1]).namelist() if n.startswith('mission/')], st[:200])
+if st.startswith('done|'):
+    _z = zipfile.ZipFile(st.split('|')[1])
+    check('a refused mission folder is listed as left out', 'SKIPPED.txt' in _z.namelist() and 'mission/' in _z.read('SKIPPED.txt').decode('utf-8', 'replace'), '')
 check('report.dir', call('report.dir')[1] == os.path.join(rla, 'EEM', 'reports'), call('report.dir')[1])
+call('report.reset')
 for k, v in env_prev.items(): kernel.SetEnvironmentVariableW(k, v or None)
+
+# ---- stats and log.level -----------------------------------------------------------------------
+sj = json.loads(call('stats')[1])
+check('stats: frames and bytes are counted', sj['net']['sendN'] > 0 and sj['net']['sendB'] > 0 and sj['net']['recvN'] > 0, json.dumps(sj['net']))
+check('stats: connects counted', sj['conn']['connects'] > 0 and sj['conn']['fails'] > 0, json.dumps(sj['conn']))
+check('stats: per-command time on the game thread', sj['calls'].get('report.bundle', {}).get('n', 0) >= 3 and sj['calls'].get('connect', {}).get('n', 0) > 0, ','.join(sj['calls'].keys()))
+call('stats', '1', size=65536); sj3 = json.loads(call('stats', size=65536)[1])
+check('stats reset clears the per-window call table', set(sj3['calls'].keys()) <= {'stats'}, ','.join(sj3['calls'].keys()))
+check('log.level debug', call('log.level', 'debug')[1] == 'debug', '')
+check('log.level refuses an unknown level', call('log.level', 'loud')[1].startswith('error:'), '')
+check('log.level back to info', call('log.level', 'info')[1] == 'info', '')
 
 # crash marker: a child process that is killed without unloading the DLL leaves a marker; the next
 # start reports it; a clean exit leaves none.
@@ -502,6 +775,26 @@ lg = tail_log()
 check('traffic log: no password / admin token / join code', ('pw_' + s22) not in lg and ('adm_' + s22) not in lg and ('J' + s22.upper()) not in lg, '')
 check('traffic log: no resume token', rtok not in lg, '')
 check('traffic log: error codes are kept', 'bad-resume-token' in lg, '')
+# 0.7.0 keys, at trace (whole frames): the identity secret going out in a join and coming back in
+# identity.state, and a console pass with the `path` that repeats it. The prefix may stay, the hex not.
+call('log.level', 'trace')
+idt = 'eemid_' + os.urandom(32).hex()
+pst = 'eemp_' + os.urandom(32).hex()
+lnv = 'eeml_' + os.urandom(32).hex()   # a list invite: out in the join, and in allow.invite's answer
+lnv2 = 'eeml_' + os.urandom(32).hex()
+sj = '{"v":1,"kind":"session.join","sessionId":"sess_s22","clientId":"client1","idToken":"%s","invite":"%s"}' % (idt, lnv)
+call('send', '"' + sj.replace('"', '""') + '"'); time.sleep(0.8)
+conns[-1].sendall(ws_frame(json.dumps({"v": 1, "kind": "identity.state", "sessionId": "sess_s22", "clientId": "client1", "idToken": idt}, separators=(",", ":")).encode()))
+conns[-1].sendall(ws_frame(json.dumps({"v": 1, "kind": "allow.invite", "sessionId": "sess_s22", "invite": lnv2, "expiresAt": 1}, separators=(",", ":")).encode()))
+conns[-1].sendall(ws_frame(json.dumps({"v": 1, "kind": "console.pass.state", "ok": True, "sessionId": "sess_s22", "token": pst, "path": "/admin/#pass=" + pst}, separators=(",", ":")).encode()))
+time.sleep(0.8); call('poll', '100', size=65536)
+call('log.level', 'info')
+lg = tail_log()
+check('traffic log at trace: no identity secret (out or in)', idt[6:] not in lg, '')
+check('traffic log at trace: no console pass, not even in its path', pst[5:] not in lg, '')
+check('traffic log at trace: no list invite (out in a join, in in allow.invite)', lnv[5:] not in lg and lnv2[5:] not in lg, '')
+check('traffic log at trace: the invite frames themselves are there', '"kind":"allow.invite"' in lg and '"invite":"eeml_' in lg, '')
+check('traffic log at trace: the frames themselves are there', '"kind":"identity.state"' in lg and '"kind":"console.pass.state"' in lg, '')
 # S20: endless non-final fragments are refused once the message passes 8 MiB (the worker drops the
 # socket and reconnects); the process stays alive and the inbox gets nothing.
 n_conns = len(conns)

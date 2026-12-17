@@ -1,5 +1,5 @@
     // Open the EEM web console in a browser window.
-    //   [view] call EEM_fnc_openWebUi
+    //   [view] call EEM_fnc_openWebUi  ->  true when a page was opened
     // The extension ("openConsole") builds the address from the connected server, never from
     // SQF input: the launcher page if the launcher answers locally, else the server's /admin/.
     // Feedback goes through EEM_fnc_menuSay because Eden does not draw systemChat.

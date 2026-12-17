@@ -1,13 +1,19 @@
-    // Selects a dock page (0 Session, 1 People, 2 Copies, 3 Saves, 4 Settings) and requests its data.
-    //   [n] call EEM_fnc_dockTab     [] re-applies the current page
-    // Tabs 0-3 are the tab row (bright text and an amber underline when current); Settings is the
-    // footer's third button (amber text when current). Colours come from fn_dockGeom (theme tokens).
+    // Selects a dock page and requests its data.
+    //   [n] call EEM_fnc_dockTab  ->  true (false when the dock is not there)
+    //   [] re-applies the current page
+    // Pages: 0 Session, 1 People, 2 Work, 3 Help ("?" in the header), 4 Settings (header button),
+    // 5 Mod compatibility (opened from Settings, so the Settings button stays lit), 6 Not shared
+    // (opened from Work, so the Work tab stays lit), 7 Problem report (opened from Help, so "?" stays lit),
+    // 8 Keyboard shortcuts (opened from Settings, like 5).
+    // The three task tabs (on screen: Session, Work, People; the "tabs" table of fn_dockGeom) get
+    // bright text and an amber underline when current; the two header buttons get amber text.
+    // Colours come from fn_dockGeom (theme tokens).
     params [["_n", -1, [0]]];
     private _g = [313850] call EEM_fnc_dockCtrl;
     if (isNull _g) exitWith { false };
     private _ask = _n >= 0;
     if (_n < 0) then { _n = missionNamespace getVariable ["EEM_dockTab", 0]; };
-    if (_n > 4) then { _n = 0; };
+    if (_n >= (count (["pages"] call EEM_fnc_dockGeom))) then { _n = 0; };
     missionNamespace setVariable ["EEM_dockTab", _n];
     profileNamespace setVariable ["EEM_dockTab", _n];
     if (!(ctrlShown _g)) then { [true] call EEM_fnc_dockShow; };
@@ -27,25 +33,30 @@
     private _off = ["color", "tabOff"] call EEM_fnc_dockGeom;
     private _grp = controlNull;
     private _btn = controlNull;
-    for "_i" from 0 to 4 do {
-        _grp = [313870 + _i] call EEM_fnc_dockCtrl;
-        if (!isNull _grp) then { _grp ctrlShow (_i == _n); };
-        _btn = [313865 + _i] call EEM_fnc_dockCtrl;
-        if ((!isNull _btn) && {_i < 4}) then {
-            if (_i == _n) then { _btn ctrlSetTextColor _on; } else { _btn ctrlSetTextColor _off; };
+    private _lit = _n;
+    if (_n == 6) then { _lit = 2; };
+    [] call EEM_fnc_dockView;
+    {
+        _btn = [_x select 1] call EEM_fnc_dockCtrl;
+        if (!isNull _btn) then {
+            if ((_x select 0) == _lit) then { _btn ctrlSetTextColor _on; } else { _btn ctrlSetTextColor _off; };
         };
-        if (_i < 4) then {
-            _btn = [314022 + _i] call EEM_fnc_dockCtrl;
-            if (!isNull _btn) then { _btn ctrlShow (_i == _n); };
+        _btn = [_x select 3] call EEM_fnc_dockCtrl;
+        if (!isNull _btn) then { _btn ctrlShow ((_x select 0) == _lit); };
+    } forEach (["tabs"] call EEM_fnc_dockGeom);
+    {
+        _btn = [_x select 0] call EEM_fnc_dockCtrl;
+        if (!isNull _btn) then {
+            if ((_n == (_x select 1)) || {(_n in [5, 8]) && {(_x select 1) == 4}} || {(_n == 7) && {(_x select 1) == 3}}) then { _btn ctrlSetTextColor (["color", "footOn"] call EEM_fnc_dockGeom); } else { _btn ctrlSetTextColor (["color", "footOff"] call EEM_fnc_dockGeom); };
         };
-    };
-    _btn = [313869] call EEM_fnc_dockCtrl;
-    if (!isNull _btn) then {
-        if (_n == 4) then { _btn ctrlSetTextColor (["color", "footOn"] call EEM_fnc_dockGeom); } else { _btn ctrlSetTextColor (["color", "footOff"] call EEM_fnc_dockGeom); };
-    };
+    } forEach [[313868, 3], [313869, 4]];
     uiNamespace setVariable ["EEM_dockFlowSig", ""];
     if (_n == 0) then { ["sessions"] call EEM_fnc_dockQuery; };
-    if (_n == 2) then { ["branch.list", ""] call EEM_fnc_sendCtrl; };
-    if (_n == 3) then { [createHashMap] call EEM_fnc_actSnapshotList; };
+    // Work holds both the copies and the versions: ask for both lists.
+    if (_n == 2) then {
+        ["branch.list", ""] call EEM_fnc_sendCtrl;
+        [createHashMap] call EEM_fnc_actSnapshotList;
+    };
+    if (_n == 5) then { call EEM_fnc_compatList; };
     [] call EEM_fnc_dockRefresh;
     true

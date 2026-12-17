@@ -52,6 +52,11 @@
     private _gx = 0;
     private _gy = 0;
     private _langShown = "";
+    private _pollAt = diag_tickTime;
+    private _pr = [];
+    private _praw = "";
+    private _pout = createHashMap;
+    private _mmd = displayNull;
     while { true } do {
         uiNamespace setVariable ["EEM_mainBeat", diag_tickTime];
         [] call EEM_fnc_edenStartApply;
@@ -94,6 +99,41 @@
             if ((uiNamespace getVariable ["EEM_intentPending", false]) && {!(uiNamespace getVariable ["EEM_intentEdenRunning", false])} && {isNull (findDisplay 313)}) then {
                 diag_log "[EEM] welcome: closed, starting intentEden (Editor -> world -> Continue)";
                 [] spawn EEM_fnc_intentEden;
+            };
+        };
+        // An order the app writes while Arma sits on the main menu (Join from the app's Sessions
+        // tab on a game already running): fn_intentPoll only runs in Eden, where the order would
+        // wait and expire. Read here every 5 s while on the main menu while no Eden opening is
+        // in progress (a newer order replaces one that failed and left its retry hint), and opened on the order's terrain exactly like an order read at start.
+        if ((diag_tickTime - _pollAt) >= 5) then {
+            _pollAt = diag_tickTime;
+            // Out of Eden there is no session: what this game wrote into hosting.json is cleared
+            // (the Eden pump that keeps it current stops with Eden).
+            if ((isNull (findDisplay 313)) && {!isNull (findDisplay 0)}) then { ["clear", "back on the main menu"] call EEM_fnc_hostingState; };
+            if ((isNull (findDisplay 313)) && {!isNull (findDisplay 0)} && {isNull (findDisplay 999999)} && {!(uiNamespace getVariable ["EEM_intentEdenRunning", false])} && {!(uiNamespace getVariable ["EEM_worldSwitch", false])}) then {
+                _pr = "EEM" callExtension ["intent", [profileName]];
+                _praw = "";
+                if ((_pr isEqualType []) && {(count _pr) > 0}) then { _praw = _pr select 0; };
+                if (!(_praw isEqualType "")) then { _praw = ""; };
+                if (_praw != "") then {
+                    _pout = [_praw] call EEM_fnc_intentParse;
+                    if ((count _pout) == 0) then { diag_log "[EEM] main: a launch order arrived on the main menu but was refused (see intentParse above)"; };
+                    if ((count _pout) > 0) then {
+                        uiNamespace setVariable ["EEM_intentRead", true];
+                        uiNamespace setVariable ["EEM_intent", _pout];
+                        ["take", _pout] call EEM_fnc_intentSeat;
+                        uiNamespace setVariable ["EEM_intentPending", true];
+                        uiNamespace setVariable ["EEM_intentStage", ""];
+                        uiNamespace setVariable ["EEM_lwEdenAt", -1];
+                        uiNamespace setVariable ["EEM_worldSwitchTries", 0];
+                        uiNamespace setVariable ["EEM_edenHint", ""];
+                        [] call EEM_fnc_langResolve;
+                        diag_log text format ["[EEM] main: a launch order arrived on the main menu (role=%1 world=%2), opening Eden on it", _pout getOrDefault ["role", "?"], _pout getOrDefault ["world", "?"]];
+                        _mmd = uiNamespace getVariable ["EEM_mmDisplay", displayNull];
+                        if (!isNull _mmd) then { _mmd closeDisplay 2; };
+                        [] spawn EEM_fnc_intentEden;
+                    };
+                };
             };
         };
         if (isNull (findDisplay 313)) then {
@@ -162,19 +202,26 @@
                     // button always leads somewhere that works.
                     _btn ctrlAddEventHandler ["ButtonClick", {
                         private _r = [] call EEM_fnc_openApp;
+                        // openApp answers a map; anything else (nil after a script error) is said as such.
+                        private _what = "a map";
+                        if (isNil "_r") then { _what = "nil"; _r = createHashMap; };
+                        if (!(_r isEqualType createHashMap)) then { _what = typeName _r; _r = createHashMap; };
                         private _d = _r getOrDefault ["data", createHashMap];
                         private _how = "";
                         if (_d isEqualType createHashMap) then { _how = _d getOrDefault ["how", ""]; };
-                        diag_log text format ["[EEM] mainButton: open app -> %1", _how];
+                        // The reason too: the two-PC run of 2026-12-14 logged "open app -> " (nothing)
+                        // twenty times while the person kept clicking, and nobody could say why.
+                        diag_log text format ["[EEM] mainButton: open app -> %1 (answer %2, error %3: %4)", ["none", _how] select (_how != ""), _what, _r getOrDefault ["error", "-"], _r getOrDefault ["message", ""]];
                         if (_how != "app") then { [] call EEM_fnc_mainOpen; };
+                        // After the screen opened (its onLoad clears the note): say why the app did not.
+                        if ((_how != "app") && {(_r getOrDefault ["message", ""]) != ""}) then { uiNamespace setVariable ["EEM_mmNote", _r getOrDefault ["message", ""]]; [] call EEM_fnc_mainScreenRefresh; };
                     }];
                     _btn ctrlEnable true;
                     _btn ctrlShow true;
                     _btn ctrlCommit 0;
                     // RscButtonMenu takes no image, so the logo is a separate picture created after
                     // the button (draws above it) and disabled (clicks go through to the button).
-                    // The logo: a picture drawn after the button (on top), disabled so the click
-                    // reaches the button. Square in pixels: w_ui / pixelW == h_ui / pixelH.
+                    // Square in pixels: w_ui / pixelW == h_ui / pixelH.
                     _picH = _btnH * 0.7;
                     _picW = _picH * pixelW / pixelH;
                     _pic = _m ctrlCreate ["RscPictureKeepAspect", -1];

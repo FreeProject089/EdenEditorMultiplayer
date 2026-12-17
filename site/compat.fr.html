@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="fr" data-doc-lang="fr" data-twin="compat.html">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EEM - Compatibilité des mods</title>
+<meta name="description" content="Les mods d’Eden qu’EEM garde synchronisés, et ce qu’il faut savoir sur chacun.">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#171717">
+<link rel="icon" type="image/svg+xml" href="img/eem-mark.svg">
+<script src="js/boot.ee1c682d.js"></script>
+<link rel="preload" href="css/saira-stencil.b83e32c6.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/site.61c225b1.css">
+<!--SEO-BEGIN-->
+<link rel="canonical" href="https://edeneditor-multiplayer.netlify.app/compat.fr.html">
+<meta property="og:type" content="website"><meta property="og:site_name" content="EEM"><meta property="og:locale" content="fr_FR"><meta property="og:locale:alternate" content="en_US">
+<link rel="alternate" hreflang="en" href="https://edeneditor-multiplayer.netlify.app/compat.html"><link rel="alternate" hreflang="fr" href="https://edeneditor-multiplayer.netlify.app/compat.fr.html"><link rel="alternate" hreflang="x-default" href="https://edeneditor-multiplayer.netlify.app/compat.html">
+<meta property="og:title" content="EEM - Compatibilité des mods"><meta property="og:description" content="Les mods d’Eden qu’EEM garde synchronisés, et ce qu’il faut savoir sur chacun.">
+<meta property="og:url" content="https://edeneditor-multiplayer.netlify.app/compat.fr.html">
+<meta property="og:image" content="https://edeneditor-multiplayer.netlify.app/img/og-eem.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="EEM - Eden Editor Multiplayer: build one Arma 3 mission together, live in Eden.">
+<meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="EEM - Compatibilité des mods"><meta name="twitter:description" content="Les mods d’Eden qu’EEM garde synchronisés, et ce qu’il faut savoir sur chacun."><meta name="twitter:image" content="https://edeneditor-multiplayer.netlify.app/img/og-eem.png">
+<link rel="icon" href="favicon.ico" sizes="48x48"><link rel="icon" type="image/png" sizes="32x32" href="img/favicon-32.png"><link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+<!--SEO-END-->
+</head>
+<body class="page">
+<a class="skip" href="#main">Aller au contenu</a>
+<header class="top">
+  <div class="bar">
+    <a class="brand" href="index.fr.html" aria-label="EEM, accueil"><svg class="mark" viewBox="52 77 408 358" width="30" height="26" aria-hidden="true"><path fill="currentColor" d="M 300.8 87.5 C 260 88.5 219 99.4 192.6 131.8 C 122.3 217.9 215.6 103.8 283.1 154 C 350.6 204.3 375 141.8 374.3 181.3 C 373.6 220.8 347.5 314.7 227.1 362.9 C 150.2 393.8 62.7 306.2 62.7 306.2 C 62.7 306.2 89.3 454.9 255.1 419 C 421 383.1 486.3 209.3 428.9 169.1 C 371.4 128.9 436.8 111.7 436.8 111.7 C 436.8 111.7 368.9 85.8 300.8 87.5 z M 333.5 101 C 337.8 100.8 341.7 101 344.8 101.6 C 378.1 108.1 361 150.6 349.9 146.1 C 332.4 120.3 304.8 121.7 275.5 120.9 C 249.7 120.2 303 102.2 333.5 101 z"/></svg><span class="bn">EEM</span></a>
+    <nav class="nav" id="nav" aria-label="Principal">
+      <a href="index.fr.html#start">Démarrer</a>
+      <a href="index.fr.html#sync">Ce qui se synchronise</a>
+      <a href="index.fr.html#hosting">Hébergement</a>
+      <a class="nav-xs" href="docs/fr/index.html">Docs</a>
+      <a href="releases.fr.html">Notes de version</a>
+      <a class="nav-ws" href="https://steamcommunity.com/sharedfiles/filedetails/?id=3848662766" rel="noopener">S’abonner sur Steam</a>
+    </nav>
+    <div class="tools">
+      <div class="lang" id="lang" role="group" aria-label="Langue"><a href="compat.fr.html" data-l="en" lang="en" hreflang="en">EN</a><a href="compat.fr.html" data-l="fr" lang="fr" hreflang="fr" aria-current="true">FR</a></div>
+      <button type="button" class="ib" data-theme-toggle aria-pressed="false" aria-label="Thème sombre"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></g><path class="moon" d="M20 13.5A8 8 0 1 1 10.5 4a6.2 6.2 0 0 0 9.5 9.5z"/></svg></button>
+      <a class="btn sm primary hdr-cta" href="https://steamcommunity.com/sharedfiles/filedetails/?id=3848662766" rel="noopener">Workshop</a>
+      <button type="button" class="ib menu-btn" aria-controls="nav" aria-expanded="false" aria-label="Menu"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+    </div>
+  </div>
+</header>
+<main id="main"><section class="rpage"><div class="wrap narrow"><p class="eyebrow">Mods</p><h1>Compatibilité des mods</h1><p class="sub">Chaque addon est fourni dans EEM et ne se charge qu’avec son mod. Tout le monde dans la session a quand même besoin des mêmes mods.</p><div class="tw"><table class="compat"><thead><tr><th scope="col">Mod</th><th scope="col">En session</th><th scope="col">Remarques</th></tr></thead><tbody>
+<tr><th scope="row"><a href="https://steamcommunity.com/sharedfiles/filedetails/?id=450814997" rel="noopener">CBA_A3</a><small class="am">Addon EEM <code>1.0.0</code> · Les joueurs ont aussi besoin du mod</small></th><td><span class="st s-ok">Fonctionne</span></td><td>Les réglages de mission (Options des addons, onglet Mission) se synchronisent réglage par réglage : deux personnes qui changent des réglages différents gardent chacune leur changement. Les réglages texte comptent comme du code et attendent la synchronisation du code. EEM n&#39;a pas besoin de CBA. <a class="src" href="https://github.com/FreeProject089/EdenEditorMultiplayer/tree/main/addons/cba" rel="noopener">Source de l’addon</a> <a class="src" href="https://github.com/CBATeam/CBA_A3" rel="noopener">Source du mod</a></td></tr>
+<tr><th scope="row"><a href="https://steamcommunity.com/sharedfiles/filedetails/?id=3591015353" rel="noopener">Multiplayer Object Scaler</a><small class="am">Addon EEM <code>1.0.1</code> · Les joueurs ont aussi besoin du mod</small></th><td><span class="st s-ok">Fonctionne</span></td><td>L&#39;échelle voyage comme un nombre et elle est appliquée sur l&#39;objet de chaque membre, y compris dans les premières secondes après l&#39;ouverture d&#39;Eden, avant que les fonctions du mod existent. <a class="src" href="https://github.com/FreeProject089/EdenEditorMultiplayer/tree/main/addons/mp_object_scaler" rel="noopener">Source de l’addon</a></td></tr>
+<tr><th scope="row"><a href="https://steamcommunity.com/sharedfiles/filedetails/?id=623475643" rel="noopener">3den Enhanced</a><small class="am">Addon EEM <code>1.1.0</code> · Seuls les éditeurs ont besoin du mod</small></th><td><span class="st s-part">En partie</span></td><td>Ses attributs d&#39;objet, de groupe, de marqueur et de mission et ses connexions personnalisées se synchronisent seuls. Les champs de code, les actions maintenues, le largage et le code de réapparition ne passent que si l&#39;hôte autorise le code. Son option de calque et ses préférences d&#39;éditeur restent sur chaque PC. <a class="src" href="https://github.com/FreeProject089/EdenEditorMultiplayer/tree/main/addons/3den_enhanced" rel="noopener">Source de l’addon</a></td></tr>
+<tr><th scope="row"><a href="https://steamcommunity.com/sharedfiles/filedetails/?id=2822758266" rel="noopener">Deformer</a><small class="am">Addon EEM <code>1.0.1</code> · Les joueurs ont aussi besoin du mod</small></th><td><span class="st s-part">En partie</span></td><td>Les déformations voyagent en bloc après chaque sauvegarde de Deformer : la dernière sauvegarde complète gagne, et l&#39;annulation propre à Deformer ne suit pas un changement distant. <a class="src" href="https://github.com/FreeProject089/EdenEditorMultiplayer/tree/main/addons/deformer" rel="noopener">Source de l’addon</a></td></tr>
+</tbody></table></div><p class="note">Un mod absent peut fonctionner quand même. Dites-le-nous sur <a href="https://discord.gg/9nv24TgwMu" rel="noopener">Discord</a>, sinon dans la <a href="https://steamcommunity.com/workshop/filedetails/discussion/3848662766/570430548526364304/" rel="noopener">discussion des bugs sur Steam</a>, sinon dans une <a href="https://github.com/FreeProject089/EdenEditorMultiplayer/issues" rel="noopener">issue GitHub</a>.</p></div></section></main>
+<footer class="foot">
+  <div class="wrap">
+    <div class="fgrid">
+      <div class="fc fbrand">
+        <a class="brand" href="index.fr.html"><svg class="mark" viewBox="52 77 408 358" width="30" height="26" aria-hidden="true"><path fill="currentColor" d="M 300.8 87.5 C 260 88.5 219 99.4 192.6 131.8 C 122.3 217.9 215.6 103.8 283.1 154 C 350.6 204.3 375 141.8 374.3 181.3 C 373.6 220.8 347.5 314.7 227.1 362.9 C 150.2 393.8 62.7 306.2 62.7 306.2 C 62.7 306.2 89.3 454.9 255.1 419 C 421 383.1 486.3 209.3 428.9 169.1 C 371.4 128.9 436.8 111.7 436.8 111.7 C 436.8 111.7 368.9 85.8 300.8 87.5 z M 333.5 101 C 337.8 100.8 341.7 101 344.8 101.6 C 378.1 108.1 361 150.6 349.9 146.1 C 332.4 120.3 304.8 121.7 275.5 120.9 C 249.7 120.2 303 102.2 333.5 101 z"/></svg><span class="bn">EEM</span></a>
+        <p>Eden Editor Multiplayer. Des missions Arma 3 à plusieurs, en direct dans Eden.</p>
+        <div class="fsoc">
+          <a class="ib" href="https://steamcommunity.com/sharedfiles/filedetails/?id=3848662766" aria-label="Steam Workshop" rel="noopener"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M11.979 0C5.678 0 .511 4.86.022 11.037l6.432 2.658c.545-.371 1.203-.59 1.912-.59.063 0 .125.004.188.006l2.861-4.142V8.91c0-2.495 2.028-4.524 4.524-4.524 2.494 0 4.524 2.031 4.524 4.527s-2.03 4.525-4.524 4.525h-.105l-4.076 2.911c0 .052.004.105.004.159 0 1.875-1.515 3.396-3.39 3.396-1.635 0-3.016-1.173-3.331-2.727L.436 15.27C1.862 20.307 6.486 24 11.979 24c6.627 0 11.999-5.373 11.999-12S18.605 0 11.979 0zM7.54 18.21l-1.473-.61c.262.543.714.999 1.314 1.25 1.297.539 2.793-.076 3.332-1.375.263-.63.264-1.319.005-1.949s-.75-1.121-1.377-1.383c-.624-.26-1.29-.249-1.878-.03l1.523.63c.956.4 1.409 1.5 1.009 2.455-.397.957-1.497 1.41-2.455 1.012H7.54zm11.415-9.303c0-1.662-1.353-3.015-3.015-3.015-1.665 0-3.015 1.353-3.015 3.015 0 1.665 1.35 3.015 3.015 3.015 1.663 0 3.015-1.35 3.015-3.015zm-5.273-.005c0-1.252 1.013-2.266 2.265-2.266 1.249 0 2.266 1.014 2.266 2.266 0 1.251-1.017 2.265-2.266 2.265-1.253 0-2.265-1.014-2.265-2.265z"/></svg></a>
+          <a class="ib" href="https://discord.gg/9nv24TgwMu" aria-label="Discord" rel="noopener"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M5 5.5C7 4.2 9 3.8 9 3.8l.5 1c1.6-.3 3.4-.3 5 0l.5-1s2 .4 4 1.7c2 3.5 2.8 7.2 2.5 11.3-1.6 1.2-3.1 1.8-3.1 1.8l-1-1.5c.6-.2 1-.5 1-.5l-.3-.3c-3.3 1.5-7.3 1.5-10.6 0l-.3.3s.4.3 1 .5l-1 1.5S4.1 18 2.5 16.8C2.2 12.7 3 9 5 5.5zM9 10.4a1.6 1.6 0 100 3.2 1.6 1.6 0 000-3.2zm6 0a1.6 1.6 0 100 3.2 1.6 1.6 0 000-3.2z"/></svg></a>
+          <a class="ib" href="https://github.com/FreeProject089/EdenEditorMultiplayer" aria-label="GitHub" rel="noopener"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 00-3.16 19.5c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.15-1.1-1.46-1.1-1.46-.9-.62.07-.6.07-.6 1 .07 1.52 1.03 1.52 1.03.9 1.52 2.34 1.08 2.9.83.09-.64.35-1.08.63-1.33-2.22-.25-4.55-1.11-4.55-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.64 0 0 .84-.27 2.75 1.02a9.5 9.5 0 015 0c1.9-1.29 2.74-1.02 2.74-1.02.55 1.37.2 2.39.1 2.64.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.69-4.57 4.93.36.31.68.92.68 1.85v2.74c0 .27.18.58.69.48A10 10 0 0012 2z"/></svg></a>
+          <a class="ib" href="https://ko-fi.com/freeproject" aria-label="Ko-fi" rel="noopener"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 8h13v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V8z"/><path d="M17 9.5h1.5a2.5 2.5 0 0 1 0 5H17"/><path d="M10.5 15.2s-2.7-1.6-2.7-3.4c0-.9.7-1.5 1.4-1.5.6 0 1 .3 1.3.8.3-.5.7-.8 1.3-.8.7 0 1.4.6 1.4 1.5 0 1.8-2.7 3.4-2.7 3.4z" fill="currentColor" stroke="none"/></svg></a>
+        </div>
+        <a class="fkofi" href="https://ko-fi.com/freeproject" rel="noopener">Soutenir le projet sur Ko-fi</a>
+      </div>
+      <div class="fc"><h2>Produit</h2><ul><li><a href="index.fr.html#start">Démarrer</a></li><!--SEENAV-BEGIN--><li><a href="index.fr.html#see">En images</a></li><!--SEENAV-END--><li><a href="index.fr.html#hosting">Hébergement</a></li><li><a href="index.fr.html#sync">Ce qui se synchronise</a></li><!--EDENNAV-BEGIN--><!--EDENNAV-END--><!--COMPATNAV-BEGIN--><li><a href="compat.fr.html">Compatibilité des mods</a></li><!--COMPATNAV-END--><li><a href="releases.fr.html">Notes de version</a></li><li><a href="index.fr.html#faq">FAQ</a></li><li><a href="tech.fr.html">Comment EEM fonctionne</a></li></ul></div>
+      <div class="fc"><h2>Documentation</h2><ul><li><a href="docs/fr/user/first-session/index.html">Bien démarrer</a></li><li><a href="docs/fr/user/panel/index.html">Le panneau Eden</a></li><li><a href="docs/fr/user/hosting/index.html">Hébergement</a></li><li><a href="docs/fr/user/troubleshooting/index.html">Dépannage</a></li><li><a href="docs/fr/user/faq/index.html">FAQ</a></li></ul></div>
+      <div class="fc"><h2>Communauté</h2><ul><li><a href="https://discord.gg/9nv24TgwMu" rel="noopener">Discord</a></li><li><a href="https://steamcommunity.com/workshop/filedetails/discussion/3848662766/570430548526364304/" rel="noopener">Bugs sur Steam</a></li><li><a href="https://github.com/FreeProject089/EdenEditorMultiplayer/issues" rel="noopener">Issues GitHub</a></li><li><a href="https://steamcommunity.com/sharedfiles/filedetails/?id=3848662766" rel="noopener">Steam Workshop</a></li><li><a href="https://ko-fi.com/freeproject" rel="noopener">Ko-fi</a></li><li><a href="credits.fr.html">Crédits</a></li></ul></div>
+    </div>
+    <div class="fbot"><p>GPL-3.0. Sans lien avec Bohemia Interactive. Arma 3 est une marque de Bohemia Interactive a.s.</p><p class="flegal"><a href="docs/fr/legal/TERMS/index.html">Conditions d’utilisation</a><a href="docs/fr/legal/PRIVACY/index.html">Confidentialité</a></p></div>
+  </div>
+</footer>
+<script src="js/site.a3c79b47.js"></script>
+</body>
+</html>

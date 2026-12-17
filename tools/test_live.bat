@@ -20,7 +20,7 @@ REM  WHAT YOU CHECK (no script can see it): in Eden, Tools > EEM, host a lobby: 
 REM  peer named FakePeer, its camera, its selection halo, a crate that appears and
 REM  moves, and a coloured ghost gliding during its 3 s drag (K7 live stream).
 REM  Then drag something yourself: the peer log prints "<- live Eden drag".
-REM  French instructions are printed when it starts.
+REM  The same instructions are printed when it starts.
 REM
 REM  EXIT CODE  0 = clean / dry run verified, 1 = a check failed, 4 = environment.
 REM ===========================================================================
@@ -28,7 +28,7 @@ setlocal
 cd /d "%~dp0.."
 where node >nul 2>&1
 if errorlevel 1 (
-  echo   ECHEC - node introuvable dans le PATH
+  echo   FAILED - node is not on PATH
   endlocal & exit /b 4
 )
 node tools\test_live.cjs %*

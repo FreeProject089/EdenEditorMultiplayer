@@ -2,7 +2,7 @@
 // Snapshot equivalence: snapshot + incremental ops == full replay.
 const assert = require('assert');
 import type { MakeOpOpts } from './helpers.ts';
-import type { MissionState, Op, SimEdenLike, WsClientLike, WsMessage } from '../server/src/types.ts';
+import type { MissionState, Op, SimEdenLike, WsClientLike, WsMessage } from './lib/types.ts';
 const { SimEden, WsClient, makeOp, newEntId, sleep }: {
   SimEden: new (clientId: string, sessionId: string) => SimEdenLike;
   WsClient: new () => WsClientLike;
@@ -12,7 +12,7 @@ const { SimEden, WsClient, makeOp, newEntId, sleep }: {
 } = require('./helpers.ts');
 const { foldOps }: {
   foldOps(ops: Op[], fromRevision?: number): MissionState;
-} = require('../server/src/snapshots.ts');
+} = require('./lib/model.ts');
 
 async function test(port: number): Promise<string> {
   const A = new SimEden('cli_A', 'sess_snap');

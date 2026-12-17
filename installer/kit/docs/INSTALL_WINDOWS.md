@@ -19,7 +19,7 @@ legal advice; `LICENSE` is the GPL itself.
 | Thing | Needed? | What the setup does |
 |---|---|---|
 | Arma 3 (`arma3_x64.exe`) | for the mod | looks for it (Bohemia registry key, Steam, every Steam library). Not found: you browse to the folder. Still none: the mod is skipped and the app can install it later (Install / update) |
-| Microsoft Edge (or Chrome) | for the app window | present on Windows 10/11. EEM opens its window with `msedge --app`; without Edge/Chrome it opens your default browser instead. **EEM does not use the WebView2 runtime**, so none is installed |
+| A browser, WebView2, Node | no | `EEM.exe` draws its own window; nothing else is installed |
 | Visual C++ runtime | no | `EEM_x64.dll`, `EEM.exe` and `eem-server.exe` import no VC++ runtime DLL, so no redistributable is installed |
 | Windows Firewall rule | only to host for other PCs | no setup adds one: the first time you host, Windows shows its own "Allow access" dialog (click Allow access). A tunnel needs no permission |
 | cloudflared | only for internet tunnels | optional, off by default: downloaded from Cloudflare's official GitHub release and checked against a SHA-256 pinned in the script |
@@ -74,7 +74,8 @@ What it does, in order:
 2. Finds Arma 3: the Bohemia registry key, then Steam's install path and every library listed in
    `steamapps\libraryfolders.vdf`. If nothing is found it asks for the folder (with `/Q` it fails).
 3. Copies `windows\mod\@EEM` to `<Arma 3>\@EEM` (replacing a previous EEM copy, only if it holds `mod.cpp`).
-4. Copies `EEM.exe`, `eem-server.exe`, `eem.ico`, `uninstall.bat` to the program folder.
+4. Copies `EEM.exe`, `eem-server.exe`, `cli\eem.exe`, `setup\cloudflared.json`, `eem.ico`, `uninstall.bat` to the
+   program folder, and removes what a 0.6 install left there (`runtime\`, `launcher\`, `eem-launcher.js`).
 5. Creates Start menu shortcuts (EEM Launcher, EEM Server, Uninstall) with the EEM icon.
 6. Registers a per-user Add/Remove Programs entry.
 

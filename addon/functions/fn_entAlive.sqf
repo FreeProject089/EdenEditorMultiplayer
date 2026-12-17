@@ -1,5 +1,6 @@
     // Is this a usable Eden entity of any shape (object, group, waypoint array,
     // marker string)? isNull throws on arrays and strings, so the type is tested first.
+    //   [entity] call EEM_fnc_entAlive  ->  bool
     // `param` rather than `params` so a nil argument (a failed create) reads as not alive.
     private _e = objNull;
     _e = _this param [0, objNull];

@@ -1,6 +1,8 @@
     // Frame-side watchdog of the launch intent, called by the pump (unscheduled, every frame).
+    //   call EEM_fnc_launchWatch  ->  true when it sent the request itself
     // Scheduled scripts can sit still in Eden while frames keep running (AGENTS.md §4.27), and
-    // the launch then waited for minutes. This notices it, says so, and sends the request itself.
+    // the launch then waited for minutes. After 8 s in Eden this says so; after 15 s, with the
+    // socket up and the right terrain, it sends the host or join request itself.
     if (!((uiNamespace getVariable ["EEM_intentPending", false]) isEqualTo true)) exitWith { false };
     if (isNull (findDisplay 313)) exitWith { uiNamespace setVariable ["EEM_lwEdenAt", -1]; false };
     private _stage = uiNamespace getVariable ["EEM_intentStage", ""];

@@ -1,3 +1,3 @@
 #!/bin/sh
-# EEM command line (needs Node.js >= 22.18). See docs/COMMANDS.md.
-exec node "$(cd "$(dirname "$0")" && pwd)/tools/eem.cjs" "$@"
+# EEM command line (the static Linux binary ./eem next to this file; nothing to install). See docs/COMMANDS.md.
+exec "$(cd "$(dirname "$0")" && pwd)/eem" "$@"

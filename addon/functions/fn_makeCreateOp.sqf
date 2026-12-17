@@ -1,3 +1,5 @@
+    // Builds the entity.create op for an entity just found in Eden (fn_captureDiff, autotests).
+    //   ["entity.create", record] call EEM_fnc_makeCreateOp  ->  op (HashMap)
     params ["_kind", "_rec"];
     // _rec: [uuid, hash, dump, entity, catIndex?]; dump: [pos, rot, class, name, desc, init, xAttrs?]
     private _uuid = _rec select 0;

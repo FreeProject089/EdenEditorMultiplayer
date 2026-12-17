@@ -2,7 +2,7 @@
 // Negative check for tools/version.test.mjs, run by hand and by check.bat.
 //
 // Breaks the version on purpose, proves the test notices, and puts it back. If
-// the restore fails half way the file is left on 0.1.9 and git status shows it.
+// the restore fails half way the file is left on 0.0.0-stale and git status shows it.
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');

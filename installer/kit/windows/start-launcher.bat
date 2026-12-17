@@ -1,5 +1,5 @@
 @echo off
-rem Opens the EEM launcher (http://127.0.0.1:8181).
+rem Opens the EEM app.
 cd /d "%~dp0"
 if exist "%~dp0EEM.exe" goto here
 start "" "%LOCALAPPDATA%\Programs\EEM\EEM.exe" %*

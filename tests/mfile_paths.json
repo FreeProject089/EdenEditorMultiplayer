@@ -1,5 +1,5 @@
 {
-  "$comment": "Mission file path vectors (docs/PROTOCOL.md 'Mission files'). Read by tests/mfiles.test.ts (server, validatePath) and extension/mfile_selftest.py (extension, mfile.check). Both must give the same verdict and the same error code.",
+  "$comment": "Mission file path vectors (docs/dev/protocol.md 'Mission files'). Read by tests/mfiles.test.ts (server, validatePath) and extension/mfile_selftest.py (extension, mfile.check). Both must give the same verdict and the same error code.",
   "valid": [
     "init.sqf",
     "initServer.sqf",

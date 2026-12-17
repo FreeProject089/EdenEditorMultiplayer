@@ -1,5 +1,5 @@
-    // The baseline dump of one uuid: [dump, kindIndex], or [] when unknown.
-    //   [uuid] call EEM_fnc_dumpOfUuid
+    // The baseline dump of one uuid, as stateDigest folds it.
+    //   [uuid] call EEM_fnc_dumpOfUuid  ->  [dump, kindIndex], or [] when unknown
     params ["_uuid"];
     // Direct lookup through the identity map; stateDigest calls this per entity, so
     // the full scan below is only a fallback for a uuid the map has forgotten

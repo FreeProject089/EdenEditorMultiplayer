@@ -1,5 +1,5 @@
     // Desync heal, step 1: ask the server for its per-entity digests (on sync.mismatch).
-    //   call EEM_fnc_healStart
+    //   call EEM_fnc_healStart  ->  true when a heal started
     // Flow:
     //   healStart      -> sync.digests {revision, offset, limit, attrs}
     //   healOnDigests  <- sync.digests.page {entries:[{id,d}], done}   (paged)

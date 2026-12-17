@@ -95,30 +95,24 @@ jobs:
 
       - name: Start the local instance (local target only)
         if: inputs.target != 'staging'
-        env:
-          NODE_MAJOR: '22'
         run: |
           set -euo pipefail
-          # TypeScript runs directly on Node >= 22.18 (native type stripping).
-          node --version
-          node -e 'const [a,b]=process.versions.node.split(".").map(Number); if(a<22||(a===22&&b<18)){console.error("need >=22.18");process.exit(1)}'
-          mkdir -p "$RUNNER_TEMP/eem-data"
-          # Dev data dir only; never a real one.
-          EEM_DATA="$RUNNER_TEMP/eem-data" \
-          node server/src/index.ts --port 8090 --data "$RUNNER_TEMP/eem-data" \
+          # What ships: the Rust server (server-rs, standard library only), release build, locked.
+          cargo --version
+          (cd server-rs && cargo build --release --locked --bin eem-server)
+          mkdir -p "$RUNNER_TEMP/eem-data" "$RUNNER_TEMP/eem-home"
+          # Dev data dir and home only; never a real one. The admin token is minted in EEM_HOME.
+          EEM_HOME="$RUNNER_TEMP/eem-home" \
+          server-rs/target/release/eem-server --port 8090 --bind 127.0.0.1 --data "$RUNNER_TEMP/eem-data" \
             > "$RUNNER_TEMP/server.log" 2>&1 &
           echo $! > "$RUNNER_TEMP/server.pid"
-          node launcher/src/index.ts --port 8181 --server http://127.0.0.1:8090 \
-            > "$RUNNER_TEMP/launcher.log" 2>&1 &
-          echo $! > "$RUNNER_TEMP/launcher.pid"
           for i in $(seq 1 40); do
             if curl -fsS http://127.0.0.1:8090/health >/dev/null 2>&1; then break; fi
             sleep 0.5
           done
           curl -fsS http://127.0.0.1:8090/health || { cat "$RUNNER_TEMP/server.log"; exit 1; }
           echo
-          curl -fsS http://127.0.0.1:8181/ >/dev/null || { cat "$RUNNER_TEMP/launcher.log"; exit 1; }
-          echo "launcher OK"
+          echo "server OK"
 
       - name: Read the versioned path list
         id: paths
@@ -169,7 +163,7 @@ jobs:
       - name: Stop the local instance
         if: always() && inputs.target != 'staging'
         run: |
-          for f in "$RUNNER_TEMP/server.pid" "$RUNNER_TEMP/launcher.pid"; do
+          for f in "$RUNNER_TEMP/server.pid"; do
             [ -f "$f" ] && kill "$(cat "$f")" 2>/dev/null || true
           done
           # Logs are evidence: keep them even on failure.

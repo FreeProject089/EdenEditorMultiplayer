@@ -1,0 +1,31 @@
+{
+  "id": "mp_object_scaler",
+  "name": "Multiplayer Object Scaler",
+  "version": "1.0.1",
+  "authors": [
+    "EEM contributors"
+  ],
+  "target": "PHEN_MP_ObjectScaler",
+  "workshopId": "3591015353",
+  "url": "https://steamcommunity.com/sharedfiles/filedetails/?id=3591015353",
+  "source": "https://github.com/FreeProject089/EdenEditorMultiplayer/tree/main/addons/mp_object_scaler",
+  "role": "content",
+  "minEem": "0.7.0",
+  "status": "supported",
+  "notes": {
+    "en": "The scale travels as a number and is set on every member's object, also in the first seconds after Eden opens, before the mod's own functions exist.",
+    "fr": "L'échelle voyage comme un nombre et elle est appliquée sur l'objet de chaque membre, y compris dans les premières secondes après l'ouverture d'Eden, avant que les fonctions du mod existent."
+  },
+  "read": [
+    {
+      "pbo": "PHEN_MP_objectScaler.pbo",
+      "file": "config.bin (Cfg3DEN Object attributes and their expressions, Extended_PreInit_EventHandlers), Bootstrap/XEH_preInit.sqf (ApplyScale, Rescale3DEN, ApplyAll3DEN at the end of the preInit)",
+      "version": "Workshop copy of 2026-12-09"
+    }
+  ],
+  "reviewed": [
+    "EEM_addon_mp_object_scaler_fnc_scale",
+    "PHEN_MP_ObjectScaler_fnc_ApplyScale",
+    "PHEN_MP_ObjectScaler_fnc_Rescale3DEN"
+  ]
+}

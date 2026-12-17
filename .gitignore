@@ -1,6 +1,6 @@
 node_modules/
-# Private signing keys must NEVER be committed. The public .bikey and the
-# generated .key DO belong in the repo. See docs/WORKSHOP.md.
+# Private signing keys must NEVER be committed. The public .bikey (keys/EEM.bikey) and the
+# generated .key DO belong in the repo. See docs/dev/release.md.
 *.pem
 *.biprivatekey
 tests/.tmp-data*/
@@ -8,12 +8,11 @@ bench/.tmp-load*/
 tests/.tmp-load*/
 tests/.tmp-debug*/
 tests/.tmp-cliff*/
-tests/.tmp-launcher*/
-server/data/
 data/
 !addon/data/
 !site/data/
-site/data/downloads.json
+# site/data/downloads.json is tracked: the published site has no dist/, and the download cards show only the files
+# that file (or dist/) knows for the version (tools/build_site_docs.cjs).
 server-8090.*
 *.log
 .DS_Store
@@ -42,23 +41,30 @@ deploy/.env
 admin.token
 eem-server.json
 
-# The Workshop folder assembled by tools/workshop.cjs (90 MB with the server exe)
-build/@EEM-workshop*/
-site/docs/*.html
-site/docs/search.json
+# Everything under build/ is generated: the packed mods (python tools/pack_pbo.py), the DLL
+# (extension\build.bat; the copy kept in git is prebuilt/EEM_x64.dll), the compatibility indexes
+# (node tools/gen_compat.cjs), the Workshop folders (tools/workshop.cjs) and every screenshot tool's
+# output. What used to hide in it and is not output lives elsewhere now: the public key in keys/,
+# the Workshop page texts in docs/workshop/.
+/build/
+# The docs site (python -m mkdocs build) and the old-address redirects (tools/build_site_docs.cjs)
+site/docs/
+site/_redirects
 site/releases.html
 site/credits.html
-
-# Tauri shell (app/): Rust build output, the staged sidecar/resources and the generated schemas
-app/target/
-app/stage/
-app/gen/
-app/Cargo.lock.bak
 
 # Local signing config (path to YOUR .biprivatekey, kept outside the repo): tools/sign_pbo.cjs
 tools/signing.local.json
 
-# Layered poster sources are rebuilt by theme/poster/mkpsd.py
+# Layered poster sources are rebuilt by tools/gen_poster.py (copies kept in assets/banner stay local)
 *.psd
-build/poster/
 __pycache__/
+
+# Rust build output. app-native/ and server-rs/ also carry their own .gitignore; these lines cover
+# every crate (eem-common has none) and the extra target dirs used to avoid a locked exe.
+eem-common/target/
+app-native/target*/
+server-rs/target*/
+# Scratch folders left by tests and benches (any name after .tmp-).
+tests/.tmp-*/
+bench/.tmp-*/

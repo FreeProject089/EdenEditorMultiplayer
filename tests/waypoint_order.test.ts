@@ -3,10 +3,10 @@
 // route of its group at which the author inserted it. The folded state keeps a dense rank per
 // group so a resync / restore recreates the route in the author's order. Additive: a create without
 // wpIndex appends; the digest is untouched (a client cannot read the order back
-// reliably, see docs/SYNC.md).
+// reliably, see docs/dev/sync.md).
 const assert = require('assert');
 import type { MakeOpOpts } from './helpers.ts';
-import type { Op, WsClientLike, WsMessage } from '../server/src/types.ts';
+import type { Op, WsClientLike, WsMessage } from './lib/types.ts';
 const { WsClient, makeOp, newEntId }: {
   WsClient: new () => WsClientLike;
   makeOp(opts: MakeOpOpts): Op;
@@ -15,8 +15,8 @@ const { WsClient, makeOp, newEntId }: {
 const { applyOpToState, foldOps }: {
   applyOpToState(s: unknown, op: Op): unknown;
   foldOps(ops: Op[]): any;
-} = require('../server/src/snapshots.ts');
-const { validateOp }: { validateOp(o: unknown): string | null } = require('../server/src/protocol.ts');
+} = require('./lib/model.ts');
+const { Verdicts }: { Verdicts: new (sid: string) => { open(p: number): Promise<{ verdict(o: Op): Promise<string | null>; close(): void }> } } = require('./lib/wire.ts');
 
 let rev = 0;
 function wp(id: string, group: string, wpIndex?: number): Op {
@@ -38,6 +38,9 @@ function route(state: any, group: string): string[] {
 }
 
 async function test(port: number): Promise<string> {
+  // Validity is the Rust server's answer, op by op: null is an ack, a string the code it refused with.
+  const V = await new Verdicts('sess_v_waypoint_order').open(port);
+  const validateOp = (o: Op): Promise<string | null> => V.verdict(o);
   // ---- fold: append, insert in the middle, insert at the head, delete, two groups ----
   rev = 0;
   const g1 = 'grp_a', g2 = 'grp_b';
@@ -65,10 +68,10 @@ async function test(port: number): Promise<string> {
   // ---- validation ----
   const base = (payload: Record<string, unknown>): Op => makeOp({ clientId: 'c', sessionId: 's', entityId: newEntId(), type: 'entity.create', payload, baseRevision: 0 } as MakeOpOpts);
   const ok = { kind: 'Waypoint', class: 'Move', position: [1, 2, 3], group: g1 };
-  assert.strictEqual(validateOp(base(Object.assign({ wpIndex: 3 }, ok))), null, 'an integer wpIndex is valid');
-  assert.strictEqual(validateOp(base(ok)), null, 'no wpIndex is valid (old clients)');
+  assert.strictEqual(await validateOp(base(Object.assign({ wpIndex: 3 }, ok))), null, 'an integer wpIndex is valid');
+  assert.strictEqual(await validateOp(base(ok)), null, 'no wpIndex is valid (old clients)');
   for (const bad of [-1, 1.5, 10000, '2', null, [1], { n: 1 }, NaN]) {
-    assert.strictEqual(validateOp(base(Object.assign({ wpIndex: bad }, ok))), 'op-bad-payload', 'wpIndex ' + JSON.stringify(bad) + ' is refused');
+    assert.strictEqual(await validateOp(base(Object.assign({ wpIndex: bad }, ok))), 'op-bad-payload', 'wpIndex ' + JSON.stringify(bad) + ' is refused');
   }
 
   // ---- through the real server: sync.full carries the route rank ----
@@ -91,6 +94,7 @@ async function test(port: number): Promise<string> {
   const ents = (full.state && full.state.entities) || {};
   assert.deepStrictEqual([ids[0], ids[2], ids[1]].map((i) => ents[i] && ents[i].wpIndex), [0, 1, 2], 'sync.full carries the route rank (a resync can rebuild the order)');
   ws.close();
+  V.close();
   return 'waypoint route order: fold insert/append/delete/two groups, wpIndex validation, sync.full carries the rank OK';
 }
 

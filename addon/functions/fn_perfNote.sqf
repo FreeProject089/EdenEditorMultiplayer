@@ -1,6 +1,8 @@
     // Timing lines for the RPT, to measure capture and apply cost on large missions.
     //   ["capture", seconds, entities] call EEM_fnc_perfNote;
     //   ["apply",   seconds, ops]      call EEM_fnc_perfNote;
+    //   ["restore", seconds, 0] call EEM_fnc_perfNote;   (fn_restoreSnapshot, the whole rebuild)
+    //   ["state",   seconds, 0] call EEM_fnc_perfNote;   (fn_dispatchMsg, queuing a join, resync or restore state)
     // Accumulates per kind and logs one line every EEM_perfEvery notes (default 20):
     //   [EEM-PERF] capture n=20 avgMs=41.3 maxMs=88.1 items=1012 backlog=0 debounce=0.25
     // "capture" is one whole captureDiff, items the baseline size; "apply" is one drainInbox
@@ -19,8 +21,15 @@
     _st set [_kind, _row];
     missionNamespace setVariable ["EEM_perf", _st];
     if (_kind == "capture") then { missionNamespace setVariable ["EEM_perfDiffLast", _sec]; };
+    // Per-minute spans for fn_perfFrame's summary ("[EEM] perf spans kind=n/avgMs/maxMs"): [n, sumMs, maxMs].
+    private _sp = uiNamespace getVariable ["EEM_perfSpans", createHashMap];
+    private _spr = _sp getOrDefault [_kind, [0, 0, 0]];
+    _spr set [0, (_spr select 0) + 1];
+    _spr set [1, (_spr select 1) + _ms];
+    if (_ms > (_spr select 2)) then { _spr set [2, _ms]; };
+    _sp set [_kind, _spr];
+    uiNamespace setVariable ["EEM_perfSpans", _sp];
     private _every = missionNamespace getVariable ["EEM_perfEvery", 20];
-    // Not yet EEM_perfEvery notes: accumulate only, the summary line comes later.
     if ((_row select 0) < _every) exitWith { true };
     private _n = _row select 0;
     private _avg = (round (((_row select 1) / _n) * 10)) / 10;

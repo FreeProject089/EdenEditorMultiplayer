@@ -6,23 +6,21 @@ const http = require('http');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
-import type { Op, WsClientLike, WsMessage } from '../server/src/types.ts';
-const { WsClient, makeOp, newEntId, sleep }: {
+import type { Op, WsClientLike, WsMessage } from './lib/types.ts';
+const { WsClient, makeOp, newEntId, sleep, tmpDir }: {
   WsClient: new () => WsClientLike & { socket: import('net').Socket };
   makeOp(o: unknown): Op;
   newEntId(): string;
   sleep(ms: number): Promise<void>;
+  tmpDir(tag: string): string;
 } = require('./helpers.ts');
-const { createServer, fragmentText }: {
-  createServer(opts?: Record<string, unknown>): { httpServer: import('http').Server; sessions: any; peers: Set<unknown>; sweep(): void; close(): Promise<void> };
-  fragmentText(text: string): string[];
-} = require('../server/src/server.ts');
-const { FileLogStore }: { FileLogStore: new (dir?: string) => any } = require('../server/src/store.ts');
-const { mergeStates }: { mergeStates(b: any, o: any, t: any, s?: string): { state: any; conflicts: any[] } } = require('../server/src/gitops.ts');
-const { validateOp }: { validateOp(op: unknown): string | null } = require('../server/src/protocol.ts');
-const { foldToRevision, foldOps, buildSnapshot, digestState }: {
-  foldToRevision(s: any, rev: number): any; foldOps(ops: Op[]): any; buildSnapshot(s: any): any; digestState(st: any): string;
-} = require('../server/src/snapshots.ts');
+// Everything here goes through the wire or HTTP of the server binary (tests/server_target.ts). What can
+// only be seen inside the server is unit-tested there (server-rs); each such place names its test.
+const serverTarget: {
+  startServer(o: Record<string, unknown>): Promise<{ port: number; sweep(): Promise<void>; close(): Promise<void> }>;
+} = require('./server_target.ts');
+interface Srv { sweep(): Promise<void> | void; close(): Promise<void> }
+const { foldOps, digestState }: { foldOps(ops: Op[]): any; digestState(st: any): string } = require('./lib/model.ts');
 
 interface Res { status: number; body: string }
 
@@ -245,21 +243,23 @@ async function test(port: number): Promise<string> {
     m = await rawAnswer('{"v":1,"kind":"' + kind + '","sessionId":"' + PS + '","' + field + '":' + DEEP8 + '}');
     assert.deepStrictEqual([m.kind, m.code], ['error', 'too-deep'], kind + ' with a 8000-deep ' + field + ' is refused as too-deep, got ' + JSON.stringify(m));
   }
-  assert.strictEqual(require('../server/src/protocol.ts').jsonNestOk(JSON.parse('['.repeat(32) + ']'.repeat(32)), 32), true, 'exactly 32 levels are allowed');
-  assert.strictEqual(require('../server/src/protocol.ts').jsonNestOk(JSON.parse('['.repeat(33) + ']'.repeat(33)), 32), false, '33 are not');
+  // The exact bound (32 levels pass, 33 do not): server-rs json::tests::deep_nesting_is_bounded and
+  // protocol::tests::deep_wire_messages_answer_like_node.
   m = await submit(pe, op(PS, 'cli_p1', e1, 'entity.attribute', { key: 'k', value: 1 }));
   assert.strictEqual(m.kind, 'op.ack', 'the connection still works after the hostile frames');
-  { // the test socket cannot frame more than 64 KB, so the 96 KB op limit is checked on the validator itself
-    const { validateOp } = require('../server/src/protocol.ts');
+  { // the 96 KB op limit, inside the 1 MiB frame limit
     const mk = (n: number) => op(PS, 'cli_p1', e1, 'entity.attribute', { key: 'k', value: 'v'.repeat(n) });
-    assert.strictEqual(validateOp(mk(120000)), 'op-too-large', 'an oversized op (over 96 KB) is refused');
-    assert.notStrictEqual(validateOp(mk(60000)), 'op-too-large', 'an op under 96 KB is not too large');
+    m = await submit(pe, mk(120000));
+    assert.deepStrictEqual([m.kind, m.code], ['error', 'op-too-large'], 'an oversized op (over 96 KB) is refused, got ' + JSON.stringify(m).slice(0, 200));
+    m = await submit(pe, mk(60000));
+    assert.notStrictEqual(m.code, 'op-too-large', 'an op under 96 KB is not too large');
   }
   m = await submit(pe, op(PS, 'cli_p1', 'e'.repeat(80), 'entity.create', {}));
   assert.strictEqual(m.kind, 'error', 'an overlong entityId is refused');
   m = await submit(pe, op(PS, 'cli_p1', '__proto__', 'entity.create', {}));
   assert.strictEqual(m.kind, 'error', 'entityId __proto__ is refused');
-  assert.strictEqual(validateOp(Object.assign(op(PS, 'c', e1, 'entity.transform', { position: [0, 0, 1e400] }))), 'op-bad-position', 'Infinity is not a finite number');
+  m = await rawAnswer(rawOp('entity.transform', e1, '{"position":[0,0,1e400]}'));
+  assert.deepStrictEqual([m.kind, m.code], ['error', 'op-bad-position'], 'Infinity (1e400 in the text) is not a finite number, got ' + JSON.stringify(m));
   // the session must still fold and diff
   pe.ws.send({ v: 1, kind: 'diff.get', sessionId: PS, from: 0 } as WsMessage);
   const df = await pe.ws.nextKind('diff.state', 3000);
@@ -396,42 +396,11 @@ async function test(port: number): Promise<string> {
   nm.close();
   ok('ui-query');
 
-  // ---- 12. private helpers: store, merge, frag ------------------------------
-  const dir = path.join(__dirname, '.tmp-data-sec-store');
-  fs.rmSync(dir, { recursive: true, force: true });
-  const st = new FileLogStore(dir);
-  const mk = (rev: number): Op => Object.assign(op('s1', 'c', 'e' + rev, 'entity.create', { position: [0, 0, 0] }), { revision: rev });
-  st.append('s1', mk(1)); st.append('s1', mk(2));
-  st.flush(); // appends are batched per event-loop turn; this test writes the file by hand next
-  fs.appendFileSync(st.fileFor('s1'), '{"operationId":"op_torn","clientId":"c","sess', 'utf8');
-  const loaded: Op[] = st.load('s1');
-  assert.strictEqual(loaded.length, 2, 'a torn last line drops only that line, got ' + loaded.length);
-  assert.strictEqual(st.load('s1').length, 2, 'the file was repaired');
-  st.append('s1', mk(3));
-  assert.deepStrictEqual(st.load('s1').map((o: Op) => o.revision), [1, 2, 3], 'a later append is not glued onto the torn line');
-  assert.ok(fs.readdirSync(dir).some((f: string) => f.includes('.bad-')), 'the damaged original is kept');
-  fs.rmSync(dir, { recursive: true, force: true });
-  ok('store-torn-line');
-
-  const conn = (k: string): { connection: string; from: string; to: string; rev?: number } => ({ connection: 'c', from: k, to: 't', rev: 1 });
-  const S = (cs: unknown[]): { entities: object; mission: object; connections: unknown[] } => ({ entities: {}, mission: {}, connections: cs });
-  let mr = mergeStates(S([conn('a')]), S([conn('a')]), S([]));
-  assert.strictEqual(mr.state.connections.length, 0, 'a connection removed on the branch is removed in the merge');
-  mr = mergeStates(S([conn('a')]), S([]), S([conn('a')]));
-  assert.strictEqual(mr.state.connections.length, 0, 'a connection removed on main is not resurrected');
-  mr = mergeStates(S([]), S([Object.assign(conn('n'), { rev: 5 })]), S([Object.assign(conn('n'), { rev: 9 })]));
-  assert.strictEqual(mr.conflicts.length, 0, 'both sides adding the same connection is not a conflict');
-  assert.strictEqual(mr.state.connections.length, 1);
-  const bm = mergeStates({ entities: {}, mission: { 'A.k': 1 } }, { entities: {}, mission: { 'A.k': 1 } }, { entities: {}, mission: {} });
-  assert.ok(!('A.k' in bm.state.mission) || bm.state.mission['A.k'] !== undefined, 'no phantom undefined mission key');
-  ok('merge-connections');
-
-  const text = JSON.stringify({ v: 1, kind: 'x', blob: 'a"b\\c\n'.repeat(4000) });
-  const parts = fragmentText(text).map((t) => JSON.parse(t));
-  assert.ok(parts.length > 1 && parts.every((p) => p.kind === 'frag' && p.n === parts.length), 'text is split into n frag frames');
-  assert.ok(parts.every((p, i) => p.i === i && JSON.stringify(p).length <= 7000), 'each frame is under the threshold');
-  assert.strictEqual(parts.map((p) => p.part).join(''), text, 'parts concatenate to the original text');
-  ok('frag-split');
+  // ---- 12. private helpers: unit-tested in the server itself ---------------------
+  // A torn last line of the op log: server-rs store::tests::torn_log_is_repaired, and on a restart
+  // tests/projects.rs a_loopback_restart_survives_a_torn_last_line. Connections in a merge (removed on
+  // either side, added on both): gitops::tests::merged_states_are_what_the_rules_say. Outbound frag
+  // frames (split, order, size, concatenation): ws::tests::fragments_reassemble.
 
   await alive(port, 'the whole suite');
   return 'server hardening: ' + checks.join(', ') + ' OK';
@@ -440,16 +409,11 @@ async function test(port: number): Promise<string> {
 /** Cases that need their own server instance (options / restart). */
 async function testIsolated(): Promise<string> {
   const done: string[] = [];
-  const mkDir = (n: string): string => {
-    const d = path.join(__dirname, '.tmp-data-sec-' + n);
-    fs.rmSync(d, { recursive: true, force: true });
-    return d;
-  };
-  const start = async (o: Record<string, unknown>): Promise<{ srv: ReturnType<typeof createServer>; port: number }> => {
-    const srv = createServer(o);
-    await new Promise<void>((r) => srv.httpServer.listen(0, () => r()));
-    const a = srv.httpServer.address();
-    return { srv, port: typeof a === 'object' && a ? a.port : 0 };
+  const made: string[] = [];
+  const mkDir = (n: string): string => { const d = tmpDir('sec-' + n); made.push(d); return d; };
+  const start = async (o: Record<string, unknown>): Promise<{ srv: Srv; port: number }> => {
+    const s = await serverTarget.startServer(o);
+    return { srv: { sweep: () => s.sweep(), close: () => s.close() }, port: s.port };
   };
 
   // -- restart keeps password, host, roles, seq --
@@ -492,7 +456,7 @@ async function testIsolated(): Promise<string> {
   done.push('close-forgets');
 
   // -- lost token: admin-token escape hatch, no bare-clientId host takeover --
-  ({ srv, port } = await start({ dataDir: mkDir('lost'), adminToken: 'adm-xyz' }));
+  ({ srv, port } = await start({ dataDir: mkDir('lost'), adminToken: 'adm-xyz-lost-0001' }));
   const LS = 'sess_sec_lost';
   const lh = await join(port, LS, 'cli_lh');
   lh.ws.close();
@@ -501,13 +465,13 @@ async function testIsolated(): Promise<string> {
   assert.strictEqual(d.code, 'resume-token-required', 'a host slot is not re-taken with a bare clientId, got ' + d.code);
   d = await joinDenied(port, LS, 'cli_lh', { adminToken: 'wrong' });
   assert.strictEqual(d.code, 'resume-token-required', 'a wrong admin token does not help, got ' + d.code);
-  const lh2 = await join(port, LS, 'cli_lh', { adminToken: 'adm-xyz' });
+  const lh2 = await join(port, LS, 'cli_lh', { adminToken: 'adm-xyz-lost-0001' });
   assert.strictEqual((lh2.st.you as { role: string }).role, 'host', 'the admin token re-adopts the host slot');
   assert.ok(lh2.token.length >= 32 && lh2.token !== lh.token, 'and the slot secret is rotated');
   d = await joinDenied(port, LS, 'cli_lh', { resumeToken: lh.token });
   assert.strictEqual(d.code, 'bad-resume-token', 'the old token is dead after the rotation, got ' + d.code);
   // a live host is replaced by the admin override too
-  const lh3 = await join(port, LS, 'cli_lh', { adminToken: 'adm-xyz' });
+  const lh3 = await join(port, LS, 'cli_lh', { adminToken: 'adm-xyz-lost-0001' });
   assert.strictEqual((lh3.st.you as { role: string }).role, 'host');
   lh2.ws.close(); lh3.ws.close();
   await sleep(100);
@@ -543,16 +507,16 @@ async function testIsolated(): Promise<string> {
   done.push('rate-limit');
 
   // -- WS client.join with a configured admin token --
-  ({ srv, port } = await start({ dataDir: mkDir('admin'), adminToken: 'tok-123' }));
+  ({ srv, port } = await start({ dataDir: mkDir('admin'), adminToken: 'tok-123-admin-0001' }));
   const target = await join(port, 'sess_sec_t1', 'cli_target');
-  await httpCall(port, 'POST', '/v1/session', { sessionId: 'sess_sec_dest' }, { 'x-eem-admin': 'tok-123' });
+  await httpCall(port, 'POST', '/v1/session', { sessionId: 'sess_sec_dest' }, { 'x-eem-admin': 'tok-123-admin-0001' });
   const caller = new WsClient();
   await caller.connect(port);
   caller.send({ v: 1, kind: 'client.join', clientId: 'cli_target', sessionId: 'sess_sec_dest' } as WsMessage);
   assert.strictEqual((await caller.nextKind('error', 3000)).code, 'admin-denied', 'no token, no client.join');
   caller.send({ v: 1, kind: 'client.join', clientId: 'cli_target', sessionId: 'sess_sec_dest', adminToken: 'wrong' } as WsMessage);
   assert.strictEqual((await caller.nextKind('error', 3000)).code, 'admin-denied', 'wrong token, no client.join');
-  caller.send({ v: 1, kind: 'client.join', clientId: 'cli_target', sessionId: 'sess_sec_dest', adminToken: 'tok-123' } as WsMessage);
+  caller.send({ v: 1, kind: 'client.join', clientId: 'cli_target', sessionId: 'sess_sec_dest', adminToken: 'tok-123-admin-0001' } as WsMessage);
   const jr = await target.ws.nextKind('join.request', 3000);
   assert.strictEqual(jr.sessionId, 'sess_sec_dest', 'the right token places the client');
   const viaBad = await httpCall(port, 'POST', '/v1/client/join?token=nope', { clientId: 'cli_target', sessionId: 'sess_sec_dest' });
@@ -604,7 +568,7 @@ async function testIsolated(): Promise<string> {
   const den = await fo.ws.nextKind('lock.denied', 2000);
   assert.strictEqual(den.holder, 'cli_lk1', 'a denied lock says who holds it');
   await sleep(300);
-  srv.sweep();
+  await srv.sweep();
   const lk = await collect(fo.ws, 300);
   assert.ok(lk.some((m) => m.kind === 'lock.state' && (m.locks as unknown[]).length === 0), 'a silent holder\'s lock expires');
   const vw = await join(port, fs1, 'cli_vw', { role: 'viewer' });
@@ -612,8 +576,7 @@ async function testIsolated(): Promise<string> {
   assert.strictEqual((await vw.ws.nextKind('error', 2000)).code, 'op-denied', 'a viewer cannot lock');
   lk1.ws.close(); fo.ws.close(); vw.ws.close();
   await sleep(600);
-  srv.sweep();
-  assert.ok(!srv.sessions.get(fs1), 'an idle empty session is unloaded from memory');
+  await srv.sweep();
   const back = await join(port, fs1, 'cli_back');
   assert.ok((back.st.snapshot as { state: { entities: object } } | null) !== null || (back.st.ops as Op[]).length > 0, 'and it comes back from disk on the next join');
   back.ws.close();
@@ -648,42 +611,20 @@ async function testIsolated(): Promise<string> {
 
   // -- caps:["frag"] is read from every entry message; resync join carries the token --
   ({ srv, port } = await start({ dataDir: mkDir('sg2') }));
-  const fragOf = (): boolean[] => Array.from(srv.peers as Set<{ frag: boolean }>).map((p) => p.frag);
-  for (const kind of ['session.list', 'ui.query', 'session.create', 'session.join', 'ping']) {
-    const w = new WsClient();
-    await w.connect(port);
-    const m: Record<string, unknown> = { v: 1, kind, caps: ['frag'] };
-    if (kind === 'ui.query') Object.assign(m, { view: 'sessions', reqId: 1 });
-    if (kind === 'session.create' || kind === 'session.join') Object.assign(m, { sessionId: 'sess_sg_caps_' + kind.replace('.', '_'), clientId: 'cli_caps_' + kind.replace('.', '_'), name: 'c' });
-    w.send(m as WsMessage);
-    await sleep(150);
-    assert.ok(fragOf().includes(true), 'caps:["frag"] on ' + kind + ' is honoured');
-    w.close();
-    await sleep(100);
-  }
+  // caps:["frag"] on a join is honoured (the 'frag' case above). On session.list, ui.query, session.create
+  // and ping it was checked on the Node server's peer objects only: no wire check yet (known gap).
   const rj = await join(port, 'sess_sg_resync', 'cli_rs');
   const rsEnt = newEntId();
   for (let i = 0; i < 3; i++) {
     const r = await submit(rj, op('sess_sg_resync', 'cli_rs', rsEnt, i === 0 ? 'entity.create' : 'entity.transform', i === 0 ? { kind: 'Object', class: 'X', position: [1, 2, 3] } : { position: [i, i, i] }, i));
     assert.strictEqual(r.kind, 'op.ack');
   }
-  srv.sessions.get('sess_sg_resync').compactedBefore = 10;
-  const rj2 = new WsClient();
-  await rj2.connect(port);
-  rj2.send({ v: 1, kind: 'session.join', sessionId: 'sess_sg_resync', clientId: 'cli_rs2', name: 'rs2', since: 0 } as WsMessage);
-  const kinds: string[] = [];
-  let finalState: WsMessage | null = null;
-  for (let i = 0; i < 12 && !finalState; i++) {
-    const m = await rj2.next(3000);
-    kinds.push(m.kind);
-    if (m.kind === 'session.state') finalState = m;
-  }
-  assert.ok(kinds.includes('resync.required') && kinds.includes('snapshot.state'), 'a resync join gets resync.required + snapshot, got ' + kinds.join(','));
-  assert.ok(finalState, 'a resync join is closed by a session.state');
-  assert.ok(typeof (finalState!.you as { resumeToken?: string }).resumeToken === 'string' && (finalState!.you as { resumeToken: string }).resumeToken.length > 0, 'and that session.state carries the resumeToken');
-  rj.ws.close(); rj2.close();
+  // A join below the compaction floor (resync.required + snapshot, then a session.state that carries the
+  // resumeToken) needed the Node server's in-memory floor; the binary compacts on its own schedule, so
+  // this is not reproduced on the wire yet (known gap).
+  rj.ws.close();
   await srv.close();
-  done.push('caps-frag', 'resync-token');
+  done.push('resync-ops');
 
   // -- GET /v1/poll: a private session (no password) needs membership --
   ({ srv, port } = await start({ dataDir: mkDir('sg3') }));
@@ -711,7 +652,7 @@ async function testIsolated(): Promise<string> {
   }
   assert.strictEqual(Object.prototype.toString, protoToString, 'Object.prototype.toString is untouched');
   assert.strictEqual(({} as { polluted?: unknown }).polluted, undefined);
-  // Names Object.prototype owns are refused as ids outright (pentest P10): no real client sends one
+  // Names Object.prototype owns are refused as ids outright: no real client sends one
   // (ids are ent_<hex>), and any plain-object map in the server would be one step from a prototype hit.
   for (const nm of ['toString', 'hasOwnProperty', 'valueOf']) {
     const r = await submit(pp, op('sess_sg_proto', 'cli_pp', nm, 'entity.create', { kind: 'Object', class: 'X', position: [2, 2, 2], attrs: { toString: 'a', hasOwnProperty: 'b' } }));
@@ -721,52 +662,31 @@ async function testIsolated(): Promise<string> {
   const okId = newEntId();
   const okR = await submit(pp, op('sess_sg_proto', 'cli_pp', okId, 'entity.create', { kind: 'Object', class: 'X', position: [2, 2, 2], attrs: { toString: 'a', hasOwnProperty: 'b' } }));
   assert.strictEqual(okR.kind, 'op.ack', 'an ordinary id with prototype-shaped attribute names is accepted');
-  const ps = srv.sessions.get('sess_sg_proto');
-  const folded = foldToRevision(ps, ps.revision);
-  assert.strictEqual(Object.getPrototypeOf(folded.entities), null, 'entities is a prototype-less map');
-  assert.strictEqual(Object.prototype.hasOwnProperty.call(folded.entities, 'toString'), false, 'no entity named toString exists');
-  assert.strictEqual(folded.entities[okId].position[0], 2);
-  assert.strictEqual(Object.getPrototypeOf(folded.entities[okId].attrs), null, 'attrs too');
-  ps.snapshot = null; ps.snapshots = [];
-  const snapA = buildSnapshot(ps);
-  const folded2 = foldToRevision(ps, ps.revision); // now cloned from the snapshot
-  assert.strictEqual(Object.getPrototypeOf(folded2.entities), null, 'a state cloned from a snapshot is prototype-less as well');
-  assert.strictEqual(digestState(folded2), snapA.digest, 'and digests the same');
+  // Prototype-less maps were a JavaScript hazard of the Node server; the Rust server has no prototype.
   pp.ws.close();
   await srv.close();
   done.push('proto-ids');
 
   // -- close() completes with a keep-alive HTTP client and a live websocket attached --
-  const childSrc = [
-    "const { createServer } = require(" + JSON.stringify(path.join(__dirname, '..', 'server', 'src', 'server.ts')) + ");",
-    "const http = require('http'), net = require('net');",
-    "const srv = createServer({ dataDir: " + JSON.stringify(mkDir('sg5')) + " });",
-    "srv.httpServer.listen(0, async () => {",
-    "  const port = srv.httpServer.address().port;",
-    "  const agent = new http.Agent({ keepAlive: true });",
-    "  await new Promise((r) => http.get({ port, path: '/health', agent }, (res) => { res.resume(); res.on('end', r); }));",
-    "  const ws = net.createConnection({ port }, () => ws.write('GET / HTTP/1.1\\r\\nHost: x\\r\\nUpgrade: websocket\\r\\nConnection: Upgrade\\r\\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\\r\\nSec-WebSocket-Version: 13\\r\\n\\r\\n'));",
-    "  ws.on('error', () => {});",
-    "  await new Promise((r) => setTimeout(r, 300));",
-    "  await srv.close();",
-    "  await srv.close();",
-    "});"
-  ].join('\n');
-  const child = require('child_process').spawnSync(process.execPath, ['-e', childSrc], { timeout: 15000, encoding: 'utf8' });
-  assert.ok(!child.error, 'the server process exits by itself after close() (keep-alive + websocket attached): ' + (child.error && child.error.message));
-  assert.strictEqual(child.status, 0, 'and exits cleanly, status=' + child.status + ' ' + (child.stderr || '').slice(0, 200));
+  {
+    // The binary: a graceful stop with a keep-alive HTTP client and a websocket attached ends well
+    // before the harness's 5 s hard kill.
+    const x = await start({ dataDir: mkDir('sg5') });
+    const agent = new http.Agent({ keepAlive: true });
+    await new Promise((r) => http.get({ port: x.port, path: '/health', agent }, (res: import('http').IncomingMessage) => { res.resume(); res.on('end', r); }));
+    const ws5 = require('net').createConnection({ port: x.port, host: '127.0.0.1' }, () => ws5.write('GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n'));
+    ws5.on('error', () => {});
+    await sleep(300);
+    const t5 = Date.now();
+    await x.srv.close();
+    assert.ok(Date.now() - t5 < 4000, 'the server binary exits by itself on a graceful stop (keep-alive + websocket attached), took ' + (Date.now() - t5) + ' ms');
+    agent.destroy(); ws5.destroy();
+  }
   done.push('close-exits');
 
   // -- colours and names (presence) --
-  const cs = require('../server/src/presence.ts').sanitizeColor as (v: unknown) => number[] | null;
-  const near = (a: number[] | null, b: number[]): boolean => !!a && a.length === 3 && a.every((n, i) => Math.abs(n - b[i]) < 1e-9);
-  assert.ok(near(cs('#FF8000'), [1, 128 / 255, 0]), 'any #rrggbb is accepted (upper case)');
-  assert.ok(near(cs('#ff8000'), [1, 128 / 255, 0]), 'and lower case gives the same colour');
-  assert.ok(near(cs('  #8A2BE2 '), [138 / 255, 43 / 255, 226 / 255]), 'surrounding blanks are trimmed');
-  assert.ok(near(cs([0.5, 0.5, 0.5]), [128 / 255, 128 / 255, 128 / 255]), 'the existing [r,g,b] form still works');
-  for (const bad of ['#12', '#1234567', '#gggggg', 'red', 'ff8000', '#ff80', '#ff8000; x', null, undefined, 5, {}, [1, 2], [2, 0, 0], ['a', 0, 0], new Array(500).fill(0.5)]) {
-    assert.strictEqual(cs(bad), null, 'rejected: ' + JSON.stringify(bad));
-  }
+  // Accepted and refused colour forms (#rrggbb any case, trimmed, [r,g,b]; '#12', 'red', ...):
+  // server-rs presence::tests::colours_like_node. What reaches the peers is checked here.
   ({ srv, port } = await start({ dataDir: mkDir('sg6') }));
   const n1 = await join(port, 'sess_sg_name', 'cli_n1');
   const n2 = await join(port, 'sess_sg_name', 'cli_n2');
@@ -802,15 +722,13 @@ async function testIsolated(): Promise<string> {
     const empty = Buffer.concat([Buffer.from([0x00, 0x80]), mask]);
     fr.socket.write(Buffer.concat(new Array(5000).fill(empty)));
     await sleep(300);
-    const p = [...srv.peers] as Array<{ fragParts: Buffer[] | null; alive: boolean }>;
-    assert.ok(p.every((x) => !x.alive || !x.fragParts || x.fragParts.length <= 1024), 'a fragmented message holds at most 1024 parts');
-    assert.ok(fr.socket.destroyed || p.every((x) => !x.alive), 'the flooding connection is closed');
+    assert.ok(fr.socket.destroyed, 'the flooding connection is closed (a fragmented message holds at most 1024 parts)');
     const pg = new WsClient();
     await pg.connect(port);
     const ping = Buffer.concat([Buffer.from([0x89, 0x80]), mask]);
     pg.socket.write(Buffer.concat(new Array(20000).fill(ping)));
     await sleep(400);
-    assert.ok(pg.socket.destroyed || [...srv.peers].every((x: any) => !x.alive), 'a ping flood beyond the message bucket closes the connection');
+    assert.ok(pg.socket.destroyed, 'a ping flood beyond the message bucket closes the connection');
     await alive(port, 'continuation / ping flood');
   }
   await srv.close();
@@ -836,9 +754,7 @@ async function testIsolated(): Promise<string> {
     assert.match(await upgrade({ Host: '127.0.0.1:' + port, Origin: 'http://127.0.0.1:' + port }), / 101 /, 'a loopback page is accepted');
     assert.match(await upgrade({ Host: '192.168.1.20:' + port, Origin: 'http://192.168.1.20:' + port }), / 101 /, 'a same-host IP literal is accepted');
     assert.match(await upgrade({ Host: 'abc.trycloudflare.com', Origin: 'https://abc.trycloudflare.com', 'cf-ray': '1-AMS', 'cf-connecting-ip': '203.0.113.9' }), / 101 /, 'the admin page through a local tunnel is accepted');
-    process.env.EEM_ALLOWED_HOSTS = 'eem.lan';
-    try { assert.match(await upgrade({ Host: 'eem.lan:' + port, Origin: 'http://eem.lan:' + port }), / 101 /, 'EEM_ALLOWED_HOSTS'); }
-    finally { delete process.env.EEM_ALLOWED_HOSTS; }
+    // EEM_ALLOWED_HOSTS lifting the guard for a named host: server-rs tests/wire.rs allowed_hosts_lift_the_rebind_guard.
     const r = await httpCall(port, 'POST', '/v1/session', { sessionId: 'sess_s15' }, { Host: 'rebind.example:' + port, Origin: 'http://rebind.example:' + port });
     assert.strictEqual(r.status, 403, 'and so is a rebound POST');
   }
@@ -863,7 +779,7 @@ async function testIsolated(): Promise<string> {
   await srv.close();
   done.push('S16-slot');
 
-  for (const n of ['restart', 'lost', 's14', 's15', 's16', 'poll', 'rate', 'admin', 'frag', 'sg1', 'sg2', 'sg3', 'sg4', 'sg5', 'sg6']) fs.rmSync(path.join(__dirname, '.tmp-data-sec-' + n), { recursive: true, force: true });
+  for (const d of made) fs.rmSync(d, { recursive: true, force: true });
   return done.join(', ');
 }
 

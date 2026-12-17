@@ -3,9 +3,10 @@
         [(["msg.alreadyConnected"] call EEM_fnc_tr), 0] call EEM_fnc_menuSay;
     };
     // An empty session id means listen mode; "default" is not a real session.
-    private _url = missionNamespace getVariable ["EEM_menuUrl", ""];
-    if (!(_url isEqualType "")) then { _url = ""; };
-    if (_url == "") then { _url = [] call EEM_fnc_serverUrl; };
+    // The address order of fn_serverUrl, never a cached EEM_menuUrl first: a URL cached from a
+    // launch order that failed kept winning over the address the person then chose (2026-12-14).
+    private _url = [] call EEM_fnc_serverUrl;
+    missionNamespace setVariable ["EEM_menuUrl", _url];
     private _sid = missionNamespace getVariable ["EEM_menuSession", ""];
     if (!(_sid isEqualType "")) then { _sid = ""; };
     private _cid = call EEM_fnc_clientId;

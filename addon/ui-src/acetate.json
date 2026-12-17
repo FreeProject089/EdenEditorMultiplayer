@@ -1,12 +1,12 @@
 {
   "$comment": [
-    "ACETATE, dark variant, for the in-game panel. Warm green-black table,",
-    "map-paper sheets, amber for the primary action and for live, stamp red for",
-    "destructive and errors, cyanotype blue for information, pencil green for ok.",
-    "If theme/tokens.json gains an 'acetate' group, tools/gen_panel.cjs merges it",
-    "over these values so the identity has one owner. Values must be #rrggbb:",
-    "every tint below is an opaque pre-blend of a brand colour over the surface it",
-    "sits on (no alpha in the panel, so no colour-mix and no rgba literal)."
+    "ACETATE, dark variant. Warm green-black table, map-paper sheets, amber for the",
+    "primary action and for live, stamp red for destructive and errors, cyanotype",
+    "blue for information, pencil green for ok. It was the palette of the in-game web",
+    "panel (retired in 0.7.0); it stays because tools/gen_dock.cjs takes the Eden",
+    "dock's derived twins (amberHi, amberDim, ...) from it and tools/theme.test.mjs",
+    "checks the dock's colours against it. Values must be #rrggbb: every tint below",
+    "is an opaque pre-blend of a brand colour over the surface it sits on."
   ],
   "table": "#12140f", "table2": "#191c14", "table3": "#21251b",
   "line": "#2c3226", "lineHi": "#3d4534",

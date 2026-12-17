@@ -60,41 +60,37 @@ set ARMA_DIR=C:\Program Files (x86)\Steam\steamapps\common\Arma 3
 if not "%EEM_ARMA_DIR%"=="" set ARMA_DIR=%EEM_ARMA_DIR%
 
 if not exist "!ARMA_DIR!" (
-  echo   ATTENTION : dossier Arma introuvable
+  echo   WARNING: Arma folder not found
   echo     !ARMA_DIR!
-  echo   Definissez EEM_ARMA_DIR, par exemple :
+  echo   Set EEM_ARMA_DIR, for example:
   echo     set EEM_ARMA_DIR=D:\SteamLibrary\steamapps\common\Arma 3
-  echo   Le build continuera, mais rien ne sera installe.
+  echo   The build goes on, but nothing will be installed.
   echo.
 )
 
 if "%DO_CLEAN%"=="1" (
-  echo   --clean : suppression de build\
+  echo   --clean: removing build\
   if exist build rmdir /s /q build
 )
 
-echo [1/3] regeneration des fichiers derives
+echo [1/3] regenerating the derived files
 node tools\gen_theme.cjs
 if errorlevel 1 set FAILED=1
 node tools\gen_i18n.cjs
 if errorlevel 1 set FAILED=1
-REM The in-Eden panel (addon\ui\panel.html) is generated from addon\ui-src; a
-REM stale one would be packed into the PBO without any message.
-node tools\gen_panel.cjs
-if errorlevel 1 set FAILED=1
 
 echo.
-echo [2/3] build + install de @EEM
+echo [2/3] build + install @EEM
 python tools\pack_pbo.py --install
 if errorlevel 1 set FAILED=1
 
 echo.
-echo [3/3] build + install de @EEM-TEST
+echo [3/3] build + install @EEM-TEST
 if "%DO_TEST%"=="1" (
   python tools\pack_pbo.py --force-autotest --install
   if errorlevel 1 set FAILED=1
 ) else (
-  echo   ignore ^(passez --test pour l'autotest^)
+  echo   skipped ^(pass --test for the autotest build^)
 )
 
 REM ------------------------------------------------------------------ verify
@@ -104,24 +100,24 @@ REM installed" on a run where the install had just printed a byte count - a
 REM check that cries wolf gets ignored, which is worse than no check.
 REM %%~zF is the size in bytes: no parsing, no locale, no findstr.
 echo.
-echo   verification : le fichier installe correspond-il au build ?
+echo   check: does the installed file match the build?
 set BUILT=0
 set INSTALLED=0
 if exist "build\@EEM\addons\eem.pbo" for %%F in ("build\@EEM\addons\eem.pbo") do set BUILT=%%~zF
 if exist "!ARMA_DIR!\@EEM\addons\eem.pbo" for %%F in ("!ARMA_DIR!\@EEM\addons\eem.pbo") do set INSTALLED=%%~zF
 
 if "!BUILT!"=="0" (
-  echo   ECHEC - build\@EEM\addons\eem.pbo introuvable
+  echo   FAILED - build\@EEM\addons\eem.pbo not found
   set FAILED=1
 ) else if "!INSTALLED!"=="0" (
-  echo   ECHEC - rien d installe, voir le message du packer
+  echo   FAILED - nothing installed, see the packer message above
   set FAILED=1
 ) else if "!BUILT!"=="!INSTALLED!" (
-  echo   OK  -  build et installation concordent ^(!BUILT! octets^)
+  echo   OK  -  build and install match ^(!BUILT! bytes^)
 ) else (
-  echo   ECHEC - build=!BUILT! octets, installe=!INSTALLED! octets
-  echo           Arma chargerait une version differente de celle que vous venez
-  echo           de compiler. C'est exactement ce que --install evite.
+  echo   FAILED - build=!BUILT! bytes, installed=!INSTALLED! bytes
+  echo           Arma would load a different version from the one you just
+  echo           built. That is exactly what --install is there to prevent.
   set FAILED=1
 )
 
@@ -132,18 +128,18 @@ set DLL_I=0
 if exist "build\@EEM\EEM_x64.dll" for %%F in ("build\@EEM\EEM_x64.dll") do set DLL_B=%%~zF
 if exist "!ARMA_DIR!\@EEM\EEM_x64.dll" for %%F in ("!ARMA_DIR!\@EEM\EEM_x64.dll") do set DLL_I=%%~zF
 if "!DLL_B!"=="0" (
-  echo   ECHEC - build\@EEM\EEM_x64.dll introuvable : compilez extension\ puis relancez
+  echo   FAILED - build\@EEM\EEM_x64.dll not found: build extension\ ^(or keep prebuilt\^), then run this again
   set FAILED=1
 ) else if "!DLL_I!"=="0" (
-  echo   ECHEC - EEM_x64.dll n'est pas installe dans @EEM
+  echo   FAILED - EEM_x64.dll is not installed in @EEM
   set FAILED=1
 ) else if "!DLL_B!"=="!DLL_I!" (
-  echo   OK  -  extension EEM_x64.dll installee dans @EEM ^(!DLL_B! octets^)
+  echo   OK  -  extension EEM_x64.dll installed in @EEM ^(!DLL_B! bytes^)
 ) else (
-  echo   ECHEC - EEM_x64.dll build=!DLL_B! octets, installe=!DLL_I! octets
+  echo   FAILED - EEM_x64.dll build=!DLL_B! bytes, installed=!DLL_I! bytes
   set FAILED=1
 )
-if exist "!ARMA_DIR!\EEM_x64.dll" echo   ATTENTION : EEM_x64.dll perime a la racine du jeu : il peut masquer celui du mod, supprimez-le a la main ^(non touche^)
+if exist "!ARMA_DIR!\EEM_x64.dll" echo   WARNING: a stale EEM_x64.dll sits in the game root and may shadow the mod's copy: delete it by hand ^(left untouched^)
 
 REM ------------------------------------------------------------------- launch
 REM Arma needs the -mod parameter to load a mod at all, and it needs the mod to
@@ -153,33 +149,32 @@ REM launcher does it. Getting this wrong produces a run with no addon loaded and
 REM no error: the RPT has no EEM line in it.
 if "!DO_RUN!"=="1" (
   echo.
-  echo   lancement d Arma avec @EEM-TEST
-  if "!DO_TEST!"=="0" echo   ATTENTION : --run sans --test, l autotest ne sera pas arme.
+  echo   starting Arma with @EEM-TEST
+  if "!DO_TEST!"=="0" echo   WARNING: --run without --test, the autotest will not be armed.
   set EXE=!ARMA_DIR!\arma3_x64.exe
   if not exist "!EXE!" set EXE=!ARMA_DIR!\arma3.exe
   if not exist "!EXE!" (
-    echo   ECHEC - arma3_x64.exe introuvable sous !ARMA_DIR!
+    echo   FAILED - arma3_x64.exe not found under !ARMA_DIR!
     set FAILED=1
   ) else (
     REM -editor + -world=empty go straight into 3DEN (no menu, island or world
     REM composition screen to click through: commit aeec4c7). -noSplash and
     REM -skipIntro save the load screens. -noLogs is NOT passed: the RPT is where
-    REM the DONE line is written. This is the same flag set the launcher's Play
-    REM button uses (launcher DEFAULT_PLAY_FLAGS).
+    REM the DONE line is written. tools\test_game.bat passes the same set.
     start "" "!EXE!" -mod=@EEM-TEST -noSplash -skipIntro -world=empty -editor -noPause -noPauseAudio -window -showScriptErrors
-    echo   OK  - lance. Le DONE se lit dans le RPT, pas dans cette fenetre.
-    echo   Pour attendre le verdict et obtenir un code de sortie : tools\test_game.bat
+    echo   OK  - started. The DONE line is in the RPT, not in this window.
+    echo   To wait for the verdict and get an exit code: tools\test_game.bat
   )
 )
 
 echo.
 echo ============================================================================
 if "%FAILED%"=="0" (
-  echo   Pour tester dans le jeu : tools\build.bat --test --run
-  echo   Dans le RPT, cherchez   DONE pass=^<n^> fail=^<n^> skip=^<n^>
-  echo   Une ligne DONE sans "Error" : c'est le seul "ca marche" valable.
+  echo   To test in the game: tools\build.bat --test --run
+  echo   In the RPT, look for   DONE pass=^<n^> fail=^<n^> skip=^<n^>
+  echo   A DONE line with no "Error" is the only "it works" that counts.
 ) else (
-  echo   REFUS - une etape a echoue ^(voir ci-dessus^)
+  echo   REFUSED - a step failed ^(see above^)
 )
 echo ============================================================================
 echo.

@@ -1,5 +1,6 @@
-    // Desync heal, last step: delete what the server does not have, then report.
-    //   call EEM_fnc_healFinish
+    // Desync heal, last entity step: delete what the server does not have, report, then hand over
+    // to the link step (fn_healLinks).
+    //   call EEM_fnc_healFinish  ->  true
     // healOnDigests already kept entities with a pending own op out of the list.
     // Deletes go through applySingle, so history and identity maps stay coherent.
     private _st = missionNamespace getVariable ["EEM_heal", createHashMap];
@@ -28,4 +29,7 @@
         _txt = ["msg.healDone", _total] call EEM_fnc_tr;
         [_txt, 0] call EEM_fnc_menuSay;
     };
+    // Then the links, last: a link needs both its ends, and the repairs above may have brought
+    // them. fn_healLinks logs why it does or does not walk them.
+    ["start"] call EEM_fnc_healLinks;
     true

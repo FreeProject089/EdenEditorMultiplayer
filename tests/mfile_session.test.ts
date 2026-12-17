@@ -8,10 +8,10 @@ const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 const nodeCrypto = require('crypto');
-import type { WsClientLike, WsMessage } from '../server/src/types.ts';
+import type { WsClientLike, WsMessage } from './lib/types.ts';
 const { WsClient, makeOp, newEntId, sleep }: {
   WsClient: new () => WsClientLike;
-  makeOp(opts: import('./helpers.ts').MakeOpOpts): import('../server/src/types.ts').Op;
+  makeOp(opts: import('./helpers.ts').MakeOpOpts): import('./lib/types.ts').Op;
   newEntId(): string;
   sleep(ms: number): Promise<void>;
 } = require('./helpers.ts');
@@ -84,9 +84,9 @@ async function test(port: number): Promise<string> {
   const host = await open(port);
   host.send({ v: 1, kind: 'session.create', sessionId: SID, clientId: 'mf_host', name: 'Alice', caps: ['frag', 'mfile'], settings: { visibility: 'private', world: 'Altis' } } as WsMessage);
   const created = await host.nextKind('session.created') as any;
-  assert.deepStrictEqual(created.features, ['mfile'], 'session.created lists the feature');
+  assert.ok(Array.isArray(created.features) && (created.features as string[]).includes('mfile'), 'session.created lists the feature');
   const st = await host.nextKind('session.state') as any;
-  assert.deepStrictEqual(st.features, ['mfile'], 'session.state lists the feature');
+  assert.ok(Array.isArray(st.features) && (st.features as string[]).includes('mfile'), 'session.state lists the feature');
   let man = await host.nextKind('mfile.manifest') as any;
   assert.ok(man.mission === null && man.files.length === 0 && man.allowCode === true && man.limits.chunkBytes === CHUNK, 'empty manifest, private session allows code');
   host.send({ v: 1, kind: 'mfile.mission', sessionId: SID, name: 'Op Thunder', world: 'Altis' } as WsMessage);

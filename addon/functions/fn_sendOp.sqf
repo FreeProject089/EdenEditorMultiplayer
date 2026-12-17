@@ -6,8 +6,7 @@
         diag_log "[EEM] sendOp: detached (different map), the op is not sent";
         false
     };
-    // Keep the undo preimage ("_pre", [] = none) outside the op so it never goes on the
-    // wire. deleteAt is only called when the key exists.
+    // Keep the undo preimage ("_pre", [] = none) outside the op so it never goes on the wire.
     private _opId = _op get "operationId";
     private _pre = [];
     private _hasPre = false;
@@ -22,7 +21,7 @@
     _preMap set [_opId, _pre];
     missionNamespace setVariable ["EEM_myPreimages", _preMap];
     if (_hasPre) then { _op deleteAt "_pre"; };
-    // The server assigns the branch itself; this only states intent (docs/BRANCHES.md).
+    // The server assigns the branch itself; this only states intent (docs/dev/sync.md).
     _op set ["branch", missionNamespace getVariable ["EEM_branch", "main"]];
     // Own ids for echo suppression and the undo stack, all bounded: drag gestures in a
     // long session would otherwise grow them, with every preimage, without limit.
@@ -45,8 +44,10 @@
     };
     missionNamespace setVariable ["EEM_myOps", _my];
     // A new local edit clears the redo stack, or a redo would replay a stale absolute value
-    // over newer work. Undo and redo are exempt (undoMyLast pushes its redo entry after sending).
-    if ((_op get "type") != "undo.inverse") then {
+    // over newer work. Undo and redo are exempt (undoMyLast pushes its redo entry after sending),
+    // and so is the tail of an earlier create (fn_genCapture): it is not a new edit.
+    private _isTail = (_pre isEqualType []) && {(count _pre) == 2} && {((_pre select 0) isEqualTo "tail")};
+    if (((_op get "type") != "undo.inverse") && {!_isTail}) then {
         if (!(missionNamespace getVariable ["EEM_inRedo", false])) then {
             missionNamespace setVariable ["EEM_redoStack", []];
         };
@@ -57,7 +58,6 @@
         missionNamespace setVariable ["EEM_editingUuid", _op getOrDefault ["entityId", ""]];
         missionNamespace setVariable ["EEM_editingAt", diag_tickTime];
     };
-    // Outside a session the op is only recorded locally.
     if ((_op getOrDefault ["sessionId", ""]) == "") exitWith {
         diag_log text format ["[EEM] sendOp: not in a session, op %1 kept locally and not sent", _opId];
     };
@@ -66,4 +66,5 @@
     private _keyTx = "";
     if (_plTx isEqualType createHashMap) then { _keyTx = _plTx getOrDefault ["key", ""]; };
     missionNamespace setVariable ["EEM_lastOpTx", [diag_tickTime, _opType, _keyTx]];
+    ["op", "out"] call EEM_fnc_diagCount;
     ["EEM", "send", [([_op] call EEM_fnc_opToJson)]] call EEM_fnc_extCall;

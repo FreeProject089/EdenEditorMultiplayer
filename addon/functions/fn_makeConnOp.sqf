@@ -6,7 +6,7 @@
     _op set ["clientId", missionNamespace getVariable ["EEM_clientId", ""]];
     _op set ["sessionId", missionNamespace getVariable ["EEM_sessionId", ""]];
     _op set ["revision", 0];
-    // The id the server keys connection ops under (operations.ts headKey).
+    // The id the server keys connection ops under (head_key in server-rs/src/operations.rs).
     _op set ["entityId", "connection"];
     _op set ["baseRevision", missionNamespace getVariable ["EEM_lastApplied", 0]];
     _op set ["type", _opType];

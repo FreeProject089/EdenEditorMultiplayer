@@ -1,78 +1,70 @@
-// Generate the translation tables from i18n/strings.json: node tools/gen_i18n.cjs
+// Generate the translation tables from i18n/ (strings.json and i18n/<code>.json).
+//   node tools/gen_i18n.cjs                 write the outputs
+//   node tools/gen_i18n.cjs --check         write nothing; exit 1 when a committed output differs
+//   node tools/gen_i18n.cjs --no-geometry   skip the dock label length check
 // SQF cannot read JSON, so one map keyed "<lang>.<key>" is emitted (fallback: English,
-// then the key). Outputs (committed): addon/functions/fn_tr.sqf, launcher/src/i18n.js.
+// then the key). Outputs (committed): addon/functions/fn_tr.sqf, fn_langList.sqf,
+// app-native/src/gen/i18n.rs, console/i18n.js. addon/stringtable.xml comes from tools/gen_dock.cjs.
+// Run by tools/build.bat and tools/release.bat; tools/check.bat runs the --check form.
+// Everything inside the string arrays below is the generated code: edit it as code, not as comments.
 
 const fs = require('node:fs');
 const path = require('node:path');
 
 const ROOT = path.resolve(__dirname, '..');
-const SRC = path.join(ROOT, 'i18n', 'strings.json');
 const OUT_SQF = path.join(ROOT, 'addon', 'functions', 'fn_tr.sqf');
-const OUT_JS = path.join(ROOT, 'launcher', 'src', 'i18n.js');
-
-const src = JSON.parse(fs.readFileSync(SRC, 'utf8'));
-// Adding a language: its table in i18n/strings.json and its native name "lang.xx" there; the
-// languages are the tables of strings.json (tools/lib/langs.cjs says how Arma names each one and
-// how it counts). The app lists it in its language switch by itself (name from Intl.DisplayNames);
-// plurals, numbers and dates follow Intl. In the game, fn_langList (written here) lists it.
-const { ARMA, shipped } = require('./lib/langs.cjs');
-const LANGS = shipped(src);
-const OUT_LIST = path.join(ROOT, 'addon', 'functions', 'fn_langList.sqf');
-
-/** Placeholders in a string, sorted, so ["%1","%2"] and ["%2","%1"] compare equal. */
-function placeholders(s) {
-  return [...new Set((String(s).match(/%\d/g) || []))].sort();
+const CHECK = process.argv.includes('--check');
+// Every output goes through emit: written, or with --check compared with the committed file (line ends ignored).
+const outputs = [];
+function emit(file, text) {
+  outputs.push([file, text]);
+  if (CHECK) return;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, text, 'utf8');
 }
 
-/** Every key, in a stable order, for the languages the build ships. */
+// Adding a language: its line in i18n/languages.json and its file i18n/<code>.json
+// (node tools/i18n_new.cjs <code>); docs/dev/translating.md. tools/lib/langs.cjs loads both layouts,
+// checks placeholders against English and fills a missing key with the English text.
+const I18N = require('./lib/langs.cjs');
+const loaded = I18N.assertClean(I18N.load(), 'gen_i18n');
+const src = loaded.src;
+const LANGS = loaded.langs;
+const INFO = loaded.info;
+for (const s of loaded.skipped) console.log(`gen_i18n: ${s.code} not shipped, ${s.complete}% translated (needs ${I18N.MIN_COMPLETE}%; EEM_I18N_DRAFT=1 ships it anyway)`);
+const OUT_LIST = path.join(ROOT, 'addon', 'functions', 'fn_langList.sqf');
+
+/** One language's [key, text] pairs in file order, minus the `$comment` style metadata keys. */
 function collect(lang) {
-  const out = [];
-  for (const [k, v] of Object.entries(src[lang] || {})) {
-    if (k.startsWith('$')) continue;
-    if (typeof v !== 'string') throw new Error(`${lang}.${k} is not a string`);
-    out.push([k, v]);
-  }
-  return out;
+  return Object.entries(src[lang] || {}).filter(([k]) => !k.startsWith('$'));
 }
 
 const tables = {};
 for (const l of LANGS) tables[l] = collect(l);
-const base = new Set(tables.en.map(([k]) => k));
-for (const l of LANGS) {
-  for (const [k] of tables[l]) {
-    if (!base.has(k)) throw new Error(`${l}.${k} has no English counterpart`);
-  }
-}
-// ...and the other direction: a key only English has would silently fall back.
-for (const l of LANGS.filter((x) => x !== 'en')) {
-  const have = new Set(tables[l].map(([k]) => k));
-  const missing = [...base].filter((k) => !have.has(k));
-  if (missing.length) {
-    throw new Error(`${l} is missing ${missing.length} key(s) that English has: ${missing.join(', ')}`);
-  }
-}
 
-// Placeholder parity: a mismatch is a runtime format error with no line number.
-for (const [k, v] of tables.en) {
-  const want = placeholders(v);
-  for (const l of LANGS.filter((x) => x !== 'en')) {
-    const got = placeholders(tables[l].find(([kk]) => kk === k)[1]);
-    if (want.join(',') !== got.join(',')) {
-      throw new Error(`placeholder mismatch on ${k}: en has [${want}] ${l} has [${got}]`);
+// A language from its own file must fit the dock: the generator lists the labels that would clip
+// (tools/dock_geometry.cjs measures them) instead of shipping them. en and fr (required) are dock_geometry's.
+{
+  const own = LANGS.filter((l) => !INFO[l].required);
+  if (own.length && !process.argv.includes('--no-geometry')) {
+    const geo = require('./dock_geometry.cjs');
+    const long = geo.languageProblems(src, own);
+    if (long.length) {
+      console.error(`gen_i18n: ${long.length} dock label(s) too long, shorten them (or run node tools/i18n_check.cjs):\n  ` + long.join('\n  '));
+      process.exit(1);
     }
   }
 }
 
-// ------------------------------------------------------------------ SQF
-// One entry per line, a comma on all but the last: one syntax error kills the
+// fn_tr.sqf. One entry per line, a comma on all but the last: one syntax error kills the
 // whole function. No `params`: an 11-element params left _lang unbound in the
 // engine, so arguments are read from _this by index (AGENTS.md §4.7).
 //
-// Not in the SQF table: launcher.* (only the browser reads it) and panel.* keys
+// Not in the SQF table: app.* and console.* (their own tables) and panel.* keys
 // that no .sqf or config.cpp names literally. tools/i18n.test.mjs uses the same rule.
 const sqfSources = [];
 {
-  const dirs = [path.join(ROOT, 'addon', 'functions'), path.join(ROOT, 'addon', 'scripts')];
+  const dirs = [path.join(ROOT, 'addon', 'functions'), path.join(ROOT, 'addon', 'functions', 'at'), path.join(ROOT, 'addon', 'scripts')];
   for (const d of dirs) {
     if (!fs.existsSync(d)) continue;
     for (const f of fs.readdirSync(d)) {
@@ -84,7 +76,7 @@ const sqfSources = [];
 }
 const sqfBlob = sqfSources.join('\n');
 function inSqfTable(key) {
-  if (key.startsWith('launcher.')) return false;
+  if (key.startsWith('app.') || key.startsWith('console.')) return false;
   if (key.startsWith('panel.')) return sqfBlob.includes(JSON.stringify(key));
   return true;
 }
@@ -101,7 +93,7 @@ function sqfString(s) {
 
 const sqf = [
   '// GENERATED FILE - do not edit.',
-  '// Source: i18n/strings.json   Regenerate: node tools/gen_i18n.cjs',
+  '// Source: i18n/ (strings.json, <code>.json, languages.json)   Regenerate: node tools/gen_i18n.cjs',
   '//',
   '// One map for every language, keyed "<lang>.<key>". The lookup order is',
   '// active language -> English -> the key itself, so a missing translation is',
@@ -156,92 +148,75 @@ const sqf = [
   ''
 ].join('\n');
 
-fs.mkdirSync(path.dirname(OUT_SQF), { recursive: true });
-fs.writeFileSync(OUT_SQF, sqf, 'utf8');
+emit(OUT_SQF, sqf);
 
-// ------------------------------------------------------------------ language list
-// [code, native name, Arma game language, plural rule] per shipped language, English first.
+// fn_langList.sqf: [code, native name, Arma game language, plural rule] per shipped language, English first.
 const list = [
   '// GENERATED FILE - do not edit.',
-  '// Source: i18n/strings.json (tables and "lang.xx" names), tools/lib/langs.cjs. Regenerate: node tools/gen_i18n.cjs',
+  '// Source: i18n/languages.json, i18n/strings.json, i18n/<code>.json. Regenerate: node tools/gen_i18n.cjs',
   '//',
-  '// The UI languages of EEM:  [] call EEM_fnc_langList  ->  [[code, name, gameLanguage, plural], ...]',
+  '// The UI languages of EEM:  [] call EEM_fnc_langList  ->  [[code, name, gameLanguage, plural, complete], ...]',
   '// gameLanguage is what the `language` command returns; plural is "one" (singular for 1 only),',
   '// "fr" (singular for 0 and 1) or "none" (no plural form). Read by fn_langResolve and fn_trPlural.',
+  '// complete: percent of the English keys translated; under 100 a picker marks the language partial.',
   '[',
-  ...LANGS.map((l, i) => `    [${sqfString(l)}, ${sqfString(src['lang.' + l])}, ${sqfString(ARMA[l].game)}, ${sqfString(ARMA[l].plural)}]${i < LANGS.length - 1 ? ',' : ''}`),
+  ...LANGS.map((l, i) => `    [${sqfString(l)}, ${sqfString(src['lang.' + l])}, ${sqfString(INFO[l].arma)}, ${sqfString(INFO[l].plural)}, ${INFO[l].complete}]${i < LANGS.length - 1 ? ',' : ''}`),
   ']',
   ''
 ].join('\n');
-fs.writeFileSync(OUT_LIST, list, 'utf8');
+emit(OUT_LIST, list);
 
-// ------------------------------------------------------------------- JS
-// The launcher gets the same table, so it never reads the filesystem at runtime.
-const js = [
+
+// app-native/src/gen/i18n.rs. The native app (app-native/) reads the app.* keys, one sorted table per language (binary search),
+// and the "lang.xx" names. Lookup order: language -> English -> the key.
+const OUT_RS = path.join(ROOT, 'app-native', 'src', 'gen', 'i18n.rs');
+const rsStr = (s) => JSON.stringify(String(s)).replace(/\\u([0-9a-fA-F]{4})/g, '\\u{$1}');
+const byKey = (a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
+const rsTables = LANGS.map((l) => [l, tables[l].filter(([k]) => k.startsWith('app.')).sort(byKey)]);
+const rsOut = [
   '// GENERATED FILE - do not edit.',
-  '// Source: i18n/strings.json   Regenerate: node tools/gen_i18n.cjs',
+  '// Source: i18n/ (app.* keys)   Regenerate: node tools/gen_i18n.cjs',
   '',
-  `export const LANGS = ${JSON.stringify(LANGS)};`,
+  `pub const LANGS: &[&str] = &[${LANGS.map(rsStr).join(', ')}];`,
+  `pub const LANG_NAMES: &[&str] = &[${LANGS.map((l) => rsStr(src['lang.' + l] || l)).join(', ')}];`,
+  '/// Percent of the English keys translated, per language: under 100 the picker shows it as partial.',
+  `pub const LANG_COMPLETE: &[u8] = &[${LANGS.map((l) => INFO[l].complete).join(', ')}];`,
+  '/// ISO 15924 script per language: anything but Latn, Cyrl, Grek needs a system font (CJK: ui/style.rs).',
+  `pub const LANG_SCRIPTS: &[&str] = &[${LANGS.map((l) => rsStr(INFO[l].script)).join(', ')}];`,
   '',
-  `export const STRINGS = ${JSON.stringify(
-    // eden.* are the texts of the Eden UI only (config / stringtable), not the app's.
-    Object.fromEntries(LANGS.map((l) => [l, Object.fromEntries(tables[l].filter(([k]) => !k.startsWith('eden.')))])),
-    null,
-    2
-  )};`,
-  '',
-  '/** Current language: English until the user picks one (the app never reads the system locale). */',
-  'let current = "en";',
-  'export function setLang(l) {',
-  '  if (LANGS.includes(l)) current = l;',
-  '}',
-  'export function getLang() { return current; }',
-  '',
-  '/**',
-  ' * Look up a key and substitute %1..%9. An unknown key returns the key itself:',
-  ' * a blank label is undebuggable, a key name is not.',
-  ' */',
-  'export function t(key, ...args) {',
-  '  const s = STRINGS[current]?.[key] ?? STRINGS.en[key] ?? key;',
-  '  if (!args.length) return s;',
-  '  return s.replace(/%\\d/g, (m) => {',
-  '    const i = Number(m.slice(1)) - 1;',
-  '    return i < args.length && args[i] !== undefined ? String(args[i]) : "";',
-  '  });',
-  '}',
-  '',
-  '/**',
-  ' * A count: %1 is n. The plural form comes from Intl.PluralRules of the current language:',
-  ' * the key `<key>.<category>` (`.one`, `.few`, ...) when the table has it, else `<key>` itself',
-  ' * (the "other" form). French counts 0 and 1 as "one", English only 1: the rules say so, not code.',
-  ' */',
-  'export function tn(key, n, ...rest) {',
-  '  let cat = "other";',
-  '  try { cat = new Intl.PluralRules(current).select(Number(n) || 0); } catch (_) { /* old engine: other */ }',
-  '  const k = key + "." + cat;',
-  '  const has = (STRINGS[current] && STRINGS[current][k] !== undefined) || STRINGS.en[k] !== undefined;',
-  '  return t(has ? k : key, fmtNum(n), ...rest);',
-  '}',
-  '/** A number in the current language (1,234 / 1 234). */',
-  'export function fmtNum(n) {',
-  '  if (typeof n !== "number" || !isFinite(n)) return String(n);',
-  '  try { return new Intl.NumberFormat(current).format(n); } catch (_) { return String(n); }',
-  '}',
-  '/** A date and time in the current language. */',
-  'export function fmtDate(ms, opts) {',
-  '  if (!ms) return "";',
-  '  try { return new Intl.DateTimeFormat(current, opts || { dateStyle: "medium", timeStyle: "short" }).format(new Date(ms)); } catch (_) { return new Date(ms).toISOString(); }',
-  '}',
-  '/** A language in its own name (English, Français), for the language lists. */',
-  'export function langName(code) {',
-  '  try { const n = new Intl.DisplayNames([code], { type: "language" }).of(code); return n ? n.charAt(0).toUpperCase() + n.slice(1) : code; } catch (_) { return code; }',
-  '}',
+  ...rsTables.flatMap(([l, rows]) => [
+    `pub const ${l.toUpperCase()}: &[(&str, &str)] = &[`,
+    ...rows.map(([k, v]) => `    (${rsStr(k)}, ${rsStr(v)}),`),
+    '];',
+    ''
+  ]),
+  `pub const TABLES: &[&[(&str, &str)]] = &[${LANGS.map((l) => l.toUpperCase()).join(', ')}];`,
   ''
 ].join('\n');
+emit(OUT_RS, rsOut);
+if (!CHECK) console.log(`  -> ${path.relative(ROOT, OUT_RS)} (${rsTables[0][1].length} app.* keys)`);
 
-fs.mkdirSync(path.dirname(OUT_JS), { recursive: true });
-fs.writeFileSync(OUT_JS, js, 'utf8');
+// console/i18n.js. A classic script, not a module: tools/gen_console.cjs inlines it before console/console.js
+// under a hashed CSP. U+2028/2029 are escaped because a raw one ends a line in older engines.
+const OUT_CONSOLE = path.join(ROOT, 'console', 'i18n.js');
+const consoleTables = Object.fromEntries(LANGS.map((l) => [l, Object.fromEntries(tables[l].filter(([k]) => k.startsWith('console.')).sort(byKey))]));
+const consoleJs = [
+  '// GENERATED FILE - do not edit.',
+  '// Source: i18n/ (console.* keys)   Regenerate: node tools/gen_i18n.cjs, then node tools/gen_console.cjs',
+  'var CONSOLE_STRINGS = ' + JSON.stringify(consoleTables, null, 1).replace(/[\u2028\u2029]/g, (c) => '\\u' + c.charCodeAt(0).toString(16)) + ';',
+  '// The language picker: [{ code, name, complete }], English first; complete under 100 = partial.',
+  'var CONSOLE_LANGS = ' + JSON.stringify(LANGS.map((l) => ({ code: l, name: src['lang.' + l], complete: INFO[l].complete }))).replace(/[\u2028\u2029]/g, (c) => '\\u' + c.charCodeAt(0).toString(16)) + ';',
+  ''
+].join('\n');
+emit(OUT_CONSOLE, consoleJs);
+if (!CHECK) console.log(`  -> ${path.relative(ROOT, OUT_CONSOLE)} (${Object.keys(consoleTables.en).length} console.* keys)`);
 
-console.log(`gen_i18n: ${tables.en.length} keys x ${LANGS.length} languages; ${entries.length} entries in the SQF table (launcher.* and page-only panel.* stay in the JS table)`);
+if (CHECK) {
+  const norm = (t) => t.replace(/\r\n/g, '\n');
+  const stale = outputs.filter(([f, t]) => !fs.existsSync(f) || norm(fs.readFileSync(f, 'utf8')) !== norm(t)).map(([f]) => path.relative(ROOT, f));
+  if (stale.length) { console.error('gen_i18n: out of date, run node tools/gen_i18n.cjs: ' + stale.join(', ')); process.exit(1); }
+  console.log('gen_i18n: ' + outputs.map(([f]) => path.relative(ROOT, f)).join(', ') + ' are up to date');
+  process.exit(0);
+}
+console.log(`gen_i18n: ${tables.en.length} keys x ${LANGS.length} languages; ${entries.length} entries in the SQF table (app.*, console.* and page-only panel.* have their own tables)`);
 console.log(`  -> ${path.relative(ROOT, OUT_SQF)}`);
-console.log(`  -> ${path.relative(ROOT, OUT_JS)}`);

@@ -43,6 +43,8 @@
         profileNamespace setVariable ["EEM_myColor", _hex];
     };
     saveProfileNamespace;
+    // Forget the last presence frame so fn_presenceTick sends the new values on its very next
+    // tick, past its 4 Hz limit.
     missionNamespace setVariable ["EEM_presLast", []];
     missionNamespace setVariable ["EEM_presSentAt", -10];
     private _curName = call EEM_fnc_myName;

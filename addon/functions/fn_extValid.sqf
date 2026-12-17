@@ -1,8 +1,9 @@
     // Bounded, typed check of an extension attribute value. Remote input and local
     // capture use the same rule, so what is sent is what is accepted.
     //   [value, isCode] call EEM_fnc_extValid  ->  bool
-    // string <= 2000 chars (code <= 20000), finite-looking number, boolean, or a
-    // flat array of at most 8 such scalars. Never an object, never nested.
+    // Accepted: a string <= 2000 chars (code <= 20000), a number under 1e9 either way,
+    // a boolean, or a flat array of at most 8 scalars (strings there <= 200 chars).
+    // Never an object, never nested. A code attribute refuses booleans and arrays.
     params ["_v", "_isCode"];
     private _ok = false;
     if (_v isEqualType "") then {

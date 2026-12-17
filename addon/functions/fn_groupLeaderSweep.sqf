@@ -1,5 +1,6 @@
     // Pump hook (fn_groupSweep): retry the parked leader changes of fn_groupLeader.
-    // A wish is dropped when it was applied, or after 60 s.
+    //   call EEM_fnc_groupLeaderSweep
+    // A wish is dropped once applied, when its group is gone, or after 60 s.
     private _lw = missionNamespace getVariable ["EEM_leaderWants", createHashMap];
     if ((count _lw) == 0) exitWith {};
     private _gone = [];

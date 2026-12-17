@@ -13,8 +13,7 @@
 //            --keep-open (leave both Arma running)  --keep-logs (keep the scratch dir)
 //            --pos (pass -posX/-posY/-resX/-resY to tile the two windows, default on; --no-pos)
 //
-// ---------------------------------------------------------------------------
-// Contract with the addon / launcher (also in docs/TESTING.md)
+// Contract with the addon / launcher (also in docs/dev/testing.md)
 //
 // 1. Launch intent: one JSON file PER PROFILE, <intent-dir>\<profileName>.json, where
 //    profileName is SQF `profileName` (= the -name= argument, so EEMDUO_A / EEMDUO_B). Two
@@ -31,6 +30,8 @@
 //    this script never touches a real user's intent file.
 //    This script deletes both files at start and at exit: a stale intent must never
 //    auto-join a later, unrelated launch.
+//    What the addon reads today (fn_intentParse.sqf, AGENTS.md 4.25) is `role`, `serverUrl` and
+//    `autoEden`; intentFor() writes those next to the `action` / `url` fields above.
 //
 // 2. Scenario switch. Only when intent.scenario is 'duo-a' / 'duo-b' the addon runs a short
 //    scripted sequence once it is IN the session, and logs one line per event to the RPT:
@@ -50,7 +51,8 @@
 //    Each wait inside the scenario has a 60 s timeout and then logs <r>.FAIL step=<name>.
 //
 // Without [EEM-DUO] lines the RPT checks (joined, no load or script errors) still run.
-// ---------------------------------------------------------------------------
+// As of 0.7 no addon file emits [EEM-DUO] yet: against real Arma only those RPT checks mean
+// anything, and printVerdict() says so.
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -59,6 +61,8 @@ const http = require('node:http');
 const { spawn, spawnSync } = require('node:child_process');
 
 const ROOT = path.resolve(__dirname, '..');
+// The server is the Rust one (cargo build --release in server-rs), or the binary named in EEM_SERVER_BIN.
+const SERVER_BIN = process.env.EEM_SERVER_BIN || path.join(ROOT, 'server-rs', 'target', 'release', 'eem-server' + (process.platform === 'win32' ? '.exe' : ''));
 const argv = process.argv.slice(2);
 const has = (n) => argv.includes(n);
 const val = (n, d) => { const i = argv.indexOf(n); return i >= 0 && argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[i + 1] : d; };
@@ -86,7 +90,7 @@ function armaByCmdline() {
   if (!armaMatch) return [];
   const q = "Get-CimInstance Win32_Process -Filter \"Name like 'arma3%'\" | Where-Object { $_.CommandLine -like '*" + armaMatch.replace(/'/g, "''") + "*' } | ForEach-Object { $_.ProcessId }";
   const r = spawnSync('powershell', ['-NoProfile', '-Command', q], { encoding: 'utf8' });
-  return String(r.stdout || '').split(/s+/).filter(Boolean).map(Number).filter((n) => n > 0);
+  return String(r.stdout || '').split(/\s+/).filter(Boolean).map(Number).filter((n) => n > 0);
 }
 function cleanup() {
   for (const f of intentFiles) rm(f);
@@ -118,9 +122,7 @@ function getJson(port, p) {
   });
 }
 
-// ---------------------------------------------------------------------------
 // The verdict. Pure: texts in, checks out (so --dry-run exercises the real code).
-// ---------------------------------------------------------------------------
 function duoEvents(text) {
   const ev = { a: [], b: [] };
   const re = /\[EEM-DUO\]\s+([ab])\.([A-Za-z-]+)((?:\s+[A-Za-z_]+=\S*)*)/g;
@@ -193,7 +195,6 @@ function printVerdict(v) {
   return bad ? 1 : 0;
 }
 
-// ---------------------------------------------------------------------------
 function armaExe() {
   const dir = val('--arma-dir', process.env.EEM_ARMA_DIR || 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Arma 3');
   let exe = path.join(dir, 'arma3_x64.exe');
@@ -229,7 +230,6 @@ function newestRpt(dir) {
 }
 function readRpt(dir) { const f = newestRpt(dir); try { return f ? fs.readFileSync(f, 'utf8') : ''; } catch (_) { return ''; } }
 
-// ---------------------------------------------------------------------------
 // Dry run: a SimEden plays one role and writes RPT-shaped lines with the same grammar
 // the addon is asked to emit. It proves the server leg + the verdict code, nothing of Arma.
 async function simRole(r, port, sid, profDir) {
@@ -293,7 +293,6 @@ async function simRole(r, port, sid, profDir) {
   }
 }
 
-// ---------------------------------------------------------------------------
 async function main() {
   if (parseInt(process.version.slice(1), 10) < 22) { console.error('Node >= 22.18 is required'); return 4; }
   let port = parseInt(val('--port', '0'), 10);
@@ -325,7 +324,8 @@ async function main() {
   // server (scratch data dir, logs kept in the scratch dir)
   const slog = path.join(scratch, 'server.log');
   let listening = false;
-  const server = spawn(process.execPath, ['server/src/index.ts', '--port', String(port), '--bind', '127.0.0.1', '--data', path.join(scratch, 'data')], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+  if (!fs.existsSync(SERVER_BIN)) { console.error('no server binary at ' + SERVER_BIN + ': cargo build --release in server-rs, or set EEM_SERVER_BIN'); return 1; }
+  const server = spawn(SERVER_BIN, ['--port', String(port), '--bind', '127.0.0.1', '--data', path.join(scratch, 'data'), '--dedicated'], { cwd: ROOT, env: Object.assign({}, process.env, { EEM_HOME: path.join(scratch, 'home') }), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   children.push(server);
   const feed = (d) => { fs.appendFileSync(slog, d); if (/listening on/.test(String(d))) listening = true; };
   server.stdout.on('data', feed); server.stderr.on('data', feed);
@@ -359,12 +359,12 @@ async function main() {
     console.log(`intent A   : ${fa}`);
     if (manual) {
       console.log(`
-================ MODE MANUEL ================
-Lancez DEUX instances d'Arma vous-meme, une par profil, chacune avec @EEM :
+================ MANUAL MODE ================
+Start TWO Arma instances yourself, one per profile, each with @EEM:
   arma3_x64.exe -mod=@EEM -name=EEMDUO_A -profiles=${rptDirs.a} -world=VR -editor -window
   arma3_x64.exe -mod=@EEM -name=EEMDUO_B -profiles=${rptDirs.b} -world=VR -editor -window
-A heberge, B rejoint la session "${title}" (serveur ws://127.0.0.1:${port}).
-Sans lecteur d'intent dans l'addon : Outils > EEM, adresse ci-dessus, A heberge un lobby public, B le rejoint.
+A hosts, B joins the session "${title}" (server ws://127.0.0.1:${port}).
+Without an intent reader in the addon: Tools > EEM, the address above, A hosts a public lobby, B joins it.
 =============================================`);
     } else {
       fs.mkdirSync(rptDirs.a, { recursive: true }); fs.mkdirSync(rptDirs.b, { recursive: true });
@@ -394,7 +394,7 @@ Sans lecteur d'intent dans l'addon : Outils > EEM, adresse ci-dessus, A heberge 
       console.log(`intent B   : ${fb}`);
       if (!manual) {
         // A second instance of the same exe name dies after "Initializing stats manager";
- // a renamed copy runs with its UI.
+        // a renamed copy runs with its UI.
         const exeB = path.join(arma.dir, 'arma3_x64_eem2.exe');
         try {
           const src = fs.statSync(arma.exe);

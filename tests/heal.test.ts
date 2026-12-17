@@ -10,7 +10,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 import type { MakeOpOpts } from './helpers.ts';
-import type { MissionEntity, Op, SimEdenLike, WsMessage } from '../server/src/types.ts';
+import type { MissionEntity, Op, SimEdenLike, WsMessage } from './lib/types.ts';
 const { SimEden, makeOp, newEntId, sleep }: {
   SimEden: new (clientId: string, sessionId: string) => SimEdenLike;
   makeOp(opts: MakeOpOpts): Op;
@@ -20,19 +20,17 @@ const { SimEden, makeOp, newEntId, sleep }: {
 const { entityLine, djb2 }: {
   entityLine(id: string, e: MissionEntity, onlyAttrs?: string[]): string;
   djb2(s: string): string;
-} = require('../server/src/snapshots.ts');
-const { createServer }: {
-  createServer(o: Record<string, unknown>): { httpServer: import('http').Server; sweep(): void; close(): Promise<void> };
-} = require('../server/src/server.ts');
+} = require('./lib/model.ts');
+const { startServer } = require('./server_target.ts') as {
+  startServer(o: Record<string, unknown>): Promise<{ port: number; sweep(): Promise<void>; close(): Promise<void> }>;
+};
 
-interface Started { port: number; sweep(): void; stop(): Promise<void>; dir: string }
+interface Started { port: number; sweep(): Promise<void>; stop(): Promise<void>; dir: string }
 
 async function start(o: Record<string, unknown>): Promise<Started> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'eem-heal-'));
-  const srv = createServer(Object.assign({ dataDir: dir, maxConnectionsPerIp: 1000000 }, o));
-  await new Promise<void>((r) => srv.httpServer.listen(0, () => r()));
-  const a = srv.httpServer.address();
-  const port = typeof a === 'object' && a ? a.port : 0;
+  const srv = await startServer(Object.assign({ dataDir: dir, maxConnectionsPerIp: 1000000 }, o));
+  const port = srv.port;
   return {
     port, sweep: () => srv.sweep(), dir,
     stop: async () => { try { await srv.close(); } catch (_) {} try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) {} }
@@ -173,7 +171,7 @@ async function test(_port: number): Promise<string> {
     // ---- lock expiry ------------------------------------------------------
     await sleep(350); // > lockIdleMs
     drop(B, 'lock.state');
-    S.sweep();
+    await S.sweep();
     const ex = await B.waitFor('lock.state');
     assert.ok(!(ex.locks as Record<string, unknown>[]).some((x) => x.entityId === e), 'idle soft lock expired and was announced');
     // After expiry B may edit without a warning.

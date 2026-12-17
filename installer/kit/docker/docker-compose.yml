@@ -6,10 +6,14 @@ services:
     build:
       context: ..
       dockerfile: docker/Dockerfile
+      args:
+        # take linux/eem-server of this release folder: nothing is compiled
+        EEM_BIN: prebuilt
     image: eem-server
     restart: unless-stopped
     ports:
-      - "${EEM_PORT:-8090}:8090"
+      # EEM_BIND=127.0.0.1 keeps it on this machine (a test, or behind a reverse proxy)
+      - "${EEM_BIND:-0.0.0.0}:${EEM_PORT:-8090}:8090"
     environment:
       EEM_ADMIN_TOKEN: ${EEM_ADMIN_TOKEN:?set EEM_ADMIN_TOKEN in docker/.env (see docker/.env.example)}
       EEM_LOG_LEVEL: ${EEM_LOG_LEVEL:-info}

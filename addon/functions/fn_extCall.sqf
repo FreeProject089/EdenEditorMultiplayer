@@ -22,7 +22,7 @@
     if (_fn == "send") then {
         private _sr0 = "";
         if (_res isEqualType []) then { if ((count _res) > 0) then { _sr0 = _res select 0; }; };
-        if (!(_sr0 isEqualTo "ok")) then { diag_log text format ["[EEM] extCall send was NOT accepted by the extension: %1", _res]; };
+        if (!(_sr0 isEqualTo "ok")) then { ["warn", "ext", "send not accepted", ["res", _res]] call EEM_fnc_log; ["ext.fail", "send"] call EEM_fnc_diagCount; };
     };
     private _r0 = "";
     if (_res isEqualType []) then {
@@ -30,7 +30,8 @@
     };
     if (_res isEqualType "") then { _r0 = _res; };
     if ((_r0 isEqualType "") && {_r0 == ""}) then {
-        // Extension absent: mark disconnected.
+        // Nothing answered at all: the DLL is not there, so we are not connected either.
+        ["ext.fail", _fn] call EEM_fnc_diagCount;
         missionNamespace setVariable ["EEM_connected", false];
     };
     _res

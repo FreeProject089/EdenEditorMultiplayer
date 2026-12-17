@@ -1,5 +1,6 @@
     // Identify an Eden entity across a preview round trip.
     //   [entity, kind] call EEM_fnc_previewFingerprint  ->  [class, position]
+    // A group has neither, so it gives [side, [0,0,0]].
     // Same fields, read the same way, as the baseline dump (index 2 and 0), so the two compare.
     // Only a few attribute reads: this runs for every known entity at once.
     params ["_ent", ["_k", "", [""]]];

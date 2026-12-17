@@ -7,7 +7,7 @@
 #   --no-service     do not create or enable a systemd unit
 #   --no-start       create the unit but do not enable --now
 #   --help
-# Uses the standalone ./eem-server binary when present (no Node needed), else ./server-js/eem-server.js (Node >= 22.18).
+# Installs the static ./eem-server binary (x86_64) and the ./eem command line next to it: nothing else is needed.
 # Writes <prefix>/install.env and <prefix>/install.manifest, which uninstall.sh reads. Never overwrites an existing
 # eem-server.json or admin.token.
 set -eu
@@ -49,19 +49,16 @@ else
   id eem >/dev/null 2>&1 || useradd --system --home-dir "$data" --create-home --shell /usr/sbin/nologin eem
 fi
 
+[ -f "$here/eem-server" ] || { echo "[EEM] $here/eem-server not found: extract the whole release folder first" >&2; exit 2; }
 mkdir -p "$prefix" "$conf" "$data" "$bindir"
-runner=
-if [ -f "$here/eem-server" ]; then
-  cp "$here/eem-server" "$prefix/eem-server"; chmod 755 "$prefix/eem-server"
-  runner="$prefix/eem-server"
-fi
-if [ -f "$here/server-js/eem-server.js" ]; then
-  cp "$here/server-js/eem-server.js" "$prefix/eem-server.js"
-  cp "$here/server-js/eem-server.example.json" "$prefix/eem-server.example.json"
-fi
-if [ -z "$runner" ]; then
-  command -v node >/dev/null 2>&1 || { echo "[EEM] no binary in this folder and node not found" >&2; exit 2; }
-  runner="$(command -v node) $prefix/eem-server.js"
+cp "$here/eem-server" "$prefix/eem-server"; chmod 755 "$prefix/eem-server"
+runner="$prefix/eem-server"
+cp "$here/eem-server.example.json" "$prefix/eem-server.example.json"
+clilink=
+if [ -f "$here/eem" ]; then
+  cp "$here/eem" "$prefix/eem"; chmod 755 "$prefix/eem"
+  ln -sf "$prefix/eem" "$bindir/eem"
+  clilink=$bindir/eem
 fi
 cp "$here/start.sh" "$here/uninstall.sh" "$prefix/"
 chmod 755 "$prefix/start.sh" "$prefix/uninstall.sh"
@@ -125,6 +122,7 @@ CONF=$conf
 DATA=$data
 UNIT=$unit
 BINLINK=$bindir/eem-server
+CLILINK=$clilink
 MAN
 echo ""
 echo "[EEM] installed ($mode). Start in the foreground: $prefix/start.sh   (or: eem-server)"

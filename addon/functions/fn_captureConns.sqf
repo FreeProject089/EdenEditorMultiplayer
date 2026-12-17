@@ -1,5 +1,6 @@
     // Diff the live connections against EEM_connBaseline and return the
     // connection.add / connection.remove ops (the caller sends them).
+    //   call EEM_fnc_captureConns  ->  [op, ...]
     // The first call after a (re)baseline only adopts what exists. A link whose
     // endpoint is gone is not a removal: the entity.delete already covers it.
     // Remote applies update the baseline themselves, so they are not echoed.
@@ -8,7 +9,7 @@
     if (!(missionNamespace getVariable ["EEM_connReady", false])) exitWith {
         missionNamespace setVariable ["EEM_connBaseline", call EEM_fnc_connKeys];
         missionNamespace setVariable ["EEM_connReady", true];
-        diag_log "[EEM] captureConns: baseline adopted, nothing emitted";
+        ["info", "capture", "link baseline adopted", []] call EEM_fnc_log;
         _out
     };
     private _base = missionNamespace getVariable ["EEM_connBaseline", createHashMap];
@@ -30,8 +31,14 @@
             private _fe = [(_rec select 1)] call EEM_fnc_edenAny;
             private _te = [(_rec select 2)] call EEM_fnc_edenAny;
             if ((count _out) < _max) then {
-                if (([_fe] call EEM_fnc_entAlive) && {([_te] call EEM_fnc_entAlive)}) then {
-                    _out pushBack (["connection.remove", _rec] call EEM_fnc_makeConnOp);
+                // A vehicle's Group link follows its crew (fn_connDerived): never sent as a
+                // removal, or the author's Eden ungroups the crew.
+                if ([(_rec select 0), _fe] call EEM_fnc_connDerived) then {
+                    ["info", "capture", "vehicle group link not sent", ["from", (_rec select 1), "to", (_rec select 2), "why", "it follows the crew"]] call EEM_fnc_log;
+                } else {
+                    if (([_fe] call EEM_fnc_entAlive) && {([_te] call EEM_fnc_entAlive)}) then {
+                        _out pushBack (["connection.remove", _rec] call EEM_fnc_makeConnOp);
+                    };
                 };
                 _gone pushBack _k;
             };
@@ -40,6 +47,6 @@
     { _base deleteAt _x; } forEach _gone;
     missionNamespace setVariable ["EEM_connBaseline", _base];
     if ((count _out) > 0) then {
-        diag_log text format ["[EEM] captureConns: %1 link ops", count _out];
+        ["info", "capture", "link ops", ["ops", count _out]] call EEM_fnc_log;
     };
     _out

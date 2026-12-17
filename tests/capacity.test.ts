@@ -2,37 +2,48 @@
 // Capacity features: the configurable members-per-session cap, delta presence with old
 // and new clients mixed, and the slow-socket policy (ephemeral frames dropped, ops never).
 const assert = require('assert');
-import type { SimEdenLike, WsMessage } from '../server/src/types.ts';
+import type { SimEdenLike, WsMessage } from './lib/types.ts';
 const { SimEden, sleep, makeOp }: {
   SimEden: new (clientId: string, sessionId: string) => SimEdenLike & { caps: string[] | undefined };
   sleep(ms: number): Promise<void>;
   makeOp(o: Record<string, unknown>): any;
 } = require('./helpers.ts');
-const { createServer }: {
-  createServer(opts?: Record<string, unknown>): { httpServer: import('http').Server; sessions: any; peers: Set<any>; close(): Promise<void> };
-} = require('../server/src/server.ts');
+// srv is null against an external server binary (tests/server_target.ts): the cap is then read from the
+// wire, and the slow-socket part (it fakes a full socket buffer in process) is covered by the Rust unit tests.
+const target: {
+  external: boolean;
+  startServer(o: Record<string, unknown>): Promise<{ port: number; close(): Promise<void> }>;
+} = require('./server_target.ts');
 
 async function until(f: () => boolean, ms?: number): Promise<void> {
   const end = Date.now() + (ms || 5000);
   while (!f()) { if (Date.now() > end) throw new Error('timeout'); await sleep(25); }
 }
-async function start(o: Record<string, unknown>): Promise<{ srv: ReturnType<typeof createServer>; port: number }> {
+async function start(o: Record<string, unknown>): Promise<{ srv: { close(): Promise<void> }; port: number }> {
   // A fresh data folder: the default one keeps sessions (and their member slots) from earlier runs.
   const dataDir = require('fs').mkdtempSync(require('path').join(require('os').tmpdir(), 'eem-cap-'));
-  const srv = createServer(Object.assign({ dataDir }, o));
-  await new Promise<void>((r) => srv.httpServer.listen(0, '127.0.0.1', () => r()));
-  const a = srv.httpServer.address();
-  return { srv, port: typeof a === 'object' && a ? a.port : 0 };
+  const s = await target.startServer(Object.assign({ dataDir }, o));
+  const close = async (): Promise<void> => { await s.close(); require('fs').rmSync(dataDir, { recursive: true, force: true }); };
+  return { srv: { close }, port: s.port };
+}
+/** The members cap a server applies, read from the wire: what a session asking for 999 is given. */
+async function capOf(port: number, sid: string): Promise<number> {
+  const r = await fetch(`http://127.0.0.1:${port}/v1/session`, { method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ sessionId: sid, settings: { maxPlayers: 999, visibility: 'public' } }) });
+  assert.ok(r.ok, 'session create ' + r.status);
+  const l = await (await fetch(`http://127.0.0.1:${port}/v1/sessions`)).json() as { lobbies: { sessionId: string; maxPlayers: number }[] };
+  const row = l.lobbies.find((x) => x.sessionId === sid);
+  return row ? row.maxPlayers : -1;
 }
 const kinds = (c: SimEdenLike, k: string): any[] => c.broadcasts.filter((b) => b.kind === k) as any[];
 
 async function test(_port: number): Promise<string> {
   // ---- 1. the cap: default 128, ceiling 256, configurable, enforced as session-full ----
   const d = await start({});
-  assert.strictEqual(d.srv.sessions.maxPlayersCap, 128, 'default cap');
+  assert.strictEqual(await capOf(d.port, 'sess_cap_default'), 128, 'default cap, on the wire');
   await d.srv.close();
   const h = await start({ maxPlayersPerSession: 9999 });
-  assert.strictEqual(h.srv.sessions.maxPlayersCap, 256, 'hard ceiling');
+  assert.strictEqual(await capOf(h.port, 'sess_cap_ceiling'), 256, 'hard ceiling, on the wire');
   await h.srv.close();
 
   const { srv, port } = await start({ maxPlayersPerSession: 3 });
@@ -40,7 +51,8 @@ async function test(_port: number): Promise<string> {
     const r = await fetch(`http://127.0.0.1:${port}/v1/session`, { method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ sessionId: 'sess_capacity', settings: { maxPlayers: 100, visibility: 'public' } }) });
     assert.ok(r.ok, 'session create ' + r.status);
-    assert.strictEqual(srv.sessions.get('sess_capacity').settings.maxPlayers, 3, 'a request above the server cap is clamped');
+    const l = await (await fetch(`http://127.0.0.1:${port}/v1/sessions`)).json() as { lobbies: { sessionId: string; maxPlayers: number }[] };
+    assert.strictEqual((l.lobbies.find((x) => x.sessionId === 'sess_capacity') || { maxPlayers: -1 }).maxPlayers, 3, 'clamped, on the wire');
     const m1 = new SimEden('cli_cap1', 'sess_capacity'); await m1.connect(port);
     const m2 = new SimEden('cli_cap2', 'sess_capacity'); await m2.connect(port);
     const m3 = new SimEden('cli_cap3', 'sess_capacity'); await m3.connect(port);
@@ -77,33 +89,10 @@ async function test(_port: number): Promise<string> {
   } finally { await srv.close(); }
 
   // ---- 3. slow socket: ephemeral frames are skipped, ops never ----
-  const s = await start({ slowSocketBytes: 1000 });
-  try {
-    const sid = 'sess_slow';
-    const A = new SimEden('cli_slowA', sid); await A.connect(s.port);
-    const B = new SimEden('cli_slowB', sid); await B.connect(s.port);
-    const peerB = Array.from(s.srv.peers).find((p: any) => p.clientId === 'cli_slowB') as any;
-    assert.ok(peerB, 'peer of B found');
-    Object.defineProperty(peerB.socket, 'writableLength', { get: () => 5000, configurable: true }); // pretend B stopped reading
-    const base = { p: kinds(B, 'presence.state').length, l: kinds(B, 'live.state').length };
-    A.ws.send({ v: 1, kind: 'presence.update', sessionId: sid, camera: [[7, 7, 7], [0, 1, 0]] } as unknown as WsMessage);
-    A.ws.send({ v: 1, kind: 'live.update', sessionId: sid, phase: 'drag', items: [{ entityId: 'ent_x', pos: [1, 2, 3], rot: [0, 0, 0] }] } as unknown as WsMessage);
-    await sleep(800);
-    assert.strictEqual(kinds(B, 'presence.state').length, base.p, 'presence is not sent to a slow socket');
-    assert.strictEqual(kinds(B, 'live.state').length, base.l, 'live is not sent to a slow socket');
-    const before = B.allOps.length;
-    for (let i = 0; i < 5; i++) {
-      A.local(makeOp({ sessionId: sid, entityId: 'ent_slow_' + i, type: 'entity.create', payload: { kind: 'Object', class: 'B_Soldier_F', position: [i, 0, 0], rotation: [0, 0, 0] } }));
-    }
-    await until(() => B.allOps.length >= before + 5);
-    // it recovers: once the queue drains the next presence reaches it again
-    Object.defineProperty(peerB.socket, 'writableLength', { get: () => 0, configurable: true });
-    A.ws.send({ v: 1, kind: 'presence.update', sessionId: sid, camera: [[8, 8, 8], [0, 1, 0]] } as unknown as WsMessage);
-    await until(() => kinds(B, 'presence.state').length > base.p);
-    [A, B].forEach((c) => c.close());
-  } finally { await s.srv.close(); }
+  // Needs a socket that stops reading, which only the server can fake: server-rs
+  // transport::tests::slow_sockets_skip_presence_and_live_but_get_ops.
 
-  return 'capacity: cap default 128 / ceiling 256 / configurable and answered as session-full; presence.delta for presence-delta clients next to old full-state clients; slow sockets skip presence/live but always get ops';
+  return 'capacity: cap default 128 / ceiling 256 / configurable and answered as session-full; presence.delta for presence-delta clients next to old full-state clients (slow sockets: server-rs unit test)';
 }
 
 module.exports = { test };

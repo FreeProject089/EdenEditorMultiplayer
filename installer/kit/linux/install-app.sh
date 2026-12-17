@@ -1,17 +1,17 @@
 #!/bin/sh
-# Install the EEM APP (launcher UI + server dashboard + session server in one file) on Linux, per user, no sudo.
-#   ./install-app.sh [--prefix DIR] [--no-desktop] [--no-menu] [--help]
-# Puts the app in ~/.local/opt/eem, a symlink ~/.local/bin/eem, the icon, a menu entry
-# (~/.local/share/applications/eem.desktop) and a Desktop shortcut "EEM" (ticked by default, --no-desktop to skip).
-# The app opens its window with Chromium / Chrome / Edge in --app mode, or your default browser (xdg-open).
-# The headless server stays installable with ./install.sh (systemd). Uninstall: ./uninstall-app.sh
+# Install the EEM app on Linux, for this user only (no sudo, nothing outside $HOME).
+#   ./install-app.sh [--prefix DIR] [--no-menu] [--help]
+# Puts eem-app, eem-server and eem (the command line) in ~/.local/share/eem-app, a link ~/.local/bin/eem-app,
+# the icon, and a menu entry (~/.local/share/applications/eem.desktop). Uninstall: ./uninstall-app.sh
+# The app starts the eem-server next to it. Your settings and sessions (~/.local/share/EEM, ~/.config/eem) are
+# never touched, here or by the uninstaller.
+# Separate from install.sh (the headless server with a systemd unit): the two do not share a file.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
-prefix=; desktop=1; menu=1
+prefix=; menu=1
 while [ $# -gt 0 ]; do
   case "$1" in
     --prefix) prefix=$2; shift ;;
-    --no-desktop) desktop=0 ;;
     --no-menu) menu=0 ;;
     -h|--help) sed -n '2,8p' "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 1 ;;
@@ -19,56 +19,54 @@ while [ $# -gt 0 ]; do
   shift
 done
 : "${HOME:?HOME is not set}"
-prefix=${prefix:-${XDG_DATA_HOME:-$HOME/.local/share}/../opt/eem}
+share=${XDG_DATA_HOME:-$HOME/.local/share}
+prefix=${prefix:-$share/eem-app}
+for f in eem-app eem-server eem; do
+  [ -f "$here/$f" ] || { echo "[EEM] $here/$f not found: extract the whole tar.gz first" >&2; exit 2; }
+done
 mkdir -p "$prefix"
 prefix=$(cd "$prefix" && pwd)
-src=$here/eem
-[ -f "$src" ] || src=$here/eem-linux-x64
-[ -f "$src" ] || { echo "[EEM] the app binary (eem) is not next to install-app.sh" >&2; exit 2; }
-# a running copy keeps serving its old pages (and a busy file cannot be replaced): ask it to leave
-pkill -x eem 2>/dev/null || true
-cp -f "$src" "$prefix/eem.new" && chmod 755 "$prefix/eem.new" && mv -f "$prefix/eem.new" "$prefix/eem"
-icon=
-if [ -f "$here/eem.png" ]; then cp -f "$here/eem.png" "$prefix/eem.png"; icon=$prefix/eem.png; fi
+# Copy then rename: a running copy keeps its old file open, and a rename over it is allowed where a
+# write into it is not ("Text file busy"). The running app is left alone; the next start is the new one.
+for f in eem-app eem-server eem; do
+  cp -f "$here/$f" "$prefix/.$f.new" && chmod 755 "$prefix/.$f.new" && mv -f "$prefix/.$f.new" "$prefix/$f"
+done
+cp -f "$here/uninstall-app.sh" "$prefix/uninstall-app.sh"; chmod 755 "$prefix/uninstall-app.sh"
+[ -f "$here/eem.png" ] && cp -f "$here/eem.png" "$prefix/eem.png"
 bindir=$HOME/.local/bin
-mkdir -p "$bindir"; ln -sf "$prefix/eem" "$bindir/eem"
-# the browser profile of the app window may hold pages of an older EEM
-rm -rf "${XDG_DATA_HOME:-$HOME/.local/share}/EEM/app-profile/Default/Cache" "${XDG_DATA_HOME:-$HOME/.local/share}/EEM/app-profile/.eem-build" 2>/dev/null || true
+mkdir -p "$bindir"
+ln -sf "$prefix/eem-app" "$bindir/eem-app"
 
-desk() {
-  cat > "$1" <<EOF
+# What uninstall-app.sh removes, one path per line, and nothing else. An earlier install's lines are kept:
+# a reinstall with --no-menu must not forget the menu entry the first one made.
+manifest=$prefix/install.manifest
+list=$prefix/.install.manifest.new
+{ [ -f "$manifest" ] && cat "$manifest"; printf '%s\n' "$prefix/eem-app" "$prefix/eem-server" "$prefix/eem" "$prefix/eem.png" "$prefix/uninstall-app.sh" "$bindir/eem-app"; } > "$list"
+
+if [ "$menu" = 1 ]; then
+  icons=$share/icons/hicolor/256x256/apps
+  if [ -f "$prefix/eem.png" ]; then
+    mkdir -p "$icons"; cp -f "$prefix/eem.png" "$icons/eem.png"; echo "$icons/eem.png" >> "$list"
+  fi
+  apps=$share/applications
+  mkdir -p "$apps"
+  # StartupWMClass and the file name match the app id the window sets (eem), so the dock groups it.
+  cat > "$apps/eem.desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Version=1.0
 Name=EEM
 GenericName=Eden Editor Multiplayer
-Comment=Real-time collaborative editing for the Arma 3 Eden editor
-Exec=$prefix/eem
-Icon=${icon:-applications-games}
+Comment=Host and join live Eden editing sessions for Arma 3
+Exec="$prefix/eem-app"
+Icon=eem
 Terminal=false
 Categories=Game;Utility;
 StartupWMClass=eem
 EOF
-  chmod 755 "$1"
-}
-manifest=$prefix/install.manifest
-printf '%s\n' "$prefix/eem" "$prefix/eem.png" "$bindir/eem" > "$manifest"
-if [ "$menu" = 1 ]; then
-  apps=${XDG_DATA_HOME:-$HOME/.local/share}/applications
-  mkdir -p "$apps"; desk "$apps/eem.desktop"; echo "$apps/eem.desktop" >> "$manifest"
+  echo "$apps/eem.desktop" >> "$list"
   command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$apps" 2>/dev/null || true
 fi
-if [ "$desktop" = 1 ]; then
-  d=$HOME/Desktop
-  command -v xdg-user-dir >/dev/null 2>&1 && d=$(xdg-user-dir DESKTOP 2>/dev/null || echo "$d")
-  if [ -d "$d" ]; then
-    desk "$d/EEM.desktop"; echo "$d/EEM.desktop" >> "$manifest"
-    # GNOME asks once before it trusts a launcher on the desktop
-    command -v gio >/dev/null 2>&1 && gio set "$d/EEM.desktop" metadata::trusted true 2>/dev/null || true
-    echo "[EEM] desktop shortcut: $d/EEM.desktop"
-  else
-    echo "[EEM] no Desktop folder ($d): shortcut skipped" >&2
-  fi
-fi
-echo "[EEM] installed: $prefix/eem   (run: eem, or the EEM entry in your application menu)"
+sort -u "$list" > "$manifest" && rm -f "$list"
+echo "[EEM] installed: $prefix/eem-app   (run: eem-app, or EEM in your application menu)"
 case ":$PATH:" in *":$bindir:"*) ;; *) echo "[EEM] note: $bindir is not in PATH" ;; esac

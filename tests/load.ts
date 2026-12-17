@@ -3,7 +3,7 @@
 // so both agree on what "converged" means. Measures convergence, throughput and fanout
 // (client-frames per op); server only, not Eden rendering.
 // Scale runs connect directly: through a relay, its single-threaded loop would be measured.
-import type { Op, SimEdenLike } from '../server/src/types.ts';
+import type { Op, SimEdenLike } from './lib/types.ts';
 import type { MakeOpOpts } from './helpers.ts';
 
 const { SimEden, makeOp, newEntId, sleep } = require('./helpers.ts') as {

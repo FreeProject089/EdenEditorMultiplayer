@@ -199,7 +199,7 @@ t('silent on a literal section', () => {
 });
 
 // ---------------------------------------------------------------------------
-console.log('6. raw interpolation into a JSON body (docs/BUILD.md, JSON)');
+console.log('6. raw interpolation into a JSON body (docs/dev/build.md, JSON)');
 t('fires on the shipped bug', () => {
   const bad = "    private _body = format [',\"name\":\"%1\"', _name];";
   assert(hits('eem-sqf-raw-interp-into-json', bad), 'did not match the unescaped form');
@@ -218,7 +218,7 @@ t('the sleep rule does not include addon/functions', () => {
   assert(inc.includes('addon/scripts'), `sleep rule lost addon/scripts (${inc})`);
 });
   t('the sleeps in fn_autotest.sqf are known and out of scope', () => {
-    const f = path.join(here, '..', 'addon', 'functions', 'fn_autotest.sqf');
+    const f = path.join(here, '..', 'addon', 'functions', 'at', 'fn_autotest.sqf');
     const body = fs.readFileSync(f, 'utf-8');
     const rule = byId.get('eem-sqf-sleep-unscheduled');
     // uiSleep counts as well as sleep, and the S is capitalised: Arma spells it
@@ -248,7 +248,7 @@ t('every rule has an id, a severity and a path scope', () => {
   }
 });
 t('the addon is not excluded from SAST', () => {
-  // The old gap (addon/ excluded from SAST, docs/SECURITY.md) is closed, so make it a
+  // The old gap (addon/ excluded from SAST, docs/dev/security.md) is closed, so make it a
   // test: if someone excludes addon/, the gap silently reopens.
   const excluded = fs
     .readFileSync(path.join(here, '..', '.semgrepignore'), 'utf-8')

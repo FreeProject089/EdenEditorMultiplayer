@@ -18,6 +18,10 @@
     if ((_ri isEqualType []) && {(count _ri) > 0}) then { _rs = _ri select 0; };
     if (!(_rs isEqualType "")) then { _rs = "-"; };
     private _rp = _rs splitString "|";
-    if ((count _rp) >= 2) then { _rt = " - " + (["mfile.ref", (_rp select 0), floor ((parseNumber (_rp select ((count _rp) - 1))) / 60)] call EEM_fnc_tr); };
+    // The age comes from the extension in seconds, already bounded (mfile.refinfo); an age that
+    // still cannot be told leaves the reference part out instead of showing a huge count.
+    private _ram = -1;
+    if ((count _rp) >= 2) then { _ram = [parseNumber (_rp select ((count _rp) - 1))] call EEM_fnc_ageMin; };
+    if (_ram >= 0) then { _rt = " - " + (["mfile.ref", (_rp select 0), _ram] call EEM_fnc_tr); };
     private _tn = (call EEM_fnc_localCopyTarget) select 0;
     ([_s, _tn] call EEM_fnc_mfileStatusText) + " - " + _lc + _rt

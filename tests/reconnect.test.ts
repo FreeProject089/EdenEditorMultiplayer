@@ -2,7 +2,7 @@
 // Reconnect: catch-up from a stale revision, and the trimmed-history resync path.
 const assert = require('assert');
 import type { MakeOpOpts } from './helpers.ts';
-import type { Op, SimEdenLike, WsClientLike } from '../server/src/types.ts';
+import type { Op, SimEdenLike, WsClientLike } from './lib/types.ts';
 const { SimEden, WsClient, makeOp, newEntId, sleep }: {
   SimEden: new (clientId: string, sessionId: string) => SimEdenLike & { resumeToken: string };
   WsClient: new () => WsClientLike;

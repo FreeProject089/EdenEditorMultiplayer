@@ -12,7 +12,7 @@
 //   2. tools/signing.local.json  { "privateKey": "D:\\keys\\EEM.biprivatekey" }   (untracked: .gitignore)
 //   3. %LOCALAPPDATA%\EEM\signing.json, same shape
 // The public <name>.bikey is taken from beside the private key (DSCreateKey writes both), else from
-// build/@EEM/keys/<name>.bikey, and copied to <modDir>/keys/.
+// keys/<name>.bikey at the repository root (the tracked copy), and copied to <modDir>/keys/.
 //
 // Where the Arma 3 Tools are: EEM_DSSIGN_DIR (the folder holding DSSignFile.exe), else the Arma 3 Tools
 // registry key (HKCU\Software\Bohemia Interactive\arma 3 tools, value "path") + \DSSignFile, else the
@@ -21,6 +21,8 @@
 // Why re-sign every time: a .bisign covers the PBO bytes; pack_pbo.py rewrites the PBO, so the old
 // signature no longer matches. verify() therefore refuses a .bisign older than its PBO, and, when the
 // tools are present, asks DSCheckSignatures -deep whether it really matches.
+//
+// tools/workshop.cjs and tests/launcher_workshop.test.ts require the exports.
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
@@ -49,7 +51,7 @@ function findTools(env) {
   return '';
 }
 
-/** { key, source } or { key:'', why } — the path is resolved, never printed. */
+/** { key, source } or { key:'', why }. The path is resolved, never printed. */
 function findKey(env, configFiles) {
   const e = env || process.env;
   const files = configFiles || [LOCAL_CONFIG, e.LOCALAPPDATA ? path.join(e.LOCALAPPDATA, 'EEM', 'signing.json') : ''].filter(Boolean);
@@ -64,7 +66,7 @@ function findKey(env, configFiles) {
       } catch (_) { /* absent or unreadable: next */ }
     }
   }
-  if (!key) return { key: '', why: 'no private key configured: set EEM_SIGN_KEY to the full path of your .biprivatekey, or write tools/signing.local.json {"privateKey": "..."} (untracked). See docs/WORKSHOP.md, "Signing".' };
+  if (!key) return { key: '', why: 'no private key configured: set EEM_SIGN_KEY to the full path of your .biprivatekey, or write tools/signing.local.json {"privateKey": "..."} (untracked). See docs/dev/release.md, "Signing".' };
   if (!/\.biprivatekey$/i.test(key)) return { key: '', why: 'the configured key (' + source + ') is not a .biprivatekey file' };
   if (!isFile(key)) return { key: '', why: 'the configured key file (' + source + ', ' + path.basename(key) + ') does not exist' };
   const repo = path.resolve(root).toLowerCase() + path.sep;
@@ -110,11 +112,11 @@ function signMod(modDir, opts) {
     const sig = pbo + '.' + name + '.bisign';
     if (r.status !== 0 || !isFile(sig)) throw new Error('DSSignFile failed for ' + base + ' (exit ' + r.status + '): ' + r.out.replace(/\s+/g, ' ').slice(0, 300));
   }
-  // The public key, from beside the private key or from the repo's build/@EEM/keys.
+  // The public key, from beside the private key or from the repo's keys/ (tracked; build/ is not).
   const bikeyName = name + '.bikey';
-  const search = (o.bikeySearch || [path.dirname(o.key), path.join(root, 'build', '@EEM', 'keys')]);
+  const search = (o.bikeySearch || [path.dirname(o.key), path.join(root, 'keys')]);
   const pub = search.map((d) => path.join(d, bikeyName)).find(isFile);
-  if (!pub) throw new Error(bikeyName + ' not found next to the private key or in build/@EEM/keys: DSCreateKey writes it beside the .biprivatekey');
+  if (!pub) throw new Error(bikeyName + ' not found next to the private key or in keys/: DSCreateKey writes it beside the .biprivatekey');
   fs.mkdirSync(path.join(modDir, 'keys'), { recursive: true });
   const dst = path.join(modDir, 'keys', bikeyName);
   if (path.resolve(pub).toLowerCase() !== path.resolve(dst).toLowerCase()) fs.copyFileSync(pub, dst);
@@ -175,6 +177,10 @@ if (require.main === module) {
         const v = verifyMod(modDir, { tools });
         if (!v.ok && fs.readdirSync(path.join(modDir, 'addons')).some((f) => /\.bisign$/i.test(f))) {
           say('WARNING the PBO was repacked and its old signature no longer matches; the Workshop build will refuse it until you re-sign: ' + k.why);
+        } else if (!v.ok) {
+          // A build that is unsigned says so: it is fine in local Eden, refused by servers that check
+          // signatures and by tools/workshop.cjs. Silence here once read as "signed".
+          say('UNSIGNED: ' + k.why);
         }
         process.exit(0);
       }

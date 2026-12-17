@@ -35,17 +35,38 @@
         private _bad = false;
         if ((_lk find "eem_") == 0) then { _bad = true; };
         if (!_allowInit) then {
-            if ((_lk find "init") >= 0) then { _bad = true; };
-            if ((_lk find "code") >= 0) then { _bad = true; };
-            if ((_lk find "expression") >= 0) then { _bad = true; };
-            if ((_lk find "script") >= 0) then { _bad = true; };
-            // Same word-based rule as the server's isCodeKey (protocol.ts): it also catches
-            // statement, condition, onActivation... which the substrings above miss.
-            if ([_key] call EEM_fnc_isCodeKey) then { _bad = true; };
+            // The server's rule exactly (server-rs protocol.rs mission_attr_code): a code name
+            // (fn_isCodeKey, which leaves Arma's Scenario loading-screen texts alone) holding a
+            // non-empty string, or one inside an array. A number or a boolean under such a name is
+            // data, and a name that merely contains "script" (description) is not code.
+            private _codeVal = {
+                params ["_v"];
+                if (_v isEqualType "") exitWith { _v != "" };
+                if (_v isEqualType []) exitWith { (_v findIf { [_x] call _codeVal }) >= 0 };
+                false
+            };
+            if (([_key, _section] call EEM_fnc_isCodeKey) && {[_val] call _codeVal}) then { _bad = true; };
+            // A code-editor attribute whatever its name (fn_missionAttrList records them).
+            call EEM_fnc_missionAttrList;
+            if ((_val isEqualType "") && {(_section + "." + _lk) in (missionNamespace getVariable ["EEM_missionCodeAttrs", createHashMap])}) then { _bad = true; };
         };
         _res = (_okSec && {_okVal} && {!_bad});
+        // Expected refusals: a session that shares scripts sends its code attributes (3den
+        // Enhanced has about 70 code-editor mission attributes), and a PC that has not accepted
+        // scripts (fn_codeConsent) refuses each one: 53 identical RPT lines in one real session
+        // (2026-12-14). So one line per attribute and reason per game, and a count for the report.
         if (!_res) then {
-            diag_log text format ["[EEM] attrAllowed: mission attribute refused section=%1 key=%2", _section, _key];
+            private _why = "value";
+            if (!_okSec) then { _why = "section"; };
+            if (_okSec && {_okVal} && {_bad}) then { _why = ["code, this PC has not accepted the session's scripts", "EEM_ name"] select ((_lk find "eem_") == 0); };
+            ["attr.refused", "mission"] call EEM_fnc_diagCount;
+            private _seenR = uiNamespace getVariable ["EEM_attrRefusedSeen", createHashMap];
+            uiNamespace setVariable ["EEM_attrRefusedSeen", _seenR];
+            private _rk = _section + "." + _lk + "|" + _why;
+            if (!(_rk in _seenR)) then {
+                _seenR set [_rk, true];
+                diag_log text format ["[EEM] attrAllowed: mission attribute refused section=%1 key=%2 (%3; logged once per game)", _section, _key, _why];
+            };
         };
     };
 
@@ -69,6 +90,17 @@
         };
         if (!_res) then {
             diag_log text format ["[EEM] attrAllowed: refused entity attribute key=%1 (not on the allowlist, wrong shape, or init while EEM_allowInit is off)", _key];
+        };
+    };
+    // A text holding "<execute" is a diary link that runs SQF when clicked (a briefing written
+    // with 3den Enhanced, for example): code, whatever the attribute's name or control.
+    if (_res && {!(_allowInit isEqualTo true)}) then {
+        private _ev = "";
+        if (_val isEqualType "") then { _ev = _val; };
+        if (_val isEqualType []) then { _ev = str _val; };
+        if (((toLower _ev) find "<execute") >= 0) then {
+            _res = false;
+            diag_log text format ["[EEM] attrAllowed: refused key=%1 section=%2 (an <execute> link is code while EEM_allowInit is off)", _key, _section];
         };
     };
     _res

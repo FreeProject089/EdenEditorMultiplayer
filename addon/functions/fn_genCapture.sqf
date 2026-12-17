@@ -2,7 +2,10 @@
     // have changed against EEM_genBase and return the entity.attribute ops.
     //   call EEM_fnc_genCapture  ->  [op, ...]     (the caller sends them)
     // Reading everything every tick is too expensive, so a pass looks at:
-    //   1. the selected entities (an Attributes dialog edit is always on a selection);
+    //   1. the selected entities (an Attributes dialog edit is always on a selection), outside
+    //      the budget and without the unsynced detector (its extra reads of code attributes cost
+    //      about 1.2 ms an entity with 3den Enhanced); during a sweep they are read again with it,
+    //      first and inside the budget;
     //   2. entities never read yet: their values are adopted as baseline without being
     //      sent, a few per pass, so an existing mission is not flooded onto the server;
     //   3. a rotating slice of the rest, to catch edits made by scripts or mods.
@@ -52,6 +55,7 @@
     // the pass re-arms itself, so every entity is re-read within a few frames; an undo
     // often changes an entity that is no longer selected.
     private _sweepLeft = missionNamespace getVariable ["EEM_genSweepLeft", 0];
+    if (_sweepLeft > 0) then { _rest = (+_first) + _rest; };
     private _sl = _slice;
     if (_sweepLeft > 0) then { _sl = (missionNamespace getVariable ["EEM_genSweepSlice", 40]) max _slice; };
     private _sliceKeys = [];
@@ -64,6 +68,11 @@
     };
 
     private _visited = 0;
+    private _noOld = [];
+    private _nTail = 0;
+    private _leftOut = missionNamespace getVariable ["EEM_genLeftOut", createHashMap];
+    private _ao = createHashMap;
+    private _lo = createHashMap;
     private _doneKeys = createHashMap;
     if (_sweepLeft > 0) then { _budget = _budget max 0.05; };
     {
@@ -80,8 +89,13 @@
                     private _dump = _rec select 2;
                     private _cls = _dump select 2;
                     if (!(_cls isEqualType "")) then { _cls = ""; };
-                    private _cur = [_ent, _kind, _cls] call EEM_fnc_genRead;
+                    private _cur = [_ent, _kind, _cls, (!_isSel)] call EEM_fnc_genRead;
                     private _old = _gb getOrDefault [_uuid, nil];
+                    // Feed the unsynced detector what genRead held back (EEM_genDrops). A nil _old is a
+                    // first read, adopted as baseline. The selection read is skipped: it collected no drops.
+                    if (!_isSel) then {
+                        if (isNil "_old") then { [_uuid, _kind, _cls, (missionNamespace getVariable ["EEM_genDrops", createHashMap]), _cur, nil, false, _ent] call EEM_fnc_unsyncedSeen; } else { [_uuid, _kind, _cls, (missionNamespace getVariable ["EEM_genDrops", createHashMap]), _cur, _old, false, _ent] call EEM_fnc_unsyncedSeen; };
+                    };
                     if (!isNil "_old") then {
                         {
                             private _pk = _x;
@@ -93,10 +107,22 @@
                                 // The previous value rides along as the undo preimage
                                 // (fn_invertOp); without one the op cannot be inverted.
                                 if (isNil "_ov") then {
-                                    _ops pushBack ([_uuid, ("a." + _pk), _pv] call EEM_fnc_makeAttrOp);
+                                    _ao = [_uuid, ("a." + _pk), _pv] call EEM_fnc_makeAttrOp;
+                                    _noOld pushBack _pk;
+                                    // Left out of this entity's create op (fn_genForCreate): a tail of
+                                    // that create, for fn_undoMyLast. The preimage is never sent.
+                                    _lo = _leftOut getOrDefault [_uuid, createHashMap];
+                                    if (_pk in _lo) then {
+                                        _ao set ["_pre", ["tail", _uuid]];
+                                        _lo deleteAt _pk;
+                                        _nTail = _nTail + 1;
+                                        if ((count _lo) == 0) then { _leftOut deleteAt _uuid; };
+                                    };
+                                    _ops pushBack _ao;
                                 } else {
                                     _ops pushBack ([_uuid, ("a." + _pk), _pv, _ov] call EEM_fnc_makeAttrOp);
                                 };
+                                if (missionNamespace getVariable ["EEM_compatDiag", false]) then { diag_log text format ["[EEM] compatDiag SEEN+SENT kind=%1 key=a.%2 uuid=%3 size=%4", _kind, _pk, _uuid, count (str _pv)]; };
                             };
                         } forEach _cur;
                     };
@@ -139,6 +165,6 @@
         missionNamespace setVariable ["EEM_genAdoptTries", 0];
     };
     if ((count _ops) > 0) then {
-        diag_log text format ["[EEM] genCapture: %1 attribute op(s) from %2 entities in %3 ms", count _ops, _visited, round ((diag_tickTime - _t0) * 1000)];
+        diag_log text format ["[EEM] genCapture: %1 attribute op(s) from %2 entities in %3 ms, with no old value: %4 (create tails: %5)", count _ops, _visited, round ((diag_tickTime - _t0) * 1000), _noOld, _nTail];
     };
     _ops

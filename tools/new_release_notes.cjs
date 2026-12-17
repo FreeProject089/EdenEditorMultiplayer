@@ -32,7 +32,7 @@ function existingVersions() {
   return fs.readdirSync(dir).map((f) => /^v(\d+\.\d+\.\d+)\.md$/.exec(f)).filter(Boolean).map((m) => m[1]).sort(cmpV);
 }
 
-// Pure, so the test can call it.
+// Pure, so tools/release_notes.test.cjs can call it.
 function classify(subject) {
   const s = subject.toLowerCase();
   if (/^(site|docs?|ci|test|tests|chore)\b[:\s]/.test(s)) return 'skip';

@@ -1,14 +1,24 @@
 # Site data
 
-- `gallery.json` drives the home page "See it" product tour (a viewer with one tab per image) and the lightbox that every screenshot on the page opens. Add images with `node tools/add_gallery_image.cjs` (see `site/img/gallery/README.md`), then fill the optional tour fields by hand:
-  - `tab_en` / `tab_fr`: the short tab name (defaults to the caption's text before the first colon).
-  - `points_en` / `points_fr`: 2 to 4 short lines saying what the screen shows; they are numbered 1..n under the image.
-  - `spots`: `[{ "x": 16.7, "y": 19.2 }, ...]`, one per point in the same order, as a percentage of the image width and height
-    (pixel position at the image's native size divided by its width and height). The markers sit inside a 16:10 box, so they stay on
-    the same element at every page width. Measure on the shipped image; on a phone narrower than 560 px the markers are hidden and
-    the numbered list remains. Without `points_*` or `spots` the screen still shows, with its caption only.
-  Then run `node tools/build_site_docs.cjs`. The images are the real launcher at 1440x900 (`node tools/launcher_shots.mjs --gallery <dir>`).
+- `gallery.json` is the manifest of the home page "See it" rows (and of the picture next to the title). Each entry names a slot:
+  `{ "file": "panel-versions", "hero": false, "frame": "window", "title": {en, fr}, "text": {en, fr}, "points": { "en": [...], "fr": [...] }, "alt": {en, fr}, "caption": {en, fr}, "credit": "Name" }`.
+  The image is `site/img/shots/<file>.webp` (or `.png`, `.jpg`). **To replace a screenshot, drop the new file under the same name and run
+  `node tools/build_site_docs.cjs`**: it is published as `<file>.<hash>.webp` (the `/img` cache is immutable) with its real width and
+  height, and the older copy is removed. A slot without a file is left out. `hero: true` puts that image next to the title instead of in
+  a row; `frame: "window"` draws a window bar around a full app screenshot. `lead` is the line under the section title.
+- `eden.json` gives captions to the "In Eden" pictures: `[{ "file": "panel-session", "alt": {en, fr}, "caption": {en, fr} }]`. Every
+  image dropped in `site/img/eden/` is shown, named or not (a file without an entry gets a caption from its file name). No image in that
+  folder: no section, no link.
 - `credits.json` drives `site/credits.html`.
+- `downloads.json` is written by `node tools/build_site_docs.cjs` from the files in `dist/` for the newest published version
+  (names, sizes, dates). The home page download cards show only the files it (or `dist/`) knows for that version, so commit it
+  after a build that had the release's `dist/`: the published site has no `dist/`.
+- The `app` slot is the desktop app's only picture on the site: replace `site/img/shots/app.webp` and build.
+- Any slot may have variants beside it: `<file>-fr`, `<file>-dark`, `<file>-fr-dark` (French pages, dark theme). A missing one
+  falls back to the English or light picture.
+- Mod compatibility comes from `addons.json` (written by `tools/gen_compat.cjs` from `addons/`; name, version, Workshop link, source
+  link, status, notes). Mods marked untested, or that need a newer
+  EEM than the published one (`minEem` above `site/version.json`), are left out; nothing left means no section and no page.
 
 ## Add someone to the credits
 
@@ -23,6 +33,6 @@ Edit `credits.json`, then run `node tools/build_site_docs.cjs` (the Pages workfl
 
 ## Public server address (optional)
 
-`server.json` is `{ "publicServerUrl": "" }`. While the value is empty the home page shows nothing. Set it to a `wss://` address
-and the "Join without a tunnel" block appears under Download, with the address and a Copy button. The page never contacts that
-server and never claims it is online; it only shows the text. The address is not added to the CSP (nothing on the page connects to it).
+`server.json` is `{ "publicServerUrl": "" }`. While the value is empty the home page shows nothing. Set it to a `ws://` or `wss://`
+address and rebuild: a "shared server" note appears in the hosting section with the address. The page never contacts that server and
+never claims it is online; it only shows the text. The address is not added to the CSP (nothing on the page connects to it).

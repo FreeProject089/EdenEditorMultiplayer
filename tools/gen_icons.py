@@ -1,5 +1,5 @@
 r"""Draw the Eden toolbar icons and write them as DXT5 PAA. Reproducible: no binary input
-other than Logo/Alpha0/White/image.png (the EEM logo, via tools/gen_logo.py).
+other than assets/logo/eem-mark-white.png (the EEM logo, via tools/gen_logo.py).
 
     python tools/gen_icons.py
 
@@ -8,7 +8,7 @@ Output (addon/data, referenced as \eem\data\<name> by tools/gen_dock.cjs):
     tb_copy_ca.paa    64x64  branch / fork glyph  (My copy)
     tb_merge_ca.paa   64x64  two lines joining     (Merge)
     tb_app_ca.paa     64x64  window with arrow     (Open the EEM app)
-The PNGs are kept in tools/icons/ so the artwork can be looked at without the game.
+The PNGs are kept in assets/icon/ so the artwork can be looked at without the game.
 White on transparent, like the vanilla ToolBar icons (Display3DEN\ToolBar\*_ca.paa).
 """
 import os
@@ -81,7 +81,7 @@ def small(im):
 
 
 def write(im, name):
-    pngdir = os.path.join(ROOT, 'tools', 'icons')
+    pngdir = os.path.join(ROOT, 'assets', 'icon')
     os.makedirs(pngdir, exist_ok=True)
     png = os.path.join(pngdir, name + '.png')
     small(im).save(png) if im.size != (64, 64) else im.save(png)

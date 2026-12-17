@@ -1,13 +1,16 @@
-# Netlify: builds and publishes the static site in site/. No dependency, nothing outside this repository is needed.
-# The build renders docs/*.md and docs/releases/*.md, writes sitemap.xml and robots.txt, and fills canonical/og URLs
-# from Netlify's own URL (see site/README.md for SITE_URL).
+# Netlify: builds and publishes the static site in site/. Two steps, both build-time only:
+#   1. MkDocs renders docs/ (English and French) into site/docs/ (mkdocs.yml, pinned tools in requirements-docs.txt);
+#   2. tools/build_site_docs.cjs builds the main pages (releases, credits, tech), the redirects from the old docs
+#      addresses (site/_redirects + stub pages), sitemap.xml and robots.txt, and fills canonical/og URLs from Netlify's own
+#      URL (see site/README.md for SITE_URL).
 [build]
   base = "/"
   publish = "site"
-  command = "node tools/build_site_docs.cjs"
+  command = "pip install -r requirements-docs.txt && python -m mkdocs build --strict && node tools/build_site_docs.cjs"
 
 [build.environment]
   NODE_VERSION = "22"
+  PYTHON_VERSION = "3.12"
 
 # Long, immutable cache for static assets (file names are not content-hashed: a change ships with a version bump
 # or a new file name; images and CSS/JS here change rarely). HTML is revalidated on every visit.
@@ -46,9 +49,6 @@
     # Same-origin only: the pages use inline style attributes and data: URIs (generated terrain slides); links to GitHub are plain anchors.
     Content-Security-Policy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 
-[[redirects]]
-  from = "/docs"
-  to = "/docs/index.html"
-  status = 301
 
+# Redirects: site/_redirects, written by the build (old docs addresses -> MkDocs pages, 301).
 # 404: Netlify serves site/404.html by itself for unknown paths.

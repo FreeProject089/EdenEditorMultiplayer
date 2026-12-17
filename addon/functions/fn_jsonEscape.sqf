@@ -1,4 +1,5 @@
     // Escape a string for a JSON string literal.
+    //   [string] call EEM_fnc_jsonEscape  ->  escaped text, without the surrounding quotes
     // A quote becomes ", never backslash-quote, and a trailing backslash becomes \.
     // callExtension doubles every inner quote of a string argument, and the extension
     // mangled the resulting backslash-quote-quote (a vehicle with a quoted inventory

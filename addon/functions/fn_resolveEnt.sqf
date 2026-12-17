@@ -1,4 +1,5 @@
     // Object or group for a raw Eden entity or numeric Eden id; objNull otherwise.
+    //   [raw] call EEM_fnc_resolveEnt  ->  object | group | objNull
     params ["_raw"];
     private _ent = objNull;
     if (_raw isEqualType objNull) then { _ent = _raw; };

@@ -1,5 +1,5 @@
 {
-  "_comment": "The ONE pin for cloudflared. Read by setup/get-cloudflared.ps1 and by launcher/src/tunnel.ts. Upgrade: change version, url and sha256 together (sha256 = the release asset's own digest from the GitHub API).",
+  "_comment": "The ONE pin for cloudflared. Read by setup/get-cloudflared.ps1, by the EEM app (app-native/src/core/tunnel.rs) and by the game's extension, all from setup/cloudflared.json next to EEM.exe (tools/lib/rust_bins.cjs puts it there). Upgrade: change version, url and sha256 together (sha256 = the release asset's own digest from the GitHub API).",
   "version": "2026.10.2",
   "url": "https://github.com/cloudflare/cloudflared/releases/download/2026.10.2/cloudflared-windows-amd64.exe",
   "sha256": "12c7c887f8aaab779aef1dfa9b60673530a5adb88ecc55dd6df8f56e0b70f199",

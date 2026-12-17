@@ -1,5 +1,6 @@
     // Poll the extension inbox and hand the frames to onNetFrame, which queues them;
     // drainInbox applies them.
+    //   call EEM_fnc_netPollTick
     // Unscheduled only: the poll is a destructive read and the JSON parser is not
     // reentrant. fn_pump is the only caller.
     // Throttled to 10 Hz: the extension call is the most expensive per-frame work,
@@ -7,7 +8,7 @@
     // Guards on this per-frame path: a normal skip (throttle, empty poll) returns false without
     // a log line; a wrong context logs once, so the RPT shows it without being flooded.
     if (canSuspend) exitWith {
-        if (!(missionNamespace getVariable ["EEM_onceNetPollSched", false])) then { missionNamespace setVariable ["EEM_onceNetPollSched", true]; diag_log "[EEM] netPollTick: called from a scheduled context, skipped (logged once)"; };
+        if (!(missionNamespace getVariable ["EEM_onceNetPollSched", false])) then { missionNamespace setVariable ["EEM_onceNetPollSched", true]; ["error", "transport", "scheduled poll skipped", ["then", "logged once"]] call EEM_fnc_log; };
         false
     };
     private _last = missionNamespace getVariable ["EEM_lastPoll", -1];
@@ -22,7 +23,7 @@
     // Check the real socket state (1 Hz inside, fn_extWsState).
     call EEM_fnc_extWsState;
     if (missionNamespace getVariable ["EEM_polling", false]) exitWith {
-        if (!(missionNamespace getVariable ["EEM_onceNetPollBusy", false])) then { missionNamespace setVariable ["EEM_onceNetPollBusy", true]; diag_log "[EEM] netPollTick: a poll is already in progress (EEM_polling stuck true?), skipped (logged once)"; };
+        if (!(missionNamespace getVariable ["EEM_onceNetPollBusy", false])) then { missionNamespace setVariable ["EEM_onceNetPollBusy", true]; ["warn", "transport", "poll busy", ["why", "EEM_polling stuck true?", "then", "skipped, logged once"]] call EEM_fnc_log; };
         false
     };
     missionNamespace setVariable ["EEM_polling", true];
@@ -36,9 +37,9 @@
     };
     if (_res isEqualType "") then { _raw = _res; };
     if (!(_raw isEqualType "")) exitWith {
-        if (!(missionNamespace getVariable ["EEM_onceNetPollType", false])) then { missionNamespace setVariable ["EEM_onceNetPollType", true]; diag_log "[EEM] netPollTick: the extension poll returned a non-string, dropped (logged once)"; };
+        ["ext.fail", "poll"] call EEM_fnc_diagCount;
+        if (!(missionNamespace getVariable ["EEM_onceNetPollType", false])) then { missionNamespace setVariable ["EEM_onceNetPollType", true]; ["error", "transport", "poll not a string", ["then", "dropped, logged once"]] call EEM_fnc_log; };
         false
     };
-    // Nothing received this tick.
     if (_raw == "") exitWith { false };
     [_raw] call EEM_fnc_onNetFrame;

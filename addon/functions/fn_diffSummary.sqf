@@ -1,6 +1,6 @@
     // Compact a server diff (diff.state) for the panel.
     //   [diff, from, to] call EEM_fnc_diffSummary
-    //       -> {from, to, counts:{created,deleted,modified,...}, entries:[{entityId,change,fields}]}
+    //       -> {from, to, counts:{created,deleted,modified,...}, entries:[{entityId,change,fields}], total}
     // The server diff carries full before/after states (can be megabytes); the panel only
     // lists changes, so keep id, change kind and field names, capped at 200 entries.
     // `counts` is the server's own tally, passed through.

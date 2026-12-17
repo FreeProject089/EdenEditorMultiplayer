@@ -1,5 +1,5 @@
     // Send this client's presence: camera, selection, entity under edit.
-    //   call EEM_fnc_presenceTick      from the pump, about every 0.25 s
+    //   call EEM_fnc_presenceTick  ->  true if a frame went out      (from the pump, at most every 0.25 s)
     // At most 4 Hz and only on change (camera moved > 0.5 m or turned about a degree,
     // selection, edited entity, name or colour). An idle client still sends every 2 s,
     // because receivers fade a peer after 5 s of silence.
@@ -45,7 +45,6 @@
         if (!(_name isEqualTo (_last select 4))) then { _changed = true; };
         if (!(_colHex isEqualTo (_last select 5))) then { _changed = true; };
     };
-    // Nothing changed: still send a heartbeat once 2 s have passed.
     if (!_changed) then {
         if ((_now - (missionNamespace getVariable ["EEM_presSentAt", -10])) >= 2) then { _changed = true; };
     };

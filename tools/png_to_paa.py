@@ -4,6 +4,8 @@
     python tools/png_to_paa.py in.png out.paa --argb    write ARGB8888 (not used by the repo any more)
     python tools/png_to_paa.py --read out.paa           decode it back and print the header
 
+tools/gen_icons.py and tools/gen_logo.py import it and call encode().
+
 Layout (Bohemia wiki, "PAA File Format"):
     u16 type            0xFF05 = DXT5 (what Arma Tools writes and what the vanilla UI
                         textures use), 0x8888 = ARGB8888 (stored B,G,R,A per pixel)

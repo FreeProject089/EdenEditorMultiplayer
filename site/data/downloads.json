@@ -1,0 +1,25 @@
+{
+  "version": "0.7.0",
+  "files": {
+    "EEM-0.7.0-installer.exe": {
+      "size": 20495289,
+      "mtimeMs": 1797546370562
+    },
+    "EEM-0.7.0.zip": {
+      "size": 7037089,
+      "mtimeMs": 1797546347259
+    },
+    "eem-server-0.7.0-linux.tar.gz": {
+      "size": 2349564,
+      "mtimeMs": 1797546347437
+    },
+    "EEM-0.7.0-all.zip": {
+      "size": 47900000,
+      "mtimeMs": 1797546373309
+    },
+    "eem-app-0.7.0-linux-x64.tar.gz": {
+      "size": 6825930,
+      "mtimeMs": 1797546347978
+    }
+  }
+}

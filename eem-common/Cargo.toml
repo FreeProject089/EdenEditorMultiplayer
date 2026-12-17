@@ -1,0 +1,12 @@
+[package]
+name = "eem-common"
+version = "0.1.0"
+edition = "2021"
+description = "Code shared by the EEM desktop app and the EEM server: JSON, hashing"
+license-file = "../LICENSE"
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]

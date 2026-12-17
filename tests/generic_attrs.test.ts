@@ -3,7 +3,7 @@
 // through the real server on real sockets. Additive protocol: v:1 unchanged.
 const assert = require('assert');
 import type { MakeOpOpts } from './helpers.ts';
-import type { Op, WsClientLike, WsMessage } from '../server/src/types.ts';
+import type { Op, WsClientLike, WsMessage } from './lib/types.ts';
 const { WsClient, makeOp, newEntId }: {
   WsClient: new () => WsClientLike;
   makeOp(opts: MakeOpOpts): Op;
@@ -13,7 +13,7 @@ const { digestState, emptyMissionState, applyOpToState }: {
   digestState(s: unknown): string;
   emptyMissionState(): unknown;
   applyOpToState(s: unknown, op: Op): unknown;
-} = require('../server/src/snapshots.ts');
+} = require('./lib/model.ts');
 
 async function open(port: number, clientId: string, join: Record<string, unknown>): Promise<WsClientLike> {
   const ws = new WsClient();
@@ -130,7 +130,17 @@ async function test(port: number): Promise<string> {
   assert.strictEqual(den.code, 'lobby-denied', 'allowInit is host only');
 
   priv.close(); pub.close(); joiner.close();
-  return 'generic attrs: a.* accepted/folded/refused, digest-neutral, code gate + private default + host-only toggle OK';
+
+  // A text holding "<execute" is a diary link that runs SQF when clicked. The Node server does not
+  // filter it (the Rust server does: server-rs/tests/wire.rs code_off_refuses_execute_links...), so the
+  // client gate is the only one: the three SQF readers must keep treating it as code while code is off.
+  const fs = require('fs');
+  const path = require('path');
+  for (const f of ['fn_attrAllowed', 'fn_compatRule', 'fn_genRead']) {
+    const src = fs.readFileSync(path.join(__dirname, '..', 'addon', 'functions', f + '.sqf'), 'utf8');
+    assert.ok(src.includes('"<execute"'), `addon/functions/${f}.sqf no longer treats a diary "<execute" link as code: with code off, a briefing link would run SQF on every client`);
+  }
+  return 'generic attrs: a.* accepted/folded/refused, digest-neutral, code gate + private default + host-only toggle, <execute> links are code in the SQF readers OK';
 }
 
 module.exports = { test };

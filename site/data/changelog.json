@@ -1,0 +1,65 @@
+{
+  "$comment": "One line per version for the \"Earlier versions\" list of site/releases.html (tools/build_site_docs.cjs). Markdown code spans only. A version missing here shows the first sentence of its notes summary.",
+  "versions": {
+    "0.7.0": {
+      "en": "A new server and app in the download, official addons for the Eden mods people use, a rebuilt panel, private and locked sessions with lists of who comes in, a whole session in one file.",
+      "fr": "Un nouveau serveur et une nouvelle appli dans le téléchargement, des addons officiels pour les mods d’Eden courants, un panneau refait, des sessions privées ou verrouillées avec la liste de qui entre, une session entière dans un fichier."
+    },
+    "0.6.0": {
+      "en": "Sync works again; hosting and joining are one click each from the Eden panel.",
+      "fr": "La synchro refonctionne ; héberger et rejoindre se font en un clic depuis le panneau Eden."
+    },
+    "0.5.0": {
+      "en": "First Early Access release: a main-menu screen, Eden opens by itself, a full security audit.",
+      "fr": "Première version Early Access : un écran au menu principal, Eden s’ouvre tout seul, un audit de sécurité complet."
+    },
+    "0.4.9": {
+      "en": "Playing the mission from Eden no longer drops you out of the session.",
+      "fr": "Lancer la mission depuis Eden ne vous sort plus de la session."
+    },
+    "0.4.8": {
+      "en": "Mission files (scripts, `description.ext`, sounds) travel between editors.",
+      "fr": "Les fichiers de la mission (scripts, `description.ext`, sons) circulent entre éditeurs."
+    },
+    "0.4.7": {
+      "en": "Hosting without a tunnel, on a shared public server.",
+      "fr": "Héberger sans tunnel, sur un serveur public partagé."
+    },
+    "0.4.6": {
+      "en": "Waypoints inserted mid-route land in the right place; vehicle seats sync.",
+      "fr": "Un waypoint inséré en milieu de route arrive à la bonne place ; les places en véhicule se synchronisent."
+    },
+    "0.4.5": {
+      "en": "Hosting without a terminal: the app runs the tunnel for you.",
+      "fr": "Héberger sans terminal : l’appli lance le tunnel pour vous."
+    },
+    "0.4.4": {
+      "en": "Weather, time, mission attributes and waypoint types sync.",
+      "fr": "Météo, heure, attributs de mission et types de waypoints synchronisés."
+    },
+    "0.4.3": {
+      "en": "The desktop app becomes a real windowed application.",
+      "fr": "L’appli de bureau devient une vraie application à fenêtre."
+    },
+    "0.4.2": {
+      "en": "One-click problem reports, other players on the map, a sync check.",
+      "fr": "Rapports de problème en un clic, les autres joueurs sur la carte, une vérification de synchro."
+    },
+    "0.4.1": {
+      "en": "A reorganised Eden menu, auto-save, history export and import.",
+      "fr": "Un menu Eden réorganisé, la sauvegarde automatique, l’export et l’import de l’historique."
+    },
+    "0.4.0": {
+      "en": "One `EEM.exe`, a native Eden dock, installers.",
+      "fr": "Un seul `EEM.exe`, un dock Eden natif, des installeurs."
+    },
+    "0.3.0": {
+      "en": "The first build for real testers.",
+      "fr": "Le premier build pour de vrais testeurs."
+    },
+    "0.2.0": {
+      "en": "The first time two Edens talked to each other end to end.",
+      "fr": "La première fois que deux Eden se sont parlé de bout en bout."
+    }
+  }
+}

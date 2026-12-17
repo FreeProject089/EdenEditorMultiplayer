@@ -1,0 +1,34 @@
+{
+  "id": "3den_enhanced",
+  "name": "3den Enhanced",
+  "version": "1.1.0",
+  "authors": [
+    "EEM contributors"
+  ],
+  "target": "3denEnhanced",
+  "workshopId": "623475643",
+  "url": "https://steamcommunity.com/sharedfiles/filedetails/?id=623475643",
+  "source": "https://github.com/FreeProject089/EdenEditorMultiplayer/tree/main/addons/3den_enhanced",
+  "role": "editor",
+  "minEem": "0.7.0",
+  "status": "partial",
+  "notes": {
+    "en": "Its object, group, marker and mission attributes and its custom connections sync on their own. Code fields, hold actions, airdrop and respawn code sync only when the host allows init code. Its layer option and its editor preferences stay on each PC.",
+    "fr": "Ses attributs d'objet, de groupe, de marqueur et de mission et ses connexions personnalisées se synchronisent seuls. Les champs de code, les actions maintenues, le largage et le code de réapparition ne passent que si l'hôte autorise le code. Son option de calque et ses préférences d'éditeur restent sur chaque PC."
+  },
+  "read": [
+    {
+      "pbo": "enh_main.pbo",
+      "file": "config.bin (Cfg3DEN Object, Group, Marker, Layer, Mission, Connections: every attribute and its expression), cfgFunctions/3DENLoadoutTools/fn_loadoutTool.sqf",
+      "version": "8.8.4"
+    },
+    {
+      "pbo": "enh_ace_arsenal_shortcut.pbo, enh_captureframeui.pbo, enh_eventscripts.pbo",
+      "file": "config.bin (no Eden attribute)",
+      "version": "8.8.4"
+    }
+  ],
+  "reviewed": [
+    "EEM_addon_3den_enhanced_fnc_scale"
+  ]
+}

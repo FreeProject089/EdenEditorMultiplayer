@@ -1,13 +1,11 @@
 # The `eem` command line
 
-One vocabulary, three places to type it:
+One vocabulary, two places to type it:
 
 | Where | How |
 |---|---|
-| the launcher | **Console** view, the **Command line** card (click an example, press Enter) |
-| a terminal | `eem.bat <command>` (Windows), `eem.sh <command>` (Linux/macOS); the kit has them in `cli\` |
-| the game | the command line of the EEM panel in Eden (the only place `connect`, `disconnect`, `leave`, `undo`, `redo` work) |
-
+| a terminal | `cli\eem.exe <command>` on Windows (or `cli\eem.bat`), `eem <command>` on Linux (`linux/install.sh` links it into `~/.local/bin`) |
+| the game | the command line of the EEM panel in Eden (the only place `connect`, `disconnect`, `join`, `leave`, `undo`, `redo` work) |
 A command is an intention: the server decides, with the same roles and checks as the buttons.
 Words may be abbreviated by the aliases below (`ls`, `st`, `sw`...). Text with spaces goes in quotes.
 `--password` is never written to the history.
@@ -50,41 +48,35 @@ Words may be abbreviated by the aliases below (`ls`, `st`, `sw`...). Text with s
 | `help` / `help branch merge` | the list, or one command explained |
 | `clear` | empty the screen of this command line |
 
-## In the launcher Console
-
-- The **Commands** block lists the examples by group: click one to fill the input, then Enter.
-  Hover for what it does. Tab completes names (branches and versions of the chosen session), the
-  up and down arrows walk the history.
-- Output is coloured: green for done, red for a refusal (with the closest command and the usage),
-  grey for hints. **Copy** puts the whole output on the clipboard, **Clear** empties it.
-- **History** keeps your last 50 commands in this browser (passwords never). Click one to reuse it.
-- Commands that replace work or cut a link (`branch switch`, `branch delete`, `restore`, `leave`) ask before they run (`--yes` skips the question).
-
 ## Use it from a terminal
 
-Open a terminal in the EEM folder with the launcher running (default `http://127.0.0.1:8181`):
+`eem` talks to a running server over its admin API. It is a separate program from the server and the app,
+built with the server (`server-rs`).
 
 ```
-eem.bat status
-eem.bat sessions
-eem.bat branch switch roads --yes
-eem.bat                          no words: interactive prompt (history, Tab)
+cli\eem.exe status
+cli\eem.exe sessions
+cli\eem.exe branch merge roads main --dry-run
+cli\eem.exe save "before the assault"
 ```
 
-It needs Node.js >= 22.18. Without the launcher, talk straight to a server with `--server URL` and
-`EEM_ADMIN_TOKEN` in the environment (the token is never taken from a command-line argument).
+Server: `--server http://HOST:PORT`, else `EEM_SERVER`, else `http://127.0.0.1:8090` (plain http: run it on
+the server's machine or through a tunnel). Admin token: `EEM_ADMIN_TOKEN`, else, for a server on this PC,
+the `admin.token` file the server made; never a command-line argument, never printed. Session: `--session`,
+else `EEM_SESSION`, else the only one loaded.
 
-Options: `--launcher URL`, `--server URL`, `--client ID`, `--session ID`, `--yes` (confirm a
-destructive command), `--json`, `--lang en|fr`, `--timeout MS`. Exit codes: 0 done, 1 refused or
-failed, 2 bad command line, 3 nothing to talk to.
+The terminal knows `status`, `health`, `sessions`, `members`, `host`, `branch list|new|delete|merge`, `save`,
+`versions`, `restore`, `commits` and `export`. `--help` after any word prints its usage. `branch delete` and
+`restore` need `--yes` (or a typed `yes`). `--json` prints one object `{ok, code, lines, data}`. Exit codes: 0
+done, 1 refused or failed, 2 bad command line, 3 server unreachable.
 
-## History files: `export` and `import` (terminal only)
-
-These two move files, so they live in `tools/eem.cjs`, not in the shared command table.
+## History files: `export` (terminal)
 
 ```
-eem export <session> [file] [--format json|md|html] [--yes]
-eem import <file> [--id NAME] [--title T]
+eem export [session] [file|-] [--format json|md|html] [--yes]
 ```
 
-`export` writes the whole history of a session (copies, saved versions, who changed what); the default file is `EEM_<session>_<date>.json` in the current folder, `-` prints to the terminal, an existing file is only replaced with `--yes`. `import` creates a NEW session from such a file and prints its id and join code. Both need the admin token (the launcher has it; with `--server` it is `EEM_ADMIN_TOKEN`). Exit codes: 0 done, 1 refused, 2 bad command line, 3 unreachable. In the Eden command line, `export` runs "Export history" and `sqm` runs "Save to disk".
+`export` writes the whole history of a session (copies, saved versions, who changed what); `-` prints to
+the terminal, an existing file is only replaced with `--yes`. It needs the admin token. Importing such a
+file into a new session is not in this version of the command line. In the Eden command line, `export`
+runs "Export history" and `sqm` runs "Save to disk".

@@ -13,7 +13,7 @@
 //     the merged positions. The server now marks them `synth: true` and the addon applies them.
 // Also covered: a create answer (branch.state created, not switched) must not move a member.
 const assert = require('assert');
-import type { MissionState, Op, WsMessage } from '../server/src/types.ts';
+import type { MissionState, Op, WsMessage } from './lib/types.ts';
 const { WsClient, makeOp, newEntId, sleep }: {
   WsClient: new () => { connect(port: number): Promise<void>; send(m: WsMessage): void; next(ms?: number): Promise<WsMessage>; close(): void };
   makeOp(opts: { clientId?: string; sessionId: string; entityId: string; type: string; payload?: Record<string, unknown> }): Op;
@@ -24,7 +24,7 @@ const { applyOpToState, emptyMissionState, digestState }: {
   applyOpToState(s: MissionState, op: Op): MissionState;
   emptyMissionState(): MissionState;
   digestState(s: MissionState, only?: string[]): string;
-} = require('../server/src/snapshots.ts');
+} = require('./lib/model.ts');
 
 /** A scripted member that orders ops exactly like the addon. `oldRule` keeps the 0.5.0 rule. */
 class SqfMember {

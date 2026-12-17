@@ -1,5 +1,10 @@
-# EEM - build the tester release zip on a version tag. No signing, no publishing:
-# the zip is only kept as a workflow artifact. See docs/WORKSHOP.md, "Release checklist".
+# EEM - build the portable release zip on a version tag. No signing, no publishing:
+# the zip is only kept as a workflow artifact. See docs/dev/release.md, "Release checklist".
+#
+# Windows runner: the zip holds the Windows programs (EEM.exe from app-native, eem-server.exe and
+# cli\eem.exe from server-rs), built here with the MSVC toolchain the runner has. The extension DLL is
+# the prebuilt copy in git (prebuilt/, tools/prebuilt_dll.cjs): tools/pack_pbo.py ships it. The PBO is
+# not signed here (no key in CI), so this zip is for testers, never for the Workshop.
 name: release
 on:
   push:
@@ -11,8 +16,8 @@ permissions:
 
 jobs:
   zip:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    runs-on: windows-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -21,9 +26,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Build the Rust programs (server, command line, app)
+        run: node tools/build_rust.cjs --skip-linux
       - name: Build the release folder and zip
         run: node tools/release.cjs
-      - name: Verify the zip (contents, checksums, server answers /v1/health)
+      - name: Verify the zip (contents, checksums, app version, server answers /v1/health, eem status)
         run: node tools/release_verify.cjs
       - uses: actions/upload-artifact@v4
         with:

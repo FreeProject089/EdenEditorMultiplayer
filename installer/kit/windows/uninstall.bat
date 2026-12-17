@@ -22,10 +22,14 @@ if exist "%SMDIR%" rmdir "%SMDIR%" 2>nul
 if exist "%DKDIR%\EEM Launcher.lnk" del /q "%DKDIR%\EEM Launcher.lnk"
 if exist "%DKDIR%\EEM.lnk" del /q "%DKDIR%\EEM.lnk"
 >> "%LOG%" echo shortcuts removed
-if not "%EEM_NO_REG%"=="1" reg delete "HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\EEM" /f >nul 2>&1
+if not "%EEM_NO_REG%"=="1" "%SystemRoot%\System32\reg.exe" delete "HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\EEM" /f >nul 2>&1
 if exist "%DEST%\EEM.exe" del /q "%DEST%\EEM.exe"
 if exist "%DEST%\eem-server.exe" del /q "%DEST%\eem-server.exe"
 if exist "%DEST%\eem.ico" del /q "%DEST%\eem.ico"
+if exist "%DEST%\setup\cloudflared.json" del /q "%DEST%\setup\cloudflared.json"
+if exist "%DEST%\setup" rmdir "%DEST%\setup" 2>nul
+if exist "%DEST%\cli\eem.exe" del /q "%DEST%\cli\eem.exe"
+if exist "%DEST%\cli" rmdir "%DEST%\cli" 2>nul
 >> "%LOG%" echo program files removed from %DEST%
 del /q "%EEM_STATE%\install.txt"
 rem this script may be the copy inside DEST: delete it (and the folder) a moment later, from a detached cmd

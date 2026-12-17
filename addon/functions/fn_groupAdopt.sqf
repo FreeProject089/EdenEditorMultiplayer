@@ -6,21 +6,21 @@
     params ["_gUuid", "_unit"];
     private _wants = missionNamespace getVariable ["EEM_groupWants", createHashMap];
     if (!(_gUuid in _wants)) exitWith {
-        diag_log text format ["[EEM] groupAdopt: %1 is not a wanted group", _gUuid];
+        ["info", "groups", "adopt-skip", ["group", _gUuid, "why", "not wanted"]] call EEM_fnc_log;
         false
     };
     private _g = [_unit] call EEM_fnc_unitGroup;
     if (isNull _g) exitWith {
-        diag_log text format ["[EEM] groupAdopt: unit has no group, %1 stays wanted", _gUuid];
+        ["info", "groups", "adopt-wait", ["group", _gUuid, "why", "unit has no group"]] call EEM_fnc_log;
         false
     };
     private _gid = get3DENEntityID _g;
     if (([_gid] call EEM_fnc_uuidOfEden) != "") exitWith {
-        diag_log text format ["[EEM] groupAdopt: unit group id=%1 already has an identity, %2 stays wanted", _gid, _gUuid];
+        ["info", "groups", "adopt-wait", ["group", _gUuid, "id", _gid, "why", "unit group already has an identity"]] call EEM_fnc_log;
         false
     };
     if (!([_g] call EEM_fnc_groupPending)) exitWith {
-        diag_log text format ["[EEM] groupAdopt: unit group id=%1 is not a pending auto group, %2 stays wanted", _gid, _gUuid];
+        ["info", "groups", "adopt-wait", ["group", _gUuid, "id", _gid, "why", "not a pending auto group"]] call EEM_fnc_log;
         false
     };
     private _want = _wants get _gUuid;
@@ -38,5 +38,5 @@
         } forEach _attrs;
     };
     [_gUuid, "Group"] call EEM_fnc_baselineSet;
-    diag_log text format ["[EEM] groupAdopt: auto group id=%1 is now %2", _gid, _gUuid];
+    ["info", "groups", "adopted", ["group", _gUuid, "id", _gid]] call EEM_fnc_log;
     true

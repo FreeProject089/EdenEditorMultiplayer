@@ -1,0 +1,21 @@
+[h1]0.7.0[/h1]
+Un nouveau serveur et une nouvelle appli, tous deux dans le téléchargement, la prise en charge officielle des mods d'Eden que vous utilisez, un panneau refait, et la main sur qui entre. Mettez tout le monde à jour en même temps, et lancez Arma sans BattlEye.
+
+[list]
+[*]Nouveau panneau Eden : onglets Session, Travail et Membres, écran de premier démarrage, plus de clignotement
+[*]L'hébergement demande Publique ou Privée. Une session privée n'est vue que des personnes invitées et des admins du serveur
+[*]Verrouillez une session, ou n'acceptez que les personnes de la liste, avec des invitations à usage unique pour les nouveaux (onglet Membres > Qui peut entrer)
+[*]Retirer quelqu'un change le code d'accès et le tient dehors 24 heures, sauf si l'hôte ou un admin le laisse revenir
+[*]Gérer dans la console : confiez votre session à un ami avec un passe de 12 heures. Les propriétaires de serveur donnent des comptes admin et modérateur, sans mot de passe
+[*]Exporter la session et Importer une session, dans le panneau et dans l'appli : toute la session, historique et branches compris, dans un seul fichier
+[*]Bien moins de changements par unité posée (un soldat, partage des scripts activé : 100 clés et 77 changements en plus avant, 41 clés et rien d'autre maintenant)
+[*]Les gros états Deformer se décodent maintenant dans le jeu, et un message illisible ne fige plus la session
+[*]Les réglages de 3den Enhanced, MP Object Scaler, Deformer et CBA_A3 se synchronisent. Pour les autres addons, la nouvelle fenêtre Addons prend un dossier ou un zip
+[*]Ping ici dans le menu du clic droit d'Eden, des raccourcis reconfigurables, des préférences d'éditeur à proposer aux autres
+[*]Le serveur, la commande eem et l'appli sont des programmes Rust : rien d'autre à installer, un téléchargement bien plus léger, un seul serveur local partagé par l'appli et le jeu. Jouer lance votre copie d'EEM la plus récente
+[*]Linux : l'appli héberge et gère un serveur ; le serveur Linux et une image Docker sont dans le téléchargement
+[*]Corrigé : changement de type des points de passage, boutons de copie de sécurité, avertissement « mission changée », échelle après un déplacement distant, équipements d'arsenal, réparation des liens, dates de l'historique
+[*]Un problème ? Envoyez le zip du rapport sur Discord, puis dans la discussion des bugs, sinon sur GitHub
+[/list]
+
+Notes complètes : https://edeneditor-multiplayer.netlify.app/docs/fr/releases/v0.7.0/

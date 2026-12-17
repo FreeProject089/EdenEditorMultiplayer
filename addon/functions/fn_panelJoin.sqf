@@ -1,5 +1,6 @@
     // Ask the server to place this client in a session, by id or by code.
-    //   [sessionId, code, password] call EEM_fnc_panelJoin
+    //   [sessionId, code, password] call EEM_fnc_panelJoin  ->  HashMap {ok, error?, msg?}
+    // ok=true only means the request left; the answer comes back as session.state or join.refused.
     // The server checks password, player limit, version and mods. The password is never logged.
     // EEM_sessionId is not set here: a refused join would leave the client believing it is
     // in the session. fn_panelTap records it when session.state arrives.
@@ -24,6 +25,9 @@
     // (a host/admin slot cannot be re-entered without it). A join by code carries none.
     [_m, _sid] call EEM_fnc_identityAttach;
     ["EEM", "send", [([_m] call EEM_fnc_msgToJson)]] call EEM_fnc_extCall;
+    // The code used, kept for this session (fn_panelTap binds it on session.state): a member's
+    // Copy invite must carry it, a private session cannot be joined by its id alone.
+    missionNamespace setVariable ["EEM_joinedCodePend", _code];
     diag_log text format ["[EEM] panelJoin: join requested (id=%1, by code=%2, password=%3)", _sid, _code != "", _pass != ""];
     [(["panel.msg.joining"] call EEM_fnc_tr), 0] call EEM_fnc_menuSay;
     createHashMapFromArray [["ok", true]]

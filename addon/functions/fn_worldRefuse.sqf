@@ -29,6 +29,4 @@
     missionNamespace setVariable ["EEM_menuSession", ""];
     missionNamespace setVariable ["EEM_listening", true];
     [_text, 2] call EEM_fnc_notify;
-    private _err = createHashMapFromArray [["code", "world-mismatch"], ["detail", _text]];
-    if (!isNil "EEM_fnc_panelPush") then { ["server.error", _err] call EEM_fnc_panelPush; };
     true

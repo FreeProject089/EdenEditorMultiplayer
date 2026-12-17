@@ -15,7 +15,7 @@
     private _all = all3DENEntities;
     if ((count _all) > 6) then {
         {
-            if ((_id < 0) && {(_x isEqualType 0)}) then {
+            if ((_id < 0) && {(_x isEqualType 0)} && {!([_x] call EEM_fnc_layerGone)}) then {
                 private _ln = _x get3DENAttribute "Name";
                 if (!isNil "_ln") then {
                     if ((_ln isEqualType []) && {((count _ln) > 0)}) then {

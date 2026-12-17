@@ -1,7 +1,9 @@
     // Refresh one entity's baseline record after a remote op changed it.
     // Only that entity is re-read: refreshing the whole mission would fold local
     // edits made meanwhile into the baseline, and they would never be sent.
-    // Called where the change actually ran (applyDispatch), not where it was queued.
+    // Called where the change actually ran (applyDispatch and the appliers it reaches), not
+    // where it was queued.
+    //   [uuid, kind?] call EEM_fnc_baselineSet
     params ["_uuid", ["_kind", ""]];
     private _ent = [_uuid] call EEM_fnc_edenAny;
     if (!([_ent] call EEM_fnc_entAlive)) exitWith {

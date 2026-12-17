@@ -16,7 +16,11 @@
         false
     };
     if (_url == "") then { _url = missionNamespace getVariable ["EEM_menuUrl", ""]; };
-    private _i = createHashMapFromArray [["role", _role], ["world", _world], ["autoEden", true], ["title", ""], ["visibility", "public"], ["maxPlayers", 8], ["password", _pw]];
+    if (_role != "join") then { profileNamespace setVariable ["EEM_edenStartWorld", _world]; };
+    // Public or private: the choice of the Eden panel's Host card, kept in the profile.
+    private _vis = profileNamespace getVariable ["EEM_hostVisibility", "public"];
+    if (!(_vis isEqualTo "private")) then { _vis = "public"; };
+    private _i = createHashMapFromArray [["role", _role], ["world", _world], ["autoEden", true], ["title", ""], ["visibility", _vis], ["maxPlayers", 8], ["password", _pw]];
     if (_sid != "") then { _i set ["sessionId", _sid]; };
     if (_code != "") then { _i set ["code", _code]; };
     if ((_url isEqualType "") && {[_url] call EEM_fnc_urlValid}) then { _i set ["serverUrl", _url]; };

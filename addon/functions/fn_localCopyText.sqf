@@ -14,4 +14,6 @@
     private _s = call EEM_fnc_localCopyState;
     private _at = _s getOrDefault ["savedAt", -1];
     if (_at < 0) exitWith { ["dock.lc.notSaved"] call EEM_fnc_tr };
-    ["dock.lc.savedAgo", floor ((diag_tickTime - _at) / 60)] call EEM_fnc_tr
+    private _am = [diag_tickTime - _at] call EEM_fnc_ageMin;
+    if (_am < 0) exitWith { ["dock.lc.notSaved"] call EEM_fnc_tr };
+    ["dock.lc.savedAgo", _am] call EEM_fnc_tr

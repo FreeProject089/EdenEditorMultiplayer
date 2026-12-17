@@ -26,6 +26,7 @@
     private _okCls = true;
     private _okPos = true;
     private _sameWorld = true;
+    private _mcw = "";
     if (!(_u2e isEqualType createHashMap)) then { _u2e = createHashMap; };
     if (!(_base isEqualType createHashMap)) then { _base = createHashMap; };
     _sameWorld = ((_r getOrDefault ["world", ""]) isEqualTo worldName);
@@ -82,6 +83,12 @@
     missionNamespace setVariable ["EEM_resumeToken", _r getOrDefault ["tok", ""]];
     missionNamespace setVariable ["EEM_resumeSid", _r getOrDefault ["tokSid", ""]];
     missionNamespace setVariable ["EEM_resumeCid", _r getOrDefault ["tokCid", ""]];
+    // The unanswered New / Load comes back with the session: still held, still offered.
+    _mcw = _r getOrDefault ["missionChanged", ""];
+    if ((_mcw isEqualType "") && {_mcw in ["new", "load"]}) then {
+        missionNamespace setVariable ["EEM_missionChanged", _mcw];
+        diag_log text format ["[EEM] preview: restore: the mission %1 before the preview is still unanswered, sync stays held", _mcw];
+    };
     missionNamespace setVariable ["EEM_baselineFor", ""];
     missionNamespace setVariable ["EEM_rebaselinePending", true];
     missionNamespace setVariable ["EEM_missingRetry", true];

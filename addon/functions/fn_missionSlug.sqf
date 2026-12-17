@@ -1,6 +1,6 @@
     // The session's mission folder name made from a title, when the host has no saved mission.
     //   [title] call EEM_fnc_missionSlug  ->  string (1-40 of [A-Za-z0-9_-])
-    // Same algorithm as the server's missionSlug (protocol.ts); shared vectors in
+    // Same algorithm as the server's mission_slug (server-rs/src/protocol.rs); shared vectors in
     // tests/fixtures/mission_slug.json, checked here by AT135. ASCII letters, digits, '_' and '-'
     // are kept, a space or '.' becomes '_', anything else is dropped; '_' runs collapse; '_' and
     // '-' are trimmed at both ends; at most 40 characters; never empty; never a reserved name.

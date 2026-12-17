@@ -14,6 +14,7 @@ function header(name, size, mode, type, mtime) {
   b.write(octal(0, 8), 116);
   b.write(octal(size, 12), 124);
   b.write(octal(mtime, 12), 136);
+  // ustar: the checksum field counts as eight spaces while the sum is taken, then gets the sum.
   b.write('        ', 148);
   b.write(type, 156);
   b.write('ustar\0', 257);

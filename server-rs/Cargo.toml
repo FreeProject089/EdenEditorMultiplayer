@@ -1,0 +1,29 @@
+[package]
+name = "eem-server"
+version = "0.7.0"
+edition = "2021"
+description = "EEM collaborative session server (protocol v1), standard library only"
+license-file = "../LICENSE"
+publish = false
+
+[[bin]]
+name = "eem-server"
+path = "src/main.rs"
+
+# The command line (src/cli.rs); `eem-server <word>` runs the same code.
+[[bin]]
+name = "eem"
+path = "src/bin/eem.rs"
+
+# Empty on purpose: standard library only (AGENTS.md section 2, rule 3).
+[dependencies]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+# Keep "unwind": transport.rs and http.rs wrap each message, HTTP request and timer tick in
+# catch_unwind, so one bad frame is logged and the server keeps serving. "abort" would turn that
+# frame into a dead server for everyone.
+panic = "unwind"
+strip = true

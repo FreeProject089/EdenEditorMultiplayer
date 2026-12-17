@@ -1,3 +1,6 @@
+# Click a point of a running game window and/or send it keys, by hand (nothing in the build calls this).
+#   powershell -ExecutionPolicy Bypass -File tools\winclick.ps1 [-ProcessName arma3_x64] [-RX x -RY y] [-Keys "{ENTER}"] [-PostDelayMs ms]
+# Without -RX it only brings the window to the front and prints its rectangle (to find coordinates for wincap.ps1 shots).
 param(
   [string]$ProcessName = "arma3_x64",
   [int]$RX = -1,          # click X relative to the window rect (0..width)

@@ -1,0 +1,28 @@
+{
+  "$comment": "Report bundle v2 scrub rules (docs/dev/diagnostics.md). One input line, the exact expected output, with the Windows user name below and an empty steam salt. Run by eem-common (cargo test), extension/ext_selftest.py (report.redact) and tests/report_bundle.test.ts. The v1 cases of tests/report_redaction.fixtures.json must give the same output under these rules too.",
+  "user": "Alice",
+  "cases": [
+    { "in": "profile C:\\Users\\Alice\\Documents\\Arma 3 - Other Profiles\\Alice", "out": "profile C:\\Users\\%USER%\\Documents\\Arma 3 - Other Profiles\\%USER%" },
+    { "in": "alice-pc user=ALICE ok", "out": "%USER%-pc user=%USER% ok" },
+    { "in": "Malice and Alicea stay", "out": "Malice and Alicea stay" },
+    { "in": "join code K7QX2P please", "out": "join code *** please" },
+    { "in": "{\"kind\":\"session.join\",\"code\":\"J4A1B2C3\"}", "out": "{\"kind\":\"session.join\",\"code\":\"***\"}" },
+    { "in": "joinCode=ABCD1234 inviteCode: ZZ99XX", "out": "joinCode=*** inviteCode: ***" },
+    { "in": "server error: bad-resume-token code world-mismatch", "out": "server error: bad-resume-token code world-mismatch" },
+    { "in": "{\"kind\":\"error\",\"code\":\"op-denied\"}", "out": "{\"kind\":\"error\",\"code\":\"op-denied\"}" },
+    { "in": "steam 76561198000000001 and 76561197960287930.", "out": "steam steam:17e6c523 and steam:9d135e26." },
+    { "in": "id 765611980000000012 is not a steam id", "out": "id 765611980000000012 is not a steam id" },
+    { "in": "peer 203.0.113.9:2302 lan 192.168.1.20 vpn 10.8.0.3 cg 100.72.1.1", "out": "peer <public-ip>:2302 lan <lan-ip> vpn <lan-ip> cg <lan-ip>" },
+    { "in": "connect ws://192.168.1.5:8090/ws", "out": "connect ws://<lan-ip>:8090/ws" },
+    { "in": "local 127.0.0.1:8090 any 0.0.0.0 mask 255.255.255.0", "out": "local 127.0.0.1:8090 any 0.0.0.0 mask 255.255.255.0" },
+    { "in": "H:\\Arma 3\\!Workshop\\@Zeus Enhanced\\addons\\zen_ai.pbo - 1.15.1.36", "out": "H:\\Arma 3\\!Workshop\\@Zeus Enhanced\\addons\\zen_ai.pbo - 1.15.1.36" },
+    { "in": "RF\\addons\\air_rf.ebo - 1.0.4.3", "out": "RF\\addons\\air_rf.ebo - 1.0.4.3" },
+    { "in": "VERSIONING:ace=3.21.3.115, zen=1.15.1.36", "out": "VERSIONING:ace=3.21.3.115, zen=1.15.1.36" },
+    { "in": "Version 1.5.0.2 and v2.18.152.405 and 1.2.3.4.5", "out": "Version 1.5.0.2 and v2.18.152.405 and 1.2.3.4.5" },
+    { "in": "bound [2001:db8:85a3::8a2e:370:7334]:8090 link fe80::1c2:3%12 lo ::1", "out": "bound [<ip6>]:8090 link <lan-ip6>%12 lo ::1" },
+    { "in": " 14:50:08 [EEM] info apply.done n=2 at=14:50:08.125", "out": " 14:50:08 [EEM] info apply.done n=2 at=14:50:08.125" },
+    { "in": "std::string and EEM_fnc_pump::x stay", "out": "std::string and EEM_fnc_pump::x stay" },
+    { "in": "tunnel wss://brave-otter-lamp-sky.trycloudflare.com up", "out": "tunnel wss://<tunnel>.trycloudflare.com up" },
+    { "in": "adminToken=0123456789abcdef0123456789abcdef", "out": "adminToken=***" }
+  ]
+}

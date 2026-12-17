@@ -3,7 +3,7 @@
 // presence fan-out with names. Real server over real sockets.
 const assert = require('assert');
 import type { MakeOpOpts } from './helpers.ts';
-import type { MissionState, Op, SimEdenLike, WsClientLike, WsMessage } from '../server/src/types.ts';
+import type { MissionState, Op, SimEdenLike, WsClientLike, WsMessage } from './lib/types.ts';
 const { SimEden, WsClient, makeOp, newEntId, sleep }: {
   SimEden: new (clientId: string, sessionId: string) => SimEdenLike;
   WsClient: new () => WsClientLike;
@@ -41,7 +41,7 @@ async function test(port: number): Promise<string> {
   const { foldOps, digestState }: {
     foldOps(ops: Op[], fromRevision?: number): MissionState;
     digestState(state: MissionState): string;
-  } = require('../server/src/snapshots.ts');
+  } = require('./lib/model.ts');
   const st = foldOps([{ revision: 1, entityId: ent, type: 'entity.create',
     payload: { kind: 'Object', class: 'B_Soldier_F', position: [1, 2, 3] } } as unknown as Op], 0);
   raw.send({ v: 1, kind: 'sync.verify', sessionId: 'sess_maint', revision: 1, digest: digestState(st) });

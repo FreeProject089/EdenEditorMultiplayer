@@ -1,0 +1,34 @@
+# /etc/systemd/system/eem-server.service
+# sudo useradd --system --home /var/lib/eem --create-home eem
+# sudo install -m 755 target/release/eem-server /usr/local/bin/eem-server
+# sudo install -m 600 -o eem eem-server.json /etc/eem/eem-server.json
+# Mode 600: the config holds the admin token. /var/lib/eem is the only persistent folder the unit may write.
+[Unit]
+Description=EEM dedicated server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=eem
+Group=eem
+WorkingDirectory=/var/lib/eem
+Environment=EEM_CONFIG=/etc/eem/eem-server.json
+ExecStart=/usr/local/bin/eem-server --dedicated
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=15
+KillSignal=SIGTERM
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6
+LockPersonality=true
+MemoryDenyWriteExecute=true
+ReadWritePaths=/var/lib/eem
+
+[Install]
+WantedBy=multi-user.target

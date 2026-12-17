@@ -1,6 +1,6 @@
     // Outside Eden (main-menu screen or command prompt): connect in listen mode and poll while the
     // display is open, so sessions can be listed. Nothing is applied here: that needs a 3DEN world.
-    //   [display] call EEM_fnc_mainStart
+    //   [display] call EEM_fnc_mainStart  ->  true, false in Eden
     params [["_d", displayNull, [displayNull]]];
     if (is3DEN) exitWith { false };
     private _st = [] call EEM_fnc_extProbe;

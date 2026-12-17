@@ -1,0 +1,69 @@
+{
+ "format": 1,
+ "generator": "tools/compat_manifest.cjs",
+ "mod": "Multiplayer Object Scaler",
+ "workshopId": "3591015353",
+ "modVersion": "workshop timestamp 5250954296567453487",
+ "pbos": [
+  {
+   "file": "PHEN_ENH_ScaleAttributeRemover.pbo",
+   "prefix": "PHEN_ENH_ScaleAttributeRemover",
+   "config": "a7f33641a67e89bd"
+  },
+  {
+   "file": "PHEN_MP_objectScaler.pbo",
+   "prefix": "PHEN_MP_objectScaler",
+   "config": "cb400a40901fd00d"
+  }
+ ],
+ "cfgPatches": [
+  "PHEN_MP_ObjectScaler",
+  "PHEN_MP_ObjectScaler_Remove_ObjectObjectScale"
+ ],
+ "attributes": {
+  "Object": [
+   "PHEN_MP_ObjectScale",
+   "PHEN_MP_ObjectScaleSimple"
+  ]
+ },
+ "functions": [
+  "PHEN_MP_ObjectScaler_fnc_ApplyAll3DEN",
+  "PHEN_MP_ObjectScaler_fnc_ApplyClient",
+  "PHEN_MP_ObjectScaler_fnc_ApplyScale",
+  "PHEN_MP_ObjectScaler_fnc_ClientTick",
+  "PHEN_MP_ObjectScaler_fnc_debugMessage",
+  "PHEN_MP_ObjectScaler_fnc_GetScaler",
+  "PHEN_MP_ObjectScaler_fnc_ProcessQueue",
+  "PHEN_MP_ObjectScaler_fnc_Rescale3DEN",
+  "PHEN_MP_ObjectScaler_fnc_SwapToSimple"
+ ],
+ "assigns": [
+  "_applied",
+  "_args",
+  "_assimple",
+  "_attach",
+  "_batch",
+  "_clientbatch",
+  "_dropped",
+  "_formatted",
+  "_hasehs",
+  "_haszen",
+  "_index",
+  "_isattached",
+  "_msg",
+  "_noclients",
+  "_now",
+  "_orient",
+  "_posworld",
+  "_ran",
+  "_scale",
+  "_scaler",
+  "_simplecount",
+  "_simpleobject",
+  "_supported",
+  "_swapped",
+  "_timeout",
+  "_varname",
+  "_waiting"
+ ]
+}

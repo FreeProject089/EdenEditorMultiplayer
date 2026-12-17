@@ -1,4 +1,4 @@
 @echo off
-rem EEM command line (needs Node.js >= 22.18). See docs\COMMANDS.md.
-node "%~dp0tools\eem.cjs" %*
+rem EEM command line (eem.exe, next to this file; nothing to install). See docs\COMMANDS.md.
+"%~dp0eem.exe" %*
 exit /b %ERRORLEVEL%

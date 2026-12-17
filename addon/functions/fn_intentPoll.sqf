@@ -1,5 +1,5 @@
-    // Picks up a launch order written while Eden is already open (the launcher's Retry, or
-    // "Join from the open Eden"). The game reads the order file only once at start.
+    // Picks up a launch order written while Eden is already open (the app's Retry, or "Join
+    // from the open Eden"). On the main menu fn_mainButton reads new orders the same way.
     //   [] spawn EEM_fnc_intentPoll   (init3DEN starts it, one copy per game process)
     if (!hasInterface) exitWith { diag_log "[EEM] intentPoll: no interface"; };
     // A heartbeat rather than a flag: an Eden restart kills this script, a flag would stay set.
@@ -22,6 +22,7 @@
             _out = [_raw] call EEM_fnc_intentParse;
             if ((count _out) > 0) then {
                 uiNamespace setVariable ["EEM_intent", _out];
+                ["take", _out] call EEM_fnc_intentSeat;
                 uiNamespace setVariable ["EEM_intentPending", true];
                 uiNamespace setVariable ["EEM_intentStage", ""];
                 uiNamespace setVariable ["EEM_lwEdenAt", -1];

@@ -14,7 +14,7 @@
         _r = [["groupID", false], ["combatMode", false], ["behaviour", false], ["formation", false], ["speedMode", false], ["leader", false]];
     };
     if (_kind == "Trigger") then {
-        _r = [["text", false], ["size2", false], ["IsRectangle", false], ["TriggerType", false], ["ActivationBy", false], ["activationByOwner", false], ["activationType", false], ["repeatable", false], ["triggerInterval", false], ["interuptable", false], ["timeout", false], ["condition", true], ["onActivation", true], ["onDeactivation", true]];
+        _r = [["text", false], ["size2", false], ["size3", false], ["IsRectangle", false], ["TriggerType", false], ["ActivationBy", false], ["activationByOwner", false], ["activationType", false], ["repeatable", false], ["triggerInterval", false], ["interuptable", false], ["timeout", false], ["condition", true], ["onActivation", true], ["onDeactivation", true]];
     };
     if (_kind == "Waypoint") then {
         _r = [["name", false], ["description", false], ["completionRadius", false], ["combatMode", false], ["behaviour", false], ["formation", false], ["speedMode", false], ["timeout", false], ["show2D", false], ["show3D", false], ["condition", true], ["onActivation", true], ["script", true]];

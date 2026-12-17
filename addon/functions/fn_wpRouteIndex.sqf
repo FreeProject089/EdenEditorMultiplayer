@@ -1,7 +1,7 @@
     // Dense rank of a waypoint in its group's route, sent as wpIndex on its create op.
     //   [waypoint] call EEM_fnc_wpRouteIndex  ->  rank (0 = first), or -1 when it cannot be told
     // The rank is its place in fn_wpOrder, so it does not matter whether Eden counts from 0 or 1;
-    // the server turns it into the authoritative rank (docs/PROTOCOL.md).
+    // the server turns it into the authoritative rank (docs/dev/protocol.md).
     // The raw shape is logged once, to be measured (AGENTS.md §4.20). A waypoint that is not a
     // [group, index] pair falls back to counting earlier waypoints with the same Group link.
     params ["_wp"];

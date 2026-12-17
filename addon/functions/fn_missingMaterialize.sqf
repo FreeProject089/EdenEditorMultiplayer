@@ -1,5 +1,5 @@
     // Create the parked entities whose class has become available.
-    //   call EEM_fnc_missingMaterialize     unscheduled only (collect3DENHistory)
+    //   call EEM_fnc_missingMaterialize  ->  number created     unscheduled only (collect3DENHistory)
     // Each record goes through applySingle as an ordinary entity.create, the same path as a
     // remote create, so it is registered and baselined without echoing a create to the server.
     // 40 per call so a large batch does not stall a frame. A record failing 3 times stays parked.

@@ -2,8 +2,9 @@
     //   [args] call EEM_fnc_localServer  ->  {ok:true, data:{...}} | {ok:false, error, message}
     //   op "start"   starts bin\eem-server.exe as a child of the game (default port 8090). State stays
     //                "starting" until the server answers /v1/health, so the panel polls "status".
-    //   op "stop"    stops it. It also dies with the game (Job Object).
-    //   op "status"  data = {state: stopped|starting|running|exited, port, pid, url, share:[...]}.
+    //   op "stop"    stops it, off the game thread: state "stopping" until "status" says "stopped".
+    //                It also dies with the game (Job Object).
+    //   op "status"  data = {state: stopped|starting|running|stopping|exited, port, pid, url, share:[...]}.
     // data.url is what this game connects to; data.share lists the LAN addresses for other players.
     // The admin token never reaches SQF: it stays in %LOCALAPPDATA%\EEM\local-server.token and the
     // child's environment.
@@ -56,14 +57,18 @@
     private _pid = 0;
     private _parts = _raw splitString "|";
     if (_op == "stop") then {
+        // "stopping|<port>|<pid>": the extension stops it off the game thread and "status" says
+        // "stopped" once the process is gone. "not-running" (nothing to stop) or "ok" (an older DLL) is final.
         diag_log text format ["[EEM] localServer stop: %1", _raw];
         _state = "stopped";
+        if ((_parts select 0) == "stopping") then { _state = "stopping"; };
     } else {
         // start -> starting|port|pid  or already|port|pid ; status -> running|port|pid|healthy|starting
         private _head = _parts select 0;
         _state = "starting";
         if (_head == "stopped") then { _state = "stopped"; };
         if (_head == "exited") then { _state = "exited"; };
+        if (_head == "stopping") then { _state = "stopping"; };
         if ((count _parts) > 1) then { _p = parseNumber (_parts select 1); };
         if ((count _parts) > 2) then { _pid = parseNumber (_parts select 2); };
         if (_head == "running") then {

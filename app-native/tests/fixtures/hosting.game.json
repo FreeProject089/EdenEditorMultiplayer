@@ -1,0 +1,11 @@
+{
+  "v": 1,
+  "owner": "game",
+  "pid": 31096,
+  "server": {"state": "running", "port": 8090, "lanAddrs": ["192.168.1.20","10.0.0.5"], "tokenFile": "{TOKEN_FILE}"},
+  "tunnel": {"state": "up", "url": "wss://able-baker.trycloudflare.com", "error": ""},
+  "shared": {"url": ""},
+  "mode": "lan",
+  "session": {"id": "sess_4f2a9c", "code": "K7Q2MX", "title": "Hanna - Altis"},
+  "updatedAt": 1797267619638
+}

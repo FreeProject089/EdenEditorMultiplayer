@@ -101,7 +101,9 @@
                 if (_role == "commander") then { _unit moveInCommander _veh; };
                 if (_role == "gunner") then { _unit moveInGunner _veh; };
                 if (_role == "turret") then { _unit moveInTurret [_veh, _path]; };
-                // Two guarded ifs rather than an if/else around a write (AGENTS.md §4.7).
+                // Two guarded ifs, not an if/else, and clumsy on purpose: an if/else around a write
+                // is one of the forms ruled out after fn_setAttrSafe quietly wrote nothing
+                // (AGENTS.md 4.7).
                 if ((_role == "cargo") && {_ci >= 0}) then { _unit moveInCargo [_veh, _ci]; };
                 if ((_role == "cargo") && {_ci < 0}) then { _unit moveInCargo _veh; };
                 if (!isNull _occ) then {

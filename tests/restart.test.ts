@@ -5,8 +5,9 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const { spawn } = require('child_process');
+const { serverCommand } = require('./server_target.ts') as { serverCommand(): { cmd: string; args: string[] } };
 import type { MakeOpOpts } from './helpers.ts';
-import type { Op, SimEdenLike } from '../server/src/types.ts';
+import type { Op, SimEdenLike } from './lib/types.ts';
 const { SimEden, makeOp, newEntId, sleep }: {
   SimEden: new (clientId: string, sessionId: string) => SimEdenLike;
   makeOp(opts: MakeOpOpts): Op;
@@ -35,7 +36,8 @@ function waitListening(port: number, ms: number): Promise<void> {
 }
 
 function startServer(dataDir: string): import('child_process').ChildProcess {
-  return spawn(process.execPath, ['server/src/index.ts', '--port', String(PORT), '--data', dataDir], {
+  const cmd = serverCommand();
+  return spawn(cmd.cmd, cmd.args.concat(['--port', String(PORT), '--data', dataDir]), {
     cwd: path.join(__dirname, '..'), stdio: 'ignore'
   });
 }

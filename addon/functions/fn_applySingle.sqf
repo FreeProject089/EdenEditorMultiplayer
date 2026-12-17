@@ -1,5 +1,6 @@
     // Queue one remote op and apply it inside a collect3DENHistory block, so each
     // remote op is one local undo step. The work happens in fn_applyDispatch.
+    //   [op] call EEM_fnc_applySingle      from fn_applyOrdered, the heal and the resync
     params ["_op"];
     private _depth = missionNamespace getVariable ["EEM_applyDepth", 0];
     if (_depth <= 0) then { missionNamespace setVariable ["EEM_applyDepthSince", diag_tickTime]; };
@@ -19,7 +20,7 @@
             _payload = _inner getOrDefault ["payload", createHashMap];
             if (!(_payload isEqualType createHashMap)) then { _payload = createHashMap; };
         } else {
-            diag_log text format ["[EEM] applySingle: undo.inverse without a usable inverse uuid=%1", _uuid];
+            ["warn", "apply", "inverse unusable", ["uuid", _uuid, "why", "undo.inverse without a usable inverse"]] call EEM_fnc_log;
             _type = "";
         };
     };
@@ -30,7 +31,8 @@
     // queued. A shared variable or a closure over locals then reads the wrong op and
     // re-creates an entity under another uuid without any error. So the block pops
     // the front of a FIFO: blocks run in the order they were opened, and the n-th
-    // block takes the n-th op.
+    // block takes the n-th op. It looks over-built for what it does; it is the smallest
+    // thing that kept every uuid on the right entity.
     // Nothing may assume the change has happened when this function returns:
     // idempotency (applyCreate) and the baseline refresh run in applyDispatch.
     // EEM_debug = true logs push/pop sequence numbers on both sides.

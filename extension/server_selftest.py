@@ -7,7 +7,8 @@ points LOCALAPPDATA at a temp folder (the real %LOCALAPPDATA%/EEM is never touch
   1. status is "stopped" before start; a bad port is refused
   2. start -> the child answers GET /v1/health with 200, status says healthy, the token is 36 hex chars
      and is NOT on the child's command line
-  3. start twice is "already" (one process only); stop kills it (pid gone, port closed); status stopped
+  3. start twice is "already" (one process only); stop answers "stopping" and kills it off the game
+     thread (pid gone, port closed); status then says stopped
   4. a port already in use is refused with error:port-in-use
   5. start again from a second host process, kill that host hard: the server dies with it
      (Job Object, KILL_ON_JOB_CLOSE)
@@ -79,6 +80,8 @@ if len(sys.argv) > 1 and sys.argv[1] == '--child':
 
 DLL = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else os.path.join(ROOT, 'build', 'dll', 'EEM_x64.dll')
 EXE = os.path.abspath(sys.argv[2]) if len(sys.argv) > 2 else os.path.join(ROOT, 'dist', 'eem-server-win-x64.exe')
+if len(sys.argv) <= 2 and not os.path.exists(EXE):
+    EXE = os.path.join(ROOT, 'server-rs', 'target', 'release', 'eem-server.exe')   # the Rust server, as built by cargo
 ok = True
 
 
@@ -119,13 +122,19 @@ try:
     check('child answers /v1/health 200', wait(lambda: health(port) == 200, 25))
     st = call('server.status')
     check('status says running healthy', st == 'running|%d|%d|healthy' % (port, pid), st)
+    # Refused to the game (mission code at preview could read the admin token); the test hook reads it.
+    check('server.token refused without the test hook', call('server.token') == 'error:refused')
+    os.environ['EEM_EXT_TEST'] = '1'
     tok = call('server.token')
     check('token is 36 hex chars', len(tok) == 36 and all(c in '0123456789abcdef' for c in tok), len(tok))
     check('token persisted and stable', open(os.path.join(la, 'EEM', 'local-server.token')).read() == tok and call('server.token') == tok)
+    del os.environ['EEM_EXT_TEST']
     check('token is not on the child command line', tok not in cmdline(pid))
     check('addrs answers (may be empty offline)', isinstance(call('server.addrs'), str), call('server.addrs'))
     check('second start is already, same pid', call('server.start', str(port)) == 'already|%d|%d' % (port, pid))
-    check('stop answers ok', call('server.stop') == 'ok')
+    r = call('server.stop')
+    check('stop answers stopping (the stop runs off the game thread)', r == 'stopping|%d|%d' % (port, pid), r)
+    check('status reaches stopped', wait(lambda: call('server.status').startswith('stopped|'), 8), call('server.status'))
     check('child process is gone after stop', wait(lambda: not pid_alive(pid), 5))
     check('port closed after stop', wait(lambda: health(port) is None, 5))
     check('status stopped after stop', call('server.status').startswith('stopped|'))
@@ -136,10 +145,13 @@ try:
     r2 = call('server.start', str(busy))
     moved = int(r2.split('|')[1]) if r2.startswith('starting|') else 0
     check('port held by another program: next free port', busy < moved <= busy + 10, r2)
-    hj = json.load(open(os.path.join(la, 'EEM', 'hosting.json')))
+    # the hosting thread writes the file just after the call: wait for it as the app would
+    hjf = os.path.join(la, 'EEM', 'hosting.json')
+    wait(lambda: os.path.exists(hjf) and json.load(open(hjf)).get('owner') == 'game', 5)
+    hj = json.load(open(hjf))
     check('hosting.json records the port actually bound', hj['owner'] == 'game' and hj['server']['port'] == moved, hj['server'])
     check('moved server answers', moved and wait(lambda: health(moved) == 200, 25))
-    check('stop the moved server', call('server.stop') == 'ok')
+    check('stop the moved server', call('server.stop').startswith('stopping|') and wait(lambda: call('server.status').startswith('stopped|'), 8))
     s.close()
 
     p = subprocess.Popen([sys.executable, os.path.abspath(__file__), '--child', mod, la, str(port)], stdout=subprocess.PIPE, text=True)

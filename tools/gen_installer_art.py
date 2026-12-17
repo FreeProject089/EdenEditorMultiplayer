@@ -1,6 +1,6 @@
-"""Build the installer artwork in installer/art/ from installer/eem.ico (the 256 px frame).
+"""Build the installer artwork in installer/art/ from assets/icon/eem.ico (the 256 px frame).
 
-    python tools/gen_installer_art.py
+    python tools/gen_installer_art.py      (after tools/gen_ico.py, which makes the .ico)
 
 logo.png          256x256   BetterInstaller sidebar logo
 installer-bg.png  920x560   BetterInstaller background (dark gradient, big faint mark)
@@ -17,7 +17,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, 'installer', 'art')
 os.makedirs(OUT, exist_ok=True)
 
-ico = Image.open(os.path.join(ROOT, 'installer', 'eem.ico'))
+ico = Image.open(os.path.join(ROOT, 'assets', 'icon', 'eem.ico'))
+# Assigning size is how Pillow picks a frame out of an .ico: this asks for the 256 px one by name
+# instead of trusting whichever frame it would load by default.
 ico.size = (256, 256)
 mark = ico.convert('RGBA').copy()
 BG0, BG1 = (13, 17, 23), (22, 30, 46)

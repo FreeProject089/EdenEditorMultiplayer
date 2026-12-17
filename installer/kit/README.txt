@@ -22,7 +22,7 @@ Demarrage rapide (joueur Windows, 3 etapes)
      demande le dossier) et copie @EEM dans <Arma 3>\@EEM.
   2. Menu Demarrer > EEM > EEM Launcher. Ajoutez l'adresse du serveur que l'hote vous a donnee
      (ex. http://192.168.1.20:8090), choisissez la session, entrez le mot de passe, "Rejoindre".
-  3. Arma demarre dans Eden. Lancez Arma SANS BattlEye (le mod n'est pas signe).
+  3. Arma demarre dans Eden. Lancez Arma SANS BattlEye (il bloque l'extension d'EEM).
 
 Demarrage rapide (hote)
   1. Lancez le serveur (voir tableau ci-dessus). Il ecoute sur le port TCP 8090.
@@ -35,14 +35,14 @@ Donner l'adresse aux testeurs
   Internet sans ouvrir de port : tunnel cloudflared
       cloudflared tunnel --url http://localhost:8090
       Il affiche une adresse https://xxxx.trycloudflare.com : donnez-la telle quelle aux testeurs.
-  Ports : TCP 8090 = serveur EEM (HTTP + WebSocket). TCP 8181 = launcher, local a la machine (ne pas ouvrir).
+  Ports : TCP 8090 = serveur EEM (HTTP + WebSocket). L'appli EEM n'ouvre aucun port.
 
 Jeton admin (EEM_ADMIN_TOKEN)
   Rien a faire : au premier lancement le serveur en cree un, l'enregistre dans
     Windows  %LOCALAPPDATA%\EEM\admin.token      Linux  ~/.config/eem/admin.token
-  et n'affiche que ses 4 premiers caracteres. Le launcher le trouve tout seul
+  et n'affiche que ses 4 premiers caracteres. L'appli EEM le trouve toute seule
   (Reglages > Avance : Generer, Copier, Ouvrir le dossier).
-  Pour choisir le votre : copiez .env.example en .env (ou tools\setup_env.bat) et remplissez
+  Pour choisir le votre : creez un fichier .env et mettez-y
   EEM_ADMIN_TOKEN= . Le serveur lit .env a cote de eem-server.exe, dans le dossier EEM ci-dessus,
   ou une vraie variable d'environnement (qui l'emporte). 12 caracteres minimum.
   Docker : docker/.env (copie de docker/.env.example), lu par docker compose.
@@ -74,7 +74,7 @@ Quick start (Windows player, 3 steps)
      and copies @EEM to <Arma 3>\@EEM.
   2. Start menu > EEM > EEM Launcher. Add the server address the host gave you
      (e.g. http://192.168.1.20:8090), pick the session, enter its password, "Join".
-  3. Arma starts in Eden. Start Arma WITHOUT BattlEye (the mod is not signed).
+  3. Arma starts in Eden. Start Arma WITHOUT BattlEye (it blocks the EEM extension).
 
 Quick start (host)
   1. Start the server (table above). It listens on TCP 8090.
@@ -87,14 +87,14 @@ Giving testers the server address
   Internet without opening a port: cloudflared tunnel
       cloudflared tunnel --url http://localhost:8090
       It prints https://xxxx.trycloudflare.com : give that address to testers as is.
-  Ports: TCP 8090 = EEM server (HTTP + WebSocket). TCP 8181 = launcher, local only (do not open).
+  Ports: TCP 8090 = EEM server (HTTP + WebSocket). The EEM app opens no port.
 
 Admin token (EEM_ADMIN_TOKEN)
   Nothing to do: on first start the server makes one and saves it to
     Windows  %LOCALAPPDATA%\EEM\admin.token      Linux  ~/.config/eem/admin.token
-  and prints only its first 4 characters. The launcher finds it by itself
+  and prints only its first 4 characters. The EEM app finds it by itself
   (Settings > Advanced: Generate, Copy, Open folder).
-  To choose your own: copy .env.example to .env (or tools\setup_env.bat) and fill
+  To choose your own: make a file named .env and put in it
   EEM_ADMIN_TOKEN= . The server reads .env next to eem-server.exe, in the EEM folder above, or a real
   environment variable (which wins). At least 12 characters.
   Docker: docker/.env (copy of docker/.env.example), read by docker compose.

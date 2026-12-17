@@ -28,5 +28,9 @@
     _r set ["world", worldName];
     _r set ["u2e", missionNamespace getVariable ["EEM_uuidToEden", createHashMap]];
     _r set ["base", missionNamespace getVariable ["EEM_baseline", createHashMap]];
+    // A New / Load not answered yet (fn_missionHold). If a preview replaces the mission namespace,
+    // the hold went with it: the return then adopted the other mission as the session's baseline
+    // and nobody was asked. Carried here, put back by fn_previewRestore.
+    _r set ["missionChanged", missionNamespace getVariable ["EEM_missionChanged", ""]];
     uiNamespace setVariable ["EEM_resume", _r];
     true

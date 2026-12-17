@@ -4,10 +4,10 @@
   Built by tools/build_all.cjs:
 
     wix build installer\eem.wxs -ext WixToolset.UI.wixext -arch x64
-        -d Version=0.3.0 -d IconFile=installer\eem.ico -d Stage=<dist\.stage> -d Art=installer\art -o dist\EEM-0.3.0.msi
+        -d Version=0.3.0 -d IconFile=assets\icon\eem.ico -d Stage=<dist\.stage> -d Art=installer\art -o dist\EEM-0.3.0.msi
 
   Same layout as the NSIS setup:
-    [ProgramFiles64]\EEM            EEM.exe (launcher + server), launcher\src\ui, build\@EEM, docs
+    [ProgramFiles64]\EEM            EEM.exe (the app), eem-server.exe, cli\eem.exe, setup, build\@EEM, docs
     [Arma 3 folder]\@EEM            the mod (mod.cpp, addons\eem.pbo, EEM_x64.dll, logos)
     Start menu\EEM                  launcher, server, documentation
 
@@ -34,7 +34,7 @@
 
     <Icon Id="EemIcon.ico" SourceFile="$(IconFile)" />
     <Property Id="ARPPRODUCTICON" Value="EemIcon.ico" />
-    <Property Id="ARPCOMMENTS" Value="EEM launcher, server and Arma 3 mod (unsigned test build)" />
+    <Property Id="ARPCOMMENTS" Value="EEM app, server and Arma 3 mod (unsigned test build)" />
     <Property Id="INSTALLMOD" Secure="yes" />
     <Property Id="ACCEPTTERMS" Secure="yes" />
     <!-- desktop shortcut "EEM": ON by default; untick on the Arma 3 page or pass DESKTOPSHORTCUT=0 -->
@@ -59,8 +59,8 @@
     </Directory>
 
     <!-- features -->
-    <Feature Id="AppFeature" Title="EEM launcher and server" Level="1" AllowAbsent="no"
-             Description="The launcher (browser UI), the session server and the documentation.">
+    <Feature Id="AppFeature" Title="EEM app and server" Level="1" AllowAbsent="no"
+             Description="The EEM app, the session server, the command line and the documentation.">
       <ComponentGroupRef Id="AppFiles" />
       <ComponentRef Id="Shortcuts" />
     </Feature>
@@ -86,8 +86,8 @@
     <Component Id="Shortcuts" Directory="AppMenuDir" Guid="*">
       <Shortcut Id="LauncherShortcut" Name="EEM Launcher" Target="[INSTALLFOLDER]EEM.exe"
                 Arguments="[LAUNCHERARGS]" WorkingDirectory="INSTALLFOLDER" Icon="EemIcon.ico" />
-      <Shortcut Id="ServerShortcut" Name="EEM Server (host a session)" Target="[INSTALLFOLDER]EEM.exe"
-                Arguments="--eem-server --host" WorkingDirectory="INSTALLFOLDER" Icon="EemIcon.ico" />
+      <Shortcut Id="ServerShortcut" Name="EEM Server (host a session)" Target="[INSTALLFOLDER]eem-server.exe"
+                Arguments="--host" WorkingDirectory="INSTALLFOLDER" Icon="EemIcon.ico" />
       <Shortcut Id="DocsShortcut" Name="EEM Documentation" Target="[INSTALLFOLDER]docs" />
       <Shortcut Id="LegalShortcut" Name="Terms and Privacy" Target="[INSTALLFOLDER]legal" />
       <RemoveFolder Id="RemoveAppMenuDir" On="uninstall" />
@@ -98,7 +98,7 @@
                 Arguments="[LAUNCHERARGS]" WorkingDirectory="INSTALLFOLDER" Icon="EemIcon.ico" />
       <RegistryValue Root="HKLM" Key="Software\EEM" Name="DesktopShortcut" Type="integer" Value="1" KeyPath="yes" />
     </Component>
-    <!-- a running EEM.exe keeps serving its old pages and locks its file: stop it before files are replaced -->
+    <!-- a running EEM.exe locks its file: stop it before files are replaced -->
     <CustomAction Id="StopEem" Directory="SystemFolder" ExeCommand="[SystemFolder]taskkill.exe /im EEM.exe /f" Execute="immediate" Return="ignore" />
     <InstallExecuteSequence>
       <Custom Action="StopEem" Before="InstallValidate" Condition="NOT (REMOVE~=&quot;ALL&quot;)" />

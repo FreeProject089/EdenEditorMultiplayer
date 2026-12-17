@@ -1,0 +1,7 @@
+{#- EEM docs: Material's base page plus the site's colours (theme/tokens.json, through tools/mkdocs/hooks.py). -#}
+{% extends "base.html" %}
+
+{% block extrahead %}
+  <style>{{ config.extra.eem_tokens_css }}</style>
+  <link rel="preload" href="{{ 'brand/fonts/plex-mono-400-latin.woff2' | url }}" as="font" type="font/woff2" crossorigin>
+{% endblock %}

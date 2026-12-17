@@ -1,4 +1,4 @@
-    // Release a lock I hold.
+    // Release a lock I hold. Returns true.
     //   [uuid] call EEM_fnc_lockRelease       that one entity
     //   [] call EEM_fnc_lockRelease           every lock I hold (the server reads an empty id as "all mine")
     params [["_uuid", "", [""]]];

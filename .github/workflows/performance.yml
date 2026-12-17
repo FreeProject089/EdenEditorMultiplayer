@@ -41,8 +41,8 @@
 #   sha); cache/artifact only as fallback (schedule, dispatch).
 #   Set the repository variable BENCH_STRICT=true to make timing regressions fail.
 #
-# No container, no service, no deploy: EEM is a local Arma 3 mod plus two local
-# Node processes. Everything starts on an ephemeral port inside the runner.
+# No container, no service, no deploy: EEM is a local Arma 3 mod plus a local
+# server process. Everything starts on an ephemeral port inside the runner.
 
 name: Performance
 
@@ -79,9 +79,14 @@ jobs:
         with:
           node-version: '24'
 
-      # The typecheck needs the server's dev dependencies, and only those.
+      # Some tools checks pack a PBO with tools/pack_pbo.py (build/ is not in git), so Python is pinned here.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      # The typecheck needs the test suite's dev dependencies (tests/package.json), and only those.
       - name: install dev dependencies
-        working-directory: server
+        working-directory: tests
         run: npm ci
 
       - name: structural checks
@@ -90,15 +95,12 @@ jobs:
 
   tests-linux:
     name: tests and budgets (linux)
-    # WHAT RUNS HERE AND WHAT DOES NOT
-    # install / launcher / armamods build fake Windows Arma trees (arma3_x64.exe,
-    # C:\ paths, the registry lookup in launcher/src/install.ts which returns
-    # null off win32). They are WINDOWS tests of WINDOWS behaviour and run in the
-    # check-windows job (tools\check.bat runs the whole fast tier). Here they are
-    # skipped explicitly: the point of this job is everything the server does
-    # that must also hold on the platform it is hosted on (path separators, case
-    # sensitive files, no cmd.exe): sync, chaos, scenarios, gitops, lobby, admin,
-    # the hardened HTTP surface, restart recovery.
+    # WHAT RUNS HERE
+    # The whole fast tier: everything the server does that must also hold on the
+    # platform it is hosted on (path separators, case sensitive files, no cmd.exe):
+    # sync, chaos, scenarios, gitops, lobby, admin, the hardened HTTP surface,
+    # restart recovery. (The Windows-only launcher tests that were skipped here
+    # went with the 0.6 launcher.)
     # Written without a Linux run to confirm it (this repository is developed on
     # Windows): if the first run here is red, read it as a real portability
     # finding, not as a reason to put continue-on-error back.
@@ -112,20 +114,26 @@ jobs:
           node-version: '24'
 
       - name: install dev dependencies
-        working-directory: server
+        working-directory: tests
         run: npm ci
 
       - name: typecheck
-        working-directory: server
+        working-directory: tests
         run: ./node_modules/.bin/tsc --noEmit -p tsconfig.json
 
       - name: module shape (CJS + import type)
         run: node tools/module_shape.cjs
 
+      # The suite runs against the Rust server (tests/run.ts would build it too; doing it here keeps
+      # the build out of the test timings).
+      - name: build the server
+        working-directory: server-rs
+        run: cargo build --release --locked --bin eem-server
+
       # run.ts fails on a hung file (per-file timeout, and a watchdog thread for a
       # blocked event loop) and on a --skip/--only that matches nothing.
-      - name: protocol tests, fast tier (Windows-tree tests skipped, see above)
-        run: node tests/run.ts --skip=install,launcher,armamods --json=fast-tier.json
+      - name: protocol tests, fast tier
+        run: node tests/run.ts --json=fast-tier.json
 
       - name: keep the timings
         if: always()
@@ -152,6 +160,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+
+      - name: build the server
+        working-directory: server-rs
+        run: cargo build --release --locked --bin eem-server
 
       - name: slow tier
         run: node tests/run.ts --slow --json=slow-tier.json
@@ -235,6 +247,12 @@ jobs:
             mkdir -p bench/prev-ab
             (cd base-src && node bench/scenarios.mjs --samples 5 --out "$GITHUB_WORKSPACE/bench/prev-ab/scenarios.json" && node bench/load.mjs --samples 5 --out "$GITHUB_WORKSPACE/bench/prev-ab/load.json") || { echo "base measurement failed, falling back to the cache"; rm -r -f bench/prev-ab; }
           fi
+
+      # The scenario and load benches drive the Rust server since the Node one was retired. A base commit from
+      # before that measured the Node server, so the first comparison across it is Node against Rust.
+      - name: build the server
+        working-directory: server-rs
+        run: cargo build --release --locked --bin eem-server
 
       - name: scenarios (many-users-good, bad-link, mixed, flappy), 5 samples
         run: node bench/scenarios.mjs --samples 5 --out bench/results/scenarios.json

@@ -4,7 +4,7 @@
 // through the real server on real sockets. Additive protocol: v:1 unchanged.
 const assert = require('assert');
 import type { MakeOpOpts } from './helpers.ts';
-import type { Op, WsClientLike, WsMessage } from '../server/src/types.ts';
+import type { Op, WsClientLike, WsMessage } from './lib/types.ts';
 const { WsClient, makeOp, newEntId }: {
   WsClient: new () => WsClientLike;
   makeOp(opts: MakeOpOpts): Op;
@@ -13,7 +13,7 @@ const { WsClient, makeOp, newEntId }: {
 const { applyOpToState, emptyMissionState }: {
   applyOpToState(s: unknown, op: Op): unknown;
   emptyMissionState(): unknown;
-} = require('../server/src/snapshots.ts');
+} = require('./lib/model.ts');
 
 async function submit(ws: WsClientLike, sid: string, o: Partial<MakeOpOpts> & { type: string; entityId: string }): Promise<WsMessage> {
   const op = makeOp(Object.assign({ sessionId: sid }, o) as MakeOpOpts);

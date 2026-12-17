@@ -16,8 +16,8 @@ first start and tells you where it is. In three lines:
 1. Do nothing: the server saves a random token to `%LOCALAPPDATA%\EEM\admin.token` (Linux:
    `~/.config/eem/admin.token`, mode 600) and prints only its first 4 characters. The launcher
    finds it there, and its Settings page (Advanced) has Generate, Copy and Open folder buttons.
-2. Or choose your own: copy `.env.example` to `.env` (`tools\setup_env.bat` does it with a random
-   token) and set `EEM_ADMIN_TOKEN=` there. Docker reads `docker/.env` (`deploy/.env` in the
+2. Or choose your own: make a file named `.env` and set `EEM_ADMIN_TOKEN=` there (from a source
+   checkout, `tools\setup_env.bat` makes it with a random token). Docker reads `docker/.env` (`deploy/.env` in the
    repository), same variable.
 3. A real environment variable beats everything: `set EEM_ADMIN_TOKEN=...` (cmd),
    `$env:EEM_ADMIN_TOKEN="..."` (PowerShell), `EEM_ADMIN_TOKEN=$(openssl rand -hex 24) linux/start.sh`.
@@ -31,7 +31,7 @@ nothing is generated. `EEM_HOME` moves the EEM folder.
 | Where the token lives | When |
 |---|---|
 | the `EEM_ADMIN_TOKEN` variable | you set it |
-| `.env` next to the exe, the server, or in the EEM folder | you made one (`tools\setup_env.bat`) |
+| `.env` next to the exe, the server, or in the EEM folder | you made one |
 | `%LOCALAPPDATA%\EEM\admin.token` (Linux `~/.config/eem/admin.token`) | nothing else set: created on first start |
 | `docker/.env` (`deploy/.env`) | Docker |
 | `admin.token` next to `eem-server.json` | Linux `start.sh` / systemd with a config file |

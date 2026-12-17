@@ -1,0 +1,10 @@
+{
+  "dllSha256": "21d51038db6f35a5b67f9d26351f0c897b5b3e188e5d3af9b031208632e9018a",
+  "sourceSha256": "1f805514f45ea0bc52267942ebf1678ba9c1311b7bdfa31a7112c2bfb8d69edc",
+  "sources": [
+    "extension/eem_extension.cpp",
+    "extension/cloudflared_pin.h",
+    "extension/build.bat"
+  ],
+  "bytes": 1064448
+}

@@ -1,154 +1,229 @@
-// Generates site/tech.html and its French strings, site/js/tech_fr.<hash>.js, from one EN/FR table (node tools/gen_site_tech.cjs).
-// The hash is in the name because /js/* is cached as immutable. Header and footer come from site/index.html.
+// Generates site/tech.html in both languages from one EN/FR table (node tools/gen_site_tech.cjs); the site build splits it
+// into tech.html and tech.fr.html. Header and footer come from site/index.html.
+//
+// The page has two halves. First a story for a mission maker who wonders how any of this works, one drawing per
+// chapter. Then "For the curious": the dense, checkable facts. Every number in the second half is a copy of a value in
+// docs/dev (protocol.md, sync.md, security.md) or server-rs; when one changes there, nothing updates it here, so the
+// next person to touch a limit gets to come and fix this page too. Sorry in advance.
 const fs = require('fs');
-const OUT = require('node:path').join(__dirname, '..', 'site') + '/';
+// EEM_SITE_DIR: write into a copy of site/ (tools/site_check.mjs). Also run by tools/build_site_docs.cjs, so the
+// header and footer copied from index.html never go stale (a stale copy once lost a </div> and stacked the footer).
+const OUT = (process.env.EEM_SITE_DIR ? require('node:path').resolve(process.env.EEM_SITE_DIR) : require('node:path').join(__dirname, '..', 'site')) + '/';
 const FR = {};
 let n = 0;
 // k(en, fr) registers the French text and returns { id, en }.
 function k(en, fr) { const id = 't' + (++n); FR[id] = fr; return { id, en }; }
 function tx(x, y, en, fr, cls) { const o = k(en, fr); return `<text x="${x}" y="${y}"${cls ? ` class="${cls}"` : ''} data-i18n="${o.id}">${esc(en)}</text>`; }
+// tx with the text centred on x (the site CSS has a class for end-anchored text, none for the middle).
+function txm(x, y, en, fr, cls) { return tx(x, y, en, fr, cls).replace('<text ', '<text text-anchor="middle" '); }
 function esc(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
 function li(en, fr) { const o = k(en, fr); return `<li data-i18n="${o.id}">${en}</li>`; }
-function p(en, fr) { const o = k(en, fr); return `<p data-i18n="${o.id}">${en}</p>`; }
+function p(en, fr, cls) { const o = k(en, fr); return `<p${cls ? ` class="${cls}"` : ''} data-i18n="${o.id}">${en}</p>`; }
 function h(tag, en, fr, id) { const o = k(en, fr); return `<${tag}${id ? ` id="${id}"` : ''} data-i18n="${o.id}">${en}</${tag}>`; }
+// The site styles .sec > .wrap > h2 with no top margin (it is meant to open a section), so the two halves of this
+// page bring their own. Inline style is allowed by the CSP (style-src 'unsafe-inline'); inline script is not.
+function h2(en, fr, id) { const o = k(en, fr); return `<h2 id="${id}" style="margin:80px 0 0" data-i18n="${o.id}">${en}</h2>`; }
+// Same-language labels (revision numbers, file names): no translation, so no data-i18n.
+const raw = (x, y, s, cls, mid) => `<text x="${x}" y="${y}"${cls ? ` class="${cls}"` : ''}${mid ? ' text-anchor="middle"' : ''}>${esc(s)}</text>`;
 const DEFS = (i) => `<defs><marker id="ah${i}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--acc)"/></marker></defs>`;
 const box = (x, y, w, hh, ten, tfr, subs, cls) => `<rect class="bx ${cls || ''}" x="${x}" y="${y}" width="${w}" height="${hh}" rx="6"/>` + tx(x + 12, y + 22, ten, tfr, 't') +
   subs.map((s, i) => tx(x + 12, y + 42 + i * 17, s[0], s[1])).join('');
+// Every drawing is 440 units wide and capped at 560 px: at 390 px the text still reads, at 1440 px it is not shouting.
 function fig(i, vb, title, desc, body, capEn, capFr) {
   const a = k(title[0], title[1]), d = k(desc[0], desc[1]);
-  return `<figure class="rv dgf"><svg class="dg" viewBox="${vb}" role="img" aria-labelledby="ti${i} de${i}"><title id="ti${i}" data-i18n="${a.id}">${a.en}</title><desc id="de${i}" data-i18n="${d.id}">${d.en}</desc>${DEFS(i)}${body}</svg>${capEn ? `<figcaption>${p(capEn, capFr)}</figcaption>` : ''}</figure>`;
+  return `<figure class="rv dgf"><svg class="dg" style="max-width:560px" viewBox="${vb}" role="img" aria-labelledby="ti${i} de${i}"><title id="ti${i}" data-i18n="${a.id}">${a.en}</title><desc id="de${i}" data-i18n="${d.id}">${d.en}</desc>${DEFS(i)}${body}</svg>${capEn ? `<figcaption>${p(capEn, capFr)}</figcaption>` : ''}</figure>`;
 }
 const arrow = (i, d, both) => `<path class="ar" d="${d}" marker-end="url(#ah${i})"${both ? ` marker-start="url(#ah${i})"` : ''}/>`;
 
-// ---- 1 architecture
-const d1 = box(20, 20, 240, 76, 'Eden + EEM addon (SQF)', 'Eden + addon EEM (SQF)', [['capture, apply, undo', 'capture, application, annulation']]) +
-  box(340, 20, 240, 76, 'Other clients', 'Autres clients', [['Eden + addon, same code', 'Eden + addon, même code']]) +
-  box(20, 140, 240, 58, 'Extension DLL (C++)', 'DLL d’extension (C++)', [['callExtension "EEM"', 'callExtension "EEM"']]) +
-  box(340, 140, 240, 58, 'Extension DLL (C++)', 'DLL d’extension (C++)', [['transport + mission files', 'transport + fichiers mission']]) +
-  box(110, 270, 380, 110, 'Authoritative server (Node)', 'Serveur faisant autorité (Node)', [['validate, dedupe, stamp revision, store', 'valide, déduplique, estampille la révision, stocke'], ['branches, snapshots, presence, locks', 'branches, snapshots, présence, verrous'], ['HTTP /v1 fallback carries the same JSON', 'le repli HTTP /v1 porte le même JSON']], 'ac') +
-  arrow(1, 'M140 96V138', 1) + arrow(1, 'M140 198V268', 1) + arrow(1, 'M460 270V200', 1) + arrow(1, 'M460 140V98', 1) +
-  tx(150, 122, 'callExtension', 'callExtension', 'lb') + tx(150, 238, 'WebSocket (ws / wss), JSON v:1', 'WebSocket (ws / wss), JSON v:1', 'lb') + tx(470, 238, 'op.broadcast', 'op.broadcast', 'lb');
-const F1 = fig(1, '0 0 600 400', ['Architecture', 'Architecture'], ['Eden with the addon talks through an extension DLL and a WebSocket to the authoritative Node server, which fans out to the other clients.', 'Eden avec l’addon parle via une DLL d’extension et un WebSocket au serveur Node faisant autorité, qui diffuse aux autres clients.'], d1,
-  'Source: docs/ARCHITECTURE.md. The only native code is the extension: the transport bridge, and since 0.4.8 the sync of the saved mission folder (scripts, images, sounds; never mission.sqm, which Eden rewrites on every save). Arma 3 exposes the 3DEN scripting API, so there are no memory hooks.', 'Source : docs/ARCHITECTURE.md. Le seul code natif est l’extension : le pont de transport et, depuis la 0.4.8, la synchro du dossier de la mission enregistrée (scripts, images, sons ; jamais mission.sqm, qu’Eden réécrit à chaque enregistrement). Arma 3 expose l’API de script 3DEN, donc pas de hooks mémoire.');
+// ---------------------------------------------------------------------------------------------------------------
+// Part one: the story.
+// ---------------------------------------------------------------------------------------------------------------
 
-// ---- 2 life of an edit
-const steps = [
-  ['Capture', 'Capture', 'OnHistoryChange, debounce, re-snapshot, diff (SQF).', 'OnHistoryChange, debounce, nouveau snapshot, diff (SQF).'],
-  ['Submit', 'Envoi', 'op.submit { operationId, baseRevision, revision: 0 }.', 'op.submit { operationId, baseRevision, revision: 0 }.'],
-  ['Validate and order', 'Validation et ordre', 'The server checks the op, drops a repeated operationId and', 'Le serveur vérifie l’op, écarte un operationId répété et'],
-  ['Broadcast', 'Diffusion', 'op.broadcast goes to members on the op’s branch,', 'op.broadcast part vers les membres de la branche de l’op,'],
-  ['Apply', 'Application', 'Other Edens apply it behind an echo guard (EEM_applyDepth),', 'Les autres Eden l’appliquent derrière un garde-écho (EEM_applyDepth),'],
-  ['Undo and redo', 'Annuler et refaire', '“Undo my last” sends the inverse op like any edit;', '« Annuler le dernier » envoie l’op inverse comme toute édition ;']];
-const sub2 = [['', ''], ['', ''], ['stamps the next revision; a stale baseRevision is flagged conflict.', 'estampille la révision suivante ; un baseRevision périmé est marqué conflit.'], ['op.ack confirms it to the author.', 'op.ack le confirme à l’auteur.'], ['so it is not captured again; idempotent per op.', 'pour ne pas être recapturée ; idempotent par op.'], ['redo is the undo of that inverse.', 'refaire est l’annulation de cet inverse.']];
-let d2 = '';
-steps.forEach((s, i) => {
-  const y = 20 + i * 88;
-  d2 += `<circle cx="36" cy="${y + 22}" r="16" class="dot"/>` + `<text x="36" y="${y + 27}" class="num" text-anchor="middle">${i + 1}</text>`;
-  if (i < 5) d2 += `<path d="M36 ${y + 40}V${y + 92}" class="ln"/>`;
-  d2 += tx(70, y + 18, s[0], s[1], 't') + tx(70, y + 38, s[2], s[3]) + (sub2[i][0] ? tx(70, y + 55, sub2[i][0], sub2[i][1]) : '');
-});
-const F2 = fig(2, '0 0 600 560', ['Life of an edit', 'Vie d’une édition'], ['Six steps from capture in Eden to the same operation applied in every other Eden, then undo and redo.', 'Six étapes, de la capture dans Eden à la même opération appliquée dans chaque autre Eden, puis annuler et refaire.'], d2,
-  'Sources: docs/ARCHITECTURE.md (operation flow), docs/CONFLICTS.md (conflicts, collaborative undo), docs/PROTOCOL.md.', 'Sources : docs/ARCHITECTURE.md (flux d’opération), docs/CONFLICTS.md (conflits, annulation collaborative), docs/PROTOCOL.md.');
+// Figure 1: one edit, start to finish.
+const F1 = fig(1, '0 0 440 250', ['One edit, start to finish', 'Une modification, du début à la fin'],
+  ['You place a tank in your Eden. The change goes up to the EEM server as a short message, gets a number, and the server sends it to every other Eden, where the tank appears.', 'Vous posez un char dans votre Eden. Le changement monte au serveur EEM sous forme d’un court message, reçoit un numéro, et le serveur l’envoie à chaque autre Eden, où le char apparaît.'],
+  box(10, 10, 180, 56, 'Your Eden', 'Votre Eden', [['you place a tank', 'vous posez un char']]) +
+  box(250, 10, 180, 56, 'A friend’s Eden', 'L’Eden d’un ami', [['the tank appears', 'le char apparaît']]) +
+  box(110, 168, 220, 72, 'EEM server', 'Serveur EEM', [['gives it a number: #41', 'lui donne un numéro : n° 41'], ['writes it in the log', 'l’inscrit au journal']], 'ac') +
+  arrow(1, 'M70 66C70 120 120 150 160 166') + arrow(1, 'M280 166C320 150 370 120 370 68') +
+  txm(220, 100, '1. your edit goes up', '1. votre modif monte', 'lb') + txm(220, 124, '2. #41 goes to everyone', '2. le n° 41 part à tous', 'lb'),
+  'Everyone replays the same numbered list, in the same order.',
+  'Chacun rejoue la même liste numérotée, dans le même ordre.');
 
-// ---- 3 branches
-let d3 = `<path class="ln main" d="M30 60H570"/>` + tx(30, 40, 'main', 'main', 't');
-[70, 130, 190, 250, 330, 450, 490, 530].forEach((c) => { d3 += `<circle cx="${c}" cy="60" r="6" class="${c === 450 ? 'dot m' : 'dot'}"/>`; });
-d3 += `<path class="ln br" d="M190 60C190 100 210 130 240 130H360"/>` + [240, 290, 340].map((c) => `<circle cx="${c}" cy="130" r="6" class="dot b"/>`).join('') +
-  `<path class="ar" d="M360 130C420 130 440 96 450 68" marker-end="url(#ah3)"/>` + tx(260, 156, 'a member’s branch (example)', 'la branche d’un membre (exemple)', 'lb') +
-  `<path class="ln br2" d="M70 60C70 150 90 200 120 200H300"/>` + [120, 180, 240].map((c) => `<circle cx="${c}" cy="200" r="6" class="dot c"/>`).join('') +
-  tx(120, 226, 'another member’s branch', 'la branche d’un autre membre', 'lb') + tx(570, 40, 'merge: replayed as fresh revisions', 'fusion : rejouée en nouvelles révisions', 'lb end') +
-  tx(182, 88, 'fork point', 'point de fork', 'lb end');
-d3 += `<rect class="bx ac" x="20" y="248" width="560" height="120" rx="6"/>` + tx(34, 272, 'Three-way merge against the fork point', 'Fusion à trois voies contre le point de fork', 't') +
-  tx(34, 294, 'one side changed: it wins. Both the same: no conflict. Both differ: conflict.', 'un seul côté a changé : il gagne. Les deux pareil : pas de conflit. Différents : conflit.') +
-  tx(34, 316, 'ours (default): keep main, still report the conflict', 'ours (défaut) : garder main, signaler quand même le conflit') +
-  tx(34, 334, 'theirs: take the branch value, report it', 'theirs : prendre la valeur de la branche, la signaler') +
-  tx(34, 352, 'fail: change nothing, answer branch.mergeFailed', 'fail : ne rien changer, répondre branch.mergeFailed');
-const F3 = fig(3, '0 0 600 380', ['Branches and merge', 'Branches et fusion'], ['Members work on separate branches forked from main; a merge replays the branch changes onto the target as new revisions, with a three-way comparison.', 'Les membres travaillent sur des branches séparées issues de main ; une fusion rejoue les changements sur la cible en nouvelles révisions, par comparaison à trois voies.'], d3,
-  'Sources: docs/BRANCHES.md (a session has no current branch, each member does; an op reaches only members on its branch) and docs/CONFLICTS.md. Merging into main is host or admin only.', 'Sources : docs/BRANCHES.md (une session n’a pas de branche courante, chaque membre en a une ; une op n’atteint que les membres de sa branche) et docs/CONFLICTS.md. Fusionner dans main est réservé à l’hôte ou à l’admin.');
+// Figure 2: host and server.
+const F2 = fig(2, '0 0 440 270', ['The host and the server', 'L’hôte et le serveur'],
+  ['The host’s PC runs Eden and the EEM server side by side; two friends connect to that server. Alternatively the server runs on a machine that stays on and everyone joins it.', 'Le PC de l’hôte fait tourner Eden et le serveur EEM côte à côte ; deux amis se connectent à ce serveur. Sinon, le serveur tourne sur une machine toujours allumée et tout le monde le rejoint.'],
+  `<rect class="bx" x="10" y="10" width="250" height="172" rx="8"/>` + tx(24, 32, 'The host’s PC', 'Le PC de l’hôte', 't') +
+  box(26, 46, 218, 36, 'Eden + EEM', 'Eden + EEM', []) +
+  box(26, 112, 218, 56, 'EEM server', 'Serveur EEM', [['started with the game', 'démarré avec le jeu']], 'ac') +
+  arrow(2, 'M135 84V110', 1) +
+  box(300, 40, 130, 36, 'Friend 1', 'Ami 1', []) + box(300, 120, 130, 36, 'Friend 2', 'Ami 2', []) +
+  arrow(2, 'M298 64L248 124', 1) + arrow(2, 'M298 138H248', 1) +
+  box(10, 200, 420, 58, 'Or: a PC or a VPS that stays on', 'Ou : un PC ou un VPS toujours allumé', [['the server lives there, everyone joins it', 'le serveur y vit, tout le monde le rejoint']]),
+  'A group that edits every week can run it on a machine that stays on.',
+  'Un groupe qui édite chaque semaine peut le faire tourner sur une machine toujours allumée.');
 
-// ---- 4 security
-const sec = [
-  ['Server is the authority', 'Le serveur fait autorité', 'A client sends an intention. Ops are validated and bounded', 'Un client envoie une intention. Les ops sont validées et bornées', '(an op is at most 96 KB, MAX_OP_JSON).', '(une op fait au plus 96 Ko, MAX_OP_JSON).'],
-  ['Origin and DNS rebinding', 'Origine et DNS rebinding', 'A browser page whose name points at 127.0.0.1 is refused, unless the', 'Une page dont le nom pointe vers 127.0.0.1 est refusée, sauf si le', 'server is public, allow-listed (EEM_ALLOWED_HOSTS) or tunnelled.', 'serveur est public, listé (EEM_ALLOWED_HOSTS) ou derrière un tunnel.'],
-  ['A slot belongs to its token', 'Une place appartient à son jeton', 'A member slot that holds a resume token is taken back only with', 'Une place de membre qui a un jeton de reprise ne se reprend qu’avec', 'that token (resume-token-required), whatever the password.', 'ce jeton (resume-token-required), quel que soit le mot de passe.'],
-  ['Bounded frames', 'Trames bornées', 'A message is at most 1024 fragments, each charged 64 bytes; pings', 'Un message fait au plus 1024 fragments, chacun compté 64 octets ; les pings', 'use the message bucket and a client that stops reading is dropped.', 'passent par le même quota et un client qui ne lit plus est coupé.'],
-  ['Code gate: allowInit', 'Garde du code : allowInit', 'Per session, set by the host. Off, SQF text in an op is refused', 'Par session, réglé par l’hôte. Désactivé, le texte SQF d’une op est refusé', '(code-disabled). Default on private, off on public.', '(code-disabled). Par défaut actif en privé, coupé en public.'],
-  ['Admin token and launcher', 'Jeton admin et launcher', 'Generated on first start, sent only to this PC’s server. The launcher', 'Généré au premier démarrage, envoyé seulement au serveur de ce PC.', 'needs a CSRF token; a remote admin console opens in the browser.', 'Launcher : jeton CSRF ; une console admin distante s’ouvre dans le navigateur.'],
-  ['Redaction', 'Expurgation', 'Join codes never reach a log; passwords and tokens are masked', 'Les codes pour rejoindre n’atteignent jamais un journal ; mots de passe et jetons', 'in the extension’s traffic log, which rotates at 10 MB.', 'sont masqués dans le journal de l’extension, qui tourne à 10 Mo.']];
-let d4 = '';
-sec.forEach((s, i) => {
-  const y = 20 + i * 84;
-  d4 += `<rect class="bx${i === 0 ? ' ac' : ''}" x="20" y="${y}" width="560" height="72" rx="6"/><path class="shield" transform="translate(34 ${y + 16})" d="M14 0L28 5V16C28 26 21 32 14 36C7 32 0 26 0 16V5z"/>` +
-    tx(80, y + 24, s[0], s[1], 't') + tx(80, y + 43, s[2], s[3]) + tx(80, y + 60, s[4], s[5]);
-});
-const F4 = fig(4, '0 0 600 616', ['Security model', 'Modèle de sécurité'], ['Seven layers: authoritative server, origin checks against DNS rebinding, resume tokens that own their slot, bounded frames, the allowInit code gate, the admin token and launcher checks, and log redaction.', 'Sept couches : serveur faisant autorité, contrôle de l’origine contre le DNS rebinding, jetons de reprise propriétaires de leur place, trames bornées, garde de code allowInit, jeton admin et contrôles du launcher, expurgation des journaux.'], d4,
-  'Sources: docs/SECURITY.md (the 0.5.0 audit: 11 issues fixed, S14 to S24), docs/PROTOCOL.md (code gate, identity, limits), docs/HOSTING.md, docs/LAUNCHER.md. Plain ws:// sends passwords in clear: use TLS on the Internet.', 'Sources : docs/SECURITY.md (l’audit de la 0.5.0 : 11 problèmes corrigés, S14 à S24), docs/PROTOCOL.md (garde du code, identité, limites), docs/HOSTING.md, docs/LAUNCHER.md. ws:// brut envoie les mots de passe en clair : utilisez TLS sur Internet.');
+// Figure 3: two people, one tank.
+const F3 = fig(3, '0 0 440 272', ['Two people, one tank', 'Deux personnes, un char'],
+  ['A and B both start from change 40 and drag the same tank. A’s move becomes 41, B’s becomes 42. B’s move wins because it came last; 41 stays in the log and A is told.', 'A et B partent tous deux du changement 40 et tirent le même char. Le geste de A devient le 41, celui de B le 42. B gagne car il est arrivé en dernier ; le 41 reste au journal et A est prévenu.'],
+  `<path class="ln main" d="M20 50H420"/>` + tx(20, 32, 'the log', 'le journal', 't') +
+  [[120, '#40', 'dot m'], [230, '#41', 'dot'], [350, '#42', 'dot']].map((d) => `<circle cx="${d[0]}" cy="50" r="7" class="${d[2]}"/>` + raw(d[0], 32, d[1], 'lb', 1)).join('') +
+  box(10, 112, 200, 56, 'A drags it left', 'A le tire à gauche', [['starting from #40', 'en partant du n° 40']]) +
+  box(230, 112, 200, 56, 'B drags it right', 'B le tire à droite', [['also from #40', 'aussi depuis le n° 40']]) +
+  arrow(3, 'M150 110L224 60') + arrow(3, 'M340 110L348 60') +
+  box(10, 190, 420, 74, 'Where it ends up: where B put it', 'Où il finit : là où B l’a mis', [['#41 is not lost, it stays in the log', 'le n° 41 n’est pas perdu, il reste au journal'], ['A is told B overwrote it, and can drag it back', 'A apprend que B l’a écrasé, et peut le remettre']], 'ac'),
+  'Deleting beats editing: undo the delete and the edit comes back.',
+  'Supprimer l’emporte sur modifier : annulez la suppression et la modification revient.');
 
-// ---- 5 deployment
-const dep = [
-  ['This PC', 'Ce PC', ['Host session in Eden, or the app,', 'starts the bundled server.', 'LAN: Windows may ask to allow it.'], ['Héberger dans Eden, ou l’appli,', 'démarre le serveur fourni.', 'LAN : Windows peut demander.']],
-  ['Dedicated Windows PC', 'PC Windows dédié', ['eem-server.exe with an', 'eem-server.json. Port 8090 by', 'default; see docs/HOSTING.md.'], ['eem-server.exe avec un', 'eem-server.json. Port 8090 par', 'défaut ; voir docs/HOSTING.md.']],
-  ['Docker', 'Docker', ['docker compose up -d --build.', 'Data in the eem-data volume;', 'refuses to start with no token.'], ['docker compose up -d --build.', 'Données dans le volume eem-data ;', 'refuse de démarrer sans jeton.']],
-  ['Linux', 'Linux', ['eem-server-linux-x64 or the', 'tar.gz, started with', 'linux/start.sh. Open 8090/tcp.'], ['eem-server-linux-x64 ou le', 'tar.gz, lancé avec', 'linux/start.sh. Ouvrir 8090/tcp.']],
-  ['cloudflared tunnel', 'Tunnel cloudflared', ['In the app: Settings > Network.', 'Or by hand with', 'cloudflared tunnel --url :8090.'], ['Dans l’appli : Réglages > Réseau.', 'Ou à la main :', 'cloudflared tunnel --url :8090.']],
-  ['TLS reverse proxy', 'Proxy inverse TLS', ['Caddy or nginx terminates TLS and', 'forwards WebSocket; players use', 'wss://. Bind to 127.0.0.1.'], ['Caddy ou nginx termine le TLS et', 'relaie le WebSocket ; joueurs en', 'wss://. Écoute sur 127.0.0.1.']]];
-let d5 = '';
-dep.forEach((s, i) => {
-  const x = 20 + (i % 2) * 290, y = 20 + Math.floor(i / 2) * 132;
-  d5 += `<rect class="bx${i === 0 ? ' ac' : ''}" x="${x}" y="${y}" width="270" height="116" rx="6"/>` + tx(x + 12, y + 24, s[0], s[1], 't') + [0, 1, 2].map((n) => tx(x + 12, y + 48 + n * 18, s[2][n], s[3][n], 's')).join('');
-});
-const F5 = fig(5, '0 0 580 420', ['Deployment options', 'Options de déploiement'], ['Six ways to run the server: the app on this PC, a dedicated Windows PC, Docker, Linux, a cloudflared tunnel, or behind a TLS reverse proxy.', 'Six façons d’exécuter le serveur : l’appli sur ce PC, un PC Windows dédié, Docker, Linux, un tunnel cloudflared, ou derrière un proxy inverse TLS.'], d5,
-  'Sources: docs/HOSTING.md, docs/BUILD.md.', 'Sources : docs/HOSTING.md, docs/BUILD.md.');
+// Figure 4: copies and merges.
+const F4 = fig(4, '0 0 440 280', ['Copies and merges', 'Copies et fusions'],
+  ['A branch leaves main at one point, collects its own changes, and is merged back into main after a preview. Changes on one side only go through; different changes on both sides are conflicts.', 'Une branche quitte main à un point, accumule ses propres changements, puis revient dans main après un aperçu. Un changement d’un seul côté passe ; des changements différents des deux côtés sont des conflits.'],
+  `<path class="ln main" d="M20 50H420"/>` + tx(20, 32, 'main', 'main', 't') + tx(420, 32, 'merged back', 'fusionnée', 'lb end') +
+  [60, 120, 250, 330, 390].map((c) => `<circle cx="${c}" cy="50" r="6" class="${c === 330 ? 'dot m' : 'dot'}"/>`).join('') +
+  `<path class="ln br" d="M120 50C120 90 140 110 170 110H270"/>` + [170, 220, 270].map((c) => `<circle cx="${c}" cy="110" r="6" class="dot b"/>`).join('') +
+  arrow(4, 'M270 110C306 110 318 84 326 60') + tx(150, 138, 'your own copy (a branch)', 'votre copie (une branche)', 'lb') +
+  box(10, 160, 420, 110, 'A merge, step by step', 'Une fusion, pas à pas', [
+    ['1. Preview: what would change, nothing applied', '1. Aperçu : ce qui changerait, rien d’appliqué'],
+    ['2. Changed on one side only: that side wins', '2. Changé d’un seul côté : ce côté gagne'],
+    ['3. Changed differently on both: a conflict', '3. Changé autrement des deux côtés : conflit'],
+    ['4. Choose a side for objects and for settings', '4. Choisir un côté pour objets et réglages']], 'ac'),
+  'Only the host or an admin can merge into main.', 'Seuls l’hôte ou un admin peuvent fusionner dans main.');
 
-// ---- 6 protocol
-const rows = [
-  ['session.create / join / leave', 'C→S', 'Open, enter or leave a session; join carries since (last revision held) and the resume token on a return.', 'Ouvrir, rejoindre ou quitter une session ; join porte since (dernière révision connue) et le jeton de reprise au retour.'],
-  ['op.submit', 'C→S', 'One edit. The client sends revision 0; the server stamps it.', 'Une édition. Le client envoie revision 0 ; le serveur l’estampille.'],
-  ['op.broadcast / op.ack', 'S→C', 'The ordered op to members on the branch; the ack to the author.', 'L’op ordonnée aux membres de la branche ; l’accusé à l’auteur.'],
-  ['session.state / sync.request', 'both', 'Snapshot plus catch-up ops; replay a range (over 200 ops gives resync.required).', 'Snapshot et ops de rattrapage ; rejouer un intervalle (plus de 200 ops donne resync.required).'],
-  ['snapshot.create / list / restore', 'C→S', 'Saved versions (ring of 10); restore is explicit, never automatic.', 'Versions enregistrées (10 max) ; la restauration est explicite, jamais automatique.'],
-  ['sync.verify', 'C→S', 'Compare a digest at a revision: sync.ok or sync.mismatch.', 'Comparer un condensé à une révision : sync.ok ou sync.mismatch.'],
-  ['presence.update / presence.state', 'both', 'Ephemeral selection and camera, never stored.', 'Sélection et caméra éphémères, jamais stockées.'],
-  ['lock.request / release', 'C→S', 'Soft locks on an entity, shown to the others.', 'Verrous souples sur une entité, montrés aux autres.'],
-  ['branch.create / switch / merge', 'C→S', 'Branches and three-way merge; branch.state, branch.merged, branch.mergeFailed back.', 'Branches et fusion à trois voies ; retour par branch.state, branch.merged, branch.mergeFailed.'],
-  ['diff.get / session.revert', 'C→S', 'Diff between revisions; revert by state diff.', 'Diff entre révisions ; retour arrière par diff d’état.'],
-  ['mfile.put / get / resolve', 'C→S', 'Mission files in chunks of 128 KiB; mfile.manifest and mfile.changed come back.', 'Fichiers de mission par blocs de 128 Kio ; retour par mfile.manifest et mfile.changed.'],
-  ['error { code }', 'S→C', 'Refusals such as unknown-kind, version-mismatch, op-too-large.', 'Refus tels que unknown-kind, version-mismatch, op-too-large.']];
-const T = rows.map((r) => { const a = k(r[2], r[3]); return `<tr><td><code>${r[0]}</code></td><td>${r[1]}</td><td data-i18n="${a.id}">${r[2]}</td></tr>`; }).join('');
+// Figure 5: three kinds of copies.
+const F5 = fig(5, '0 0 440 284', ['Where your mission is kept', 'Où votre mission est gardée'],
+  ['Three places: versions on the server, a real mission.sqm on each member’s PC, and safety copies in the Arma profile taken before EEM replaces the scene.', 'Trois endroits : des versions sur le serveur, un vrai mission.sqm sur le PC de chaque membre, et des copies de sécurité dans le profil Arma prises avant qu’EEM remplace la scène.'],
+  box(10, 10, 420, 76, 'On the server: versions', 'Sur le serveur : versions', [['save one with a name whenever you like;', 'enregistrez-en une nommée quand vous voulez ;'], ['the server keeps its last 10 automatic ones', 'le serveur garde ses 10 dernières automatiques']], 'ac') +
+  box(10, 100, 420, 76, 'On your PC: a real mission.sqm', 'Sur votre PC : un vrai mission.sqm', [['your Eden saves it, every 5 min by default,', 'votre Eden l’écrit, toutes les 5 min par défaut,'], ['only in a folder made for this session', 'seulement dans un dossier créé pour la session']]) +
+  box(10, 190, 420, 76, 'In your Arma profile: safety copies', 'Dans votre profil Arma : copies de sécurité', [['taken before EEM replaces your scene;', 'prises avant qu’EEM remplace votre scène ;'], ['the 5 newest are kept', 'les 5 plus récentes sont gardées']]),
+  'If the server disappears tonight, every member still has the mission.',
+  'Si le serveur disparaît ce soir, chaque membre a encore la mission.');
+
+// Figure 6: code and mods.
+const F6 = fig(6, '0 0 440 330', ['What happens to code', 'Ce qui arrive au code'],
+  ['A value arrives. If it is not code, it is applied. If it is code and the host allows code, it is applied. Otherwise it is held back and listed, and sent once code is allowed.', 'Une valeur arrive. Si ce n’est pas du code, elle est appliquée. Si c’est du code et que l’hôte autorise le code, elle est appliquée. Sinon elle est retenue et listée, puis envoyée quand le code est permis.'],
+  box(90, 10, 260, 36, 'A change arrives', 'Un changement arrive', []) + arrow(6, 'M220 46V72') +
+  box(90, 74, 260, 56, 'Is it code?', 'Est-ce du code ?', [['init, condition, script, <execute…', 'init, condition, script, <execute…']]) +
+  arrow(6, 'M150 130L104 168') + tx(114, 146, 'no', 'non', 'lb end') +
+  arrow(6, 'M290 130L312 168') + tx(308, 150, 'yes', 'oui', 'lb') +
+  box(10, 170, 170, 56, 'Applied', 'Appliqué', [['like any edit', 'comme toute modif']]) +
+  box(200, 170, 230, 56, 'Does the host allow code?', 'L’hôte permet le code ?', [['off by default when public', 'coupé par défaut en public']]) +
+  `<path class="ar" d="M240 226C240 252 140 256 100 230" marker-end="url(#ah6)"/>` + tx(170, 268, 'yes', 'oui', 'lb') +
+  arrow(6, 'M380 226V258') + tx(388, 246, 'no', 'non', 'lb') +
+  box(200, 262, 230, 58, 'Held back', 'Retenu', [['listed, sent once code is on', 'listé, envoyé si le code passe']]),
+  'A held-back change is listed, and sent once code is allowed.',
+  'Un changement retenu est listé, puis envoyé dès que le code est permis.');
+
+// Figure 7: hosting without opening a port.
+const F7 = fig(7, '0 0 440 262', ['Hosting without opening a port', 'Héberger sans ouvrir de port'],
+  ['The server and cloudflared run on your PC. cloudflared opens an outgoing connection to Cloudflare, so nothing is opened on your router. Friends join the wss address Cloudflare gives out.', 'Le serveur et cloudflared tournent sur votre PC. cloudflared ouvre une connexion sortante vers Cloudflare, rien n’est ouvert sur votre box. Les amis rejoignent l’adresse wss donnée par Cloudflare.'],
+  `<rect class="bx" x="10" y="10" width="200" height="164" rx="8"/>` + tx(24, 32, 'Your PC', 'Votre PC', 't') +
+  box(24, 46, 172, 36, 'EEM server', 'Serveur EEM', [], 'ac') + box(24, 120, 172, 36, 'cloudflared', 'cloudflared', []) +
+  arrow(7, 'M110 84V118', 1) +
+  `<path class="ln" d="M240 10V180" stroke-dasharray="5 5"/>` + tx(250, 24, 'your router:', 'votre box :', 'lb') + tx(250, 40, 'no port opened', 'aucun port ouvert', 'lb') +
+  box(270, 70, 160, 56, 'Cloudflare', 'Cloudflare', [['quick tunnel', 'tunnel rapide']]) +
+  arrow(7, 'M198 138C230 138 240 104 268 100') + tx(250, 166, 'goes out', 'sortant', 'lb') +
+  box(130, 200, 300, 54, 'Friends', 'Les amis', [['join wss://….trycloudflare.com', 'rejoignent wss://….trycloudflare.com']]) +
+  arrow(7, 'M350 198V128', 1),
+  'The address changes each time the tunnel starts: send a fresh invite.',
+  'L’adresse change à chaque démarrage du tunnel : envoyez une nouvelle invitation.');
+
+// ---------------------------------------------------------------------------------------------------------------
+// Part two: for the curious. One question, a short answer, a link into the developer docs, which hold the detail.
+// Tables are not figures: they stay text, so they wrap and translate.
+// ---------------------------------------------------------------------------------------------------------------
+
+const table = (head, rows) => `<div class="table rv"><table><thead><tr>${head.map((c) => (Array.isArray(c) ? h('th', c[0], c[1]) : `<th>${c}</th>`)).join('')}</tr></thead><tbody>${rows.map((r) =>
+  '<tr>' + r.map((c, i) => (Array.isArray(c) ? h('td', c[0], c[1]) : `<td>${i === 0 && !/</.test(c) ? `<code>${c}</code>` : c}</td>`)).join('') + '</tr>').join('')}</tbody></table></div>`;
+
+// Every number here is a copy of docs/dev/protocol.md and docs/dev/server.md (and server-rs): change them together.
+const LIMITS = table([['Limit', 'Limite'], ['Value', 'Valeur']], [
+  [['One message', 'Un message'], '1 MiB'],
+  [['One operation', 'Une opération'], '96 KiB'],
+  [['Members per session', 'Membres par session'], ['8 from Eden; 128 on a server by default, 256 at most', '8 depuis Eden ; 128 par défaut sur un serveur, 256 au plus']],
+  [['Branches per session', 'Branches par session'], ['64, of which 4 personal per member', '64, dont 4 personnelles par membre']],
+  [['A merge', 'Une fusion'], ['20 000 entities or 3 s', '20 000 entités ou 3 s']],
+  [['Mission files, per branch', 'Fichiers de mission, par branche'], ['8 MiB a file, 512 files, 64 MiB in all', '8 Mio par fichier, 512 fichiers, 64 Mio en tout']]]);
+
+// Links into the docs: [key for @doc, English label, French label].
+const docs = (list) => '<p class="rv">' + list.map((d) => { const o = k(d[1], d[2]); return `<a class="btn small" href="@doc/${d[0]}" data-i18n="${o.id}">${d[1]}</a>`; }).join(' ') + '</p>';
 
 const body = `
 <section class="sec tech"><div class="wrap narrow">
-${h('h1', 'Technical overview', 'Vue technique')}
-${p('How EEM is built, drawn from the repository docs. Every figure names its source. Protocol version: v:1.', 'Comment EEM est construit, tiré des docs du dépôt. Chaque schéma cite sa source. Version du protocole : v:1.')}
-${h('h3', 'Architecture', 'Architecture')}${F1}
-${h('h3', 'The life of an edit', 'La vie d’une édition')}${F2}
-${h('h3', 'Branches and merge', 'Branches et fusion')}${F3}
-${h('h3', 'Security model', 'Modèle de sécurité')}${F4}
-${h('h3', 'Mission files', 'Fichiers de mission')}
-${p('Since 0.4.8 the extension also syncs the saved mission folder: scripts, <code>description.ext</code>, string tables, images and sounds, never <code>mission.sqm</code> (it travels as operations). Each branch has its own file table. The server stores blobs by SHA-256, recomputes every hash itself and keeps the last 20 versions of each path. Two edits to the same text file are merged three ways (diff3); overlapping edits give a conflicted version with git markers, a binary conflict keeps both files side by side, and <code>mfile.resolve</code> picks ours, theirs or both. Limits per branch: 8 MiB a file, 512 files, 64 MiB in all. Before the extension overwrites a local change, it backs it up.', 'Depuis la 0.4.8, l’extension synchronise aussi le dossier de la mission enregistrée : scripts, <code>description.ext</code>, tables de textes, images et sons, jamais <code>mission.sqm</code> (il voyage en opérations). Chaque branche a sa propre table de fichiers. Le serveur stocke les contenus par SHA-256, recalcule lui-même chaque empreinte et garde les 20 dernières versions de chaque chemin. Deux modifications d’un même fichier texte sont fusionnées à trois voies (diff3) ; des modifications qui se chevauchent donnent une version en conflit avec marqueurs git, un conflit binaire garde les deux fichiers côte à côte, et <code>mfile.resolve</code> choisit ours, theirs ou both. Limites par branche : 8 Mio par fichier, 512 fichiers, 64 Mio en tout. Avant d’écraser une modification locale, l’extension la sauvegarde.')}
-<p class="note rv" data-i18n="${k('Source: docs/PROTOCOL.md, Mission files.', 'Source : docs/PROTOCOL.md, Fichiers de mission.').id}">Source: docs/PROTOCOL.md, Mission files.</p>
-${h('h3', 'Play and come back', 'Jouer et revenir')}
-${p('Pressing Play in Eden starts a new mission namespace, and nothing scheduled survives it. So EEM keeps what it needs outside the mission (session, server, last revision, resume token, the map between EEM ids and Eden objects) and checks each object on the way back by class and position. Back in Eden it does not reconnect: the extension kept the socket, so EEM reads its state and sends the join again on it, with the resume token. The server lets a member with its own token back in without the password (a kicked member has no record left, so it stays out), sends the operations missed meanwhile, then a sync check repairs any difference. Out of a session altogether, Rejoin uses the same path.', 'Appuyer sur Jouer dans Eden démarre un nouvel espace de mission, et rien de planifié n’y survit. EEM garde donc hors de la mission ce qu’il lui faut (session, serveur, dernière révision, jeton de reprise, lien entre identifiants EEM et objets Eden) et vérifie chaque objet au retour par sa classe et sa position. De retour dans Eden, il ne se reconnecte pas : l’extension a gardé la socket, EEM lit son état et renvoie le join dessus, avec le jeton de reprise. Le serveur laisse entrer sans mot de passe un membre qui présente son propre jeton (un membre expulsé n’a plus de fiche, il reste dehors), envoie les opérations manquées, puis un contrôle de synchronisation répare les écarts. Hors session, Rejoindre passe par le même chemin.')}
-<p class="note rv" data-i18n="${k('Sources: docs/PROTOCOL.md (Identity), docs/SECURITY.md (S13, S16), the 0.4.9 release notes.', 'Sources : docs/PROTOCOL.md (Identité), docs/SECURITY.md (S13, S16), les notes de la 0.4.9.').id}">Sources: docs/PROTOCOL.md (Identity), docs/SECURITY.md (S13, S16), the 0.4.9 release notes.</p>
-${h('h3', 'What 0.6.0 changed under the hood', 'Ce que la 0.6.0 change en dessous')}
-<ul class="rv tlist">${li("<b>Automatic seed.</b> When the host joins an empty session, its game uploads the mission already open in Eden, so the others receive it without any step.", "<b>Remplissage automatique.</b> Quand l’hôte rejoint une session vide, son jeu envoie la mission déjà ouverte dans Eden : les autres la reçoivent sans rien faire.")}${li("<b><code>mission.replace</code>.</b> The host or an admin swaps the whole mission: the server deletes the branch’s entities with generated ops, keeps mission attributes, saves the previous state as a restorable version and sends <code>mission.replaced</code> to everyone.", "<b><code>mission.replace</code>.</b> L’hôte ou un admin remplace toute la mission : le serveur supprime les entités de la branche par des ops générées, garde les attributs de mission, enregistre l’état précédent comme version restaurable et envoie <code>mission.replaced</code> à tous.")}${li("<b><code>Op.prev</code> and <code>Op.synth</code>.</b> Revisions are shared by all branches, so each op names the previous revision on its own branch; a client applies it once it holds that one. Ops the server generates (merge, revert, restore, mission replace) carry <code>synth: true</code> and are applied by the requester too. This is what makes merges reach every member.", "<b><code>Op.prev</code> et <code>Op.synth</code>.</b> Les révisions sont communes à toutes les branches : chaque op nomme la révision précédente de sa propre branche, et un client l’applique dès qu’il la possède. Les ops générées par le serveur (fusion, retour arrière, restauration, remplacement de mission) portent <code>synth: true</code> et sont appliquées aussi par le demandeur. C’est ce qui fait arriver les fusions chez chaque membre.")}${li("<b>Official DLC is never required.</b> The required-content check skips official DLC such as Jets, on the client and on the server. Creator DLC counts as a mod. Missing Workshop mods open from a numeric id; the address is built locally.", "<b>Les DLC officiels ne sont jamais exigés.</b> La vérification du contenu requis ignore les DLC officiels comme Jets, côté client et côté serveur. Les Creator DLC comptent comme des mods. Les mods Workshop manquants s’ouvrent à partir d’un identifiant numérique ; l’adresse est construite localement.")}${li("<b>Local copy and reference copy.</b> Each member’s Eden saves the mission under the session’s mission name (every 5 minutes by default). After a save, a member with the full scene publishes <code>eem_reference/mission_reference.sqm</code> as an ordinary mission file: a complete copy even for someone without every mod. The working <code>mission.sqm</code> stays out of file sync.", "<b>Copie locale et copie de référence.</b> L’Eden de chaque membre enregistre la mission sous le nom de mission de la session (toutes les 5 minutes par défaut). Après un enregistrement, un membre qui a toute la scène publie <code>eem_reference/mission_reference.sqm</code> comme un fichier de mission ordinaire : une copie complète même pour qui n’a pas tous les mods. Le <code>mission.sqm</code> de travail reste hors de la synchro des fichiers.")}${li("<b>Language.</b> Every in-game text goes through one translation table with plurals: Auto, English or French, applied without a restart, in the panel, the main-menu screen, the EEM menu and the app.", "<b>Langue.</b> Chaque texte en jeu passe par une seule table de traduction, avec pluriels : Auto, anglais ou français, appliqué sans redémarrer, dans le panneau, l’écran du menu principal, le menu EEM et l’appli.")}${li("<b>Signing.</b> The PBO is signed with the BI tools (<code>EEM.bikey</code> in <code>keys</code>) and the signature is checked at each pack.", "<b>Signature.</b> Le PBO est signé avec les outils BI (<code>EEM.bikey</code> dans <code>keys</code>) et la signature est vérifiée à chaque empaquetage.")}</ul>
-<p class="note rv" data-i18n="${k('Sources: docs/PROTOCOL.md (mission.replace, Op fields), docs/SYNC.md (local and reference copy, missing mods), docs/WORKSHOP.md (signing), the 0.6.0 release notes.', 'Sources : docs/PROTOCOL.md (mission.replace, champs d’Op), docs/SYNC.md (copie locale et de référence, mods manquants), docs/WORKSHOP.md (signature), les notes de la 0.6.0.').id}">Sources: docs/PROTOCOL.md (mission.replace, Op fields), docs/SYNC.md (local and reference copy, missing mods), docs/WORKSHOP.md (signing), the 0.6.0 release notes.</p>
-${h('h3', 'Deployment', 'Déploiement')}${F5}
-${h('h3', 'The protocol, v:1, at a glance', 'Le protocole v:1 en bref')}
-${p('One JSON object per WebSocket text frame: <code>{ "v": 1, "kind": "…" }</code>. Unknown fields are ignored and an unknown kind answers <code>unknown-kind</code>, so additions never break older clients. HTTP fallback: <code>POST /v1/send</code>, <code>GET /v1/poll</code>, same envelope.', 'Un objet JSON par trame texte WebSocket : <code>{ "v": 1, "kind": "…" }</code>. Les champs inconnus sont ignorés et un kind inconnu répond <code>unknown-kind</code> : ajouter ne casse jamais les anciens clients. Repli HTTP : <code>POST /v1/send</code>, <code>GET /v1/poll</code>, même enveloppe.')}
-<div class="table rv"><table><thead><tr><th>kind</th><th>dir</th><th data-i18n="${k('Purpose', 'Rôle').id}">Purpose</th></tr></thead><tbody>${T}</tbody></table></div>
-<p class="note rv" data-i18n="${k('Source: docs/PROTOCOL.md and docs/BRANCHES.md. This is a summary; the full reference is in the documentation.', 'Source : docs/PROTOCOL.md et docs/BRANCHES.md. Ceci est un résumé ; la référence complète est dans la documentation.').id}">Source: docs/PROTOCOL.md and docs/BRANCHES.md. This is a summary; the full reference is in the documentation.</p>
-<p class="rv"><a class="btn small" href="docs/PROTOCOL.html">docs/PROTOCOL</a> <a class="btn small" href="docs/ARCHITECTURE.html">docs/ARCHITECTURE</a></p>
+${h('h1', 'How EEM works', 'Comment EEM fonctionne')}
+${p('You drag a tank and it moves on your friend’s screen. Here is how, in seven pictures.', 'Vous tirez un char et il bouge sur l’écran de votre ami. Voici comment, en sept images.')}
+${h2('The story', 'L’histoire', 'story')}
+
+${h('h3', 'You move something, your friend sees it', 'Vous bougez quelque chose, votre ami le voit', 'edit')}
+${p('EEM notices the change in your Eden and sends it to the server as a short message. The server numbers it and sends it to every other Eden, which applies it.', 'EEM remarque le changement dans votre Eden et l’envoie au serveur en un court message. Le serveur le numérote et l’envoie à chaque autre Eden, qui l’applique.')}
+${F1}
+
+${h('h3', 'The host and the server', 'L’hôte et le serveur', 'host')}
+${p('<b>Start hosting</b> runs a small EEM server on your PC, and your friends connect to it. It needs no Arma and no mods, and it stops when your game closes.', '<b>Lancer la session</b> fait tourner un petit serveur EEM sur votre PC, et vos amis s’y connectent. Il n’a besoin ni d’Arma ni des mods, et il s’arrête quand votre jeu se ferme.')}
+${F2}
+
+${h('h3', 'Two people move the same tank', 'Deux personnes bougent le même char', 'conflicts')}
+${p('The move that reaches the server last wins. The other one stays in the history, and its author is told.', 'Le geste arrivé en dernier au serveur gagne. L’autre reste dans l’historique, et son auteur est prévenu.')}
+${F3}
+
+${h('h3', 'Try things on your own copy', 'Essayez sur votre propre copie', 'branches')}
+${p('A branch is your own copy of the mission: the others see your changes only when you merge it. A merge applies one-sided changes and asks you about the rest.', 'Une branche est votre propre copie de la mission : les autres ne voient vos changements que quand vous la fusionnez. Une fusion applique ce qui n’a changé que d’un côté et vous demande pour le reste.')}
+${F4}
+
+${h('h3', 'Your mission is kept three times', 'Votre mission est gardée trois fois', 'saving')}
+${p('Versions on the server, a real <code>mission.sqm</code> on each member’s PC, and a safety copy in your Arma profile before EEM replaces your scene. EEM never writes over a mission that was not made for the session.', 'Des versions sur le serveur, un vrai <code>mission.sqm</code> sur le PC de chaque membre, et une copie de sécurité dans votre profil Arma avant qu’EEM remplace votre scène. EEM n’écrit jamais sur une mission qui n’a pas été créée pour la session.')}
+${F5}
+
+${h('h3', 'Code waits for the host', 'Le code attend l’hôte', 'code')}
+${p('Init fields and scripts run on every member’s PC, so they travel only when the host allows it. That is on by default in a private session, off in a public one.', 'Les champs init et les scripts tournent sur le PC de chaque membre : ils ne voyagent que si l’hôte le permet. C’est actif par défaut dans une session privée, coupé dans une session publique.')}
+${F6}
+
+${h('h3', 'Host without opening a port', 'Héberger sans ouvrir de port', 'tunnel')}
+${p('The internet tunnel opens a connection from your PC out to Cloudflare. Friends join the <code>wss://</code> address it gives, and nothing changes on your router.', 'Le tunnel internet ouvre une connexion de votre PC vers Cloudflare. Vos amis rejoignent l’adresse <code>wss://</code> qu’il donne, et rien ne change sur votre box.')}
+${F7}
+${docs([['hosting', 'Hosting guide', 'Guide d’hébergement']])}
+
+${h2('For the curious', 'Pour les curieux', 'curious')}
+${p('Short answers. The developer docs have the rest.', 'Des réponses courtes. La documentation développeur a le reste.')}
+
+${h('h3', 'What are the moving parts?', 'Quelles sont les pièces ?', 'parts')}
+${p('Four: the addon (SQF, inside Eden), the extension <code>EEM_x64.dll</code> (the only way out of the game), the server (one Rust binary, standard library only) and the optional EEM app.', 'Quatre : l’addon (SQF, dans Eden), l’extension <code>EEM_x64.dll</code> (la seule sortie du jeu), le serveur (un binaire Rust, bibliothèque standard seule) et l’appli EEM, facultative.')}
+${docs([['architecture', 'Architecture', 'Architecture']])}
+
+${h('h3', 'What goes over the wire?', 'Qu’est-ce qui passe sur le réseau ?', 'protocol')}
+${p('One JSON message per WebSocket frame, <code>{ "v": 1, "kind": "…" }</code>, with an HTTP fallback. Only the server numbers changes, and version 1 only ever grows: nothing is renamed or removed.', 'Un message JSON par trame WebSocket, <code>{ "v": 1, "kind": "…" }</code>, avec un repli HTTP. Seul le serveur numérote les changements, et la version 1 ne fait que grandir : rien n’est renommé ni retiré.')}
+${docs([['protocol', 'Protocol', 'Protocole'], ['sync', 'Sync and conflicts', 'Synchro et conflits']])}
+
+${h('h3', 'Is there real history, like Git?', 'Y a-t-il un vrai historique, comme Git ?', 'projects')}
+${p('Yes. The server keeps named commits linked in a hash chain, and history is never rewritten: undo, restore and merge add new changes.', 'Oui. Le serveur garde des commits nommés liés en chaîne de hachage, et l’historique n’est jamais réécrit : annuler, restaurer et fusionner ajoutent de nouveaux changements.')}
+${docs([['server', 'Server', 'Serveur']])}
+
+${h('h3', 'How do mission files travel?', 'Comment voyagent les fichiers de mission ?', 'files')}
+${p('Through the extension, stored on the server by their SHA-256. Two edits of a text file merge line by line; a clash leaves Git-style markers. Before replacing a file you changed, EEM copies yours into <code>.eem-backup</code>.', 'Par l’extension, rangés sur le serveur sous leur SHA-256. Deux modifications d’un fichier texte fusionnent ligne à ligne ; un conflit laisse des marqueurs façon Git. Avant de remplacer un fichier que vous avez modifié, EEM copie le vôtre dans <code>.eem-backup</code>.')}
+${docs([['mission-files', 'Mission files', 'Fichiers de mission']])}
+
+${h('h3', 'What are the limits?', 'Quelles sont les limites ?', 'limits')}
+${LIMITS}
+${docs([['protocol', 'Every limit', 'Toutes les limites']])}
+
+${h('h3', 'Can a member run code on my PC?', 'Un membre peut-il lancer du code sur mon PC ?', 'security')}
+${p('Only if the host turns code sync on. The server checks every change against a list of allowed fields, and your identity comes from the connection, never from the message.', 'Seulement si l’hôte active la synchro du code. Le serveur vérifie chaque changement contre une liste de champs permis, et votre identité vient de la connexion, jamais du message.')}
+${docs([['security', 'Security', 'Sécurité']])}
+
+${h('h3', 'Does anything leave my PC?', 'Quelque chose quitte-t-il mon PC ?', 'privacy')}
+${p('Only what you send. There is no telemetry; a problem report is a zip on your own disk, with passwords and tokens masked.', 'Seulement ce que vous envoyez. Pas de télémétrie ; un rapport de problème est un zip sur votre disque, mots de passe et jetons masqués.')}
+
+${h('h3', 'What if the connection drops?', 'Et si la connexion tombe ?', 'failures')}
+${p('EEM reconnects, joins again with its resume token and asks for what it missed. A gap too large to replay gets a fresh snapshot.', 'EEM se reconnecte, rejoint avec son jeton de reprise et demande ce qui lui manque. Un trou trop grand pour être rejoué reçoit un nouveau snapshot.')}
+${docs([['troubleshooting', 'Troubleshooting', 'Dépannage']])}
 </div></section>`;
-const DISC = fs.readFileSync(OUT + 'img/discord.svg.txt', 'utf8');
-let page = fs.readFileSync(OUT + 'index.html', 'utf8');
-const head = page.slice(0, page.indexOf('<section class="hero"'));
-const foot = page.slice(page.indexOf('<footer'));
-let hd = head.replace('<title>EEM - Eden Editor Multiplayer</title>', '<title>EEM - Technical</title>').replace(/<a href="#(what|features|how|shots|download|faq)"/g, '<a href="index.html#$1"').replace('<a href="#top">', '<a href="index.html">');
-hd = hd.replace('<a href="tech.html" data-i18n="nav_tech">', '<a href="tech.html" class="cur" data-i18n="nav_tech">').replace('<body>', '<body class="page">');
-const frJs = '/* French strings of tech.html, written by tools/gen_site_tech.cjs */\nwindow.EEM_FR_EXTRA = ' + JSON.stringify(FR) + ';\n';
-const frName = 'tech_fr.' + require('node:crypto').createHash('sha256').update(frJs).digest('hex').slice(0, 8) + '.js';
-let ft = foot.replace(/href="#(\w+)"/g, 'href="index.html#$1"').replace(/<script src="js\/(site\d*\.js)">/, '<script src="js/' + frName + '"></script>\n<script src="js/$1">');
-fs.writeFileSync(OUT + 'tech.html', (hd + '<main id="main">' + body + '</main>\n' + ft).replace(/href="#(top|what|features|how|shots|download|faq)"/g, 'href="index.html#$1"').replace('class="brand" href="index.html#top"', 'class="brand" href="index.html"'));
-for (const f of fs.readdirSync(OUT + 'js')) if (/^tech_fr(\.[0-9a-f]+)?\.js$/.test(f) && f !== frName) fs.unlinkSync(OUT + 'js/' + f);
-fs.writeFileSync(OUT + 'js/' + frName, frJs);
+// Both languages in the page (tools/site_pages/build.cjs splits it into tech.html and tech.fr.html): SVG text, title
+// and desc carry <!--l:en-->...<!--/l--> runs (no element allowed there), every other element the .l-en / .l-fr spans.
+const bi = (en, fr) => '<span class="l-en">' + en + '</span><span class="l-fr">' + fr + '</span>';
+const both = body.replace(/<(\w+)([^<>]*?) data-i18n="(t\d+)">([\s\S]*?)<\/\1>/g, (m, tag, attrs, id, en) =>
+  '<' + tag + attrs + '>' + (/^(text|title|desc)$/.test(tag) ? '<!--l:en-->' + en + '<!--/l--><!--l:fr-->' + esc(FR[id]).replace(/&amp;(\w+;)/g, '&$1') + '<!--/l-->' : bi(en, FR[id])) + '</' + tag + '>');
+if (/data-i18n=/.test(both)) throw new Error('gen_site_tech: a data-i18n element was not converted');
+const page = require('./site_pages/build.cjs').chromePage(fs.readFileSync(OUT + 'index.html', 'utf8').replace(/^﻿/, '').replace(/\r\n/g, '\n'), 'EEM - How it works', 'How EEM works.', both)
+  .replace('<a href="tech.html">', '<a href="tech.html" class="cur">');
+fs.writeFileSync(OUT + 'tech.html', page);
+// The French text once shipped as site/js/tech_fr.<hash>.js; it is inline now, so any copy left over is removed.
+for (const f of fs.readdirSync(OUT + 'js')) if (/^tech_fr(\.[0-9a-f]+)?\.js$/.test(f)) fs.unlinkSync(OUT + 'js/' + f);

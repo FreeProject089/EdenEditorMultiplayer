@@ -1,8 +1,8 @@
 ; EEM - Windows installer (NSIS 3, unicode), machine-wide, needs administrator rights. Built by tools/build_all.cjs:
 ;
-;   makensis /DVERSION=0.3.0 /DSTAGE=<dist\.stage> /DOUTFILE=<dist\EEM-0.3.0-setup.exe> /DICON=installer\eem.ico /DART=installer\art installer\eem.nsi
+;   makensis /DVERSION=0.3.0 /DSTAGE=<dist\.stage> /DOUTFILE=<dist\EEM-0.3.0-setup.exe> /DICON=assets\icon\eem.ico /DART=installer\art installer\eem.nsi
 ;
-; STAGE\app is the install tree (EEM.exe, build\@EEM, docs, legal, setup, ...); STAGE\license_en.txt / license_fr.txt
+; STAGE\app is the install tree (EEM.exe, eem-server.exe, cli\eem.exe, build\@EEM, docs, legal, setup, ...); STAGE\license_en.txt / license_fr.txt
 ; are the licence pages. The same STAGE\app\build\@EEM is copied into the Arma 3 folder as @EEM.
 ;
 ; The per-user, no-admin installer is dist\EEM-<v>-installer.exe (BetterInstaller); this one stays for
@@ -46,6 +46,16 @@ SetCompressorDictSize 64
 !define REGKEY "Software\EEM"
 !define UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\EEM"
 !define FWRULE "EEM server TCP 8090"
+; EEM's own mark in the install folder: the uninstaller refuses a folder without it.
+!define MARKER "EEM.install"
+!ifndef NODE
+  !define NODE "node"
+!endif
+
+; The uninstaller's list of files, generated now from the very tree File /r copies below
+; (tools/nsis_filelist.cjs, a path relative to this file: makensis runs !system in the script's folder):
+; it deletes those by name, never a folder with /r.
+!system '"${NODE}" "..\tools\nsis_filelist.cjs" "${STAGE}\app" "${STAGE}\uninstall_files.nsh"' = 0
 
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
@@ -115,7 +125,7 @@ Var ArmaDir
 ; --- finish: launch EEM, open the guide, link to the legal texts
 !define MUI_FINISHPAGE_RUN "$INSTDIR\EEM.exe"
 !define MUI_FINISHPAGE_RUN_TEXT "Launch EEM"
-!define MUI_FINISHPAGE_SHOWREADME "$INSTDIR\docs\GUIDE.md"
+!define MUI_FINISHPAGE_SHOWREADME "$INSTDIR\docs\user\first-session.md"
 !define MUI_FINISHPAGE_SHOWREADME_TEXT "Open the quick-start guide"
 !define MUI_FINISHPAGE_LINK "Terms of Use and Privacy Policy (legal folder)"
 !define MUI_FINISHPAGE_LINK_LOCATION "$INSTDIR\legal"
@@ -132,14 +142,28 @@ LicenseLangString TermsLic ${LANG_FRENCH} "${STAGE}\license_fr.txt"
 
 ; --------------------------------------------------------------------------- detection
 
+; $R7 = a folder. $R8 = 1 when it looks like an Arma 3 install: arma3_x64.exe AND the game's own data
+; (dta\bin.pbo, Addons\). Cheap and honest: a stray arma3_x64.exe in Downloads no longer counts, a real
+; install (Steam, any library, a copy) always has the three.
+Function IsArmaDir
+  StrCpy $R8 0
+  ${If} ${FileExists} "$R7\arma3_x64.exe"
+  ${AndIf} ${FileExists} "$R7\dta\bin.pbo"
+  ${AndIf} ${FileExists} "$R7\Addons\*.*"
+    StrCpy $R8 1
+  ${EndIf}
+FunctionEnd
+
 ; $0 = a Steam library root (or Steam root). Sets $ArmaDir and returns 1 in $1 when Arma 3 is in it.
 Function CheckLibrary
   StrCpy $1 0
   ${If} $0 == ""
     Return
   ${EndIf}
-  ${If} ${FileExists} "$0\steamapps\common\Arma 3\arma3_x64.exe"
-    StrCpy $ArmaDir "$0\steamapps\common\Arma 3"
+  StrCpy $R7 "$0\steamapps\common\Arma 3"
+  Call IsArmaDir
+  ${If} $R8 == 1
+    StrCpy $ArmaDir $R7
     StrCpy $1 1
   ${EndIf}
 FunctionEnd
@@ -160,8 +184,10 @@ Function DetectArmaReg
   SetRegView 32
   ReadRegStr $0 HKLM "SOFTWARE\Bohemia Interactive\Arma 3" "main"
   SetRegView 64
+  StrCpy $R7 $0
+  Call IsArmaDir
   ${If} $0 != ""
-  ${AndIf} ${FileExists} "$0\arma3_x64.exe"
+  ${AndIf} $R8 == 1
     StrCpy $ArmaDir $0
     Return
   ${EndIf}
@@ -230,7 +256,9 @@ Function ScanDrive
       ${Else}
         StrCpy $R6 "$9Arma 3"
       ${EndIf}
-      ${If} ${FileExists} "$R6\arma3_x64.exe"
+      StrCpy $R7 $R6
+      Call IsArmaDir
+      ${If} $R8 == 1
         StrCpy $ArmaDir $R6
         ${Break}
       ${EndIf}
@@ -269,12 +297,39 @@ Function .onInit
 FunctionEnd
 
 Function ArmaPageLeave
-  ${IfNot} ${FileExists} "$ArmaDir\arma3_x64.exe"
-    MessageBox MB_YESNO|MB_ICONEXCLAMATION "arma3_x64.exe was not found in:$\r$\n$ArmaDir$\r$\n$\r$\nInstall @EEM there anyway?" IDYES ok
+  StrCpy $R7 $ArmaDir
+  Call IsArmaDir
+  ${If} $R8 != 1
+    MessageBox MB_YESNO|MB_ICONEXCLAMATION "This does not look like an Arma 3 folder (arma3_x64.exe, dta\bin.pbo and Addons\ were expected):$\r$\n$ArmaDir$\r$\n$\r$\nInstall @EEM there anyway?" IDYES ok
     Abort
     ok:
   ${EndIf}
 FunctionEnd
+
+; $R1 = a path. $R0 = 1 when it is a junction or symbolic link (FILE_ATTRIBUTE_REPARSE_POINT), else 0.
+; A missing path is 0. Used before every recursive delete and before writing into <Arma 3>\@EEM.
+!macro EEM_ISLINK_BODY
+  StrCpy $R0 0
+  System::Call 'kernel32::GetFileAttributesW(w R1) i .R3'
+  ${If} $R3 <> -1
+    IntOp $R3 $R3 & 0x400
+    ${If} $R3 <> 0
+      StrCpy $R0 1
+    ${EndIf}
+  ${EndIf}
+!macroend
+Function IsLink
+  !insertmacro EEM_ISLINK_BODY
+FunctionEnd
+Function un.IsLink
+  !insertmacro EEM_ISLINK_BODY
+FunctionEnd
+; used by the generated list: ORs into $R2 whether $INSTDIR\<rel> is a link
+!macro EEM_UN_LINKCHECK REL
+  StrCpy $R1 "$INSTDIR\${REL}"
+  Call un.IsLink
+  IntOp $R2 $R2 | $R0
+!macroend
 
 ; --------------------------------------------------------------------------- install
 
@@ -283,11 +338,30 @@ Section "EEM app and server" SecApp
   SetRegView 64
   SetShellVarContext all
 
-  ; upgrade: a running EEM.exe would keep serving its old pages and lock the file
-  nsExec::Exec 'taskkill /im EEM.exe /f'
-  ; the sidecar (runtime-node) leaves by itself a few seconds after its parent: wait before files are replaced
+  ; upgrade: a running EEM.exe locks its file
+  ; full System32 path: this runs elevated, and a bare name is looked up in the current folder first
+  nsExec::Exec '"$SYSDIR\taskkill.exe" /im EEM.exe /f'
+  ; the 0.6 app's sidecar (runtime\node.exe) leaves by itself a few seconds after its parent: wait before files are replaced
   Sleep 4000
-  ; upgrade over 0.3.x / older: files that no longer exist in this version
+  ; upgrade over 0.6 and older: files that no longer exist in this version (the Tauri shell's Node sidecar and web UI)
+  ; Only in a folder an EEM setup wrote (its uninstaller is there), and never through a link: the folder
+  ; the user picked may be D:\Games, whose "runtime" is not ours.
+  ${If} ${FileExists} "$INSTDIR\Uninstall EEM.exe"
+    StrCpy $R1 "$INSTDIR\runtime"
+    Call IsLink
+    ${If} $R0 == 0
+    ${AndIf} ${FileExists} "$INSTDIR\runtime\node.exe"
+      RMDir /r "$INSTDIR\runtime"
+    ${EndIf}
+    StrCpy $R1 "$INSTDIR\launcher"
+    Call IsLink
+    ${If} $R0 == 0
+    ${AndIf} ${FileExists} "$INSTDIR\eem-launcher.js"
+      RMDir /r "$INSTDIR\launcher"
+    ${EndIf}
+  ${EndIf}
+  Delete "$INSTDIR\eem-launcher.js"
+  Delete "$INSTDIR\eem-server.cmd"
   Delete "$INSTDIR\eem-launcher.exe"
   Delete "$INSTDIR\eem-launcher-win-x64.exe"
   Delete "$INSTDIR\uninstall.bat"
@@ -296,6 +370,12 @@ Section "EEM app and server" SecApp
   SetOutPath "$INSTDIR"
   File /r "${STAGE}\app\*.*"
   WriteUninstaller "$INSTDIR\Uninstall EEM.exe"
+  FileOpen $0 "$INSTDIR\${MARKER}" w
+  FileWrite $0 "EEM ${VERSION}: this folder was written by the EEM setup. Its uninstaller deletes only the files it installed here."
+  FileClose $0
+  ; The registry holds ONE ArmaDir for the PC. Cleared here and written again only by the mod section
+  ; below, so an install that skips the mod never leaves another install's Arma folder in it.
+  DeleteRegValue HKLM "${REGKEY}" "ArmaDir"
 
   WriteRegStr HKLM "${REGKEY}" "InstallDir" "$INSTDIR"
   WriteRegStr HKLM "${REGKEY}" "Version" "${VERSION}"
@@ -307,7 +387,7 @@ Section "EEM app and server" SecApp
     CreateShortcut "$SMPROGRAMS\EEM\EEM Launcher.lnk" "$INSTDIR\EEM.exe" "" "$INSTDIR\EEM.exe" 0
   ${EndIf}
   ; LAN host: binds the network, prints the share address and the admin token it generated
-  CreateShortcut "$SMPROGRAMS\EEM\EEM Server (host a session).lnk" "$INSTDIR\EEM.exe" "--eem-server --host" "$INSTDIR\EEM.exe" 0
+  CreateShortcut "$SMPROGRAMS\EEM\EEM Server (host a session).lnk" "$INSTDIR\eem-server.exe" "--host" "$INSTDIR\EEM.exe" 0
   CreateShortcut "$SMPROGRAMS\EEM\EEM Documentation.lnk" "$INSTDIR\docs"
   CreateShortcut "$SMPROGRAMS\EEM\Terms and Privacy.lnk" "$INSTDIR\legal"
   CreateShortcut "$SMPROGRAMS\EEM\Uninstall EEM.lnk" "$INSTDIR\Uninstall EEM.exe"
@@ -332,9 +412,17 @@ Section "EEM mod for Arma 3 (@EEM)" SecMod
     DetailPrint "No Arma 3 folder: @EEM not installed. The launcher can install it later (Install / update)."
     Goto done
   ${EndIf}
-  ${IfNot} ${FileExists} "$ArmaDir\arma3_x64.exe"
+  StrCpy $R7 $ArmaDir
+  Call IsArmaDir
+  ${If} $R8 != 1
   ${AndIf} ${Silent}
-    DetailPrint "arma3_x64.exe not found in $ArmaDir: @EEM not installed (silent mode)."
+    DetailPrint "$ArmaDir does not look like an Arma 3 folder (arma3_x64.exe, dta\bin.pbo, Addons\): @EEM not installed (silent mode)."
+    Goto done
+  ${EndIf}
+  StrCpy $R1 "$ArmaDir\@EEM"
+  Call IsLink
+  ${If} $R0 == 1
+    DetailPrint "$ArmaDir\@EEM is a link to another folder: @EEM not installed through it."
     Goto done
   ${EndIf}
   SetOutPath "$ArmaDir\@EEM"
@@ -352,7 +440,7 @@ Section /o "cloudflared tunnel client (downloads about 53 MB)" SecCf
   SetRegView 64
   ; the same script the BetterInstaller setup offers: official GitHub release, SHA-256 pinned in the script
   DetailPrint "Downloading cloudflared (official release, checked against a pinned SHA-256)..."
-  nsExec::ExecToLog 'powershell -NoProfile -ExecutionPolicy Bypass -File "$INSTDIR\setup\get-cloudflared.ps1" -Yes -InstallDir "$INSTDIR"'
+  nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$INSTDIR\setup\get-cloudflared.ps1" -Yes -InstallDir "$INSTDIR"'
   Pop $0
   ${If} $0 != 0
     DetailPrint "cloudflared was not installed (exit code $0). EEM works without it; run setup\get-cloudflared.cmd later."
@@ -392,7 +480,7 @@ Function ArmaPagePre
 FunctionEnd
 
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
-  !insertmacro MUI_DESCRIPTION_TEXT ${SecApp} "EEM.exe (launcher, server dashboard and session server in one file), the documentation and the legal texts."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecApp} "EEM.exe (the EEM app), eem-server.exe (the session server), cli\eem.exe (the command line), the documentation and the legal texts."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecMod} "The Arma 3 mod, copied to <Arma 3>\@EEM. Start Arma with -mod=@EEM (the launcher does it for you)."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecCf} "Optional tunnel client to reach your server over the internet without opening a router port. Downloaded from Cloudflare's official release and verified. Off by default."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecDesk} "A shortcut to EEM on the desktop."
@@ -404,23 +492,52 @@ Section "Uninstall"
   SetRegView 64
   SetShellVarContext all
 
-  ReadRegStr $0 HKLM "${REGKEY}" "ArmaDir"
+  ; Only in a folder the EEM setup wrote: its mark is there and the folder is not a link. Run from anywhere
+  ; else (a copied uninstaller, a folder that was never ours) it deletes nothing at all.
+  StrCpy $R1 "$INSTDIR"
+  Call un.IsLink
+  ${If} $R0 == 1
+  ${OrIfNot} ${FileExists} "$INSTDIR\${MARKER}"
+    MessageBox MB_OK|MB_ICONSTOP "$INSTDIR was not installed by the EEM setup (no ${MARKER} file, or the folder is a link). Nothing was removed." /SD IDOK
+    SetErrorLevel 2
+    Quit
+  ${EndIf}
+
+  ; This install's own note comes first. The registry holds ONE ArmaDir for the whole PC, written by
+  ; whichever EEM was installed last: an uninstaller run from another folder (a test install, an old copy)
+  ; read it and deleted the real game's @EEM. So the registry only counts when it describes this folder.
+  StrCpy $0 ""
+  ClearErrors
+  FileOpen $1 "$INSTDIR\arma-dir.txt" r
+  ${IfNot} ${Errors}
+    FileRead $1 $0
+    FileClose $1
+  ${EndIf}
   ${If} $0 == ""
-    ClearErrors
-    FileOpen $1 "$INSTDIR\arma-dir.txt" r
-    ${IfNot} ${Errors}
-      FileRead $1 $0
-      FileClose $1
+    ReadRegStr $2 HKLM "${REGKEY}" "InstallDir"
+    ${If} $2 == $INSTDIR
+      ReadRegStr $0 HKLM "${REGKEY}" "ArmaDir"
     ${EndIf}
   ${EndIf}
   ${If} $0 != ""
   ${AndIf} ${FileExists} "$0\@EEM\mod.cpp"
-    ; the folder is named @EEM and holds our mod.cpp: it is ours
-    RMDir /r "$0\@EEM"
+    ; the folder is named @EEM and holds our mod.cpp: it is ours, unless it is a link (a junction to
+    ; another folder with a mod.cpp in it would take that folder's contents with it)
+    StrCpy $R1 "$0\@EEM"
+    Call un.IsLink
+    StrCpy $R4 $R0
+    StrCpy $R1 "$0"
+    Call un.IsLink
+    IntOp $R4 $R4 | $R0
+    ${If} $R4 == 0
+      RMDir /r "$0\@EEM"
+    ${Else}
+      DetailPrint "$0\@EEM is (or sits in) a link to another folder: not removed."
+    ${EndIf}
   ${EndIf}
 
   ; a rule named like this was added by EEM 0.4.3 and earlier (harmless when absent); nsExec keeps it windowless
-  nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="${FWRULE}"'
+  nsExec::ExecToLog '"$SYSDIR\netsh.exe" advfirewall firewall delete rule name="${FWRULE}"'
   Pop $0
 
   Delete "$SMPROGRAMS\EEM\EEM Launcher.lnk"
@@ -432,22 +549,9 @@ Section "Uninstall"
   Delete "$DESKTOP\EEM Launcher.lnk"
   Delete "$DESKTOP\EEM.lnk"
 
-  ; only what we installed, never a recursive delete of a folder the user picked
-  RMDir /r "$INSTDIR\launcher"
-  RMDir /r "$INSTDIR\runtime"
-  Delete "$INSTDIR\eem-launcher.js"
-  RMDir /r "$INSTDIR\build"
-  RMDir /r "$INSTDIR\docs"
-  RMDir /r "$INSTDIR\legal"
-  RMDir /r "$INSTDIR\setup"
-  RMDir /r "$INSTDIR\tools"
-  Delete "$INSTDIR\EEM.exe"
-  Delete "$INSTDIR\eem-server.cmd"
-  Delete "$INSTDIR\eem-server.example.json"
-  Delete "$INSTDIR\version.json"
-  Delete "$INSTDIR\README.txt"
-  Delete "$INSTDIR\LICENSE.txt"
-  Delete "$INSTDIR\arma-dir.txt"
+  ; the files this setup installed, by name, then the folders it made if they are empty (no /r anywhere)
+  !include "${STAGE}\uninstall_files.nsh"
+  Delete "$INSTDIR\${MARKER}"
   Delete "$INSTDIR\Uninstall EEM.exe"
   RMDir "$INSTDIR"
 

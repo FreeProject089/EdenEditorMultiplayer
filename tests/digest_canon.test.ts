@@ -1,15 +1,16 @@
 'use strict';
-// Convergence digest, canonical form (docs/PROTOCOL.md "Convergence digest").
+// Convergence digest, canonical form (docs/dev/protocol.md "Convergence digest").
 //
 // A real RPT showed every sync.verify answering `mismatch`, then a heal that found all ten
 // entities divergent: the client wrote numbers with `str` (6 significant digits, 1e+006 from
 // a million on) and the server hashed the create's class after a type change. This file
 // pins the canonical form on both sides. The SQF side is modelled below in float32
 // (Math.fround at every step), step for step with fn_fixed3 / fn_milliStr / fn_digestJson /
-// fn_djb2hex / fn_healLine, and its output is compared with the server's entityLine. The
+// fn_djb2hex / fn_healLine, and its output is compared with entityLine of tests/lib/model.ts, the
+// line the Rust server writes too (server-rs snapshots::tests::digest_lines_read_numbers_like_node). The
 // vectors in SQF_VECTORS are the ones fn_atDigest.sqf (AT123-AT126) checks inside Arma.
 const assert = require('assert');
-import type { MissionEntity, MissionState, Op } from '../server/src/types.ts';
+import type { MissionEntity, MissionState, Op, WsClientLike, WsMessage } from './lib/types.ts';
 const S: {
   entityLine(id: string, e: MissionEntity, onlyAttrs?: string[], legacy?: boolean): string;
   effClass(e: MissionEntity): string;
@@ -18,8 +19,8 @@ const S: {
   digestState(state: MissionState, onlyAttrs?: string[]): string;
   digestLegacyOps(ops: Op[]): string;
   asState(s: MissionState): MissionState;
-} = require('../server/src/snapshots.ts');
-const G: { revertOps(from: MissionState, to: MissionState, entityId?: string): Op[] } = require('../server/src/gitops.ts');
+} = require('./lib/model.ts');
+const { WsClient, makeOp }: { WsClient: new () => WsClientLike; makeOp(o: Record<string, unknown>): Op } = require('./helpers.ts');
 
 const f32 = Math.fround;
 
@@ -126,7 +127,7 @@ const SQF_VECTORS = {
   djb2Unicode: ''
 };
 
-async function test(): Promise<string> {
+async function canon(): Promise<string> {
   // 1. Fixed vectors: what the SQF code writes, and the integer the server derives from it.
   for (const [x, want] of SQF_VECTORS.fixed3) assert.strictEqual(sqfFixed3(x), want, `fixed3(${x})`);
   for (const [arr, want] of SQF_VECTORS.milli) {
@@ -215,21 +216,113 @@ async function test(): Promise<string> {
   assert.notStrictEqual(oldDigest, S.digestState(st), 'the legacy digest is the old class rule');
   assert.ok(S.entityLine(id, legacy.entities[id], undefined, true).includes('|B_Soldier_F|'), 'legacy line keeps the raw class');
 
-  // 7. A branch switch over a type change replays the type, not a create that rebuilds the unit.
-  //    Both directions: a restore to before the swap names the old class in the type op.
-  const before = S.foldOps([ops[0]], 0);
-  const fwdOps = G.revertOps(before, st);
-  assert.deepStrictEqual(fwdOps.map((o) => [o.type, o.payload]), [['entity.type', { objectType: 'O_Soldier_F' }]], 'forward: entity.type only');
-  const fwd = S.foldOps([ops[0], Object.assign({}, fwdOps[0], { revision: 99 })], 0);
-  assert.strictEqual(S.digestState(fwd), S.digestState(st), 'forward replay lands on the same digest');
-  const backOps = G.revertOps(st, before);
-  assert.deepStrictEqual(backOps.map((o) => [o.type, o.payload]), [['entity.type', { objectType: 'B_Soldier_F' }]], 'backward: entity.type naming the old class');
-  const back = S.foldOps([...ops, Object.assign({}, backOps[0], { revision: 99 })], 0);
-  assert.strictEqual(S.digestState(back), S.digestState(before), 'backward replay lands on the old digest');
-  const lgBack = G.revertOps(lg, S.foldOps([op('entity.create', 'ent_lg', { kind: 'Logic', class: 'ModuleA_F', position: [1, 2, 3] })], 0));
-  assert.deepStrictEqual(lgBack.map((o) => [o.type, o.payload]), [['entity.type', { logicType: 'ModuleA_F' }]], 'a logic swaps back by logicType');
+  return `digest canon: fixed vectors, float32 model == server (20000 fuzz), type/class rule, legacy archive OK (line hash ${SQF_VECTORS.lineHash})`;
+}
 
-  return `digest canon: fixed vectors, float32 model == server (20000 fuzz), type/class rule, legacy archive, gitops replay OK (line hash ${SQF_VECTORS.lineHash})`;
+/** 7. A restore over a type change replays the type, not a create that rebuilds the unit: the Rust
+ *  server's own answer. Both directions, and a logic swaps back by logicType. */
+async function revertOverType(port: number): Promise<string> {
+  const sid = 'sess_dc_type';
+  const ws = new WsClient();
+  await ws.connect(port);
+  ws.send({ v: 1, kind: 'session.create', sessionId: sid, clientId: 'dc_h', name: 'dc_h' } as WsMessage);
+  await ws.nextKind('session.state', 8000);
+  const submit = async (entityId: string, type: string, payload: Record<string, unknown>): Promise<void> => {
+    ws.send({ v: 1, kind: 'op.submit', op: makeOp({ clientId: 'dc_h', sessionId: sid, entityId, type, payload }) } as WsMessage);
+    const m = await ws.nextKind('op.ack', 5000);
+    assert.strictEqual(m.kind, 'op.ack', type + ' acked');
+  };
+  const snap = async (label: string): Promise<string> => {
+    ws.send({ v: 1, kind: 'snapshot.create', sessionId: sid, label } as WsMessage);
+    return String((await ws.nextKind('snapshot.saved', 5000)).id);
+  };
+  /** The ops a restore sends to the session, as [type, payload] of the entity asked for. */
+  const restore = async (id: string, ent: string): Promise<unknown[][]> => {
+    (ws as unknown as { inbox: WsMessage[] }).inbox.length = 0;
+    ws.send({ v: 1, kind: 'snapshot.restore', sessionId: sid, id, confirm: true } as WsMessage);
+    await ws.nextKind('snapshot.restored', 5000);
+    await new Promise((r) => setTimeout(r, 300));
+    const inbox = (ws as unknown as { inbox: WsMessage[] }).inbox;
+    return inbox.filter((m) => m.kind === 'op.broadcast' && (m.op as Op).entityId === ent).map((m) => [(m.op as Op).type, (m.op as Op).payload]);
+  };
+  await submit('ent_dc_u', 'entity.create', { kind: 'Object', class: 'B_Soldier_F', position: [1, 2, 3] });
+  await submit('ent_dc_lg', 'entity.create', { kind: 'Logic', class: 'ModuleA_F', position: [1, 2, 3] });
+  const before = await snap('before');
+  await submit('ent_dc_u', 'entity.type', { objectType: 'O_Soldier_F' });
+  await submit('ent_dc_lg', 'entity.type', { logicType: 'ModuleB_F' });
+  const after = await snap('after');
+  assert.deepStrictEqual(await restore(before, 'ent_dc_u'), [['entity.type', { objectType: 'B_Soldier_F' }]], 'backward: entity.type naming the old class');
+  assert.deepStrictEqual(await restore(after, 'ent_dc_u'), [['entity.type', { objectType: 'O_Soldier_F' }]], 'forward: entity.type only');
+  assert.deepStrictEqual(await restore(before, 'ent_dc_lg'), [['entity.type', { logicType: 'ModuleA_F' }]], 'a logic swaps back by logicType');
+  ws.close();
+  return 'restore over a type change replays entity.type both ways';
+}
+
+// The link heal (fn_healLinks): the client hashes its own links as the sorted connKey keys joined
+// with ";" and compares that with the page's `links`; when they differ it walks part:"links" and
+// repairs. This pins both halves against the real server: the hash the SQF side computes equals
+// the server's, and the walk returns every row, in pages, in the order the hash uses.
+function sqfConnKey(type: string, from: string, to: string): string {
+  // fn_connKey: Sync is symmetric in Eden, so its two ends are sorted; others keep their direction.
+  const [f, t] = type === 'Sync' ? [from, to].sort() : [from, to];
+  return type + '|' + f + '|' + t;
+}
+async function linkPages(port: number): Promise<string> {
+  // AT362's vector (fn_atDigest.sqf): three keys in sort order, the SQF hash and the server's agree.
+  const vec = 'Group|ent_c|ent_a;Sync|ent_a|ent_b;TriggerOwner|ent_t|ent_a';
+  assert.strictEqual(sqfDjb2hex(vec), 'ee7c492c', 'AT362 vector, SQF side');
+  assert.strictEqual(S.djb2(vec), 'ee7c492c', 'AT362 vector, server model');
+  const sid = 'sess_dc_links';
+  const ws = new WsClient();
+  await ws.connect(port);
+  ws.send({ v: 1, kind: 'session.create', sessionId: sid, clientId: 'dc_l', name: 'dc_l' } as WsMessage);
+  const st = await ws.nextKind('session.state', 8000);
+  assert.ok(((st.features as string[]) || []).includes('linkDigests'), 'the server says it pages links');
+  const submit = async (entityId: string, type: string, payload: Record<string, unknown>): Promise<void> => {
+    ws.send({ v: 1, kind: 'op.submit', op: makeOp({ clientId: 'dc_l', sessionId: sid, entityId, type, payload }) } as WsMessage);
+    assert.strictEqual((await ws.nextKind('op.ack', 5000)).kind, 'op.ack', type + ' acked');
+  };
+  for (const id of ['ent_dc_b', 'ent_dc_a', 'ent_dc_c', 'ent_dc_wp']) await submit(id, 'entity.create', { kind: 'Object', class: 'Land_Box_F', position: [1, 2, 3] });
+  // What the game sends: Sync already in connKey order, the others in their direction. Two trigger
+  // links more, and pages of 4 (the game asks for 500), make the walk take two pages.
+  const sent: [string, string, string][] = [['Sync', 'ent_dc_a', 'ent_dc_b'], ['Group', 'ent_dc_c', 'ent_dc_a'], ['WaypointActivation', 'ent_dc_wp', 'ent_dc_c'], ['Sync', 'ent_dc_b', 'ent_dc_c']];
+  for (let i = 0; i < 2; i++) sent.push(['TriggerOwner', 'ent_dc_t' + String(i).padStart(3, '0'), 'ent_dc_a']);
+  for (const [t, f, to] of sent) await submit('connection', 'connection.add', { connection: t, from: f, to });
+  const keys = sent.map(([t, f, to]) => sqfConnKey(t, f, to)).sort();
+  const localHash = sqfDjb2hex(keys.join(';'));
+  // An entity page carries the links hash and count (fn_healOnDigests keeps them as srvLinks).
+  ws.send({ v: 1, kind: 'sync.digests', sessionId: sid, offset: 0, limit: 200 } as WsMessage);
+  let pg = await ws.nextKind('sync.digests.page', 5000);
+  assert.strictEqual(pg.links, localHash, 'the SQF links hash equals the server links digest');
+  assert.strictEqual(pg.linksTotal, sent.length, 'linksTotal counts every link');
+  // The walk: pages from offset 0 until done, as fn_healLinks "page" asks for them.
+  const rows: string[] = [];
+  const rev = pg.revision as number;
+  let pages = 0;
+  for (let off = 0; pages < 5; ) {
+    ws.send({ v: 1, kind: 'sync.digests', sessionId: sid, part: 'links', revision: rev, offset: off, limit: 4 } as WsMessage);
+    pg = await ws.nextKind('sync.digests.page', 5000);
+    pages++;
+    assert.strictEqual(pg.part, 'links', 'a links page');
+    assert.strictEqual(pg.offset, off, 'pages follow on');
+    assert.strictEqual(pg.links, localHash, 'every links page names the same hash');
+    for (const e of (pg.entries as unknown[]) || []) rows.push((e as string[]).slice(0, 3).join('|'));
+    off = rows.length;
+    if (pg.done) break;
+  }
+  assert.strictEqual(pages, 2, '6 links come in two pages of 4');
+  assert.deepStrictEqual(rows, keys, 'the walk returns every link, in the order of the hash');
+  assert.strictEqual(sqfDjb2hex(rows.join(';')), localHash, 'and hashing what came back gives the same digest');
+  // A second walk from offset 0 within the second: refused with the code fn_dispatchMsg clears on.
+  ws.send({ v: 1, kind: 'sync.digests', sessionId: sid, part: 'links', revision: rev, offset: 0, limit: 500 } as WsMessage);
+  const again = await ws.nextKind('error', 3000);
+  assert.strictEqual(again.code, 'heal-rate-limited', 'one walk per second');
+  ws.close();
+  return `link heal: ${sent.length} links, hash ${localHash} on both sides, walk in ${pages} pages, second walk rate-limited`;
+}
+
+async function test(port: number): Promise<string> {
+  return (await canon()) + ' | ' + (await revertOverType(port)) + ' | ' + (await linkPages(port));
 }
 
 module.exports = { test };

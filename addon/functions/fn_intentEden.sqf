@@ -71,6 +71,7 @@
                 if (_route != "idc142") then { _route = "idc142"; diag_log "[EEM] intentEden: route: Editor found by idc 142 (RscDisplayMain config)"; };
             };
             if (isNull _hit) then {
+                // DITEUR catches the French label, whose accented first letter toUpper may not match.
                 {
                     private _t = toUpper (ctrlText _x);
                     if ((count _t) > 0) then { _seen pushBackUnique _t; };

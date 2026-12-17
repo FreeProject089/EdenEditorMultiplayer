@@ -40,9 +40,14 @@ if (-not $NoLegacy) {
     if ($kv['ARMA']) { $hint = $kv['ARMA'] }
     if ($kv['DEST'] -and ($kv['DEST'].TrimEnd('\') -ieq $InstallDir)) { Remove-Item -LiteralPath $txt -Force; Say 'removed old install.txt' }
   }
-  foreach ($f in 'eem-launcher.exe', 'eem-launcher-win-x64.exe', 'uninstall.bat', 'eem.ico', 'start-launcher.bat', 'start-server.bat') {
+  foreach ($f in 'eem-launcher.exe', 'eem-launcher-win-x64.exe', 'uninstall.bat', 'eem.ico', 'start-launcher.bat', 'start-server.bat', 'eem-launcher.js', 'eem-server.cmd') {
     $p = Join-Path $InstallDir $f
     if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Force; Say "removed stale $f" }
+  }
+  # the 0.6 app (Tauri shell + Node sidecar): its runtime and web UI folders are not used any more
+  foreach ($d in 'runtime', 'launcher') {
+    $p = Join-Path $InstallDir $d
+    if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Recurse -Force; Say "removed stale $d\" }
   }
   $sh = New-Object -ComObject WScript.Shell
   foreach ($n in 'EEM Launcher.lnk', 'Uninstall EEM.lnk') {
@@ -124,7 +129,7 @@ Set-Content -LiteralPath (Join-Path $InstallDir 'arma-dir.txt') -Value $Arma -En
 # ---- 4. Start menu: host a session -----------------------------------------------------------
 New-Item -ItemType Directory -Force -Path $smd | Out-Null
 $s = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $smd 'EEM Server (host a session).lnk'))
-$s.TargetPath = Join-Path $InstallDir 'EEM.exe'; $s.Arguments = '--eem-server --host'; $s.WorkingDirectory = $InstallDir
+$s.TargetPath = Join-Path $InstallDir 'eem-server.exe'; $s.Arguments = '--host'; $s.WorkingDirectory = $InstallDir
 $s.IconLocation = (Join-Path $InstallDir 'EEM.exe') + ',0'; $s.Save()
 Say 'Start menu: EEM Server (host a session)'
 Say 'Done. Start Arma 3 WITHOUT BattlEye (the mod is not signed).'

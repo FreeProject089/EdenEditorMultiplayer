@@ -1,9 +1,9 @@
     // Reopen Eden on the session's terrain and join from there (after a refused join, or detached).
-    //   [] call EEM_fnc_worldSwitch  ->  true when the switch was started
+    //   [] call EEM_fnc_worldSwitch      ->  true when the switch was started
+    //   [true] call EEM_fnc_worldSwitch  ->  same, without the two-press confirmation (fn_worldFollow)
     // Reuses the launch-intent path: a join intent goes to uiNamespace, Eden is left
     // (fn_edenLeave) and fn_intentApply joins on the way back. A non-empty scenario needs two
     // presses within 8 s so it is never discarded silently.
-    //   [true] call EEM_fnc_worldSwitch  ->  same, without the two-press confirmation (fn_worldFollow)
     params [["_force", false, [true]]];
     private _r = missionNamespace getVariable ["EEM_worldRefusal", createHashMap];
     private _w = "";
@@ -19,6 +19,7 @@
         false
     };
     private _cnt = 0;
+    // isNil runs the count unscheduled, in one go, whatever context the caller is in.
     isNil { { _cnt = _cnt + (count _x); } forEach all3DENEntities; };
     private _go = true;
     if ((_cnt > 0) && {!_force}) then { _go = ["dock.worldSwitch", 8] call EEM_fnc_menuArm; };

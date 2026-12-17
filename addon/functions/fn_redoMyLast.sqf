@@ -1,5 +1,6 @@
     // Redo this client's most recently undone batch: every op in its original order, each
     // as a new op (new id) that keeps its entity uuid, all under one new batch id.
+    //   [] call EEM_fnc_redoMyLast      (no useful return value)
     private _redo = missionNamespace getVariable ["EEM_redoStack", []];
     if (_redo isEqualTo []) exitWith { systemChat ("[EEM] " + (["msg.nothingToRedo"] call EEM_fnc_tr)); };
     private _batchOps = _redo deleteAt ((count _redo) - 1);

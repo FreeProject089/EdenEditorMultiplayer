@@ -11,13 +11,12 @@
 #
 # WHAT IS SAFE HERE
 # -----------------
-# Both services are read-only surfaces at these paths:
+# The server is the one service (server-rs; the 0.6 launcher web UI is gone). Read-only surfaces at these paths:
 #   EEM server  : /health, /v1/sessions          (public, no secrets)
 #   EEM admin   : /admin/, /admin/api/*         (token-gated in production;
 #                                                  open by default in dev, which
 #                                                  is why the DAST host guard
 #                                                  exists at all)
-#   EEM launcher: /, /launcher.css, /launcher.js (static UI)
 #
 # WHAT IS DELIBERATELY ABSENT
 # ---------------------------
@@ -27,10 +26,7 @@
 #   POST /admin/api/close      destroys a session
 #   POST /admin/api/snapshot   writes a snapshot
 #   POST /admin/api/kick       evicts a client
-#   POST /api/install          WRITES FILES on the machine running the launcher
-#   POST /api/launch           SPAWNS A PROCESS
-# A crawler that reached any of those would either destroy data or, for
-# /api/install and /api/launch, execute code. They are reachable, so the
+# A crawler that reached any of those would destroy data. They are reachable, so the
 # protection is the crawler never being pointed at them: a passive spider only
 # follows GET links from the entry point, and the entry points below expose
 # none of them as links.
@@ -38,5 +34,3 @@
 /health
 /v1/sessions
 /admin/
-/launcher.css
-/launcher.js

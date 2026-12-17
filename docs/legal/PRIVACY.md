@@ -3,7 +3,7 @@
 > **TEMPLATE, NOT LEGAL ADVICE.** Written by the developers, not reviewed by a lawyer. It
 > describes what the software does. If you run a server for other people, you may have your
 > own legal duties (for example under the GDPR) and should have this text reviewed.
-> Version 0.3.0, last updated 2026-10-21.
+> Version 0.3.0, last updated 2026-12-10.
 
 ## 1. Short version
 
@@ -59,6 +59,7 @@ mod list (Steam Workshop / Arma launcher export files) to help you manage mods, 
 - `127.0.0.1:8181`, the launcher page on your own PC, never exposed outside.
 - If you choose it (Settings > Network > Start tunnel): a Cloudflare quick tunnel through `cloudflared`, which exposes your server to the internet. Traffic to your server then passes through Cloudflare, a third-party service with its own policy; the address changes at every start. It only makes outbound connections.
 - `github.com` (and the GitHub hosts it redirects to), only when you click *Download cloudflared* in the launcher, or tick it in the installer: the official release is downloaded and checked against a SHA-256 pinned in EEM. Nothing is downloaded before you ask, and the launcher tells you the source and size first.
+- `api.github.com`, only when you click *Check for updates* in the EEM app (Help > Updates): one request for the latest EEM release. It sends nothing but the request itself, no account and nothing about your PC; GitHub sees your IP address, as with any connection. If you then click to update the mod, the zip is downloaded from `github.com` (and the GitHub hosts it redirects to) and checked against its SHA-256 before anything is replaced. EEM never checks for updates on its own.
 
 ## 6. Children
 

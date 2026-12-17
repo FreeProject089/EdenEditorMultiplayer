@@ -1,13 +1,23 @@
 // Encoding and line-ending check. Rejects CJK ideographs and the replacement
 // character anywhere (both were keyboard-layout typos that render as boxes and no
 // linter sees), and CRLF on file types .gitattributes pins to LF. Accented Latin is fine.
+//
+//   node tools/check_encoding.cjs      walks the whole repository; tools/check.bat runs it
 'use strict';
 
 const fs = require('node:fs');
 const path = require('node:path');
 
 const ROOT = path.resolve(__dirname, '..');
-const SKIP_DIRS = new Set(['node_modules', '.git', 'build', 'data']);
+const SKIP_DIRS = new Set(['node_modules', '.git', 'build', 'dist', 'data']);
+// Build output: cargo keeps a lock file open in target/ while it builds (EBUSY killed the walk),
+// and target-test, target-x86 and friends are the same thing under another name.
+// site/docs is MkDocs output (git-ignored); its search plugin ships Japanese and Chinese tables.
+const SKIP_PATHS = new Set([path.join('site', 'docs')]);
+const isSkipped = (name, rel) => SKIP_DIRS.has(name) || SKIP_PATHS.has(rel) || /^target(?:[-_.].*)?$/.test(name);
+// The one file that must hold CJK: each language is named in its own script, which is how a
+// Japanese player finds Japanese in the list.
+const CJK_OK = new Set([path.join('i18n', 'languages.json')]);
 const BINARY = new Set(['.pbo', '.png', '.jpg', '.jpeg', '.ico', '.exe', '.dll', '.bikey', '.pdf', '.zip']);
 const TEXT = new Set([
   '.sqf', '.cpp', '.h', '.css', '.js', '.mjs', '.cjs', '.ts', '.html', '.json',
@@ -23,7 +33,7 @@ let checked = 0;
 function walk(dir, out) {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
     if (e.isDirectory()) {
-      if (SKIP_DIRS.has(e.name)) continue;
+      if (isSkipped(e.name, path.relative(ROOT, path.join(dir, e.name)))) continue;
       walk(path.join(dir, e.name), out);
     } else if (e.isFile()) {
       out.push(path.join(dir, e.name));
@@ -50,7 +60,7 @@ for (const file of walk(ROOT, [])) {
   }
 
   // CJK: no French or English string in this repository needs one.
-  const cjk = text.match(/[\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]/g);
+  const cjk = CJK_OK.has(path.relative(ROOT, file)) ? null : text.match(/[\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]/g);
   if (cjk) {
     const uniq = [...new Set(cjk)].join(' ');
     console.error(

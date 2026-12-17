@@ -45,17 +45,17 @@ function check(r: LoadResult, budgetMs: number, label: string): void {
   assert.deepStrictEqual(r.serverErrors, {}, `${label}: the server refused ops: ${JSON.stringify(r.serverErrors)}`);
   assert.ok(
     r.converged,
-    `${label}: la session n'a pas convergé en ${r.convergeMs}ms (${r.stragglers} client(s) en attente, ${r.distinctStates} états distincts)`
+    `${label}: the session did not converge in ${r.convergeMs}ms (${r.stragglers} client(s) still waiting, ${r.distinctStates} distinct states)`
   );
-  assert.strictEqual(r.distinctStates, 1, `${label}: les clients ne voient pas le même état (${r.distinctStates} variantes)`);
-  assert.strictEqual(r.stragglers, 0, `${label}: ${r.stragglers} client(s) ont encore des opérations en attente`);
+  assert.strictEqual(r.distinctStates, 1, `${label}: the clients do not see the same state (${r.distinctStates} variants)`);
+  assert.strictEqual(r.stragglers, 0, `${label}: ${r.stragglers} client(s) still have pending ops`);
   assert.ok(
     r.convergeMs <= budgetMs,
-    `${label}: convergence en ${r.convergeMs}ms, budget ${budgetMs}ms (${r.clients} clients, fanout ${r.fanout})`
+    `${label}: converged in ${r.convergeMs}ms, budget ${budgetMs}ms (${r.clients} clients, fanout ${r.fanout})`
   );
   assert.ok(
     r.throughputOpsPerSec >= THROUGHPUT_FLOOR_OPS_SEC,
-    `${label}: ${r.throughputOpsPerSec} ops/s, plancher ${THROUGHPUT_FLOOR_OPS_SEC}`
+    `${label}: ${r.throughputOpsPerSec} ops/s, floor ${THROUGHPUT_FLOOR_OPS_SEC}`
   );
 }
 
@@ -67,7 +67,7 @@ async function test(port: number): Promise<string> {
   // the relay's single-threaded event loop, not the server.
   for (const w of scaleWorkloads()) {
     const budget = CONVERGE_BUDGET_MS[w.clients];
-    assert.ok(budget, `aucun budget de convergence pour ${w.clients} clients : ajoute-le a CONVERGE_BUDGET_MS`);
+    assert.ok(budget, `no convergence budget for ${w.clients} clients: add one to CONVERGE_BUDGET_MS`);
     const r = await runLoad(port, w);
     check(r, budget as number, `scale ${w.clients} clients`);
     lines.push(`${w.clients}c/${r.opsSent}ops ${r.convergeMs}ms fanout=${r.fanout} ${r.throughputOpsPerSec}/s`);

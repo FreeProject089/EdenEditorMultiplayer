@@ -1,4 +1,4 @@
-    // Hex string -> number, or nil on a non-hex digit or an empty string.
+    // JSON parser: hex digits of a \u escape  ->  number, or nil on a non-hex digit or "".
     params ["_s"];
     private _acc = 0;
     private _ok = (count _s) > 0;

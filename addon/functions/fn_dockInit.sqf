@@ -1,6 +1,7 @@
     // Starts the native dock UI from init3DEN: restores saved preferences, lays the dock out
     // and runs the refresh loop. The controls themselves are defined in config.cpp
     // (display3DEN >> Controls >> EEM_Dock).
+    //   [] call EEM_fnc_dockInit  ->  true (false outside Eden)
     if (!is3DEN) exitWith { false };
     private _a = profileNamespace getVariable ["EEM_presenceActiveOnly", false];
     if !(_a isEqualType true) then { _a = false; };
@@ -29,8 +30,12 @@
         // Offers to collect logs when the extension marks the previous session as crashed.
         uiSleep 3;
         [] call EEM_fnc_reportCrashOffer;
+        ["eden"] call EEM_fnc_setupMaybe;
+        ["maybe", "eden"] call EEM_fnc_licenceNotice;
         while { missionNamespace getVariable ["EEM_running", false] } do {
-            [] call EEM_fnc_dockRefresh;
+            // isNil runs the code unscheduled: the engine cannot suspend the refresh half way and
+            // draw a frame of a half-updated dock.
+            isNil { [] call EEM_fnc_dockRefresh; };
             uiSleep 0.5;
         };
     };

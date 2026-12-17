@@ -22,5 +22,9 @@
     if !(_strategy in ["fail", "ours", "theirs"]) exitWith {
         ["bad-strategy", (["act.badStrategy"] call EEM_fnc_tr)] call EEM_fnc_actErr
     };
-    ["branch.merge", createHashMapFromArray [["from", _from], ["into", _into], ["name", _from], ["strategy", _strategy]]] call EEM_fnc_actSend;
+    private _frame = createHashMapFromArray [["from", _from], ["into", _into], ["name", _from], ["strategy", _strategy]];
+    // Optional bulk resolution {byKind: {kind: "ours"|"theirs"}, byId: {...}} (fn_mergeResolve).
+    private _res = _a getOrDefault ["resolve", nil];
+    if (!isNil "_res") then { if (_res isEqualType createHashMap) then { _frame set ["resolve", _res]; }; };
+    ["branch.merge", _frame] call EEM_fnc_actSend;
     [createHashMapFromArray [["from", _from], ["into", _into], ["strategy", _strategy], ["requested", true]]] call EEM_fnc_actOk

@@ -1,5 +1,6 @@
     // The local mouse transform is over: tell the peers to drop the ghosts.
-    // Called on mouse release and on history commit; a no-op when nothing was streamed.
+    //   call EEM_fnc_liveEnd  ->  true, false when nothing was streamed
+    // Called on mouse release and on history commit.
     if (!(missionNamespace getVariable ["EEM_liveActive", false])) exitWith { false };
     private _last = missionNamespace getVariable ["EEM_liveLast", []];
     [_last, "end"] call EEM_fnc_liveSend;

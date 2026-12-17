@@ -1,8 +1,13 @@
     // "Work on my own copy": creates (or reuses, if not yet merged) a branch named after the
     // user and switches to it. EEM_dockFrom remembers the origin branch for the later merge.
+    //   [] call EEM_fnc_dockMine  ->  true when the create/switch flow started
     if (!is3DEN) exitWith { false };
     private _cur = missionNamespace getVariable ["EEM_branch", "main"];
     private _base = "";
+    // The server takes ASCII letters, digits, dot, dash and underscore (fn_actValidName). Spaces
+    // become dashes and everything else is dropped, accents included: a player called Andre with
+    // an accent gets a branch called Andr. Sorry, Andre. With the cap at 28, the me- prefix (3)
+    // and a -N suffix still fit the server's 40.
     {
         private _okc = ((_x >= 48) && {_x <= 57}) || {(_x >= 65) && {_x <= 90}} || {(_x >= 97) && {_x <= 122}} || {_x == 46} || {_x == 45} || {_x == 95};
         if (_x == 32) then { _base = _base + "-"; };
@@ -56,7 +61,7 @@
         };
         if (_failed) exitWith {
             diag_log text format ["[EEM] dockMine: branch.create %1 refused (%2), no switch", _nm, _r getOrDefault ["error", "?"]];
-            [(_r getOrDefault ["message", "could not create the branch"]), 2] call EEM_fnc_dockNote;
+            [(_r getOrDefault ["message", (["dock.mine.createFailed"] call EEM_fnc_tr)]), 2] call EEM_fnc_dockNote;
         };
         if (!_have) then {
             uiSleep 1;
@@ -72,7 +77,7 @@
         [_msg] call EEM_fnc_dockNote;
         _r = [createHashMapFromArray [["name", _nm]]] call EEM_fnc_actBranchSwitch;
         if !(_r getOrDefault ["ok", false]) exitWith {
-            [(_r getOrDefault ["message", "could not switch"]), 2] call EEM_fnc_dockNote;
+            [(_r getOrDefault ["message", (["dock.mine.switchFailed"] call EEM_fnc_tr)]), 2] call EEM_fnc_dockNote;
         };
         waitUntil {
             uiSleep 0.25;

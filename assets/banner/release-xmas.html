@@ -1,0 +1,116 @@
+<!doctype html><meta charset="utf-8">
+<!--
+  The release banner, winter version, for any version (?v=0.8). Same layout and identity as release.html (ground, contour
+  lines, mark untouched, Saira Stencil title, amber "Multiplayer"), plus a seasonal layer drawn here:
+  a cooler ground glow, an ice-blue accent, snowflakes and falling snow. Nothing third-party: every
+  shape is CSS or SVG made on this page. The snow comes from a fixed seed, so a new render gives the
+  same picture. Sizes by URL fragment: #square, #steam (1024x1024), #wide (1280x720), #og (1200x630).
+  Layers: a second fragment word shows one layer alone on a transparent ground ("#wide,snow"), which is
+  how tools/gen_poster.py builds the layered PSD. The meta line below names the layers, bottom to top.
+  Render: python tools/gen_poster.py release 0.8 --xmas (assets/README.md, "banner/").
+-->
+<meta name="eem-layers" content="bg=Background;topo=Contour lines;glow=Winter glow;flakes=Snowflakes;snow=Falling snow;mark=Logo mark;word=Wordmark EEM;ver=Version outline;cap=Caption Happy holidays;chip1=Chip Early Access;chip2=Chip Version;title1=Title Eden Editor;title2=Title Multiplayer;sub=Tagline">
+<style>
+@font-face{font-family:EemStencil;src:url(../font/saira-stencil-400-latin.woff2)}
+@font-face{font-family:Plex;font-weight:400;src:url(../font/plex-cond-400-latin.woff2)}
+@font-face{font-family:Plex;font-weight:700;src:url(../font/plex-cond-700-latin.woff2)}
+@font-face{font-family:PlexMono;font-weight:500;src:url(../font/plex-mono-500-latin.woff2)}
+*{box-sizing:border-box;margin:0}
+html,body{width:100%;height:100%;background:transparent}
+body{color:#ececea;font-family:Plex,sans-serif;overflow:hidden;position:relative}
+.L{position:absolute;inset:0}
+.bg{background:#15171a}
+.topo{background:url(../texture/topo-neutral.svg) -40px -60px/720px;opacity:.85;-webkit-mask-image:radial-gradient(130% 95% at 88% 8%,#000 0%,rgba(0,0,0,.75) 35%,rgba(0,0,0,.25) 60%,transparent 82%);mask-image:radial-gradient(130% 95% at 88% 8%,#000 0%,rgba(0,0,0,.75) 35%,rgba(0,0,0,.25) 60%,transparent 82%)}
+.glow{background:radial-gradient(55% 55% at 82% 28%,rgba(150,200,240,.13),transparent 70%),radial-gradient(60% 30% at 50% 100%,rgba(190,220,245,.07),transparent 80%)}
+svg.fx{position:absolute;inset:0;width:100%;height:100%}
+.head{position:absolute;left:64px;top:56px;display:flex;align-items:center;gap:16px}
+.head svg{width:60px;height:53px;color:#ececea}
+.head b{font:400 34px EemStencil;letter-spacing:.14em}
+.ver{position:absolute;right:64px;top:250px;text-align:right}
+.ver .n{display:inline-block;font:400 300px/0.8 EemStencil;color:rgba(207,232,255,.06);-webkit-text-stroke:4px #cfe8ff;letter-spacing:.02em}
+.ver .c{margin-top:22px;font:500 19px PlexMono;letter-spacing:.14em;color:#cfe8ff}
+.tag{position:absolute;left:64px;bottom:356px;display:flex;gap:10px}
+.tag i{font:700 18px Plex;font-style:normal;letter-spacing:.16em;color:#ffb000;border:1.5px solid #ffb000;padding:7px 12px;border-radius:4px}
+.tag i.v{background:#cfe8ff;border-color:#cfe8ff;color:#15171a}
+.title{position:absolute;left:64px;right:64px;bottom:128px;font:400 124px/0.92 EemStencil;text-transform:uppercase}
+.title span{display:block}
+.title .t2{color:#ffb000}
+.sub{position:absolute;left:66px;right:64px;bottom:64px;font:400 34px Plex;color:#b4b9bd}
+/* wide 1280x720 and og 1200x630 */
+.wide .topo{-webkit-mask-image:linear-gradient(90deg,transparent 30%,rgba(0,0,0,.35) 55%,#000 100%);mask-image:linear-gradient(90deg,transparent 30%,rgba(0,0,0,.35) 55%,#000 100%)}
+.wide .tag{bottom:366px}
+.wide .title{font-size:112px;bottom:150px;right:auto;width:800px}
+.wide .sub{bottom:84px;font-size:31px;right:auto;white-space:nowrap}
+.wide .ver{top:58px}
+.wide .ver .n{font-size:250px}
+.og .tag{bottom:362px}
+.og .ver{top:50px}
+.og .ver .n{font-size:200px}
+.og .ver .c{font-size:17px;margin-top:16px}
+/* steam 1024x1024: the mark and the name carry the thumbnail, which Steam shows very small */
+.steam .topo{-webkit-mask-image:radial-gradient(120% 80% at 80% 0%,#000 0%,rgba(0,0,0,.6) 40%,transparent 78%);mask-image:radial-gradient(120% 80% at 80% 0%,#000 0%,rgba(0,0,0,.6) 40%,transparent 78%)}
+.steam .head{left:64px;top:110px;gap:44px}
+.steam .head svg{width:290px;height:255px;color:#ffb000}
+.steam .head b{font-size:230px;letter-spacing:.06em;line-height:1}
+.steam .ver{top:420px}
+.steam .ver .n{font-size:210px;-webkit-text-stroke-width:5px}
+.steam .ver .c{display:none}
+.steam .tag{bottom:330px}
+.steam .tag i{font-size:22px}
+.steam .title{font-size:112px;bottom:118px}
+.steam .sub{bottom:58px;font-size:31px}
+.hide{visibility:hidden}
+</style>
+<body>
+<div class="L bg" data-l="bg"></div>
+<div class="L topo" data-l="topo"></div>
+<div class="L glow" data-l="glow"></div>
+<svg class="fx" id="flakes" data-l="flakes" aria-hidden="true"></svg>
+<svg class="fx" id="snow" data-l="snow" aria-hidden="true"></svg>
+<div class="head"><svg data-l="mark" viewBox="52 77 408 358" fill="currentColor"><path d="M 300.8 87.5 C 260 88.5 219 99.4 192.6 131.8 C 122.3 217.9 215.6 103.8 283.1 154 C 350.6 204.3 375 141.8 374.3 181.3 C 373.6 220.8 347.5 314.7 227.1 362.9 C 150.2 393.8 62.7 306.2 62.7 306.2 C 62.7 306.2 89.3 454.9 255.1 419 C 421 383.1 486.3 209.3 428.9 169.1 C 371.4 128.9 436.8 111.7 436.8 111.7 C 436.8 111.7 368.9 85.8 300.8 87.5 z M 333.5 101 C 337.8 100.8 341.7 101 344.8 101.6 C 378.1 108.1 361 150.6 349.9 146.1 C 332.4 120.3 304.8 121.7 275.5 120.9 C 249.7 120.2 303 102.2 333.5 101 z"/></svg><b data-l="word">EEM</b></div>
+<div class="ver"><div class="n" data-l="ver"></div><div class="c" data-l="cap">HAPPY HOLIDAYS FROM EEM</div></div>
+<div class="tag"><i data-l="chip1">EARLY ACCESS</i><i class="v" data-l="chip2"></i></div>
+<div class="title"><span class="t1" data-l="title1">Eden Editor</span><span class="t2" data-l="title2">Multiplayer</span></div>
+<div class="sub" data-l="sub">Build Arma 3 missions together this winter, live in Eden.</div>
+<script>
+// The version is not written here: it comes from the address (release.html?v=0.8#wide), so one page serves
+// every release. `ea=0` leaves the Early Access chip out, for the day it no longer applies.
+var Q=new URLSearchParams(location.search),V=Q.get('v')||'0.0';
+document.querySelector('.ver .n').textContent=V;document.querySelector('.tag .v').textContent='VERSION '+V;
+if(Q.get('ea')==='0')document.querySelector('[data-l=chip1]').style.display='none';
+// The corner was drawn for a three-character number. A longer one ("0.10", "1.12") is drawn smaller until it
+// is as wide as "0.0" at full size; a three-character one is never touched.
+function fitVer(){var n=document.querySelector('.ver .n'),c=n.cloneNode(false);c.textContent='0.0';c.style.cssText='position:absolute;visibility:hidden';
+ n.parentNode.appendChild(c);var max=c.getBoundingClientRect().width;c.remove();var w=n.getBoundingClientRect().width;
+ if(V.length>3&&w>max)n.style.fontSize=(parseFloat(getComputedStyle(n).fontSize)*max/w)+'px'}
+var hh=location.hash.slice(1).split(','),h=hh[0],only=hh[1];
+document.body.className=h==='wide'?'wide':h==='og'?'wide og':h==='steam'?'steam':'square';
+// The page size comes from the fragment, not from the window: a headless window can report a
+// smaller viewport while it starts, which would put the snow and its text boxes in the wrong place.
+var S={square:[1024,1024],steam:[1024,1024],wide:[1280,720],og:[1200,630]}[h]||[1024,1024],W=S[0],H=S[1],NS='http://www.w3.org/2000/svg';
+document.documentElement.style.cssText=document.body.style.cssText='width:'+W+'px;height:'+H+'px';
+if(only)document.querySelectorAll('[data-l]').forEach(function(e){if(e.dataset.l!==only)e.classList.add('hide')});
+document.fonts.ready.then(draw);function draw(){
+fitVer();
+// Text boxes (padded): snow and snowflakes stay out of them, so no flake reads as a letter or a dot.
+var R=[].map.call(document.querySelectorAll('.head,.ver .n,.ver .c,.tag,.title,.sub'),function(e){var b=e.getBoundingClientRect();return[b.left-8,b.top-8,b.right+8,b.bottom+8]}).filter(function(b){return b[2]>b[0]+16});
+function clear(x,y,r){return R.every(function(b){return x+r<b[0]||x-r>b[2]||y+r<b[1]||y-r>b[3]})}
+// Fixed seed: the same snow every render.
+var s=0x7e3d2c1;function rnd(){s|=0;s=s+0x6D2B79F5|0;var t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}
+function el(n,a,p){var e=document.createElementNS(NS,n);for(var k in a)e.setAttribute(k,a[k]);(p||document.getElementById('snow')).appendChild(e);return e}
+var snow=document.getElementById('snow');
+el('defs',{},snow).innerHTML='<filter id="b1"><feGaussianBlur stdDeviation="1.6"/></filter><filter id="b2"><feGaussianBlur stdDeviation="3.2"/></filter>'+
+ '';
+// Snowflakes: six arms with two side ticks each, faint, in the open space on the right.
+var fl=document.getElementById('flakes');
+function flake(x,y,r,o,rot){var g=el('g',{transform:'translate('+x+' '+y+') rotate('+rot+')',stroke:'#dcefff','stroke-opacity':o,'stroke-width':Math.max(1.2,r/18),'stroke-linecap':'round',fill:'none'},fl);
+ for(var i=0;i<6;i++){var a=el('g',{transform:'rotate('+i*60+')'},g);el('line',{x1:0,y1:0,x2:0,y2:-r},a);el('polyline',{points:(-r*.22)+','+(-r*.72)+' 0,'+(-r*.5)+' '+(r*.22)+','+(-r*.72)},a);el('polyline',{points:(-r*.16)+','+(-r*.4)+' 0,'+(-r*.26)+' '+(r*.16)+','+(-r*.4)},a)}}
+var big=h==='steam'?[[.50,.46,34,.15,8],[.955,.385,24,.13,22],[.95,.79,22,.12,40]]:h==='square'?[[.84,.17,52,.15,10],[.30,.30,26,.12,25],[.95,.64,24,.11,40]]:[[.62,.16,40,.13,12],[.95,.80,46,.12,30],[.70,.86,22,.10,5]];
+big.forEach(function(f){var r=f[2]*W/1024;if(clear(f[0]*W,f[1]*H,r))flake(f[0]*W,f[1]*H,r,f[3],f[4])});
+// Falling snow: small dots everywhere, a few soft out-of-focus ones; lighter on the left where the text sits.
+var n=Math.round(W*H/5200);
+for(var i=0;i<n;i++){var x=rnd()*W,y=rnd()*H,z=rnd(),left=x<W*.62&&y>H*.28;
+ var r=z<.85?0.8+rnd()*1.8:3+rnd()*3.5,o=(z<.85?.35+rnd()*.5:.18+rnd()*.2)*(left?.55:1);if(!clear(x,y,r+2))continue;
+ el('circle',{cx:x.toFixed(1),cy:y.toFixed(1),r:r.toFixed(2),fill:'#f4f9ff','fill-opacity':o.toFixed(2),filter:z<.85?'':(r>5?'url(#b2)':'url(#b1)')},snow)}
+}
+</script>

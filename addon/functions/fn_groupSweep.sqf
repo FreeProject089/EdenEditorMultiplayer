@@ -1,7 +1,33 @@
-    // Pump hook: retry parked leader changes, create wanted groups no unit adopted within
-    // 3 s (groupMaterialize), and drop pending marks older than 60 s.
+    // Pump hook for group housekeeping: retry parked leader changes, watch the side cap,
+    // clear groups a remote delete left standing, create wanted groups no unit adopted
+    // within 3 s (groupMaterialize), and forget pending marks older than 60 s.
+    //   call EEM_fnc_groupSweep
     if ((count (missionNamespace getVariable ["EEM_leaderWants", createHashMap])) > 0) then {
         if (!(call EEM_fnc_applyBusy)) then { call EEM_fnc_groupLeaderSweep; };
+    };
+    // Group cap watch (fn_groupBudget), every 10 s.
+    if (diag_tickTime > (missionNamespace getVariable ["EEM_groupBudgetNext", 0])) then {
+        missionNamespace setVariable ["EEM_groupBudgetNext", diag_tickTime + 10];
+        call EEM_fnc_groupBudget;
+    };
+    // Groups a remote delete left standing (fn_applyDelete KEPT): removed once empty, and
+    // forgotten after 60 s either way.
+    private _rdm = missionNamespace getVariable ["EEM_remoteDeleted", createHashMap];
+    if (((count _rdm) > 0) && {!(call EEM_fnc_applyBusy)}) then {
+        private _drop = [];
+        {
+            private _ge = [_x] call EEM_fnc_edenAny;
+            // A group already gone is left to captureDiff, which consumes the entry instead
+            // of sending a delete.
+            if ([_ge] call EEM_fnc_entAlive) then {
+                if ((_ge isEqualType grpNull) && {({!isNull _x} count (units _ge)) == 0}) then {
+                    delete3DENEntities [_ge];
+                    diag_log text format ["[EEM] groupSweep: group %1 (deleted remotely) is empty now, removed", _x];
+                };
+            };
+            if ((diag_tickTime - _y) > 60) then { _drop pushBack _x; };
+        } forEach _rdm;
+        { _rdm deleteAt _x; } forEach _drop;
     };
     private _wants = missionNamespace getVariable ["EEM_groupWants", createHashMap];
     private _rg = missionNamespace getVariable ["EEM_remoteGroups", createHashMap];

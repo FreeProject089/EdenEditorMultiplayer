@@ -1,4 +1,5 @@
     // Repaints the main-menu EEM screen: server status, session list, footer. Cheap when idle.
+    //   [] call EEM_fnc_mainScreenRefresh  ->  true, false when the screen is not open
     private _d = uiNamespace getVariable ["EEM_mmDisplay", displayNull];
     if (isNull _d) exitWith { false };
     private _url = missionNamespace getVariable ["EEM_menuUrl", ""];
@@ -10,9 +11,14 @@
     private _note = uiNamespace getVariable ["EEM_mmNote", ""];
     private _on = (missionNamespace getVariable ["EEM_connected", false]) isEqualTo true;
     private _ws = (missionNamespace getVariable ["EEM_wsConfirmed", false]) isEqualTo true;
-    _st = ["main.st.off", _url] call EEM_fnc_tr;
-    if (_on) then { _st = ["main.st.connecting", _url] call EEM_fnc_tr; };
-    if (_ws) then { _st = ["main.st.on", _url, count _rows] call EEM_fnc_tr; };
+    // The server in plain words first (this PC, your network, the internet), the address after it.
+    private _lu = toLower _url;
+    private _where = ["main.where.lan", _url] call EEM_fnc_tr;
+    if (((_lu find "://127.0.0.1") >= 0) || {(_lu find "://localhost") >= 0}) then { _where = ["main.where.local", _url] call EEM_fnc_tr; };
+    if ((_lu select [0, 6]) == "wss://") then { _where = ["main.where.net", _url] call EEM_fnc_tr; };
+    _st = ["main.st.off", _where] call EEM_fnc_tr;
+    if (_on) then { _st = ["main.st.connecting", _where] call EEM_fnc_tr; };
+    if (_ws) then { _st = ["main.st.on", _where, count _rows] call EEM_fnc_tr; };
     private _xb = [_ext] call EEM_fnc_extBlocked;
     if ((count _xb) == 2) then { _st = ["main.st.noext", ([(_xb select 1)] call EEM_fnc_tr)] call EEM_fnc_tr; };
     if (_hint != "") then { _st = _st + " " + _hint; };

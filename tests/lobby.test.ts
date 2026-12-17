@@ -3,7 +3,7 @@
 // version handshake, mod enforcement, kick, close. Real server, real sockets.
 const assert = require('assert');
 import type { MakeOpOpts } from './helpers.ts';
-import type { Op, WsClientLike, WsMessage } from '../server/src/types.ts';
+import type { Op, WsClientLike, WsMessage } from './lib/types.ts';
 const { WsClient, makeOp, newEntId, sleep }: {
   WsClient: new () => WsClientLike;
   makeOp(opts: MakeOpOpts): Op;

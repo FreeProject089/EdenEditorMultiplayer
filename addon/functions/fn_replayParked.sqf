@@ -1,5 +1,6 @@
-    // Retry what was parked because its target had not arrived yet. Called after every
-    // remote create. Crew seats (from crewApply) and waypoint creates (from
+    // Retry what was parked because its target had not arrived yet.
+    //   [] call EEM_fnc_replayParked  ->  true      (after every remote create)
+    // Crew seats (from crewApply) and waypoint creates (from
     // applyCreateWaypoint) are dropped after 60 s; connections (from applyConnAdd) are
     // retried and re-parked by applyConnAdd while still unresolved.
     private _pc = missionNamespace getVariable ["EEM_parkedCrew", []];

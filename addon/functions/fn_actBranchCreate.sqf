@@ -19,6 +19,8 @@
             _extra set ["unsupported", true];
         };
     };
+    // The refusal travels as a flag because exitWith only leaves its own block: called inside
+    // the nested if above, it would leave the if and the frame would still go out.
     if ("unsupported" in _extra) exitWith {
         ["unsupported-from", (["act.branchFromUnsupported"] call EEM_fnc_tr)] call EEM_fnc_actErr
     };

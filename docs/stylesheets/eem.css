@@ -1,0 +1,133 @@
+/* EEM docs on top of Material: the website's colours (--eem-*, from theme/tokens.json), system font for text,
+   IBM Plex Mono for code, flat surfaces, dense type. Kept small on purpose. */
+
+@font-face { font-family: "EEM Mono"; font-weight: 400; font-display: swap; src: url("../brand/fonts/plex-mono-400-latin.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "EEM Mono"; font-weight: 400; font-display: swap; src: url("../brand/fonts/plex-mono-400-latin-ext.woff2") format("woff2"); unicode-range: U+0100-024F, U+0259, U+1E00-1EFF, U+2020, U+20A0-20AB, U+20AD-20CF, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: "EEM Mono"; font-weight: 500 700; font-display: swap; src: url("../brand/fonts/plex-mono-500-latin.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "EEM Mono"; font-weight: 500 700; font-display: swap; src: url("../brand/fonts/plex-mono-500-latin-ext.woff2") format("woff2"); unicode-range: U+0100-024F, U+0259, U+1E00-1EFF, U+2020, U+20A0-20AB, U+20AD-20CF, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+
+:root {
+  --md-text-font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", sans-serif;
+  --md-code-font-family: "EEM Mono", "Cascadia Mono", Consolas, ui-monospace, monospace;
+  --eem-radius: 6px;
+}
+
+[data-md-color-scheme="slate"], [data-md-color-scheme="default"] {
+  --md-default-bg-color: var(--eem-bg);
+  --md-default-fg-color: var(--eem-ink);
+  --md-default-fg-color--light: var(--eem-ink-2);
+  --md-default-fg-color--lighter: var(--eem-ink-3);
+  --md-default-fg-color--lightest: var(--eem-rule-2);
+  --md-primary-fg-color: var(--eem-surface);
+  --md-primary-fg-color--light: var(--eem-surface);
+  --md-primary-fg-color--dark: var(--eem-surface);
+  --md-primary-bg-color: var(--eem-ink);
+  --md-primary-bg-color--light: var(--eem-ink-2);
+  --md-accent-fg-color: var(--eem-accent-hover);
+  --md-accent-fg-color--transparent: color-mix(in srgb, var(--eem-accent) 12%, transparent);
+  --md-typeset-a-color: var(--eem-accent);
+  --md-typeset-mark-color: var(--eem-select);
+  --md-code-bg-color: var(--eem-sunken);
+  --md-code-fg-color: var(--eem-ink);
+  --md-footer-bg-color: var(--eem-surface);
+  --md-footer-bg-color--dark: var(--eem-bg);
+  --md-footer-fg-color: var(--eem-ink);
+  --md-footer-fg-color--light: var(--eem-ink-2);
+  --md-footer-fg-color--lighter: var(--eem-ink-3);
+  --md-typeset-table-color: var(--eem-rule);
+  --md-shadow-z1: none;
+  --md-shadow-z2: 0 0 0 1px var(--eem-rule);
+  --md-shadow-z3: 0 0 0 1px var(--eem-rule-2), 0 8px 24px rgb(0 0 0 / .25);
+  --md-admonition-bg-color: var(--eem-surface);
+}
+[data-md-color-scheme="slate"] { --md-hue: 0; color-scheme: dark; }
+
+/* Header and tabs: the surface colour with a rule, the mark in the accent colour. */
+.md-header, .md-tabs { background: var(--eem-surface); color: var(--eem-ink); border-bottom: 1px solid var(--eem-rule); }
+.md-header--shadow { box-shadow: none; }
+.md-header__button.md-logo { color: var(--eem-accent); padding: .3rem; }
+.md-header__button.md-logo svg { width: 1.5rem; height: 1.5rem; fill: currentColor; }
+.md-header__title { font-weight: 600; letter-spacing: .01em; }
+.md-tabs__link { opacity: 1; color: var(--eem-ink-2); font-weight: 500; }
+.md-tabs__item--active .md-tabs__link, .md-tabs__link:hover { color: var(--eem-accent); }
+.md-search__form { background: var(--eem-sunken); border: 1px solid var(--eem-rule); border-radius: var(--eem-radius); }
+.md-search__form:hover { background: var(--eem-sunken); border-color: var(--eem-rule-2); }
+.md-search__input::placeholder, .md-search__icon { color: var(--eem-ink-3); }
+[data-md-toggle="search"]:checked ~ .md-header .md-search__form { border-radius: var(--eem-radius) var(--eem-radius) 0 0; }
+.md-select__inner { background: var(--eem-surface); color: var(--eem-ink); }
+.md-select__link:hover, .md-select__link:focus { color: var(--eem-accent); }
+
+/* Navigation: quiet, the current page marked by the accent. */
+.md-nav__link--active, .md-nav__item .md-nav__link--active { color: var(--eem-accent); font-weight: 600; }
+.md-nav__link:hover, .md-nav__link:focus { color: var(--eem-accent-hover); }
+.md-nav--primary .md-nav__title { background: var(--eem-surface); }
+.md-nav__item--section > .md-nav__link { color: var(--eem-ink-3); text-transform: uppercase; font-size: .62rem; letter-spacing: .08em; font-weight: 600; }
+.md-sidebar--secondary .md-nav__title { color: var(--eem-ink-3); text-transform: uppercase; font-size: .62rem; letter-spacing: .08em; }
+
+/* Text: dense and readable. */
+.md-typeset { font-size: .78rem; line-height: 1.65; }
+.md-typeset h1 { font-weight: 700; color: var(--eem-ink); letter-spacing: -.01em; margin-bottom: .8em; font-size: 1.7em; }
+.md-typeset h2 { font-weight: 650; margin-top: 2em; padding-top: .9em; border-top: 1px solid var(--eem-rule); font-size: 1.3em; }
+.md-typeset h3 { font-weight: 650; font-size: 1.05em; }
+.md-typeset a { text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--eem-accent) 35%, transparent); text-underline-offset: .18em; }
+.md-typeset a:hover { text-decoration-color: currentColor; }
+.md-typeset .headerlink { text-decoration: none; color: var(--eem-ink-3); }
+.md-typeset code { border-radius: 4px; font-size: .86em; padding: .05em .35em; border: 1px solid var(--eem-rule); }
+.md-typeset pre > code { border: 0; }
+.md-typeset pre { border: 1px solid var(--eem-rule); border-radius: var(--eem-radius); }
+.md-typeset kbd { background: var(--eem-sunken); color: var(--eem-ink); box-shadow: 0 0 0 1px var(--eem-rule-2), 0 .1em 0 var(--eem-rule-2); border-radius: 4px; }
+.md-typeset table:not([class]) { border: 1px solid var(--eem-rule); border-radius: var(--eem-radius); font-size: .74rem; }
+.md-typeset table:not([class]) th { background: var(--eem-sunken); color: var(--eem-ink); font-weight: 600; }
+.md-typeset table:not([class]) tr:hover { background: transparent; box-shadow: none; }
+.md-typeset hr { border-color: var(--eem-rule); }
+.md-typeset figure { margin: 1.4em auto; }
+.md-typeset figure img { border: 1px solid var(--eem-rule); border-radius: var(--eem-radius); }
+.md-typeset figcaption { color: var(--eem-ink-2); font-style: normal; font-size: .72rem; max-width: 40rem; }
+
+/* Admonitions: flat boxes, a thin rule all round and one coloured left edge. Material colours the whole border per
+   type with more specific selectors, hence the !important. "If it goes wrong" (stuck) uses the accent. */
+.md-typeset .admonition, .md-typeset details {
+  border: 1px solid var(--eem-rule) !important; border-left: 3px solid var(--eem-info) !important; border-radius: var(--eem-radius);
+  box-shadow: none; background: var(--eem-surface); font-size: .76rem;
+}
+.md-typeset .admonition-title, .md-typeset summary { background: transparent !important; font-weight: 650; }
+.md-typeset .admonition-title::before, .md-typeset summary::before { background-color: currentColor !important; }
+.md-typeset .note > .admonition-title { color: var(--eem-info); }
+.md-typeset .admonition.tip, .md-typeset details.tip { border-left-color: var(--eem-ok) !important; }
+.md-typeset .tip > .admonition-title { color: var(--eem-ok); }
+.md-typeset .admonition.warning, .md-typeset details.warning { border-left-color: var(--eem-warn) !important; }
+.md-typeset .warning > .admonition-title { color: var(--eem-warn); }
+.md-typeset .admonition.stuck, .md-typeset details.stuck { border-left-color: var(--eem-accent) !important; }
+.md-typeset .stuck > .admonition-title { color: var(--eem-accent); }
+.md-typeset .stuck > .admonition-title::before { -webkit-mask-image: var(--md-admonition-icon--bug); mask-image: var(--md-admonition-icon--bug); }
+
+/* Tabs and code copy. */
+.md-typeset .tabbed-labels > label { font-weight: 600; color: var(--eem-ink-2); }
+.md-typeset .tabbed-set > input:checked + label, .md-typeset .tabbed-labels > label:hover { color: var(--eem-accent); }
+.md-typeset .tabbed-labels::before { background: var(--eem-accent); }
+.md-clipboard { color: var(--eem-ink-3); }
+.md-clipboard:hover { color: var(--eem-accent); }
+
+/* Diagrams (javascripts/diagrams.js). Until the script draws them they show as code. */
+.md-typeset .eem-diagram { margin: 1.4em 0; padding: 1rem; border: 1px solid var(--eem-rule); border-radius: var(--eem-radius); background: var(--eem-surface); overflow-x: auto; text-align: center; }
+.md-typeset .eem-diagram svg { max-width: 100%; height: auto; }
+
+/* Footer: one quiet band. */
+.md-footer { border-top: 1px solid var(--eem-rule); }
+.md-footer-meta { background: var(--eem-bg); }
+.md-footer__link:hover, .md-social__link:hover { color: var(--eem-accent); }
+.md-copyright { color: var(--eem-ink-3); }
+
+/* Buttons used on the home page. */
+.md-typeset .md-button { border-radius: var(--eem-radius); font-weight: 600; color: var(--eem-ink); border-color: var(--eem-rule-2); padding: .5em 1.2em; text-decoration: none; }
+.md-typeset .md-button:hover { color: var(--eem-on-accent); background: var(--eem-accent-hover); border-color: var(--eem-accent-hover); }
+.md-typeset .md-button--primary { background: var(--eem-accent); border-color: var(--eem-accent); color: var(--eem-on-accent); }
+.md-typeset .eem-lead { font-size: 1.05em; color: var(--eem-ink-2); max-width: 42rem; }
+.md-typeset .grid.cards > ul > li, .md-typeset .grid > .card { border: 1px solid var(--eem-rule); border-radius: var(--eem-radius); background: var(--eem-surface); box-shadow: none; }
+.md-typeset .grid.cards > ul > li:hover { border-color: var(--eem-rule-2); box-shadow: none; }
+
+@media screen and (max-width: 76.1875em) {
+  .md-nav--primary .md-nav__title[for="__drawer"] { background: var(--eem-surface); color: var(--eem-ink); }
+  .md-nav--primary .md-nav__title[for="__drawer"] .md-logo { color: var(--eem-accent); }
+  .md-nav--primary .md-nav__title[for="__drawer"] .md-logo svg { fill: currentColor; }
+}

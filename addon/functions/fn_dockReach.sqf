@@ -32,7 +32,9 @@
         [] call EEM_fnc_extWsState;
         _up = (missionNamespace getVariable ["EEM_wsConfirmed", false]) isEqualTo true;
         if ((!_up) && {(missionNamespace getVariable ["EEM_wsUp", true]) isEqualTo false}) then { _seenDown = _seenDown + 1; };
-        // Down on three polls in a row after the first second: nobody listens there.
+        // Seen down on three polls (counted, not necessarily in a row) once 1.5 s have passed:
+        // nobody listens there. A transport that dropped stops it too. Pushing _t0 into the
+        // past is how the wait ends early.
         if ((!_up) && {_seenDown >= 3} && {(diag_tickTime - _t0) > 1.5}) then { _t0 = -1000; };
         if (!((missionNamespace getVariable ["EEM_connected", false]) isEqualTo true)) then { _t0 = -1000; };
     };

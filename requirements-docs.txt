@@ -1,0 +1,10 @@
+# Build-time tools for the documentation site (mkdocs.yml -> site/docs/). Nothing here ships to players: the
+# "zero runtime dependency" rule is about the mod, the server and the app. Netlify and the Pages workflow install
+# this file before `python -m mkdocs build --strict`; locally: pip install -r requirements-docs.txt
+mkdocs==1.6.1
+mkdocs-material==9.7.7
+mkdocs-static-i18n==1.2.3
+# Pinned because they change the HTML MkDocs writes (Material pulls them in).
+pymdown-extensions==10.21.3
+Markdown==3.10.1
+Pygments==2.19.2

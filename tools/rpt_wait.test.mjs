@@ -3,6 +3,7 @@
 // exit code can be produced.
 //
 //   node tools/rpt_wait.test.mjs
+// tools/check.bat and .github/workflows/performance.yml run it.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';

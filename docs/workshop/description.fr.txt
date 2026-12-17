@@ -1,0 +1,87 @@
+[h1]Eden Editor Multiplayer (EEM)[/h1]
+Construisez vos missions Arma 3 à plusieurs, en direct dans l'éditeur Eden. Une personne héberge, les autres rejoignent avec une invitation, et quand vous déplacez un char, vos amis le voient bouger.
+
+[b]Lancez Arma sans BattlEye.[/b] Il bloque l'extension EEM, et Eden n'en a pas besoin.
+Un problème ? [url=https://discord.gg/9nv24TgwMu]Discord[/url] d'abord, puis la [url=https://steamcommunity.com/workshop/filedetails/discussion/3848662766/570430548526364304/]discussion des bugs[/url], sinon une [url=https://github.com/FreeProject089/EdenEditorMultiplayer/issues]issue GitHub[/url].
+
+[h2]Nouveau dans la 0.7[/h2]
+[list]
+[*]Un panneau Eden refait : onglets Session, Travail et Membres, écran de premier démarrage, plus de clignotement
+[*]Vous choisissez qui entre : Publique ou Privée, session verrouillée, ou seulement les personnes de la liste avec des invitations à usage unique
+[*]Une expulsion qui tient : le code d'accès change et la personne reste dehors 24 heures, sauf si vous la laissez revenir
+[*]Confiez votre session à un ami avec un passe de 12 heures, sans la clé admin. Les propriétaires de serveur donnent des comptes admin et modérateur par lien d'invitation, sans mot de passe
+[*]Exporter une session entière dans un fichier et la réimporter, depuis le panneau Eden ou l'appli
+[*]Les réglages de 3den Enhanced, MP Object Scaler, Deformer et CBA_A3 voyagent entre les éditeurs, et d'autres addons s'ajoutent depuis un dossier ou un zip
+[*]Bien moins de changements envoyés par unité posée, les gros états Deformer se décodent et partent en morceaux plus petits, et un message illisible ne fige plus la session
+[*]« Non partagé » liste chaque changement retenu par EEM, avec la raison et quoi faire
+[*]Nouveau serveur et nouvelle appli, tous deux inclus : rien d'autre à installer, et un téléchargement bien plus léger. L'appli et le jeu partagent un seul serveur local, et Jouer lance votre copie d'EEM la plus récente
+[*]Ping ici dans le menu du clic droit d'Eden, des raccourcis EEM reconfigurables, et des préférences d'éditeur à proposer aux autres
+[*]Des sauvegardes plus claires : enregistrer sur ce PC, versions partagées et copies de sécurité sont séparées dans l'onglet Travail
+[/list]
+
+[h2]Pour commencer[/h2]
+[b]1. Installer.[/b] Abonnez-vous, activez EEM dans le Launcher Arma 3, et lancez le jeu sans BattlEye.
+[b]2. Héberger.[/b] Ouvrez Eden. Dans le panneau EEM, onglet Session, ouvrez [b]Héberger une session[/b] et appuyez sur [b]Lancer la session[/b]. L'invitation est copiée pour vous. La première fois, Windows pose une question sur le réseau : cliquez sur [b]Autoriser l'accès[/b].
+[b]3. Rejoindre.[/b] Votre ami ouvre Eden sur le même terrain, ouvre [b]Rejoindre une session[/b], appuie sur [b]Coller une invitation…[/b] et colle la ligne.
+
+[h2]Ce qui est synchronisé[/h2]
+[list]
+[*]Objets, unités, véhicules, bâtiments et décors
+[*]Groupes, points de passage (avec leur ordre), déclencheurs, modules et marqueurs
+[*]Liens entre entités, équipages et sièges, inventaires et équipements
+[*]Météo, date, heure et les autres réglages de mission
+[*]Le dossier de mission : scripts, description.ext, tables de textes, images et sons
+[/list]
+
+[h2]Mods[/h2]
+[b]Obligatoire :[/b] rien d'autre qu'EEM. Tout le monde doit avoir le même terrain et les mods qu'utilise la mission.
+[b]Facultatif, pris en charge d'office :[/b] les addons de compatibilité officiels sont livrés dans @EEM et ne se réveillent que si leur mod est chargé.
+[list]
+[*][url=https://steamcommunity.com/sharedfiles/filedetails/?id=623475643]3den Enhanced[/url]
+[*][url=https://steamcommunity.com/sharedfiles/filedetails/?id=3591015353]MP Object Scaler[/url]
+[*][url=https://steamcommunity.com/sharedfiles/filedetails/?id=2822758266]Deformer[/url]
+[*][url=https://steamcommunity.com/sharedfiles/filedetails/?id=450814997]CBA_A3[/url] (facultatif : EEM n'en a pas besoin)
+[/list]
+
+[h2]Qui peut joindre l'hôte[/h2]
+[list]
+[*][b]Même maison ou réseau local :[/b] ça marche directement avec [b]Ce PC (LAN)[/b].
+[*][b]Des amis par internet :[/b] [b]Ce PC + tunnel internet[/b] donne une adresse wss:// sans toucher à la box. C'est l'appli EEM qui télécharge le tunnel : lancez-le une fois depuis l'appli avant de l'utiliser depuis Eden.
+[*][b]Redirection de port ou VPN[/b] (Tailscale, ZeroTier, Radmin) : redirigez le port TCP 8090, ou utilisez l'adresse VPN de l'hôte.
+[*][b]Un serveur partagé ou dédié :[/b] tout le monde se connecte à son adresse. Une version Linux du serveur est sur GitHub.
+[/list]
+Si un ami n'arrive pas à rejoindre : utilisez la ligne d'invitation entière, vérifiez que l'hôte a cliqué sur « Autoriser l'accès », et soyez sur le même terrain avec les mêmes mods.
+
+[h2]Aussi dans la boîte[/h2]
+[list]
+[*]Des versions de toute la session, à enregistrer et à restaurer
+[*]Copies et fusions, comme les branches de Git, avec les conflits choisis un par un
+[*]Une copie locale de la mission sur le PC de chaque membre
+[*]Annuler et rétablir par personne, présence et signaux sur la carte
+[*]L'appli EEM (dans le dossier bin du mod) : héberger, rejoindre, gérer les mods et lancer Arma depuis une seule fenêtre
+[*]Anglais et français, au choix dans le jeu
+[/list]
+
+[h2]Bon à savoir[/h2]
+[list]
+[*]Le mod contient une extension DLL et l'appli EEM (EEM.exe, eem-server.exe, eem.exe) dans @EEM\bin. Ils ne sont pas signés, donc Windows SmartScreen ou un antivirus peut avertir. Le code source est public.
+[*]Si vous hébergez sur votre PC, la session se termine quand votre jeu se ferme. Tout le monde garde la mission.
+[*]Accès anticipé : attendez-vous à quelques angles vifs, et dites-le-nous.
+[/list]
+
+[h2]Liens[/h2]
+Documentation : [url=https://edeneditor-multiplayer.netlify.app/docs/]edeneditor-multiplayer.netlify.app/docs[/url]
+Site : [url=https://edeneditor-multiplayer.netlify.app]edeneditor-multiplayer.netlify.app[/url]
+Code source : [url=https://github.com/FreeProject089/EdenEditorMultiplayer]GitHub[/url]
+Discord : [url=https://discord.gg/9nv24TgwMu]discord.gg/9nv24TgwMu[/url]
+Soutenir le projet : [url=https://ko-fi.com/freeproject]Ko-fi[/url]
+
+[h2]Signaler un problème[/h2]
+Faites un rapport de problème depuis la page Aide dans Eden ou dans l'appli EEM, puis envoyez le zip :
+[olist]
+[*][url=https://discord.gg/9nv24TgwMu]Discord[/url]
+[*]La [url=https://steamcommunity.com/workshop/filedetails/discussion/3848662766/570430548526364304/]discussion des bugs[/url] de cette page
+[*]Sinon, les [url=https://github.com/FreeProject089/EdenEditorMultiplayer/issues]issues GitHub[/url]
+[/olist]
+
+Libre et open source sous GPL-3.0. Sans lien avec Bohemia Interactive.

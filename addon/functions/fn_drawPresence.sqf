@@ -1,6 +1,7 @@
     // Draw3D: what the other Eden users are doing, in each peer's colour: camera marker,
     // name and view cone, outlines on their selection, an "editing" badge, lock badges.
-    // Runs every frame, so no lookups: fn_presenceBuild resolved positions beforehand.
+    // Runs every frame, so no lookups: fn_presenceBuild resolved positions beforehand. The one
+    // exception is the lock badges, at most 16 entity lookups per frame.
     // Do not throttle it: a Draw3D primitive lasts one frame, so skipping frames flickers.
     // Fading after 5 s of silence only happens with EEM_presenceActiveOnly; otherwise
     // presenceBuild keeps `seen` fresh. Outlines are capped by EEM_peerMaxBoxes and EEM_peerMaxDist.

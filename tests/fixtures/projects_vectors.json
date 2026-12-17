@@ -1,0 +1,1684 @@
+{
+  "$comment": "docs/PROJECTS.md vectors. Checked by tests/projects_reference.test.ts; regenerate only when the spec changes.",
+  "projectId": "prj_0123456789abcdef",
+  "genesis": "7f3858ab2a12ce18500fa899f85b3e5aebe0f4ef094be68d4d5c03375f65d4da",
+  "commitsGenesis": "837dd485fa9a8d8d6a60dcc7ecdaee64f2c8cfad2933f6918c966ccbb3b3150f",
+  "lines": [
+    "{\"operationId\":\"op_1\",\"clientId\":\"cA\",\"sessionId\":\"sess_v\",\"revision\":1,\"entityId\":\"u1\",\"type\":\"entity.create\",\"payload\":{\"kind\":\"Object\",\"class\":\"B_Soldier_F\",\"position\":[1.5,2,0]},\"timestamp\":1700000000000,\"baseRevision\":0,\"branch\":\"main\"}",
+    "{\"operationId\":\"op_2\",\"clientId\":\"cA\",\"sessionId\":\"sess_v\",\"revision\":2,\"entityId\":\"u1\",\"type\":\"entity.attribute\",\"payload\":{\"key\":\"name\",\"value\":\"a1\"},\"timestamp\":1700000000001,\"baseRevision\":1,\"branch\":\"main\"}"
+  ],
+  "chain": [
+    "f3a7f22bf7e43573fb04c756dbc1c5333e737f1e505f228e36f0773a85c934b7",
+    "b03f05fdbcc7b42d2e0fb28bd72f4adcd42f8f34e6cd9fa8795684708b07b062"
+  ],
+  "tree": {
+    "v": 1,
+    "world": "Altis",
+    "entities": {
+      "u1": {
+        "kind": "Object",
+        "class": "B_Soldier_F",
+        "position": [
+          1.5,
+          2,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          90
+        ],
+        "attrs": {
+          "name": "a1",
+          "x.skill": 0.5
+        }
+      },
+      "g1": {
+        "kind": "Group",
+        "class": "West",
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "attrs": {}
+      }
+    },
+    "connections": [
+      [
+        "Group",
+        "u1",
+        "g1"
+      ]
+    ],
+    "mission": {
+      "Intel.timeOfChanges": 1800,
+      "Scenario.briefingName": "Op Vector"
+    }
+  },
+  "treeCjson": "{\"connections\":[[\"Group\",\"u1\",\"g1\"]],\"entities\":{\"g1\":{\"attrs\":{},\"class\":\"West\",\"kind\":\"Group\",\"position\":[0,0,0],\"rotation\":[0,0,0]},\"u1\":{\"attrs\":{\"name\":\"a1\",\"x.skill\":0.5},\"class\":\"B_Soldier_F\",\"kind\":\"Object\",\"position\":[1.5,2,0],\"rotation\":[0,0,90]}},\"mission\":{\"Intel.timeOfChanges\":1800,\"Scenario.briefingName\":\"Op Vector\"},\"v\":1,\"world\":\"Altis\"}",
+  "treeId": "309969e8440fece05815b7b26f7971bfec2ee501e1a46400f1b3496cf90ad1be",
+  "files": {
+    "v": 1,
+    "files": {
+      "init.sqf": {
+        "path": "init.sqf",
+        "sha256": "b133ca04115be4954faa74979205e9aa51daafeb38f42086a86cd38f037230d2",
+        "size": 10
+      }
+    }
+  },
+  "filesId": "ad8144056a2f07b1d1dd4002016e650cc816112e6c3c849c79f785a4a7fe8bd4",
+  "commit": {
+    "v": 1,
+    "project": "prj_0123456789abcdef",
+    "parents": [],
+    "tree": "309969e8440fece05815b7b26f7971bfec2ee501e1a46400f1b3496cf90ad1be",
+    "files": "ad8144056a2f07b1d1dd4002016e650cc816112e6c3c849c79f785a4a7fe8bd4",
+    "world": "Altis",
+    "mission": "Op Vector",
+    "branch": "main",
+    "revision": 2,
+    "chain": "b03f05fdbcc7b42d2e0fb28bd72f4adcd42f8f34e6cd9fa8795684708b07b062",
+    "author": "cA",
+    "authorName": "Alice",
+    "message": "first",
+    "kind": "manual",
+    "time": 1700000000500
+  },
+  "commitId": "4cfbb1e77d792647c7121720ac30f750b9d5d4533e2fbd73dc0afb5e5004678e",
+  "dags": [
+    {
+      "name": "linear",
+      "commits": [
+        {
+          "id": "r",
+          "parents": []
+        },
+        {
+          "id": "a",
+          "parents": [
+            "r"
+          ]
+        },
+        {
+          "id": "b",
+          "parents": [
+            "a"
+          ]
+        }
+      ],
+      "a": "a",
+      "b": "b",
+      "want": {
+        "kind": "commit",
+        "commit": "a",
+        "candidates": [
+          "a"
+        ]
+      },
+      "fork": "a"
+    },
+    {
+      "name": "fork",
+      "commits": [
+        {
+          "id": "r",
+          "parents": []
+        },
+        {
+          "id": "m1",
+          "parents": [
+            "r"
+          ]
+        },
+        {
+          "id": "f1",
+          "parents": [
+            "r"
+          ]
+        }
+      ],
+      "a": "m1",
+      "b": "f1",
+      "want": {
+        "kind": "commit",
+        "commit": "r",
+        "candidates": [
+          "r"
+        ]
+      },
+      "fork": "r"
+    },
+    {
+      "name": "second-merge",
+      "commits": [
+        {
+          "id": "r",
+          "parents": []
+        },
+        {
+          "id": "m1",
+          "parents": [
+            "r"
+          ]
+        },
+        {
+          "id": "f1",
+          "parents": [
+            "r"
+          ]
+        },
+        {
+          "id": "M",
+          "parents": [
+            "m1",
+            "f1"
+          ]
+        },
+        {
+          "id": "m2",
+          "parents": [
+            "M"
+          ]
+        },
+        {
+          "id": "f2",
+          "parents": [
+            "f1"
+          ]
+        }
+      ],
+      "a": "m2",
+      "b": "f2",
+      "want": {
+        "kind": "commit",
+        "commit": "f1",
+        "candidates": [
+          "f1"
+        ]
+      },
+      "fork": "r"
+    },
+    {
+      "name": "back-merge",
+      "commits": [
+        {
+          "id": "r",
+          "parents": []
+        },
+        {
+          "id": "m1",
+          "parents": [
+            "r"
+          ]
+        },
+        {
+          "id": "f1",
+          "parents": [
+            "r"
+          ]
+        },
+        {
+          "id": "F",
+          "parents": [
+            "f1",
+            "m1"
+          ]
+        },
+        {
+          "id": "m2",
+          "parents": [
+            "m1"
+          ]
+        }
+      ],
+      "a": "m2",
+      "b": "F",
+      "want": {
+        "kind": "commit",
+        "commit": "m1",
+        "candidates": [
+          "m1"
+        ]
+      },
+      "fork": "r"
+    },
+    {
+      "name": "criss-cross",
+      "commits": [
+        {
+          "id": "r",
+          "parents": []
+        },
+        {
+          "id": "a1",
+          "parents": [
+            "r"
+          ]
+        },
+        {
+          "id": "b1",
+          "parents": [
+            "r"
+          ]
+        },
+        {
+          "id": "a2",
+          "parents": [
+            "a1",
+            "b1"
+          ]
+        },
+        {
+          "id": "b2",
+          "parents": [
+            "b1",
+            "a1"
+          ]
+        }
+      ],
+      "a": "a2",
+      "b": "b2",
+      "want": {
+        "kind": "virtual",
+        "candidates": [
+          "a1",
+          "b1"
+        ]
+      },
+      "fork": "r"
+    },
+    {
+      "name": "unrelated",
+      "commits": [
+        {
+          "id": "r",
+          "parents": []
+        },
+        {
+          "id": "s",
+          "parents": []
+        }
+      ],
+      "a": "r",
+      "b": "s",
+      "want": {
+        "kind": "none",
+        "candidates": []
+      },
+      "fork": null
+    }
+  ],
+  "merges": [
+    {
+      "name": "second-merge-lca",
+      "base": {
+        "v": 1,
+        "world": "Altis",
+        "entities": {
+          "u0": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              5,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          },
+          "u1": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              5,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          },
+          "u2": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              5,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          },
+          "u3": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              5,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          },
+          "u4": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              5,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          },
+          "u5": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              5,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          },
+          "u6": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              5,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          },
+          "u7": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              5,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          },
+          "u8": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              5,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          },
+          "u9": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              5,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          }
+        },
+        "connections": [],
+        "mission": {}
+      },
+      "ours": {
+        "v": 1,
+        "world": "Altis",
+        "entities": {
+          "u0": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              7,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          },
+          "u1": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              7,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          },
+          "u2": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              7,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          },
+          "u3": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              7,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          },
+          "u4": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              7,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          },
+          "u5": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              5,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          },
+          "u6": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              5,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          },
+          "u7": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              5,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          },
+          "u8": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              5,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          },
+          "u9": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              5,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          }
+        },
+        "connections": [],
+        "mission": {}
+      },
+      "theirs": {
+        "v": 1,
+        "world": "Altis",
+        "entities": {
+          "u0": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              5,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          },
+          "u1": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              5,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          },
+          "u2": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              5,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          },
+          "u3": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              5,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          },
+          "u4": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              5,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          },
+          "u5": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              9,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          },
+          "u6": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              9,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          },
+          "u7": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              9,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          },
+          "u8": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              9,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          },
+          "u9": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              9,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          }
+        },
+        "connections": [],
+        "mission": {}
+      },
+      "strategy": "fail",
+      "conflicts": []
+    },
+    {
+      "name": "second-merge-forkpoint",
+      "base": {
+        "v": 1,
+        "world": "Altis",
+        "entities": {
+          "u0": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              0,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          },
+          "u1": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              0,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          },
+          "u2": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              0,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          },
+          "u3": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              0,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          },
+          "u4": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              0,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          },
+          "u5": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              0,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          },
+          "u6": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              0,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          },
+          "u7": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              0,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          },
+          "u8": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              0,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          },
+          "u9": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              0,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          }
+        },
+        "connections": [],
+        "mission": {}
+      },
+      "ours": {
+        "v": 1,
+        "world": "Altis",
+        "entities": {
+          "u0": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              7,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          },
+          "u1": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              7,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          },
+          "u2": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              7,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          },
+          "u3": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              7,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          },
+          "u4": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              7,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          },
+          "u5": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              5,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          },
+          "u6": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              5,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          },
+          "u7": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              5,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          },
+          "u8": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              5,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          },
+          "u9": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              5,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          }
+        },
+        "connections": [],
+        "mission": {}
+      },
+      "theirs": {
+        "v": 1,
+        "world": "Altis",
+        "entities": {
+          "u0": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              5,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          },
+          "u1": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              5,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          },
+          "u2": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              5,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          },
+          "u3": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              5,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          },
+          "u4": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              5,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          },
+          "u5": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              9,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          },
+          "u6": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              9,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          },
+          "u7": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              9,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          },
+          "u8": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              9,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          },
+          "u9": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              9,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          }
+        },
+        "connections": [],
+        "mission": {}
+      },
+      "strategy": "fail",
+      "conflicts": [
+        "e:u0:position",
+        "e:u1:position",
+        "e:u2:position",
+        "e:u3:position",
+        "e:u4:position",
+        "e:u5:position",
+        "e:u6:position",
+        "e:u7:position",
+        "e:u8:position",
+        "e:u9:position"
+      ]
+    },
+    {
+      "name": "different-attrs",
+      "base": {
+        "v": 1,
+        "world": "Altis",
+        "entities": {
+          "u": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              0,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {
+              "name": "a"
+            }
+          }
+        },
+        "connections": [],
+        "mission": {}
+      },
+      "ours": {
+        "v": 1,
+        "world": "Altis",
+        "entities": {
+          "u": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              0,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {
+              "name": "b"
+            }
+          }
+        },
+        "connections": [],
+        "mission": {}
+      },
+      "theirs": {
+        "v": 1,
+        "world": "Altis",
+        "entities": {
+          "u": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              0,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {
+              "name": "a",
+              "description": "d"
+            }
+          }
+        },
+        "connections": [],
+        "mission": {}
+      },
+      "strategy": "fail",
+      "conflicts": []
+    },
+    {
+      "name": "same-attr",
+      "base": {
+        "v": 1,
+        "world": "Altis",
+        "entities": {
+          "u": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              0,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {
+              "name": "a"
+            }
+          }
+        },
+        "connections": [],
+        "mission": {}
+      },
+      "ours": {
+        "v": 1,
+        "world": "Altis",
+        "entities": {
+          "u": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              0,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {
+              "name": "b"
+            }
+          }
+        },
+        "connections": [],
+        "mission": {}
+      },
+      "theirs": {
+        "v": 1,
+        "world": "Altis",
+        "entities": {
+          "u": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              0,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {
+              "name": "c"
+            }
+          }
+        },
+        "connections": [],
+        "mission": {}
+      },
+      "strategy": "fail",
+      "conflicts": [
+        "e:u:a:name"
+      ]
+    },
+    {
+      "name": "move-vs-rename",
+      "base": {
+        "v": 1,
+        "world": "Altis",
+        "entities": {
+          "u": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              0,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {
+              "name": "a"
+            }
+          }
+        },
+        "connections": [],
+        "mission": {}
+      },
+      "ours": {
+        "v": 1,
+        "world": "Altis",
+        "entities": {
+          "u": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              3,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {
+              "name": "a"
+            }
+          }
+        },
+        "connections": [],
+        "mission": {}
+      },
+      "theirs": {
+        "v": 1,
+        "world": "Altis",
+        "entities": {
+          "u": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              0,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {
+              "name": "z"
+            }
+          }
+        },
+        "connections": [],
+        "mission": {}
+      },
+      "strategy": "fail",
+      "conflicts": []
+    },
+    {
+      "name": "delete-modify",
+      "base": {
+        "v": 1,
+        "world": "Altis",
+        "entities": {
+          "u": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              0,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          }
+        },
+        "connections": [],
+        "mission": {}
+      },
+      "ours": {
+        "v": 1,
+        "world": "Altis",
+        "entities": {},
+        "connections": [],
+        "mission": {}
+      },
+      "theirs": {
+        "v": 1,
+        "world": "Altis",
+        "entities": {
+          "u": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              4,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          }
+        },
+        "connections": [],
+        "mission": {}
+      },
+      "strategy": "fail",
+      "conflicts": [
+        "e:u"
+      ]
+    },
+    {
+      "name": "delete-unchanged",
+      "base": {
+        "v": 1,
+        "world": "Altis",
+        "entities": {
+          "u": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              0,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          }
+        },
+        "connections": [],
+        "mission": {}
+      },
+      "ours": {
+        "v": 1,
+        "world": "Altis",
+        "entities": {},
+        "connections": [],
+        "mission": {}
+      },
+      "theirs": {
+        "v": 1,
+        "world": "Altis",
+        "entities": {
+          "u": {
+            "kind": "Object",
+            "class": "B_Soldier_F",
+            "position": [
+              0,
+              10,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "attrs": {}
+          }
+        },
+        "connections": [],
+        "mission": {}
+      },
+      "strategy": "fail",
+      "conflicts": []
+    },
+    {
+      "name": "mission-key",
+      "base": {
+        "v": 1,
+        "world": "Altis",
+        "entities": {},
+        "connections": [],
+        "mission": {
+          "Intel.fog": 0
+        }
+      },
+      "ours": {
+        "v": 1,
+        "world": "Altis",
+        "entities": {},
+        "connections": [],
+        "mission": {
+          "Intel.fog": 0.2
+        }
+      },
+      "theirs": {
+        "v": 1,
+        "world": "Altis",
+        "entities": {},
+        "connections": [],
+        "mission": {
+          "Intel.fog": 0.5
+        }
+      },
+      "strategy": "fail",
+      "conflicts": [
+        "m:Intel.fog"
+      ]
+    }
+  ]
+}

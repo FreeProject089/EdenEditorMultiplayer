@@ -2,34 +2,48 @@
 // sends must be accepted by the server, and every kind it handles must be one the
 // server sends. The server replies with lobby.* but accepts session.*, which looks
 // right in review and fails silently in game. Run: node tools/check_protocol_kinds.cjs
+// from the repository root (every path below is relative to the working directory).
+// tools/check.bat runs it.
 
 const fs = require('fs');
 const path = require('path');
 
 const fnDir = path.join('addon', 'functions');
 const sqfFiles = fs.readdirSync(fnDir).filter((f) => f.endsWith('.sqf'));
-const sqf = sqfFiles.map((f) => [f, fs.readFileSync(path.join(fnDir, f), 'utf8')]);
+const atDir = path.join(fnDir, 'at');
+const sqf = sqfFiles.map((f) => [f, fs.readFileSync(path.join(fnDir, f), 'utf8')])
+  .concat(fs.readdirSync(atDir).filter((f) => f.endsWith('.sqf')).map((f) => [f, fs.readFileSync(path.join(atDir, f), 'utf8')]));
 
-const server = fs.readFileSync(path.join('server', 'src', 'server.ts'), 'utf8');
+// The Rust server's sources, without their unit tests (a test builds client frames too).
+const rsDir = path.join('server-rs', 'src');
+const rsText = (f) => { const t = fs.readFileSync(path.join(rsDir, f), 'utf8'); const i = t.indexOf('#[cfg(test)]'); return i < 0 ? t : t.slice(0, i); };
+const rsFiles = fs.readdirSync(rsDir).filter((f) => f.endsWith('.rs'));
+const server = rsFiles.map(rsText).join('\n');
 
-// Accepted: the whitelist validateEnvelope checks (CLIENT_KINDS), not the `case`
-// arms of the switch in server.ts: an arm missing from the whitelist never runs.
-const protocolSrc = fs.readFileSync(path.join('server', 'src', 'protocol.ts'), 'utf8');
-const kindBlock = protocolSrc.match(/CLIENT_KINDS\s*:\s*Set<string>\s*=\s*new Set\(\[([\s\S]*?)\]\)/);
+// Accepted: the whitelist the envelope check reads (CLIENT_KINDS in protocol.rs), not the match arms of the
+// dispatcher: an arm missing from the whitelist never runs.
+const kindBlock = rsText('protocol.rs').match(/pub const CLIENT_KINDS: &\[&str\] = &\[([\s\S]*?)\];/);
 if (!kindBlock) {
-  console.error('server/src/protocol.ts: CLIENT_KINDS not found -> cannot check kinds');
+  console.error('server-rs/src/protocol.rs: CLIENT_KINDS not found -> cannot check kinds');
   process.exit(1);
 }
 const accepted = new Set();
-for (const m of kindBlock[1].matchAll(/'([a-z]+\.[a-z.]+)'/g)) accepted.add(m[1]);
+for (const m of kindBlock[1].matchAll(/"([a-z]+\.[a-z.]+)"/g)) accepted.add(m[1]);
 
-// Switch arms, for the reachability report below.
+// Dispatcher arms (handlers.rs: `"a.b" | "c.d" =>`), for the reachability report below.
 const switchArms = new Set();
-for (const m of server.matchAll(/case\s+'([a-z]+\.[a-z.]+)'\s*:/g)) switchArms.add(m[1]);
+for (const line of rsText('handlers.rs').split('\n')) {
+  if (!/^\s*"[a-z]+\.[a-z.]+"(\s*\|\s*"[a-z]+\.[a-z.]+")*\s*=>/.test(line)) continue;
+  for (const m of line.matchAll(/"([a-z]+\.[a-z.]+)"/g)) switchArms.add(m[1]);
+}
 
-// Sent: every literal kind the server puts in an outgoing frame.
+// Sent: every literal kind the server puts in an outgoing frame: obj("x.y") and .with("kind", "x.y").
 const sent = new Set();
-for (const m of server.matchAll(/kind:\s*'([a-z]+\.[a-z.]+)'/g)) sent.add(m[1]);
+for (const m of server.matchAll(/\bobj\("([a-z]+\.[a-z.]+)"\)/g)) sent.add(m[1]);
+for (const m of server.matchAll(/\.with\("kind", "([a-z]+\.[a-z.]+)"\)/g)) sent.add(m[1]);
+// The import answers go out through one helper that takes the kind as its second argument
+// (imports.rs: import_answer(pid, "session.import.ack", ...)).
+for (const m of server.matchAll(/\bimport_answer\(\s*\w+\s*,\s*"([a-z]+\.[a-z.]+)"/g)) sent.add(m[1]);
 
 let bad = 0;
 
@@ -37,7 +51,7 @@ let bad = 0;
 // never run. Reported as a warning, not fatal.
 const deadArms = [...switchArms].filter((k) => !accepted.has(k)).sort();
 for (const k of deadArms) {
-  console.warn(`DEAD BRANCH: server.ts has "case '${k}'" but CLIENT_KINDS does not list it -> validateEnvelope answers unknown-kind, so this arm can never run`);
+  console.warn(`DEAD BRANCH: handlers.rs has an arm for "${k}" but CLIENT_KINDS does not list it -> the envelope check answers unknown-kind, so this arm can never run`);
 }
 
 // (1) outbound. `["kind", "x.y"]` and `"kind":"x.y"`.

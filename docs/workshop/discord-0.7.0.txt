@@ -1,0 +1,13 @@
+**EEM 0.7.0 is out**
+New Eden panel (Session, Work, People), and a new server and app in the download with nothing else to install. You decide who comes in: host in **Public** or **Private**, lock a session, or let in listed people only with one-time invites. A kick now holds (new join code, 24 h out), and a friend can manage your session with a 12-hour pass instead of the admin key. Export a whole session to one file and import it back, from the panel or the app. Far fewer changes per placed unit, big Deformer states now decode, and 3den Enhanced, MP Object Scaler, Deformer and CBA settings sync. Other addons go in from a folder or a zip. The app also runs on Linux (hosting only for now), with the server and a Docker image.
+Update everyone together, start Arma without BattlEye.
+Notes: <https://edeneditor-multiplayer.netlify.app/docs/releases/v0.7.0/>
+Workshop: <https://steamcommunity.com/sharedfiles/filedetails/?id=3848662766>
+A problem? Post the report zip here first, then in the Steam bug discussion <https://steamcommunity.com/workshop/filedetails/discussion/3848662766/570430548526364304/>, or open a GitHub issue <https://github.com/FreeProject089/EdenEditorMultiplayer/issues>.
+
+**EEM 0.7.0 est sortie**
+Nouveau panneau Eden (Session, Travail, Membres), et un nouveau serveur et une nouvelle appli dans le téléchargement, rien d'autre à installer. Vous choisissez qui entre : hébergez en **Publique** ou **Privée**, verrouillez une session, ou n'acceptez que les personnes de la liste, avec des invitations à usage unique. Une expulsion tient enfin (nouveau code, 24 h dehors), et un ami peut gérer votre session avec un passe de 12 heures plutôt qu'avec la clé admin. Exportez une session entière dans un fichier et réimportez-la, depuis le panneau ou l'appli. Bien moins de changements par unité posée, les gros états Deformer se décodent, et les réglages de 3den Enhanced, MP Object Scaler, Deformer et CBA se synchronisent. Les autres addons s'ajoutent depuis un dossier ou un zip. L'appli tourne aussi sous Linux (hébergement seulement pour l'instant), avec le serveur et une image Docker.
+Mettez tout le monde à jour, lancez Arma sans BattlEye.
+Notes : <https://edeneditor-multiplayer.netlify.app/docs/fr/releases/v0.7.0/>
+Workshop : <https://steamcommunity.com/sharedfiles/filedetails/?id=3848662766>
+Un problème ? Postez le zip du rapport ici d'abord, puis dans la discussion des bugs Steam <https://steamcommunity.com/workshop/filedetails/discussion/3848662766/570430548526364304/>, sinon ouvrez une issue GitHub <https://github.com/FreeProject089/EdenEditorMultiplayer/issues>.

@@ -1,5 +1,5 @@
     // Tell the user their change lost a conflict ("your change to X was overridden by Y").
-    //   [_m] call EEM_fnc_onOverridden       from op.overridden
+    //   [msg] call EEM_fnc_onOverridden  ->  false when throttled or no entityId       from op.overridden
     // No state repair: the winning op arrives as an ordinary op.broadcast.
     // One toast per entity per 3 s.
     params [["_m", createHashMap, [createHashMap]]];

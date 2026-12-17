@@ -18,7 +18,7 @@
 //
 // Protocol use is v:1 only (session.join, op.submit, presence.update, live.update K7): nothing here
 // is a new frame. Presence is capped at 4 Hz, as the contract (K3) says.
-import type { Op, WsMessage } from '../../server/src/types.ts';
+import type { Op, WsMessage } from '../lib/types.ts';
 const http = require('node:http');
 const { randomBytes } = require('node:crypto');
 const { WsClient, makeOp } = require('../helpers.ts');
@@ -36,6 +36,8 @@ interface PeerOptions {
   center?: [number, number, number];
   stepMs?: number;
   durationMs?: number;
+  /** Run exactly this many cycles, then stop (tests); durationMs is ignored when set. */
+  cycles?: number;
   waitMs?: number;
   /** Length of the scripted live drag (K7), ms. Default 3000. */
   dragMs?: number;
@@ -291,7 +293,10 @@ function startPeer(o: PeerOptions): { done: Promise<PeerSummary>; stop(): void; 
       stopNow = (): void => { stopped = true; resolve(); };
       (async (): Promise<void> => {
         let n = 0;
-        while (!stopped && Date.now() < endAt) { await cycle(n); n += 1; }
+        // A cycle count, not a 1 ms duration, for "one cycle": endAt is taken after the join, so a
+        // clock tick before the first check ran no cycle at all (every count 0 under load).
+        const more = (): boolean => (o.cycles ? n < o.cycles : Date.now() < endAt);
+        while (!stopped && more()) { await cycle(n); n += 1; }
         resolve();
       })().catch((e) => { summary.errors.push(String(e)); resolve(); });
     });

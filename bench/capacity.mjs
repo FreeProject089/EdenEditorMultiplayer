@@ -9,8 +9,9 @@
 //   node bench/capacity.mjs --out bench/results/capacity.json
 //
 // Three processes/threads families, so no one measures itself:
-//   - the SERVER runs in its own child process (the real createServer), and
-//     reports its own CPU, RSS and event-loop delay on request;
+//   - the SERVER is the Rust binary (EEM_SERVER_BIN, else server-rs/target/release/eem-server), run by a small
+//     Node process that reports the binary's CPU and RSS on request, read from the OS. The Rust server has no
+//     event loop to lag, so the lag columns read 0 (the old Node server reported its own event-loop delay);
 //   - the CLIENTS run in worker threads, driving real WebSockets with the real
 //     v:1 protocol (session.join, op.submit, presence.update, live.update);
 //   - this main thread only orchestrates and prints.
@@ -24,8 +25,7 @@
 // plus a burst of 10 ops every ~20 s, and a 1.5 s drag (live.update at 10 Hz)
 // every ~6 s.
 //
-// A step FAILS (and the ramp stops) when broadcast p95 > 250 ms, server
-// event-loop lag p99 > 100 ms, or any error appears (error frame, refused join,
+// A step FAILS (and the ramp stops) when broadcast p95 > 250 ms, or any error appears (error frame, refused join,
 // socket closed). If the client workers themselves saturate (tick drift p99 >
 // 60 ms) the step is flagged "client-saturated" and the ramp stops: that number
 // would be about the benchmark, not the server.
@@ -33,9 +33,8 @@ import path from 'node:path';
 import os from 'node:os';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
-import { fork } from 'node:child_process';
+import { fork, spawn, execFileSync } from 'node:child_process';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
-import { monitorEventLoopDelay } from 'node:perf_hooks';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
@@ -48,23 +47,43 @@ const HB = 4000; // histogram buckets of 0.5 ms (0..2000 ms), last one = overflo
 
 // ----------------------------------------------------------------- server role
 if (process.argv.includes('--role-server')) {
-  process.env.EEM_LOG_LEVEL = 'warn';
-  const { createServer } = require(path.join(ROOT, 'server', 'src', 'server.ts'));
   const dataDir = process.argv[process.argv.indexOf('--role-server') + 1];
-  const { httpServer } = createServer({ dataDir });
-  const h = monitorEventLoopDelay({ resolution: 5 });
-  h.enable();
-  httpServer.listen(0, '127.0.0.1', () => process.send({ ready: true, port: httpServer.address().port }));
-  process.on('message', (m) => {
-    if (m.cmd === 'sample') {
-      const cpu = process.cpuUsage();
-      process.send({
-        sample: m.id, t: process.hrtime.bigint().toString(),
-        cpuUs: cpu.user + cpu.system, rss: process.memoryUsage().rss,
-        lag: { p50: h.percentile(50) / 1e6, p99: h.percentile(99) / 1e6, max: h.max / 1e6 }
+  const bin = process.env.EEM_SERVER_BIN || path.join(ROOT, 'server-rs', 'target', 'release', 'eem-server' + (process.platform === 'win32' ? '.exe' : ''));
+  if (!fs.existsSync(bin)) { console.error('capacity: no server binary at ' + bin + ' (cargo build --release in server-rs, or EEM_SERVER_BIN)'); process.exit(2); }
+  const net = require('node:net');
+  const probe = net.createServer().listen(0, '127.0.0.1', () => {
+    const port = probe.address().port;
+    probe.close(() => {
+      const home = fs.mkdtempSync(path.join(os.tmpdir(), 'eem-cap-home-'));
+      const srv = spawn(bin, ['--port', String(port), '--data', dataDir, '--dedicated'], { env: { ...process.env, EEM_HOME: home }, stdio: ['ignore', 'inherit', 'inherit'] });
+      srv.on('exit', (c) => process.exit(c === null ? 1 : c));
+      const ready = () => require('node:http').get({ host: '127.0.0.1', port, path: '/v1/health' }, (r) => { r.resume(); if (r.statusCode === 200) process.send({ ready: true, port }); else setTimeout(ready, 100); })
+        .on('error', () => setTimeout(ready, 100));
+      ready();
+      // CPU (user + system, microseconds) and resident memory of the server process, from the OS.
+      const usage = () => {
+        try {
+          if (process.platform === 'linux') {
+            const st = fs.readFileSync(`/proc/${srv.pid}/stat`, 'utf8').split(') ')[1].split(' ');
+            const tick = 100; // USER_HZ on every Linux the CI runs
+            return { cpuUs: (Number(st[11]) + Number(st[12])) * 1e6 / tick, rss: Number(st[21]) * 4096 };
+          }
+          if (process.platform === 'win32') {
+            const out = execFileSync('powershell', ['-NoProfile', '-Command', `$p = Get-Process -Id ${srv.pid}; "$($p.TotalProcessorTime.TotalMilliseconds) $($p.WorkingSet64)"`], { encoding: 'utf8' }).trim().split(/\s+/);
+            return { cpuUs: Number(out[0]) * 1000, rss: Number(out[1]) };
+          }
+          const out = execFileSync('ps', ['-o', 'time=,rss=', '-p', String(srv.pid)], { encoding: 'utf8' }).trim().split(/\s+/);
+          const t = out[0].split(/[:.-]/).map(Number);
+          return { cpuUs: (t.length >= 3 ? t[t.length - 3] * 60 + t[t.length - 2] + t[t.length - 1] / 100 : 0) * 1e6, rss: Number(out[1]) * 1024 };
+        } catch (_) { return { cpuUs: 0, rss: 0 }; }
+      };
+      process.on('message', (m) => {
+        if (m.cmd === 'sample') {
+          const u = usage();
+          process.send({ sample: m.id, t: process.hrtime.bigint().toString(), cpuUs: u.cpuUs, rss: u.rss, lag: { p50: 0, p99: 0, max: 0 } });
+        } else if (m.cmd === 'exit') { srv.kill(); process.exit(0); }
       });
-      h.reset();
-    } else if (m.cmd === 'exit') process.exit(0);
+    });
   });
 } else if (!isMainThread) {
   runWorker();
@@ -280,8 +299,8 @@ const capOf = (shape) => (shape === 'A' ? 256 : shape === 'B' ? 6 : 32);
 async function runShape(shape, steps, o) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'eem-cap-'));
   const profDir = arg('--prof', null);
+  if (profDir) console.log('capacity: --prof profiled the Node server; the Rust server is profiled with the OS tools (perf, WPR)');
   const child = fork(__file, ['--role-server', dataDir], {
-    execArgv: profDir ? ['--cpu-prof', '--cpu-prof-dir', path.resolve(profDir)] : [],
     env: { ...process.env, EEM_MAX_CONN: '20000', EEM_MAX_CONN_IP: '20000', EEM_MAX_SESSIONS: '5000', EEM_LOG_LEVEL: 'warn' }, stdio: ['ignore', 'inherit', 'inherit', 'ipc']
   });
   const waiters = new Map();

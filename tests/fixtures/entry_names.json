@@ -1,0 +1,289 @@
+{
+ "about": "Zip entry names and whether an archive reader may write them (true) or must refuse them as unsafe-name (false). One source for the extension's zip reader (extension/addons_selftest.py, through the addons.nameCheck test hook) and the app's (eem-common/src/names.rs). The rule: at most 1024 bytes, not absolute, one trailing '/' for a folder; every segment not empty, not . or .., at most 255 bytes, no trailing dot or space, no character below 0x20, no DEL, none of < > : \" | ? * \\, and not a Windows device name (CON PRN AUX NUL, COM0-9, LPT0-9, the superscript digits, CONIN$ CONOUT$ CLOCK$) alone or before a '.', spaces before the dot included. Two entries that are the same path once case is folded are refused too (tested with whole zips, not here). No row holds a NUL byte: a C string argument cannot carry one.",
+ "cases": [
+  {
+   "name": "addons/eem.pbo",
+   "ok": true
+  },
+  {
+   "name": "@EEM/addons/eem.pbo",
+   "ok": true
+  },
+  {
+   "name": "@EEM/",
+   "ok": true
+  },
+  {
+   "name": "mod.cpp",
+   "ok": true
+  },
+  {
+   "name": "a.b.c/d e/f-g_h.txt",
+   "ok": true
+  },
+  {
+   "name": "Opération/fichier.txt",
+   "ok": true
+  },
+  {
+   "name": "consoles/x",
+   "ok": true
+  },
+  {
+   "name": "COM10.txt",
+   "ok": true
+  },
+  {
+   "name": "LPT",
+   "ok": true
+  },
+  {
+   "name": "nul_file",
+   "ok": true
+  },
+  {
+   "name": "comX.sqf",
+   "ok": true
+  },
+  {
+   "name": "console.sqf",
+   "ok": true
+  },
+  {
+   "name": "nulls.sqf",
+   "ok": true
+  },
+  {
+   "name": "computer.sqf",
+   "ok": true
+  },
+  {
+   "name": "lpt.txt",
+   "ok": true
+  },
+  {
+   "name": ".hidden/x",
+   "ok": true
+  },
+  {
+   "name": "a/.b",
+   "ok": true
+  },
+  {
+   "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "ok": true
+  },
+  {
+   "name": "@Mod/addons/x.pbo.bisign",
+   "ok": true
+  },
+  {
+   "name": "\u540d\u524d/\u30d5\u30a1\u30a4\u30eb.txt",
+   "ok": true
+  },
+  {
+   "name": "a'b",
+   "ok": true
+  },
+  {
+   "name": "a;b",
+   "ok": true
+  },
+  {
+   "name": "a&b",
+   "ok": true
+  },
+  {
+   "name": "a%b",
+   "ok": true
+  },
+  {
+   "name": "@X/NUL",
+   "ok": false
+  },
+  {
+   "name": "nul",
+   "ok": false
+  },
+  {
+   "name": "NUL.txt",
+   "ok": false
+  },
+  {
+   "name": "con",
+   "ok": false
+  },
+  {
+   "name": "Con.tar.gz",
+   "ok": false
+  },
+  {
+   "name": "aux/x",
+   "ok": false
+  },
+  {
+   "name": "PRN",
+   "ok": false
+  },
+  {
+   "name": "COM1",
+   "ok": false
+  },
+  {
+   "name": "com0.log",
+   "ok": false
+  },
+  {
+   "name": "COM0",
+   "ok": false
+  },
+  {
+   "name": "lpt0.txt",
+   "ok": false
+  },
+  {
+   "name": "LPT9",
+   "ok": false
+  },
+  {
+   "name": "LPT¹",
+   "ok": false
+  },
+  {
+   "name": "COM².txt",
+   "ok": false
+  },
+  {
+   "name": "com³",
+   "ok": false
+  },
+  {
+   "name": "CONIN$",
+   "ok": false
+  },
+  {
+   "name": "conout$.x",
+   "ok": false
+  },
+  {
+   "name": "CLOCK$",
+   "ok": false
+  },
+  {
+   "name": "NUL .txt",
+   "ok": false
+  },
+  {
+   "name": "con  .sqf",
+   "ok": false
+  },
+  {
+   "name": "a.",
+   "ok": false
+  },
+  {
+   "name": "a/b.",
+   "ok": false
+  },
+  {
+   "name": "a ",
+   "ok": false
+  },
+  {
+   "name": "dir /x",
+   "ok": false
+  },
+  {
+   "name": "a\u0001b",
+   "ok": false
+  },
+  {
+   "name": "a\tb",
+   "ok": false
+  },
+  {
+   "name": "a\u001fb",
+   "ok": false
+  },
+  {
+   "name": "ab",
+   "ok": false
+  },
+  {
+   "name": "a<b",
+   "ok": false
+  },
+  {
+   "name": "a>b",
+   "ok": false
+  },
+  {
+   "name": "a:b",
+   "ok": false
+  },
+  {
+   "name": "C:/x",
+   "ok": false
+  },
+  {
+   "name": "a\"b",
+   "ok": false
+  },
+  {
+   "name": "a|b",
+   "ok": false
+  },
+  {
+   "name": "a?b",
+   "ok": false
+  },
+  {
+   "name": "a*b",
+   "ok": false
+  },
+  {
+   "name": "a\\b",
+   "ok": false
+  },
+  {
+   "name": "/abs",
+   "ok": false
+  },
+  {
+   "name": "../x",
+   "ok": false
+  },
+  {
+   "name": "a/../../x",
+   "ok": false
+  },
+  {
+   "name": "a//b",
+   "ok": false
+  },
+  {
+   "name": "./a",
+   "ok": false
+  },
+  {
+   "name": "..",
+   "ok": false
+  },
+  {
+   "name": ".",
+   "ok": false
+  },
+  {
+   "name": "",
+   "ok": false
+  },
+  {
+   "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "ok": false
+  },
+  {
+   "name": "a/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/c",
+   "ok": false
+  }
+ ]
+}

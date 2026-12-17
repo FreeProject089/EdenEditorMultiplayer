@@ -1,16 +1,33 @@
     // Applies a remote mission attribute change.
+    //   [payload] call EEM_fnc_applyMissionAttr      payload = {section, key, value}
     params ["_payload"];
-    // Binary form: section set3DENMissionAttribute [class, value] (AGENTS.md §4.6).
+    // Binary form: section set3DENMissionAttribute [class, value] (AGENTS.md §4.6). Swap the two
+    // sides and the engine accepts it, writes nothing and says nothing; the attribute just keeps
+    // its default and you go looking for a sync bug that is not there.
     private _section = _payload getOrDefault ["section", "Scenario"];
     private _key = _payload getOrDefault ["key", nil];
     private _val = _payload getOrDefault ["value", nil];
     if (isNil "_key" || {isNil "_val"} || {!(_section isEqualType "")}) exitWith {
-        diag_log "[EEM] applyMissionAttr SKIP (payload lacks a usable section/key/value)";
+        ["warn", "apply", "mission attribute skipped", ["why", "payload lacks a usable section/key/value"]] call EEM_fnc_log;
     };
+    // A mod's own state carried by a compatibility bridge (fn_compatBridge), not an Eden attribute.
+    if (_section == "EEMCompat") exitWith { ["recv", _key, _val] call EEM_fnc_compatBridge; };
+    private _diag = missionNamespace getVariable ["EEM_compatDiag", false];
     if (!([_key, _val, _section] call EEM_fnc_attrAllowed)) exitWith {
-        diag_log text format ["[EEM] applyMissionAttr REFUSED section=%1 key=%2", _section, _key];
+        ["warn", "apply", "mission attribute refused", ["section", _section, "attr", _key, "why", "allowlist or code gate"]] call EEM_fnc_log;
+        if (_diag) then { diag_log text format ["[EEM] compatDiag REFUSED kind=Mission key=%1.%2 (allowlist or code gate)", _section, _key]; };
+        ["refused", "mission", "Mission", "", format ["%1.%2", _section, _key], (["remote_rule", "remote_code_off"] select ([format ["%1", _key], format ["%1", _section]] call EEM_fnc_isCodeKey)), ""] call EEM_fnc_unsyncedRemote;
+    };
+    private _why = ["Mission", (_section + "." + _key), _val] call EEM_fnc_compatRule;
+    if (_why != "") exitWith {
+        ["warn", "apply", "mission attribute refused", ["section", _section, "attr", _key, "why", _why]] call EEM_fnc_log;
+        if (_diag) then { diag_log text format ["[EEM] compatDiag REFUSED kind=Mission key=%1.%2 (%3)", _section, _key, _why]; };
+        ["refused", "mission", "Mission", "", format ["%1.%2", _section, _key], (["remote_rule", "remote_code_off"] select (((_why find "allow init") >= 0) || {(_why find "<execute") >= 0})), ""] call EEM_fnc_unsyncedRemote;
     };
     _section set3DENMissionAttribute [_key, _val];
+    ["applied", "mission", format ["%1.%2", _section, _key]] call EEM_fnc_unsyncedRemote;
+    // Environment values are only stored by the write: show them in this view too.
+    if (_section == "Intel") then { [_key, _val] call EEM_fnc_envPreview; };
     // Re-read into the mission baseline (the engine may normalise the value) so
     // captureMission does not echo the remote write.
     if (missionNamespace getVariable ["EEM_missionReady", false]) then {
@@ -21,3 +38,5 @@
         _mb set [_mk, [_section, _key, _rv]];
         missionNamespace setVariable ["EEM_missionBaseline", _mb];
     };
+    if (_diag) then { diag_log text format ["[EEM] compatDiag APPLIED kind=Mission key=%1.%2", _section, _key]; };
+    ["Mission", (_section + "." + _key), objNull, _val] call EEM_fnc_compatRefresh;

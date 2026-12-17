@@ -9,6 +9,7 @@
     [] spawn {
         while { missionNamespace getVariable ["EEM_running", false] } do {
             uiSleep 20;
+            // isNil with code: runs the tick unscheduled, in one piece. Not a test.
             isNil { [] call EEM_fnc_autoSaveTick; };
         };
     };

@@ -1,5 +1,5 @@
     // One argument of a panel action, type-checked against its default.
-    //   [args, key, default, raw?] call EEM_fnc_actArg
+    //   [args, key, default, raw?] call EEM_fnc_actArg  ->  the value, or default if absent or mistyped
     // The page is not trusted: a wrongly typed argument becomes the default instead
     // of reaching a command that would throw. Strings are stripped of control
     // characters, trimmed and capped at 128, unless raw (passwords: kept as typed,

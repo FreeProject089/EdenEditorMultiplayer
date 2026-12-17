@@ -3,7 +3,7 @@
 //
 //   node tools/gen_texture.cjs
 //
-// Writes theme/texture/contours-table.svg (dark chart table) and
+// Writes assets/texture/contours-table.svg (dark chart table) and
 // contours-paper.svg (printed sheet). tools/gen_theme.cjs reads those files and
 // emits them as --tex-table / --tex-paper (data URIs). Build time only.
 //
@@ -20,7 +20,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const ROOT = path.resolve(__dirname, '..');
-const OUT_DIR = path.join(ROOT, 'theme', 'texture');
+const OUT_DIR = path.join(ROOT, 'assets', 'texture');
 
 const N = 48;          // samples per tile edge; one cell = TILE / N px
 const TILE = 576;      // viewBox edge in px
@@ -140,6 +140,7 @@ function chain(segs) {
   return lines;
 }
 
+/** Ramer-Douglas-Peucker: drop the points within eps (in cells) of the chord. Keeps the file small. */
 function simplify(pts, eps) {
   if (pts.length < 3) return pts;
   const a = pts[0];

@@ -6,11 +6,12 @@
     uiNamespace setVariable ["EEM_mmNote", ""];
     uiNamespace setVariable ["EEM_mmSig", ""];
     missionNamespace setVariable ["EEM_mmQueriedAt", -100];
-    // Terrains: CfgWorldList is what the game's own terrain picker lists.
+    // Terrains: CfgWorldList is what the game's own terrain picker lists. Nothing is preselected
+    // unless this profile chose a terrain before: hosting or opening Eden needs an explicit choice.
     private _lb = _d displayCtrl 313992;
     private _want = profileNamespace getVariable ["EEM_edenStartWorld", ""];
     if (!(_want isEqualType "")) then { _want = ""; };
-    private _pick = 0;
+    private _pick = -1;
     private _k = 0;
     private _name = "";
     private _desc = "";
@@ -26,9 +27,10 @@
             if ((toLower _name) isEqualTo (toLower _want)) then { _pick = _k; };
         };
     } forEach ("true" configClasses (configFile >> "CfgWorldList"));
-    if ((lbSize _lb) > 0) then { _lb lbSetCurSel _pick; };
+    if (_pick >= 0) then { _lb lbSetCurSel _pick; };
     diag_log text format ["[EEM] mainScreenLoad: %1 terrain(s), preselected %2", lbSize _lb, _want];
     [_d] call EEM_fnc_mainStart;
+    [] spawn { uiSleep 0.3; ["main"] call EEM_fnc_setupMaybe; ["maybe", "main"] call EEM_fnc_licenceNotice; };
     [_d] spawn {
         params ["_disp"];
         while { !isNull _disp } do {

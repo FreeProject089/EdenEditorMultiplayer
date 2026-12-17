@@ -1,5 +1,6 @@
     // The main-menu screen closed: drop the listen connection mainStart opened. Nobody polls it
     // any more, and Eden opens its own connection from init3DEN.
+    //   [] call EEM_fnc_mainStop  ->  true when a connection was closed
     if (is3DEN) exitWith { false };
     if (!(missionNamespace getVariable ["EEM_connected", false])) exitWith { diag_log "[EEM] mainStop: no listen connection to close"; false };
     "EEM" callExtension ["disconnect", []];

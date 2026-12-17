@@ -5,6 +5,12 @@
     // One toast per entity per 3 s, since a drag is many ops.
     params [["_m", createHashMap, [createHashMap]]];
     private _uuid = _m getOrDefault ["entityId", ""];
+    // A server limit, not a lock (0.7.0): the server is full, or this connection sends too fast.
+    // Said as such (fn_serverLimit), never as "locked by ?".
+    if ((_m getOrDefault ["code", ""]) in ["storage-full", "rate-limited"]) exitWith {
+        [_m getOrDefault ["code", ""], _m getOrDefault ["kind", ""]] call EEM_fnc_serverLimit;
+        false
+    };
     // code-disabled is not a lock: the host has code sync off. Warn now and then, and do not
     // heal the entity back, since the code stays local.
     if ((_m getOrDefault ["code", ""]) isEqualTo "code-disabled") exitWith {

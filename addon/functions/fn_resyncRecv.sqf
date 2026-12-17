@@ -1,5 +1,5 @@
     // Store an arriving sync.full.state for drainInbox to apply unscheduled.
-    //   [msg] call EEM_fnc_resyncRecv
+    //   [msg] call EEM_fnc_resyncRecv  ->  true if stored
     // A state this client did not request is ignored, so a late duplicate cannot rebuild
     // the mission.
     params [["_m", createHashMap, [createHashMap]]];

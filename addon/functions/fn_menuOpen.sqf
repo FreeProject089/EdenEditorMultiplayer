@@ -5,9 +5,9 @@
     params [["_view", "status", [""]], ["_action", "", [""]]];
     private _tab = 0;
     if (_view == "people") then { _tab = 1; };
-    if (_view in ["git"]) then { _tab = 2; };
-    if (_view in ["activity", "snapshots"]) then { _tab = 3; };
-    if (_view in ["you", "docs", "about", "content"]) then { _tab = 4; };
+    if (_view in ["git", "activity", "snapshots"]) then { _tab = 2; };
+    if (_view in ["docs", "about", "content"]) then { _tab = 3; };
+    if (_view == "you") then { _tab = 4; };
     [true] call EEM_fnc_dockShow;
     [_tab] call EEM_fnc_dockTab;
     diag_log text format ["[EEM] menuOpen: view=%1 action=%2 -> dock page %3", _view, _action, _tab];

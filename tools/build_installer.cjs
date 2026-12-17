@@ -18,6 +18,8 @@ const { spawnSync } = require('node:child_process');
 const tools = require('./lib/tools.cjs');
 const legal = require('./lib/legal.cjs');
 const biEnv = require('./lib/bi_env.cjs');
+const rb = require('./lib/rust_bins.cjs');
+const ship = require('./lib/ship_filter.cjs');
 
 const root = path.resolve(__dirname, '..');
 const args = process.argv.slice(2);
@@ -37,7 +39,7 @@ function engine() {
   const bpkg = process.env.BPKG || path.join(rel, 'bpkg.exe');
   const inst = process.env.BETTERINSTALLER_EXE || path.join(rel, 'betterinstaller.exe');
   // The exe icon is compiled INTO the engine (BI_ICON), so a cached engine only counts if it was built with this icon.
-  const icon = path.join(root, 'installer', 'eem.ico');
+  const icon = path.join(root, 'assets', 'icon', 'eem.ico');
   const iconSha = require('node:crypto').createHash('sha256').update(fs.readFileSync(icon)).digest('hex');
   const stamp = path.join(rel, '.eem-icon');
   const stamped = fs.existsSync(stamp) && fs.readFileSync(stamp, 'utf8').trim() === iconSha;
@@ -69,28 +71,27 @@ function copyDir(src, dst) {
   fs.mkdirSync(dst, { recursive: true });
   for (const e of fs.readdirSync(src, { withFileTypes: true })) {
     const s = path.join(src, e.name), d = path.join(dst, e.name);
-    if (e.isDirectory()) copyDir(s, d); else fs.copyFileSync(s, d);
+    if (e.isDirectory()) copyDir(s, d); else if (ship.ok(e.name)) fs.copyFileSync(s, d);
   }
 }
 
 function main() {
+  // The app folder: the staged install tree of tools/build_all.cjs, else dist/rust/windows (tools/build_rust.cjs).
   const stageApp = path.resolve(argOf('--stage') || path.join(dist, '.stage'), 'app');
-  const exe = fs.existsSync(path.join(stageApp, 'EEM.exe')) ? path.join(stageApp, 'EEM.exe') : path.join(dist, 'EEM-win-x64.exe');
-  if (!fs.existsSync(exe)) fail('no EEM.exe: build the Windows executables first (tools/build_all.cjs)');
-  const modSrc = path.join(root, 'build', '@EEM');
+  const appDir = rb.checkApp(stageApp).length === 0 ? stageApp : path.join(rb.distDir(dist), 'windows');
+  const gone = rb.checkApp(appDir);
+  if (gone.length) fail('the app folder is incomplete (' + gone.join(', ') + '): run node tools/build_rust.cjs first');
+  const modSrc = rb.modDir();
   if (!fs.existsSync(path.join(modSrc, 'mod.cpp'))) fail('build/@EEM is missing (pack the addon first)');
   const eng = engine();
 
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'eem-bi-'));
   const payload = path.join(work, 'payload');
   fs.mkdirSync(payload, { recursive: true });
-  fs.copyFileSync(exe, path.join(payload, 'EEM.exe'));
-  // The Tauri app: EEM.exe is only the shell; the sidecar (official node.exe + eem-launcher.js) and the UI files sit beside it.
-  if (fs.existsSync(path.join(stageApp, 'runtime', 'node.exe'))) {
-    copyDir(path.join(stageApp, 'runtime'), path.join(payload, 'runtime'));
-    fs.copyFileSync(path.join(stageApp, 'eem-launcher.js'), path.join(payload, 'eem-launcher.js'));
-    copyDir(path.join(stageApp, 'launcher'), path.join(payload, 'launcher'));
-  }
+  // EEM.exe, eem-server.exe next to it, cli\eem.exe; setup\cloudflared.json comes with installer/bi/setup below.
+  fs.copyFileSync(path.join(appDir, rb.APP), path.join(payload, rb.APP));
+  fs.copyFileSync(path.join(appDir, rb.SERVER), path.join(payload, rb.SERVER));
+  copyDir(path.join(appDir, rb.CLI_DIR), path.join(payload, rb.CLI_DIR));
   copyDir(modSrc, path.join(payload, 'build', '@EEM'));
   for (const f of fs.readdirSync(path.join(payload, 'build', '@EEM'), { recursive: true })) {
     // The signed copy is the Workshop one (tools/workshop.cjs). Installers and archives ship the mod
@@ -105,7 +106,7 @@ function main() {
   for (const f of fs.readdirSync(legal.legalDir)) if (f.endsWith('.md')) fs.copyFileSync(path.join(legal.legalDir, f), path.join(payload, 'docs', 'legal', f));
   fs.copyFileSync(path.join(root, 'LICENSE'), path.join(payload, 'LICENSE.txt'));
   fs.copyFileSync(path.join(root, 'version.json'), path.join(payload, 'version.json'));
-  fs.copyFileSync(path.join(root, 'server', 'eem-server.example.json'), path.join(payload, 'eem-server.example.json'));
+  fs.copyFileSync(path.join(root, 'server-rs', 'packaging', 'eem-server.example.json'), path.join(payload, 'eem-server.example.json'));
   copyDir(path.join(root, 'installer', 'bi', 'setup'), path.join(payload, 'setup'));
   fs.copyFileSync(path.join(root, 'installer', 'kit', 'windows', 'find-arma.ps1'), path.join(payload, 'setup', 'find-arma.ps1'));
   fs.mkdirSync(path.join(payload, 'assets'), { recursive: true });
@@ -115,7 +116,7 @@ function main() {
     'EEM ' + V + ' (unsigned test build)', '',
     'Start menu > EEM opens the app. The mod is copied to <Arma 3>\\@EEM by setup\\finish-setup.cmd',
     '(the last page of the installer runs it; run it again any time, e.g. after moving Arma).',
-    'Host a session: Start menu > EEM Server, or EEM.exe --eem-server --host (TCP 8090).',
+    'Host a session: Start menu > EEM Server, or eem-server.exe --host (TCP 8090). Command line: cli\\eem.exe status.',
     'Other PCs on your network: Windows asks "Allow access" the first time you host (click Allow access). Internet: Settings > Network > Download cloudflared, or setup\\get-cloudflared.cmd.',
     'Before uninstalling: setup\\remove-mod.cmd removes <Arma 3>\\@EEM (the uninstaller cannot).',
     'Start Arma WITHOUT BattlEye (the mod is not signed). Never share admin.token.',

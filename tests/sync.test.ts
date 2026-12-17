@@ -2,7 +2,7 @@
 // M1 vertical slice: A creates, moves, rotates, deletes; B reproduces; convergence.
 const assert = require('assert');
 import type { MakeOpOpts } from './helpers.ts';
-import type { Op, SimEdenLike } from '../server/src/types.ts';
+import type { Op, SimEdenLike } from './lib/types.ts';
 const { SimEden, makeOp, newEntId, sleep }: {
   SimEden: new (clientId: string, sessionId: string) => SimEdenLike;
   makeOp(opts: MakeOpOpts): Op;
@@ -104,7 +104,7 @@ async function test(port: number): Promise<string> {
   // extension attributes (x.*), digest exclusion, bounded payloads (3 clients).
   {
   const sid = 'sess_ext';
-  const { digestState } = require('../server/src/snapshots.ts');
+  const { digestState } = require('./lib/model.ts');
   const A = new SimEden('cli_A', sid);
   const B = new SimEden('cli_B', sid);
   const C = new SimEden('cli_C', sid);

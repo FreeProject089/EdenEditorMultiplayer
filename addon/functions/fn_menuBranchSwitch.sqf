@@ -1,4 +1,5 @@
     // Ask the server to switch this client to another branch (rebuilds the mission).
+    //   [name] call EEM_fnc_menuBranchSwitch
     params ["_name"];
     if (!(_name isEqualType "")) then { _name = ""; };
 

@@ -1,5 +1,6 @@
     // Every entity that can be the source of a synced connection, with its raw
-    // get3DENConnections list: [[edenId, [[type, other], ...]], ...].
+    // get3DENConnections list.
+    //   call EEM_fnc_connRaw  ->  [[edenId, [[type, other], ...]], ...]
     // Objects and waypoints only: a group's "Group" links are its units' links seen
     // from the other side. Shared by connKeys and stateDigest so both see one set.
     private _raw = [];

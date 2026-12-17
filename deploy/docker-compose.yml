@@ -8,11 +8,13 @@ services:
   eem:
     build:
       context: ..
-      dockerfile: deploy/Dockerfile
+      # the one Dockerfile (server-rs/packaging/Dockerfile), built from the sources
+      dockerfile: server-rs/packaging/Dockerfile
     image: eem-server
     restart: unless-stopped
     ports:
-      - "${EEM_PORT:-8090}:8090"
+      # EEM_BIND=127.0.0.1 keeps it on this machine (a test, or behind a reverse proxy)
+      - "${EEM_BIND:-0.0.0.0}:${EEM_PORT:-8090}:8090"
     environment:
       EEM_ADMIN_TOKEN: ${EEM_ADMIN_TOKEN:?set EEM_ADMIN_TOKEN in deploy/.env (see deploy/.env.example)}
       EEM_LOG_LEVEL: ${EEM_LOG_LEVEL:-info}

@@ -3,7 +3,7 @@
 // inversion), branch isolation and switch, clean and conflicting merges ('fail' leaves
 // main untouched), branch names, delete rules and role gating.
 const assert = require('assert');
-import type { MissionState, Op, SimEdenLike, WsClientLike, WsMessage } from '../server/src/types.ts';
+import type { MissionState, Op, SimEdenLike, WsClientLike, WsMessage } from './lib/types.ts';
 const { SimEden, WsClient, makeOp, newEntId, sleep }: {
   SimEden: new (clientId: string, sessionId: string) => SimEdenLike;
   WsClient: new () => WsClientLike;
@@ -131,7 +131,7 @@ async function test(port: number): Promise<string> {
       foldOps(ops: Op[], from?: number): MissionState;
       digestState(state: MissionState): string;
       canonicalState(state: MissionState): string;
-    } = require('../server/src/snapshots.ts');
+    } = require('./lib/model.ts');
     const rev1Ops: Op[] = A.allOps.filter((o) => o.revision <= R1);
     const want = foldOps(rev1Ops, 0);
     assert.ok(rev1Ops.length > 0, 'sanity: the client saw the ops up to R1');

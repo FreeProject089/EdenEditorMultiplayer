@@ -1,4 +1,5 @@
     // Map of every Eden entity: str edenId -> [uuid, hash, dump, entity, catIndex].
+    //   [] call EEM_fnc_snapshotLocal  ->  HashMap      runs on every capture tick
     // Unregistered entities are adopted with a new uuid. Eden only: elsewhere
     // all3DENEntities has no defined shape.
     if (!is3DEN) exitWith {
@@ -35,7 +36,15 @@
                         [_uuid, _edenId] call EEM_fnc_registerEntity;
                     };
                     private _h = [_ent, _rci] call EEM_fnc_hashAny;
-                    _map set [str _edenId, [_uuid, _h select 0, _h select 1, _ent, _rci]];
+                    // Eden ids are one space for every kind (get3DENEntity takes a bare id). Should
+                    // two kinds ever share one, the second is kept under "id#catIndex" instead of
+                    // overwriting the first, and the collision is logged (AT131 measures the spaces).
+                    private _mk = str _edenId;
+                    if (_mk in _map) then {
+                        diag_log text format ["[EEM] snapshotLocal: Eden id %1 COLLISION between catIndex %2 and %3, kept apart", _edenId, ((_map get _mk) select 4), _rci];
+                        _mk = format ["%1#%2", _edenId, _rci];
+                    };
+                    _map set [_mk, [_uuid, _h select 0, _h select 1, _ent, _rci]];
                 };
             };
         } forEach (_all select _ci);

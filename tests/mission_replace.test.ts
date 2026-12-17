@@ -1,5 +1,5 @@
 'use strict';
-// Mission sync journeys with three scripted clients (docs/SYNC.md, docs/PROTOCOL.md "Mission replace"):
+// Mission sync journeys with three scripted clients (docs/dev/sync.md, docs/dev/protocol.md "Mission replace"):
 //  1. seed + late joiner: what the host sends into an empty session reaches a member who joins later;
 //  2. mission.replace on the same terrain: host/admin only, a 'pre-replace' snapshot is kept, the
 //     others receive the deletes, the requester does not, then the new content flows as ordinary ops;
@@ -10,28 +10,26 @@
 //  5. reconnect with `since` gets only the tail;
 //  6. official DLC is never required content (0.5.0 "jets missing" for Jets owners).
 const assert = require('assert');
-import type { WsClientLike, WsMessage, Op } from '../server/src/types.ts';
+import type { WsClientLike, WsMessage, Op } from './lib/types.ts';
 const { WsClient, makeOp, newEntId, sleep }: {
   WsClient: new () => WsClientLike;
   makeOp(opts: import('./helpers.ts').MakeOpOpts): Op;
   newEntId(): string;
   sleep(ms: number): Promise<void>;
 } = require('./helpers.ts');
-const { missingMods, sanitizeSettings, isOfficialDlc }: {
-  missingMods(req: { name: string }[], have: { name: string }[]): { name: string }[];
-  sanitizeSettings(s: unknown): { requiredMods?: { name: string }[] };
-  isOfficialDlc(n: unknown): boolean;
-} = require('../server/src/protocol.ts');
 
 type M = WsMessage & Record<string, any>;
 const SID = 'sess_mrep1';
 
 async function open(port: number): Promise<WsClientLike> { const ws = new WsClient(); await ws.connect(port); return ws; }
 
-/** Every frame that arrived within `ms`. Waits with a plain timer and drains the inbox: a timed-out
- *  next() leaves its waiter registered in helpers.ts and would swallow the following frame. */
-async function collect(ws: WsClientLike, ms: number): Promise<M[]> {
-  await sleep(ms);
+/** Every frame the server has queued for `ws` so far, then the inbox is empty. A fence, not a timer:
+ *  the step before was answered on its own socket (its reply came back), so whatever it made the
+ *  server send `ws` is queued before the pong to this ping. A fixed wait (300 ms) stood here and,
+ *  on a busy machine, cut the deletes or the announcement off; "nothing came" was a guess then too. */
+async function collect(ws: WsClientLike): Promise<M[]> {
+  ws.send({ v: 1, kind: 'ping' } as WsMessage);
+  await ws.nextKind('pong', 8000);
   const w = ws as unknown as { inbox: M[] };
   return w.inbox.splice(0, w.inbox.length);
 }
@@ -53,14 +51,16 @@ async function liveEntities(ws: WsClientLike): Promise<string[]> {
 }
 
 async function test(port: number): Promise<string> {
-  // ---- 6. official DLC (pure) ----
-  assert.ok(isOfficialDlc('jets') && isOfficialDlc('@Jets') && isOfficialDlc('ENOCH'), 'official DLC recognised without case or @');
-  assert.ok(!isOfficialDlc('gm') && !isOfficialDlc('rhsusaf'), 'creator DLC and mods are not official');
-  assert.deepStrictEqual(missingMods([{ name: 'jets' }, { name: 'tank' }], []), [], 'a DLC is never missing');
-  assert.deepStrictEqual(missingMods([{ name: '@RHSUSAF' }], [{ name: 'rhsusaf' }]), [], "mods compared without case and '@'");
-  assert.strictEqual(missingMods([{ name: 'rhsusaf' }], []).length, 1, 'a real mod still counts');
-  const ss = sanitizeSettings({ requiredMods: [{ mod: 'jets', classes: 2 }, { mod: 'rhsusaf', classes: 1 }] });
-  assert.deepStrictEqual((ss.requiredMods || []).map((m) => m.name), ['rhsusaf'], 'the session never records a DLC as required');
+  // ---- 6. official DLC: the server drops it from requiredMods, whatever its case or '@' ----
+  // (Mods compared without case and '@' at join time: server-rs lobby::tests::check_join_like_node.)
+  {
+    const c = await open(port);
+    c.send({ v: 1, kind: 'session.create', sessionId: SID + '_dlc', clientId: 'mr_dlc', name: 'D', world: 'Altis',
+      settings: { world: 'Altis', requiredMods: [{ mod: 'jets', classes: 2 }, { mod: '@Jets', classes: 1 }, { mod: 'ENOCH', classes: 1 }, { mod: 'gm', classes: 1 }, { mod: 'rhsusaf', classes: 1 }] } } as WsMessage);
+    const cr = await c.nextKind('session.created') as M;
+    assert.deepStrictEqual((cr.requiredMods as { name: string }[]).map((m) => m.name), ['gm', 'rhsusaf'], 'official DLC recognised without case or @ and never recorded as required; creator DLC and mods are');
+    c.close();
+  }
 
   // ---- 1. seed into an empty session, late joiner gets it ----
   const host = await open(port);
@@ -102,7 +102,7 @@ async function test(port: number): Promise<string> {
   const c = await open(port);
   c.send({ v: 1, kind: 'session.join', sessionId: SID, clientId: 'mr_c', name: 'C', world: 'Altis' } as WsMessage);
   await c.nextKind('session.state');
-  await collect(host, 150); await collect(b, 150); await collect(c, 150);
+  await collect(host); await collect(b); await collect(c);
 
   // ---- 2. replace on the same terrain ----
   c.send({ v: 1, kind: 'mission.replace', sessionId: SID, world: 'Altis', name: 'Nope', reqId: 'mreplace' } as WsMessage);
@@ -119,15 +119,15 @@ async function test(port: number): Promise<string> {
   assert.strictEqual(hr.deleted, 3, 'the three old entities are deleted');
   assert.strictEqual(hr.worldChanged, false);
   assert.ok(hr.snapshotId, 'a restorable pre-replace snapshot is named');
-  const hostFrames = await collect(host, 300);
+  const hostFrames = await collect(host);
   assert.ok(!hostFrames.some((f) => f.kind === 'op.broadcast' && f.op && f.op.type === 'entity.delete'), 'the requester does not receive the deletes (its Eden holds the new mission)');
-  const bFrames = await collect(b, 300);
+  const bFrames = await collect(b);
   const bDel = bFrames.filter((f) => f.kind === 'op.broadcast' && f.op.type === 'entity.delete').length;
   assert.strictEqual(bDel, 3, 'a member on the same terrain receives the deletes');
   const bRep = bFrames.find((f) => f.kind === 'mission.replaced') as M;
   assert.ok(bRep && !bRep.detached && bRep.byName === 'Host', 'and the announcement, attached');
   assert.ok(bFrames.findIndex((f) => f.kind === 'op.broadcast') < bFrames.findIndex((f) => f.kind === 'mission.replaced'), 'deletes come before the announcement');
-  await collect(c, 300);
+  await collect(c);
   // The requester seeds the new mission (fn_onMissionReplaced -> drainInbox seed).
   await submitAll(host, [create('O_Truck_02_F', 5), create('Land_Cargo_HQ_V1_F', 6)]);
   await sleep(100);
@@ -141,7 +141,7 @@ async function test(port: number): Promise<string> {
   host.send({ v: 1, kind: 'snapshot.restore', sessionId: SID, id: pre.id } as WsMessage);
   await host.nextKind('snapshot.restored');
   assert.deepStrictEqual(await liveEntities(c), ['B_Plane_Fighter_01_F', 'B_Soldier_F', 'Land_Carrier_01_base_F'], 'restoring the pre-replace snapshot brings the old mission back');
-  await collect(host, 200); await collect(b, 200); await collect(c, 200);
+  await collect(host); await collect(b); await collect(c);
 
   // ---- 3. replace onto another terrain ----
   await sleep(3100);
@@ -150,13 +150,13 @@ async function test(port: number): Promise<string> {
   assert.strictEqual(tr.world, 'Tanoa');
   assert.strictEqual(tr.worldChanged, true);
   assert.deepStrictEqual(tr.requiredMods.map((m: M) => m.name), ['cba_main'], 'required mods follow the new mission, DLC dropped');
-  const bT = await collect(b, 300);
+  const bT = await collect(b);
   assert.ok(!bT.some((f) => f.kind === 'op.broadcast'), 'a member on the old terrain gets no op of the replace (detached first)');
   const bTr = bT.find((f) => f.kind === 'mission.replaced') as M;
   assert.ok(bTr && bTr.detached === true && bTr.world === 'Tanoa', 'it is told the new terrain and that it is detached');
-  await collect(c, 300);
+  await collect(c);
   await submitAll(host, [create('O_T_Soldier_F', 7)]);
-  const bT2 = await collect(b, 300);
+  const bT2 = await collect(b);
   assert.ok(!bT2.some((f) => f.kind === 'op.broadcast'), 'no op of the Tanoa mission reaches an Eden on Altis');
   b.send({ v: 1, kind: 'op.submit', op: create('B_Soldier_F', 9) } as WsMessage);
   assert.strictEqual((await b.nextKind('op.rejected') as M).code, 'detached', 'its edits on the old terrain are refused');
@@ -174,17 +174,17 @@ async function test(port: number): Promise<string> {
 
   // ---- 4. a detached admin replaces (its Eden reopened on Malden) ----
   host.send({ v: 1, kind: 'lobby.role', sessionId: SID, clientId: 'mr_c', role: 'admin' } as WsMessage);
-  await sleep(150);
+  await collect(host); // the role is set (the host's frames are handled in order) before C rejoins
   c.send({ v: 1, kind: 'session.join', sessionId: SID, clientId: 'mr_c', name: 'C', world: 'Malden', detached: true, resumeToken: '' } as WsMessage);
   const cJ = await c.nextKind('session.state', 5000).catch(() => null) as M | null;
   // A token-protected slot needs its token: take it from the first join if the plain rejoin is refused.
   assert.ok(cJ && cJ.you && cJ.you.detached === true, 'C is in the session detached on Malden');
-  await collect(host, 200); await collect(b, 200); await collect(c, 200);
+  await collect(host); await collect(b); await collect(c);
   await sleep(3100);
   c.send({ v: 1, kind: 'mission.replace', sessionId: SID, world: 'Malden', name: 'Malden Op', reqId: 'mreplace' } as WsMessage);
   const cr = await c.nextKind('mission.replaced') as M;
   assert.ok(!cr.detached && cr.by === 'mr_c', 'the detached admin is attached by its own replace');
-  const hM = await collect(host, 300);
+  const hM = await collect(host);
   const hRep = hM.find((f) => f.kind === 'mission.replaced') as M;
   assert.ok(hRep && hRep.detached === true, 'the host, still on Tanoa, is detached now');
   c.send({ v: 1, kind: 'op.submit', op: create('C_Offroad_01_F', 1) } as WsMessage);

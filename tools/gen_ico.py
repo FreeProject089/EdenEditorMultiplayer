@@ -1,14 +1,14 @@
-"""Build installer/eem.ico (16, 24, 32, 48, 64, 128, 256) from the chosen logo, as a rounded tile.
+"""Build assets/icon/eem.ico (16, 24, 32, 48, 64, 128, 256) from the chosen logo, as a rounded tile.
 
     python tools/gen_ico.py            (renders the SVG with headless Edge, then builds the .ico)
 
-Source: Logo/Black/[t×6s]_..._10-19-01.svg (1000x1000, halftone edge, white mark on black).
-The SVG is rasterised by headless Microsoft Edge (the same browser tools/panel_shots.mjs drives),
+Source: assets/logo/eem-mark-halftone-white-on-black.svg (1000x1000, halftone edge, white mark on black).
+Then: python tools/gen_app_icons.py (PNG sizes), python tools/gen_installer_art.py, node tools/sync_assets.cjs.
+The SVG is rasterised by headless Microsoft Edge (the same browser tests/e2e/cdp.mjs drives),
 the centre 840 px square is kept, and it is clipped to a rounded square (corner radius 20% of the
 side, transparent outside the corners). Each size is resized from the render separately so the
 small sizes stay sharp; the halftone dots disappear in the averaging.
 """
-import glob
 import os
 import shutil
 import subprocess
@@ -25,10 +25,10 @@ EDGES = [r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe',
 
 
 def source_svg():
-    hit = [f for f in glob.glob(os.path.join(ROOT, 'Logo', 'Black', '*10-19-01.svg'))]
-    if not hit:
-        sys.exit('logo SVG not found in Logo/Black')
-    return hit[0]
+    svg = os.path.join(ROOT, 'assets', 'logo', 'eem-mark-halftone-white-on-black.svg')
+    if not os.path.isfile(svg):
+        sys.exit('logo SVG not found: ' + svg)
+    return svg
 
 
 def render(svg, png):
@@ -55,11 +55,12 @@ def tile(base, size):
 
 
 if __name__ == '__main__':
-    png = os.path.join(ROOT, 'build', '_logo_render.png')
-    os.makedirs(os.path.dirname(png), exist_ok=True)
+    work = tempfile.mkdtemp(prefix='eem-ico-')
+    png = os.path.join(work, 'logo_render.png')
     render(source_svg(), png)
     base = Image.open(png).convert('RGB').crop(CROP)
-    dst = os.path.join(ROOT, 'installer', 'eem.ico')
+    dst = os.path.join(ROOT, 'assets', 'icon', 'eem.ico')
     imgs = [tile(base, s) for s in SIZES]
     imgs[-1].save(dst, format='ICO', sizes=[(s, s) for s in SIZES], append_images=imgs[:-1])
+    shutil.rmtree(work, ignore_errors=True)
     print(dst, os.path.getsize(dst), 'bytes')

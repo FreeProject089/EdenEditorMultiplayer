@@ -1,4 +1,5 @@
-    // Applies a remote entity.type: object, logic or waypoint type change.
+    // Applies a remote entity.type: object, logic, marker or waypoint type change.
+    //   [uuid, payload] call EEM_fnc_applyType
     params ["_uuid", "_payload"];
     // A waypoint is an array, which edenOfUuid cannot resolve.
     private _wt = _payload getOrDefault ["waypointType", nil];
@@ -9,11 +10,11 @@
     if ((_mk isEqualType "") && {(_mk != "")}) exitWith {
         private _mc = _payload getOrDefault ["objectType", ""];
         if (!(_mc isEqualType "") || {(_mc == "")}) exitWith {
-            diag_log text format ["[EEM] applyType SKIP marker uuid=%1 (no objectType string)", _uuid];
+            ["warn", "apply", "type skipped", ["uuid", _uuid, "kind", "Marker", "why", "no objectType string"]] call EEM_fnc_log;
             false
         };
         if (!(isClass (configFile >> "CfgMarkers" >> _mc)) && {!((toUpper _mc) in ["RECTANGLE", "ELLIPSE", "POLYLINE"])}) exitWith {
-            diag_log text format ["[EEM] applyType REFUSED marker uuid=%1 class=%2 (not in CfgMarkers here)", _uuid, _mc];
+            ["warn", "apply", "type refused", ["uuid", _uuid, "kind", "Marker", "cls", _mc, "why", "not in CfgMarkers here"]] call EEM_fnc_log;
             false
         };
         // fn_markerSetClass: itemClass write, else delete + recreate under the same name (the
@@ -29,21 +30,21 @@
             private _bmk = missionNamespace getVariable ["EEM_baseline", createHashMap];
             _bmk deleteAt (str _mid0);
             missionNamespace setVariable ["EEM_baseline", _bmk];
-            diag_log text format ["[EEM] applyType marker uuid=%1 recreated, edenId %2 -> %3, identity kept", _uuid, _mid0, _mid1];
+            ["info", "apply", "marker recreated", ["uuid", _uuid, "from", _mid0, "to", _mid1]] call EEM_fnc_log;
         };
         private _mnow = "";
         if ([_mk2] call EEM_fnc_entAlive) then { _mnow = [_mk2, "itemClass", ""] call EEM_fnc_attrOr; };
-        diag_log text format ["[EEM] applyType marker uuid=%1 class -> %2 read back=%3 form=%4 ok=%5", _uuid, _mc, _mnow, _res select 1, (_mnow isEqualTo _mc)];
+        [(["warn", "info"] select (_mnow isEqualTo _mc)), "apply", "marker type", ["uuid", _uuid, "cls", _mc, "readBack", _mnow, "form", _res select 1, "ok", (_mnow isEqualTo _mc)]] call EEM_fnc_log;
         (_mnow isEqualTo _mc)
     };
     private _ent = [_uuid] call EEM_fnc_edenOfUuid;
     if (isNull _ent) exitWith {
-        diag_log text format ["[EEM] applyType SKIP uuid=%1 (entity unresolved)", _uuid];
+        ["warn", "apply", "type skipped", ["uuid", _uuid, "why", "entity unresolved"]] call EEM_fnc_log;
     };
     private _ot = _payload getOrDefault ["objectType", nil];
     private _lt = _payload getOrDefault ["logicType", nil];
     if (isNil "_ot" && {isNil "_lt"}) exitWith {
-        diag_log text format ["[EEM] applyType SKIP uuid=%1 (payload has neither objectType nor logicType)", _uuid];
+        ["warn", "apply", "type skipped", ["uuid", _uuid, "why", "payload has neither objectType nor logicType"]] call EEM_fnc_log;
     };
     // The class comes from another machine, so it must exist here.
     // Swap the type the way the Attributes dialog does (the "ItemClass" attribute);
@@ -59,11 +60,12 @@
                 private _now = [];
                 if ([_cur] call EEM_fnc_entAlive) then { _now = [_cur, "itemClass", []] call EEM_fnc_attrOr; };
                 if (([_cur] call EEM_fnc_entAlive) && {!(_now isEqualTo _ot)}) then {
-                    diag_log text format ["[EEM] applyType uuid=%1: ItemClass write left class=%2, falling back to set3DENObjectType", _uuid, _now];
+                    ["info", "apply", "type fallback", ["uuid", _uuid, "readBack", _now, "then", "set3DENObjectType"]] call EEM_fnc_log;
                     [_cur] set3DENObjectType _ot;
                 };
                 // Eden replaces the object on a type change: the old handle stays
-                // non-null but its id becomes -1, so compare ids, not handles.
+                // non-null but its id becomes -1, so compare ids, not handles. isNull will
+                // tell you everything is fine. It is not.
                 private _idNow = -1;
                 if ([_cur] call EEM_fnc_entAlive) then { _idNow = get3DENEntityID _cur; };
                 private _swapped = (!([_cur] call EEM_fnc_entAlive)) || {!(_idNow isEqualTo _oldId)};
@@ -85,13 +87,13 @@
                         private _bm = missionNamespace getVariable ["EEM_baseline", createHashMap];
                         _bm deleteAt (str _oldId);
                         missionNamespace setVariable ["EEM_baseline", _bm];
-                        diag_log text format ["[EEM] applyType uuid=%1: the swap replaced the entity, edenId %2 -> %3, identity kept", _uuid, _oldId, _found];
+                        ["info", "apply", "type swap relinked", ["uuid", _uuid, "from", _oldId, "to", _found]] call EEM_fnc_log;
                     } else {
-                        diag_log text format ["[EEM] applyType uuid=%1: the swap replaced the entity (old id %2) and the new one was not found", _uuid, _oldId];
+                        ["error", "apply", "type swap lost", ["uuid", _uuid, "from", _oldId, "why", "the new entity was not found"]] call EEM_fnc_log;
                     };
                 };
             } else {
-                diag_log text format ["[EEM] applyType REFUSED uuid=%1 (class %2 not in this installation)", _uuid, _ot];
+                ["warn", "apply", "type refused", ["uuid", _uuid, "cls", _ot, "why", "class not in this installation"]] call EEM_fnc_log;
             };
         };
     };
@@ -100,7 +102,7 @@
             if (isClass (configFile >> "CfgVehicles" >> _lt)) then {
                 [_ent] set3DENLogicType _lt;
             } else {
-                diag_log text format ["[EEM] applyType REFUSED uuid=%1 (logic class %2 not in this installation)", _uuid, _lt];
+                ["warn", "apply", "type refused", ["uuid", _uuid, "cls", _lt, "why", "logic class not in this installation"]] call EEM_fnc_log;
             };
         };
     };

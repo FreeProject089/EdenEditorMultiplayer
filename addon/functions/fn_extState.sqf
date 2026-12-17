@@ -29,7 +29,7 @@
         missionNamespace setVariable ["EEM_extState", _state];
         missionNamespace setVariable ["EEM_extCode", _err];
         if (_was != _state) then {
-            diag_log text format ["[EEM] extension state %1 -> %2 (rc=%3 err=%4)", _was, _state, _rc, _err];
+            [(["warn", "info"] select (_state == "ok")), "ext", "state", ["was", _was, "now", _state, "rc", _rc, "err", _err]] call EEM_fnc_log;
         };
         if (_state != "ok") then { missionNamespace setVariable ["EEM_connected", false]; };
     };

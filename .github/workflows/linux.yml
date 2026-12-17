@@ -1,0 +1,187 @@
+# EEM - Linux builds: the server, the app and the Docker image
+#
+# Three jobs, nothing published, no secret read.
+#
+#   server   server-rs and eem-common tests on Linux, then the static musl builds a release ships
+#            (x86_64, and aarch64 for a Raspberry Pi or an ARM VPS), linked by rust-lld exactly as
+#            tools/build_rust.cjs does on Windows. Then the x86_64 binaries are RUN: a server on 127.0.0.1,
+#            /v1/health, `eem health`, and the kit's install.sh --user / uninstall.sh in a throwaway HOME.
+#   app      app-native built, packed, then tested in rust:1.96-bullseye (Debian 11, glibc 2.31: the oldest glibc the
+#            binary then needs, see tools/linux_app.cjs), and packed with the server into
+#            eem-app-<v>-linux-x64.tar.gz by tools/linux_app.cjs.
+#   docker   the one Dockerfile (server-rs/packaging/Dockerfile) built from the sources, run on loopback
+#            with a throwaway token until its HEALTHCHECK says healthy, then removed.
+#
+# The artifacts are kept 14 days for a person to try; a release still comes from tools/build_release.cjs.
+
+name: Linux
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - 'server-rs/**'
+      - 'eem-common/**'
+      - 'app-native/**'
+      - 'installer/kit/linux/**'
+      - 'deploy/**'
+      - 'tools/linux_app.cjs'
+      - 'tools/lib/tar.cjs'
+      - '.github/workflows/linux.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  server:
+    name: server (musl x86_64 + aarch64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust targets
+        run: rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl
+
+      - name: Tests (server-rs, eem-common)
+        run: |
+          (cd server-rs && cargo test --locked)
+          (cd eem-common && cargo test --locked)
+
+      - name: Static builds (rust-lld, no C toolchain)
+        env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: rust-lld
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: rust-lld
+        run: |
+          cd server-rs
+          cargo build --release --locked --target x86_64-unknown-linux-musl
+          cargo build --release --locked --target aarch64-unknown-linux-musl
+          file target/*-linux-musl/release/eem-server target/*-linux-musl/release/eem
+
+      - name: Run the x86_64 binaries (loopback, throwaway folders)
+        run: |
+          set -eu
+          bin=$PWD/server-rs/target/x86_64-unknown-linux-musl/release
+          w=$(mktemp -d)
+          port=18090
+          EEM_HOME=$w/home EEM_DATA=$w/data "$bin/eem-server" --port $port --bind 127.0.0.1 > "$w/srv.log" 2>&1 &
+          pid=$!
+          for _ in $(seq 1 50); do curl -sf -o /dev/null http://127.0.0.1:$port/v1/health && break; sleep 0.2; done
+          curl -sf http://127.0.0.1:$port/v1/health
+          "$bin/eem" health --server http://127.0.0.1:$port
+          kill -TERM $pid; wait $pid
+          cat "$w/srv.log"
+
+      - name: Kit install.sh --user and uninstall.sh (throwaway HOME, no systemd user bus)
+        run: |
+          set -eu
+          bin=$PWD/server-rs/target/x86_64-unknown-linux-musl/release
+          w=$(mktemp -d); kit=$w/kit; mkdir -p "$kit" "$w/home"
+          cp installer/kit/linux/install.sh installer/kit/linux/uninstall.sh installer/kit/linux/start.sh "$kit/"
+          cp server-rs/packaging/eem-server.example.json "$bin/eem-server" "$bin/eem" "$kit/"
+          export HOME=$w/home
+          unset XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS
+          sh "$kit/install.sh" --user
+          "$HOME/.local/bin/eem-server" --port 18091 --bind 127.0.0.1 > "$w/srv.log" 2>&1 &
+          pid=$!
+          for _ in $(seq 1 50); do curl -sf -o /dev/null http://127.0.0.1:18091/v1/health && break; sleep 0.2; done
+          "$HOME/.local/bin/eem" health --server http://127.0.0.1:18091
+          kill -TERM $pid; wait $pid
+          sh "$HOME/.local/share/eem/uninstall.sh" --user --purge
+          left=$(find "$HOME" -type f -o -type l)
+          if [ -n "$left" ]; then echo "left behind: $left"; exit 1; fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: eem-server-linux
+          retention-days: 14
+          path: |
+            server-rs/target/x86_64-unknown-linux-musl/release/eem-server
+            server-rs/target/x86_64-unknown-linux-musl/release/eem
+            server-rs/target/aarch64-unknown-linux-musl/release/eem-server
+            server-rs/target/aarch64-unknown-linux-musl/release/eem
+
+  app:
+    name: app (glibc 2.31)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    needs: server
+    container:
+      # The same image tools/linux_app.cjs builds with. Move both together.
+      image: rust:1.96-bullseye@sha256:21d112adb6ab370d39eef8f861f10b42342419b9569e7a05dac15e19eb65a3b4
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build
+        working-directory: app-native
+        run: |
+          cargo build --release --locked
+          ldd target/release/eem-app
+          echo "newest glibc symbol: $(objdump -T target/release/eem-app | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1)"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: eem-server-linux
+          path: server-bin
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Pack eem-app-<v>-linux-x64.tar.gz
+        run: |
+          node tools/linux_app.cjs pack --app app-native/target/release/eem-app \
+            --server server-bin/x86_64-unknown-linux-musl/release/eem-server \
+            --cli server-bin/x86_64-unknown-linux-musl/release/eem --out dist
+          tar -tvzf dist/eem-app-*-linux-x64.tar.gz
+
+      # No system fonts needed: tests/layout.rs measures egui's built-in face (and the same made wider), never
+      # the machine's, so this run reaches the verdict a Windows run does.
+      - name: Tests
+        working-directory: app-native
+        env:
+          EEM_LAYOUT_QUICK: '1'
+        run: cargo test --locked
+
+      # Uploaded even when a test fails, so the package is still there for a person to try.
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: eem-app-linux
+          retention-days: 14
+          path: dist/eem-app-*-linux-x64.tar.gz
+
+  docker:
+    name: docker image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build from the sources
+        run: docker build -f server-rs/packaging/Dockerfile -t eem-server:ci .
+
+      - name: Run on loopback until healthy
+        run: |
+          set -eu
+          docker run -d --name eem-ci -p 127.0.0.1:18092:8090 -e EEM_ADMIN_TOKEN="$(openssl rand -hex 24)" eem-server:ci
+          for _ in $(seq 1 30); do
+            s=$(docker inspect -f '{{.State.Health.Status}}' eem-ci)
+            [ "$s" = healthy ] && break
+            sleep 2
+          done
+          docker inspect -f '{{.State.Health.Status}} user={{.Config.User}}' eem-ci
+          [ "$(docker inspect -f '{{.State.Health.Status}}' eem-ci)" = healthy ]
+          curl -sf http://127.0.0.1:18092/v1/health
+          # No token on 0.0.0.0: the server must refuse to start.
+          if docker run --rm eem-server:ci; then echo "started without an admin token"; exit 1; fi
+
+      - name: Remove
+        if: always()
+        run: docker rm -f eem-ci || true

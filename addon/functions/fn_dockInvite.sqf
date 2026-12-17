@@ -1,7 +1,14 @@
     // The invite line a host sends and a friend pastes in "Join by invite".
     //   ["addrs"] call EEM_fnc_dockInvite               -> ["ws://192.168.1.20:8090", ...] addresses to share
     //   ["build", code, sid] call EEM_fnc_dockInvite    -> invite text, "" when there is nothing to join
-    //   ["parse", text] call EEM_fnc_dockInvite         -> HashMap {urls:[...], code, sid}
+    //   ["parse", text] call EEM_fnc_dockInvite         -> HashMap {urls:[...], code, sid, invite}
+    //   ["code", sid] call EEM_fnc_dockInvite           -> the join code this PC knows for sid ("" none):
+    //                                                      the host's, or the one a member joined with
+    //   ["vis", sid] call EEM_fnc_dockInvite            -> "public" | "private" (last settings seen)
+    //   ["form", kind] call EEM_fnc_dockInvite          -> one thing to give, "" when there is none:
+    //       code   the join code          local  ws://127.0.0.1:port (a second game on this PC)
+    //       lan    ws://<LAN address>:port net    the tunnel (wss://) or a public address
+    //       ip     host:port of the best address (net, else lan, else local)
     // A loopback server cannot be shared, so it is replaced by this PC's LAN addresses (extension
     // server.addrs). EEM_shareUrl, when someone sets it (tunnel / public address), comes first.
     params [["_mode", "", [""]], ["_a1", ""], ["_a2", ""]];
@@ -25,15 +32,66 @@
                 private _raw = "";
                 if ((_rv isEqualType []) && {(count _rv) > 0}) then { _raw = _rv select 0; };
                 if ((_raw isEqualType "") && {(_raw find "error") < 0}) then {
-                    { _lan pushBack (format ["ws://%1:%2", _x, _port]); } forEach (_raw splitString ",");
+                    // pushBackUnique: two adapters can report the same address (two-PC run of 2026-12-14).
+                    { _lan pushBackUnique (format ["ws://%1:%2", trim _x, _port]); } forEach (_raw splitString ",");
                 };
                 if ((count _lan) == 0) then { diag_log text format ["[EEM] dockInvite: no LAN address from server.addrs (%1)", _raw]; };
                 _cache = [diag_tickTime, _url, _lan];
                 uiNamespace setVariable ["EEM_dockAddrCache", _cache];
             };
-            _out append (_cache select 2);
+            { _out pushBackUnique _x; } forEach (_cache select 2);
         };
         _out
+    };
+    if (_mode == "code") exitWith {
+        private _jc = missionNamespace getVariable ["EEM_joinedCode", []];
+        if (!(_a1 isEqualType "") || {_a1 == ""}) exitWith { "" };
+        if (((missionNamespace getVariable ["EEM_joinCodeSid", ""]) isEqualTo _a1) && {(missionNamespace getVariable ["EEM_joinCode", ""]) isNotEqualTo ""}) exitWith { missionNamespace getVariable ["EEM_joinCode", ""] };
+        if ((_jc isEqualType []) && {(count _jc) == 2} && {(_jc select 0) isEqualTo _a1} && {(_jc select 1) isEqualType ""}) exitWith { _jc select 1 };
+        ""
+    };
+    if (_mode == "vis") exitWith {
+        private _sv = missionNamespace getVariable ["EEM_sessVis", []];
+        private _lb = uiNamespace getVariable ["EEM_codeDefaultLobby", []];
+        private _v = "public";
+        if ((_lb isEqualType []) && {(count _lb) > 1} && {(_lb select 0) isEqualTo _a1}) then { _v = _lb select 1; };
+        if ((_sv isEqualType []) && {(count _sv) == 2} && {((_sv select 0) isEqualTo _a1) || {(_sv select 0) isEqualTo ""}}) then { _v = _sv select 1; };
+        if (!(_v isEqualTo "private")) then { _v = "public"; };
+        _v
+    };
+    if (_mode == "form") exitWith {
+        private _f = "";
+        private _all = ["addrs"] call EEM_fnc_dockInvite;
+        private _cur = missionNamespace getVariable ["EEM_menuUrl", ""];
+        private _pub = missionNamespace getVariable ["EEM_shareUrl", ""];
+        if (!(_cur isEqualType "")) then { _cur = ""; };
+        if (!(_pub isEqualType "")) then { _pub = ""; };
+        private _loop = ((_cur find "127.0.0.1") >= 0) || {(_cur find "localhost") >= 0};
+        private _hp = "";
+        switch (_a1) do {
+            case "code": { _f = ["code", call EEM_fnc_actSid] call EEM_fnc_dockInvite; };
+            case "local": { if (_loop) then { _f = _cur; }; };
+            case "lan": {
+                { if ((_f == "") && {(_x select [0, 5]) == "ws://"} && {!(_x isEqualTo _pub)} && {(_x find "127.0.0.1") < 0}) then { _f = _x; }; } forEach _all;
+            };
+            case "net": {
+                if (_pub != "") then { _f = _pub; };
+                if ((_f == "") && {(_cur select [0, 6]) == "wss://"}) then { _f = _cur; };
+            };
+            case "ip": {
+                _hp = ["form", "net"] call EEM_fnc_dockInvite;
+                if (_hp == "") then { _hp = ["form", "lan"] call EEM_fnc_dockInvite; };
+                if (_hp == "") then { _hp = ["form", "local"] call EEM_fnc_dockInvite; };
+                // ws://host:port/path -> host:port (wss without a port is 443).
+                if (_hp != "") then {
+                    _hp = (_hp splitString "/") select 1;
+                    if (((_hp find ":") < 0) && {((["form", "net"] call EEM_fnc_dockInvite) select [0, 6]) == "wss://"}) then { _hp = _hp + ":443"; };
+                };
+                _f = _hp;
+            };
+            default { diag_log text format ["[EEM] dockInvite: unknown form %1", _a1]; };
+        };
+        _f
     };
     if (_mode == "build") exitWith {
         private _code = _a1;
@@ -55,7 +113,7 @@
     if (_mode == "parse") exitWith {
         private _text = _a1;
         if (!(_text isEqualType "")) then { _text = ""; };
-        private _res = createHashMapFromArray [["urls", []], ["code", ""], ["sid", ""]];
+        private _res = createHashMapFromArray [["urls", []], ["code", ""], ["sid", ""], ["invite", ""]];
         private _words = _text splitString (toString [32, 9, 10, 13, 44, 59]);
         private _urls = [];
         private _w = "";
@@ -69,6 +127,9 @@
             if (((count _w) > 1) && {(_w select [(count _w) - 1, 1]) == "."}) then { _w = _w select [0, (count _w) - 1]; };
             _lw = toLower _w;
             if (((_lw select [0, 5]) == "ws://") || {(_lw select [0, 6]) == "wss://"}) then { _urls pushBackUnique _w; };
+            // An invite to a session that lets in listed people only (fn_allow): eeml_ and 64 hex
+            // digits, found by its shape wherever it stands in the text. The first one counts.
+            if (((_res get "invite") == "") && {(_lw select [0, 5]) == "eeml_"} && {["shape", _lw] call EEM_fnc_allow}) then { _res set ["invite", _lw]; };
             _next = "";
             if (_i < ((count _words) - 1)) then { _next = _words select (_i + 1); };
             if (((count _next) > 1) && {(_next select [(count _next) - 1, 1]) == "."}) then { _next = _next select [0, (count _next) - 1]; };
@@ -83,7 +144,7 @@
         // Just a code: one word that is not an address.
         if (((count _words) == 1) && {(count _urls) == 0}) then {
             _w = _words select 0;
-            if (((_w find "/") < 0) && {(_w find ":") < 0}) then { _res set ["code", _w]; };
+            if (((_w find "/") < 0) && {(_w find ":") < 0} && {(_res get "invite") == ""}) then { _res set ["code", _w]; };
         };
         _res set ["urls", _urls];
         _res

@@ -5,7 +5,11 @@
     //                                                 no extension call, no variable written; the
     //                                                 autotest drives it with made-up states)
     //   ["err", code, what, port] call ...           ->  the sentence for an error code, with its fix
-    //   ["act", id, text] call EEM_fnc_hostingState   dock buttons: mode | shared | sharedGo | server | tunnel
+    //   ["mode", lan|tunnel|shared] call ...         ->  the mode's display name
+    //   ["clear", why] call EEM_fnc_hostingState     the session this game wrote into hosting.json is over
+    //                                                 (left, host gone, back on the main menu): cleared now,
+    //                                                 not at the next poll, which does not run out of Eden
+    //   ["act", id, text] call EEM_fnc_hostingState   dock buttons: mode | modeSet (text = lan|tunnel|shared) | shared | sharedGo | server | tunnel
     // Every extension call goes through EEM_fnc_hostingCall (contract v1); an answer this build does
     // not know reads as "not available" and the block says so instead of guessing.
     // State (uiNamespace "EEM_hosting", survives an Eden preview): avail, owner, srv, port, lan,
@@ -132,6 +136,16 @@
         _v
     };
 
+    if (_mode == "clear") exitWith {
+        // Only what this game pushed: a session the app wrote itself is not this game's to clear.
+        private _was = uiNamespace getVariable ["EEM_hostingSessSent", ["", "", ""]];
+        if (!(_was isEqualType []) || {_was isEqualTo ["", "", ""]}) exitWith { false };
+        _r = ["hosting.session", ["", "", ""]] call EEM_fnc_hostingCall;
+        uiNamespace setVariable ["EEM_hostingSessSent", ["", "", ""]];
+        diag_log text format ["[EEM] hostingState: hosting.session cleared (%1, was %2) -> %3", _a1, _was select 0, _r select 2];
+        true
+    };
+
     if (_mode == "poll") exitWith {
         // Nothing while the autotest runs: no extension call, no EEM_shareUrl change, and its fake
         // sessions (sess_at65...) never reach hosting.json and the EEM app (same rule as the dry
@@ -223,6 +237,8 @@
         if (!((missionNamespace getVariable ["EEM_joined", false]) isEqualTo true)) then { _sid = ""; };
         private _code = "";
         if ((_sid != "") && {((missionNamespace getVariable ["EEM_joinCodeSid", ""]) isEqualTo _sid)}) then { _code = missionNamespace getVariable ["EEM_joinCode", ""]; };
+        // A member's code, kept current by lobby.state after a kick (fn_lobbyCode).
+        if ((_sid != "") && {_code isEqualTo ""}) then { _code = ["code", _sid] call EEM_fnc_dockInvite; };
         private _title = missionNamespace getVariable ["EEM_sessionTitle", ""];
         if ((!(_title isEqualType "")) || {_sid == ""}) then { _title = ""; };
         if (!(_code isEqualType "")) then { _code = ""; };
@@ -230,7 +246,8 @@
         if ((_n getOrDefault ["avail", false]) && {!(_sess isEqualTo (uiNamespace getVariable ["EEM_hostingSessSent", ["", "", ""]]))}) then {
             _r = ["hosting.session", _sess] call EEM_fnc_hostingCall;
             uiNamespace setVariable ["EEM_hostingSessSent", _sess];
-            diag_log text format ["[EEM] hostingState: hosting.session %1 -> %2", _sess, _r select 2];
+            // The join code is not logged: it opens a private session.
+            diag_log text format ["[EEM] hostingState: hosting.session %1 (code %2) -> %3", _sid, ["none", "set"] select (_code != ""), _r select 2];
         };
         true
     };
@@ -253,6 +270,21 @@
             _r = ["hosting.mode", [_k, profileNamespace getVariable ["EEM_hostingServerUrl", ""]]] call EEM_fnc_hostingCall;
             diag_log text format ["[EEM] hostingState: mode %1 -> %2 (%3)", _hm, _k, _r select 2];
             [(["dock.hs.mode", ["mode", _k] call EEM_fnc_hostingState] call EEM_fnc_tr)] call EEM_fnc_dockNote;
+            true
+        };
+        // The three radio rows of the Host card: set one mode directly (no cycling).
+        if (_id == "modeSet") exitWith {
+            _k = _a2;
+            if (!(_k isEqualType "")) then { _k = ""; };
+            if (!(_k in ["lan", "tunnel", "shared"])) exitWith {
+                diag_log text format ["[EEM] hostingState: modeSet %1 is not a mode, nothing changed", _k];
+                false
+            };
+            profileNamespace setVariable ["EEM_hostingMode", _k];
+            saveProfileNamespace;
+            _r = ["hosting.mode", [_k, profileNamespace getVariable ["EEM_hostingServerUrl", ""]]] call EEM_fnc_hostingCall;
+            diag_log text format ["[EEM] hostingState: mode %1 -> %2 (%3)", _hm, _k, _r select 2];
+            [(["dock.hs.modeSet", ["mode", _k] call EEM_fnc_hostingState] call EEM_fnc_tr)] call EEM_fnc_dockNote;
             true
         };
         if (_id == "shared") exitWith {
@@ -298,13 +330,31 @@
             };
             _k = (_r select 1) select 0;
             if (_k in ["starting", "already"]) then { [(["dock.hs.srv.starting", (_r select 1) param [1, ""]] call EEM_fnc_tr)] call EEM_fnc_dockNote; };
+            // One server, two doors: whatever port the server this button found or started really
+            // uses (the app's on 8091, a free port after 8090) becomes the address this game dials,
+            // when the game was pointed at this PC at all. A remote address is never replaced.
+            if ((_k in ["attached", "starting", "already"]) && {(count (_r select 1)) > 1}) then {
+                private _pp = parseNumber ((_r select 1) select 1);
+                private _cu = toLower ([] call EEM_fnc_serverUrl);
+                private _lu = format ["ws://127.0.0.1:%1", _pp];
+                if ((_pp > 0) && {((_cu find "://127.0.0.1") >= 0) || {(_cu find "://localhost") >= 0}} && {!(_cu isEqualTo _lu)}) then {
+                    profileNamespace setVariable ["EEM_serverUrl", _lu];
+                    saveProfileNamespace;
+                    uiNamespace setVariable ["EEM_intentUrlLive", ""];
+                    if (!((missionNamespace getVariable ["EEM_connected", false]) isEqualTo true)) then { missionNamespace setVariable ["EEM_menuUrl", _lu]; };
+                    diag_log text format ["[EEM] hostingState: this PC's server is on %1 (%2), the game now dials it instead of %3", _lu, _k, _cu];
+                };
+            };
             // attached|<port>|<pid>|app|game|other: an EEM server already answers on that port.
             if (_k == "attached") then {
                 _t = ["dock.hs.srv.app", (_r select 1) param [1, ""]] call EEM_fnc_tr;
                 if (((_r select 1) param [3, ""]) in ["game", "other"]) then { _t = ["dock.hs.srv.other", (_r select 1) param [1, ""]] call EEM_fnc_tr; };
                 [_t] call EEM_fnc_dockNote;
             };
-            // server.stop answers "ok" | "not-running" (contract v1 correction); "error:not-owner|app" is handled above.
+            // server.stop answers "stopping|<port>|<pid>" while the extension stops it off the game thread
+            // (the poll then shows it stopped), "not-running" when there was nothing to stop, "ok" from an
+            // older DLL; "error:not-owner|app" is handled above.
+            if (_k == "stopping") then { [(["act.localReq", "stop"] call EEM_fnc_tr)] call EEM_fnc_dockNote; };
             if (_k in ["ok", "not-running"]) then { [(["dock.hs.srv.stopped", 0] call EEM_fnc_tr)] call EEM_fnc_dockNote; };
             true
         };

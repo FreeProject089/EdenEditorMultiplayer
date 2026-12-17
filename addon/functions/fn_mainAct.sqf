@@ -1,5 +1,5 @@
     // Buttons of the main-menu EEM screen (RscDisplayEEMMain), reached through fn_dockAct.
-    //   [id, promptText] call EEM_fnc_mainAct
+    //   [id, promptText] call EEM_fnc_mainAct  ->  true
     params [["_id", "", [""]], ["_arg", "", [""]]];
     private _d = uiNamespace getVariable ["EEM_mmDisplay", displayNull];
     private _w = "";
@@ -23,6 +23,10 @@
     private _connected = (missionNamespace getVariable ["EEM_connected", false]) isEqualTo true;
     switch (_id) do {
         case "mmConnect": {
+            if ((count ([uiNamespace getVariable ["EEM_mmExt", ""]] call EEM_fnc_extBlocked)) == 2) exitWith {
+                diag_log "[EEM] mainAct: Connect without the extension, nothing tried";
+                ["main.noExt"] call EEM_fnc_mainNote;
+            };
             if (_connected) then {
                 ["main.asking"] call EEM_fnc_mainNote;
                 ["sessions"] call EEM_fnc_dockQuery;
@@ -55,7 +59,25 @@
         case "mmJoinCode": { [(["main.code.title"] call EEM_fnc_tr), (["main.code.hint"] call EEM_fnc_tr), "", "mmJoinCodeGo"] call EEM_fnc_dockPrompt; };
         case "mmJoinCodeGo": {
             if ((trim _arg) == "") exitWith { ["main.noCode"] call EEM_fnc_mainNote; };
-            ["join", _w, "", (trim _arg), ""] call EEM_fnc_mainIntent;
+            // The box takes a code, a whole invite line (addresses, code or session, invite) or an
+            // invite alone (eeml_...), which then goes with the session picked in the list.
+            _r = ["parse", _arg] call EEM_fnc_dockInvite;
+            if (!(_r isEqualType createHashMap)) then { _r = createHashMap; };
+            private _key = _r getOrDefault ["invite", ""];
+            private _code = _r getOrDefault ["code", ""];
+            private _psid = _r getOrDefault ["sid", ""];
+            if (_key == "") exitWith { ["join", _w, "", (trim _arg), ""] call EEM_fnc_mainIntent; };
+            if ((_code == "") && {_psid == ""}) then { _psid = _sid; };
+            if ((_code == "") && {_psid == ""}) exitWith {
+                diag_log "[EEM] mainAct: an invite without a code or a session, and none picked in the list";
+                ["main.inviteNeedSession"] call EEM_fnc_mainNote;
+            };
+            ["pend", _key] call EEM_fnc_allow;
+            _url = "";
+            if ((count (_r getOrDefault ["urls", []])) > 0) then { _url = (_r get "urls") select 0; };
+            if (_psid != "") then { _w = _worlds getOrDefault [_psid, _w]; };
+            diag_log text format ["[EEM] mainAct: join with an invite (session=%1, by code=%2, address given=%3)", _psid, _code != "", _url != ""];
+            ["join", _w, _psid, _code, "", _url] call EEM_fnc_mainIntent;
         };
         case "mmRejoin": {
             // The profile keeps [url, sessionId, title, world] of the last session (fn_lastSessionNote).

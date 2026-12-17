@@ -2,7 +2,7 @@
 // Conflicts: concurrent transform LWW determinism, delete-vs-modify, attr-vs-transform merge.
 const assert = require('assert');
 import type { MakeOpOpts } from './helpers.ts';
-import type { Op, SimEdenLike } from '../server/src/types.ts';
+import type { Op, SimEdenLike } from './lib/types.ts';
 const { SimEden, makeOp, newEntId }: {
   SimEden: new (clientId: string, sessionId: string) => SimEdenLike;
   makeOp(opts: MakeOpOpts): Op;

@@ -1,5 +1,5 @@
     // Mission files: tell the user what changed on disk, from an mfile.note the extension pushed.
-    //   [msg] call EEM_fnc_mfileNote  ->  bool
+    //   [msg] call EEM_fnc_mfileNote  ->  true
     // actions: bound, written, backed-up, deleted, conflict, refused, sent, sent-delete.
     params [["_m", createHashMap, [createHashMap]]];
     private _a = "";

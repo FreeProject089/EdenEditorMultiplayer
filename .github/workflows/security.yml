@@ -18,9 +18,11 @@
 #     sha256:781a2bdaea47324e7bab583e2263f21d257b0aee61ed51521a5be45f5f5081ef
 #
 # This repository ships NO container image and NO deployment target: the addon
-# is a local Arma 3 mod, the server and launcher are local Node processes. So
-# trivy-image scans a documented stub, and there is deliberately no deploy
-# workflow (see docs/SECURITY.md, "CI").
+# is a local Arma 3 mod, the server (server-rs) and the app (app-native) are
+# local Rust programs. So trivy-image scans a documented stub, and there is
+# deliberately no deploy workflow (see docs/dev/security.md, "CI"). What ships
+# has no registry crate in the server and an allow-list in the app (AGENTS.md
+# rule 3): the deps-policy job checks it, and the gate blocks on any breach.
 
 name: security
 
@@ -86,7 +88,7 @@ jobs:
                      --report-path "$REPORTS_DIR/gitleaks.json" \
                      || rc=$?
             # A weekly historical scan reports but does not block: old history
-            # needs a human decision (rotate vs rewrite), see docs/SECURITY.md.
+            # needs a human decision (rotate vs rewrite), see docs/dev/security.md.
             rc=${rc:-0}
             [ -f "$REPORTS_DIR/gitleaks.json" ] || echo '[]' > "$REPORTS_DIR/gitleaks.json"
             if [ "$rc" -ne 0 ]; then
@@ -127,7 +129,7 @@ jobs:
           set -euo pipefail
           # --config auto for the general rulesets, plus the project's own SQF
           # rules (security/semgrep-sqf.yml). SQF has no semgrep language, so
-          # those are generic+regex rules scoped to addon/ -- see the file
+          # those are generic+regex rules scoped to addon/ and addons/ -- see the file
           # header before trusting or editing them.
           # We normalise the exit code to 0 because the GATE decides, not the
           # scanner. A crashed scan leaves no file, and the gate then fails on
@@ -231,6 +233,31 @@ jobs:
           retention-days: 30
           if-no-files-found: error
 
+  # ------------------------------------------- dependency policy (AGENTS.md rule 3)
+  deps-policy:
+    name: dependency policy (rule 3)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Self-test, then check the manifests and lock files
+        run: |
+          set -euo pipefail
+          mkdir -p "$REPORTS_DIR"
+          node security/deps.test.mjs
+          # exit 1 on a breach, but the report is what the gate reads: write it either way
+          node security/deps.mjs --out "$REPORTS_DIR/deps-policy.json" || echo "::error::dependency policy breached (see the gate)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deps-policy-report
+          path: ${{ env.REPORTS_DIR }}/deps-policy.json
+          retention-days: 30
+          if-no-files-found: error
+
   # ------------------------------------------------- DAST reports (from dast.yml)
   dast-reports:
     name: DAST reports (nuclei + zap)
@@ -246,7 +273,7 @@ jobs:
   # ------------------------------------------------------------------- gate
   security-gate:
     name: security gate
-    needs: [gitleaks, semgrep, trivy-fs, trivy-image, dast-reports]
+    needs: [gitleaks, semgrep, trivy-fs, trivy-image, deps-policy, dast-reports]
     if: always()
     runs-on: ubuntu-latest
     permissions:
@@ -276,6 +303,7 @@ jobs:
         run: |
           node security/gate.test.mjs
           node security/semgrep-sqf.test.mjs
+          node security/deps.test.mjs
       - name: Decide
         id: gate
         run: node security/gate.mjs --out security/gate-summary.md

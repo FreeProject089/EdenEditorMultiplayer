@@ -1,5 +1,6 @@
     // Diff the live mission against EEM_baseline and send the resulting ops as one batch.
     // Not during a remote apply or the short suspend window after one.
+    //   call EEM_fnc_captureDiff      from fn_captureTick only (see fn_pump)
     // Expected skips, retried by captureTick: no log line (this runs every debounce).
     if (call EEM_fnc_applyBusy) exitWith { false };
     if (diag_tickTime < (missionNamespace getVariable ["EEM_captureSuspendUntil", 0])) exitWith { false };
@@ -7,11 +8,11 @@
     // older than 5 s means a previous diff threw, and it is reset (and logged).
     private _since = missionNamespace getVariable ["EEM_capturingSince", -1];
     if ((_since >= 0) && {((diag_tickTime - _since) < 5)}) exitWith {
-        if (!(missionNamespace getVariable ["EEM_onceCaptureReenter", false])) then { missionNamespace setVariable ["EEM_onceCaptureReenter", true]; diag_log "[EEM] captureDiff: entered while a diff is running, skipped (logged once)"; };
+        if (!(missionNamespace getVariable ["EEM_onceCaptureReenter", false])) then { missionNamespace setVariable ["EEM_onceCaptureReenter", true]; ["warn", "capture", "reentered", ["why", "a diff is running", "then", "skipped, logged once"]] call EEM_fnc_log; };
         false
     };
     if (_since >= 0) then {
-        diag_log text format ["[EEM] captureDiff: a previous diff never finished (%1 s ago, it threw), flag reset", diag_tickTime - _since];
+        ["warn", "capture", "flag reset", ["agoS", diag_tickTime - _since, "why", "a previous diff never finished"]] call EEM_fnc_log;
     };
     missionNamespace setVariable ["EEM_capturingSince", diag_tickTime];
 
@@ -49,7 +50,15 @@
             private _edenKey = _x;
             if (!(_edenKey in _now)) then {
                 private _old = _y; // [uuid, hash, dump, entity, catIndex]
-                _ops pushBack (["entity.delete", _old] call EEM_fnc_makeDeleteOp);
+                // A group a remote delete left standing (fn_applyDelete KEPT) is already
+                // deleted on the server: its disappearance here is not sent again.
+                private _rdm = missionNamespace getVariable ["EEM_remoteDeleted", createHashMap];
+                if ((_old select 0) in _rdm) then {
+                    _rdm deleteAt (_old select 0);
+                    ["info", "capture", "emptied group not sent", ["uuid", (_old select 0), "why", "remote delete"]] call EEM_fnc_log;
+                } else {
+                    _ops pushBack (["entity.delete", _old] call EEM_fnc_makeDeleteOp);
+                };
                 _dead pushBack _edenKey;
                 _dRecs pushBack _old;
             };
@@ -67,7 +76,7 @@
         { _base deleteAt _x; } forEach _dead;
         missionNamespace setVariable ["EEM_baseline", _base];
         missionNamespace setVariable ["EEM_captureTimer", diag_tickTime];
-        diag_log text format ["[EEM] captureDiff: cap of %1 ops reached, remainder carried to the next window", _maxOps];
+        ["warn", "capture", "op cap reached", ["cap", _maxOps, "then", "remainder carried to the next window"]] call EEM_fnc_log;
     } else {
         missionNamespace setVariable ["EEM_baseline", _now];
     };
@@ -92,7 +101,8 @@
         [_x] call EEM_fnc_sendOp;
     } forEach _ops;
     // One line per window that sent something: proves the capture path runs in a real game.
-    if ((count _ops) > 0) then { diag_log text format ["[EEM] captureDiff: %1 op(s) sent, batch %2", count _ops, _batch]; };
+    if ((count _ops) > 0) then { ["info", "capture", "sent", ["ops", count _ops, "batch", _batch]] call EEM_fnc_log; };
     // The count watch of fn_captureTick compares against what this diff saw.
-    missionNamespace setVariable ["EEM_countWatchSig", ((all3DENEntities select [0, 6]) apply { if (_x isEqualType []) then { count _x } else { -1 } })];
+    // The same signature as the count watch (fn_countSig): a different shape here would re-arm the capture every half second.
+    missionNamespace setVariable ["EEM_countWatchSig", (call EEM_fnc_countSig)];
     missionNamespace setVariable ["EEM_capturingSince", -1];

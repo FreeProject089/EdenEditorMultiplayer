@@ -8,7 +8,7 @@
 // `repair`, the harness plays EEM_fnc_netPollTick after recovery: it resubmits unacked ops
 // (idempotent by operationId) and asks for the tail with sync.request. A scenario that
 // needs repair and does not get it fails; a stall is never hidden behind a longer timeout.
-import type { MissionState, Op, SimEdenLike, WsMessage } from '../server/src/types.ts';
+import type { MissionState, Op, SimEdenLike, WsClientLike, WsMessage } from './lib/types.ts';
 import type { MakeOpOpts } from './helpers.ts';
 
 /** Mirrors tests/relay.ts FaultPolicy. */
@@ -41,7 +41,7 @@ const { WsRelay, PROFILES, mulberry32 } = require('./relay.ts') as {
   PROFILES: Record<string, Tier | null>;
   mulberry32(seed: number): () => number;
 };
-const { applyOpToState, emptyMissionState } = require('../server/src/snapshots.ts') as {
+const { applyOpToState, emptyMissionState } = require('./lib/model.ts') as {
   applyOpToState(state: MissionState, op: Op): MissionState;
   emptyMissionState(): MissionState;
 };
@@ -95,10 +95,11 @@ export interface ScenarioResult {
   relayDropped: number; relayDuplicated: number; relayOvertakes: number; relayCuts: number;
 }
 
-/** Server handle the scenarios need: a port and the live session store. */
+/** Server handle the scenarios need: a port and, per session, the server's op log as an observer sees it
+ *  (`base`: the snapshot the server answered the observer's join with, if any; `ops`: every op after it). */
 export interface ScenarioEnv {
   port: number;
-  sessions: { get(id: string): { ops: Op[] } | undefined };
+  sessions: { get(id: string): { ops: Op[]; base?: MissionState; ready?: Promise<void> } | undefined };
 }
 
 interface Internals {
@@ -271,9 +272,9 @@ async function coldConnect(n: Node): Promise<void> {
 }
 
 /** Replay the server's own log into the state every client must end up with. */
-function serverDigest(ops: Op[]): string {
+function serverDigest(ops: Op[], base?: MissionState): string {
   const ref = new SimEden('ref', 'ref');
-  ref.state = emptyMissionState();
+  ref.state = base ? JSON.parse(JSON.stringify(base)) : emptyMissionState();
   const ordered = ops.slice().sort((a, b) => a.revision - b.revision);
   for (const op of ordered) applyOpToState(ref.state, op);
   return ref.stateKey();
@@ -319,6 +320,9 @@ async function runScenario(env: ScenarioEnv, spec: ScenarioSpec): Promise<Scenar
       nodes.push(node);
     }
     for (const nd of nodes) if (nd.relay && nd.tier) nd.relay.setPolicy(nd.tier.up, nd.tier.down);
+    // The observer joins before the first op, so it sees every op the server commits, by id.
+    const watch = env.sessions.get(sessionId);
+    if (watch && watch.ready) await watch.ready;
 
     // ---- drive --------------------------------------------------------------
     const shared = newEntId();
@@ -373,7 +377,7 @@ async function runScenario(env: ScenarioEnv, spec: ScenarioSpec): Promise<Scenar
     const deadline = t0 + Math.max(driveMs, 0) + spec.timeoutMs;
     let lastLen = -1; let serverKey = '';
     const settled = (): boolean => {
-      if (session.ops.length !== lastLen) { lastLen = session.ops.length; serverKey = serverDigest(session.ops); }
+      if (session.ops.length !== lastLen) { lastLen = session.ops.length; serverKey = serverDigest(session.ops, session.base); }
       const have = new Set(session.ops.map((o) => o.operationId));
       for (const nd of nodes) for (const op of nd.sent) if (!have.has(op.operationId)) return false;
       for (const nd of nodes) if (nd.eden.pending.size > 0 || nd.eden.stateKey() !== serverKey) return false;
@@ -425,7 +429,7 @@ async function runScenario(env: ScenarioEnv, spec: ScenarioSpec): Promise<Scenar
     if (convergeMs === undefined) return res;
     const session = env.sessions.get(sessionId);
     const serverOps = session ? session.ops : [];
-    const key = serverDigest(serverOps);
+    const key = serverDigest(serverOps, session && session.base);
     const ids = serverOps.map((o) => o.operationId);
     const have = new Set(ids);
     const allSent = ([] as Op[]).concat(...nodes.map((x) => x.sent));
@@ -515,25 +519,49 @@ function buildScenarios(size: 'quick' | 'full'): ScenarioSpec[] {
   ];
 }
 
-/** Start a real server in this process and hand back what scenarios need. */
+/** Start the server under test (tests/server_target.ts) and hand back what scenarios need. The server's
+ *  log is read by an observer: a plain member on a loopback socket with no relay in between, joined from
+ *  revision 0, that records every op the server commits (the join's catch-up, then each op.broadcast). */
 async function startEnv(dataDir?: string): Promise<ScenarioEnv & { close(): Promise<void> }> {
+  const target = require('./server_target.ts') as { startServer(o: Record<string, unknown>): Promise<{ port: number; close(): Promise<void> }> };
   const fs = require('fs') as typeof import('fs');
-  const os = require('os') as typeof import('os');
-  const path = require('path') as typeof import('path');
-  const { createServer } = require('../server/src/server.ts') as {
-    createServer(o?: { dataDir?: string }): { httpServer: import('http').Server; sessions: ScenarioEnv['sessions'] };
+  const dir = dataDir || fs.mkdtempSync(require('path').join(require('os').tmpdir(), 'eem-scn-'));
+  const srv = await target.startServer({ dataDir: dir, maxConnectionsPerIp: 1000000 });
+  type Log = { ops: Op[]; base?: MissionState; ws: WsClientLike; ready?: Promise<void> };
+  const logs = new Map<string, Log>();
+  const observe = (sessionId: string): Log => {
+    const known = logs.get(sessionId);
+    if (known) return known;
+    const ws = new WsClient();
+    let joined: () => void = () => {};
+    const log: Log = { ops: [], ws, ready: new Promise<void>((r) => { joined = r; }) };
+    logs.set(sessionId, log);
+    const seen = new Set<string>();
+    const take = (op: Op | undefined): void => { if (op && !seen.has(op.operationId)) { seen.add(op.operationId); log.ops.push(op); } };
+    (async () => {
+      await ws.connect(srv.port);
+      ws.send({ v: 1, kind: 'session.join', sessionId, clientId: 'scn_observer', name: 'observer', since: 0 } as WsMessage);
+      for (;;) {
+        let m: WsMessage;
+        try { m = await ws.next(60000); } catch (_) { const sk = (ws as unknown as { socket: { destroyed?: boolean } }).socket; if (!sk || sk.destroyed) return; continue; }
+        if (m.kind === 'session.state') {
+          const snap = m.snapshot as { state?: MissionState } | undefined;
+          if (snap && snap.state) log.base = snap.state;
+          for (const op of ((m.ops as Op[] | undefined) || [])) take(op);
+          joined();
+        } else if (m.kind === 'op.broadcast') take(m.op as Op);
+      }
+    })().catch(() => { /* the server went away: the log keeps what it had */ });
+    return log;
   };
-  const dir = dataDir || fs.mkdtempSync(path.join(os.tmpdir(), 'eem-scn-'));
-  const srv = createServer({ dataDir: dir });
-  await new Promise<void>((r) => srv.httpServer.listen(0, () => r()));
-  const a = srv.httpServer.address();
-  const port = typeof a === 'object' && a ? a.port : 0;
   return {
-    port, sessions: srv.sessions,
-    close: () => new Promise<void>((resolve) => {
-      try { (srv.httpServer as unknown as { closeAllConnections?: () => void }).closeAllConnections?.(); } catch (_) {}
-      srv.httpServer.close(() => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) {} resolve(); });
-    })
+    port: srv.port,
+    sessions: { get: (id: string) => observe(id) },
+    close: async () => {
+      for (const l of logs.values()) { try { l.ws.close(); } catch (_) {} }
+      await srv.close();
+      if (!dataDir) { try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) {} }
+    }
   };
 }
 

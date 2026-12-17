@@ -10,17 +10,12 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const http = require('http');
-import type { MissionState, Op, SimEdenLike, WsMessage } from '../server/src/types.ts';
+import type { MissionState, Op, SimEdenLike, WsMessage } from './lib/types.ts';
 const { SimEden, makeOp, newEntId, sleep }: {
   SimEden: new (clientId: string, sessionId: string) => SimEdenLike & { resumeToken: string };
   makeOp(o: unknown): Op; newEntId(): string; sleep(ms: number): Promise<void>;
 } = require('./helpers.ts');
-const { createServer }: { createServer(o?: Record<string, unknown>): { httpServer: import('http').Server; close(): Promise<void> } } = require('../server/src/server.ts');
-const { validateArchive, buildArchive }: {
-  validateArchive(raw: unknown): { ok: boolean; error?: string; message?: string };
-  buildArchive: unknown;
-} = require('../server/src/archive.ts');
-void buildArchive;
+const { startServer } = require('./server_target.ts') as { startServer(o: Record<string, unknown>): Promise<{ port: number; srv: any; close(): Promise<void> }> };
 
 const ADMIN = 'archive-test-admin-token-0123456789';
 
@@ -39,7 +34,6 @@ function req(port: number, method: string, p: string, headers?: Record<string, s
     r.end(body);
   });
 }
-const listen = (s: import('http').Server): Promise<number> => new Promise((resolve) => s.listen(0, '127.0.0.1', () => { const a = s.address(); resolve(typeof a === 'object' && a ? a.port : 0); }));
 const adm = { 'x-eem-admin': ADMIN };
 
 interface Arch {
@@ -69,8 +63,8 @@ async function until<T>(fn: () => T | undefined | null | false, ms: number, what
 
 async function test(_port: number): Promise<string> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'eem-archive-'));
-  let srv = createServer({ dataDir: dir, adminToken: ADMIN, maxConnectionsPerIp: 100000 });
-  let port = await listen(srv.httpServer);
+  let srv = await startServer({ dataDir: dir, adminToken: ADMIN, maxConnectionsPerIp: 100000 });
+  let port = srv.port;
   const SID = 'sess_arch';
   const A = new SimEden('cli_alice', SID);
   const B = new SimEden('cli_bob', SID);
@@ -189,7 +183,10 @@ async function test(_port: number): Promise<string> {
     assert.strictEqual(jr(await imp(mut((a) => { (a.snapshots[0] as { state: unknown }).state = { entities: [] }; }))).error, 'bad-snapshot');
     assert.strictEqual(jr(await imp(JSON.stringify({ archive: JSON.parse(ok.body), sessionId: SID }))).error, 'session-exists', 'it never overwrites a session');
     assert.strictEqual(jr(await imp(JSON.stringify({ archive: JSON.parse(ok.body), sessionId: '../etc' }))).error, 'bad-session-id');
-    assert.strictEqual(validateArchive(null).ok, false);
+    for (const junk of ['null', '[]', '5', '"eem.history"']) {
+      const r = await imp(junk);
+      assert.ok(r.status >= 400 && jr(r).ok !== true && typeof jr(r).error === 'string', 'not an archive at all: ' + junk + ' -> ' + r.status + ' ' + r.body.slice(0, 120));
+    }
     const huge = '{"kind":"eem.history","pad":"' + 'x'.repeat(33 * 1024 * 1024) + '"}';
     assert.strictEqual((await imp(huge)).status, 413, 'over the size cap');
 
@@ -230,8 +227,8 @@ async function test(_port: number): Promise<string> {
     // ---- durable: restart on the same directory
     A.close(); B.close();
     await srv.close();
-    srv = createServer({ dataDir: dir, adminToken: ADMIN, maxConnectionsPerIp: 100000 });
-    port = await listen(srv.httpServer);
+    srv = await startServer({ dataDir: dir, adminToken: ADMIN, maxConnectionsPerIp: 100000 });
+    port = srv.port;
     const again = JSON.parse((await req(port, 'GET', '/v1/session/sess_copy/export', adm)).body) as Arch;
     assert.strictEqual(again.stats.headDigest, arch.stats.headDigest, 'the imported session survives a restart');
     assert.strictEqual(again.ops.length, arch.ops.length);

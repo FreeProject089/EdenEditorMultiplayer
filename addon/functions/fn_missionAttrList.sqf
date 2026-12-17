@@ -37,18 +37,29 @@
         };
     } forEach _floor;
     // Walk every descendant class that names an attribute, with an explicit bounded stack.
+    // An attribute class with neither property nor data is stored under its class name.
+    // Code-editor attributes are recorded (EEM_missionCodeAttrs, "section.lowerkey"): their names
+    // rarely say "code" (3den Enhanced ENH_MissionEventHandlers_EachFrame), and fn_attrAllowed /
+    // fn_missionAttrSnap gate them like init.
+    private _codeAttrs = createHashMap;
     private _root = configFile >> "Cfg3DEN" >> "Mission";
     if (isClass _root) then {
         {
             private _secCfg = _x;
             private _sec = configName _secCfg;
             if (((toLower _sec) != "preferences") && {((count _sec) <= 64)}) then {
-                private _stack = [[_secCfg, 0]];
+                private _stack = [[_secCfg, 0, false]];
                 while { ((count _stack) > 0) && {((count _out) < 700)} } do {
                     private _it = _stack deleteAt ((count _stack) - 1);
                     private _cfg = _it select 0;
                     private _depth = _it select 1;
                     private _names = [getText (_cfg >> "property"), getText (_cfg >> "data")];
+                    if ((_it select 2) && {(_names select 0) == ""} && {(_names select 1) == ""}) then { _names pushBack (configName _cfg); };
+                    private _ctl = toLower (getText (_cfg >> "control"));
+                    private _tyn = toUpper (getText (_cfg >> "typeName"));
+                    if (((_ctl find "code") >= 0) && {!(_tyn in ["NUMBER", "BOOL"])}) then {
+                        { if (_x != "") then { _codeAttrs set [(_sec + "." + (toLower _x)), true]; }; } forEach _names;
+                    };
                     {
                         private _nm = _x;
                         if (((count _nm) > 0) && {((count _nm) <= 64)}) then {
@@ -68,14 +79,22 @@
                         };
                     } forEach _names;
                     if (_depth < 6) then {
+                        private _isList = (configName _cfg) == "Attributes";
                         {
-                            _stack pushBack [_x, (_depth + 1)];
+                            _stack pushBack [_x, (_depth + 1), _isList];
                         } forEach (configProperties [_cfg, "isClass _x", true]);
                     };
                 };
             };
         } forEach (configProperties [_root, "isClass _x", true]);
     };
+    // Mission data a compatibility sheet asks to watch (missionWatch), when the walk missed it.
+    [] call EEM_fnc_compatScan;
+    {
+        private _wk = (_x select 0) + "." + (toLower (_x select 1));
+        if ((!(_wk in _seen)) && {((count _out) < 700)}) then { _seen set [_wk, true]; _out pushBack [(_x select 0), (_x select 1)]; };
+    } forEach (missionNamespace getVariable ["EEM_compatWatch", []]);
+    missionNamespace setVariable ["EEM_missionCodeAttrs", _codeAttrs];
     missionNamespace setVariable ["EEM_missionAttrCache", _out];
     diag_log text format ["[EEM] missionAttrList: %1 mission attributes to read (config walk + built-in floor)", count _out];
     _out

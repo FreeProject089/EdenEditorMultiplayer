@@ -1,5 +1,5 @@
     // Turn a presence.state frame into what fn_drawPresence draws.
-    //   [clients] call EEM_fnc_presenceBuild        called by onPresenceState
+    //   [clients] call EEM_fnc_presenceBuild  ->  true      called by onPresenceState
     // All expensive work (view cones, entity lookups, bounding boxes) runs here, once per
     // server frame (about 2 Hz), so Draw3D only reads plain positions.
     //   EEM_peerDraw   clientId -> record {name, col, cam, sel, editPos, editText,

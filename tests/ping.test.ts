@@ -4,7 +4,7 @@
 //   * identity and colour come from the connection, not from the frame;
 //   * bounded position, known sub-kind, 1 per second, at most 5 active per member.
 const assert = require('assert');
-import type { SimEdenLike, WsMessage } from '../server/src/types.ts';
+import type { SimEdenLike, WsMessage } from './lib/types.ts';
 const { SimEden, sleep }: {
   SimEden: new (clientId: string, sessionId: string) => SimEdenLike;
   sleep(ms: number): Promise<void>;

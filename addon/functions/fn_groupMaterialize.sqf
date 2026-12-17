@@ -5,7 +5,7 @@
     params ["_gUuid"];
     private _wants = missionNamespace getVariable ["EEM_groupWants", createHashMap];
     if (!(_gUuid in _wants)) exitWith {
-        diag_log text format ["[EEM] groupMaterialize: %1 is not wanted (already resolved?)", _gUuid];
+        ["info", "groups", "materialize-skip", ["group", _gUuid, "why", "not wanted (already resolved?)"]] call EEM_fnc_log;
         false
     };
     private _want = _wants get _gUuid;
@@ -20,14 +20,43 @@
     if (_cls isEqualTo "CIV") then { _side = "Civ"; };
     private _g = create3DENEntity ["Group", _side, [0, 0, 0]];
     if (!(_g isEqualType grpNull)) exitWith {
-        diag_log text format ["[EEM] groupMaterialize FAILED uuid=%1 side=%2 (create3DENEntity Group returned %3, not a group)", _gUuid, _side, typeName _g];
+        ["op.fail", "group-materialize"] call EEM_fnc_diagCount;
+        ["warn", "groups", "materialize-failed", ["detail", format ["uuid=%1 side=%2 (create3DENEntity Group returned %3, not a group)", _gUuid, _side, typeName _g]]] call EEM_fnc_log;
         false
     };
     if (isNull _g) exitWith {
-        diag_log text format ["[EEM] groupMaterialize FAILED uuid=%1 side=%2 (null group)", _gUuid, _side];
+        ["op.fail", "group-materialize"] call EEM_fnc_diagCount;
+        ["warn", "groups", "materialize-failed", ["detail", format ["uuid=%1 side=%2 (null group)", _gUuid, _side]]] call EEM_fnc_log;
         false
     };
-    [_gUuid, (get3DENEntityID _g)] call EEM_fnc_registerEntity;
+    // The two-PC run logged "groupMaterialize ok ... id=scalar" and the uuid never resolved
+    // afterwards: every heal and restore created another group (one uuid 13 times), and
+    // each one counts against the side's group cap. The id is checked and the group is
+    // removed again when it is not a usable Eden entity; the want is kept (not swept again)
+    // so a unit's Group link can still adopt its auto group.
+    private _gid = get3DENEntityID _g;
+    private _idOk = false;
+    if (!isNil "_gid") then { if (_gid isEqualType 0) then { if ((finite _gid) && {_gid >= 0}) then { _idOk = true; }; }; };
+    if (!_idOk) exitWith {
+        delete3DENEntities [_g];
+        if (!isNull _g) then { deleteGroup _g; };
+        _wants set [_gUuid, [diag_tickTime + 1e7, _payload]];
+        missionNamespace setVariable ["EEM_groupWants", _wants];
+        ["op.fail", "group-materialize"] call EEM_fnc_diagCount;
+        ["warn", "groups", "materialize-failed", ["detail", format ["uuid=%1 side=%2 (no usable Eden id: an empty group is not kept by Eden); removed again, the want waits for a unit link", _gUuid, _side]]] call EEM_fnc_log;
+        false
+    };
+    [_gUuid, _gid] call EEM_fnc_registerEntity;
+    if (!([[_gUuid] call EEM_fnc_edenAny] call EEM_fnc_entAlive)) exitWith {
+        [_gUuid] call EEM_fnc_forgetEntity;
+        delete3DENEntities [_g];
+        if (!isNull _g) then { deleteGroup _g; };
+        _wants set [_gUuid, [diag_tickTime + 1e7, _payload]];
+        missionNamespace setVariable ["EEM_groupWants", _wants];
+        ["op.fail", "group-materialize"] call EEM_fnc_diagCount;
+        ["warn", "groups", "materialize-failed", ["detail", format ["uuid=%1 side=%2 id=%3 (does not resolve after registering); removed again, the want waits for a unit link", _gUuid, _side, _gid]]] call EEM_fnc_log;
+        false
+    };
     private _attrs = _payload getOrDefault ["attrs", createHashMap];
     if (_attrs isEqualType createHashMap) then {
         {
@@ -36,5 +65,5 @@
         } forEach _attrs;
     };
     [_gUuid, "Group"] call EEM_fnc_baselineSet;
-    diag_log text format ["[EEM] groupMaterialize ok uuid=%1 side=%2 id=%3", _gUuid, _side, get3DENEntityID _g];
+    ["info", "groups", "materialized", ["group", _gUuid, "side", _side, "id", get3DENEntityID _g]] call EEM_fnc_log;
     true
