@@ -82,9 +82,7 @@
                         missionNamespace setVariable ["EEM_joined", false];
                         missionNamespace setVariable ["EEM_sessionId", _sid];
                         private _jm = [_sid, _cd, "", missionNamespace getVariable ["EEM_lastApplied", 0]] call EEM_fnc_joinMsg;
-                        [_jm, _sid] call EEM_fnc_identityAttach;
-                        private _body = [_jm] call EEM_fnc_msgToJson;
-                        ["EEM", "send", [_body]] call EEM_fnc_extCall;
+                        [_jm, _sid] call EEM_fnc_joinSend;
                         missionNamespace setVariable ["EEM_listening", false];
                         ["info", "net", "join request", ["sid", _sid, "then", "joining"]] call EEM_fnc_log;
                     } else {
@@ -290,6 +288,9 @@
             systemChat (["msg.reverted", _m getOrDefault ["to", 0], _m getOrDefault ["applied", 0]] call EEM_fnc_tr);
         };
         case "error": {
+            // A server that does not answer the question about this seat: the join leaves without the
+            // token, and the refusal is nobody's error.
+            if (["refused", _m] call EEM_fnc_seatProof) exitWith { ["info", "net", "seat question refused", ["err", _m getOrDefault ["code", "?"], "then", "joined as before"]] call EEM_fnc_log; };
             ["refuse", _m getOrDefault ["code", "?"]] call EEM_fnc_diagCount;
             ["warn", "server", "refused", ["err", _m getOrDefault ["code", "?"], "detail", _m getOrDefault ["detail", ""]]] call EEM_fnc_log;
             // An edit refused for the member's role is not shared (unsynced record, fn_unsyncedRemote).
@@ -350,6 +351,8 @@
         // 0.7.0: the identity secret (sent once, after a join that asked) and the console pass.
         // Neither is ever logged: both handlers log through fn_log, which omits them.
         case "identity.state": { ["store", _m] call EEM_fnc_idSecret; };
+        // Whether this server knows this game's seat, asked before the resume token (fn_seatProof).
+        case "seat.proof": { ["answer", _m] call EEM_fnc_seatProof; };
         // Who may come in (host and admins): the session's list, and an invite made for them (fn_allow).
         case "allow.state": { ["state", _m] call EEM_fnc_allow; };
         case "allow.invite": { ["invite", _m] call EEM_fnc_allow; };

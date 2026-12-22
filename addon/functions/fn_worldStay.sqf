@@ -12,7 +12,6 @@
     private _m = [_sid, _code, _pass, 0] call EEM_fnc_joinMsg;
     _m set ["detached", true];
     _m set ["reqId", (call EEM_fnc_actReqId)];
-    [_m, _sid] call EEM_fnc_identityAttach;
-    ["EEM", "send", [([_m] call EEM_fnc_msgToJson)]] call EEM_fnc_extCall;
+    [_m, _sid] call EEM_fnc_joinSend;
     diag_log text format ["[EEM] worldStay: asked to join %1 detached (this Eden is on %2)", _sid, worldName];
     true

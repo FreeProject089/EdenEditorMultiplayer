@@ -130,6 +130,7 @@ test porté les nomme dans un commentaire).
     | `mfiles.test.ts`, `mfile_session.test.ts` | fichiers de mission : chemins, fusions, conflits, branches |
     | `preview_resume.test.ts` | retour après un aperçu Eden, sur le même socket et avec le jeton de reprise |
     | `tunnel_exposure.test.ts` | administration réservée aux requêtes vraiment locales derrière un tunnel |
+    | `seat_proof.test.ts` | un membre qui revient par une autre adresse : relais, adresse du tunnel, copie de projet (`seat.prove`) |
     | `pump_contract.test.ts` | chaque fonction SQF de la boucle par image a un appelant |
     | `admin_auth.test.ts` | chaque route d'administration : le jeton l'ouvre ; sans identifiant, avec un mauvais jeton ou un code pour rejoindre, jamais de 2xx |
     | `protocol_compat.test.ts` | le protocole v:1 est additif : un type inconnu garde la connexion, les champs inconnus sont ignorés |
@@ -387,7 +388,7 @@ fichier. `fn_autotest.sqf` lance les fichiers `fn_at*.sqf` par `addon/functions/
     | `fn_atLayers.sqf` | 290-291 |
     | `fn_atDetach.sqf` | 295-296 |
     | `fn_atTwoPc.sqf` | 300-311 |
-    | `fn_atSyncGaps.sqf` | 315-319, 324-326 |
+    | `fn_atSyncGaps.sqf` | 315-319, 324-327 |
     | `fn_atPrivate.sqf` | 330-336 |
     | `fn_atSecurity.sqf` | 320-323, 470-479 |
     | `fn_atSessFile.sqf` | 340-346, 365-369 |

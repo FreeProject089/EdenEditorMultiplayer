@@ -194,6 +194,7 @@ log settings. Never set `EEM_TRUST_PROXY=1` on a port the internet reaches direc
     | `EEM_TRUST_PROXY` | off | `1` when only your reverse proxy can reach the port; per-client limits then use the address the proxy sends. Never set it on a port the internet reaches directly |
     | `EEM_PROXY_HEADER` | `X-Forwarded-For` | the one header your proxy uses for the client address |
     | `EEM_ALLOWED_HOSTS` | none | comma-separated DNS names accepted as a same-host `Origin` on a local or LAN server |
+    | `EEM_PUBLIC_URL` | none | the addresses players reach this server at, comma-separated, 8 at most (`wss://eem.example.org`). A member who comes back through one of them, after joining through another address, keeps their slot ([Protocol](protocol.md#seat-proof)). Name only addresses that lead to this very server: members send their resume tokens there |
     | `EEM_LOG_LEVEL`, `EEM_LOG_JSON` | `info`, off | log level; `1` writes one JSON object per log line |
 
 ??? info "Variables for the game and the test harness, not for operators"
@@ -447,6 +448,7 @@ list (not a session's). Wire rules, refusals and example frames: [Protocol](prot
 | `POST /admin/api/session/allow { sessionId, action, clientId?, personId? }` | a pass on that session, moderator and up | `add` (a member by `clientId`, by the identity it proved; an admin may give a `personId`), `remove { personId }`, `invite` (the answer carries `invite` and `expiresAt`, shown once), `revoke` (every live invite). The answer is the list as GET gives it |
 | `GET /admin/api/server/allow` | moderator and up | the server's list: `{ ok, locked, allowList, people, invites }` |
 | `POST /admin/api/server/allow { action, personId? }` | admin and up | `add { personId }` (an id from the people page), `remove`, `invite`, `revoke` |
+| `POST /admin/api/address { slot, url }` | the owner's key, from this machine only | `slot` `tunnel` or `public`: an address this server is reached at, one per slot, kept in memory; `""` removes it. The app and the game call it for the tunnel they start |
 
 The switches themselves are settings: a session's `locked` and `allowList` through `POST /admin/api/session/settings`
 (or `lobby.settings` in the game), the server's through `POST /admin/api/server/settings`. A moderator turns a lock or

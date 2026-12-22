@@ -265,6 +265,8 @@ pub enum Action {
     OpenFirewallSettings,
     StartTunnel,
     StopTunnel,
+    /// Whether the port is forwarded to the running server (the public address is its own then).
+    Forwarded(bool),
     /// Switch page (handled by the shell, never sent to the worker).
     Go(Page),
     AddAddonDir(String),

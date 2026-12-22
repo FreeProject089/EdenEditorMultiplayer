@@ -196,6 +196,7 @@ impl Core {
     pub fn handle_more(&mut self, pid: u64, msg: &mut Value, kind: &str) {
         match kind {
             "client.join" => self.on_client_join(pid, msg),
+            "seat.prove" => self.on_seat_prove(pid, msg),
             "ui.open" => {
                 let want = json::js_string_or_empty(if msg.get("sessionId").truthy() { msg.get("sessionId") } else { &Value::Null });
                 let sid = if want.is_empty() { self.peer_session(pid).unwrap_or_default() } else { want };

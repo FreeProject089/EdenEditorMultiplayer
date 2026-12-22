@@ -135,17 +135,21 @@ def case(name):
         return ok, 'delivered: %s' % ok
     return False, 'unknown case'
 
-if len(sys.argv) > 2:
-    good, why = case(sys.argv[2])
-    print(why); sys.stdout.flush()
-    os._exit(0 if good else 1)   # a parked worker must not hold the exit
+def main():
+    if len(sys.argv) > 2:
+        good, why = case(sys.argv[2])
+        print(why); sys.stdout.flush()
+        os._exit(0 if good else 1)   # a parked worker must not hold the exit
 
-tmp = tempfile.mkdtemp(prefix='eem-switch-')
-env = dict(os.environ, LOCALAPPDATA=tmp, TEMP=tmp, TMP=tmp)
-bad = 0
-for n in ['half-frame', 'slow-reader', 'dead-candidate', 'cut-send', 'same-server']:
-    r = subprocess.run([sys.executable, os.path.abspath(__file__), DLL, n], env=env, capture_output=True, text=True, timeout=120)
-    if r.returncode: bad += 1
-    print(('PASS ' if r.returncode == 0 else 'FAIL ') + n + '  ' + r.stdout.strip() + r.stderr[-300:])
-print('RESULT', 'FAILED' if bad else 'OK')
-sys.exit(1 if bad else 0)
+    tmp = tempfile.mkdtemp(prefix='eem-switch-')
+    env = dict(os.environ, LOCALAPPDATA=tmp, TEMP=tmp, TMP=tmp)
+    bad = 0
+    for n in ['half-frame', 'slow-reader', 'dead-candidate', 'cut-send', 'same-server']:
+        r = subprocess.run([sys.executable, os.path.abspath(__file__), DLL, n], env=env, capture_output=True, text=True, timeout=120)
+        if r.returncode: bad += 1
+        print(('PASS ' if r.returncode == 0 else 'FAIL ') + n + '  ' + r.stdout.strip() + r.stderr[-300:])
+    print('RESULT', 'FAILED' if bad else 'OK')
+    sys.exit(1 if bad else 0)
+
+# seat_selftest.py borrows the server above.
+if __name__ == '__main__': main()

@@ -1,0 +1,113 @@
+{
+  "about": "seat.prove / seat.proof: server-rs/src/seat.rs and extension/seat_selftest.py both check these rows (docs/dev/protocol.md). urls: as written, then as signed (empty: refused). The tokens are made up.",
+  "vectors": [
+    {
+      "token": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "key": "b2f51eed06d8310e2d27134e4d9705fa7d57a88a485a24ddbeedf7ed38f7dbb6",
+      "url": "ws://192.168.1.20:8090",
+      "sessionId": "sess_a",
+      "clientId": "cli_ann",
+      "nonce": "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
+      "serverNonce": "ffeeddccbbaa99887766554433221100ffeeddccbbaa99887766554433221100",
+      "proof": "d4138cba04e2248a88fba412584fccf9043da9e641e3a94e80c16d1bdb34e8b3"
+    },
+    {
+      "token": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "key": "b2f51eed06d8310e2d27134e4d9705fa7d57a88a485a24ddbeedf7ed38f7dbb6",
+      "url": "wss://one-two.trycloudflare.com",
+      "sessionId": "sess_a",
+      "clientId": "cli_ann",
+      "nonce": "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
+      "serverNonce": "ffeeddccbbaa99887766554433221100ffeeddccbbaa99887766554433221100",
+      "proof": "12340d8816ccc64be244ed3b3521b2efd4f1b5fa9a7ecf487dfceb318b06e388"
+    },
+    {
+      "token": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "key": "b2f51eed06d8310e2d27134e4d9705fa7d57a88a485a24ddbeedf7ed38f7dbb6",
+      "url": "ws://h:80901",
+      "sessionId": "2",
+      "clientId": "c",
+      "nonce": "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
+      "serverNonce": "ffeeddccbbaa99887766554433221100ffeeddccbbaa99887766554433221100",
+      "proof": "958477a1453c26c5fb1381510ed2b4557bcb26a13248ab86e022d79c8b8cd9ec"
+    },
+    {
+      "token": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "key": "b2f51eed06d8310e2d27134e4d9705fa7d57a88a485a24ddbeedf7ed38f7dbb6",
+      "url": "ws://h:8090",
+      "sessionId": "12",
+      "clientId": "c",
+      "nonce": "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
+      "serverNonce": "ffeeddccbbaa99887766554433221100ffeeddccbbaa99887766554433221100",
+      "proof": "065e759755ea7e112df09cc75c5d728b0f2db81849e2a1cb6f64d359dc542d58"
+    },
+    {
+      "token": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "key": "a5d88ffaf7582629e2f0bbd1036686c4510cd618d234fbb3daf066e10fd9367d",
+      "url": "wss://eem.example.org/team%20one",
+      "sessionId": "sess-B_9",
+      "clientId": "76561190000000000_a1",
+      "nonce": "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
+      "serverNonce": "ffeeddccbbaa99887766554433221100ffeeddccbbaa99887766554433221100",
+      "proof": "6f817f6d4b6a5869a5bbbed8776d715625a08ba94e950b56136c8b00983b77fa"
+    }
+  ],
+  "urls": [
+    [
+      "ws://192.168.1.20:8090",
+      "ws://192.168.1.20:8090"
+    ],
+    [
+      "wss://Eem.Example.org:443/",
+      "wss://eem.example.org"
+    ],
+    [
+      "ws://h:80",
+      "ws://h"
+    ],
+    [
+      "ws://h:443/Path//",
+      "ws://h:443/Path"
+    ],
+    [
+      "ws://h:08090",
+      "ws://h:8090"
+    ],
+    [
+      "wss://h.:443",
+      "wss://h."
+    ],
+    [
+      "ws://user@h",
+      ""
+    ],
+    [
+      "ws://h?x",
+      ""
+    ],
+    [
+      "ws://[::1]:8090",
+      ""
+    ],
+    [
+      "ws://h:99999",
+      ""
+    ],
+    [
+      "ws://h:0",
+      ""
+    ],
+    [
+      "ws://h:",
+      ""
+    ],
+    [
+      "ws://",
+      ""
+    ],
+    [
+      "ws://\u0435em.org",
+      ""
+    ]
+  ]
+}

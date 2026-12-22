@@ -45,6 +45,7 @@
     missionNamespace setVariable ["EEM_rebaselinePending", true];
     missionNamespace setVariable ["EEM_captureTimer", -1];
     if (_mode == "mission") exitWith { true };
+    if (_mode == "session") then { ["drop", "the session was left"] call EEM_fnc_seatProof; };
     missionNamespace setVariable ["EEM_detached", false];
     missionNamespace setVariable ["EEM_worldNote", ""];
     missionNamespace setVariable ["EEM_worldRefusal", createHashMap];

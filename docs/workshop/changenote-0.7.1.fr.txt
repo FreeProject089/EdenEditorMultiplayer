@@ -10,6 +10,7 @@ Des réparations tirées des premières soirées en 0.7.0, et des corrections de
 [*]Les groupes, points de passage et liens supprimés reviennent avec une restauration ou une fusion
 [*]Les sessions de plus de 4 Mo peuvent être rejointes, et restaurer une grosse mission ne déconnecte plus tout le monde
 [*]Les bannissements se lèvent depuis la console, l'appli et le panneau, et ne touchent plus ceux qui partagent la même adresse internet
+[*]Revenir par un nouveau tunnel vous rend votre place, et les copies de sécurité gardent les groupes, les points de passage et les liens
 [*]Sécurité : changer de serveur pouvait envoyer une demande de connexion, mot de passe compris, au mauvais serveur. Corrigé, avec d'autres failles de l'extension du jeu et du serveur
 [*]Un problème ? Envoyez le zip du rapport sur Discord, puis dans la discussion des bugs, sinon sur GitHub
 [/list]

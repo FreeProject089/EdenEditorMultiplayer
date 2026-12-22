@@ -54,6 +54,7 @@ pub const ROUTES: &[(&str, &str, Need)] = &[
     ("POST", "/admin/api/server/allow", Need::Admin),
     ("POST", "/admin/api/server/reset", Need::Owner),
     ("POST", "/admin/api/admin-key", Need::Owner),
+    ("POST", "/admin/api/address", Need::Owner),
     ("GET", "/admin/api/accounts", Need::Owner),
     ("POST", "/admin/api/accounts", Need::Owner),
     ("POST", "/admin/api/accounts/redeem", Need::Public),
@@ -109,8 +110,8 @@ pub struct Access {
 }
 
 /// The routes console_routes answers (the others are admin.rs's).
-const CONSOLE_ROUTES: [&str; 12] = [
-    "/admin/api/bans",
+const CONSOLE_ROUTES: [&str; 13] = [
+    "/admin/api/bans", "/admin/api/address",
     "/admin/api/server/allow", "/admin/api/session/allow", "/admin/api/me", "/admin/api/routes", "/admin/api/server/settings", "/admin/api/server/reset", "/admin/api/admin-key", "/admin/api/accounts",
     "/admin/api/accounts/redeem", "/admin/api/audit", "/admin/api/people",
 ];
@@ -430,6 +431,7 @@ impl Core {
             ("POST", "/admin/api/server/settings") => self.set_live_settings(req, who),
             ("POST", "/admin/api/server/reset") => self.reset_settings(req, who),
             ("POST", "/admin/api/admin-key") => self.new_admin_key(req, who),
+            ("POST", "/admin/api/address") => self.register_address(req),
             ("GET", "/admin/api/accounts") => {
                 let now = now_ms();
                 send(200, Obj::new().with("ok", true).with("accounts", Value::Arr(self.acct.accounts.iter().map(|a| a.public(now)).collect())))

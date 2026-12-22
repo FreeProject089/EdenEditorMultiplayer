@@ -1,10 +1,11 @@
-    // Autotest cases AT320-AT323, AT470, AT471: the client-side security checks of 0.7.0.
+    // Autotest cases AT320-AT323, AT470-AT477: the client-side security checks of 0.7.0.
     //   AT320 scripts a session shares run here only with this PC's consent (fn_codeConsent)
     //   AT321 the extension refuses hosting and app commands while a preview runs (preview.state)
     //   AT322 fragment reassembly caps by the kind of the message, refused early (fn_fragFeed)
     //   AT470 a resume token goes back only to the server that gave it (fn_resumeAt)
     //   AT471 so does the creator token of a launch order (fn_srvSame)
     //   AT472 a reload the server puts off is asked again, another refused request is not
+    //   AT473-AT477 a member back through another address: the join waits for the server's proof (fn_seatProof)
     //   AT323 the safety copy reads code per call, never by turning the global gate on (fn_hashAny)
     // Called from fn_atCoverage. Every state touched is put back, every entity made is deleted; nothing is sent.
 
@@ -180,5 +181,93 @@
         uiNamespace setVariable ["EEM_intent", _svU select 2];
         uiNamespace setVariable ["EEM_creatorTokens", _svU select 3];
         ["EEM", "resume", [_sv470 select 0]] call EEM_fnc_extCall;
+    };
+    // AT473-AT477 - the join of a member back through another address waits for the server's proof
+    // (fn_joinSend, fn_seatProof), with no network: the question and the address are the ones of the first
+    // row of tests/fixtures/seat_proof.json, the check is the extension's own. Unscheduled: the pump must
+    // neither end the wait nor join while the state is moved.
+    isNil {
+        private _names = ["EEM_resumeToken", "EEM_resumeSid", "EEM_resumeCid", "EEM_clientId", "EEM_connected", "EEM_wsConfirmed", "EEM_joinAsk", "EEM_sentRing", "EEM_lastSent", "EEM_seatAsk", "EEM_joinedCode", "EEM_atDrySendAt"];
+        private _sv = [];
+        { _sv pushBack (missionNamespace getVariable [_x, "at473-none"]); } forEach _names;
+        private _svU = [uiNamespace getVariable ["EEM_connUrl", ""], +(uiNamespace getVariable ["EEM_resumeFrom", []])];
+        private _tk = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        private _non = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+        private _sn = "ffeeddccbbaa99887766554433221100ffeeddccbbaa99887766554433221100";
+        private _pr = "d4138cba04e2248a88fba412584fccf9043da9e641e3a94e80c16d1bdb34e8b3";
+        missionNamespace setVariable ["EEM_atSeatExt", createHashMapFromArray [["seat.ask", _non + "|ws://192.168.1.20:8090"], ["seat.url", "ws://192.168.1.20:8090"]]];
+        // A seat in sess_a from the server at473a; the game is now on at473b and asks to join it.
+        private _begin = {
+            { missionNamespace setVariable _x; } forEach [["EEM_seatAsk", createHashMap], ["EEM_resumeToken", _tk], ["EEM_resumeSid", "sess_a"], ["EEM_resumeCid", "cli_ann"], ["EEM_clientId", "cli_ann"], ["EEM_connected", true], ["EEM_wsConfirmed", true], ["EEM_sentRing", []], ["EEM_joinedCode", ["sess_a", "AT473C"]], ["EEM_atDrySendAt", diag_tickTime]];
+            uiNamespace setVariable ["EEM_resumeFrom", [[_tk, "ws://at473a.test:8090"]]];
+            uiNamespace setVariable ["EEM_connUrl", "ws://at473b.test:8090"];
+            [createHashMapFromArray [["v", 1], ["kind", "session.join"], ["sessionId", "sess_a"], ["clientId", "cli_ann"], ["password", "at473pw"]], "sess_a"] call EEM_fnc_joinSend
+        };
+        private _sent = { params ["_what"]; { (_x find _what) >= 0 } count (missionNamespace getVariable ["EEM_sentRing", []]) };
+        private _answer = { params ["_proof"]; [createHashMapFromArray [["v", 1], ["kind", "seat.proof"], ["sessionId", "sess_a"], ["clientId", "cli_ann"], ["nonce", _non], ["serverNonce", _sn], ["proof", _proof]]] call EEM_fnc_dispatchMsg; };
+
+        // AT473 - proven: nothing but the question leaves before, then the join with the token, once.
+        private _now473 = call _begin;
+        private _before = [["seat.prove"] call _sent, ["session.join"] call _sent, ["at473pw"] call _sent, [_tk] call _sent];
+        [_pr] call _answer;
+        [_pr] call _answer;
+        private _after = [["session.join"] call _sent, ["at473pw"] call _sent, [_tk] call _sent];
+        private _known = ["ok", _tk] call EEM_fnc_resumeAt;
+        uiNamespace setVariable ["EEM_connUrl", "ws://at473a.test:8090"];
+        private _still = ["ok", _tk] call EEM_fnc_resumeAt;
+        ["AT473.seatProven", (_now473 isEqualTo false) && {_before isEqualTo [1, 0, 0, 0]} && {_after isEqualTo [1, 1, 1]} && {_known} && {_still}, format ["left at once %1, before the proof question/join/password/token %2, after it join/password/token %3, address noted %4, the first one still %5", _now473, _before, _after, _known, _still]] call EEM_fnc_atCheck;
+
+        // AT474 - a wrong proof: the join leaves without the token, and the address is not noted.
+        call _begin;
+        [(_pr select [1]) + "0"] call _answer;
+        private _after474 = [["session.join"] call _sent, ["at473pw"] call _sent, [_tk] call _sent];
+        private _known474 = ["ok", _tk] call EEM_fnc_resumeAt;
+        ["AT474.seatNotProven", (_after474 isEqualTo [1, 1, 0]) && {!_known474}, format ["join/password/token %1, address noted %2 (want false)", _after474, _known474]] call EEM_fnc_atCheck;
+
+        // AT475 - no answer: still waiting at first, gone after 3 s without the token, and an answer
+        // that comes later changes nothing. An older server's refusal ends the wait at once.
+        call _begin;
+        private _early = [["tick"] call EEM_fnc_seatProof, ["session.join"] call _sent];
+        (missionNamespace getVariable ["EEM_seatAsk", createHashMap]) set ["up", diag_tickTime - 4];
+        private _late = ["tick"] call EEM_fnc_seatProof;
+        [_pr] call _answer;
+        private _after475 = [["session.join"] call _sent, [_tk] call _sent];
+        call _begin;
+        [createHashMapFromArray [["v", 1], ["kind", "error"], ["code", "unknown-kind"], ["reqId", (missionNamespace getVariable ["EEM_seatAsk", createHashMap]) getOrDefault ["req", "?"]]]] call EEM_fnc_dispatchMsg;
+        private _old475 = [["session.join"] call _sent, [_tk] call _sent];
+        ["AT475.seatNoAnswer", (_early isEqualTo [false, 0]) && {_late} && {_after475 isEqualTo [1, 0]} && {_old475 isEqualTo [1, 0]}, format ["at first ended/join %1, after 3 s ended %2 join/token %3, refused by an older server join/token %4", _early, _late, _after475, _old475]] call EEM_fnc_atCheck;
+
+        // AT476 - the target changed meanwhile: the old join is never sent, whatever comes. Another
+        // address, another join (which leaves alone), a disconnect.
+        call _begin;
+        uiNamespace setVariable ["EEM_connUrl", "ws://at473c.test:8090"];
+        [_pr] call _answer;
+        private _moved = ["session.join"] call _sent;
+        call _begin;
+        [createHashMapFromArray [["v", 1], ["kind", "session.join"], ["sessionId", "sess_b"], ["clientId", "cli_ann"]], "sess_b"] call EEM_fnc_joinSend;
+        [_pr] call _answer;
+        private _second = [["session.join"] call _sent, ["sess_b"] call _sent, ["at473pw"] call _sent, [_tk] call _sent];
+        call _begin;
+        ["drop", "at476"] call EEM_fnc_seatProof;
+        [_pr] call _answer;
+        private _gone = ["session.join"] call _sent;
+        ["AT476.seatTargetChanged", (_moved == 0) && {_second isEqualTo [1, 1, 0, 0]} && {_gone == 0}, format ["joins sent after another address %1, second join: joins/its own/old password/token %2, after a disconnect %3", _moved, _second, _gone]] call EEM_fnc_atCheck;
+
+        // AT477 - the invite of the new tunnel: a code, no session. The code of the session this game was
+        // in asks about its seat; any other code is joined at once, with no token.
+        call _begin;
+        ["drop", "at477"] call EEM_fnc_seatProof;
+        private _byCode = { [createHashMapFromArray [["v", 1], ["kind", "session.join"], ["clientId", "cli_ann"], ["code", _this]], ""] call EEM_fnc_joinSend };
+        private _other477 = "AT473X" call _byCode;
+        private _mine477 = "at473c" call _byCode;
+        [_pr] call _answer;
+        private _sent477 = [["session.join"] call _sent, [_tk] call _sent];
+        ["AT477.seatByCode", (_other477 isEqualTo true) && {_mine477 isEqualTo false} && {_sent477 isEqualTo [2, 1]}, format ["another code left at once %1, the known one %2 (want false), joins/with the token after the proof %3", _other477, _mine477, _sent477]] call EEM_fnc_atCheck;
+
+        { if (_x isEqualTo "at473-none") then { missionNamespace setVariable [_names select _forEachIndex, nil]; } else { missionNamespace setVariable [_names select _forEachIndex, _x]; }; } forEach _sv;
+        missionNamespace setVariable ["EEM_atSeatExt", createHashMap];
+        uiNamespace setVariable ["EEM_connUrl", _svU select 0];
+        uiNamespace setVariable ["EEM_resumeFrom", _svU select 1];
+        ["EEM", "resume", [missionNamespace getVariable ["EEM_resumeToken", ""]]] call EEM_fnc_extCall;
     };
     true

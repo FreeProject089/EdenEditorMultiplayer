@@ -238,8 +238,8 @@ impl Core {
             "session" => {
                 // A replica must be able to open as a server (loopback, adopt), so it gets the
                 // password hash and every member's token hash, as the server's own file holds them
-                // (docs/PROJECTS.md section 16, "Stolen replica"). creatorHash is the one field
-                // that never leaves this server.
+                // (docs/PROJECTS.md section 16, "Stolen replica"). creatorHash and each
+                // member's seatKey never leave this server.
                 // A viewer can never take the session over (claim_ok), so its copy does not need to
                 // open as a server: it gets no password hash and no token hash but its own, which
                 // keeps an offline guess at the password off every viewer's disk.
@@ -248,6 +248,13 @@ impl Core {
                 let mut m = self.sess(sid)?.meta();
                 if let Some(o) = m.as_obj_mut() {
                     o.remove("creatorHash");
+                    // Nor does what proves a seat at a new address (seat.rs): whoever holds it can
+                    // pass for this server and be sent the member's token.
+                    if let Some(Value::Arr(cs)) = o.get_mut("clients") {
+                        for c in cs.iter_mut().filter_map(|c| c.as_obj_mut()) {
+                            c.remove("seatKey");
+                        }
+                    }
                     // Who is let in, and who is kept out, is the host's and the admins' business:
                     // the allow-list (people and invite hashes) and the bans (with the addresses
                     // they hold) stay off everyone else's disk. An editor's copy that takes the

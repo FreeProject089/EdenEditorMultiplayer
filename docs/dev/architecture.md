@@ -72,7 +72,7 @@ and the frame pump, connects, and applies the launch intent.
     |---|---|---|
     | Capture | `fn_captureOnHistory`, `fn_captureTick`, `fn_captureDiff`, `fn_snapshotLocal` | mark dirty on `OnHistoryChange`, take a new local snapshot, diff, emit ops |
     | Apply | `fn_applyRemoteOp`, `fn_apply*`, `fn_applyBusy` | apply one remote op inside `collect3DENHistory` |
-    | Identity | `fn_identityAttach`, `fn_resolveAny` | entity UUID to Eden id maps |
+    | Identity | `fn_identityAttach`, `fn_joinSend`, `fn_seatProof`, `fn_resolveAny` | entity UUID to Eden id maps |
     | Transport | `fn_netConnect`, `fn_ext*`, `fn_sendOp`, `fn_drainInbox`, `fn_dispatchMsg` | `callExtension` calls, inbox, message dispatch |
     | Heal and resync | `fn_heal*`, `fn_resync*`, `fn_stateDigest` | digest comparison and per-entity repair |
     | Presence | `fn_presence*`, `fn_live*`, `fn_ping*`, `fn_draw*` | cameras, selections, live drags, pings |

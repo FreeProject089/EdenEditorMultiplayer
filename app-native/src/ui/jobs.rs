@@ -23,6 +23,8 @@ pub struct State {
     pub lang: usize,
     lan: server::Lan,
     tunnel: Option<tunnel::Running>,
+    /// The user said the port is forwarded to the server here (public_address).
+    forwarded: bool,
     /// The last Host / Join / Eden job, for "Start anyway" after a refusal for missing mods.
     last_launch: Option<Job>,
     /// Set while that job runs again: the missing-mods check is skipped once, at the user's word.
@@ -43,6 +45,7 @@ impl State {
             lang: 0,
             lan,
             tunnel: None,
+            forwarded: false,
             last_launch: None,
             skip_deps: false,
             skip_gate: false,
@@ -370,6 +373,8 @@ impl State {
                 self.busy(None);
                 match r {
                     Ok(port) => {
+                        // A new server knows nothing of what the last one was told.
+                        self.public_address(&s, self.forwarded);
                         self.out.inline(
                             "server",
                             tf(l, "app.server.started", &[&port.to_string()]),
@@ -533,6 +538,7 @@ impl State {
                 self.stop_tunnel();
                 self.send_server();
             }
+            Action::Forwarded(on) => self.public_address(&s, on),
             Action::OpenFirewallSettings => {
                 if !cfg!(windows) {
                     return worker::not_here(&self.out, l);
@@ -682,8 +688,17 @@ impl State {
         if let Some(mut r) = self.tunnel.take() {
             let _ = r.child.kill();
             let _ = r.child.wait();
+            self.lan.tell_address("tunnel", "");
             self.lan.set_tunnel("stopped", "", "");
         }
+    }
+
+    /// The address typed in Settings is this server's own only while the user says the port is
+    /// forwarded here. With a shared server it is somebody else's, and must never be told to ours.
+    fn public_address(&mut self, s: &settings::Settings, forwarded: bool) {
+        self.forwarded = forwarded;
+        let url = if forwarded { settings::clean_public_url(&s.public_server_url) } else { String::new() };
+        self.lan.tell_address("public", &url);
     }
 
     /// The pinned cloudflared, downloaded once if needed and only ever run when its SHA-256 matches.
@@ -691,9 +706,14 @@ impl State {
         let l = self.lang;
         if let Some(r) = self.tunnel.as_mut() {
             if matches!(r.child.try_wait(), Ok(None)) {
-                return Ok(r.url.clone());
+                let url = r.url.clone();
+                // Again: the server may be a new one behind the same tunnel, and knows nothing of it.
+                self.lan.tell_address("tunnel", &url);
+                return Ok(url);
             }
             self.tunnel = None;
+            // It died on its own: its name is not this server's any more, whatever comes next.
+            self.lan.tell_address("tunnel", "");
         }
         if !cfg!(windows) {
             return Err(t(l, "app.err.notOnThisPlatform").into());
@@ -739,6 +759,7 @@ impl State {
             Ok(r) => {
                 let url = r.url.clone();
                 self.tunnel = Some(r);
+                self.lan.tell_address("tunnel", &url);
                 self.lan.set_tunnel("up", &url, "");
                 Ok(url)
             }
@@ -793,6 +814,7 @@ impl State {
                     self.lan.tunnel = true;
                 }
                 let port = self.ensure_server(s)?;
+                self.public_address(s, mode == HostMode::Forward);
                 if mode == HostMode::Tunnel {
                     self.busy(Some("app.busy.tunnel"));
                     self.ensure_tunnel(port)?;

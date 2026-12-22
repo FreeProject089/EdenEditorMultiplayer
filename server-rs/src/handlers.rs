@@ -130,7 +130,7 @@ impl Core {
         // A listening client (connected, not in a session yet) becomes addressable by its clientId so
         // client.join can place it. That identity carries no authority (member_id ignores it), and it
         // never displaces an id another live peer holds.
-        if pcid.is_none() && !plisten && kind != "session.join" && kind != "session.create" {
+        if pcid.is_none() && !plisten && kind != "session.join" && kind != "session.create" && kind != "seat.prove" {
             if let Some(c) = msg.get("clientId").as_str().filter(|c| !c.is_empty()) {
                 let want = js_slice_to(c, 64).to_string();
                 let taken = self
@@ -714,6 +714,9 @@ impl Core {
             let top = self.sess(&sid).unwrap().clients.values().filter_map(|c| c.join_seq).max().unwrap_or(0);
             rec.join_seq = Some(top + 1);
         }
+        // Taken whenever the token itself went by: a seat from before 0.7.1 gets its key at its next
+        // join. (No token on a second join from the seat's own socket: it keeps the one it has.)
+        rec.seat_key = if !resume_token.is_empty() { crate::seat::seat_key(&resume_token) } else { prev.as_ref().map(|p| p.seat_key.clone()).unwrap_or_default() };
         rec.token_hash = token_hash;
         rec.person = prev.as_ref().map(|p| p.person.clone()).unwrap_or_default();
         self.sess_mut(&sid).unwrap().join(&client_id, rec);

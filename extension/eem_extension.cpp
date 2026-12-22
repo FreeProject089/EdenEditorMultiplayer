@@ -1,7 +1,8 @@
 // EEM transport extension v1: Windows 64-bit, zero dependencies.
 // Implements extension/EEM_EXTENSION_SPEC.md (array-args callExtension):
-//   connect(url, sessionId, clientId, name) -> "ok"   (url: ws://host[:port][/path] raw TCP,
-//                                              or wss://host[:port][/path] via WinHTTP, TLS cert validated)
+//   connect(url, sessionId, clientId, name[, "hold"]) -> "ok"   (url: ws://host[:port][/path] raw TCP,
+//                                              or wss://host[:port][/path] via WinHTTP, TLS cert validated;
+//                                              "hold": the worker sends no join of its own, SQF will)
 //   parseUrl(url)                           -> "<ws|wss>|host|port|path" or "bad" (debug)
 //   poll(timeoutMs)                         -> JSON array of inbound frames ("[]" empty).
 //                                              Never truncates: frames that fit are packed
@@ -12,6 +13,9 @@
 //                                              timeoutMs is accepted and ignored: poll never waits.
 //   send(jsonFrame)                         -> "ok" (queued, non-blocking)
 //   resume(token)                           -> "ok" (token joins the replayed session.join on reconnect)
+//   seat.ask() / seat.url()                 -> "<nonce>|<address>" / "<address>": a question for a server at a new
+//                                              address, and the address of this connection as it is signed
+//   seat.check(token, address, sid, cid, nonce, serverNonce, proof) -> "ok" | "no" | "bad"
 //   openConsole(view)                       -> "launcher" | "server" | "error:<reason>"
 //                                              (opens the browser; URL built from the connect address only)
 //   console.passOpen(token)                 -> "server" | "error:<reason>"   the console on a host pass
@@ -212,7 +216,7 @@ static std::string jsonEscape(const std::string &in) {
 // Frames carry the session password, the admin token, the resume token and join codes; the traffic
 // log keeps the frame but never those values (EEM-S22).
 static void logRedact(std::string &s) {
-    static const char *keys[] = { "password", "adminToken", "resumeToken", "creatorToken", "token", "code", "ticket", "idToken" };
+    static const char *keys[] = { "password", "adminToken", "resumeToken", "creatorToken", "token", "code", "ticket", "idToken", "nonce", "serverNonce", "proof" };
     const bool errorFrame = s.find("\"kind\":\"error\"") != std::string::npos;
     for (const char *k : keys) {
         if (errorFrame && strcmp(k, "code") == 0) continue;   // an error code is not a secret
@@ -319,6 +323,7 @@ struct Config {
     std::string host, port = "80", path = "/";
     bool tls = false;
     std::string sessionId, clientId, name;
+    bool hold = false;   // SQF joins once the server has proven the seat (seat.ask): the worker must not join on its own
 };
 
 static bool sameServer(const Config &a, const Config &b) { return a.host == b.host && a.port == b.port && a.tls == b.tls && a.path == b.path; }
@@ -591,6 +596,17 @@ static bool parseUrl(const std::string &urlIn, Config &c) {
     // A host name or an IPv4 address: letters, digits, dot, dash, underscore (no brackets, %, : or /).
     for (char ch : c.host) if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '.' || ch == '-' || ch == '_')) return false;
     return !c.host.empty() && !c.port.empty();
+}
+
+// The address as it is signed (seatProof): what this DLL really dials, spelled one way. Host in lower
+// case, no port the scheme implies, no slash at the end. The server's twin is canonical() in seat.rs.
+static std::string canonUrl(const Config &c) {
+    int port = atoi(c.port.c_str());
+    if (c.host.empty() || port < 1 || port > 65535) return "";
+    std::string host = c.host, path = c.path;
+    for (auto &ch : host) if (ch >= 'A' && ch <= 'Z') ch = (char)(ch + 32);
+    while (!path.empty() && path.back() == '/') path.pop_back();
+    return std::string(c.tls ? "wss" : "ws") + "://" + host + (port == (c.tls ? 443 : 80) ? "" : ":" + std::to_string(port)) + path;
 }
 
 // The ws:// path: plain WinSock, framing done by hand.
@@ -979,6 +995,55 @@ static std::string sha256hexRaw(const std::string &data) {
     static const char *H = "0123456789abcdef";
     std::string o;
     for (int k = 0; k < 32; k++) { o += H[d[k] >> 4]; o += H[d[k] & 15]; }
+    return o;
+}
+
+// A MEMBER BACK THROUGH ANOTHER ADDRESS (seat.prove / seat.proof, docs/dev/protocol.md). A resume token
+// only goes back to the server that gave it out, and a server at a new address has to show that it is
+// that one before it gets anything. It signs the address the game dialled, so a server in the middle
+// that passes the question on gets an answer for its own address, which the real one never signs.
+static std::string hmacSha256hex(const std::string &key, const std::string &msg) {
+    static BCRYPT_ALG_HANDLE alg = nullptr;
+    static std::mutex m;
+    std::lock_guard<std::mutex> lk(m);
+    if (!alg && BCryptOpenAlgorithmProvider(&alg, BCRYPT_SHA256_ALGORITHM, nullptr, BCRYPT_ALG_HANDLE_HMAC_FLAG) != 0) { alg = nullptr; return ""; }
+    BCRYPT_HASH_HANDLE h = nullptr;
+    if (BCryptCreateHash(alg, &h, nullptr, 0, (PUCHAR)key.data(), (ULONG)key.size(), 0) != 0) return "";
+    UCHAR d[32];
+    bool ok = BCryptHashData(h, (PUCHAR)msg.data(), (ULONG)msg.size(), 0) == 0 && BCryptFinishHash(h, d, 32, 0) == 0;
+    BCryptDestroyHash(h);
+    if (!ok) return "";
+    static const char *H = "0123456789abcdef";
+    std::string o;
+    for (int k = 0; k < 32; k++) { o += H[d[k] >> 4]; o += H[d[k] & 15]; }
+    return o;
+}
+static bool hex64(const std::string &s) {
+    if (s.size() != 64) return false;
+    for (char ch : s) if (!((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f'))) return false;
+    return true;
+}
+// The key and the signed text of server-rs/src/seat.rs; tests/fixtures/seat_proof.json holds both to it.
+static std::string seatProof(const std::string &token, const std::string &url, const std::string &sid, const std::string &cid, const std::string &nonce, const std::string &serverNonce) {
+    std::string m = "eem-seat-proof-v1\n";
+    for (const std::string *f : { &url, &sid, &cid, &nonce, &serverNonce }) m += std::to_string(f->size()) + ":" + *f + "\n";
+    return hmacSha256hex(sha256hexRaw("eem-seat-proof::" + token), m);
+}
+/** "ok", "no" (not that server, or not at that address) or "bad" (not a proof at all). */
+static std::string seatCheck(const std::string &token, const std::string &url, const std::string &sid, const std::string &cid, const std::string &nonce, const std::string &serverNonce, const std::string &proof) {
+    if (token.empty() || url.empty() || sid.empty() || cid.empty() || !hex64(nonce) || !hex64(serverNonce) || !hex64(proof)) return "bad";
+    const std::string want = seatProof(token, url, sid, cid, nonce, serverNonce);
+    if (want.size() != 64) return "bad";
+    unsigned diff = 0;   // every byte looked at, wherever the first difference is
+    for (size_t i = 0; i < 64; i++) diff |= (unsigned)((unsigned char)want[i] ^ (unsigned char)proof[i]);
+    return diff == 0 ? "ok" : "no";
+}
+static std::string randomHex32() {
+    UCHAR r[32];
+    if (BCryptGenRandom(nullptr, r, sizeof(r), BCRYPT_USE_SYSTEM_PREFERRED_RNG) != 0) return "";
+    static const char *H = "0123456789abcdef";
+    std::string o;
+    for (UCHAR b : r) { o += H[b >> 4]; o += H[b & 15]; }
     return o;
 }
 
@@ -2105,7 +2170,8 @@ static void workerMain(unsigned gen) {
         //   * FIRST connection with a sessionId and nothing from SQF yet: a
         //     minimal join (out-of-engine harnesses that only call connect).
         //     SQF normally sends its own join right after connect(), which then
-        //     goes out through the outbox.
+        //     goes out through the outbox. Not with "hold": SQF is asking the server about its seat
+        //     first, and a join from here would be a new member in that seat's place.
         //   * FIRST connection, listen mode: nothing; SQF sends session.list.
         {
             std::string replay;
@@ -2114,7 +2180,7 @@ static void workerMain(unsigned gen) {
             std::string join;
             if (!mine) {}   // left during the handshake: g_joinFrame may be the next server's by now
             else if (!firstConn && !replay.empty()) join = replay;
-            else if (firstConn && replay.empty() && !cfg.sessionId.empty())
+            else if (firstConn && replay.empty() && !cfg.sessionId.empty() && !cfg.hold)
                 join = "{\"v\":1,\"kind\":\"session.join\",\"sessionId\":\"" + jsonEscape(cfg.sessionId) +
                     "\",\"clientId\":\"" + jsonEscape(cfg.clientId) + "\",\"name\":\"" + jsonEscape(cfg.name) +
                     "\",\"caps\":[\"frag\",\"mfile\"],\"since\":0}";
@@ -3256,6 +3322,36 @@ static std::string tunLocate(std::string &exe, bool allowHash) {
 static void tunHostSet(const std::string &state, const std::string &url, const std::string &err) {
     hostUpdate([=](HostState &x) { if (hostMine(x)) { x.tState = state; x.tUrl = tunUrlOk(url) ? url : ""; x.tErr = err; } });
 }
+// The server is told the tunnel's address, so that it can prove a member's seat there (seat.prove). Off
+// the caller's thread, one at a time, and each reads the state of that moment: whatever order they run
+// in, the last one leaves what is true. A server of 0.7.0 answers 404, and nothing changes.
+static int g_tunPort = 0;   // under g_tunMu: the server the tunnel leads to
+static void tunTell() {
+    startPinnedThread([]() {
+        static std::mutex one;
+        std::lock_guard<std::mutex> lo(one);
+        std::string url; int port = 0;
+        { std::lock_guard<std::mutex> lk(g_tunMu); port = g_tunPort; if (g_tunState == "up") url = g_tunUrl; }
+        const std::string tok = srvToken();
+        if (port <= 0 || tok.empty()) return;
+        const std::string body = "{\"slot\":\"tunnel\",\"url\":\"" + jsonEscape(url) + "\"}";
+        HINTERNET ses = WinHttpOpen(L"EEM/1", WINHTTP_ACCESS_TYPE_NO_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+        if (ses) WinHttpSetTimeouts(ses, 2000, 2000, 5000, 5000);
+        HINTERNET con = ses ? WinHttpConnect(ses, L"127.0.0.1", (INTERNET_PORT)port, 0) : nullptr;
+        HINTERNET rq = con ? WinHttpOpenRequest(con, L"POST", L"/admin/api/address", nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, 0) : nullptr;
+        DWORD status = 0, sl = sizeof(status);
+        if (rq) {
+            const std::string hs = "content-type: application/json\r\nx-eem-admin: " + tok + "\r\n";
+            const std::wstring wh(hs.begin(), hs.end());
+            if (WinHttpSendRequest(rq, wh.c_str(), (DWORD)-1L, (LPVOID)body.data(), (DWORD)body.size(), (DWORD)body.size(), 0) && WinHttpReceiveResponse(rq, nullptr))
+                WinHttpQueryHeaders(rq, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status, &sl, WINHTTP_NO_HEADER_INDEX);
+        }
+        if (rq) WinHttpCloseHandle(rq);
+        if (con) WinHttpCloseHandle(con);
+        if (ses) WinHttpCloseHandle(ses);
+        logLine("INFO", std::string("tunnel: address ") + (url.empty() ? "taken back" : "told to the server") + ", HTTP " + std::to_string(status));
+    });
+}
 static void tunReader(HANDLE rd, unsigned gen) {
     std::string buf; char b[1024]; DWORD n = 0;
     while (ReadFile(rd, b, sizeof(b), &n, nullptr) && n > 0) {
@@ -3269,7 +3365,7 @@ static void tunReader(HANDLE rd, unsigned gen) {
             std::lock_guard<std::mutex> lk(g_tunMu);
             if (gen == g_tunGen && g_tunState == "starting") { g_tunState = "up"; g_tunUrl = "wss://" + host; url = g_tunUrl; }
         }
-        if (!url.empty()) { logLine("INFO", "tunnel: up"); tunHostSet("up", url, ""); }
+        if (!url.empty()) { logLine("INFO", "tunnel: up"); tunHostSet("up", url, ""); tunTell(); }
         // keep reading: the child must never block on a full pipe
     }
     CloseHandle(rd);
@@ -3278,7 +3374,7 @@ static void tunReader(HANDLE rd, unsigned gen) {
         std::lock_guard<std::mutex> lk(g_tunMu);
         if (gen == g_tunGen && (g_tunState == "starting" || g_tunState == "up")) { g_tunState = "failed"; g_tunErr = "exited"; g_tunUrl.clear(); failed = true; }
     }
-    if (failed) { logLine("INFO", "tunnel: cloudflared exited"); tunHostSet("failed", "", "exited"); }
+    if (failed) { logLine("INFO", "tunnel: cloudflared exited"); tunHostSet("failed", "", "exited"); tunTell(); }
 }
 /** Under g_tunMu. True when a running cloudflared was stopped. */
 static bool tunKill() {
@@ -3307,7 +3403,10 @@ static std::string tunStart() {
         return "error:no-server";
     }
     std::lock_guard<std::mutex> lt(g_tunMu);
-    if (g_tunProc && WaitForSingleObject(g_tunProc, 0) == WAIT_TIMEOUT) return "already|" + g_tunUrl;
+    if (g_tunProc && WaitForSingleObject(g_tunProc, 0) == WAIT_TIMEOUT) {
+        tunTell();   // the server behind it may be a new one, which knows nothing of it
+        return "already|" + g_tunUrl;
+    }
     if (g_tunProc) { CloseHandle(g_tunProc); g_tunProc = nullptr; }
     std::string exe;
     std::string err = tunLocate(exe, false);
@@ -3384,6 +3483,7 @@ static std::string tunSpawn(const std::string &exe, int port) {
     ResumeThread(pi.hThread);
     CloseHandle(pi.hThread);
     g_tunProc = pi.hProcess;
+    g_tunPort = port;
     g_tunState = "starting"; g_tunUrl.clear(); g_tunErr.clear();
     g_tunStarted = GetTickCount64();
     unsigned gen = ++g_tunGen;
@@ -3395,7 +3495,7 @@ static std::string tunSpawn(const std::string &exe, int port) {
 static std::string tunStop() {
     bool was;
     { std::lock_guard<std::mutex> lt(g_tunMu); was = tunKill(); }
-    if (was) { logLine("INFO", "tunnel.stop"); tunHostSet("stopped", "", ""); return "stopped"; }
+    if (was) { logLine("INFO", "tunnel.stop"); tunHostSet("stopped", "", ""); tunTell(); return "stopped"; }
     HostState h = hostLive();
     if (!h.owner.empty() && !hostMine(h) && (h.tState == "up" || h.tState == "starting")) return "error:not-owner|" + h.owner;
     if (hostMine(h) && h.tState != "stopped") tunHostSet("stopped", "", "");
@@ -6701,7 +6801,7 @@ static int dispatchArgs(char *output, int outputSize, const char *function, cons
         return 0;
     }
     if (fn == "connect") {
-        if (argc < 4) { copyOut(output, outputSize, "usage: connect url sessionId clientId name"); return 1; }
+        if (argc < 4) { copyOut(output, outputSize, "usage: connect url sessionId clientId name [hold]"); return 1; }
         { std::string dbg = "connect argv:";
           for (int i = 0; i < argc && i < 3; i++) { dbg += " [" + std::to_string(i) + "]=" + arg(i); }
           logLine("DBG", dbg + " [3]=<name>"); }
@@ -6710,6 +6810,7 @@ static int dispatchArgs(char *output, int outputSize, const char *function, cons
         // Array arguments arrive quoted: untrimmed ids come back quoted from the server and
         // own-op matching breaks (echo loop).
         c.sessionId = trimQ(arg(1)); c.clientId = trimQ(arg(2)); c.name = trimQ(arg(3));
+        c.hold = trimQ(arg(4)) == "hold";
         ensureWSA();
         g_run.store(false);
         g_gen.fetch_add(1);
@@ -6847,6 +6948,20 @@ static int dispatchArgs(char *output, int outputSize, const char *function, cons
         if (!hex) { copyOut(output, outputSize, "bad token"); return 1; }
         { std::lock_guard<std::mutex> lk(g_mu); g_resumeToken = tok; }
         copyOut(output, outputSize, "ok");
+        return 0;
+    }
+    if (fn == "seat.url" || fn == "seat.ask") {
+        // seat.url(): the address of this connection as it is signed. seat.ask(): "<nonce>|<that address>".
+        std::string url;
+        { std::lock_guard<std::mutex> lk(g_mu); url = canonUrl(g_cfg); }
+        const std::string nonce = fn == "seat.ask" ? randomHex32() : "";
+        if (url.empty() || (fn == "seat.ask" && nonce.empty())) { copyOut(output, outputSize, "error:no-address"); return 1; }
+        copyOut(output, outputSize, fn == "seat.ask" ? nonce + "|" + url : url);
+        return 0;
+    }
+    if (fn == "seat.check") {
+        // seat.check(token, url, sessionId, clientId, nonce, serverNonce, proof): nothing kept, nothing logged.
+        copyOut(output, outputSize, seatCheck(trimQ(arg(0)), trimQ(arg(1)), trimQ(arg(2)), trimQ(arg(3)), trimQ(arg(4)), trimQ(arg(5)), trimQ(arg(6))));
         return 0;
     }
     if (fn == "openConsole") {
@@ -7075,7 +7190,7 @@ static int dispatchArgs(char *output, int outputSize, const char *function, cons
         copyOut(output, outputSize, "ok");
         return 0;
     }
-    copyOut(output, outputSize, "EEM v1: connect|poll|send|resume|state|instance|intent|openConsole|console.passOpen|server.start|server.stop|server.status|server.token|server.addrs|tunnel.start|tunnel.stop|tunnel.status|hosting.read|hosting.invite|hosting.mode|hosting.session|app.open|app.find|export.start|export.status|export.open|export.dir|report.bundle|report.plan|report.put|report.reset|report.status|report.open|report.dir|stats|log.level|crash.pending|crash.ack|preview.state|mfile.bind|mfile.unbind|mfile.allowCode|mfile.enable|mfile.status|mfile.resolve|mfile.check|mfile.reference|mfile.refinfo|url.workshop|addons.dir|addons.open|addons.check|addons.add|addons.status|disconnect");
+    copyOut(output, outputSize, "EEM v1: connect|poll|send|resume|seat.ask|seat.url|seat.check|state|instance|intent|openConsole|console.passOpen|server.start|server.stop|server.status|server.token|server.addrs|tunnel.start|tunnel.stop|tunnel.status|hosting.read|hosting.invite|hosting.mode|hosting.session|app.open|app.find|export.start|export.status|export.open|export.dir|report.bundle|report.plan|report.put|report.reset|report.status|report.open|report.dir|stats|log.level|crash.pending|crash.ack|preview.state|mfile.bind|mfile.unbind|mfile.allowCode|mfile.enable|mfile.status|mfile.resolve|mfile.check|mfile.reference|mfile.refinfo|url.workshop|addons.dir|addons.open|addons.check|addons.add|addons.status|disconnect");
     return 3;
 }
 

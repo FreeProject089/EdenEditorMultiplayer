@@ -118,6 +118,7 @@ a comment).
     | `mfiles.test.ts`, `mfile_session.test.ts` | mission files: paths, merges, conflicts, branches |
     | `preview_resume.test.ts` | rejoin after an Eden preview, on the same socket and with the resume token |
     | `tunnel_exposure.test.ts` | admin only for really local requests behind a tunnel |
+    | `seat_proof.test.ts` | a member back through another address: relay, tunnel address, project copy (`seat.prove`) |
     | `pump_contract.test.ts` | every SQF function of the frame pump has a caller |
     | `admin_auth.test.ts` | every admin route: the token opens it, no credential, a wrong token or a join code never gets a 2xx |
     | `protocol_compat.test.ts` | protocol v:1 is additive: an unknown kind keeps the connection, unknown fields are ignored |
@@ -353,7 +354,7 @@ Put the case in its area's file under `addon/functions/at/`, with the next numbe
     | `fn_atLayers.sqf` | 290-291 |
     | `fn_atDetach.sqf` | 295-296 |
     | `fn_atTwoPc.sqf` | 300-311 |
-    | `fn_atSyncGaps.sqf` | 315-319, 324-326 |
+    | `fn_atSyncGaps.sqf` | 315-319, 324-327 |
     | `fn_atPrivate.sqf` | 330-336 |
     | `fn_atSecurity.sqf` | 320-323, 470-479 |
     | `fn_atSessFile.sqf` | 340-346, 365-369 |

@@ -39,6 +39,8 @@ pub const CLIENT_KINDS: &[&str] = &[
     "console.pass",
     // 0.7.0: the session's allow-list (access.rs).
     "allow.get", "allow.add", "allow.remove", "allow.invite", "allow.revoke",
+    // 0.7.1: whether this server knows a seat, asked before the resume token is sent (seat.rs).
+    "seat.prove",
 ];
 
 /// Largest WebSocket message accepted from a client.

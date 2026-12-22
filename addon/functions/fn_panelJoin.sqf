@@ -22,9 +22,9 @@
     if ((_sid != "") && {_sid == _cur}) then { _since = missionNamespace getVariable ["EEM_lastApplied", 0]; };
     private _m = [_sid, _code, _pass, _since] call EEM_fnc_joinMsg;
     // Rejoining a session this client holds a slot in presents the resume token
-    // (a host/admin slot cannot be re-entered without it). A join by code carries none.
-    [_m, _sid] call EEM_fnc_identityAttach;
-    ["EEM", "send", [([_m] call EEM_fnc_msgToJson)]] call EEM_fnc_extCall;
+    // (a host/admin slot cannot be re-entered without it). A join by code
+    // does when it is the code of the session this game was in (fn_joinSend).
+    [_m, _sid] call EEM_fnc_joinSend;
     // The code used, kept for this session (fn_panelTap binds it on session.state): a member's
     // Copy invite must carry it, a private session cannot be joined by its id alone.
     missionNamespace setVariable ["EEM_joinedCodePend", _code];

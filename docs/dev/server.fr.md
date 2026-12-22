@@ -206,6 +206,7 @@ internet.
     | `EEM_TRUST_PROXY` | désactivé | `1` quand seul votre proxy inverse atteint le port ; les limites par client utilisent alors l'adresse transmise par le proxy. Ne le mettez jamais sur un port joignable directement depuis internet |
     | `EEM_PROXY_HEADER` | `X-Forwarded-For` | l'unique en-tête où votre proxy met l'adresse du client |
     | `EEM_ALLOWED_HOSTS` | aucun | noms DNS, séparés par des virgules, acceptés comme `Origin` du même hôte sur un serveur local ou de réseau local |
+    | `EEM_PUBLIC_URL` | aucun | les adresses par lesquelles les joueurs atteignent ce serveur, séparées par des virgules, 8 au plus (`wss://eem.example.org`). Un membre qui revient par l'une d'elles, après être venu par une autre adresse, garde sa place ([Protocole](protocol.fr.md#seat-proof)). Ne nommez que des adresses qui mènent à ce serveur même : les membres y envoient leur jeton de reprise |
     | `EEM_LOG_LEVEL`, `EEM_LOG_JSON` | `info`, désactivé | niveau de journal ; `1` écrit un objet JSON par ligne |
 
 ??? info "Variables pour le jeu et les tests, pas pour les administrateurs"
@@ -490,6 +491,7 @@ du protocole, refus et exemples de trames : [Protocole](protocol.md#lock-and-all
 | `POST /admin/api/session/allow { sessionId, action, clientId?, personId? }` | un passe sur cette session, modérateur et au-dessus | `add` (un membre par `clientId`, par l'identité qu'il a prouvée ; un admin peut donner un `personId`), `remove { personId }`, `invite` (la réponse porte `invite` et `expiresAt`, montrés une fois), `revoke` (toutes les invitations valides). La réponse est la liste comme la donne GET |
 | `GET /admin/api/server/allow` | modérateur et au-dessus | la liste du serveur : `{ ok, locked, allowList, people, invites }` |
 | `POST /admin/api/server/allow { action, personId? }` | admin et au-dessus | `add { personId }` (un identifiant de la page des personnes), `remove`, `invite`, `revoke` |
+| `POST /admin/api/address { slot, url }` | la clé du propriétaire, depuis cette machine seulement | `slot` `tunnel` ou `public` : une adresse par laquelle ce serveur est atteint, une par emplacement, gardée en mémoire ; `""` la retire. L'app et le jeu l'appellent pour le tunnel qu'ils lancent |
 
 Les interrupteurs sont des réglages : `locked` et `allowList` d'une session par `POST /admin/api/session/settings` (ou
 `lobby.settings` dans le jeu), ceux du serveur par `POST /admin/api/server/settings`. Un modérateur active un verrou ou

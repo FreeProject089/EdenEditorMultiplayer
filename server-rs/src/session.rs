@@ -122,6 +122,9 @@ pub struct ClientRecord {
     pub mods: Vec<Value>,
     pub branch: String,
     pub token_hash: String,
+    /// What this seat is proven with at a new address (seat.rs). Saved beside the token's hash, and
+    /// unlike it in no replica. "" until a join shows the token.
+    pub seat_key: String,
     pub color: Option<String>,
     pub detached: bool,
     /// The session's content was replaced while this member was away: the revision they come back
@@ -594,6 +597,9 @@ impl Session {
             if let Some(e) = c.token_epoch {
                 row.set("tokenEpoch", e.into());
             }
+            if !c.seat_key.is_empty() {
+                row.set("seatKey", c.seat_key.as_str().into());
+            }
             if !c.person.is_empty() {
                 row.set("person", c.person.as_str().into());
             }
@@ -797,6 +803,7 @@ impl Session {
                     arma_version: c.str_of("armaVersion").map(|s| js_slice_to(s, 32).to_string()).unwrap_or_default(),
                     branch: MAIN.into(),
                     token_hash: c.str_of("tokenHash").unwrap_or("").to_string(),
+                    seat_key: c.str_of("seatKey").unwrap_or("").to_string(),
                     color,
                     join_seq: pos_int("joinSeq"),
                     token_epoch: pos_int("tokenEpoch"),

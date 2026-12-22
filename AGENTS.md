@@ -465,13 +465,17 @@ The last recorded real run, on 2026-12-22, one PC, `@EEM-TEST`, with EEM, CBA, 3
 and Deformer loaded:
 
 ```text
-07:52 log  DONE pass=513 fail=0 skip=2
+11:03 log  DONE pass=523 fail=0 skip=2
            skipped: AT17.pair (no peer attached), AT81c.pasteAtCursorEmits
 ```
 
 No script error in the RPT. New in it: the one server address and the session switch (AT430 to AT438), restores,
 groups, links and a real Deformer import with an object on the ground it moves (AT440 to AT449), the first join that
-asks for a secret (AT394), tokens that go back only to their server (AT470, AT471) and the reload asked again (AT472).
+asks for a secret (AT394), tokens that go back only to their server (AT470, AT471), the reload asked again (AT472), a seat proven at a new
+address from answers of the case, not a second server (AT473 to AT477), the Deformer undo steps an import keeps
+(AT448b), the safety copy with its groups (AT450 to AT452) and the attribute sweep with no time left (AT327).
+Two runs earlier that day failed AT82 or AT83: the sweep skipped an entity when its time was up. That was a real
+fault, not the window's focus.
 
 The run of 2026-12-17 (pass=490 fail=0 skip=2) had already covered the JSON parser past 10000 characters (AT66, AT319), a full-size bridge
 chunk through the frame path (AT324), the gap skip (AT325), the server-address order (AT115, AT116) and the

@@ -112,6 +112,8 @@ pub struct Peer {
     pub pdelta: bool,
     pub pd_base: i64,
     pub local: bool,
+    /// The address this socket was dialled at, when the socket itself shows it (seat.rs).
+    pub direct_url: Option<String>,
     /// Reads code a code-off session still stores: only a peer the admin token (or the local
     /// developer API) drives. Every other peer, socket or HTTP, gets `code_view`.
     pub sees_code: bool,
@@ -158,6 +160,7 @@ impl Peer {
             pdelta: false,
             pd_base: -1,
             local: false,
+            direct_url: None,
             sees_code: false,
             mfile: false,
             projects: false,
@@ -342,6 +345,8 @@ pub struct Opts {
     #[allow(dead_code)]
     pub bind: String,
     pub allowed_hosts: Vec<String>,
+    /// `EEM_PUBLIC_URL`: the addresses players reach this server at (seat.rs).
+    pub public_urls: Vec<String>,
     /// docs/PROJECTS.md knobs and modes.
     pub commit_min_gap_ms: f64,
     pub checkpoint_gap_ms: f64,
@@ -464,6 +469,8 @@ pub struct Core {
     pub acct: crate::accounts::State,
     /// Who every stored session's list and bans hold (access.rs HeldIndex).
     pub held: crate::access::HeldIndex,
+    /// Where this server is reached, as far as it was told (seat.rs).
+    pub addresses: crate::seat::Addresses,
 }
 
 pub const MAX_LOCKS_PER_CLIENT: usize = 64;
@@ -511,6 +518,8 @@ pub fn session_features(project: bool) -> Value {
     // 0.7.0: the session lock, and the allow-lists with their invites (access.rs).
     f.push("lock".into());
     f.push("allowList".into());
+    // 0.7.1: `seat.prove`, for a member back through another address (seat.rs).
+    f.push("seatProof".into());
     Value::Arr(f)
 }
 
@@ -586,6 +595,7 @@ impl Core {
             last_ping: now_ms(),
             acct,
             held: crate::access::HeldIndex::default(),
+            addresses: crate::seat::Addresses::new(o.public_urls.clone()),
             o,
         }
         .with_live_settings()

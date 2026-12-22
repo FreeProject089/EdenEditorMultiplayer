@@ -16,7 +16,7 @@ const base = (f: string): string => path.basename(f).slice(3, -4);
 const strip = (s: string): string => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
 
 const pump = strip(fs.readFileSync(path.join(fnDir, 'fn_pump.sqf'), 'utf8'));
-const required = ['captureTick', 'missionPoll', 'netPollTick', 'drainInbox', 'syncWatch', 'liveTick', 'previewTick', 'launchWatch'];
+const required = ['captureTick', 'missionPoll', 'netPollTick', 'drainInbox', 'seatProof', 'syncWatch', 'liveTick', 'previewTick', 'launchWatch'];
 for (const f of required) assert.ok(pump.includes('call EEM_fnc_' + f + ';'), 'fn_pump.sqf no longer calls EEM_fnc_' + f);
 assert.ok(pump.indexOf('EEM_fnc_captureTick') < pump.indexOf('EEM_fnc_netPollTick'), 'capture must run before the poll');
 

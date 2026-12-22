@@ -668,6 +668,7 @@ impl Core {
                             c.connected = false;
                             c.last_seen = now;
                             c.token_hash = hash_token(tok);
+                            c.seat_key = crate::seat::seat_key(tok);
                             s.clients.set(cid, c);
                             s.host_id = Some(cid.clone());
                         }
@@ -1022,7 +1023,7 @@ impl Core {
         if access.full && req.method == "POST" && !matches!(who, crate::accounts::Who::None) {
             if let Some(resp) = r.as_ref().filter(|x| x.status < 300) {
                 let ok = json::parse(&String::from_utf8_lossy(&resp.body)).map(|v| v.get("ok").as_bool() != Some(false)).unwrap_or(true);
-                let tracked = !matches!(req.path.as_str(), "/admin/api/accounts" | "/admin/api/admin-key" | "/admin/api/people" | "/admin/api/snapshot/diff" | "/admin/api/import/inspect" | "/admin/api/metrics/capture");
+                let tracked = !matches!(req.path.as_str(), "/admin/api/accounts" | "/admin/api/admin-key" | "/admin/api/address" | "/admin/api/people" | "/admin/api/snapshot/diff" | "/admin/api/import/inspect" | "/admin/api/metrics/capture");
                 if ok && tracked {
                     let action = req.path.trim_start_matches("/admin/api/").to_string();
                     let target = named.unwrap_or_else(|| self.audit_target(req));

@@ -1210,6 +1210,7 @@ fn server_panel(ui: &mut Ui, cx: &mut Ctx, compact: bool) {
                 });
                 if reach != before && !busy {
                     cx.f.reach_forward = reach == HostMode::Forward;
+                    cx.out.push(Action::Forwarded(reach == HostMode::Forward));
                     match reach {
                         HostMode::Tunnel => cx.out.push(Action::StartTunnel),
                         _ if before == HostMode::Tunnel => cx.out.push(Action::StopTunnel),

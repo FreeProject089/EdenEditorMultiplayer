@@ -211,6 +211,8 @@ pub struct HeldIndex {
     /// The bans of every session, loaded or not, with the session's title: what the console's
     /// People page and the retired codes are read from, without paging every session in.
     bans: HashMap<String, (String, Vec<crate::session::Ban>)>,
+    /// What each member's seat is proven with (seat.rs), kept with the rest for the same reason.
+    pub seats: crate::seat::Seats,
 }
 
 impl HeldIndex {
@@ -236,6 +238,7 @@ impl HeldIndex {
     /// A session's whole entry, from its loaded state or its stored meta.
     pub fn take_in(&mut self, sid: &str, s: &crate::session::Session) {
         self.set(sid, HeldIndex::of(s));
+        self.seats.take_in(sid, s);
         if !s.bans.is_empty() && !sid.starts_with(TRASH_KEY) {
             self.bans.insert(sid.to_string(), (s.settings.title.clone(), s.bans.clone()));
         }
@@ -340,6 +343,7 @@ impl Core {
     /// Trash > Restore can bring its list back for 7 days, so its people stay held until the purge.
     /// (A 0.6 session's flat files are gone for good: the rescan finds nothing of it.)
     pub fn held_gone(&mut self, sid: &str) {
+        self.held.seats.gone(sid);
         if self.held.has(sid) {
             self.held.drop_sid(sid);
             self.held_trash_rescan();

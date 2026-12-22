@@ -427,6 +427,48 @@ aucune diffusion.
 
 <a id="which-http-calls-need-the-resume-token"></a>
 
+<a id="seat-proof"></a>
+
+### Comment un membre garde-t-il sa place à une autre adresse ? (0.7.1)
+
+Le jeu n'envoie un jeton de reprise qu'à l'adresse qui l'a donné : n'importe quel serveur peut lister une session sous
+un identifiant connu, et recevrait sinon le jeton. Quand l'adresse a changé (un nouveau tunnel, le réseau local au lieu
+d'internet), un serveur qui annonce `seatProof` dans `features` montre d'abord qu'il connaît la place et que l'adresse
+est la sienne. Avant l'arrivée, sur la même connexion :
+
+| Message | Réponse |
+|---|---|
+| `seat.prove { sessionId, clientId, url, nonce }` : `url` est l'adresse appelée, `nonce` 64 chiffres hexadécimaux, nouveaux à chaque fois | `seat.proof { sessionId, clientId, nonce, serverNonce, proof }` |
+
+- `proof` est un HMAC-SHA256, en hexadécimal. La clé est `sha256("eem-seat-proof::" + resumeToken)`, en 64 chiffres
+  hexadécimaux. Le texte est `eem-seat-proof-v1` et un saut de ligne, puis pour chacun de `url`, `sessionId`,
+  `clientId`, `nonce`, `serverNonce` sa longueur en octets, `:`, le champ et un saut de ligne.
+  `tests/fixtures/seat_proof.json` contient des exemples.
+- Le jeu la vérifie avec l'adresse qu'il a lui-même appelée. Un relais qui transmet la question, ou en réécrit l'`url`,
+  n'obtient rien d'utilisable.
+- `url` ne s'écrit que d'une façon : `ws(s)://hôte[:port][/chemin]`, hôte en minuscules, sans le port que le schéma
+  implique, sans barre à la fin. Le serveur la compare telle quelle et ne corrige rien.
+- Une session ou un membre inconnu, une place sans clé et une adresse qui n'est pas celle du serveur reçoivent la même
+  réponse, avec une preuve qui ne se vérifie pas. La question ne change rien et n'assied personne. 30 questions par
+  minute et par adresse, puis `rate-limited`.
+- Sans bonne preuve en 3 s, ou avec une `error`, l'arrivée part sans le jeton, comme avant 0.7.1.
+
+Ce qu'un serveur tient pour son adresse :
+
+- le bout du socket sur lequel il répond, pour une connexion `ws://` directe : jamais à travers un proxy ou un tunnel,
+  et une adresse privée ou de boucle locale seulement pour un appelant du même bloc (10/8, 172.16/12, 192.168/16,
+  100.64/10, 169.254/16, 127/8), car deux réseaux peuvent utiliser les mêmes ;
+- ce que son exploitant a nommé : `EEM_PUBLIC_URL`, ou `POST /admin/api/address`, que l'app et le jeu appellent pour le
+  tunnel qu'ils lancent ([Serveur](server.fr.md)).
+
+L'en-tête `Host` ne compte jamais : un relais y écrit ce qu'il veut.
+
+La clé est gardée à côté de l'empreinte du jeton à chaque arrivée, et aucune copie de projet ne la contient (un éditeur
+pourrait signer pour les autres). Une place créée par la 0.7.0 en reçoit donc une à sa prochaine arrivée avec le jeton,
+et un serveur qui a repris une session depuis une copie ne peut prouver une place qu'après une arrivée de son membre.
+
+Le secret d'identité reste à la première adresse : à la nouvelle, le membre peut apparaître `unverified`, à sa place.
+
 ### Quels appels HTTP exigent le jeton de reprise ?
 
 | Appel | Règle |

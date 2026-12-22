@@ -633,6 +633,8 @@ class CfgFunctions {
             class myName {};
             class resumeStore {};
             class resumeAt {};
+            class seatProof {};
+            class joinSend {};
             class identityAttach {};
             class pump {};
             class clientId {};

@@ -84,6 +84,8 @@ const MATRIX: &[(&str, &str, &str)] = &[
     ("POST", "/admin/api/server/allow", "-----yy"),
     ("POST", "/admin/api/server/reset", "------y"),
     ("POST", "/admin/api/admin-key", "------y"),
+    // And from this machine only, key or not: tests/seat_proof.test.ts.
+    ("POST", "/admin/api/address", "------y"),
     ("GET", "/admin/api/accounts", "------y"),
     ("POST", "/admin/api/accounts", "------y"),
     ("POST", "/admin/api/accounts/redeem", "yyyyyyy"),

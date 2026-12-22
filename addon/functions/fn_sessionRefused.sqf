@@ -58,6 +58,7 @@
     };
     if ((!_dry) && {_why in ["kicked", "banned"]}) then {
         uiNamespace setVariable ["EEM_leftSid", _sid];
+        ["drop", _why] call EEM_fnc_seatProof;
         ["EEM", "disconnect", []] call EEM_fnc_extCall;
         missionNamespace setVariable ["EEM_connected", false];
         if ((missionNamespace getVariable ["EEM_joined", false]) isEqualTo true) then {

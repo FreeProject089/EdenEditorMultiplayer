@@ -885,5 +885,9 @@ sw_ = _sp.run([sys.executable, os.path.join(HERE, 'switch_selftest.py'), os.path
 for ln in sw_.stdout.splitlines():
     if ln.startswith('FAIL'): print('switch: ' + ln)
 check('switch_selftest.py passes', sw_.returncode == 0, sw_.stdout[-400:] + sw_.stderr[-400:])
+
+# A member back through another address: the proof, the address signed, the held join.
+seat_ = _sp.run([sys.executable, os.path.join(HERE, 'seat_selftest.py'), os.path.abspath(DLL)], capture_output=True, text=True, timeout=300)
+check('seat_selftest.py passes', seat_.returncode == 0, seat_.stdout[-400:] + seat_.stderr[-400:])
 print('RESULT', 'OK' if ok else 'FAILED')
 sys.exit(0 if ok else 1)

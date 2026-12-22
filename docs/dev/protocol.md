@@ -390,6 +390,47 @@ With the `resumeToken` it got on its first join: 256 random bits, hex, in `sessi
 - With no admin token configured, a host or admin slot silent for 60 s may be reclaimed by a bare `clientId`.
 - On a projects server, a join's `epoch` and `claimant` can supersede the server only when the join proved its record (resume token or admin token) and names an admin or editor of the session that a roster of this server, or the last roster of the server it took over from (`successors` in `project.json`), listed as a successor. Any other claim is ignored. `POST /admin/api/project/reclaim` (admin token) unfreezes a superseded server or, on a running one, lifts its claim one epoch.
 
+<a id="seat-proof"></a>
+
+### How does a member keep its slot at another address? (0.7.1)
+
+The game sends a resume token only to the address that gave it: any server can list a session under a known id, and
+would be handed the token otherwise. When the address changed (a new tunnel, the LAN instead of the internet), a
+server with `seatProof` in `features` first shows that it knows the slot and that the address is its own. Before the
+join, on the same connection:
+
+| Message | Answer |
+|---|---|
+| `seat.prove { sessionId, clientId, url, nonce }`: `url` is the address dialled, `nonce` 64 hex digits, new each time | `seat.proof { sessionId, clientId, nonce, serverNonce, proof }` |
+
+- `proof` is HMAC-SHA256, in hex. The key is `sha256("eem-seat-proof::" + resumeToken)` as 64 hex digits. The text is
+  `eem-seat-proof-v1` and a line feed, then for each of `url`, `sessionId`, `clientId`, `nonce`, `serverNonce` its
+  length in bytes, `:`, the field and a line feed. `tests/fixtures/seat_proof.json` holds examples.
+- The game checks it with the address the game itself dialled. A relay that passes the question on, or rewrites its `url`,
+  gets nothing it can use.
+- `url` has one spelling: `ws(s)://host[:port][/path]`, host in lower case, no port the scheme implies, no slash at
+  the end. The server compares it as it is and repairs nothing.
+- An unknown session or member, a slot with no key and an address that is not the server's own all get the same
+  answer, with a proof that does not check. Asking changes nothing and seats nobody. 30 questions a minute per
+  address, then `rate-limited`.
+- With no good proof within 3 s, or an `error`, the join leaves without the token, as before 0.7.1.
+
+What a server takes for its own address:
+
+- the end of the socket it answers on, for a direct `ws://` connection: never through a proxy or a tunnel, and a
+  private or loopback address only for a caller of the same block (10/8, 172.16/12, 192.168/16, 100.64/10,
+  169.254/16, 127/8), since two networks can use the same ones;
+- what its operator named: `EEM_PUBLIC_URL`, or `POST /admin/api/address`, which the app and the game call for the
+  tunnel they start ([Server](server.md)).
+
+The `Host` header never counts: a relay writes what it likes there.
+
+The key is stored beside the token's hash at each join, and no project copy carries it (an editor could sign for the
+others). So a slot made by 0.7.0 gets one at its next join with the token, and a server that took a session over
+from a copy cannot prove a slot until its member has joined there once.
+
+The identity secret stays with the first address: at the new one the member may show as `unverified`, in its own slot.
+
 ### Which HTTP calls need the resume token?
 
 | Call | Rule |
