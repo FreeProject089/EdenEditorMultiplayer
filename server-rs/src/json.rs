@@ -26,8 +26,10 @@ pub enum Value {
     Obj(Obj),
 }
 
-/// Objects at or above this many keys keep a hash index.
-const INDEX_AT: usize = 12;
+/// Objects at or above this many keys keep a hash index. A stored op has 12 to 15 keys and there are
+/// tens of thousands of them: looking through those is no slower than hashing, and an index on each
+/// one costs memory.
+const INDEX_AT: usize = 24;
 
 // Test builds count the entries an object moves or re-indexes (`work`), per thread, so a test can
 // judge the cost of a parse by what it did rather than by the wall clock of a loaded machine.

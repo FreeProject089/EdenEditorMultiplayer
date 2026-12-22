@@ -42,6 +42,15 @@ pub fn index_op(session: &mut Session, op: &Value) {
     session.op_bytes += crate::json::stringify(op).len() as u64 + 1;
     let id = op.get("operationId").as_str().unwrap_or("").to_string();
     let rev = rev_of(op);
+    let (t, eid, p) = crate::snapshots::op_effect(op);
+    if t == "entity.create" && p.get("kind").as_str() == Some("Waypoint") {
+        session.wp_ids.insert(eid.to_string());
+    }
+    // Its place in the log is the count of the ops indexed before it: some callers push it first,
+    // others after.
+    if matches!(t, "entity.create" | "entity.delete" | "entity.transform") && session.wp_ids.contains(eid) {
+        session.wp_at.push(session.op_ids.len());
+    }
     session.op_ids.insert(id.clone());
     session.op_id_to_rev.insert(id, rev);
     let k = head_key(op);

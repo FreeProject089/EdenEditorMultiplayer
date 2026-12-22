@@ -274,6 +274,10 @@ pub struct Session {
     pub op_ids: HashSet<String>,
     pub op_id_to_rev: HashMap<String, i64>,
     pub entity_head: HashMap<String, i64>,
+    /// Every id that was a waypoint at some point, and the places in `ops` of the ops that made, moved
+    /// or deleted one (operations::index_op): what stamp_waypoint_rank reads instead of the whole log.
+    pub wp_ids: HashSet<String>,
+    pub wp_at: Vec<usize>,
     pub clients: OMap<ClientRecord>,
     pub presence: OMap<Value>,
     pub presence_fanout_at: f64,
@@ -339,6 +343,8 @@ impl Session {
             op_ids: HashSet::new(),
             op_id_to_rev: HashMap::new(),
             entity_head: HashMap::new(),
+            wp_ids: HashSet::new(),
+            wp_at: Vec::new(),
             clients: OMap::new(),
             presence: OMap::new(),
             presence_fanout_at: 0.0,

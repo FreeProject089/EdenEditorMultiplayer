@@ -121,13 +121,10 @@ pub fn diff_states(a0: &Value, b0: &Value) -> Value {
     for c in b.get("connections").as_arr().cloned().unwrap_or_default().into_iter().filter(|c| link_live(be, c)) {
         bc.set(&conn_key(&c), mk(&c, "added"));
     }
-    for k in ac.key_list() {
-        if bc.contains(&k) {
-            bc.remove(&k);
-            ac.remove(&k);
-        }
-    }
-    let mut connections: Vec<Value> = bc.values().cloned().chain(ac.values().cloned()).collect();
+    // Filtered, not removed: a removal re-indexes every link after it.
+    let only = |x: &crate::omap::OMap<Value>, y: &crate::omap::OMap<Value>| -> Vec<Value> { x.iter().filter(|(k, _)| !y.contains(k)).map(|(_, c)| c.clone()).collect() };
+    let mut connections = only(&bc, &ac);
+    connections.extend(only(&ac, &bc));
     connections.sort_by(|x, y| locale_cmp(&conn_key(x), &conn_key(y)));
     let (am, bm) = (a.get("mission"), b.get("mission"));
     let mut mission = Vec::new();
@@ -939,7 +936,7 @@ pub fn merge_states(base0: &Value, ours0: &Value, theirs0: &Value, strategy: &st
         }
     }
     let keys_of = |s: &Value| -> Vec<(String, Value)> { s.get("connections").as_arr().map(|a| a.iter().map(|c| (conn_key(c), c.clone())).collect()).unwrap_or_default() };
-    let bc: Vec<String> = keys_of(&base).into_iter().map(|x| x.0).collect();
+    let bc: std::collections::HashSet<String> = keys_of(&base).into_iter().map(|x| x.0).collect();
     let mut oc: crate::omap::OMap<Value> = crate::omap::OMap::new();
     let mut tcm: crate::omap::OMap<Value> = crate::omap::OMap::new();
     for (k, c) in keys_of(&ours) {
@@ -948,13 +945,9 @@ pub fn merge_states(base0: &Value, ours0: &Value, theirs0: &Value, strategy: &st
     for (k, c) in keys_of(&theirs) {
         tcm.set(&k, c);
     }
-    let mut all: Vec<String> = Vec::new();
-    for k in bc.iter().chain(oc.keys()).chain(tcm.keys()) {
-        if !all.contains(k) {
-            all.push(k.clone());
-        }
-    }
+    let mut all: Vec<String> = bc.iter().chain(oc.keys()).chain(tcm.keys()).cloned().collect();
     js_sort(&mut all);
+    all.dedup();
     for k in all {
         let (ib, io, it) = (bc.contains(&k), oc.contains(&k), tcm.contains(&k));
         let present = if it != ib && io == ib { it } else { io };

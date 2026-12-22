@@ -834,14 +834,19 @@ pub fn lineage_ops(session: &Session, name: &str, up_to: Option<i64>) -> Vec<Val
 /// The ops that make a branch: its parent's lineage up to the fork point, then its own. Past 40
 /// levels of parents (or a parent loop in a damaged meta) it falls back to main.
 pub fn lineage_refs<'a>(session: &'a Session, name: &str, limit: i64, d: usize) -> Vec<&'a Value> {
+    lineage_among(session, &|| session.ops.iter(), name, limit, d)
+}
+
+/// lineage_refs over a part of the log (`ops`, in revision order).
+fn lineage_among<'a, I: Iterator<Item = &'a Value>>(session: &'a Session, ops: &impl Fn() -> I, name: &str, limit: i64, d: usize) -> Vec<&'a Value> {
     if name == MAIN || d > 40 {
-        return session.ops.iter().filter(|o| is_main_op(o) && rev_of(o) <= limit).collect();
+        return ops().filter(|o| is_main_op(o) && rev_of(o) <= limit).collect();
     }
     let Some(br) = session.branches.get(name) else { return vec![] };
     let parent = if !br.parent.is_empty() && br.parent != name { br.parent.as_str() } else { MAIN };
     let parent = if session.branches.contains(parent) { parent } else { MAIN };
-    let mut up = lineage_refs(session, parent, br.base.min(limit), d + 1);
-    up.extend(session.ops.iter().filter(|o| o.get("branch").as_str() == Some(name) && rev_of(o) <= limit));
+    let mut up = lineage_among(session, ops, parent, br.base.min(limit), d + 1);
+    up.extend(ops().filter(|o| o.get("branch").as_str() == Some(name) && rev_of(o) <= limit));
     up
 }
 
@@ -934,6 +939,14 @@ impl Ranks {
     }
 }
 
+/// What an op does: its type, entity and payload, those of the inverse for an undo.
+pub fn op_effect(o: &Value) -> (&str, &str, &Value) {
+    let id = o.get("entityId").as_str().unwrap_or("");
+    let iv = o.get("payload").get("inverse");
+    let e = if o.get("type").as_str() == Some("undo.inverse") && iv.is_obj() { iv } else { o };
+    (e.get("type").as_str().unwrap_or(""), id, e.get("payload"))
+}
+
 /// The authoritative route rank. Concurrent authors each send the position they saw, so before an
 /// op is stored its `wpIndex` is replaced by the rank the fold gives the waypoint at that revision;
 /// every client (own echo included) and every late joiner then applies the same rank. It refolds
@@ -963,18 +976,16 @@ pub fn stamp_waypoint_rank(session: &Session, op: &mut Value) {
     if session.ops.len() > WP_STAMP_MAX_LOG {
         return;
     }
-    let log = lineage_refs(session, &branch, i64::MAX, 0);
-    // Borrowed: this runs over the whole log for every waypoint op.
-    fn unwrap(o: &Value) -> (&str, &str, &Value) {
-        let id = o.get("entityId").as_str().unwrap_or("");
-        let iv = o.get("payload").get("inverse");
-        let e = if o.get("type").as_str() == Some("undo.inverse") && iv.is_obj() { iv } else { o };
-        (e.get("type").as_str().unwrap_or(""), id, e.get("payload"))
-    }
+    // The waypoint ops alone, found by the index. A compacted import (admin.rs) can move a waypoint
+    // only its snapshot knows, and a log index_op did not see whole has no index to trust: the whole
+    // log then.
+    let indexed = session.compacted_before == 0 && session.op_ids.len() == session.ops.len();
+    let wps: Vec<&Value> = if indexed { session.wp_at.iter().map(|i| &session.ops[*i]).collect() } else { session.ops.iter().collect() };
+    let log = lineage_among(session, &|| wps.iter().copied(), &branch, i64::MAX, 0);
     let mut group: Option<String> = if is_create { eff_pl.get("group").and_then(|g| g.as_str()).map(String::from) } else { None };
     if group.is_none() {
         for o in &log {
-            let (t, oid, p) = unwrap(o);
+            let (t, oid, p) = op_effect(o);
             if t == "entity.create" && oid == id && p.get("kind").as_str() == Some("Waypoint") {
                 if let Some(g) = p.get("group").as_str() {
                     group = Some(g.into());
@@ -1004,7 +1015,7 @@ pub fn stamp_waypoint_rank(session: &Session, op: &mut Value) {
         }
     }
     for o in log.into_iter().filter(|o| rev_of(o) > floor) {
-        let (t, oid, p) = unwrap(o);
+        let (t, oid, p) = op_effect(o);
         r.take(t, oid, p, &group);
     }
     r.take(&eff_type, &id, &Value::Obj(eff_pl.clone()), &group);
@@ -1240,6 +1251,50 @@ mod tests {
             r#"{{"operationId":"op_{id}","sessionId":"sess_dl_unit","revision":{rev},"entityId":"{id}","baseRevision":0,"type":"entity.create","payload":{{"kind":"Object","class":"B_Soldier_F","position":[{rev},0,0]}},"timestamp":0}}"#
         ))
         .unwrap()
+    }
+
+    /// A small fixed sequence, the same on every run.
+    fn rnd(seed: &mut u64) -> usize {
+        *seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (*seed >> 33) as usize
+    }
+
+    /// Ranks read from the waypoint ops alone are those read from the whole log: two groups on two
+    /// branches, with moves, deletes, undos of deletes, and other entities in between.
+    #[test]
+    fn waypoint_ranks_do_not_depend_on_the_index() {
+        let mut s = Session::new("sess_wp_unit");
+        s.branches.set("work", crate::session::Branch { name: "work".into(), parent: MAIN.into(), base: 150, ..Default::default() });
+        let mut seed = 5;
+        let (mut stamped, mut skipped) = (0, 0);
+        for rev in 1..700i64 {
+            let id = format!("w{}", rnd(&mut seed) % 24);
+            let g = rnd(&mut seed) % 2;
+            let at = rnd(&mut seed) % 14;
+            let create = format!(r#"{{"kind":"Waypoint","class":"MOVE","group":"g{g}","wpIndex":{at},"position":[{rev},0,0]}}"#);
+            let (id, t, payload) = match rnd(&mut seed) % 8 {
+                0 | 1 => (id, "entity.create", create),
+                2 => (id, "entity.delete", "{}".into()),
+                3 => (id, "undo.inverse", format!(r#"{{"inverse":{{"type":"entity.create","payload":{create}}}}}"#)),
+                4 => (format!("e{at}"), "entity.create", r#"{"kind":"Object","class":"B_Soldier_F"}"#.into()),
+                5 => (format!("e{at}"), "entity.transform", r#"{"position":[1,2,3],"wpIndex":1}"#.into()),
+                _ => (id, "entity.transform", format!(r#"{{"wpIndex":{at}}}"#)),
+            };
+            let branch = if rev > 150 && rnd(&mut seed) % 2 == 0 { r#","branch":"work""# } else { "" };
+            let raw = json::parse(&format!(r#"{{"operationId":"op_{rev}","revision":{rev},"entityId":"{id}","type":"{t}","payload":{payload}{branch}}}"#)).unwrap();
+            let (mut op, mut whole) = (raw.clone(), raw.clone());
+            stamp_waypoint_rank(&s, &mut op);
+            // The same with every op listed: the whole log is read.
+            let known = std::mem::replace(&mut s.wp_at, (0..s.ops.len()).collect());
+            stamp_waypoint_rank(&s, &mut whole);
+            s.wp_at = known;
+            assert_eq!(op.to_json(), whole.to_json(), "revision {rev}");
+            stamped += (op.to_json() != raw.to_json()) as usize;
+            crate::operations::index_op(&mut s, &op);
+            s.ops.push(op);
+            skipped = s.ops.len() - s.wp_at.len();
+        }
+        assert!(stamped > 20 && skipped > 100, "{stamped} ranks changed, {skipped} ops not looked at");
     }
 
     /// tests/data_loss_guards.test.ts autoGuards, on this side.

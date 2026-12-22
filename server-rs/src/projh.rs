@@ -486,10 +486,15 @@ impl Core {
     /// A checkpoint (section 5). `auto` obeys the gap and dedup rules; other labels only dedup
     /// against the newest checkpoint of the branch (which is then reused).
     pub fn project_checkpoint(&mut self, sid: &str, branch: &str, label: &str, by: &str) -> Option<Value> {
-        self.proj(sid)?;
-        let (_, tid, fid) = self.store_branch(sid, branch)?;
+        let last_auto = self.proj(sid)?.auto_at.get(branch).copied().unwrap_or(0.0);
         let now = now_ms();
         let gap = self.o.checkpoint_gap_ms;
+        // Asked every 100 ops, made every two minutes: the gap is looked at before the fold, the
+        // hash and the durable write of a tree that would then be thrown away.
+        if label == "auto" && now - last_auto < gap {
+            return None;
+        }
+        let (_, tid, fid) = self.store_branch(sid, branch)?;
         let live = self.sess(sid).map(|s| snapshots::live_count(&gitops::branch_state(s, branch)) > 0).unwrap_or(false);
         let (rev, _) = self.project_head(sid);
         let p = self.proj_mut(sid).unwrap();
@@ -501,7 +506,7 @@ impl Core {
         }
         if label == "auto" {
             let head_tree = p.refs.get(branch).and_then(|r| p.commit(&r.head)).map(|c| s_of(c.get("tree"))).unwrap_or_default();
-            if head_tree == tid || !live || now - p.auto_at.get(branch).copied().unwrap_or(0.0) < gap {
+            if head_tree == tid || !live {
                 return None;
             }
             p.auto_at.insert(branch.to_string(), now);
