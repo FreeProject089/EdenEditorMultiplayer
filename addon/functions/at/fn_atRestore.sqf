@@ -211,6 +211,41 @@
                     _ok = (_i1 isEqualTo "ok") && {_i2 isEqualTo "ok"} && {(abs (_up - 3)) < 0.1} && {(abs _back) < 0.05} && {(abs _z1) < 0.2} && {(abs _z2) < 0.2} && {(abs (_zA - (_want select 2))) < 0.05} && {_quiet};
                     ["AT448.deformerImportKeepsHeights", _ok, _det] call EEM_fnc_atCheck;
                 };
+
+                // AT448b - Deformer's own undo steps after an import, recorded and undone by Deformer
+                // itself. Oldest first: one on G, one on F, one on F and N. The import changes N, so the
+                // third goes, and the second with it (undoing it would undo F's part of the third).
+                if ((isNil "GF_fnc_deformSetSave") || {isNil "GF_fnc_deformFunc"} || {_i1 isEqualTo "attribute did not take"}) then {
+                    ["AT448b.deformerUndoKept", false, "not measured", "Deformer's functions or the mission attribute are not usable here"] call EEM_fnc_atCheck;
+                } else {
+                    private _svH = missionNamespace getVariable ["GF_history", nil];
+                    private _svS = missionNamespace getVariable ["GF_gridSize", nil];
+                    missionNamespace setVariable ["GF_gridSize", _gs];
+                    missionNamespace setVariable ["GF_history", []];
+                    if (isNil { missionNamespace getVariable "GF_gridMap" }) then { missionNamespace setVariable ["GF_gridMap", createHashMap]; };
+                    private _pt = { [(_gx + _this) * _gs, _gy * _gs] };
+                    private _dig = { [_this apply { private _q = _x call _pt; [_q, (getTerrainHeightASL _q) + 2, getTerrainHeightASL _q] }, 1] call GF_fnc_deformSetSave; };
+                    private _g0 = getTerrainHeightASL (12 call _pt);
+                    [12] call _dig;
+                    [8] call _dig;
+                    [8, 16] call _dig;
+                    private _made3 = count GF_history;
+                    private _f1 = getTerrainHeightASL (8 call _pt);
+                    private _cellsN = [];
+                    { _cellsN pushBack [_x select 0, [_x select 1, (_y select 0) + (if ((_x select 0) == (_gx + 16)) then { 1 } else { 0 })]]; } forEach GF_gridMap;
+                    private _i3 = ["x" + (str _cellsN)] call EEM_addon_deformer_fnc_import;
+                    call _slices;
+                    private _left = (missionNamespace getVariable ["GF_history", []]) apply { (keys _x) apply { (_x select 0) - _gx } };
+                    ["doUndo"] call GF_fnc_deformFunc;
+                    private _gBack = (getTerrainHeightASL (12 call _pt)) - _g0;
+                    private _fKept = (getTerrainHeightASL (8 call _pt)) - _f1;
+                    [""] call EEM_addon_deformer_fnc_import;
+                    call _slices;
+                    set3DENMissionAttributes [["GF_deformMission", "GF_deformString", _svStr]];
+                    missionNamespace setVariable ["GF_history", if (isNil "_svH") then { [] } else { _svH }];
+                    if (!isNil "_svS") then { missionNamespace setVariable ["GF_gridSize", _svS]; };
+                    ["AT448b.deformerUndoKept", (_made3 == 3) && {_i3 isEqualTo "ok"} && {_left isEqualTo [[12]]} && {(abs _gBack) < 0.05} && {(abs _fKept) < 0.05}, format ["%1 steps recorded, import=%2, steps left on %3, after Deformer's undo: its ground %4 m from the start, the other edit %5 m from where it was", _made3, _i3, _left, _gBack, _fKept]] call EEM_fnc_atCheck;
+                };
             };
         };
     };

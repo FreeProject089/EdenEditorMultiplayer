@@ -418,7 +418,7 @@ What it cannot do faithfully, and what the author could expose to fix it:
 | Today | What would fix it |
 |---|---|
 | The addon answers `"busy"` while the toolbar is open, a save is pending or an object is being dragged. | An import function that merges with an edit in progress. |
-| Deformer's own undo history (`GF_history`) is cleared by an import that changes the ground. | An import that extends the history. |
+| An import keeps Deformer's undo steps (`GF_history`) that share no point with the ground it changes, nor with a newer step it removes. | An import that extends the history. |
 | Deformer nudges nearby objects by 0.01 mm on each stroke (every object by 0.0001 mm after a preview) to redraw them. EEM sends no transform under 1 mm, so small moves add up until one is sent. | Nothing needed. |
 | The map is one value. Two people deforming at once: the last complete save wins and the other edits are lost. When two saves cross, the session can hold chunks of both; the author of the torn copy sends it again, twice at most. | A per-cell export (changed cells only). |
 | Deformer allows about 10 million characters; the bridge sends at most 1000000. Above that, nothing is sent and the dock says "too large". | A per-cell export. |

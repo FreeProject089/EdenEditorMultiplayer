@@ -461,7 +461,7 @@ Ce qui ne peut pas être fidèle, et ce que l'auteur pourrait exposer pour y rem
 | Aujourd'hui | Ce qui réglerait le problème |
 |---|---|
 | L'addon répond `"busy"` tant que la barre d'outils est ouverte, qu'un enregistrement est en attente ou qu'un objet est en train d'être déplacé. | Une fonction d'import qui fusionne avec une modification en cours. |
-| L'historique d'annulation de Deformer (`GF_history`) est vidé par un import qui change le sol. | Un import qui complète l'historique. |
+| Un import garde les étapes d'annulation de Deformer (`GF_history`) qui ne partagent aucun point avec le sol qu'il change, ni avec une étape plus récente qu'il retire. | Un import qui complète l'historique. |
 | Deformer déplace les objets proches de 0,01 mm à chaque trait (tous les objets de 0,0001 mm après un aperçu) pour les redessiner. EEM n'envoie pas de transformation sous 1 mm : les petits déplacements s'additionnent jusqu'à ce que l'un parte. | Rien à faire. |
 | La carte est une seule valeur. Deux personnes qui déforment en même temps : la dernière sauvegarde complète gagne et les autres modifications sont perdues. Quand deux sauvegardes se croisent, la session peut garder des morceaux des deux ; l'auteur de la copie déchirée la renvoie, deux fois au plus. | Un export par cellule (seulement les cellules changées). |
 | Deformer accepte environ 10 millions de caractères ; le pont en envoie au plus 1000000. Au-delà, rien n'est envoyé et le dock affiche « trop grand ». | Un export par cellule. |

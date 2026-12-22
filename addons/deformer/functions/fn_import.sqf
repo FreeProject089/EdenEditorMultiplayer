@@ -80,7 +80,26 @@
     if (((count _set) > 0) && {!isNil "EEM_fnc_reground"}) then { [_touched, _gs] call EEM_fnc_reground; };
     for "_i" from 0 to ((count _set) - 1) step 10000 do { setTerrainHeight [_set select [_i, 10000], true]; };
     missionNamespace setVariable ["GF_gridMap", _map];
-    // Deformer's undo steps describe the ground from before this import.
-    if ((count _set) > 0) then { missionNamespace setVariable ["GF_history", []]; };
+    // Deformer's undo steps ([x, y] -> [position, height before, real height], newest first) put
+    // heights back as they were. A step stays only when this import changed none of its points, and
+    // when no newer step that goes has one of them: undoing it would then undo that newer edit too.
+    if ((count _set) > 0) then {
+        private _hist = missionNamespace getVariable ["GF_history", []];
+        if (!(_hist isEqualType [])) then { _hist = []; };
+        private _gone = +_touched;
+        private _keep = [];
+        // A step of another shape (a later Deformer): it and every older one go.
+        private _known = true;
+        {
+            private _step = _x;
+            if (!(_step isEqualType createHashMap)) then { _known = false; };
+            if (_known && {(count _step) > 0}) then {
+                private _cells = keys _step;
+                if ((_cells findIf { _x in _gone }) < 0) then { _keep pushBack _step; } else { { _gone set [_x, true]; } forEach _cells; };
+            };
+        } forEach _hist;
+        missionNamespace setVariable ["GF_history", _keep];
+        if ((count _hist) > 0) then { diag_log text format ["[EEM] addon deformer import: %1 of %2 undo steps kept, known shape=%3", count _keep, count _hist, _known]; };
+    };
     diag_log text format ["[EEM] addon deformer import ok: %1 chars, %2 grid points, %3 changed, %4 ignored, %5 ms", count _data, count _map, count _set, _bad, round ((diag_tickTime - _t0) * 1000)];
     "ok"
