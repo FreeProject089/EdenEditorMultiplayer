@@ -826,10 +826,10 @@ folder. `EEM_fnc_safetyCopy` makes it before EEM replaces what is in this Eden.
 
 - Made by `EEM_fnc_restoreSnapshot` (join, restore, branch switch) and by `EEM_fnc_resyncApply` when a resync deletes entities.
 - Made by `EEM_fnc_worldSwitch` before Eden leaves a non-empty scene for the session's terrain.
-- Groups and waypoints are not kept: they exist only through their units.
-- At most 4000 entities per copy. Trigger code is read whatever the session's code sync, because nothing is sent.
+- Groups (members, leader, attributes), waypoints in route order, vehicle seats and links are kept beside the entities since 0.7.1. Older copies still go back, without them.
+- At most 10000 entities per copy (`EEM_safetyMax`), because the Arma profile is read and written whole. A copy that is cut says so in the chat (`msg.safetyCut`). Trigger code is read whatever the session's code sync, because nothing is sent.
 - An empty scene makes no copy. The same scene (mission, terrain, count and a content sum) within 120 s is not kept twice.
-- Copies go to `profileNamespace` under `EEM_safetyCopies`, ids `safeN`. The 5 newest are kept. The player sees `msg.safetyCopy`.
+- Copies go to `profileNamespace` under `EEM_safetyCopies`, ids `safeN`. The 5 newest are kept, 20000 entities in all. The player sees `msg.safetyCopy`.
 
 ### How do I put a safety copy back?
 

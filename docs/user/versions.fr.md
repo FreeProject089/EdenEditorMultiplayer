@@ -55,7 +55,7 @@ EEM a gardé une copie de sécurité avant de la remplacer.
 1. Quittez la session et ouvrez un nouveau scénario sur le même terrain.
 2. Ouvrez la page d'aide (le bouton ?) et appuyez sur **Remettre une copie de sécurité**.
 
-Pour une copie plus ancienne : carte **Copies de sécurité**, sélectionnez-la, **Remettre…**, **Valider**. Ses objets sont ajoutés ; rien n'est retiré. **Copier maintenant** en fait une avant un essai osé. EEM garde les 5 dernières, sans groupes ni points de passage.
+Pour une copie plus ancienne : carte **Copies de sécurité**, sélectionnez-la, **Remettre…**, **Valider**. Ses objets sont ajoutés ; rien n'est retiré. **Copier maintenant** en fait une avant un essai osé. EEM garde les 5 dernières, avec les groupes, les points de passage et les liens.
 
 <a id="session-file"></a>
 
@@ -80,7 +80,7 @@ Quand le fichier est sur un autre terrain, la question le dit : toute la session
 - quelqu'un dans une branche reçoit une note et continue sur son PC. Ces changements ne sont pas partagés tant qu'il ne change pas de terrain. Si le fichier ne contient pas sa branche, il doit enregistrer sa mission : l'ancien contenu reste 7 jours dans la corbeille du serveur ;
 - quelqu'un qui n'a pas le terrain apprend lequel, et reste.
 
-Changer de terrain garde d'abord une [copie de sécurité](#safety-copies) de la scène ouverte (objets, déclencheurs, modules et marqueurs, sans les groupes ni les points de passage).
+Changer de terrain garde d'abord une [copie de sécurité](#safety-copies) de la scène ouverte (objets, déclencheurs, modules, marqueurs, groupes, points de passage et liens).
 
 Quand un fichier est refusé, le panneau dit quelle entrée est fausse et pourquoi. Les changements faits sur des branches supprimées avant l'export sont laissés de côté, et le panneau dit combien.
 

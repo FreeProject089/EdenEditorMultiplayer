@@ -716,6 +716,7 @@ class CfgFunctions {
             class atMission {};
             class atMove {};
             class atRestore {};
+            class atSafety {};
             class atPos {};
             class atPreview {};
             class atPrivate {};

@@ -342,6 +342,7 @@ Put the case in its area's file under `addon/functions/at/`, with the next numbe
     | `fn_atMission.sqf` | 128-134 |
     | `fn_atMove.sqf` | 430-439 |
     | `fn_atRestore.sqf` | 440-449 |
+    | `fn_atSafety.sqf` | 450-459 |
     | `fn_atLocalCopy.sqf` | 135-136 |
     | `fn_atHostGone.sqf` | 137-140 |
     | `fn_atUi.sqf` | 142-158, 170, 190-199 |

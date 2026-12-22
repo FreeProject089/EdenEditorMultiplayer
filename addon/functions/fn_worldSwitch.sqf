@@ -4,7 +4,7 @@
     // Reuses the launch-intent path: a join intent goes to uiNamespace, Eden is left
     // (fn_edenLeave) and fn_intentApply joins on the way back. A non-empty scenario needs two
     // presses within 8 s so it is never discarded silently, and in every case a copy of it goes to
-    // the Arma profile first (fn_safetyCopy: its last 5, without groups and waypoints).
+    // the Arma profile first (fn_safetyCopy: its last 5).
     params [["_force", false, [true]]];
     private _r = missionNamespace getVariable ["EEM_worldRefusal", createHashMap];
     private _w = "";

@@ -55,7 +55,7 @@ EEM kept a safety copy before replacing it.
 1. Leave the session and open a new scenario on the same terrain.
 2. Open the Help page (the ? button) and press **Put back a safety copy**.
 
-For an older copy: **Safety copies** card, select one, **Put back…**, **Confirm**. Its objects are added; nothing is removed. **Copy now** makes one before something bold. EEM keeps the 5 newest, without groups or waypoints.
+For an older copy: **Safety copies** card, select one, **Put back…**, **Confirm**. Its objects are added; nothing is removed. **Copy now** makes one before something bold. EEM keeps the 5 newest, with groups, waypoints and links.
 
 <a id="session-file"></a>
 
@@ -80,7 +80,7 @@ When the file is on another terrain, the question says so: the whole session mov
 - someone in a branch gets a note and keeps working on their PC. Those changes are not shared until they switch. If the file does not hold their branch, they should save their mission: the old content stays 7 days in the server's trash;
 - someone without the terrain is told which one, and stays.
 
-Switching keeps a [safety copy](#safety-copies) of the open scene first (objects, triggers, modules and markers, without groups and waypoints).
+Switching keeps a [safety copy](#safety-copies) of the open scene first (objects, triggers, modules, markers, groups, waypoints and links).
 
 When a file is refused, the panel says which entry is wrong and why. Changes made on branches deleted before the export are left out, and the panel says how many.
 

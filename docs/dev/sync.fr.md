@@ -912,11 +912,11 @@ Objets (unités comprises), déclencheurs, logiques et modules, et marqueurs, da
 de mission. `EEM_fnc_safetyCopy` la fait avant qu'EEM remplace ce qui est dans cet Eden.
 
 - Faite par `EEM_fnc_restoreSnapshot` (arrivée, restauration, changement de branche) et par `EEM_fnc_resyncApply` quand une resynchro supprime des entités.
-- Les groupes et points de passage ne sont pas gardés : ils n'existent qu'à travers leurs unités.
-- Au plus 4000 entités par copie. Le code des déclencheurs est lu quelle que soit la synchro du code de la session, car rien n'est envoyé.
+- Les groupes (membres, chef, attributs), les points de passage dans l'ordre du trajet, les places dans les véhicules et les liens sont gardés à côté des entités depuis la 0.7.1. Les copies plus anciennes se remettent toujours, sans eux.
+- Au plus 10000 entités par copie (`EEM_safetyMax`), car le profil Arma est lu et écrit en entier. Une copie coupée le dit dans le chat (`msg.safetyCut`). Le code des déclencheurs est lu quelle que soit la synchro du code de la session, car rien n'est envoyé.
 - Une scène vide ne fait pas de copie. La même scène (mission, terrain, nombre et somme de contenu) dans les 120 s n'est pas gardée deux fois.
 - `EEM_fnc_worldSwitch` la fait avant qu'Eden quitte une scène non vide pour le terrain de la session.
-- Les copies vont dans `profileNamespace` sous `EEM_safetyCopies`, ids `safeN`. Les 5 plus récentes sont gardées. Le joueur voit `msg.safetyCopy`.
+- Les copies vont dans `profileNamespace` sous `EEM_safetyCopies`, ids `safeN`. Les 5 plus récentes sont gardées, 20000 entités en tout. Le joueur voit `msg.safetyCopy`.
 
 <a id="how-do-i-put-a-safety-copy-back"></a>
 
