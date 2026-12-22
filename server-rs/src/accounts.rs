@@ -5,8 +5,9 @@
 //! - an account token (`eema_...`): a named person with a server role:
 //!   - `admin`: everything but the owner's actions (accounts, a new admin key, settings reset);
 //!   - `moderator`: the session list (without join codes), the server's state and settings to read,
-//!     each session's history, files list, activity and presence; members (kick, ban and unban,
-//!     roles up to editor, viewer and session admin, never host and never the host's own role);
+//!     each session's history, files list, activity and presence; members (kick anyone
+//!     but the host and session admins, let back in only somebody they removed themselves, roles up
+//!     to editor);
 //!     a session's title, visibility, password and required mods; notes on known people. Not:
 //!     allowInit, compatCode, strictLocks or the other settings, export, a mission file's text,
 //!     import, snapshots, restore, merge, close, trash, server settings, accounts, forgetting a
@@ -131,6 +132,13 @@ impl Who {
             Who::Account { name, role, .. } => format!("{} ({})", name, role.as_str()),
             Who::Pass { sid, name, .. } => format!("{} (host pass, {})", name, sid),
             Who::None => "nobody".into(),
+        }
+    }
+    /// The account's id, "" for anyone else: what a ban remembers of who made it.
+    pub fn account_id(&self) -> &str {
+        match self {
+            Who::Account { id, .. } => id,
+            _ => "",
         }
     }
     pub fn json(&self) -> Value {
@@ -422,10 +430,10 @@ pub fn clip(s: &str, max: usize) -> String {
 }
 
 /// One audit line, never over AUDIT_LINE_MAX bytes as JSON (escapes included).
-fn audit_line(who: &Who, action: &str, target: &str) -> Value {
+fn audit_line(who: &str, action: &str, target: &str) -> Value {
     let (mut w, mut t) = (80usize, 96usize);
     loop {
-        let v = Value::Obj(Obj::new().with("t", now_ms()).with("who", clip(&who.label(), w)).with("action", clip(action, 40)).with("target", clip(target, t)));
+        let v = Value::Obj(Obj::new().with("t", now_ms()).with("who", clip(who, w)).with("action", clip(action, 40)).with("target", clip(target, t)));
         if json::stringify(&v).len() <= AUDIT_LINE_MAX || (w == 0 && t == 0) {
             return v;
         }
@@ -517,7 +525,7 @@ impl State {
             if st.audit.is_empty() {
                 for l in old.iter().rev().take(MAX_AUDIT).rev() {
                     let w = l.str_of("who").unwrap_or("").to_string();
-                    let line = audit_line(&Who::Account { id: String::new(), name: w, role: Role::Admin }, l.str_of("action").unwrap_or(""), l.str_of("target").unwrap_or(""));
+                    let line = audit_line(&w, l.str_of("action").unwrap_or(""), l.str_of("target").unwrap_or(""));
                     let mut line = line;
                     if let (Some(o), Some(t)) = (line.as_obj_mut(), l.get("t").as_f64()) {
                         o.set("t", t.into());
@@ -591,8 +599,17 @@ impl State {
     }
 
     fn push_audit(&mut self, who: &Who, action: &str, target: &str) {
-        let line = audit_line(who, action, target);
-        let pass = matches!(who, Who::Pass { .. });
+        self.push_line(matches!(who, Who::Pass { .. }), audit_line(&who.label(), action, target));
+    }
+
+    /// A kick or an unban made from the game: who removed whom has to outlive the event log (300
+    /// lines, in memory). Among the hosts' lines, like what they do through a pass: any player can
+    /// host, so it never pushes an account change out of the owner's list.
+    pub fn audit_in_game(&mut self, name: &str, role: &str, action: &str, target: &str) {
+        self.push_line(true, audit_line(&format!("{} ({}, in the game)", clip(name, 48), if role == "admin" { "session admin" } else { role }), action, target));
+    }
+
+    fn push_line(&mut self, pass: bool, line: Value) {
         self.audit_pending.push((pass, json::stringify(&line)));
         let ring = if pass { &mut self.audit_pass } else { &mut self.audit };
         ring.push(line);

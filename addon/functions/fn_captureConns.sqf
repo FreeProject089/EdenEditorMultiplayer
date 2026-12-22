@@ -34,6 +34,8 @@
                 // A vehicle's Group link follows its crew (fn_connDerived): never sent as a
                 // removal, or the author's Eden ungroups the crew.
                 if ([(_rec select 0), _fe] call EEM_fnc_connDerived) then {
+                    // Not sent, so the server still holds it: the digest has to as well.
+                    ["known", _rec] call EEM_fnc_connNote;
                     ["info", "capture", "vehicle group link not sent", ["from", (_rec select 1), "to", (_rec select 2), "why", "it follows the crew"]] call EEM_fnc_log;
                 } else {
                     if (([_fe] call EEM_fnc_entAlive) && {([_te] call EEM_fnc_entAlive)}) then {

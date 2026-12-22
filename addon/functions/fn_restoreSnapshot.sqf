@@ -128,10 +128,24 @@
                 };
             };
         } forEach _ents;
+        // Links, before the waypoints: a unit's Group link is what gives its auto group the group's
+        // identity (fn_groupAdopt), and a waypoint needs that group. This rebuild used to leave every
+        // link out: groups, syncs and trigger owners only came back through the repair that followed.
+        private _links = _state getOrDefault ["connections", []];
+        if (!(_links isEqualType [])) then { _links = []; };
+        // The state keeps the links of deleted entities: those are nobody's.
+        private _lv = { private _r = _ents getOrDefault [_this, createHashMap]; (_r isEqualType createHashMap) && {(count _r) > 0} && {!((_r getOrDefault ["deleted", false]) isEqualTo true)} };
+        _links = _links select { (_x isEqualType createHashMap) && {!((_x getOrDefault ["connection", ""]) isEqualTo "")} && {(_x getOrDefault ["from", ""]) call _lv} && {(_x getOrDefault ["to", ""]) call _lv} };
+        private _wpU = _wpl apply { _x select 2 };
+        private _late = [];
+        {
+            if (((_x get "from") in _wpU) || {(_x get "to") in _wpU} || {!((_x get "connection") isEqualTo "Group")}) then { _late pushBack _x; } else { [_x] call EEM_fnc_applyConnAdd; };
+        } forEach _links;
         _wpl sort true;
         {
             [(_x select 2), (_x select 3)] call EEM_fnc_applyCreate;
         } forEach _wpl;
+        { [_x] call EEM_fnc_applyConnAdd; } forEach _late;
         private _miss = (_state getOrDefault ["mission", createHashMap]);
         if (!(_miss isEqualType createHashMap)) then { _miss = createHashMap; };
         {
@@ -190,4 +204,6 @@
     systemChat (["msg.restored", _rev] call EEM_fnc_tr);
     diag_log text format ["[EEM] restored rev=%1", _rev];
     ["restore", diag_tickTime - _rsT0, 0] call EEM_fnc_perfNote;
-    [] call EEM_fnc_sendVerify;
+    // Verified once the ops behind the snapshot are in and the ground is settled (fn_syncWatch): a
+    // digest taken now is compared with a later revision and always "differs".
+    missionNamespace setVariable ["EEM_syncVerifyAt", -1000];

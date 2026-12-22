@@ -30,7 +30,11 @@ The **Versions** card lists them. A version a person saved is never deleted.
 
 1. Select it in the **Versions** card.
 2. Press **Compare** to see what would change. It changes nothing.
-3. Press **Restore…**, then **Confirm**. Host or admin only.
+3. Press **Restore…**, then **Confirm**.
+
+The host and the session admins can always do it. Editors can too, unless the host or an admin unticks **Editors may restore** in the **Versions** card; the button is then greyed and the card says so. The same setting is in the app and the web console. The panel says when the restore is done, and who did it.
+
+Terrain made with Deformer goes back with the version, and what stands on it stays on the ground.
 
 Restore changes the mission for everyone. If the version holds less than half the objects, EEM asks again with both counts. To undo a restore, restore the version named `pre-restore`.
 
@@ -69,6 +73,16 @@ On the **Work** tab, **Export session** saves the mission, then writes the whole
 **Import and open** imports the file and opens it here. **Import only** adds it to the server as a new session and copies its invite code; you stay where you are. The button under them, **Visibility: Private** or **Visibility: Public**, says what that new session will be: it starts on the file's choice, and a press switches it.
 
 **Replace this session** is for the host or an admin, in a session. It puts the file's content in place of the session's, for everyone in it, after a question that names both. The old content is not lost: it goes to the server's trash, where an admin can bring it back. A server that keeps no project folder has no trash, and refuses.
+
+When the file is on another terrain, the question says so: the whole session moves there (0.7.1 servers; an older one refuses). Nobody's Eden moves by itself:
+
+- everyone on the main mission is asked to switch or to stay;
+- someone in a branch gets a note and keeps working on their PC. Those changes are not shared until they switch. If the file does not hold their branch, they should save their mission: the old content stays 7 days in the server's trash;
+- someone without the terrain is told which one, and stays.
+
+Switching keeps a [safety copy](#safety-copies) of the open scene first (objects, triggers, modules and markers, without groups and waypoints).
+
+When a file is refused, the panel says which entry is wrong and why. Changes made on branches deleted before the export are left out, and the panel says how many.
 
 In a session on a 0.7 server, the file goes through the game's own connection, so a remote server takes it too, through a tunnel as well, with no admin token. Export uses the same way. Outside a session, or on an older server, importing goes through the server on this PC (started with **Host** or the server button), because it needs that server's admin rights; **Replace this session** is not offered there. The command line has `export` and `import [file]`.
 

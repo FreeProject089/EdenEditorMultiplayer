@@ -275,6 +275,31 @@ fn a_session_is_renamed_and_its_people_are_read() {
     assert!(console::console_session_url(&conn.base, &sid).unwrap().ends_with(&format!("/admin/#sessions/{}/members", sid)));
 }
 
+/// A kick from the Sessions page, the list of who is kept out, and "Let back in": against the real
+/// server, with the kicked player on another machine (this PC's own address is never banned).
+#[test]
+fn a_removed_player_is_listed_and_let_back_in() {
+    let _home = HOME.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(run) = Run::start_with("unban", true) else { return };
+    let conn = run.conn(&run.lan.token().unwrap());
+    let made = conn.post("/v1/session", &Value::Obj(Obj::new().with("title", "Alpha").with("visibility", "public").with("maxPlayers", 8i64))).unwrap();
+    let (sid, _) = admin::created(&made).unwrap();
+    let _host = ws_join(run.port, &sid, "cli_host", "Host");
+    std::thread::sleep(Duration::from_millis(300));
+    far_join(run.port, "198.51.100.9", &sid, "cli_teal", &[]).expect("in");
+    let bans = || console::bans(&conn.get("/admin/api/bans").unwrap(), &sid).expect("the route answers");
+    assert!(bans().is_empty());
+    conn.post("/admin/api/kick", &console::unban_body(&sid, "cli_teal")).expect("removed");
+    let b = bans();
+    assert_eq!(b.len(), 1);
+    assert_eq!((b[0].client_id.as_str(), b[0].name.as_str(), b[0].by_role.as_str(), b[0].can_lift), ("cli_teal", "cli_teal", "owner", true));
+    assert_eq!(far_join(run.port, "198.51.100.9", &sid, "cli_teal", &[]).unwrap_err(), "banned");
+    let ans = conn.post("/admin/api/unban", &console::unban_body(&sid, "cli_teal")).expect("let back in");
+    assert!(ans.str_of("code").map(|c| !c.is_empty()).unwrap_or(false), "the code to give them: {}", eem_common::json::stringify(&ans));
+    assert!(bans().is_empty());
+    far_join(run.port, "198.51.100.9", &sid, "cli_teal", &[]).expect("in again at once");
+}
+
 /// A player in a session over the real websocket: the upgrade, then one `session.join` text frame
 /// (masked with a zero key, which leaves the bytes as they are). Held open while the caller needs it.
 fn ws_join(port: u16, sid: &str, cid: &str, name: &str) -> std::net::TcpStream {

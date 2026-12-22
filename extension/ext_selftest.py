@@ -367,7 +367,10 @@ def traffic_log():
 def tail_log():
     f = traffic_log()
     return open(f, encoding='utf-8', errors='replace').read()[-200000:] if f else ''
-# (1) a frame queued BEFORE connect is neither lost nor reordered: it goes out on the new socket
+# (1) a frame queued for a server BEFORE a new connect to that server is not lost: it goes out on the new
+# socket. (Queued for another server it is dropped: S23 below, switch_selftest.py.)
+call('connect', 'ws://127.0.0.1:18090', '', 'client1', 'Tester'); time.sleep(1.5)
+call('disconnect'); time.sleep(0.5)
 before = len(received)
 qf = '{"v":1,"kind":"ui.query","view":"sessions","reqId":901,"clientId":"client1","params":{}}'
 call('send', '"' + qf.replace('"', '""') + '"')
@@ -820,7 +823,7 @@ check('oversized ping: refused, process alive', rc == 0 and '|' in st, st)
 call('connect', 'ws://127.0.0.1:%d' % dead, '', 'client1', 'Tester'); time.sleep(0.5)
 stale = '{"v":1,"kind":"op.submit","sessionId":"s","op":{"marker":"STALE_S23"}}'
 call('send', '"' + stale.replace('"', '""') + '"')
-time.sleep(2.5)
+time.sleep(0.3)   # however fresh: a 2 s grace once let the join meant for one address out at the next
 before = len(received)
 call('connect', 'ws://127.0.0.1:18090', '', 'client1', 'Tester'); time.sleep(2.0)
 check('a frame queued for another server is not sent to the new one', not any('STALE_S23' in f for f in received[before:]), str(received[before:])[:200])
@@ -831,11 +834,11 @@ class PMC(ctypes.Structure):
                 ('WorkingSetSize', ctypes.c_size_t), ('QuotaPeakPagedPoolUsage', ctypes.c_size_t), ('QuotaPagedPoolUsage', ctypes.c_size_t),
                 ('QuotaPeakNonPagedPoolUsage', ctypes.c_size_t), ('QuotaNonPagedPoolUsage', ctypes.c_size_t),
                 ('PagefileUsage', ctypes.c_size_t), ('PeakPagefileUsage', ctypes.c_size_t)]
-def private_bytes():
+def private_bytes(now=False):
     k = ctypes.WinDLL('kernel32'); k.GetCurrentProcess.restype = ctypes.c_void_p
     k.K32GetProcessMemoryInfo.argtypes = [ctypes.c_void_p, ctypes.POINTER(PMC), ctypes.c_ulong]
     m = PMC(); m.cb = ctypes.sizeof(PMC); k.K32GetProcessMemoryInfo(k.GetCurrentProcess(), ctypes.byref(m), m.cb)
-    return m.PeakPagefileUsage
+    return m.PagefileUsage if now else m.PeakPagefileUsage
 call('connect', 'ws://127.0.0.1:18090', '', 'client1', 'Tester'); time.sleep(1.5)
 peak0 = private_bytes()
 bomb = b'{"v":1,"kind":"mfile.manifest","files":[' + b'0,' * (3 * 1024 * 1024) + b'0]}'
@@ -845,6 +848,29 @@ grow = (private_bytes() - peak0) // (1024 * 1024)
 rc, st = call('mfile.status')
 check('manifest bomb: process alive, mfile thread answers', rc == 0 and '|' in st, st)
 check('manifest bomb: peak memory growth stays small', grow < 150, '%d MiB' % grow)
+# Same class, two more queues a server could fill: the names kept per mission file, and the answers held
+# for an export while its worker waits 3.1 s between two requests. 90 MiB sent each time.
+conns[-1].sendall(ws_frame(b'{"v":1,"kind":"mfile.manifest","sessionId":"s","branch":"main","files":[]}')); time.sleep(0.5)
+peak0 = private_bytes(True)
+for i in range(30):
+    conns[-1].sendall(ws_frame(b'{"v":1,"kind":"mfile.changed","sessionId":"s","branch":"main","path":"f%d.txt","sha256":"%s","byName":"%s"}' % (i, b'a' * 64, b'N' * (3 << 20))))
+    time.sleep(0.1)
+time.sleep(1.0)
+grow = (private_bytes(True) - peak0) // (1024 * 1024)
+check('mfile names of 3 MiB each: not kept', grow < 60, '%d MiB' % grow)
+la3 = tempfile.mkdtemp(prefix='eem-ext-q-'); la3_prev = os.environ.get('LOCALAPPDATA', '')
+kernel.SetEnvironmentVariableW('LOCALAPPDATA', la3)
+rc, out = call('export.socket', 'sess_q'); time.sleep(0.5)
+check('export over the socket starts', out == 'ok|started', out)
+conns[-1].sendall(ws_frame(json.dumps({"v": 1, "kind": "session.exported", "sessionId": "sess_q", "ok": True, "part": 0, "parts": 1, "bytes": 2,
+                                       "sha256": hashlib.sha256(b'{}').hexdigest(), "data": "{}"}, separators=(',', ':')).encode()))
+time.sleep(0.5); peak0 = private_bytes(True)
+for i in range(18): conns[-1].sendall(ws_frame(b'{"v":1,"kind":"session.exported","sessionId":"other","pad":"' + b'P' * (5 << 20) + b'"}'))
+time.sleep(1.5)
+grow = (private_bytes(True) - peak0) // (1024 * 1024)
+check('export answers nobody asked for: the queue is bounded in bytes', grow < 60, '%d MiB' % grow)
+call('disconnect'); time.sleep(3.5)
+kernel.SetEnvironmentVariableW('LOCALAPPDATA', la3_prev or None)
 
 call('disconnect')
 stop.set()
@@ -854,5 +880,10 @@ hp_ = _sp.run([sys.executable, os.path.join(HERE, 'hosting_selftest.py'), os.pat
 for ln in hp_.stdout.splitlines():
     if ln.startswith(('FAIL', 'SKIP')): print('hosting: ' + ln)
 check('hosting_selftest.py passes', hp_.returncode == 0, hp_.stdout[-400:] + hp_.stderr[-400:])
+# Changing server while the old one stalls, lags or cuts: one process per case.
+sw_ = _sp.run([sys.executable, os.path.join(HERE, 'switch_selftest.py'), os.path.abspath(DLL)], capture_output=True, text=True, timeout=600)
+for ln in sw_.stdout.splitlines():
+    if ln.startswith('FAIL'): print('switch: ' + ln)
+check('switch_selftest.py passes', sw_.returncode == 0, sw_.stdout[-400:] + sw_.stderr[-400:])
 print('RESULT', 'OK' if ok else 'FAILED')
 sys.exit(0 if ok else 1)

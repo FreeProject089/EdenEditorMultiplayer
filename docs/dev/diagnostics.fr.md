@@ -144,7 +144,7 @@ dans [`stats`](#the-extension).
 La durée de chaque étape de la boucle, à chaque image. `fn_pump` prend un `diag_tickTime` à chaque frontière d'étape
 et passe la liste à `EEM_fnc_perfFrame` après sa dernière étape.
 
-Les étapes, dans l'ordre : `capture`, `mission`, `bridge`, `poll`, `drain`, `watch`, `presence`, `live`, `follow`,
+Les étapes, dans l'ordre : `capture`, `mission`, `bridge`, `poll`, `drain`, `terrain`, `watch`, `presence`, `live`, `follow`,
 `liveSweep`, `activity`, `groups`, `missing`, `unsynced`, `preview`, `launch`, `hosting`.
 
 - Chaque image ajoute sa durée à la fenêtre de la minute.

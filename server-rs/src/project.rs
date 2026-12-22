@@ -153,11 +153,13 @@ pub fn tree_of(state: &Value, world: &str) -> Value {
         }
     }
     let mut conns: Vec<(String, Value)> = Vec::new();
+    // Every version and checkpoint builds a tree, under the state lock: no walk per link.
+    let mut seen = std::collections::HashSet::new();
     if let Some(cs) = state.get("connections").as_arr() {
         for c in cs {
             let parts: Vec<String> = ["connection", "from", "to"].iter().map(|k| json::js_string_or_empty(c.get(k))).collect();
             let key = parts.join("|");
-            if conns.iter().any(|(k, _)| *k == key) {
+            if !seen.insert(key.clone()) {
                 continue;
             }
             conns.push((key, Value::Arr(parts.into_iter().map(Value::from).collect())));
@@ -473,8 +475,37 @@ pub fn merge_trees(base: &Value, ours: &Value, theirs: &Value, strategy: &str, r
     let mut all: Vec<&String> = kb.keys().chain(ko.keys()).chain(kt.keys()).collect();
     all.sort();
     all.dedup();
+    // The state of a bridged mod (Deformer's ground) is cut in chunks under one header: a header
+    // from one side with chunks from the other is a state nobody ever had, so a set is one key,
+    // named by its header, and comes whole from one side.
+    let mut sets_done: HashSet<String> = HashSet::new();
     for k in all {
         let info = kb.get(k).or_else(|| ko.get(k)).or_else(|| kt.get(k)).map(|x| x.0.clone()).unwrap();
+        if let Some(set) = k.strip_prefix("m:").and_then(crate::gitops::bridge_set) {
+            if !sets_done.insert(set.to_string()) {
+                continue;
+            }
+            let part = |m: &KeyMap| -> std::collections::BTreeMap<String, (KeyInfo, Value, String)> {
+                m.iter().filter(|(x, _)| x.strip_prefix("m:").and_then(crate::gitops::bridge_set) == Some(set)).map(|(x, v)| (x.clone(), v.clone())).collect()
+            };
+            let (b, o, t) = (part(&kb), part(&ko), part(&kt));
+            let same = |x: &std::collections::BTreeMap<String, (KeyInfo, Value, String)>, y: &std::collections::BTreeMap<String, (KeyInfo, Value, String)>| x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).map(|w| w.2 == v.2).unwrap_or(false));
+            let (o_ch, t_ch) = (!same(&b, &o), !same(&b, &t));
+            let mut from_theirs = t_ch && !o_ch;
+            if o_ch && t_ch && !same(&o, &t) {
+                let hk = format!("m:{}|h", set);
+                let hi = KeyInfo::Mission(format!("{}|h", set));
+                let side = pick(&hk, &hi);
+                let res = if side == "ours" || side == "theirs" { side.clone() } else { "unresolved".to_string() };
+                if res == "unresolved" {
+                    unresolved += 1;
+                }
+                conflicts.push(row(&hk, &hi, b.get(&hk).map(|x| &x.1), o.get(&hk).map(|x| &x.1), t.get(&hk).map(|x| &x.1), &res));
+                from_theirs = side == "theirs";
+            }
+            out.extend(if from_theirs { t } else { o });
+            continue;
+        }
         // Settled entities: a contested deletion copied its side above, an uncontested one stays gone.
         if info.entity().map(|id| settled.contains(id)).unwrap_or(false) {
             continue;

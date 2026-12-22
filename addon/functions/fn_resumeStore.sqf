@@ -1,7 +1,7 @@
     // Keep the resume token the server issued to this client.
     //   [session.created | session.state message] call EEM_fnc_resumeStore  ->  true if a token was kept
     // Read from resumeToken or you.resumeToken. Bound to the (session, clientId) pair it was
-    // issued for; identityAttach only sends it there. The extension gets it too, since it
+    // issued for, and to the server it came from (fn_resumeAt); identityAttach only sends it there. The extension gets it too, since it
     // rejoins by itself after a dropped socket. Never logged: it is a credential.
     params [["_m", createHashMap, [createHashMap]]];
     private _tok = _m getOrDefault ["resumeToken", ""];
@@ -18,6 +18,8 @@
     missionNamespace setVariable ["EEM_resumeToken", _tok];
     missionNamespace setVariable ["EEM_resumeSid", _sid];
     missionNamespace setVariable ["EEM_resumeCid", missionNamespace getVariable ["EEM_clientId", ""]];
+    private _from = uiNamespace getVariable ["EEM_connUrl", ""];
+    if (_from isEqualType "") then { ["set", _tok, _from] call EEM_fnc_resumeAt; };
     ["EEM", "resume", [_tok]] call EEM_fnc_extCall;
     diag_log text format ["[EEM] resume token kept for session %1 (not logged)", _sid];
     true

@@ -282,7 +282,7 @@ async function linkPages(port: number): Promise<string> {
     ws.send({ v: 1, kind: 'op.submit', op: makeOp({ clientId: 'dc_l', sessionId: sid, entityId, type, payload }) } as WsMessage);
     assert.strictEqual((await ws.nextKind('op.ack', 5000)).kind, 'op.ack', type + ' acked');
   };
-  for (const id of ['ent_dc_b', 'ent_dc_a', 'ent_dc_c', 'ent_dc_wp']) await submit(id, 'entity.create', { kind: 'Object', class: 'Land_Box_F', position: [1, 2, 3] });
+  for (const id of ['ent_dc_b', 'ent_dc_a', 'ent_dc_c', 'ent_dc_wp', 'ent_dc_t000', 'ent_dc_t001']) await submit(id, 'entity.create', { kind: 'Object', class: 'Land_Box_F', position: [1, 2, 3] });
   // What the game sends: Sync already in connKey order, the others in their direction. Two trigger
   // links more, and pages of 4 (the game asks for 500), make the walk take two pages.
   const sent: [string, string, string][] = [['Sync', 'ent_dc_a', 'ent_dc_b'], ['Group', 'ent_dc_c', 'ent_dc_a'], ['WaypointActivation', 'ent_dc_wp', 'ent_dc_c'], ['Sync', 'ent_dc_b', 'ent_dc_c']];

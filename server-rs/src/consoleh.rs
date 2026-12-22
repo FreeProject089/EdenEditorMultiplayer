@@ -3,6 +3,7 @@
 //! known-people record, live server settings and their reset, and a new admin key.
 
 use crate::accounts::{self, Account, Pass, Person, Role, Who};
+use crate::handlers2::{KickBy, KickRank};
 use crate::http::{jerr, Request, Response};
 use crate::json::{self, Obj, Value};
 use crate::limits::{now_ms, really_local, safe_equal};
@@ -90,6 +91,7 @@ pub const ROUTES: &[(&str, &str, Need)] = &[
     ("POST", "/admin/api/close", Need::Admin),
     ("POST", "/admin/api/kick", Need::Scoped),
     ("POST", "/admin/api/unban", Need::Scoped),
+    ("GET", "/admin/api/bans", Need::Moderator),
 ];
 
 /// What console_access decided, handed to the handlers as a value (never a flag on Core, which a
@@ -107,7 +109,8 @@ pub struct Access {
 }
 
 /// The routes console_routes answers (the others are admin.rs's).
-const CONSOLE_ROUTES: [&str; 11] = [
+const CONSOLE_ROUTES: [&str; 12] = [
+    "/admin/api/bans",
     "/admin/api/server/allow", "/admin/api/session/allow", "/admin/api/me", "/admin/api/routes", "/admin/api/server/settings", "/admin/api/server/reset", "/admin/api/admin-key", "/admin/api/accounts",
     "/admin/api/accounts/redeem", "/admin/api/audit", "/admin/api/people",
 ];
@@ -224,7 +227,7 @@ impl Core {
 
     /// Inside its own session a pass does what its holder could do from the game, no more: the
     /// handlers below it run with the admin's rights, so the socket's rules are applied here first.
-    /// Settings: the name, visibility, password and required mods (allowInit, strictLocks,
+    /// Settings: the name, visibility, password, required mods and permissions (allowInit, strictLocks,
     /// compatCode and the size stay with the game). Roles: check_role_change, as lobby.role. Kick:
     /// as lobby.kick (the host kicks anyone but itself, an admin only editors and viewers).
     fn pass_limits(&self, req: &Request, sid: &str, cid: &str) -> Result<(), Response> {
@@ -234,8 +237,8 @@ impl Core {
         match req.path.as_str() {
             "/admin/api/session/settings" => {
                 if let Some(o) = body.get("settings").as_obj() {
-                    if let Some(k) = o.keys().find(|k| !matches!(k.as_str(), "title" | "visibility" | "password" | "requiredMods" | "locked" | "allowList")) {
-                        return Err(lobby_denied(&format!("a host pass changes the name, visibility, password, required mods, lock and allow-list; {} stays with the game", k)));
+                    if let Some(k) = o.keys().find(|k| !matches!(k.as_str(), "title" | "visibility" | "password" | "requiredMods" | "locked" | "allowList" | "permissions")) {
+                        return Err(lobby_denied(&format!("a host pass changes the name, visibility, password, required mods, lock, allow-list and permissions; {} stays with the game", k)));
                     }
                 }
             }
@@ -245,15 +248,10 @@ impl Core {
                 }
             }
             "/admin/api/kick" => {
-                let trole = crate::lobby::role_of(s, Some(&target)).unwrap_or("");
-                let allowed = target != cid
-                    && match crate::lobby::role_of(s, Some(cid)) {
-                        Some("host") => trole != "host",
-                        Some("admin") => trole == "editor" || trole == "viewer",
-                        _ => false,
-                    };
-                if !allowed && !trole.is_empty() {
-                    return Err(lobby_denied("the host removes anyone but itself; an admin removes editors and viewers"));
+                if s.clients.contains(&target) {
+                    if let Some(why) = self.kick_refused(sid, &target, &KickRank::Member(cid.to_string())) {
+                        return Err(lobby_denied(why));
+                    }
                 }
             }
             _ => {}
@@ -263,8 +261,9 @@ impl Core {
 
     /// A moderator runs members and names on the whole server, as a session admin does in the game,
     /// and no more: the settings a pass may change (stricter only), roles up to editor (never over
-    /// an admin or the host), kicks of anyone but the host, no ban lifted. The rest is the admin role's.
-    fn moderate_limits(&self, req: &Request) -> Result<(), Response> {
+    /// an admin or the host), kicks of anyone but the host and session admins, and only their own
+    /// bans lifted. The rest is the admin role's.
+    fn moderate_limits(&self, req: &Request, who: &Who) -> Result<(), Response> {
         let body = req.body_obj();
         let sid = json::js_string_or_empty(body.get("sessionId"));
         let target = json::js_string_or_empty(body.get("clientId"));
@@ -312,13 +311,16 @@ impl Core {
                 }
             }
             "/admin/api/kick" => {
-                if !host.is_empty() && target == host {
-                    return Err(not_allowed("a moderator removes anyone but the host"));
+                if let Some(why) = self.kick_refused(&sid, &target, &KickRank::Moderator) {
+                    return Err(not_allowed(why));
                 }
             }
-            // Lifting a ban lets someone back in, as unlocking does: the host's or an admin's.
+            // Lifting a ban lets someone back in, as unlocking does: the host's or an admin's. Except
+            // the moderator's own, or a wrong click could only be undone by somebody else.
             "/admin/api/unban" => {
-                return Err(not_allowed("a moderator keeps people out and never lets one back in; lifting a ban is the host's or an admin's"));
+                if let Some(why) = self.sess(&sid).and_then(|s| Core::unban_refused(&s.bans, &target, who.account_id())) {
+                    return Err(not_allowed(&why));
+                }
             }
             _ => {}
         }
@@ -364,7 +366,7 @@ impl Core {
         };
         if ok {
             if rank == Role::Moderator.rank() && req.method == "POST" {
-                self.moderate_limits(req)?;
+                self.moderate_limits(req, who)?;
             }
             if let Who::Pass { sid, cid, .. } = who {
                 if req.method == "POST" {
@@ -442,6 +444,7 @@ impl Core {
             }
             ("GET" | "POST", "/admin/api/server/allow" | "/admin/api/session/allow") => self.allow_route(req, who),
             ("GET", "/admin/api/people") => self.people_json(req, who),
+            ("GET", "/admin/api/bans") => self.bans_json(who),
             ("POST", "/admin/api/people") => self.people_action(req, who),
             _ => return None,
         })
@@ -474,18 +477,48 @@ impl Core {
                 o.set("session", self.session_json(sid));
                 o.set("lobby", self.lobby_json(sid));
                 // The bans without the addresses: a host sees who is kept out, not where they live.
-                let mut d = self.session_detail(sid);
-                if let Some(Value::Arr(bans)) = d.as_obj_mut().and_then(|o| o.get_mut("bans")) {
-                    for b in bans.iter_mut() {
-                        if let Some(bo) = b.as_obj_mut() {
-                            bo.remove("addr");
-                        }
-                    }
-                }
-                o.set("detail", d);
+                o.set("detail", self.session_detail(sid, who));
             }
         }
         send(200, o)
+    }
+
+    // ---- bans ----------------------------------------------------------------------------------
+
+    /// Whoever asks, as the maker of a kick or an unban: a pass is the member behind it.
+    pub fn console_by(&self, who: &Who) -> KickBy {
+        match who {
+            Who::Pass { sid, cid, .. } => self.member_by(sid, cid),
+            Who::Account { id, name, role } => KickBy { by: "admin".into(), name: name.clone(), role: if *role == Role::Moderator { "moderator" } else { "server-admin" }.into(), account: id.clone() },
+            _ => KickBy { by: "admin".into(), name: String::new(), role: "owner".into(), account: String::new() },
+        }
+    }
+
+    /// One ban as the console and the app list it. The address is for the owner and admin accounts
+    /// alone: a host or a moderator sees who is kept out, not where they live. `canLift`: whether
+    /// this caller may lift it, decided here so that no client works the rule out again.
+    pub fn ban_json(b: &crate::session::Ban, all: &[crate::session::Ban], who: &Who) -> Obj {
+        let rank = who.role().map(|r| r.rank()).unwrap_or(0);
+        let mut o = Obj::new().with("clientId", b.client_id.as_str()).with("name", b.name.as_str());
+        if rank >= Role::Admin.rank() {
+            o.set("addr", b.addr.as_str().into());
+        }
+        o.with("at", b.at)
+            .with("until", b.until)
+            .with("by", b.by.as_str())
+            // A host learns that the server's people did it, not which account.
+            .with("byName", if rank == 0 && matches!(b.by_role.as_str(), "moderator" | "server-admin") { "" } else { b.by_name.as_str() })
+            .with("byRole", b.by_role.as_str())
+            .with_opt("person", if b.person.is_empty() || rank == 0 { None } else { Some(b.person.as_str().into()) })
+            .with("canLift", rank != Role::Moderator.rank() || Core::unban_refused(all, &b.client_id, who.account_id()).is_none())
+    }
+
+    /// `GET /admin/api/bans`: everybody kept out of a session, loaded or not, newest first. A record
+    /// of a person lists who they are, not what keeps them out, and a ban on somebody who never
+    /// proved an identity has no record to hang on: this is the list both are read against.
+    fn bans_json(&self, who: &Who) -> Response {
+        let list = self.held.live_bans(now_ms()).into_iter().map(|(sid, title, b)| Value::Obj(Core::ban_json(b, self.held.bans_in(sid), who).with("sessionId", sid).with("title", title))).collect();
+        send(200, Obj::new().with("ok", true).with("bans", Value::Arr(list)))
     }
 
     // ---- live server settings ------------------------------------------------------------------

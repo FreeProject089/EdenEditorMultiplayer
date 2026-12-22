@@ -1,7 +1,7 @@
     // Desync heal: make one local entity match the server's state.
     //   [entityMap] call EEM_fnc_healApplyEntity    ->  true when something was queued
     // entityMap is one sync.entities.page element {entityId, kind, class, position,
-    // rotation, attrs}. Every change goes through EEM_fnc_applySingle like a remote op,
+    // rotation, attrs, and from 0.7.1 group, wpIndex, mod}. Every change goes through EEM_fnc_applySingle like a remote op,
     // so nothing echoes. Absent here: entity.create. Present: transform, one attribute
     // op per key, and a remove for a name/description the server lacks.
     params [["_e", createHashMap, [createHashMap]]];
@@ -27,6 +27,8 @@
         if (_pos isEqualType []) then { _pl set ["position", _pos]; };
         if ((_rot isEqualType []) && {(count _rot) > 0}) then { _pl set ["rotation", _rot]; };
         _pl set ["attrs", _attrs];
+        // Without its group a waypoint cannot be created at all, so it stayed missing for good.
+        { if (_x in _e) then { _pl set [_x, _e get _x]; }; } forEach ["group", "wpIndex", "mod"];
         _op = createHashMap;
         _op set ["type", "entity.create"];
         _op set ["entityId", _uuid];
@@ -38,6 +40,7 @@
     _pl = createHashMap;
     if ((_pos isEqualType []) && {(count _pos) > 0}) then { _pl set ["position", _pos]; };
     if ((_rot isEqualType []) && {(count _rot) > 0}) then { _pl set ["rotation", _rot]; };
+    if ("wpIndex" in _e) then { _pl set ["wpIndex", _e get "wpIndex"]; };
     if ((count _pl) > 0) then {
         _op = createHashMap;
         _op set ["type", "entity.transform"];

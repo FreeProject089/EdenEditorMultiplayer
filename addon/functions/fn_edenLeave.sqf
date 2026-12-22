@@ -7,6 +7,8 @@
     // Not yet confirmed in the engine: that 316 opens without a save prompt.
     private _d = findDisplay 313;
     if (isNull _d) exitWith { diag_log "[EEM] edenLeave: Eden display not found, nothing to close"; false };
+    // Whatever Eden comes back as (same terrain or not), the pending order leads: fn_resumePlan.
+    uiNamespace setVariable ["EEM_switchAt", diag_tickTime];
     private _i = uiNamespace getVariable ["EEM_intent", createHashMap];
     private _w = "";
     if (_i isEqualType createHashMap) then { _w = _i getOrDefault ["world", ""]; };
@@ -27,7 +29,13 @@
             diag_log text format ["[EEM] edenLeave: scripted: pick+Continue returned %1", _ok];
         };
     };
-    if (_ok) exitWith { diag_log "[EEM] edenLeave: scripted terrain change started, Eden stays open until the engine reloads it"; true };
+    if (_ok) exitWith {
+        diag_log "[EEM] edenLeave: scripted terrain change started, Eden stays open until the engine reloads it";
+        // On the terrain Eden is already on, the engine only empties the scenario: no init event.
+        // onMissionNew (config) covers it; this covers an engine that does not send it.
+        ["missionNew"] spawn { uiSleep 6; _this call EEM_fnc_previewEnsure; };
+        true
+    };
     uiNamespace setVariable ["EEM_worldSwitch", true];
     diag_log "[EEM] edenLeave: closing the Eden display (closeDisplay 2) to return to the main menu";
     _d closeDisplay 2;

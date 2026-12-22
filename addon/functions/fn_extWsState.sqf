@@ -27,7 +27,17 @@
     private _up = (_st == "up");
     missionNamespace setVariable ["EEM_wsUp", _up];
     missionNamespace setVariable ["EEM_wsErr", _err];
-    if (_up) then { missionNamespace setVariable ["EEM_wsConfirmed", true]; };
+    if (_up) then {
+        // First sight of this socket: the server it is on is the one everything uses from now on
+        // (fn_serverUrl), until the person picks another. A launch order still being carried out
+        // says so itself when it is in (fn_intentApply).
+        private _cu = uiNamespace getVariable ["EEM_connUrl", ""];
+        if ((!((missionNamespace getVariable ["EEM_wsConfirmed", false]) isEqualTo true)) && {_cu isEqualType ""} && {_cu != ""} && {!((uiNamespace getVariable ["EEM_intentPending", false]) isEqualTo true)} && {!(([] call EEM_fnc_serverUrl) isEqualTo ([_cu] call EEM_fnc_urlNormal))}) then {
+            uiNamespace setVariable ["EEM_intentUrlLive", _cu];
+            diag_log text format ["[EEM] transport: on %1, the address in effect from now on", _cu];
+        };
+        missionNamespace setVariable ["EEM_wsConfirmed", true];
+    };
     if (!(_was isEqualTo _up)) then {
         ["transport", _st] call EEM_fnc_diagCount;
         [["info", "warn"] select (_st == "down"), "transport", _st, ["cause", _err]] call EEM_fnc_log;
@@ -54,6 +64,7 @@
                 saveProfileNamespace;
                 diag_log text format ["[EEM] transport: the saved address %1 was a tunnel that is gone, forgotten", _u];
             };
+            if (([uiNamespace getVariable ["EEM_intentUrlLive", ""]] call EEM_fnc_urlNormal) isEqualTo ([_u] call EEM_fnc_urlNormal)) then { uiNamespace setVariable ["EEM_intentUrlLive", ""]; };
             [] call EEM_fnc_menuDisconnect;
         };
     } else {

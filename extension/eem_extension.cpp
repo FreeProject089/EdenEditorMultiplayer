@@ -321,6 +321,8 @@ struct Config {
     std::string sessionId, clientId, name;
 };
 
+static bool sameServer(const Config &a, const Config &b) { return a.host == b.host && a.port == b.port && a.tls == b.tls && a.path == b.path; }
+
 static std::mutex g_mu;
 static Config g_cfg;
 static std::deque<std::string> g_inbox;   // server -> SQF (JSON object strings)
@@ -355,8 +357,14 @@ static std::atomic<bool> g_wsUp{false};
 static std::string g_lastErr;  // guarded by g_mu
 static std::atomic<bool> g_wsa{false};
 
-static void pushInbox(const std::string &s) {
+// The worker of generation `gen` still speaks for this game. A frame is only taken from or put in the
+// queues under g_mu with this checked there: connect() bumps g_gen BEFORE it empties them under g_mu, so
+// whatever a superseded worker does next, the queues of the new server never see it, and it never sees them.
+static bool genLive(unsigned gen) { return g_run.load() && g_gen.load() == gen; }
+// `from`: the worker the frame came through, nullptr for a note written by the extension itself.
+static void pushInbox(const std::string &s, const unsigned *from = nullptr) {
     std::lock_guard<std::mutex> lk(g_mu);
+    if (from && !genLive(*from)) { logLine("DROP", "inbound frame of a server this game left, bytes=" + std::to_string(s.size())); return; }
     if (g_inbox.size() < 2000 && g_inboxBytes + s.size() <= kMaxInboxBytes) {
         g_inbox.push_back(s);
         g_inboxBytes += s.size();
@@ -512,8 +520,11 @@ static bool isJoinFrame(const std::string &f) {
     std::string k = frameKind(f);
     return k == "session.join" || k == "session.list";
 }
-static bool pushOutbox(const std::string &s) {
+// `forGen`: the connection this frame belongs to, for the threads that go on working while the player
+// changes server (mission files, session file jobs). nullptr: SQF, on the game thread like connect().
+static bool pushOutbox(const std::string &s, const unsigned *forGen = nullptr) {
     std::lock_guard<std::mutex> lk(g_mu);
+    if (forGen && g_gen.load() != *forGen) { logLine("DROP", "frame kind=" + frameKind(s) + " of a connection that is over, not sent"); return false; }
     if (isJoinFrame(s)) g_joinFrame = s;
     if (g_outbox.size() < 1000) {
         g_outbox.push_back(s);
@@ -536,7 +547,6 @@ static bool isStaleUiOpen(const std::string &f, std::chrono::steady_clock::time_
         return age > std::chrono::seconds(10);
     return false;
 }
-static void setErr(const std::string &e) { std::lock_guard<std::mutex> lk(g_mu); g_lastErr = e; }
 // The join to replay, with the resume token spliced in when the frame has none.
 static std::string withResumeToken(const std::string &frame, const std::string &tok) {
     if (tok.empty() || frame.empty() || frame[0] != '{') return frame;
@@ -594,13 +604,16 @@ static bool sendAll(SOCKET s, const char *buf, int len) {
     return true;
 }
 
-// recv exactly len bytes; false on error, or as soon as runFlag (g_run: true = keep running) clears.
-// The flag means RUN, not stop: an early version passed it to a parameter called stopFlag and every
+// recv exactly len bytes; false on error, or as soon as run() says no (true = keep running).
+// It means RUN, not stop: an early version passed it to a parameter called stopFlag and every
 // receive failed at once (docs/dev/extension.md, "Pitfalls"). The 250 ms select is how fast a stop lands.
-static bool recvAll(SOCKET s, char *buf, int len, const std::atomic<bool> &runFlag) {
+// It must know the worker's generation, not g_run alone: connect() clears g_run and sets it again at
+// once, so a server that sent half a frame kept the old worker here, and the next one waiting, for good.
+using RunFn = std::function<bool()>;
+static bool recvAll(SOCKET s, char *buf, int len, const RunFn &run) {
     int got = 0;
     while (got < len) {
-        if (!runFlag.load()) return false;
+        if (!run()) return false;
         fd_set rf; FD_ZERO(&rf); FD_SET(s, &rf);
         timeval tv{0, 250000};
         int r = select(0, &rf, nullptr, nullptr, &tv);
@@ -639,21 +652,21 @@ static bool wsSendText(SOCKET s, const std::string &payload) {
 // Receives one whole TEXT message, joining fragments and answering pings on the way.
 // false on close, error or stop. true with an empty `out` usually means a ping or pong came in:
 // the caller gets a turn to flush its outbox.
-static bool wsRecvText(SOCKET s, std::string &out, const std::atomic<bool> &runFlag) {
+static bool wsRecvText(SOCKET s, std::string &out, const RunFn &run) {
     out.clear();
     for (;;) {
         uint8_t h[2];
-        if (!recvAll(s, (char*)h, 2, runFlag)) return false;
+        if (!recvAll(s, (char*)h, 2, run)) return false;
         uint8_t opcode = h[0] & 0x0F;
         bool masked = (h[1] & 0x80) != 0;
         uint64_t len = h[1] & 0x7F;
         if (len == 126) {
             uint8_t e[2];
-            if (!recvAll(s, (char*)e, 2, runFlag)) return false;
+            if (!recvAll(s, (char*)e, 2, run)) return false;
             len = ((uint64_t)e[0] << 8) | e[1];
         } else if (len == 127) {
             uint8_t e[8];
-            if (!recvAll(s, (char*)e, 8, runFlag)) return false;
+            if (!recvAll(s, (char*)e, 8, run)) return false;
             len = 0;
             for (int i = 0; i < 8; i++) len = (len << 8) | e[i];
         }
@@ -664,10 +677,10 @@ static bool wsRecvText(SOCKET s, std::string &out, const std::atomic<bool> &runF
         // non-final fragments would otherwise grow `out` until bad_alloc aborts the game (EEM-S20).
         if ((opcode == 0x1 || opcode == 0x0) && out.size() + (size_t)len > 8u * 1024 * 1024) return false;
         uint8_t mask[4] = {0,0,0,0};
-        if (masked && !recvAll(s, (char*)mask, 4, runFlag)) return false;
+        if (masked && !recvAll(s, (char*)mask, 4, run)) return false;
         std::string chunk;
         chunk.resize((size_t)len);
-        if (len && !recvAll(s, chunk.data(), (int)len, runFlag)) return false;
+        if (len && !recvAll(s, chunk.data(), (int)len, run)) return false;
         if (masked) for (size_t i = 0; i < chunk.size(); i++) chunk[i] ^= mask[i % 4];
         if (opcode == 0x8) return false;              // close
         if (opcode == 0x9) {                          // ping -> pong (MASKED: RFC6455 §5.3, client frames must mask)
@@ -704,7 +717,8 @@ struct TlsConn {
     std::mutex mu;
     std::condition_variable cv;
     std::deque<std::string> q;
-    bool closed = false;
+    size_t qBytes = 0;             // bytes held in q (bounded, see tlsReader)
+    bool closed = false, closing = false;
     std::thread reader;
 };
 
@@ -728,7 +742,15 @@ static void tlsReader(TlsConn *c) {
             acc.append(buf.data(), got);
             if (acc.size() > 8u * 1024 * 1024) break;
             if (bt == WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE) {
-                { std::lock_guard<std::mutex> lk(c->mu); c->q.push_back(std::move(acc)); }
+                {
+                    // The worker can be busy for a while (a send the server does not read). Past 16 MiB this
+                    // thread stops reading, so TCP holds the server back as it does on ws://.
+                    std::unique_lock<std::mutex> lk(c->mu);
+                    c->cv.wait(lk, [c] { return c->closing || c->qBytes < 16u * 1024 * 1024; });
+                    if (c->closing) break;
+                    c->qBytes += acc.size();
+                    c->q.push_back(std::move(acc));
+                }
                 acc.clear();
                 c->cv.notify_all();
             }
@@ -742,6 +764,8 @@ static void tlsReader(TlsConn *c) {
 
 static void tlsClose(TlsConn *c) {
     if (!c) return;
+    { std::lock_guard<std::mutex> lk(c->mu); c->closing = true; }
+    c->cv.notify_all();
     if (c->hWs) WinHttpWebSocketClose(c->hWs, WINHTTP_WEB_SOCKET_SUCCESS_CLOSE_STATUS, nullptr, 0);
     if (c->hWs) { WinHttpCloseHandle(c->hWs); c->hWs = nullptr; }
     if (c->hReq) { WinHttpCloseHandle(c->hReq); c->hReq = nullptr; }
@@ -801,11 +825,11 @@ static bool tlsSend(TlsConn *c, const std::string &payload) {
 static int tlsRecv(TlsConn *c, std::string &out, int waitMs) {
     std::unique_lock<std::mutex> lk(c->mu);
     if (c->q.empty() && !c->closed) c->cv.wait_for(lk, std::chrono::milliseconds(waitMs));
-    if (!c->q.empty()) { out = std::move(c->q.front()); c->q.pop_front(); return 1; }
+    if (!c->q.empty()) { out = std::move(c->q.front()); c->q.pop_front(); c->qBytes -= out.size(); c->cv.notify_all(); return 1; }
     return c->closed ? -1 : 0;
 }
 
-static std::mutex g_workerMu;   // held for the whole life of a worker: one socket at a time
+static std::timed_mutex g_workerMu;   // held for the whole life of a worker: one socket at a time (workerMain)
 // Mission files. Wire format: docs/dev/protocol.md "Mission files"; rules: docs/dev/extension.md.
 // The extension is the component that touches the disk: it binds ONE saved mission folder, watches it
 // (every 2 s: mtime + size, then SHA-256 once a change has been stable for two scans), uploads local
@@ -1304,7 +1328,9 @@ static void idxLoad() {
     }
 }
 
-static void mfSendFrame(const std::string &f) { pushOutbox(f); }
+// m_gen: the connection the state above belongs to, taken at each "reset" (connect and disconnect queue one).
+static unsigned m_gen = 0;
+static void mfSendFrame(const std::string &f) { pushOutbox(f, &m_gen); }
 
 static std::string urlDecodeLower(const std::string &in) {
     std::string o;
@@ -1548,13 +1574,18 @@ static void mfApplyEntry(const Jv &e) {
     if (!v.err.empty()) return;
     MfRemote r;
     r.path = p; r.sha = e.str("sha256"); r.size = e.num("size", 0); r.rev = e.num("rev", 0);
-    r.by = e.str("byName"); if (r.by.empty()) r.by = e.str("by");
+    // Names are for one status line. A server can put megabytes in each, and a new path in each frame:
+    // unbounded, that is the game's memory (bad_alloc on this thread ends the process).
+    auto cut = [](std::string t, size_t max) { if (t.size() > max) { while (max > 0 && (((unsigned char)t[max]) & 0xC0) == 0x80) max--; t.resize(max); } return t; };
+    r.by = cut(e.str("byName"), 200); if (r.by.empty()) r.by = cut(e.str("by"), 200);
     r.deleted = e.flag("deleted"); r.conflicted = e.flag("conflicted"); r.code = v.code;
     const Jv *cw = e.get("conflictWith");
-    if (cw && cw->t == Jv::Arr) for (auto &x : cw->a) if (x.t == Jv::Str) r.conflictWith += (r.conflictWith.empty() ? "" : ", ") + x.s;
+    if (cw && cw->t == Jv::Arr) for (auto &x : cw->a) if (x.t == Jv::Str && r.conflictWith.size() < 400) r.conflictWith += (r.conflictWith.empty() ? "" : ", ") + cut(x.s, 200);
     // The sha is echoed back into outbound JSON unescaped: lowercase hex only.
     if (r.sha.find_first_not_of("0123456789abcdef") != std::string::npos) r.sha.clear();
     if (r.sha.size() != 64 && !r.deleted) return;
+    // The server keeps 512 live files and 64 deleted ones per branch.
+    if (m_remote.size() >= 4096 && !m_remote.count(v.key)) { logLine("DROP", "mfile entry past 4096 paths, ignored"); return; }
     if (v.key == "eem_reference/mission_reference.sqm" && !r.deleted && r.sha != m_refSha) { m_refSha = r.sha; m_refBy = r.by; m_refAt = e.num("at", 0); if (m_refAt <= 0) m_refAt = epochMsNow(); m_refSeen = std::chrono::steady_clock::now(); }
     m_remote[v.key] = r;
 }
@@ -1816,6 +1847,7 @@ static void mfThread() {
                 logLine("MFILE", std::string("code files on this PC: ") + (mfCodeOk() ? "accepted" : "refused") + (m_allowCode ? "" : " (the session does not share code)"));
                 if (m_haveManifest && mfActive()) { mfScan(); mfReconcileAll(false); }
             } else if (c[0] == "reset") {
+                m_gen = g_gen.load();
                 mfResetSession();
             } else if (c[0] == "enable") {
                 if (g_mfEnabled.load() && m_haveManifest) mfSendFrame("{\"v\":1,\"kind\":\"mfile.list\",\"sessionId\":\"" + jsonEscape(m_sid) + "\"}");
@@ -1877,11 +1909,12 @@ static void mfCmd(std::vector<std::string> c) {
     g_mfCv.notify_all();
 }
 // Called by the socket worker for every inbound frame: true = it was an mfile.* frame, consumed here.
-static bool mfIntercept(const std::string &msg) {
+static bool mfIntercept(const std::string &msg, unsigned gen) {
     if (frameKind(msg).compare(0, 6, "mfile.") != 0) return false;
     mfEnsureThread();
     {
         std::lock_guard<std::mutex> lk(g_mfQMu);
+        if (!genLive(gen)) return true;
         if (g_mfFrames.size() < 4096 && g_mfFrameBytes + msg.size() <= 64u * 1024 * 1024) { g_mfFrames.push_back(msg); g_mfFrameBytes += msg.size(); }
         else { g_st.dropMfile++; logLine("DROP", "mfile frame queue full bytes=" + std::to_string(msg.size())); }
     }
@@ -1947,24 +1980,34 @@ static void logRecv(const std::string &f) {
 }
 // Every frame from the server goes through here: checked (inboundOk), then the extension's own kinds
 // (session export, mfile), then the inbox SQF polls.
-static void onInbound(const std::string &m) {
+static void onInbound(const std::string &m, unsigned gen) {
     const char *why = "";
     if (!inboundOk(m, why)) {
         g_st.dropBad++;
         logLine("DROP", std::string("inbound frame refused (") + why + ") bytes=" + std::to_string(m.size()));
         return;
     }
-    if (!sxIntercept(m) && !mfIntercept(m)) { pushInbox(m); logRecv(m); }
+    if (!genLive(gen)) return;
+    if (!sxIntercept(m) && !mfIntercept(m, gen)) { pushInbox(m, &gen); logRecv(m); }
 }
 
 static void workerMain(unsigned gen) {
     // connect() must not wait for the previous worker: that wait blocked the game thread
     // for up to 2 s and Arma answered callExtension error 301. So the new worker waits
-    // HERE, on its own thread, until the old one sees g_gen change and leaves.
-    std::lock_guard<std::mutex> workerLock(g_workerMu);
+    // HERE, on its own thread, until the old one sees g_gen change and leaves, so that the same server
+    // sees the old socket close before the new one joins. Three seconds, no more: the old one can sit in a
+    // send its server reads one byte at a time, and that server must not decide where the player
+    // goes next. It is harmless by then: every queue and flag below is closed to it (genLive).
+    std::unique_lock<std::timed_mutex> workerLock(g_workerMu, std::chrono::seconds(3));
+    if (!workerLock.owns_lock()) logLine("INFO", "the previous worker is still busy with its server, not waiting for it");
     if (g_gen.load() != gen) { logLine("INFO", "worker superseded before it started"); return; }
     g_workerAlive.store(true);
-    auto live = [gen]() { return g_run.load() && g_gen.load() == gen; };
+    auto live = [gen]() { return genLive(gen); };
+    // The state SQF reads belongs to the current worker only.
+    auto setUp = [gen](bool up, const std::string &err) {
+        std::lock_guard<std::mutex> lk(g_mu);
+        if (g_gen.load() == gen) { g_wsUp.store(up); g_lastErr = err; }
+    };
     // Every failed attempt waits before the next one, on this thread only: 0.5 s doubling, +/- 20 %
     // jitter so a room full of clients does not knock on a restarted server in step. A refused
     // handshake with no wait at all logged 3,290 "handshake failed" lines in one real report.
@@ -1993,7 +2036,7 @@ static void workerMain(unsigned gen) {
             std::string terr;
             tc = tlsOpen(cfg, terr);
             if (!tc) {
-                setErr(terr);
+                setUp(false, terr);
                 g_st.connFails++; logLine("INFO", "wss connect failed: " + terr);
                 retryWait("wss connect failed", 3000);
                 continue;
@@ -2017,7 +2060,7 @@ static void workerMain(unsigned gen) {
                 freeaddrinfo(res);
             }
             if (!ok) {
-                setErr("tcp connect failed to " + cfg.host + ":" + cfg.port);
+                setUp(false, "tcp connect failed to " + cfg.host + ":" + cfg.port);
                 g_st.connFails++; logLine("INFO", "tcp connect failed, retry");
                 retryWait("tcp connect failed", 3000);
                 continue;
@@ -2047,13 +2090,12 @@ static void workerMain(unsigned gen) {
             sha1((const uint8_t*)acceptSrc.data(), acceptSrc.size(), digest);
             bool hsOk = hdrDone && resp.find("101") != std::string::npos &&
                         resp.find(base64(digest, 20)) != std::string::npos;
-            if (!hsOk) { setErr("websocket handshake refused"); logLine("INFO", "handshake failed: " + resp.substr(0, 120)); closesocket(s); g_st.connFails++; retryWait("handshake refused", 30000); continue; }
+            if (!hsOk) { setUp(false, "websocket handshake refused"); logLine("INFO", "handshake failed: " + resp.substr(0, 120)); closesocket(s); g_st.connFails++; retryWait("handshake refused", 30000); continue; }
         }
         g_st.connects++;
         logLine("INFO", "websocket connected");
         const auto upAt = std::chrono::steady_clock::now();
-        g_wsUp.store(true);
-        setErr("");
+        setUp(true, "");
         // Join / re-join. NEVER with an empty sessionId: a listening client has
         // no session, and the server answered that join with unknown-session on
         // every start. What is sent instead:
@@ -2067,9 +2109,11 @@ static void workerMain(unsigned gen) {
         //   * FIRST connection, listen mode: nothing; SQF sends session.list.
         {
             std::string replay;
-            { std::lock_guard<std::mutex> lk(g_mu); replay = withResumeToken(g_joinFrame, g_resumeToken); }
+            bool mine = false;
+            { std::lock_guard<std::mutex> lk(g_mu); mine = live(); if (mine) replay = withResumeToken(g_joinFrame, g_resumeToken); }
             std::string join;
-            if (!firstConn && !replay.empty()) join = replay;
+            if (!mine) {}   // left during the handshake: g_joinFrame may be the next server's by now
+            else if (!firstConn && !replay.empty()) join = replay;
             else if (firstConn && replay.empty() && !cfg.sessionId.empty())
                 join = "{\"v\":1,\"kind\":\"session.join\",\"sessionId\":\"" + jsonEscape(cfg.sessionId) +
                     "\",\"clientId\":\"" + jsonEscape(cfg.clientId) + "\",\"name\":\"" + jsonEscape(cfg.name) +
@@ -2089,7 +2133,7 @@ static void workerMain(unsigned gen) {
                 std::string frame;
                 bool stale = false;
                 { std::lock_guard<std::mutex> lk(g_mu);
-                  if (g_outbox.empty()) break;
+                  if (!live() || g_outbox.empty()) break;   // superseded: the rest is for another server
                   frame = g_outbox.front(); g_outbox.pop_front();
                   auto t = g_outboxT.empty() ? std::chrono::steady_clock::now() : g_outboxT.front();
                   if (!g_outboxT.empty()) g_outboxT.pop_front();
@@ -2099,11 +2143,13 @@ static void workerMain(unsigned gen) {
                 if (stale) { g_st.dropStale++; logLine("DROP", "stale frame kind=" + frameKind(frame) + " (waited too long for a socket: ui 5 s, session.create/join 10 s) dropped"); continue; }
                 if (!(tc ? tlsSend(tc, frame) : wsSendText(s, frame))) {
                     // The frame was popped: put it back at the front so the next socket sends it
-                    // (the stale check still discards it if it waits too long).
+                    // (the stale check still discards it if it waits too long). Unless that socket
+                    // is another server's.
                     { std::lock_guard<std::mutex> lk(g_mu);
-                      if (g_outbox.size() < 1000) { g_outbox.push_front(frame); g_outboxT.push_front(std::chrono::steady_clock::now()); }
+                      if (!sameServer(g_cfg, cfg)) logLine("DROP", "send failed, frame kind=" + frameKind(frame) + " dropped: the server changed");
+                      else if (g_outbox.size() < 1000) { g_outbox.push_front(frame); g_outboxT.push_front(std::chrono::steady_clock::now()); }
                       else logLine("DROP", "send failed and outbox full, frame kind=" + frameKind(frame) + " dropped"); }
-                    logLine("INFO", "send failed, frame kind=" + frameKind(frame) + " kept for the next socket");
+                    logLine("INFO", "send failed, frame kind=" + frameKind(frame));
                     drop = true; break;
                 }
                 logSend(frame);
@@ -2125,7 +2171,7 @@ static void workerMain(unsigned gen) {
                 int tr = tlsRecv(tc, tmsg, 200);
                 if (tr < 0) break;
                 if (tr == 0) continue;
-                onInbound(tmsg);
+                onInbound(tmsg, gen);
                 continue;
             }
             // At most 200 ms here (and in tlsRecv above): that is how long a frame SQF just sent
@@ -2136,13 +2182,12 @@ static void workerMain(unsigned gen) {
             if (r < 0) break;
             if (r == 0) continue;
             std::string msg;
-            if (!wsRecvText(s, msg, g_run)) break;
+            if (!wsRecvText(s, msg, live)) break;
             if (msg.empty()) continue;   // a control frame: back to the outbox flush
-            onInbound(msg);
+            onInbound(msg, gen);
         }
         if (tc) tlsClose(tc); else closesocket(s);
-        g_wsUp.store(false);
-        setErr("connection to the server lost");
+        setUp(false, "connection to the server lost");
         g_st.disconnects++;
         logLine("INFO", "disconnected, retry");
         // The count resets only for a socket that lived: a server that accepts the handshake and
@@ -2150,7 +2195,7 @@ static void workerMain(unsigned gen) {
         if (std::chrono::steady_clock::now() - upAt > std::chrono::seconds(10)) fails = 0;
         retryWait("connection lost", 3000);
     }
-    if (g_gen.load() == gen) { g_workerAlive.store(false); g_wsUp.store(false); }
+    if (g_gen.load() == gen) { g_workerAlive.store(false); setUp(false, "connection to the server lost"); }
 }
 
 static void ensureWSA() {
@@ -2822,7 +2867,8 @@ static HostState hostReadFile() {
     if (txt.size() > 65536) return h;
     if (txt.size() >= 3 && (unsigned char)txt[0] == 0xEF && (unsigned char)txt[1] == 0xBB && (unsigned char)txt[2] == 0xBF) txt.erase(0, 3);
     JsonFlat o; size_t i = 0;
-    if (txt.empty() || txt[txt.find_first_not_of(" \t\r\n")] != '{' || !jfVal(txt, i, "", o, 0)) return h;
+    const size_t at = txt.find_first_not_of(" \t\r\n");   // npos: a file of blanks only
+    if (at == std::string::npos || txt[at] != '{' || !jfVal(txt, i, "", o, 0)) return h;
     auto S = [&](const char *k) -> std::string { auto it = o.str.find(k); return it == o.str.end() ? std::string() : it->second; };
     long long v = 0;
     std::string ow = S("owner"); h.owner = (ow == "app" || ow == "game") ? ow : "";
@@ -4331,12 +4377,17 @@ static const size_t kSxImportMax = 24u * 1024u * 1024u;    // server: archive::M
 static std::mutex g_sxMu;
 static std::condition_variable g_sxCv;
 static std::deque<std::string> g_sxFrames;
+static size_t g_sxBytes = 0;                                // bytes held in g_sxFrames
+static unsigned g_sxGen = 0;                                // the connection the running job belongs to
 static std::atomic<int> g_sxMode{0};                        // 0 none, 1 import upload, 2 export
 struct SxFrag { size_t n = 0, got = 0, bytes = 0; std::vector<std::string> parts; std::vector<char> have; };
 static std::map<std::string, SxFrag> g_sxFrag;
 
 static void sxPush(const std::string &f) {
-    { std::lock_guard<std::mutex> lk(g_sxMu); if (g_sxFrames.size() < 256) g_sxFrames.push_back(f); }
+    { std::lock_guard<std::mutex> lk(g_sxMu);
+      // The server answers one request at a time, 4 MiB at most: more than this is not an answer.
+      if (g_sxFrames.size() < 256 && g_sxBytes + f.size() <= 16u * 1024u * 1024u) { g_sxFrames.push_back(f); g_sxBytes += f.size(); }
+      else logLine("DROP", "session file answer past the queue cap, bytes=" + std::to_string(f.size())); }
     g_sxCv.notify_all();
 }
 static bool sxIntercept(const std::string &msg) {
@@ -4375,22 +4426,26 @@ static bool sxIntercept(const std::string &msg) {
     logLine("RECV", "session.exported (from frag) bytes=" + std::to_string(whole.size()));
     return true;
 }
+// Still the connection the job started on, and up. Another server's socket does not count.
+static bool sxUp() { return g_wsUp.load() && g_gen.load() == g_sxGen; }
 // Waits for the next intercepted frame: false on timeout or when the socket went down.
 static bool sxNext(std::string &out, int seconds) {
     auto until = std::chrono::steady_clock::now() + std::chrono::seconds(seconds);
     std::unique_lock<std::mutex> lk(g_sxMu);
     while (g_sxFrames.empty()) {
-        if (!g_wsUp.load()) return false;
+        if (!sxUp()) return false;
         if (g_sxCv.wait_until(lk, (std::min)(until, std::chrono::steady_clock::now() + std::chrono::milliseconds(250))) == std::cv_status::timeout && std::chrono::steady_clock::now() >= until) return false;
     }
     out = std::move(g_sxFrames.front());
     g_sxFrames.pop_front();
+    g_sxBytes -= out.size();
     return true;
 }
 static void sxReset(int mode) {
     std::lock_guard<std::mutex> lk(g_sxMu);
-    g_sxFrames.clear();
+    g_sxFrames.clear(); g_sxBytes = 0;
     g_sxFrag.clear();
+    if (mode != 0) g_sxGen = g_gen.load();   // called on the game thread, like connect(), when a job starts
     g_sxMode.store(mode);
 }
 // Chunk boundaries of at most `max` bytes, never inside a UTF-8 sequence (a chunk is a JSON string).
@@ -4444,7 +4499,7 @@ static void importPutWorker(std::string body, std::vector<size_t> cuts, std::str
     size_t n = cuts.size() - 1, sent = 0, acked = 0;
     std::string head = "{\"v\":1,\"kind\":\"session.import\",\"action\":\"put\",\"n\":" + std::to_string(n) + ",\"size\":" + std::to_string(body.size()) + ",\"sha256\":\"" + sha + "\"";
     auto send = [&](size_t i) {
-        pushOutbox(head + ",\"i\":" + std::to_string(i) + ",\"data\":\"" + jsonEscape(body.substr(cuts[i], cuts[i + 1] - cuts[i])) + "\"}");
+        pushOutbox(head + ",\"i\":" + std::to_string(i) + ",\"data\":\"" + jsonEscape(body.substr(cuts[i], cuts[i + 1] - cuts[i])) + "\"}", &g_sxGen);
     };
     std::string err;
     // Chunk 0 alone: it is the one the server refuses (busy, rate, storage) before any data is kept.
@@ -4453,7 +4508,7 @@ static void importPutWorker(std::string body, std::vector<size_t> cuts, std::str
     // session.import.inspect, which SQF reads): a stray ok-ack must not reach SQF after the job.
     while (err.empty() && (sent < n || acked + 1 < n)) {
         std::string f;
-        if (!sxNext(f, 30)) { err = g_wsUp.load() ? "timeout" : "socket-closed"; break; }
+        if (!sxNext(f, 30)) { err = sxUp() ? "timeout" : "socket-closed"; break; }
         Jv j;
         if (!jparse(f, j)) continue;
         const Jv *ok = j.get("ok");
@@ -4500,12 +4555,12 @@ static std::string importPut(const std::string &arg0) {
 // One archive (json or md) in parts into `file`: "" on success, else the reason.
 static std::string sxExportOne(const std::string &sid, const char *fmt, const std::string &file, size_t &bytes) {
     std::string base = "{\"v\":1,\"kind\":\"session.export\",\"sessionId\":\"" + jsonEscape(sid) + "\",\"format\":\"" + fmt + "\",\"part\":";
-    pushOutbox(base + "0}");
+    pushOutbox(base + "0}", &g_sxGen);
     std::string text, sha;
     long long parts = -1, want = 0, total = -1;
     while (want != parts) {
         std::string f;
-        if (!sxNext(f, 60)) return g_wsUp.load() ? "timeout" : "socket-closed";
+        if (!sxNext(f, 60)) return sxUp() ? "timeout" : "socket-closed";
         Jv j;
         if (!jparse(f, j)) return "bad-answer";
         if (j.str("sessionId") != sid) continue;
@@ -4520,7 +4575,7 @@ static std::string sxExportOne(const std::string &sid, const char *fmt, const st
         text += d->s;
         if (text.size() > (size_t)total) return "bad-size";
         want++;
-        if (want < parts) pushOutbox(base + std::to_string(want) + "}");
+        if (want < parts) pushOutbox(base + std::to_string(want) + "}", &g_sxGen);
     }
     if (text.size() != (size_t)total) return "bad-size";
     if (sha256hex(text) != sha) return "bad-sha";
@@ -6658,24 +6713,21 @@ static int dispatchArgs(char *output, int outputSize, const char *function, cons
         ensureWSA();
         g_run.store(false);
         g_gen.fetch_add(1);
-        g_wsUp.store(false);
         { std::lock_guard<std::mutex> lk(g_mu);
-          // The outbox survives a reconnect to the same server. On a switch to another server, frames
-          // that waited for the old one (ops, file chunks, a join with its password) are dropped (EEM-S23);
-          // only those queued in the last 2 s, i.e. by the script that is calling connect now, are kept.
-          if (!g_cfg.host.empty() && (g_cfg.host != c.host || g_cfg.port != c.port || g_cfg.tls != c.tls || g_cfg.path != c.path)) {
-              const auto now = std::chrono::steady_clock::now();
-              std::deque<std::string> keep; std::deque<std::chrono::steady_clock::time_point> keepT;
-              for (size_t i = 0; i < g_outbox.size(); i++) {
-                  const auto t = i < g_outboxT.size() ? g_outboxT[i] : now;
-                  if (now - t <= std::chrono::seconds(2)) { keep.push_back(g_outbox[i]); keepT.push_back(t); }
-              }
-              if (keep.size() != g_outbox.size()) logLine("DROP", "server changed, " + std::to_string(g_outbox.size() - keep.size()) + " queued frame(s) for the old server dropped");
-              g_outbox.swap(keep); g_outboxT.swap(keepT);
+          g_wsUp.store(false);   // under g_mu, after g_gen: the old worker cannot raise it again
+          // The outbox survives a reconnect to the same server. On a switch to another one, everything that
+          // waited for the old one (ops, file chunks, a join with its password and identity secret) is
+          // dropped (EEM-S23). Frames under 2 s old used to be kept for "the script that is calling
+          // connect now", but fn_netConnect sends after connect, never before, and the walk over the
+          // candidate addresses (fn_srvReach) moves on after 1.6 s: the kept frame was the join meant
+          // for the address before.
+          if (!g_cfg.host.empty() && !sameServer(g_cfg, c)) {
+              if (!g_outbox.empty()) logLine("DROP", "server changed, " + std::to_string(g_outbox.size()) + " queued frame(s) for the old server dropped");
+              g_outbox.clear(); g_outboxT.clear();
           }
           g_cfg = c; g_inbox.clear(); g_inboxBytes = 0; g_ckEnds.clear(); g_ckIdx = 0;
           g_joinFrame.clear(); g_resumeToken.clear(); }
-        { std::lock_guard<std::mutex> lk(g_mfQMu); g_mfLocalCodeSid.clear(); }   // a new server starts from "no code" (C1)
+        { std::lock_guard<std::mutex> lk(g_mfQMu); g_mfLocalCodeSid.clear(); g_mfFrames.clear(); g_mfFrameBytes = 0; }   // a new server starts from "no code" (C1)
         mfCmd({"reset"});
         g_run.store(true);
         { unsigned gen = g_gen.load(); std::thread(workerMain, gen).detach(); }
@@ -7017,6 +7069,7 @@ static int dispatchArgs(char *output, int outputSize, const char *function, cons
     if (fn == "disconnect") {
         g_run.store(false);
         g_gen.fetch_add(1);
+        { std::lock_guard<std::mutex> lk(g_mu); g_wsUp.store(false); }   // see connect
         { std::lock_guard<std::mutex> lk(g_mfQMu); g_mfLocalCodeSid.clear(); }
         mfCmd({"reset"});
         copyOut(output, outputSize, "ok");

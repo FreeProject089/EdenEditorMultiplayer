@@ -19,14 +19,24 @@ use crate::session::{Branch, ClientRecord, MAIN};
 use crate::limits::{has_proxy_header, is_loopback_addr, BACKOFF_FREE_LOCAL, BACKOFF_FREE_REMOTE};
 
 /// What /admin/api/capabilities announces: the console shows a feature only when it is here.
-pub const FEATURES: [&str; 21] = [
+pub const FEATURES: [&str; 22] = [
     "role", "sessionSettings", "mfiles", "serverInfo", "mergeDryRun", "diffAgainst", "branchStats", "versionBranch", "activityBranch", "mergeCaps", "unsyncedDiag", "terrain", "commits", "localApi",
     // 0.7.0: the console's overview details and disk figure, the trash, the reclaim route, metrics,
     // and the bans a kick leaves (in the details, lifted with /admin/api/unban).
     "sessionDetails", "trash", "reclaim", "metrics", "bans",
     // 0.7.0: the session and server locks, and the allow-lists (access.rs).
     "lock", "allowList",
+    // 0.7.1: a replace takes a file on another terrain with `changeWorld: true`.
+    "importWorld",
 ];
+
+/// How a member a replace leaves behind hears of it (Core::told_moved).
+#[derive(Clone, Copy, PartialEq)]
+enum Told {
+    Nothing,
+    Quietly,
+    Asked,
+}
 
 /// What a replace keeps of the session it replaces (Core::replace_session).
 pub struct Kept {
@@ -39,6 +49,8 @@ pub struct Kept {
     pub creator_hash: Option<String>,
     pub created_at: f64,
     pub terrain: Option<Value>,
+    /// The archive is on another terrain and the caller said to move there.
+    pub moves: bool,
 }
 
 /// A trash entry's folder name, `<projectId>-<ms trashed>`: Some((projectId, ms)).
@@ -232,6 +244,7 @@ impl Core {
                 .with("maxPlayers", st.max_players)
                 .with("allowInit", st.allow_init)
                 .with("strictLocks", st.strict_locks)
+                .with("permissions", st.permissions.clone())
                 .with("compatCode", st.compat_code.as_str())
                 .with("requiredMods", Value::Arr(st.required_mods.clone()))
                 .with("enforceMods", st.enforce_mods)
@@ -245,7 +258,7 @@ impl Core {
     /// would, then the same broadcast and manifest refresh as lobby.settings.
     fn admin_settings(&mut self, sid: &str, raw: &Value) -> Result<Vec<String>, (&'static str, String)> {
         let Some(input) = raw.as_obj() else { return Err(("bad-settings", "settings must be an object".into())) };
-        const KNOWN: [&str; 13] = ["title", "visibility", "password", "maxPlayers", "allowInit", "strictLocks", "compatCode", "requiredMods", "enforceMods", "map", "world", "locked", "allowList"];
+        const KNOWN: [&str; 14] = ["permissions", "title", "visibility", "password", "maxPlayers", "allowInit", "strictLocks", "compatCode", "requiredMods", "enforceMods", "map", "world", "locked", "allowList"];
         let mut st = protocol::sanitize_settings(raw);
         for k in input.keys() {
             if !KNOWN.contains(&k.as_str()) {
@@ -253,6 +266,13 @@ impl Core {
             }
             if !st.contains(k) {
                 return Err(("bad-settings", format!("{} has a value the server does not accept", k)));
+            }
+        }
+        // The game's path drops what it does not know in here; an admin typing one is told.
+        if let Some(p) = input.get("permissions").and_then(|v| v.as_obj()) {
+            let kept = st.get("permissions").and_then(|v| v.as_obj());
+            if p.is_empty() || kept.map(|k| k.len()) != Some(p.len()) {
+                return Err(("bad-settings", "permissions holds an unknown name, or a value that is not true or false".into()));
             }
         }
         if st.is_empty() {
@@ -345,7 +365,7 @@ impl Core {
     /// What the overview adds beside each session row (a side map: tests/console_page.test.ts pins
     /// the rows to Node's keys): bytes on disk, last activity, whether code is shared, and the
     /// project's claim, with `frozen` when another server took it.
-    pub(crate) fn session_detail(&self, sid: &str) -> Value {
+    pub(crate) fn session_detail(&self, sid: &str, who: &crate::accounts::Who) -> Value {
         let s = self.sess(sid).unwrap();
         let mut last = crate::limits::real_ms(s.ops.last().and_then(|o| o.get("timestamp").as_f64())).unwrap_or(0.0);
         for (_, c) in s.clients.iter() {
@@ -369,13 +389,13 @@ impl Core {
             let f = &self.file_log;
             d.set("diskBytes", Value::Num((size(&f.file_for(sid)) + size(&f.snap_file_for(sid)) + size(&f.meta_file_for(sid))) as f64));
         }
-        // Who is kept out after a kick, address included: the admin is the one who may see it.
+        // Who is kept out after a kick (ban_json says who sees the address).
         let now = now_ms();
         let bans: Vec<Value> = s
             .bans
             .iter()
             .filter(|b| b.until > now)
-            .map(|b| Value::Obj(Obj::new().with("clientId", b.client_id.as_str()).with("name", b.name.as_str()).with("addr", b.addr.as_str()).with("at", b.at).with("until", b.until).with("by", b.by.as_str())))
+            .map(|b| Value::Obj(Core::ban_json(b, &s.bans, who)))
             .collect();
         d.set("bans", Value::Arr(bans));
         Value::Obj(d)
@@ -603,6 +623,7 @@ impl Core {
             return fail("storage-full", &detail);
         }
         let replace = kept.is_some();
+        let moves = kept.as_ref().map(|k| k.moves).unwrap_or(false);
         let creator_token = if replace { String::new() } else { new_token() };
         let seat = if replace { None } else { seat };
         let seat_token = seat.as_ref().map(|_| new_token());
@@ -660,9 +681,13 @@ impl Core {
             let s = self.sessions.get_mut(id).unwrap();
             s.settings.title = title.clone();
             s.settings.topic = p.topic.clone();
-            s.settings.map = p.map.clone();
-            s.settings.world = if p.world.is_empty() { p.map.clone() } else { p.world.clone() };
-            if !p.required_mods.is_empty() {
+            // A file that names no terrain (a session made without one) leaves a replaced session's.
+            if !replace || !p.world.is_empty() || !p.map.is_empty() {
+                s.settings.map = p.map.clone();
+                s.settings.world = if p.world.is_empty() { p.map.clone() } else { p.world.clone() };
+            }
+            // The old terrain's mods go with it: a joiner would be asked for a map nobody uses.
+            if moves || !p.required_mods.is_empty() {
                 s.settings.required_mods = p.required_mods.clone();
             }
             s.last_active = now;
@@ -743,6 +768,7 @@ impl Core {
                 .with("snapshots", p.snapshots.len())
                 .with("authors", p.authors.len())
                 .with("replaced", replace)
+                .with_opt("dropped", p.dropped())
                 .with_opt("creatorToken", if creator_token.is_empty() { None } else { Some(Value::from(creator_token.as_str())) })
                 // Who hosts it: "kept" (a replace), "reserved" (the importer's seat, joined with
                 // its clientId and this resumeToken) or "firstJoin" (the first one in with the
@@ -759,7 +785,12 @@ impl Core {
     /// and settings. Rewriting the log in place would leave every cache, op id index, replica chain
     /// and connected client on revisions that no longer mean the same thing; a fresh session and a
     /// `resync.required` to everyone in it does not. The caller checked who may do this.
-    pub fn replace_session(&mut self, sid: &str, p: archive::Parsed, want_title: &Value, actor: &str) -> Value {
+    ///
+    /// `change_world` lets the file be on another terrain. The session moves there; nobody in it
+    /// does by itself. Whoever has another terrain open, and whoever works on a branch other than
+    /// main, is detached with the mission they have on screen before a single frame goes out, and
+    /// told where the session went (`told_moved`): their Eden decides when to follow.
+    pub fn replace_session(&mut self, sid: &str, p: archive::Parsed, want_title: &Value, actor: &str, change_world: bool) -> Value {
         let fail = |e: &str, m: &str| Value::Obj(Obj::new().with("ok", false).with("error", e).with("message", m));
         if self.sess(sid).is_none() {
             return fail("unknown-session", "no session with this id here");
@@ -777,11 +808,15 @@ impl Core {
         }
         let s = self.sess(sid).unwrap();
         // The people in the session are on its terrain: content made for another one would load
-        // into the wrong world. That is an import as a new session.
+        // into the wrong world. That takes saying so, or an import as a new session.
         let here = if s.settings.world.is_empty() { s.settings.map.clone() } else { s.settings.world.clone() };
         let there = if p.world.is_empty() { p.map.clone() } else { p.world.clone() };
-        if !here.is_empty() && !there.is_empty() && !here.eq_ignore_ascii_case(&there) {
-            return fail("world-mismatch", &format!("the archive is on {}, this session on {}: import it as a new session", there, here));
+        let moves = !here.is_empty() && !there.is_empty() && !here.eq_ignore_ascii_case(&there);
+        if moves && !change_world {
+            return fail("world-mismatch", &format!("the archive is on {}, this session on {}: import it as a new session, or confirm the change of terrain (changeWorld: true)", there, here));
+        }
+        if moves && !crate::handlers2::world_ok(&there) {
+            return fail("bad-world", "the archive's terrain is not a terrain name (1-48 of [A-Za-z0-9_-])");
         }
         // A code-off session never takes code in, whoever brings it (as a replica push).
         if !s.settings.allow_init && p.holds_code {
@@ -791,9 +826,26 @@ impl Core {
         // unsynced counts they reported, and a branch the archive does not have would all point
         // into a history that is gone.
         let mut clients = s.clients.clone();
-        for c in clients.values_mut() {
+        // Who stays behind: the branch they were on ("" for main), and whether they are asked.
+        let mut behind: Vec<(String, String, Told)> = Vec::new();
+        for (cid, c) in clients.iter_mut() {
             c.last_ack = 0;
             c.unsynced = None;
+            c.old_content = !c.connected;
+            let on = if c.branch == MAIN { String::new() } else { c.branch.clone() };
+            let world = c.world.clone().unwrap_or_default();
+            // Not moving, a member can still be elsewhere: a project's branch has its own terrain.
+            let elsewhere = !there.is_empty() && !world.eq_ignore_ascii_case(&there) && (moves || !world.is_empty());
+            if c.connected && (c.detached || elsewhere || (moves && !on.is_empty())) {
+                let told = match (c.detached, moves) {
+                    (true, false) => Told::Nothing, // out of the mission already, and it did not move
+                    (true, true) => Told::Quietly,
+                    _ if on.is_empty() => Told::Asked,
+                    _ => Told::Quietly,
+                };
+                c.detached = true;
+                behind.push((cid.clone(), on, told));
+            }
             if !c.branch.is_empty() && !p.branches.iter().any(|b| b.name == c.branch) {
                 c.branch = String::new();
             }
@@ -807,8 +859,12 @@ impl Core {
             host_id: s.host_id.clone(),
             creator_hash: s.creator_hash.clone(),
             created_at: s.created_at,
-            terrain: s.terrain.clone(),
+            // The name and mod recorded for the old terrain say nothing of the new one.
+            terrain: if moves { None } else { s.terrain.clone() },
+            moves,
         };
+        let branches: Vec<String> = p.branches.iter().map(|b| b.name.clone()).collect();
+        let by_name = s.clients.get(actor).map(|c| c.name.clone()).unwrap_or_default();
         let (old_rev, old_ops) = (s.revision, s.ops.len());
         let old_pid = s.project.as_ref().map(|pr| pr.id.clone()).unwrap_or_default();
         let trash_before: Vec<String> = self.trash_names_of(&old_pid);
@@ -844,6 +900,11 @@ impl Core {
         let r = match r {
             Value::Obj(mut o) if o.get("ok").map(|v| v.truthy()).unwrap_or(false) => {
                 o.set("previous", Value::Obj(Obj::new().with("projectId", old_pid.as_str()).with("revision", old_rev).with("ops", old_ops).with("trash", trashed.clone().unwrap_or_default())));
+                if moves {
+                    o.set("worldChanged", true.into());
+                    o.set("world", there.as_str().into());
+                    o.set("membersBehind", behind.len().into());
+                }
                 Value::Obj(o)
             }
             other => other,
@@ -858,11 +919,75 @@ impl Core {
             }
             return r;
         }
-        self.log_event("session-replaced", &format!("by {}, was {} ops to r{}", if actor.is_empty() { "admin" } else { actor }, old_ops, old_rev), sid, actor);
+        self.log_event("session-replaced", &format!("by {}, was {} ops to r{}{}", if actor.is_empty() { "admin" } else { actor }, old_ops, old_rev, if moves { format!(", from {} to {}, {} member(s) left where they are", here, there, behind.len()) } else { String::new() }), sid, actor);
+        // By branch: the state is folded and encoded once, not once for each member.
+        let mut whole: Vec<(String, Vec<u64>)> = Vec::new();
+        for pid in self.peers_of(sid) {
+            let cid = self.peer_client(pid).unwrap_or_default();
+            match behind.iter().find(|(c, _, _)| *c == cid) {
+                Some((_, _, Told::Nothing)) => {}
+                Some((_, on, told)) => self.told_moved(sid, pid, on, &there, *told, branches.contains(on), &by_name),
+                None => {
+                    // A game keeps its own count of revisions and takes a snapshot only when it is
+                    // ahead of it: `resync.required` alone left it on the old content whenever the
+                    // new history is the shorter one. A restore is taken whatever its number.
+                    let on = self.branch_of_client(sid, Some(&cid));
+                    match whole.iter_mut().find(|(b, _)| *b == on) {
+                        Some((_, to)) => to.push(pid),
+                        None => whole.push((on, vec![pid])),
+                    }
+                }
+            }
+        }
+        for (on, to) in whole {
+            self.send_whole_mission(sid, to, &on);
+        }
         let f = self.resync_frame(sid);
         self.broadcast(sid, &Value::Obj(f), None);
         self.broadcast_lobby(sid);
         r
+    }
+
+    /// The head of a branch as a restore, the one frame that makes a game rebuild its mission
+    /// whatever revision it is at (it keeps a safety copy first, fn_restoreSnapshot).
+    pub(crate) fn send_whole_mission(&mut self, sid: &str, to: Vec<u64>, branch: &str) {
+        let Some(s) = self.sess(sid) else { return };
+        let rev = s.revision;
+        let Some(state) = crate::snapshots::fold_to_revision(s, rev, Some(branch)) else { return };
+        let snap = Obj::new().with("sessionId", sid).with("revision", rev).with("createdAt", now_ms()).with("label", "replaced").with("branch", branch).with("digest", crate::snapshots::digest_state(&state, None)).with("state", state);
+        self.deliver_all(sid, &Value::Obj(obj("snapshot.state").with("sessionId", sid).with("revision", rev).with("snapshot", snap).with("restore", true)), to);
+    }
+
+    /// Tells a member a replace left behind (now detached) where the session went. `by` stays
+    /// empty: a game that reads its own id there takes the frame for the answer to its own
+    /// `mission.replace` and would upload the mission it has open into the new one.
+    ///
+    /// Someone on a branch, or who had chosen to stay out already, gets their own terrain in
+    /// `world` and the session's in `movedTo`. A 0.7.0 game moves by itself 8 s after a frame whose `world` is not its own; this way it says
+    /// the mission was replaced and stays where the work is.
+    fn told_moved(&mut self, sid: &str, pid: u64, on: &str, there: &str, told: Told, branch_kept: bool, by_name: &str) {
+        let Some(s) = self.sess(sid) else { return };
+        let (_, req, _) = Core::session_facts(s);
+        let mine = self.peer_client(pid).and_then(|c| s.clients.get(&c)).and_then(|c| c.world.clone()).unwrap_or_default();
+        let asked = told == Told::Asked;
+        let f = obj("mission.replaced")
+            .with("sessionId", sid)
+            .with("reason", "import")
+            .with("branch", if on.is_empty() { MAIN } else { on })
+            .with("head", s.revision)
+            .with("world", if asked { there } else { mine.as_str() })
+            .with("worldChanged", asked)
+            .with("movedTo", there)
+            .with_opt("branchKept", if on.is_empty() { None } else { Some(Value::Bool(branch_kept)) })
+            .with("name", s.settings.title.as_str())
+            .with("requiredMods", Value::Arr(req))
+            .with("snapshotId", "")
+            .with("snapshotRevision", 0)
+            .with("deleted", 0)
+            .with("by", "")
+            .with("byName", if by_name.is_empty() { "admin" } else { by_name })
+            .with("detached", true);
+        self.send(pid, Value::Obj(f));
     }
 
     pub fn handle_admin(&mut self, req: &Request) -> Option<Response> {
@@ -880,11 +1005,18 @@ impl Core {
         // What the route needs, against who is asking (consoleh.rs ROUTES), before any handler.
         let access = match self.console_access(req, &who) {
             Ok(a) => a,
-            Err(r) => return Some(r),
+            Err(r) => {
+                self.log_console_refusal(req, &who, &r);
+                return Some(r);
+            }
         };
+        // Named before the change where it leaves nobody to name. Only there: an import's body is a
+        // whole archive, not to be read twice.
+        let gone = matches!(req.path.as_str(), "/admin/api/kick" | "/admin/api/unban" | "/admin/api/close") && access.full && req.method == "POST";
+        let named = if gone { Some(self.audit_target(req)) } else { None };
         let r = match self.console_routes(req, &who, &access) {
             Some(r) => Some(r),
-            None => self.admin_api(req, &access),
+            None => self.admin_api(req, &access, &who),
         };
         // Every change made through the console, by whom (never a secret): the audit list.
         if access.full && req.method == "POST" && !matches!(who, crate::accounts::Who::None) {
@@ -892,11 +1024,14 @@ impl Core {
                 let ok = json::parse(&String::from_utf8_lossy(&resp.body)).map(|v| v.get("ok").as_bool() != Some(false)).unwrap_or(true);
                 let tracked = !matches!(req.path.as_str(), "/admin/api/accounts" | "/admin/api/admin-key" | "/admin/api/people" | "/admin/api/snapshot/diff" | "/admin/api/import/inspect" | "/admin/api/metrics/capture");
                 if ok && tracked {
-                    let target = self.audit_target(req);
                     let action = req.path.trim_start_matches("/admin/api/").to_string();
+                    let target = named.unwrap_or_else(|| self.audit_target(req));
                     self.acct.audit_later(&who, &action, &target);
                 }
             }
+        }
+        if let Some(resp) = r.as_ref().filter(|x| x.status == 403 && access.full) {
+            self.log_console_refusal(req, &who, resp);
         }
         // A join code that opened nothing counts as a miss, on the codes' own count. A right code
         // held back by a lock or a list is no guess (its answer says which gate).
@@ -925,7 +1060,8 @@ impl Core {
             parts.push(cut(&sid));
             let cid = json::js_string_or_empty(b.get("clientId"));
             if s.clients.contains(&cid) || s.bans.iter().any(|x| x.client_id == cid) {
-                parts.push(cut(&cid));
+                // With the name: "who was removed" is asked about a person, not an id.
+                parts.push(if matches!(req.path.as_str(), "/admin/api/kick" | "/admin/api/unban") { self.who_is(&sid, &cid) } else { cut(&cid) });
             }
         } else if req.path == "/admin/api/trash/restore" {
             let name = json::js_string_or_empty(b.get("name"));
@@ -936,7 +1072,29 @@ impl Core {
         parts.join(" ")
     }
 
-    fn admin_api(&mut self, req: &Request, a: &crate::consoleh::Access) -> Option<Response> {
+    /// Somebody signed in to the console was told no: who, what they asked for and why. Once a
+    /// minute for the same thing. (A wrong key is logged by admin_gate; a stranger with no key at
+    /// all is not worth a line.)
+    fn log_console_refusal(&mut self, req: &Request, who: &crate::accounts::Who, resp: &Response) {
+        if resp.status != 403 || matches!(who, crate::accounts::Who::None) {
+            return;
+        }
+        let what = req.path.trim_start_matches("/admin/api/");
+        let sid = req.q("sessionId").map(String::from).unwrap_or_else(|| json::js_string_or_empty(req.body_obj().get("sessionId")));
+        let sid = if self.sess(&sid).is_some() { sid } else { String::new() };
+        let why = json::parse(&String::from_utf8_lossy(&resp.body)).ok().and_then(|v| v.str_of("message").or_else(|| v.str_of("error")).map(String::from)).unwrap_or_default();
+        // Some refusals quote what was asked: cut, and counted per caller, or a host pass writes
+        // 200 KB lines and pushes everything else out of the log.
+        let why = js_slice_to(&why, 200).to_string();
+        if self.throttled_n(&format!("console-denied|{}", who.label()), 20, 60_000.0) {
+            return;
+        }
+        if !self.throttled(&format!("console-denied|{}|{}|{}|{}", who.label(), what, sid, why), 60_000.0) {
+            self.log_event("console-denied", &format!("{}: {}: {}", who.label(), what, why), &sid, "");
+        }
+    }
+
+    fn admin_api(&mut self, req: &Request, a: &crate::consoleh::Access, who: &crate::accounts::Who) -> Option<Response> {
         let path = req.path.as_str();
         let m = req.method.as_str();
         // A join code past the locks and lists gets the join's own refusal, so a client can say
@@ -1113,7 +1271,7 @@ impl Core {
             let lobbies: Vec<Value> = ids.iter().map(|id| self.lobby_json(id)).collect();
             let mut details = Obj::new();
             for id in &ids {
-                details.set(id, self.session_detail(id));
+                details.set(id, self.session_detail(id, who));
             }
             return send(
                 200,
@@ -1252,6 +1410,7 @@ impl Core {
             let (raw, w) = crate::imports::unwrap_doc(&doc);
             let (ws, wt, replace, wv) = (w.get("sessionId").clone(), w.get("title").clone(), w.get("replace").as_bool() == Some(true), w.get("visibility").clone());
             let replace = replace || matches!(req.q("replace"), Some("1") | Some("true"));
+            let change_world = crate::imports::change_world(req, w);
             let status = |r: &Value| -> u16 {
                 if r.get("ok").truthy() {
                     return 200;
@@ -1278,7 +1437,7 @@ impl Core {
             let exists = !target.is_empty() && protocol::session_id_ok(&target) && (self.sess(&target).is_some() || self.load_session(&target));
             let r = if exists && replace {
                 match crate::imports::import_checked(req, raw) {
-                    Ok(p) => self.replace_session(&target, p, &wt, ""),
+                    Ok(p) => self.replace_session(&target, p, &wt, "", change_world),
                     Err(e) => Value::Obj(Obj::new().with("ok", false).with("error", e.error).with("message", e.message)),
                 }
             } else if exists {
@@ -1377,8 +1536,10 @@ impl Core {
             if !self.sess(&sid).unwrap().clients.contains(&target) {
                 return Some(jerr(200, "unknown-client"));
             }
-            // The same kick as the host's: the code changes and the kicked one is kept out.
-            self.kick_member(&sid, &target, "admin", "kicked by admin");
+            // The same kick as the host's: the code changes and the kicked one is kept out. Who may
+            // remove whom was settled in console_access (kick_refused).
+            let by = self.console_by(who);
+            self.kick_member(&sid, &target, &by, "kicked by admin");
             return send(200, Obj::new().with("ok", true));
         }
         if m == "POST" && path == "/admin/api/unban" {
@@ -1391,12 +1552,15 @@ impl Core {
                 return Some(jerr(200, "unknown-session"));
             }
             let target = json::js_string_or_empty(body.get("clientId"));
-            if !self.lift_ban(&sid, &target) {
+            let by = self.console_by(who);
+            let lifted = self.lift_ban(&sid, &target, &by);
+            if lifted.is_empty() {
                 return Some(jerr(200, "unknown-ban"));
             }
-            self.log_event("lobby-unban", &format!("{} may come back (admin)", target), &sid, "admin");
-            self.broadcast_lobby(&sid);
-            return send(200, Obj::new().with("ok", true));
+            // The code they join with now (the kick retired the one they have), for whoever may
+            // read a join code: a moderator may not.
+            let code = self.sess(&sid).and_then(|s| s.code.clone()).filter(|_| who.role() != Some(crate::accounts::Role::Moderator));
+            return send(200, Obj::new().with("ok", true).with("lifted", Value::Arr(lifted.iter().map(|b| Value::from(b.client_id.as_str())).collect())).with_opt("code", code.map(Value::from)));
         }
         None
     }

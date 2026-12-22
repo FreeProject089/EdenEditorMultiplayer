@@ -401,11 +401,13 @@ addon's three functions copy no Deformer code:
 | Function | What it does |
 |---|---|
 | `EEM_addon_deformer_fnc_export` | reads Deformer's saved attribute |
-| `EEM_addon_deformer_fnc_import` | writes it and calls Deformer's own `GF_fnc_deformSet ["set", "MissionLoad"]` |
+| `EEM_addon_deformer_fnc_import` | writes it, sets the heights and Deformer's `GF_gridMap`, and has EEM put what stands there back on the ground |
 | `EEM_addon_deformer_fnc_objects` | hides the listed terrain objects |
 
-On import, the addon first puts the cells of the previous edits back to their base heights (from Deformer's
-`GF_gridMap`), so the new base heights are the real terrain's. The rules keep code out of both strings: `numlist`
+On import, only the grid points that differ are set; one that is no longer deformed goes back to its base height
+(from `GF_gridMap`, so the base stays the real terrain's). Deformer's own load is not used since 0.7.1: it pins each
+object at its old world height, which left objects under the ground after a restore. The string is read with
+`parseSimpleArray`, never compiled. The rules keep code out of both strings: `numlist`
 with prefix `"x"` for the map, `idlist` for the object list.
 
 A copy switch or version restore with no Deformer state (it predates the first save) clears the terrain edits on each
@@ -415,13 +417,13 @@ What it cannot do faithfully, and what the author could expose to fix it:
 
 | Today | What would fix it |
 |---|---|
-| The import goes through `MissionLoad`, which also resets Deformer's toolbar and may show its info dialog. The addon answers `"busy"` while the toolbar is open or a save is pending. | An import function without UI effects. |
-| Deformer's own undo history (`GF_history`) is not updated by a remote import, and its undo after one can bring back the old terrain. | An import that clears or extends the history. |
+| The addon answers `"busy"` while the toolbar is open, a save is pending or an object is being dragged. | An import function that merges with an edit in progress. |
+| Deformer's own undo history (`GF_history`) is cleared by an import that changes the ground. | An import that extends the history. |
 | Deformer nudges nearby objects by 0.01 mm on each stroke (every object by 0.0001 mm after a preview) to redraw them. EEM sends no transform under 1 mm, so small moves add up until one is sent. | Nothing needed. |
 | The map is one value. Two people deforming at once: the last complete save wins and the other edits are lost. When two saves cross, the session can hold chunks of both; the author of the torn copy sends it again, twice at most. | A per-cell export (changed cells only). |
 | Deformer allows about 10 million characters; the bridge sends at most 1000000. Above that, nothing is sent and the dock says "too large". | A per-cell export. |
 | The export reads the mission attribute, which only changes when Deformer saves (5 s idle, or closing). | A "saved" event, or an export of the live grid. |
-| Deformer parses the strings with `compile`. EEM's rules make that safe for remote data. | A parser that does not compile (`parseSimpleArray`). |
+| Deformer parses the strings with `compile`. EEM's rules make that safe for remote data, and its import does not. | A parser that does not compile (`parseSimpleArray`). |
 | `set3DENMissionAttribute` may not keep its value in a mission that was never saved (AGENTS.md 4.9). | Saving the mission once fixes it; an import function would avoid the attribute entirely. |
 
 ### CBA_A3: how are CBA settings shared?

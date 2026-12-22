@@ -223,7 +223,7 @@
     sess: {}, rates: {},
     log: [], logSeq: 0, logPaused: false, logLevel: 'all', logFilter: '', logLoaded: false,
     route: { view: 'overview' },
-    who: null, live: null, accounts: null, audit: null, people: null,
+    who: null, live: null, accounts: null, audit: null, people: null, bans: null,
     online: true, flash: null, modals: [], verFilter: 'all', sessFilter: '', sessSort: 'online', branchSel: {}, cmp: {}
   };
   // False when the EEM app re-serves the page under /admin-console/: the /v1/* routes there are the app's, not the server's.
@@ -371,7 +371,11 @@
     });
   }
   function loadPeople() {
-    return once('people', function () { return api('GET', '/admin/api/people').then(function (r) { if (r.status === 200) S.people = r.data.people || []; }); });
+    return once('people', function () { return Promise.all([
+      api('GET', '/admin/api/people').then(function (r) { if (r.status === 200) S.people = r.data.people || []; }),
+      // Who is kept out of a session, loaded or not. Without it the page still lists the people.
+      api('GET', '/admin/api/bans').then(function (r) { S.bans = r.status === 200 ? r.data.bans || [] : []; }, function () { S.bans = []; })
+    ]); });
   }
   function loadOverview() {
     return once('ov', function () {
@@ -1062,7 +1066,7 @@
   function render(force) {
     if (!S.auth) return;
     var r = S.route;
-    var sig = JSON.stringify([r, LANG, S.who, S.live, S.accounts, S.audit, S.people, S.ov, S.clients, r.sid ? S.sess[r.sid] : null, S.lobbies, S.server, S.trash, r.view === 'overview' ? S.metrics : 0, r.view === 'logs' ? [S.log.length, S.logLevel, S.logFilter, S.logPaused] : 0, S.verFilter, S.sessFilter, S.caps]);
+    var sig = JSON.stringify([r, LANG, S.who, S.live, S.accounts, S.audit, S.people, S.bans, S.ov, S.clients, r.sid ? S.sess[r.sid] : null, S.lobbies, S.server, S.trash, r.view === 'overview' ? S.metrics : 0, r.view === 'logs' ? [S.log.length, S.logLevel, S.logFilter, S.logPaused] : 0, S.verFilter, S.sessFilter, S.caps]);
     if (!force && sig === lastSig) return;
     var main = $('main');
     var a = document.activeElement;
@@ -1449,11 +1453,12 @@
         actions.push(sel);
       }
       var au = byAuthor[p.clientId];
-      if (hands) actions.push(btn(t('console.members.kick'), { cls: 'danger sm' }, function (e, b) { kick(sid, p.clientId, name, b); }));
+      if (hands) actions.push(btn(t('console.members.kick'), { cls: 'danger sm' }, function (e, b) { kick(sid, p.clientId, name, b, p.role === 'host'); }));
       var who = known[p.clientId];
       if (admin && who && who.id) actions.push(btn(t('console.people.note'), { cls: 'sm' }, function () { noteDialog(who, name); }));
       return h('tr', null, [
         h('td', { class: 'name' }, [name, who ? personBadge(who.status) : null,
+          who && who.protected === false && who.status === 'new' ? personBadge('unprotected') : null,
           h('div', { class: 'row-sub', text: roleText(p.role) + ' · ' + (p.branch || 'main') + ' · ' + (p.connected ? t('console.state.online') : t('console.state.offline')) }),
           who && who.note ? h('div', { class: 'row-sub', text: t('console.people.noteShown', who.note) }) : null]),
         h('td', { class: 'dim' }, badge(roleText(p.role), p.role === 'host' ? 'blue' : null)),
@@ -1481,22 +1486,35 @@
         h('thead', null, h('tr', null, [th(t('console.col.name')), th(t('console.col.client')), th(t('console.col.address')), th(t('console.col.until')), th('')])),
         h('tbody', null, bans.map(function (bn) {
           var name = bn.name || shortId(bn.clientId);
-          var by = bn.by === 'admin' ? t('console.role.admin') : shortId(bn.by || '');
           return h('tr', null, [
-            h('td', { class: 'name' }, [name, h('div', { class: 'row-sub', text: t('console.bans.rowSub', fmtUntil(bn.until), by) })]),
+            h('td', { class: 'name' }, [name, h('div', { class: 'row-note', text: t('console.bans.rowSub', fmtUntil(bn.until), banMaker(bn)) })]),
             h('td', { class: 'id', text: shortId(bn.clientId) }),
             h('td', { class: bn.addr ? 'mono dim' : 'dim', text: bn.addr || t('console.bans.noAddr') }),
             h('td', { class: 'dim', text: fmtUntil(bn.until) }),
-            // Letting someone back in is the host's or an admin's, never a moderator's (the server says so too).
-            h('td', { class: 'acts' }, S.auth === 'token' && rank() === 1 ? null : btn(t('console.bans.lift'), { cls: 'sm', icon: 'undo' }, function (e, b) { liftBan(sid, bn.clientId, name, b); }))
+            h('td', { class: 'acts' }, liftBtn(sid, bn, name))
           ]);
         }))
       ]))
     ]);
   }
+  // Who made a ban. One from before 0.7.1 kept an id only, "admin" for the console.
+  function banMaker(bn) {
+    if (bn.byRole === 'owner') return t('console.bans.by.owner');
+    if (bn.byRole && bn.byName && has('console.bans.by.' + bn.byRole)) return t('console.bans.by.' + bn.byRole, bn.byName);
+    return bn.by === 'admin' ? t('console.bans.byServer') : shortId(bn.by || '');
+  }
+  // The server says whose ban this caller may lift (`canLift`: a moderator, their own only); a
+  // button it would refuse is shown off, with the reason.
+  function liftBtn(sid, bn, name) {
+    var off = bn.canLift === false;
+    return btn(t('console.bans.lift'), { cls: 'sm', icon: 'undo', disabled: off, title: off ? t('console.bans.notYours') : null }, function (e, b) { liftBan(sid, bn.clientId, name, b); });
+  }
   function liftBan(sid, cid, name, b) {
     confirmBox({ title: t('console.bans.liftTitle', name), ok: t('console.bans.lift'), body: [t('console.bans.liftBody', name)] }).then(function (yes) {
-      if (yes) act(b, 'POST', '/admin/api/unban', { sessionId: sid, clientId: cid }, t('console.bans.lifted', name));
+      if (yes) act(b, 'POST', '/admin/api/unban', { sessionId: sid, clientId: cid }, function (o) {
+        // The kick retired the code they hold: the one to send them now is worth more than "done".
+        return o.raw.code ? t('console.bans.liftedCode', name, o.raw.code) : t('console.bans.lifted', name);
+      });
     });
   }
   function roleText(r) { var k = 'console.role.' + r; return has(k) ? t(k) : String(r || ''); }
@@ -1841,6 +1859,7 @@
       field(t('console.set.allowInit'), yesNo(st.allowInit), t('console.set.allowInitWhy')),
       field(t('console.set.compat'), st.compatCode ? h('span', { text: compatText(st.compatCode) }) : unk(), t('console.set.compatWhy')),
       field(t('console.set.strictLocks'), yesNo(st.strictLocks), t('console.set.strictLocksWhy')),
+      field(t('console.set.restore'), yesNo((st.permissions || {}).restore), t('console.set.restoreWhy')),
       field(t('console.set.terrain'), l.map || st.map ? h('span', { text: l.map || st.map }) : unk(), t('console.set.terrainWhy')),
       field(t('console.set.mods'), mods.length ? h('span', null, mods.map(function (m, i) { return [i ? ', ' : '', String((m && (m.name || m.id)) || m)]; })) : h('span', { class: 'dim', text: t('console.set.modsNone') }),
         (l.enforceMods || st.enforceMods) ? t('console.set.modsEnforced') : t('console.set.modsWhy'))
@@ -2066,8 +2085,8 @@
     }
     return { current: cur, target: tgt };
   }
-  function kick(sid, cid, name, b) {
-    confirmBox({ title: t('console.kick.title', name), ok: t('console.members.kick'), danger: true, body: [t('console.kick.text', name, titleOf(sid) || sid)] }).then(function (yes) {
+  function kick(sid, cid, name, b, isHost) {
+    confirmBox({ title: t('console.kick.title', name), ok: t('console.members.kick'), danger: true, body: [t('console.kick.text', name, titleOf(sid) || sid), isHost ? t('console.kick.host', name) : null].filter(Boolean) }).then(function (yes) {
       if (yes) act(b, 'POST', '/admin/api/kick', { sessionId: sid, clientId: cid }, t('console.kick.done', name));
     });
   }
@@ -2338,6 +2357,9 @@
     var max = h('input', { type: 'number', min: '1', max: '256', value: String((s && s.maxPlayers) || st.maxPlayers || 16), 'aria-label': t('console.set.max') });
     var strict = h('input', { type: 'checkbox', checked: st.strictLocks ? true : null });
     var cs = h('input', { type: 'checkbox', checked: st.allowInit ? true : null });
+    // Only from a server that lists its permissions; not a moderator's to change (S.auth 'token', rank 1).
+    var perms = st.permissions && typeof st.permissions.restore === 'boolean' && !(narrow() && S.auth !== 'pass') ? st.permissions : null;
+    var restore = h('input', { type: 'checkbox', checked: perms && perms.restore ? true : null });
     var compat = h('select', { 'aria-label': t('console.set.compat') }, ['off', 'reviewed', 'all'].map(function (v) {
       return h('option', { value: v, text: compatText(v), selected: (st.compatCode || 'reviewed') === v ? true : null });
     }));
@@ -2358,6 +2380,7 @@
       pass ? null : h('div', null, [h('label', { class: 'k', text: t('console.set.compat') }), compat]),
       pass ? null : h('label', { class: 'check' }, [strict, h('span', { text: t('console.set.strictLocksLabel') })]),
       pass ? null : h('label', { class: 'check' }, [cs, h('span', { text: t('console.set.allowInitLabel') })]),
+      perms ? h('label', { class: 'check' }, [restore, h('span', { text: t('console.set.restoreLabel') })]) : null,
       h('div', null, [h('label', { class: 'k', text: t('console.set.password') }), pw]),
       h('label', { class: 'check' }, [clear, h('span', { text: t('console.set.pwClear') })]),
       h('div', null, [h('label', { class: 'k', text: t('console.set.mods') }), mods, h('div', { class: 'note', text: t('console.set.modsHint') })]),
@@ -2366,6 +2389,7 @@
     ok.addEventListener('click', function () {
       var body = { title: title.value.trim(), visibility: vis.value, maxPlayers: Math.max(1, Math.min(256, parseInt(max.value, 10) || 1)), strictLocks: strict.checked, allowInit: cs.checked, compatCode: compat.value };
       if (pass) body = { title: body.title, visibility: body.visibility };
+      if (perms && restore.checked !== perms.restore) body.permissions = { restore: restore.checked };
       // Sent only when changed: the game's own list carries versions and class counts the box does not show.
       if (mods.value !== modsText) body.requiredMods = mods.value.split('\n').map(function (ln) { return ln.trim(); }).filter(Boolean).slice(0, 128).map(function (ln) {
         var i = ln.lastIndexOf('|');
@@ -2646,16 +2670,33 @@
   // People this server has seen: names they used, when, and whether their id is protected by a secret it gave them.
   function viewPeople() {
     var ps = S.people;
+    // Each ban on the row of the person it keeps out. One line per session: a kick ends every seat
+    // of a person, and leaves a ban for each. Those of somebody no record matches (they never
+    // proved who they are, or were forgotten) are listed above, or nobody could let them back.
+    var left = (S.bans || []).slice();
+    var bansOn = function (p) {
+      var seen = {};
+      return left.filter(function (bn) { return bn.person ? bn.person === p.id : (p.clientIds || []).indexOf(bn.clientId) >= 0; }).filter(function (bn) {
+        var again = seen[bn.sessionId];
+        seen[bn.sessionId] = true;
+        left.splice(left.indexOf(bn), 1);
+        return !again;
+      });
+    };
+    var where = function (bn) { return bn.title || shortId(bn.sessionId); };
     var body = !ps ? skeleton() : !ps.length ? h('div', { class: 'table-wrap' }, empty(t('console.people.none'), t('console.people.noneHint'))) : h('div', { class: 'table-wrap' }, h('table', { class: 'grid' }, [
       h('thead', null, h('tr', null, [th(t('console.col.name')), th(t('console.people.seen')), th(t('console.people.visits'), 'num'), th(t('console.col.client')), th('')])),
       h('tbody', null, ps.map(function (p) {
         var name = (p.names && p.names[0]) || shortId(p.id);
+        var out = bansOn(p);
         var acts = [btn(t('console.people.note'), { cls: 'sm' }, function () { noteDialog(p, name); })];
         if (rank() >= 2) acts.push(btn(t('console.people.forget'), { cls: 'sm danger' }, function (e, b) { forgetPerson(b, p, name); }));
         return h('tr', null, [
-          h('td', { class: 'name' }, [name, p.protected ? personBadge('protected') : null,
+          h('td', { class: 'name' }, [name, personBadge(p.protected ? 'protected' : 'unprotected'),
+            out.length ? h('span', { title: t('console.bans.outWhy') }, [' ', badge(t('console.bans.out'), 'red')]) : null,
             (p.names || []).length > 1 ? h('div', { class: 'row-sub', text: t('console.people.alsoNamed', p.names.slice(1).join(', ')) }) : null,
-            p.note ? h('div', { class: 'row-sub', text: t('console.people.noteShown', p.note) }) : null]),
+            p.note ? h('div', { class: 'row-sub', text: t('console.people.noteShown', p.note) }) : null,
+            out.map(function (bn) { return h('div', { class: 'row-note' }, [t('console.bans.outOf', where(bn), fmtUntil(bn.until), banMaker(bn)), ' ', liftBtn(bn.sessionId, bn, name)]); })]),
           h('td', { class: 'dim', text: t('console.people.seenRange', fmtTime(p.firstSeen, true), fmtAgo(p.lastSeen)) }),
           h('td', { class: 'num', text: fmtNum(p.visits) }),
           // The client ids this person came with (a game run may change it; the person stays one row).
@@ -2664,7 +2705,21 @@
         ]);
       }))
     ]));
-    return page(t('console.people.title'), [t('console.people.sub')], null, [body]);
+    var others = !ps || !left.length ? null : group(t('console.bans.title'), [
+      h('div', { class: 'note', text: t('console.bans.listSub') }),
+      h('div', { class: 'table-wrap' }, h('table', { class: 'grid' }, [
+        h('thead', null, h('tr', null, [th(t('console.col.name')), th(t('console.col.client')), th('')])),
+        h('tbody', null, left.map(function (bn) {
+          var name = bn.name || shortId(bn.clientId);
+          return h('tr', null, [
+            h('td', { class: 'name' }, [name, h('div', { class: 'row-note', text: t('console.bans.outOf', where(bn), fmtUntil(bn.until), banMaker(bn)) })]),
+            h('td', { class: 'id', text: shortId(bn.clientId) }),
+            h('td', { class: 'acts' }, liftBtn(bn.sessionId, bn, name))
+          ]);
+        }))
+      ]))
+    ]);
+    return page(t('console.people.title'), [t('console.people.sub')], null, [others, body]);
   }
   function forgetPerson(b, p, name) {
     confirmBox({ title: t('console.people.forgetTitle', name), danger: true, ok: t('console.people.forget'), body: [t('console.people.forgetBody')] }).then(function (yes) {

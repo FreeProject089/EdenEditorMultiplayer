@@ -600,7 +600,8 @@ async function k5Snapshots(port: number, done: string[]): Promise<void> {
   assert.strictEqual(await askError(B, { kind: 'snapshot.diff', id: 'snap_nope' }), 'no-snapshot');
 
   // ---- restore: permission first
-  assert.strictEqual(await askError(B, { kind: 'snapshot.restore', id: saved.id }), 'op-denied', 'an editor cannot restore (restore permission is off by default)');
+  await ask(H, { kind: 'lobby.settings', settings: { permissions: { restore: false } } }, 'lobby.state');
+  assert.strictEqual(await askError(B, { kind: 'snapshot.restore', id: saved.id }), 'op-denied', 'an editor cannot restore once the host switched it off');
   assert.strictEqual(await askError(H, { kind: 'snapshot.restore', id: 'snap_nope' }), 'no-snapshot');
   // ---- local mode: requester only, the server does not move
   const rev0 = H.lastApplied;
@@ -799,7 +800,13 @@ async function adminRoutes(done: string[]): Promise<void> {
     assert.strictEqual((await httpJson(port, 'POST', DF, { sessionId: sid, revision: 99999 }, adm)).json.error, 'no-snapshot');
     assert.strictEqual((await httpJson(port, 'POST', DF, { sessionId: sid }, adm)).json.error, 'bad-revision');
     assert.strictEqual((await httpJson(port, 'POST', RS, { sessionId: sid, revision: snapRev })).status, 403, 'restore: no credential');
-    assert.strictEqual((await httpJson(port, 'POST', RS, Object.assign({ sessionId: sid, revision: snapRev }, as(B)))).json.error, 'op-denied', 'an editor lacks the restore right by default');
+    // The admin's switch: off, the editor is refused; the change reaches the members like the host's own.
+    const SET = '/admin/api/session/settings';
+    assert.strictEqual((await httpJson(port, 'GET', SET + '?sessionId=' + sid, undefined, adm)).json.settings.permissions.restore, true, 'editors restore by default, and the admin sees it');
+    assert.strictEqual((await httpJson(port, 'POST', SET, { sessionId: sid, settings: { permissions: { restore: 'no' } } }, adm)).json.error, 'bad-settings', 'a value that is not true or false is refused, not ignored');
+    const off = await httpJson(port, 'POST', SET, { sessionId: sid, settings: { permissions: { restore: false } } }, adm);
+    assert.deepStrictEqual([off.json.ok, off.json.settings.permissions.restore, off.json.settings.permissions.edit], [true, false, true], 'one permission changes, the others stay');
+    assert.strictEqual((await httpJson(port, 'POST', RS, Object.assign({ sessionId: sid, revision: snapRev }, as(B)))).json.error, 'op-denied', 'an editor is refused once switched off');
     const rs = await httpJson(port, 'POST', RS, { sessionId: sid, revision: snapRev }, adm);
     assert.ok(rs.json.ok === true && rs.json.data.applied >= 1, 'the admin restores: ' + JSON.stringify(rs.json).slice(0, 200));
     await until('restore applied everywhere', () => posOf(H, e2) === '[1,1,1]' && posOf(B, e2) === '[1,1,1]');

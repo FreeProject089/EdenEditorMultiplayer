@@ -98,11 +98,16 @@ pub const ROLES: [&str; 4] = ["host", "admin", "editor", "viewer"];
 pub const PERM_KEYS: [&str; 6] = ["edit", "undo", "save", "restore", "test", "lock"];
 
 /// What a client with role EDITOR may do. Host and admin may always, a viewer never submits ops.
-/// `restore` starts off because it is destructive; `test` covers proposing a test, starting one
-/// stays with host and admin.
+/// `restore` starts on (since 0.7.1): the server saves a version before every restore, so one can be
+/// taken back, and the host or an admin can switch it off. `test` covers proposing a test, starting
+/// one stays with host and admin.
 pub fn default_permissions() -> Obj {
-    Obj::new().with("edit", true).with("undo", true).with("save", true).with("restore", false).with("test", true).with("lock", true)
+    Obj::new().with("edit", true).with("undo", true).with("save", true).with("restore", true).with("test", true).with("lock", true)
 }
+
+/// Written beside the stored permissions. A meta file without it comes from a server whose default
+/// was `restore: false` and which had no screen to change it (Session::apply_meta).
+pub const PERMISSIONS_V: i64 = 2;
 
 pub fn op_permission(t: &str) -> &'static str {
     if t == "undo.inverse" {

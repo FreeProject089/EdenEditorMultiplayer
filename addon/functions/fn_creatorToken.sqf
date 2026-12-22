@@ -34,11 +34,13 @@
         if (_sid == "") exitWith { "" };
         { if (((_x select 0) isEqualTo _url) && {(_x select 1) isEqualTo _sid}) then { _out = _x select 2; }; } forEach _list;
         // Not kept here: the app's launch order for this very session may carry it (fn_intentParse).
-        // The order names its session, not a server address, so the session id is the match.
+        // It goes to the server the order names; an order without an address matches by session id.
         private _io = uiNamespace getVariable ["EEM_intent", createHashMap];
         if ((_out == "") && {_io isEqualType createHashMap} && {(_io getOrDefault ["sessionId", ""]) isEqualTo _sid}) then {
             private _it = _io getOrDefault ["creatorToken", ""];
-            if (_it isEqualType "") then { _out = _it; };
+            private _iu = _io getOrDefault ["tokenUrl", ""];
+            if (!(_iu isEqualType "")) then { _iu = ""; };
+            if ((_it isEqualType "") && {(_iu == "") || {[_iu, _url] call EEM_fnc_srvSame}}) then { _out = _it; };
         };
         _out
     };

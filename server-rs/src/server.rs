@@ -25,6 +25,8 @@ pub const MAX_FRAG_PARTS: usize = 1024;
 
 /// A socket this far behind is cut (Node: socket.writableLength over 4 MB).
 const MAX_QUEUED_BYTES: usize = 4 * 1024 * 1024;
+/// A message this large (a mission, an export, a diff) is not a sign that its reader is behind.
+const LARGE_MESSAGE: usize = 1024 * 1024;
 
 /// A detached member ("Stay here" in the panel) has a different map loaded: it never gets frames
 /// that describe or move the mission, and everything it sends that would change it is refused
@@ -213,6 +215,9 @@ impl Peer {
                 cache.frag = Some(crate::ws::fragment_text(&cache.text).iter().map(|t| Frame::from(crate::ws::encode_text(t))).collect());
             }
             let frames = cache.frag.clone().unwrap_or_default();
+            if cache.text.len() > LARGE_MESSAGE {
+                self.out.allow(frames.iter().map(|f| f.len()).sum());
+            }
             for f in frames {
                 self.send_frame(f, cache.droppable, stats);
             }
@@ -222,6 +227,9 @@ impl Peer {
             cache.plain = Some(crate::ws::encode_text(&cache.text).into());
         }
         let f = cache.plain.clone().unwrap_or_default();
+        if f.len() > LARGE_MESSAGE {
+            self.out.allow(f.len());
+        }
         self.send_frame(f, cache.droppable, stats);
     }
 
@@ -419,6 +427,8 @@ pub struct Core {
     pub heal_at: HashMap<String, f64>,
     pub fold_cache: OMap<(f64, Value)>,
     pub notice_at: HashMap<String, f64>,
+    /// Per member (session|client), the folding it asked for and has not paid back: (ms, since, requests).
+    pub fold_debt: HashMap<String, (f64, f64, u32)>,
     pub pw_limiter: FailLimiter,
     pub code_limiter: FailLimiter,
     pub admin_backoff: crate::limits::Backoff,
@@ -492,6 +502,8 @@ pub fn session_features(project: bool) -> Value {
     }
     f.push("linkDigests".into());
     f.push("sessionImport".into());
+    // 0.7.1: a replace takes a file on another terrain with `changeWorld: true`.
+    f.push("importWorld".into());
     f.push("prefsOffer".into());
     // The game shows only what is announced here.
     f.push("consolePass".into());
@@ -508,6 +520,12 @@ pub fn err_frame(code: &str) -> Value {
 
 pub fn err_detail(code: &str, detail: &str) -> Value {
     Value::Obj(obj("error").with("code", code).with("detail", detail))
+}
+
+/// `op-denied` with the permission that is missing (a PERM_KEYS name), so a client can say what was
+/// refused and who can change it. The detail is for logs and older clients.
+pub fn err_denied(permission: &str, detail: &str) -> Value {
+    Value::Obj(obj("error").with("code", "op-denied").with("detail", detail).with("permission", permission))
 }
 
 impl Core {
@@ -533,6 +551,7 @@ impl Core {
             heal_at: HashMap::new(),
             fold_cache: OMap::new(),
             notice_at: HashMap::new(),
+            fold_debt: HashMap::new(),
             pw_limiter: FailLimiter::new(10, 60000.0),
             code_limiter: FailLimiter::new(30, 60000.0),
             admin_backoff: crate::limits::Backoff::new(),
@@ -594,6 +613,7 @@ impl Core {
     /// later would miss a path: the HTTP fallback (/v1/send) and member actions over the admin API
     /// do not go through the socket writer.
     pub fn send(&mut self, pid: u64, obj: Value) {
+        self.log_refusal(pid, &obj);
         let mut obj = obj;
         if let Some(sid) = self.peers.get(&pid).filter(|p| !p.sees_code).and_then(|p| p.session_id.clone()) {
             self.code_view(&sid, &mut obj);
@@ -602,6 +622,23 @@ impl Core {
         if let Some(p) = peers.get_mut(&pid) {
             p.send(&obj, stats);
         }
+    }
+
+    /// A member told "you may not" is a line in the console's log, whichever handler said it: the
+    /// host asked "why was I refused" is to find the answer there. The same refusal of the same
+    /// member once a minute, so a client that keeps asking does not push everything else out.
+    fn log_refusal(&mut self, pid: u64, f: &Value) {
+        let code = match f.get("code").as_str() {
+            Some(c @ ("lobby-denied" | "op-denied" | "role-denied" | "push-denied" | "test-denied")) if f.get("kind").as_str() == Some("error") => c.to_string(),
+            _ => return,
+        };
+        let Some((sid, cid)) = self.peers.get(&pid).map(|p| (p.session_id.clone().unwrap_or_default(), p.client_id.clone().unwrap_or_default())) else { return };
+        let detail = js_slice_to(f.get("detail").as_str().unwrap_or(""), 160).to_string();
+        if self.throttled(&format!("refused|{}|{}|{}|{}", sid, cid, code, detail), 60_000.0) {
+            return;
+        }
+        let name = self.sess(&sid).and_then(|s| s.clients.get(&cid)).map(|c| c.name.clone()).unwrap_or_default();
+        self.log_event(&code, &format!("{}: {}", if name.is_empty() { "someone" } else { &name }, if detail.is_empty() { "not allowed" } else { &detail }), &sid, &cid);
     }
 
     /// The state a member of a code-off session holds, for digests compared with its own.
@@ -972,7 +1009,7 @@ impl Core {
             .collect()
     }
 
-    fn deliver_all(&mut self, sid: &str, o: &Value, to: Vec<u64>) {
+    pub(crate) fn deliver_all(&mut self, sid: &str, o: &Value, to: Vec<u64>) {
         if to.is_empty() {
             return;
         }
@@ -1217,6 +1254,30 @@ impl Core {
         false
     }
 
+    /// What is left to pay back of the folds a member asked for, in ms (handlers.rs FOLD_KINDS).
+    pub fn fold_debt_of(&self, who: &str) -> f64 {
+        self.fold_debt.get(who).map(|(ms, at, _)| (ms - (now_ms() - at).max(0.0) * crate::handlers::FOLD_REFILL).max(0.0)).unwrap_or(0.0)
+    }
+
+    /// Too much of that work, asked for too many times.
+    pub fn fold_refused(&self, who: &str, budget: f64) -> bool {
+        self.fold_debt_of(who) >= budget && self.fold_debt.get(who).map(|d| d.2 >= crate::handlers::FOLD_FREE).unwrap_or(false)
+    }
+
+    pub fn fold_charge(&mut self, who: String, ms: f64) {
+        // Below a millisecond it is any other message.
+        if ms < 1.0 {
+            return;
+        }
+        let now = now_ms();
+        let left = self.fold_debt_of(&who);
+        let n = if left > 0.0 { self.fold_debt.get(&who).map(|d| d.2).unwrap_or(0) } else { 0 };
+        if self.fold_debt.len() > 4000 {
+            self.fold_debt.retain(|_, (ms, at, _)| *ms > (now - *at) * crate::handlers::FOLD_REFILL);
+        }
+        self.fold_debt.insert(who, (left + ms, now, n + 1));
+    }
+
     pub fn throttled(&mut self, key: &str, ms: f64) -> bool {
         let now = now_ms();
         let last = *self.notice_at.get(key).unwrap_or(&0.0);
@@ -1398,8 +1459,7 @@ impl Core {
         if let Some(m) = &meta {
             s.apply_meta(m, Some(&mut by_code));
         }
-        let held = crate::access::HeldIndex::of(s);
-        self.held.set(sid, held);
+        self.held.take_in(sid, s);
         let mut dropped = 0u64;
         for op in logged {
             let mut probe = op.clone();

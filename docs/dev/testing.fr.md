@@ -374,6 +374,8 @@ fichier. `fn_autotest.sqf` lance les fichiers `fn_at*.sqf` par `addon/functions/
     | `fn_atReview.sqf` | 117-122 |
     | `fn_atDigest.sqf` | 123-127, 360-364 |
     | `fn_atMission.sqf` | 128-134 |
+    | `fn_atMove.sqf` | 430-439 |
+    | `fn_atRestore.sqf` | 440-449 |
     | `fn_atLocalCopy.sqf` | 135-136 |
     | `fn_atHostGone.sqf` | 137-140 |
     | `fn_atUi.sqf` | 142-158, 170, 190-199 |
@@ -386,7 +388,7 @@ fichier. `fn_autotest.sqf` lance les fichiers `fn_at*.sqf` par `addon/functions/
     | `fn_atTwoPc.sqf` | 300-311 |
     | `fn_atSyncGaps.sqf` | 315-319, 324-326 |
     | `fn_atPrivate.sqf` | 330-336 |
-    | `fn_atSecurity.sqf` | 320-323 |
+    | `fn_atSecurity.sqf` | 320-323, 470-479 |
     | `fn_atSessFile.sqf` | 340-346, 365-369 |
     | `fn_atShare.sqf` | 350-359 |
 

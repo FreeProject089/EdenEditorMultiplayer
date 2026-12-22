@@ -40,6 +40,9 @@
         missionNamespace setVariable ["EEM_resumeToken", _tok];
         missionNamespace setVariable ["EEM_resumeSid", _sid];
         missionNamespace setVariable ["EEM_resumeCid", _cid];
+        // The seat is on the server the order names (tokenUrl: fn_intentApply empties serverUrl).
+        private _from = _i getOrDefault ["tokenUrl", ""];
+        if ((_from isEqualType "") && {_from != ""}) then { ["set", _tok, _from] call EEM_fnc_resumeAt; };
         // The extension rejoins by itself after a dropped socket, with this token spliced in.
         ["EEM", "resume", [_tok]] call EEM_fnc_extCall;
         diag_log text format ["[EEM] intentSeat: joining %1 on the reserved seat %2 with its resume token (not logged)", _sid, _cid];

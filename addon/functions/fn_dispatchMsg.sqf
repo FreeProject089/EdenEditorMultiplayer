@@ -280,6 +280,12 @@
             private _c = _df getOrDefault ["counts", createHashMap];
             ["info", "snapshot", "diff", ["from", _m getOrDefault ["from", 0], "to", _m getOrDefault ["to", 0], "created", _c getOrDefault ["created", 0], "deleted", _c getOrDefault ["deleted", 0], "modified", _c getOrDefault ["modified", 0]]] call EEM_fnc_log;
         };
+        // A shared restore is in (its ops were sent before this frame): dock and chat say so
+        // (fn_dockTap). fn_syncWatch verifies as soon as those ops are applied here.
+        case "snapshot.restored": {
+            ["info", "snapshot", "restored", ["rev", _m getOrDefault ["revision", -1], "ops", _m getOrDefault ["applied", 0], "head", _m getOrDefault ["head", -1], "verified", _m getOrDefault ["verified", "?"]]] call EEM_fnc_log;
+            missionNamespace setVariable ["EEM_syncVerifyAt", -1000];
+        };
         case "revert.done": {
             systemChat (["msg.reverted", _m getOrDefault ["to", 0], _m getOrDefault ["applied", 0]] call EEM_fnc_tr);
         };
@@ -299,6 +305,8 @@
             if ((_m getOrDefault ["code", ""]) isEqualTo "storage-full") then { ["storage-full", "error"] call EEM_fnc_serverLimit; };
             // A link walk refused (one per second per client): the heal stops, the next verify retries.
             if ((_m getOrDefault ["code", ""]) isEqualTo "heal-rate-limited") then { ["refused"] call EEM_fnc_healLinks; };
+            // A reload the server puts off (fold budget, 0.7.1): asked again, or the mission stays old.
+            if (((_m getOrDefault ["code", ""]) isEqualTo "rate-limited") && {((_m getOrDefault ["detail", ""]) find "snapshot.request") == 0}) then { ["refused"] call EEM_fnc_requestSnapshot; };
             // A restore that would empty or halve the mission waits for an explicit yes.
             if ((_m getOrDefault ["code", ""]) isEqualTo "restore-shrinks") then { [_m] call EEM_fnc_restoreConfirm; };
             // The branch this client remembers (preview, rejoin after the server or tunnel

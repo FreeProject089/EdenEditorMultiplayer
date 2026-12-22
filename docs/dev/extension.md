@@ -182,7 +182,7 @@ is dropped and logged as `DROP`.
 
 - A `ui.open` or `ui.query` that waited more than 5 s is dropped at flush: a late dialog is worse than none.
 - A `session.create` or `session.join` that waited more than 10 s is dropped too.
-- On `connect` to a different server, only frames queued in the last 2 s are kept.
+- On `connect` to a different server, every frame queued for the old one is dropped: queue after `connect`.
 
 Inbound frames are capped at 2000 frames and 32 MiB in the inbox. Anything past that is dropped and logged as
 `DROP`. A single WebSocket message over 8 MiB closes the socket.

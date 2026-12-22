@@ -113,6 +113,7 @@ if (_w isEqualTo 313) then {
         [314042, "eden.EEM_SecSaves", "eden.EEM_SecSaves.tip"],
         [313906, "eden.EEM_SaveRestore", "eden.EEM_SaveRestore.tip"],
         [313907, "eden.EEM_SavePreview", "eden.EEM_SavePreview.tip"],
+        [314340, "", "eden.EEM_SaveEditors.tip"],
         [313905, "eden.EEM_SaveRefresh", "eden.EEM_SaveRefresh.tip"],
         [313908, "", "eden.EEM_SaveAuto.tip"],
         [314070, "eden.EEM_SecSafety", "eden.EEM_SecSafety.tip"],

@@ -248,6 +248,7 @@ nav:
       - Diagnostics, in full: dev/diagnostics.md
   - Releases:
       - All releases: releases/index.md
+      - v0.7.1: releases/v0.7.1.md
       - v0.7.0: releases/v0.7.0.md
       - v0.6.0: releases/v0.6.0.md
       - v0.5.0: releases/v0.5.0.md

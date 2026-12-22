@@ -30,7 +30,7 @@
         private _port = 8090;
         private _reach = [];
         private _vis = "public";
-        private _up = ((missionNamespace getVariable ["EEM_connected", false]) isEqualTo true) && {(missionNamespace getVariable ["EEM_wsConfirmed", false]) isEqualTo true} && {(missionNamespace getVariable ["EEM_wsUp", true]) isEqualTo true};
+        private _up = [] call EEM_fnc_srvUp;
         if (_up) then { diag_log text format ["[EEM] dockHostLocal: already connected to %1, the session is created there", missionNamespace getVariable ["EEM_menuUrl", ""]]; };
         private _hm = profileNamespace getVariable ["EEM_hostingMode", "lan"];
         if (!(_hm in ["lan", "tunnel", "shared"])) then { _hm = "lan"; };

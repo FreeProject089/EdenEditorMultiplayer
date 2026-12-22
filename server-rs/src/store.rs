@@ -533,7 +533,13 @@ impl FileLogStore {
                 Value::Obj(o)
             })
             .collect();
-        let _ = self.write_atomic(&self.snap_file_for(id), &json::stringify(&Value::Arr(slim)));
+        let (file, text) = (self.snap_file_for(id), json::stringify(&Value::Arr(slim)));
+        let was = std::fs::metadata(&file).map(|m| m.len()).unwrap_or(0);
+        if self.write_atomic(&file, &text).is_ok() {
+            // Counted now: every version holds the whole mission, and the walk that would see it
+            // is minutes away (40 saves of a 3 MB mission went 70 MB past maxDataMb).
+            self.disk.add((text.len() as u64).saturating_sub(was));
+        }
     }
 
     pub fn load_snapshots(&self, id: &str) -> Vec<Value> {

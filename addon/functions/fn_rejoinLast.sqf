@@ -20,6 +20,8 @@
         [(["msg.rejoinNone"] call EEM_fnc_tr), 1] call EEM_fnc_menuSay;
         false
     };
+    // A record kept by an older version can carry a route (/v1/health): same cleaning as everywhere.
+    _url = [_url] call EEM_fnc_urlNormal;
     if (_url == "") then { _url = [] call EEM_fnc_serverUrl; };
     if (!(_r isEqualType createHashMap)) then { _r = createHashMap; };
     if (((_r getOrDefault ["tokSid", ""]) isEqualTo _sid) && {((_r getOrDefault ["tokCid", ""]) isEqualTo _cid)} && {((missionNamespace getVariable ["EEM_resumeToken", ""]) isEqualTo "")}) then {

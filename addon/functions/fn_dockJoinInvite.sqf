@@ -47,7 +47,7 @@
         // The saved address before this join: put back if no address of the invite answers.
         private _prev = profileNamespace getVariable ["EEM_serverUrl", ""];
         if (!(_prev isEqualType "")) then { _prev = ""; };
-        private _on = (missionNamespace getVariable ["EEM_connected", false]) isEqualTo true;
+        private _on = [] call EEM_fnc_srvUp;
         // Already on one of the invite's servers: no reconnect.
         private _need = (count _urls) > 0;
         if (_on && {_cur in _urls}) then { _need = false; };
@@ -67,17 +67,10 @@
                 };
             } forEach _urls;
         };
-        if ((_fail == "") && {!((missionNamespace getVariable ["EEM_connected", false]) isEqualTo true)}) then {
-            // A bare code: the effective address, then the local servers (fn_dockUrlCandidates).
-            private _cands = [([] call EEM_fnc_serverUrl), ""] call EEM_fnc_dockUrlCandidates;
-            private _okC = false;
-            {
-                if (!_okC) then {
-                    uiNamespace setVariable ["EEM_dockFlow", (["dock.host.connecting", _x] call EEM_fnc_tr)];
-                    _okC = ([_x, 6] call EEM_fnc_dockReach) select 0;
-                };
-            } forEach _cands;
-            if (!_okC) then { _fail = ["dock.join.unreachable", _cands joinString " "] call EEM_fnc_tr; };
+        if (_fail == "") then {
+            // A bare code: the server the game is on, else the one the panel shows (fn_srvReach).
+            private _rc = [false] call EEM_fnc_srvReach;
+            if ((_rc select 0) == "") then { _fail = ["dock.join.unreachable", _rc select 1] call EEM_fnc_tr; };
         };
         if (_fail == "") then {
             uiNamespace setVariable ["EEM_dockFlow", (["dock.join.sending"] call EEM_fnc_tr)];
@@ -95,7 +88,7 @@
             if ((_jr isEqualType []) && {(count _jr) == 3}) then { _fail = _jr select 1; _said = true; };
             if ((_fail == "") && {!((missionNamespace getVariable ["EEM_joined", false]) isEqualTo true)}) then { _fail = ["dock.flow.timeout", 15] call EEM_fnc_tr; };
         };
-        if (_need && {!((missionNamespace getVariable ["EEM_connected", false]) isEqualTo true)}) then {
+        if (_need && {!([] call EEM_fnc_srvUp)}) then {
             [createHashMapFromArray [["url", _prev]]] call EEM_fnc_actServerSet;
             diag_log text format ["[EEM] dockJoinInvite: no invite address answered, server address back to (%1)", _prev];
         };

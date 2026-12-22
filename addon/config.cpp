@@ -4,7 +4,7 @@
         author = "FreeProject (FreeProject089)";
         // Must equal EEM_VERSION in server-rs/src/version.rs: the server refuses a join whose
         // major version differs (docs/PROTOCOL.md).
-        versionStr = "0.7.0";
+        versionStr = "0.7.1";
         requiredVersion = 2.22;
         requiredAddons[] = {"3DEN"};
         // Missions saved with EEM loaded say so, and an Eden without it warns.
@@ -135,6 +135,8 @@ class CfgFunctions {
             class applyCreateGroup {};
             class connKey {};
             class connKeys {};
+            class connHeld {};
+            class connNote {};
             class connRebase {};
             class missionAttrList {};
             class missionAttrSnap {};
@@ -215,6 +217,7 @@ class CfgFunctions {
             class lockWarn {};
             class serverLimit {};
             class allow {};
+            class restoreRight {};
             class onOverridden {};
         };
         // Desync auto-heal: per-entity digests, repair only what differs.
@@ -253,6 +256,7 @@ class CfgFunctions {
             class codeConsent {};
             class resyncRecv {};
             class resyncApply {};
+            class reground {};
             class resyncStep {};
             class attrAudit {};
         };
@@ -503,6 +507,12 @@ class CfgFunctions {
             class dockMissionSave {};
             class dockWorldWarn {};
             class dockUrlCandidates {};
+            class srvUp {};
+            class srvCandidates {};
+            class srvReach {};
+            class srvThen {};
+            class srvPick {};
+            class srvSame {};
             class dockReach {};
             class dockConnect {};
         };
@@ -592,6 +602,8 @@ class CfgFunctions {
             class previewFingerprint {};
             class previewRestore {};
             class previewResume {};
+            class resumePlan {};
+            class switching {};
             class previewEnsure {};
             class previewTick {};
             class lastSession {};
@@ -620,6 +632,7 @@ class CfgFunctions {
             class fragSweep {};
             class myName {};
             class resumeStore {};
+            class resumeAt {};
             class identityAttach {};
             class pump {};
             class clientId {};
@@ -701,6 +714,8 @@ class CfgFunctions {
             class atLocalCopy {};
             class atMfile {};
             class atMission {};
+            class atMove {};
+            class atRestore {};
             class atPos {};
             class atPreview {};
             class atPrivate {};
@@ -735,6 +750,9 @@ class Cfg3DEN {
             // a preview replaces. Both paths are idempotent.
             onMissionPreview = "['configStart'] call EEM_fnc_previewSave;";
             onMissionPreviewEnd = "['configEnd'] spawn EEM_fnc_previewEnsure;";
+            // File > New on the terrain Eden is already on empties the mission namespace without
+            // running init again: EEM's own switch to another session continues from here.
+            onMissionNew = "['missionNew'] spawn EEM_fnc_previewEnsure;";
         };
     };
 };
@@ -3104,7 +3122,7 @@ class display3DEN {
                             x = "3.5 * (pixelW * pixelGrid * 0.50)";
                             y = "160 * (pixelH * pixelGrid * 0.50)";
                             w = "114.5 * (pixelW * pixelGrid * 0.50)";
-                            h = "16 * (pixelH * pixelGrid * 0.50)";
+                            h = "12 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3.96 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                             colorBackground[] = {0.078, 0.078, 0.078, 0.9};
                             colorText[] = {0.788, 0.788, 0.788, 1};
@@ -3120,7 +3138,7 @@ class display3DEN {
                             tooltip = "$STR_EEM_eden_EEM_SaveRestore_tip";
                             action = "['restoreSel'] call EEM_fnc_dockAct;";
                             x = "3.5 * (pixelW * pixelGrid * 0.50)";
-                            y = "177 * (pixelH * pixelGrid * 0.50)";
+                            y = "173 * (pixelH * pixelGrid * 0.50)";
                             w = "56.75 * (pixelW * pixelGrid * 0.50)";
                             h = "6.5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "4.32 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
@@ -3138,8 +3156,37 @@ class display3DEN {
                             tooltip = "$STR_EEM_eden_EEM_SavePreview_tip";
                             action = "['previewSel'] call EEM_fnc_dockAct;";
                             x = "61.25 * (pixelW * pixelGrid * 0.50)";
-                            y = "177 * (pixelH * pixelGrid * 0.50)";
+                            y = "173 * (pixelH * pixelGrid * 0.50)";
                             w = "56.75 * (pixelW * pixelGrid * 0.50)";
+                            h = "6.5 * (pixelH * pixelGrid * 0.50)";
+                            sizeEx = "4.32 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            colorBackground[] = {0.165, 0.165, 0.165, 1};
+                            colorBackgroundActive[] = {0.227, 0.227, 0.227, 1};
+                            colorBackgroundFocused[] = {0.227, 0.227, 0.227, 1};
+                            colorFocused[] = {0.227, 0.227, 0.227, 1};
+                            colorBackgroundDisabled[] = {0.106, 0.106, 0.106, 1};
+                            colorText[] = {0.933, 0.933, 0.933, 1};
+                            colorDisabled[] = {0.431, 0.431, 0.431, 1};
+                        };
+                        class EEM_SaveNoRight : ctrlStatic {
+                            idc = 314341;
+                            text = "";
+                            x = "3.5 * (pixelW * pixelGrid * 0.50)";
+                            y = "180.5 * (pixelH * pixelGrid * 0.50)";
+                            w = "114.5 * (pixelW * pixelGrid * 0.50)";
+                            h = "5 * (pixelH * pixelGrid * 0.50)";
+                            style = "0x10 + 0x200";
+                            sizeEx = "3.96 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
+                            colorText[] = {0.608, 0.608, 0.608, 1};
+                        };
+                        class EEM_SaveEditors : ctrlButton {
+                            idc = 314340;
+                            text = "";
+                            tooltip = "$STR_EEM_eden_EEM_SaveEditors_tip";
+                            action = "['restoreEditors'] call EEM_fnc_dockAct;";
+                            x = "3.5 * (pixelW * pixelGrid * 0.50)";
+                            y = "186.5 * (pixelH * pixelGrid * 0.50)";
+                            w = "114.5 * (pixelW * pixelGrid * 0.50)";
                             h = "6.5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "4.32 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
                             colorBackground[] = {0.165, 0.165, 0.165, 1};
@@ -3156,7 +3203,7 @@ class display3DEN {
                             tooltip = "$STR_EEM_eden_EEM_SaveRefresh_tip";
                             action = "['versionsRefresh'] call EEM_fnc_dockAct;";
                             x = "3.5 * (pixelW * pixelGrid * 0.50)";
-                            y = "184.5 * (pixelH * pixelGrid * 0.50)";
+                            y = "194 * (pixelH * pixelGrid * 0.50)";
                             w = "56.75 * (pixelW * pixelGrid * 0.50)";
                             h = "6.5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "4.32 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
@@ -3174,7 +3221,7 @@ class display3DEN {
                             tooltip = "$STR_EEM_eden_EEM_SaveAuto_tip";
                             action = "['autoCycle'] call EEM_fnc_dockAct;";
                             x = "61.25 * (pixelW * pixelGrid * 0.50)";
-                            y = "184.5 * (pixelH * pixelGrid * 0.50)";
+                            y = "194 * (pixelH * pixelGrid * 0.50)";
                             w = "56.75 * (pixelW * pixelGrid * 0.50)";
                             h = "6.5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "4.32 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
@@ -3192,7 +3239,7 @@ class display3DEN {
                             tooltip = "$STR_EEM_eden_EEM_SecSafety_tip";
                             action = "['cardToggle', 'safety'] call EEM_fnc_dockAct;";
                             x = "2 * (pixelW * pixelGrid * 0.50)";
-                            y = "193.5 * (pixelH * pixelGrid * 0.50)";
+                            y = "203 * (pixelH * pixelGrid * 0.50)";
                             w = "116 * (pixelW * pixelGrid * 0.50)";
                             h = "6.5 * (pixelH * pixelGrid * 0.50)";
                             style = 0;
@@ -3209,7 +3256,7 @@ class display3DEN {
                             idc = 314071;
                             text = "";
                             x = "3.5 * (pixelW * pixelGrid * 0.50)";
-                            y = "200 * (pixelH * pixelGrid * 0.50)";
+                            y = "209.5 * (pixelH * pixelGrid * 0.50)";
                             w = "114.5 * (pixelW * pixelGrid * 0.50)";
                             h = "4.5 * (pixelH * pixelGrid * 0.50)";
                             style = 0;
@@ -3219,7 +3266,7 @@ class display3DEN {
                         class EEM_SafetyLb : ctrlListbox {
                             idc = 314072;
                             x = "3.5 * (pixelW * pixelGrid * 0.50)";
-                            y = "205 * (pixelH * pixelGrid * 0.50)";
+                            y = "214.5 * (pixelH * pixelGrid * 0.50)";
                             w = "114.5 * (pixelW * pixelGrid * 0.50)";
                             h = "12 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3.96 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
@@ -3237,7 +3284,7 @@ class display3DEN {
                             tooltip = "$STR_EEM_eden_EEM_SafetyRestore_tip";
                             action = "['safetySel'] call EEM_fnc_dockAct;";
                             x = "3.5 * (pixelW * pixelGrid * 0.50)";
-                            y = "218 * (pixelH * pixelGrid * 0.50)";
+                            y = "227.5 * (pixelH * pixelGrid * 0.50)";
                             w = "56.75 * (pixelW * pixelGrid * 0.50)";
                             h = "6.5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "4.32 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
@@ -3255,7 +3302,7 @@ class display3DEN {
                             tooltip = "$STR_EEM_eden_EEM_SafetyKeep_tip";
                             action = "['safetyKeep'] call EEM_fnc_dockAct;";
                             x = "61.25 * (pixelW * pixelGrid * 0.50)";
-                            y = "218 * (pixelH * pixelGrid * 0.50)";
+                            y = "227.5 * (pixelH * pixelGrid * 0.50)";
                             w = "56.75 * (pixelW * pixelGrid * 0.50)";
                             h = "6.5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "4.32 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
@@ -3273,7 +3320,7 @@ class display3DEN {
                             tooltip = "$STR_EEM_eden_EEM_SecAll_tip";
                             action = "['cardToggle', 'branches'] call EEM_fnc_dockAct;";
                             x = "2 * (pixelW * pixelGrid * 0.50)";
-                            y = "227 * (pixelH * pixelGrid * 0.50)";
+                            y = "236.5 * (pixelH * pixelGrid * 0.50)";
                             w = "116 * (pixelW * pixelGrid * 0.50)";
                             h = "6.5 * (pixelH * pixelGrid * 0.50)";
                             style = 0;
@@ -3290,7 +3337,7 @@ class display3DEN {
                             idc = 313893;
                             text = "";
                             x = "3.5 * (pixelW * pixelGrid * 0.50)";
-                            y = "233.5 * (pixelH * pixelGrid * 0.50)";
+                            y = "243 * (pixelH * pixelGrid * 0.50)";
                             w = "114.5 * (pixelW * pixelGrid * 0.50)";
                             h = "4.5 * (pixelH * pixelGrid * 0.50)";
                             style = 0;
@@ -3303,7 +3350,7 @@ class display3DEN {
                             tooltip = "$STR_EEM_eden_EEM_BrMine_tip";
                             action = "['mine'] call EEM_fnc_dockAct;";
                             x = "3.5 * (pixelW * pixelGrid * 0.50)";
-                            y = "238.5 * (pixelH * pixelGrid * 0.50)";
+                            y = "248 * (pixelH * pixelGrid * 0.50)";
                             w = "56.75 * (pixelW * pixelGrid * 0.50)";
                             h = "6.5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "4.32 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
@@ -3321,7 +3368,7 @@ class display3DEN {
                             tooltip = "$STR_EEM_eden_EEM_BrMerge_tip";
                             action = "['mergeMine'] call EEM_fnc_dockAct;";
                             x = "61.25 * (pixelW * pixelGrid * 0.50)";
-                            y = "238.5 * (pixelH * pixelGrid * 0.50)";
+                            y = "248 * (pixelH * pixelGrid * 0.50)";
                             w = "56.75 * (pixelW * pixelGrid * 0.50)";
                             h = "6.5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "4.32 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
@@ -3336,7 +3383,7 @@ class display3DEN {
                         class EEM_BrLb : ctrlListbox {
                             idc = 313898;
                             x = "3.5 * (pixelW * pixelGrid * 0.50)";
-                            y = "246 * (pixelH * pixelGrid * 0.50)";
+                            y = "255.5 * (pixelH * pixelGrid * 0.50)";
                             w = "114.5 * (pixelW * pixelGrid * 0.50)";
                             h = "14 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "3.96 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
@@ -3354,7 +3401,7 @@ class display3DEN {
                             tooltip = "$STR_EEM_eden_EEM_BrSwitch_tip";
                             action = "['branchSwitch'] call EEM_fnc_dockAct;";
                             x = "3.5 * (pixelW * pixelGrid * 0.50)";
-                            y = "261 * (pixelH * pixelGrid * 0.50)";
+                            y = "270.5 * (pixelH * pixelGrid * 0.50)";
                             w = "56.75 * (pixelW * pixelGrid * 0.50)";
                             h = "6.5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "4.32 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
@@ -3372,7 +3419,7 @@ class display3DEN {
                             tooltip = "$STR_EEM_eden_EEM_BrNew_tip";
                             action = "['branchNew'] call EEM_fnc_dockAct;";
                             x = "61.25 * (pixelW * pixelGrid * 0.50)";
-                            y = "261 * (pixelH * pixelGrid * 0.50)";
+                            y = "270.5 * (pixelH * pixelGrid * 0.50)";
                             w = "56.75 * (pixelW * pixelGrid * 0.50)";
                             h = "6.5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "4.32 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
@@ -3390,7 +3437,7 @@ class display3DEN {
                             tooltip = "$STR_EEM_eden_EEM_BrMergeInto_tip";
                             action = "['branchMergeInto'] call EEM_fnc_dockAct;";
                             x = "3.5 * (pixelW * pixelGrid * 0.50)";
-                            y = "268.5 * (pixelH * pixelGrid * 0.50)";
+                            y = "278 * (pixelH * pixelGrid * 0.50)";
                             w = "56.75 * (pixelW * pixelGrid * 0.50)";
                             h = "6.5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "4.32 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
@@ -3408,7 +3455,7 @@ class display3DEN {
                             tooltip = "$STR_EEM_eden_EEM_BrDelete_tip";
                             action = "['branchDelete'] call EEM_fnc_dockAct;";
                             x = "61.25 * (pixelW * pixelGrid * 0.50)";
-                            y = "268.5 * (pixelH * pixelGrid * 0.50)";
+                            y = "278 * (pixelH * pixelGrid * 0.50)";
                             w = "56.75 * (pixelW * pixelGrid * 0.50)";
                             h = "6.5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "4.32 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
@@ -3426,7 +3473,7 @@ class display3DEN {
                             tooltip = "$STR_EEM_eden_EEM_SecMission_tip";
                             action = "['cardToggle', 'mission'] call EEM_fnc_dockAct;";
                             x = "2 * (pixelW * pixelGrid * 0.50)";
-                            y = "277.5 * (pixelH * pixelGrid * 0.50)";
+                            y = "287 * (pixelH * pixelGrid * 0.50)";
                             w = "116 * (pixelW * pixelGrid * 0.50)";
                             h = "6.5 * (pixelH * pixelGrid * 0.50)";
                             style = 0;
@@ -3443,7 +3490,7 @@ class display3DEN {
                             idc = 313978;
                             text = "";
                             x = "3.5 * (pixelW * pixelGrid * 0.50)";
-                            y = "284 * (pixelH * pixelGrid * 0.50)";
+                            y = "293.5 * (pixelH * pixelGrid * 0.50)";
                             w = "114.5 * (pixelW * pixelGrid * 0.50)";
                             h = "4.5 * (pixelH * pixelGrid * 0.50)";
                             style = 0;
@@ -3456,7 +3503,7 @@ class display3DEN {
                             tooltip = "$STR_EEM_eden_EEM_MfOurs_tip";
                             action = "['mfOurs'] call EEM_fnc_dockAct;";
                             x = "3.5 * (pixelW * pixelGrid * 0.50)";
-                            y = "289 * (pixelH * pixelGrid * 0.50)";
+                            y = "298.5 * (pixelH * pixelGrid * 0.50)";
                             w = "37.5 * (pixelW * pixelGrid * 0.50)";
                             h = "6.5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "4.32 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
@@ -3474,7 +3521,7 @@ class display3DEN {
                             tooltip = "$STR_EEM_eden_EEM_MfTheirs_tip";
                             action = "['mfTheirs'] call EEM_fnc_dockAct;";
                             x = "42 * (pixelW * pixelGrid * 0.50)";
-                            y = "289 * (pixelH * pixelGrid * 0.50)";
+                            y = "298.5 * (pixelH * pixelGrid * 0.50)";
                             w = "37.5 * (pixelW * pixelGrid * 0.50)";
                             h = "6.5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "4.32 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
@@ -3492,7 +3539,7 @@ class display3DEN {
                             tooltip = "$STR_EEM_eden_EEM_MfBoth_tip";
                             action = "['mfBoth'] call EEM_fnc_dockAct;";
                             x = "80.5 * (pixelW * pixelGrid * 0.50)";
-                            y = "289 * (pixelH * pixelGrid * 0.50)";
+                            y = "298.5 * (pixelH * pixelGrid * 0.50)";
                             w = "37.5 * (pixelW * pixelGrid * 0.50)";
                             h = "6.5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "4.32 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
@@ -3508,7 +3555,7 @@ class display3DEN {
                             idc = 314115;
                             text = "$STR_EEM_eden_EEM_MfBring";
                             x = "3.5 * (pixelW * pixelGrid * 0.50)";
-                            y = "296.5 * (pixelH * pixelGrid * 0.50)";
+                            y = "306 * (pixelH * pixelGrid * 0.50)";
                             w = "114.5 * (pixelW * pixelGrid * 0.50)";
                             h = "14 * (pixelH * pixelGrid * 0.50)";
                             style = "0x10 + 0x200";
@@ -3521,7 +3568,7 @@ class display3DEN {
                             tooltip = "$STR_EEM_eden_EEM_MfUse_tip";
                             action = "['missionShare'] call EEM_fnc_dockAct;";
                             x = "3.5 * (pixelW * pixelGrid * 0.50)";
-                            y = "311.5 * (pixelH * pixelGrid * 0.50)";
+                            y = "321 * (pixelH * pixelGrid * 0.50)";
                             w = "114.5 * (pixelW * pixelGrid * 0.50)";
                             h = "6.5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "4.32 * (1 / (getResolution select 3)) * pixelGrid * 0.5";
@@ -3539,7 +3586,7 @@ class display3DEN {
                             tooltip = "$STR_EEM_eden_EEM_MfToggle_tip";
                             action = "['mfToggle'] call EEM_fnc_dockAct;";
                             x = "3.5 * (pixelW * pixelGrid * 0.50)";
-                            y = "319 * (pixelH * pixelGrid * 0.50)";
+                            y = "328.5 * (pixelH * pixelGrid * 0.50)";
                             w = "114.5 * (pixelW * pixelGrid * 0.50)";
                             h = "6.5 * (pixelH * pixelGrid * 0.50)";
                             sizeEx = "4.32 * (1 / (getResolution select 3)) * pixelGrid * 0.5";

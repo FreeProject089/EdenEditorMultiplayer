@@ -253,6 +253,17 @@ impl Core {
                     // they hold) stay off everyone else's disk. An editor's copy that takes the
                     // session over therefore opens with no list and no bans: the host sets them
                     // again, rather than every editor carrying them around.
+                    if let Some(Value::Arr(bs)) = o.get_mut("bans") {
+                        for b in bs.iter_mut().filter_map(|b| b.as_obj_mut()) {
+                            // What a ban remembers for this server alone: the code it retired, and
+                            // which of the server's accounts made it.
+                            b.remove("code");
+                            b.remove("byAccount");
+                            if matches!(b.get("byRole").and_then(|r| r.as_str()), Some("moderator" | "server-admin")) {
+                                b.remove("byName");
+                            }
+                        }
+                    }
                     if !privileged {
                         o.remove("allow");
                         o.remove("bans");

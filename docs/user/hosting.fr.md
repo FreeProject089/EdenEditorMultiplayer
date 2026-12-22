@@ -60,6 +60,8 @@ L'appli télécharge et vérifie `cloudflared` la première fois ; le panneau Ed
 - Dans Eden : **Héberger une session**, **Un autre serveur**, **Adresse du serveur…**, puis **Lancer la session**.
 - Dans l'appli : **Réglages**, **Réseau**, **Serveur partagé**, puis choisissez **Serveur partagé** comme **Réseau** dans **Jouer**.
 
+Collez l'adresse comme vous l'avez : `wss://nom`, `https://nom/` et `https://nom/v1/health` sont le même serveur. Dans Eden vous la tapez une seule fois : la carte du serveur, la liste publique, rejoindre et héberger utilisent tous le serveur où vous êtes connecté, et choisir une adresse s'y connecte.
+
 <a id="password"></a>
 
 ## Ma session doit-elle avoir un mot de passe ?

@@ -64,7 +64,18 @@ impl Core {
             p.track_answer = track;
             p.answered = false;
         }
-        self.handle_inner(pid, msg);
+        let spender = self.peers.get(&pid).filter(|_| FOLD_KINDS.contains(&kind.as_str())).and_then(|p| Some(format!("{}|{}", p.session_id.as_ref()?, p.client_id.as_ref()?)));
+        // A game told to reload asks for the state right after the work that made it reload.
+        let budget = if kind == "snapshot.request" { FOLD_BUDGET_MS * 2.0 } else { FOLD_BUDGET_MS };
+        if spender.as_ref().map(|k| self.fold_refused(k, budget)).unwrap_or(false) {
+            self.fail(pid, "rate-limited", &format!("{}: this session is large and you asked for it many times; wait a few seconds", kind));
+        } else {
+            let t0 = std::time::Instant::now();
+            self.handle_inner(pid, msg);
+            if let Some(k) = spender {
+                self.fold_charge(k, t0.elapsed().as_secs_f64() * 1000.0);
+            }
+        }
         let answered = match self.peers.get_mut(&pid) {
             Some(p) => {
                 p.req_id = None;
@@ -255,7 +266,7 @@ impl Core {
             "snapshot.create" => {
                 let Some((sid, me)) = self.scoped(pid, &msg) else { return };
                 if !can_do(self.sess(&sid).unwrap(), Some(&me), "save") {
-                    self.fail(pid, "op-denied", "save");
+                    self.send(pid, err_denied("save", "save"));
                     return;
                 }
                 let label = match msg.get("label").as_str() {
@@ -401,6 +412,12 @@ impl Core {
                 }
             };
             if hidden {
+                // Somebody kicked out of it knows it exists: told why, when a person's secret or
+                // their address says it is them (a client id is public, it would tell anyone).
+                let person = self.person_by_secret(msg.get("idToken").as_str());
+                if let Some(b) = self.sess(&sid_in).and_then(|s| s.ban_on_join("", &addr, &person, false, false, now_ms())).cloned() {
+                    return self.refuse_banned(pid, &sid_in, &client_id, &addr, &b);
+                }
                 self.code_limiter.fail(&addr);
                 self.fail(pid, "unknown-session", crate::server::NO_SUCH_SESSION);
                 return;
@@ -409,6 +426,13 @@ impl Core {
         let chk = check_join(&self.sessions, msg, Some(self.o.max_players_cap as f64));
         let (is_new, sid, mods, missing, detached) = match chk {
             JoinCheck::Fail { code, detail, missing, world, required_mods, terrain } => {
+                // The code their own kick retired: not a guess, and the answer says what happened.
+                if code == "bad-code" && !admin_ok {
+                    let person = self.person_by_secret(msg.get("idToken").as_str());
+                    if let Some((bsid, b)) = self.ban_by_old_code(&code_in, &client_id, if local { "" } else { &addr }, &person) {
+                        return self.refuse_banned(pid, &bsid, &client_id, &addr, &b);
+                    }
+                }
                 // A terrain refusal is followed by a detached re-join with the same credentials, so the
                 // one-shot ticket spent on it is given back: same password, a fresh 15 minutes.
                 if code == "world-mismatch" && ticket_shape(&ticket_in) {
@@ -435,7 +459,8 @@ impl Core {
                     e.set("terrain", t);
                 }
                 self.reply(pid, e);
-                let target = if !code_in.is_empty() { self.sessions.id_by_code(&code_in).unwrap_or(code_in.clone()) } else { sid_in.clone() };
+                // An unknown code is not written down: it may be one letter off a real one.
+                let target = if !code_in.is_empty() { self.sessions.id_by_code(&code_in).unwrap_or_default() } else { sid_in.clone() };
                 self.log_event("join-denied", &format!("{} ({})", code, detail), &target, &client_id);
                 return;
             }
@@ -494,12 +519,8 @@ impl Core {
             // address changes, but the secret stays with the player.
             let person = self.person_by_secret(msg.get("idToken").as_str());
             // And by the person this slot proved before, secret or not this time.
-            let slot_person = sess.clients.get(&client_id).map(|c| c.person.clone()).unwrap_or_default();
-            if let Some(b) = sess.ban_for(&client_id, ban_addr, now_ms()).or_else(|| sess.ban_for_person(&person, now_ms())).or_else(|| sess.ban_for_person(&slot_person, now_ms())) {
-                let detail = format!("you were removed from this session; the host or an admin can let you back (the ban ends in {} min)", ((b.until - now_ms()) / 60000.0).ceil().max(1.0));
-                self.log_event("join-denied", "banned", &sid, &client_id);
-                self.fail(pid, "banned", &detail);
-                return;
+            if let Some(b) = sess.ban_on_join(&client_id, ban_addr, &person, self.owns_client_id(&person, &client_id), rejoin, now_ms()).cloned() {
+                return self.refuse_banned(pid, &sid, &client_id, &addr, &b);
             }
         }
         if is_create && !sess.clients.is_empty() && !sess.clients.contains(&client_id) {
@@ -682,6 +703,7 @@ impl Core {
             None => prev.as_ref().and_then(|p| p.world.clone()).unwrap_or_default(),
         });
         rec.detached = !is_create && !is_new && detached == Some(true);
+        rec.old_content = rec.detached && prev.as_ref().map(|p| p.old_content).unwrap_or(false);
         rec.join_seq = prev.as_ref().and_then(|p| p.join_seq);
         let same_hash = prev.as_ref().map(|p| p.token_hash == token_hash).unwrap_or(false);
         rec.token_epoch = if same_hash { Some(prev.as_ref().and_then(|p| p.token_epoch).unwrap_or(1)) } else { None };
@@ -740,7 +762,13 @@ impl Core {
                 }
             }
         }
-        let since = int_of(msg.get("since")).unwrap_or(0);
+        let mut since = int_of(msg.get("since")).unwrap_or(0);
+        // Away while the content was replaced: their revision means nothing in the new history. No
+        // tail then, the whole mission as a restore (after the state, below).
+        let reload = since > 0 && prev.as_ref().map(|p| p.old_content).unwrap_or(false) && !self.sess(&sid).unwrap().clients.get(&client_id).map(|c| c.detached).unwrap_or(false);
+        if reload {
+            since = self.sess(&sid).unwrap().revision;
+        }
         {
             let s = self.sess_mut(&sid).unwrap();
             if s.snapshot.is_none() && !s.ops.is_empty() {
@@ -784,11 +812,21 @@ impl Core {
             let st = self.extended_session_state(&sid, &client_id, ops, missing, Some(&resume_token));
             self.send(pid, st);
         }
+        if reload {
+            self.send_whole_mission(&sid, vec![pid], MAIN);
+        }
         self.mf_send_manifest(&sid, pid);
         self.broadcast_lobby(&sid);
         if !self.sess(&sid).unwrap().presence.is_empty() {
             self.broadcast_presence(&sid);
         }
+    }
+
+    fn refuse_banned(&mut self, pid: u64, sid: &str, cid: &str, addr: &str, b: &crate::session::Ban) {
+        self.log_banned(sid, cid, addr, b);
+        let mut f = obj("error").with("code", "banned");
+        f.assign(&b.refusal(now_ms()));
+        self.reply(pid, f);
     }
 
     fn on_session_list(&mut self, pid: u64, msg: &Value) {
@@ -1047,8 +1085,13 @@ impl Core {
         let need = op_permission(&t);
         if !can_do(s, Some(&me), need) || (t == "undo.inverse" && !can_do(s, Some(&me), "edit")) {
             let role = role_of(s, Some(&me)).unwrap_or("undefined").to_string();
-            self.fail(pid, "op-denied", &format!("role {} lacks {}", role, need));
-            self.log_event("op-denied", &format!("{} for {}", need, role), &sid, &me);
+            let mut f = err_denied(need, &format!("role {} lacks {}", role, need));
+            for k in ["operationId", "entityId"] {
+                if let Some(v) = op.get_opt(k).filter(|v| v.is_str()) {
+                    f.set(k, v.clone());
+                }
+            }
+            self.send(pid, f);
             return;
         }
         if let Some(e) = validate_op(&op) {
@@ -1070,7 +1113,6 @@ impl Core {
             };
             if !ok {
                 self.fail(pid, "op-denied", "undo may only invert your own op");
-                self.log_event("op-denied", "undo of a foreign or unknown op", &sid, &me);
                 return;
             }
         }
@@ -1204,7 +1246,7 @@ impl Core {
         }
         let s = self.sess(&sid).unwrap();
         if !can_do(s, Some(&me), "edit") {
-            return self.fail(pid, "op-denied", "branching needs edit");
+            return self.send(pid, err_denied("edit", "branching needs edit"));
         }
         if !gitops::valid_branch_name(msg.get("name")) {
             return self.fail(pid, "bad-branch-name", &json::js_string_or_empty(msg.get("name")));
@@ -1558,16 +1600,8 @@ impl Core {
             return;
         }
         let replay = gitops::revert_ops(&ours, &mr.state);
-        let mut applied = Vec::new();
-        self.sess_mut(&sid).unwrap().code_stripped = 0;
-        for mut op in replay {
-            op.set("sessionId", sid.as_str());
-            op.set("branch", into_name.as_str());
-            op.set("clientId", me.as_str());
-            if let Submit::Applied(o) = self.submit_logged(&sid, &op, true) {
-                applied.push(o);
-            }
-        }
+        let applied = self.submit_synth(&sid, &me, &into_name, replay);
+        self.project_after_ops(&sid);
         let mut file_conflicts: Vec<Value> = Vec::new();
         let mut file_skipped: Vec<Value> = Vec::new();
         if self.mf_loaded(&sid) && self.mf_of(&sid).tables.contains(&from_name) {
@@ -1616,15 +1650,7 @@ impl Core {
         }
         self.log_event("branch-merge", &format!("{} -> {}: {} op(s), {} conflict(s)", from_name, into_name, applied.len(), mr.conflicts.len()), &sid, &me);
         // One frame per op would overflow members' queues on a large merge: they reload instead.
-        if applied.len() > gitops::MERGE_BROADCAST_MAX {
-            let f = Value::Obj(self.resync_frame(&sid).with("reason", "merge"));
-            self.broadcast_branch(&sid, &f, &into_name, None);
-        } else {
-            for o2 in &applied {
-                let f = self.op_frame(&sid, o2);
-                self.broadcast_branch(&sid, &f, &into_name, None);
-            }
-        }
+        self.send_applied(&sid, &applied, &into_name, "merge", None);
         let rev = self.sess(&sid).unwrap().revision;
         let f = Value::Obj(
             obj("branch.merged")
@@ -1674,7 +1700,7 @@ impl Core {
         let Some((sid, me)) = self.scoped(pid, msg) else { return };
         let s = self.sess(&sid).unwrap();
         if !can_do(s, Some(&me), "restore") {
-            return self.fail(pid, "op-denied", "revert needs the restore permission");
+            return self.send(pid, err_denied("restore", "revert needs the restore permission"));
         }
         let to = int_of(msg.get("to")).unwrap_or(0);
         if to < 0 || to > s.revision {
@@ -1685,16 +1711,8 @@ impl Core {
             return self.fail(pid, "resync-required", "revision predates retained history");
         };
         let ops = gitops::revert_ops(&head, &target);
-        let mut applied = Vec::new();
-        self.sess_mut(&sid).unwrap().code_stripped = 0;
-        for mut op in ops {
-            op.set("sessionId", sid.as_str());
-            op.set("branch", on.as_str());
-            op.set("clientId", me.as_str());
-            if let Submit::Applied(o) = self.submit_logged(&sid, &op, true) {
-                applied.push(o);
-            }
-        }
+        let applied = self.submit_synth(&sid, &me, &on, ops);
+        self.project_after_ops(&sid);
         let (mut fr, mut fs) = (0usize, 0usize);
         if self.mf_loaded(&sid) {
             let blobs = self.mf_blobs(&sid);
@@ -1721,16 +1739,17 @@ impl Core {
             .with("filesReverted", fr)
             .with("filesSkipped", fs);
         self.reply(pid, f);
-        for o2 in &applied {
-            let f = self.op_frame(&sid, o2);
-            self.broadcast_branch(&sid, &f, &on, None);
-        }
+        self.send_applied(&sid, &applied, &on, "revert", None);
     }
 
     fn on_snapshot_request(&mut self, pid: u64, msg: &Value) {
         let Some((sid, me)) = self.scoped(pid, msg) else { return };
         let on = self.branch_of_client(&sid, Some(&me));
-        let snap = if on == MAIN {
+        // The last saved version and the ops since, unless those are too many frames for the
+        // asker's queue (it was told to reload after a large restore): then the head, whole.
+        let s = self.sess(&sid).unwrap();
+        let behind = s.snapshot.as_ref().map(|sn| gitops::too_many_frames(&crate::operations::ops_after(s, snapshots::rev_field(sn), Some(MAIN)))).unwrap_or(false);
+        let snap = if on == MAIN && !behind {
             let s = self.sess_mut(&sid).unwrap();
             match s.snapshot.clone() {
                 Some(sn) => sn,
@@ -1744,7 +1763,7 @@ impl Core {
                     .with("sessionId", sid.as_str())
                     .with("revision", s.revision)
                     .with("createdAt", now_ms())
-                    .with("label", format!("branch:{}", on))
+                    .with("label", if on == MAIN { "head".to_string() } else { format!("branch:{}", on) })
                     .with("digest", digest_state(&st, None))
                     .with("state", st),
             )
@@ -1761,6 +1780,20 @@ impl Core {
         }
     }
 }
+
+/// Requests answered by folding whole states: a few dozen bytes in, up to a second of work under
+/// the state lock on a large mission. Each member has FOLD_BUDGET_MS of that work, given back at
+/// FOLD_REFILL of real time. A small mission costs microseconds and never meets it; without it, one
+/// viewer asking for `diff.get` in a loop took all of the server's time.
+pub const FOLD_KINDS: [&str; 11] = [
+    "diff.get", "snapshot.diff", "sync.verify", "snapshot.request", "snapshot.create", "snapshot.restore", "session.revert", "branch.create", "branch.switch",
+    "branch.merge", "commit.diff",
+];
+pub const FOLD_BUDGET_MS: f64 = 2000.0;
+pub const FOLD_REFILL: f64 = 0.2;
+/// Requests answered whatever they cost: one merge can take the whole budget on a slow PC, and
+/// the branch its author makes next is not a loop. Counted anew once the debt is paid back.
+pub const FOLD_FREE: u32 = 8;
 
 /// Messages that add to a session's stored data. Checked against the server's data cap and the
 /// session's history budget (Core::write_room); deletions are not in the list, so room can be

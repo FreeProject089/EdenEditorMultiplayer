@@ -154,7 +154,15 @@ impl Obj {
             if at < self.entries.len() {
                 work(self.entries.len() - at);
                 self.entries.insert(at, (k.to_string(), v));
-                self.rebuild();
+                match &mut self.index {
+                    // Moved in place: a rebuild clones every key, and a file whose ids are numbers
+                    // in descending order paid that on each op (8000 ids: 3 s).
+                    Some(m) => {
+                        m.values_mut().filter(|i| **i >= at).for_each(|i| *i += 1);
+                        m.insert(k.to_string(), at);
+                    }
+                    None => self.rebuild(),
+                }
                 return;
             }
         }
@@ -169,10 +177,19 @@ impl Obj {
         let i = self.pos(k)?;
         work(self.entries.len() - i);
         let (_, v) = self.entries.remove(i);
-        if self.index.is_some() {
-            self.rebuild();
+        if self.entries.len() < INDEX_AT {
+            self.index = None;
+        } else if let Some(m) = &mut self.index {
+            m.remove(k);
+            m.values_mut().filter(|x| **x > i).for_each(|x| *x -= 1);
         }
         Some(v)
+    }
+    /// `remove` for many keys at once, in one pass.
+    pub fn remove_all(&mut self, keys: &std::collections::HashSet<String>) {
+        work(self.entries.len());
+        self.entries.retain(|(k, _)| !keys.contains(k));
+        self.rebuild();
     }
     pub fn keys(&self) -> impl Iterator<Item = &String> {
         self.entries.iter().map(|(k, _)| k)

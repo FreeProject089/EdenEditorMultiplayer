@@ -208,6 +208,9 @@ pub const TRASH_KEY: &str = "trash|";
 pub struct HeldIndex {
     by_sid: HashMap<String, Vec<(String, f64)>>,
     by_person: HashMap<String, HashMap<String, f64>>,
+    /// The bans of every session, loaded or not, with the session's title: what the console's
+    /// People page and the retired codes are read from, without paging every session in.
+    bans: HashMap<String, (String, Vec<crate::session::Ban>)>,
 }
 
 impl HeldIndex {
@@ -230,8 +233,28 @@ impl HeldIndex {
         }
     }
 
+    /// A session's whole entry, from its loaded state or its stored meta.
+    pub fn take_in(&mut self, sid: &str, s: &crate::session::Session) {
+        self.set(sid, HeldIndex::of(s));
+        if !s.bans.is_empty() && !sid.starts_with(TRASH_KEY) {
+            self.bans.insert(sid.to_string(), (s.settings.title.clone(), s.bans.clone()));
+        }
+    }
+
+    /// One session's bans, as last indexed.
+    pub fn bans_in(&self, sid: &str) -> &[crate::session::Ban] {
+        self.bans.get(sid).map(|(_, b)| b.as_slice()).unwrap_or(&[])
+    }
+
+    /// Every live ban: (session id, title, ban), the newest first.
+    pub fn live_bans(&self, now: f64) -> Vec<(&str, &str, &crate::session::Ban)> {
+        let mut v: Vec<_> = self.bans.iter().flat_map(|(sid, (title, bs))| bs.iter().filter(|b| b.until > now).map(move |b| (sid.as_str(), title.as_str(), b))).collect();
+        v.sort_by(|a, b| b.2.at.total_cmp(&a.2.at));
+        v
+    }
+
     pub fn has(&self, sid: &str) -> bool {
-        self.by_sid.contains_key(sid)
+        self.by_sid.contains_key(sid) || self.bans.contains_key(sid)
     }
 
     pub fn drop_trash(&mut self) {
@@ -242,6 +265,7 @@ impl HeldIndex {
     }
 
     pub fn drop_sid(&mut self, sid: &str) {
+        self.bans.remove(sid);
         let Some(old) = self.by_sid.remove(sid) else { return };
         for (p, _) in old {
             if let Some(m) = self.by_person.get_mut(&p) {
@@ -282,12 +306,15 @@ impl Core {
         self.acct.people.iter().find(|p| crate::limits::hash_hit(&p.secret_hash, &h)).map(|p| p.id.clone()).unwrap_or_default()
     }
 
+    /// Whether this client id is on the record of the person whose secret was just shown.
+    pub fn owns_client_id(&self, person: &str, cid: &str) -> bool {
+        !person.is_empty() && !cid.is_empty() && self.acct.person(person).map(|p| p.client_ids.iter().any(|c| c == cid)).unwrap_or(false)
+    }
 
     /// The index entry of a session, from memory.
     pub fn held_refresh(&mut self, sid: &str) {
-        if let Some(s) = self.sess(sid) {
-            let e = HeldIndex::of(s);
-            self.held.set(sid, e);
+        if let Some(s) = self.sessions.get(sid) {
+            self.held.take_in(sid, s);
         }
     }
 
@@ -298,8 +325,7 @@ impl Core {
         let Some(m) = std::fs::read_to_string(self.file_log.meta_file_for(sid)).ok().and_then(|r| json::parse(&r).ok()) else { return };
         let mut s = crate::session::Session::new(sid);
         s.apply_meta(&m, None);
-        let e = HeldIndex::of(&s);
-        self.held.set(sid, e);
+        self.held.take_in(sid, &s);
     }
 
     /// Every stored session, at start, and every one in the trash.
@@ -800,7 +826,7 @@ mod tests {
         s.clients.set("cli_ann", r);
         s.settings.allow_list = true;
         let _ = s.allow.add("per_00000000000000a1", "Ann", "test", now);
-        let ban = |until: f64| crate::session::Ban { client_id: "cli_ann".into(), name: "Ann".into(), addr: String::new(), person: "per_00000000000000a1".into(), at: now - 1000.0, until, by: "t".into() };
+        let ban = |until: f64| crate::session::Ban { client_id: "cli_ann".into(), name: "Ann".into(), addr: String::new(), person: "per_00000000000000a1".into(), at: now - 1000.0, until, by: "t".into(), ..Default::default() };
         c.sessions.get_or_create("sess_ban").add_ban(ban(now + 60_000.0));
         assert!(!c.seated("sess_ban", "cli_ann", Some("tok_ann")), "a live ban ends the seat");
         let s = c.sessions.get_or_create("sess_ban");

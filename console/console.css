@@ -198,6 +198,9 @@ table.grid td.acts { text-align: right; white-space: nowrap; }
 table.grid td.acts .btn + .btn, table.grid td.acts .btn + select, table.grid td.acts select + .btn { margin-left: 6px; }
 table.grid td.acts select { min-height: 28px; font-size: 12px; }
 .row-sub { display: none; }
+/* The same line, at every width: no column says it. */
+.row-note { font-weight: 400; font-size: 13px; color: var(--ink-3); margin-top: 2px; white-space: normal; }
+.row-note .btn { margin-left: 6px; }
 .name-link { color: var(--ink); font-weight: 600; }
 .name-link:hover { color: var(--accent); text-decoration: none; }
 

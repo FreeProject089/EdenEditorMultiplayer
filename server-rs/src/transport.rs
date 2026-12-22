@@ -1535,4 +1535,19 @@ pub(crate) mod tests {
         let h = parse_head(b"POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\nContent-Length: 5").unwrap();
         assert_eq!(hget(&h.headers, "content-length"), Some("5"));
     }
+
+    /// One merge that takes the whole folding budget (a slow PC) must not have its author's next
+    /// request refused; the same cost asked for in a loop is.
+    #[test]
+    fn one_costly_request_does_not_refuse_the_next() {
+        use crate::handlers::{FOLD_BUDGET_MS, FOLD_FREE};
+        let mut c = test_core("fold");
+        c.fold_charge("s|a".into(), FOLD_BUDGET_MS * 10.0);
+        assert!(!c.fold_refused("s|a", FOLD_BUDGET_MS));
+        for _ in 1..FOLD_FREE {
+            c.fold_charge("s|a".into(), 2.0);
+        }
+        assert!(c.fold_refused("s|a", FOLD_BUDGET_MS), "a loop is bounded");
+        assert!(!c.fold_refused("s|b", FOLD_BUDGET_MS), "nobody else pays for it");
+    }
 }

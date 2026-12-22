@@ -314,19 +314,28 @@ permissions named in the table.
 | `session.close` | yes | no | no | no |
 | merge into `main` | yes | yes | no | no |
 
-- `lobby.settings { permissions: { edit?, undo?, save?, restore?, test?, lock? } }` sets them. Default: all `true` except `restore`.
+- `lobby.settings { permissions: { edit?, undo?, save?, restore?, test?, lock? } }` sets them. Default: all `true` (`restore` was `false` before 0.7.1; a session that never changed any permission follows the new default when it loads). `POST /admin/api/session/settings` takes `permissions` too, and `sessions` details return them.
 - `lobby.role { clientId, role: "host" }` (host only) hands the host role over. The old host becomes `admin`.
 - When the host leaves, the earliest connected admin is promoted, else the earliest member.
 - The panel's People tab sends `lobby.role` (editor or viewer) and `lobby.kick` (`fn_memberRole`, `fn_memberKick`).
 - A kick (0.7.0), from `lobby.kick` or `POST /admin/api/kick`: the kicked sockets get `kicked` and are closed, the
-  session gets a new join code (the old one answers `bad-code`), and the kicked member is kept out for 24 hours, by
-  its client id and, when it came from another machine, by its address (a loopback or unnamed tunnel address is
-  shared by everyone behind it, so it is not banned). The client id is the client's own choice, so the address is
-  what really holds. The people still in learn the new code from the `lobby.state` that follows. A member who simply
-  leaves changes nothing.
+  session gets a new join code (the old one answers `bad-code`, and `banned` to the kicked member), and the kicked
+  member is kept out for 24 hours, by its client id, by the person it proved and, when it came from another machine,
+  by its address (a loopback or unnamed tunnel address is shared by everyone behind it, so it is not banned). The
+  client id is the client's own choice, so the person and the address are what really hold. The people still in learn
+  the new code from the `lobby.state` that follows. A member who simply leaves changes nothing.
+- A kick ends every slot of the person, and the rights are judged on all of them (0.7.1): one that would reach the
+  host, a session admin (when an admin asks) or the one who asks, by another of their slots, is `lobby-denied` with the
+  reason in `detail`.
+- An address ban does not reach the members who share the address (0.7.1): a join with its slot's resume token, or as
+  the proven person of a slot in the session, passes. When the host or a session admin is connected from the kicked
+  member's address, the ban does not name the address at all. A ban earned under somebody else's client id does not
+  hold that id's owner, who joins with their `idToken`.
 - `lobby.unban { clientId }` (host or admin) lifts a ban; so does `POST /admin/api/unban { sessionId, clientId }`
-  (admin token). The bans are saved with the session (`bans` in `session.json`).
+  ([the console's rules](server.md#who-can-do-what)). It lifts every ban of that person in the session, and takes their address off anybody
+  else's. The bans are saved with the session (`bans` in `session.json`).
 - Errors: `role-denied`, `bad-role`, `unknown-client`, `lobby-denied`, `op-denied`.
+- `op-denied` carries `permission` (0.7.1): the missing right, one of the names above. When it refuses an op it also carries that op's `operationId` and `entityId`. `detail` is for logs.
 
 `lobby.update { ready?, name?, color? }` broadcasts `lobby.state { sessionId, hostId, settings, maxPlayers,
 clients[{ clientId, name, role, ready, connected, lastSeen }], testProposal?, code, bans? }`. It never carries
@@ -410,7 +419,9 @@ record per person ([The server](server.md#who-is-who)), and the secret it gives 
   before and changes nothing in the record. A resume token proves the slot, not the person.
 
 What the game sends and keeps: on every `session.join`, `idToken` set to the secret it holds for that server address,
-or `""` when it holds none; the `idToken` of an `identity.state`, kept per server address (it is never sent again). The
+or `""` when it holds none. Since 0.7.1 it asks from the first join to an address it never met (an older server ignores
+the field), so a player is protected from their first visit; a server that answers without `identity` is not asked
+again in that run of the game. It keeps the `idToken` of an `identity.state`, kept per server address (it is never sent again). The
 `clientId` may change per run.
 
 The host and the session's admins get, in `lobby.state`, a `people` field: `{ <clientId>: { status: new|known|verified|unverified, firstSeen?, visits?, names? } }`
@@ -472,7 +483,7 @@ Members already in are never removed when a gate closes. Refusals, as an `error`
 | `allow-full` | the invite is good but its list already holds 500 people |
 | `rate-limited` | the invite is good, but this address made 20 new people this minute (try again in a minute); also after too many wrong invites, which count as wrong codes |
 | `people-full` | the invite is good, but the server's record of people is at its ceiling (20000 people, listed ones included); its owner makes room in the console (People). Below that an invite join always gets a person, and never erases a kept, listed, noted or banned one |
-| `banned` | a kick keeps out the client id, the address, and the person the kicked member had proven: a new client id with the same `idToken` is still out, and so is every other slot that person proved (a kick ends them all, connected or not, and their resume tokens with them) |
+| `banned` | a kick keeps out the client id, the address, and the person the kicked member had proven: a new client id with the same `idToken` is still out, and so is every other slot that person proved (a kick ends them all, connected or not, and their resume tokens with them). Besides `detail`, the frame and the `/v1/join` answer carry (0.7.1) `until` (epoch ms), `leftMs` (what is left, no clock to agree on) and `byRole` (`host`, `admin`, `owner`, `server-admin` or `moderator`; absent when not recorded), for a client that says it in the player's language |
 
 ```json
 {"v":1,"kind":"error","code":"not-listed","detail":"this session lets in listed people only; ask its host for an invite"}
@@ -744,6 +755,7 @@ bounds as a normal create.
 | HTTP body | 256 KiB | `413` |
 | One op (JSON text, `MAX_OP_JSON`) | 96 KiB | `op-too-large` |
 | Messages per connection | 200/s, burst 1500 | `rate-limited`, then close |
+| Heavy requests per member (0.7.1: `diff.get`, `snapshot.diff`, `sync.verify`, `snapshot.request`, `snapshot.create`, `snapshot.restore`, `session.revert`, `branch.create`, `branch.switch`, `branch.merge`, `commit.diff`) | 2 s of server work, 4 s for `snapshot.request`, given back at 0.2 s per second; the first 8 are always answered | `error { code: "rate-limited" }`, the detail starts with the kind; ask again a few seconds later |
 | Bytes per connection (0.7.0; uploads not counted) | 1 MiB/s, burst 16 MiB (`EEM_BYTES_PER_SEC_KB`, `EEM_BYTES_BURST_MB`) | an op: `op.rejected { code: "rate-limited" }`; anything else: `error { code: "rate-limited" }`; a socket that keeps sending is closed (`1008`) |
 | History one session keeps (0.7.0) | 64 MiB of ops, and at most 200000 ops (`EEM_MAX_SESSION_MB`) | `storage-full` on every write (an op: `op.rejected { code: "storage-full" }`) |
 | Sessions per server | 1000 (`--max-sessions`, `EEM_MAX_SESSIONS`) | `server-full` |
@@ -797,7 +809,7 @@ With the `sync.*` and `snapshot.*` kinds. Behaviour (when a client heals, what a
 | `sync.verify { revision, digest, attrs? }` | `sync.ok { revision }` or `sync.mismatch { revision, expected }` |
 | `sync.digests { revision?, offset?, limit?, attrs? }` | `sync.digests.page { revision, offset, total, entries: [{ id, d }], done, links, linksTotal }` |
 | `sync.digests { part: "links", revision?, offset?, limit? }` | `sync.digests.page { revision, part: "links", offset, total, links, entries: [[type, from, to]], done }` |
-| `sync.entities { revision?, ids }` | `sync.entities.page { revision, entities, absent }` |
+| `sync.entities { revision?, ids }` | `sync.entities.page { revision, entities, absent }`; from 0.7.1 an entity also carries `group`, `wpIndex`, `mod` and `scale` when it has them (a waypoint cannot be created without its `group`) |
 | `sync.full` | `sync.full.state { revision, branch, state: { entities, connections, mission } }` |
 
 - `snapshot.state.revision` is the revision of the payload. Apply it, then the `op.broadcast` tail.
@@ -809,7 +821,8 @@ With the `sync.*` and `snapshot.*` kinds. Behaviour (when a client heals, what a
 It saves the head as a `pre-restore` snapshot, then appends and broadcasts the ops that turn the head into the
 snapshot. Everyone then gets `snapshot.restored { applied, verified }`.
 
-- Allowed to the host, an admin, or an editor given `restore`.
+- Allowed to the host, an admin, or an editor while `restore` is on (the default since 0.7.1). A refusal is `op-denied` with `permission: "restore"`.
+- The ops come in Eden's order (0.7.1): deletes, the state of bridged mods (a terrain before what stands on it), groups, units and objects, links, waypoints, then the other mission values. A mission value the version does not have is a `mission.attribute` without `value`: the receiver clears it, a mod's bridged state included.
 - A target with no live entity, or fewer than half the head's live entities, is refused unless the request carries `confirm: true`: `error { code: "restore-shrinks", current, target, snapshotId, revision, mode }`.
 - The panel then asks the person and sends the same request with `confirm: true` (`fn_restoreConfirm`).
 
@@ -864,7 +877,7 @@ float and a server float print the same text.
     | `class` | effective class after `entity.type`; a waypoint's class is its `waypointType` | `itemClass` read back from Eden |
     | `posMilli`, `rotMilli` | integer thousandths, `,`-joined: the value as a 32-bit float printed with 3 decimals, sign kept, dot removed, leading zeros stripped, `-0` written `0` | the same text from `x toFixed 3` (`fn_milliStr`) |
     | attributes | `k=` + the JSON of the value, keys sorted; `init`, `x.*`, `a.*` excluded; only the `attrs` keys when given | `name` and `description` when not `[]`, `k=` + `fn_digestJson` |
-    | connections | <code>type&#124;from&#124;to</code>, sorted, no revision | same (`fn_connKey`) |
+    | connections | <code>type&#124;from&#124;to</code>, sorted, no revision; only links whose two ends are live | same (`fn_connKey`, `fn_connHeld`) |
     | hash | DJB2-32, lowercase hex8, over UTF-16 code units | `fn_djb2hex`, over `toArray` |
 
 <a id="link-heal"></a>
@@ -1044,7 +1057,7 @@ summary }`. An unresolved conflict keeps the target's value in the preview's dif
 | more than 20000 distinct entities | `merge-too-large`, nothing applied |
 | more than 3 s of work | `merge-too-slow`, nothing applied |
 | more than 500 conflicts | only 500 listed; `conflictsTotal` has the count |
-| more than 2000 ops applied | the target branch's members get `resync.required { reason: "merge" }` instead of one frame per op |
+| more than 2000 ops applied, or 1 MiB of them (0.7.1) | the target branch's members get `resync.required { reason: "merge" }` instead of one frame per op. Since 0.7.1 a large restore, revert or `mission.replace` does the same, with `reason` `restore`, `revert` or `replace`; the `snapshot.state` that answers can then be the head itself, labelled `head` |
 
 On a projects server the merge base is the best common commit. When the sides share none, the op-lineage fork is used,
 reported as `base: { kind: "fork", fork: { branch, revision } }`. A projects merge may also answer `upToDate` or
@@ -1089,6 +1102,7 @@ requiredMods, snapshotId, snapshotRevision, deleted, by, byName, reqId?, detache
 - On a projects server a terrain change is allowed on any branch: that branch's ref takes the new terrain, and its members on another terrain are detached ([Projects specification](../PROJECTS.md), section 11).
 - Errors: `op-denied`, `bad-world` (not 1-48 of `[A-Za-z0-9_-]`), `bad-branch` (terrain change off main, outside a project), `rate-limited` (one per session per 3 s), `resync-required`.
 - `name` is cut to 120 characters.
+- `reason: "import"` (0.7.1) is the same frame for another event: a session file [replaced the content on another terrain](#replace-world).
 
 <a id="mission-files"></a>
 
@@ -1286,7 +1300,7 @@ frames. Concatenating `part` in `i` order gives the original JSON. Fragments of 
 Health and listing are open. Admin routes take the admin token; branch and version routes accept a member's own
 credentials too.
 
-- `GET /v1/health` (and `/health`) returns `{ ok, v, sessions, mode, auth, serverVersion, features, projectsVersion, bind }`. `features` is the list `session.state` carries: `mfile`, `projects`, `linkDigests`, `sessionImport`, `prefsOffer`, `consolePass`, `identity`. `bind` is `loopback`, `local` (bound to `127.0.0.1` or `localhost`) or `network`. `sessions` counts the public sessions for a caller from another machine without the admin token (0.7.0), all of them otherwise; so do `/v1/info` and `/v1/version`.
+- `GET /v1/health` (and `/health`) returns `{ ok, v, sessions, mode, auth, serverVersion, features, projectsVersion, bind }`. `features` is the list `session.state` carries: `mfile`, `projects`, `linkDigests`, `sessionImport`, `importWorld` (0.7.1), `prefsOffer`, `consolePass`, `identity`. `bind` is `loopback`, `local` (bound to `127.0.0.1` or `localhost`) or `network`. `sessions` counts the public sessions for a caller from another machine without the admin token (0.7.0), all of them otherwise; so do `/v1/info` and `/v1/version`.
 - `GET /v1/info` adds uptime and the caps ([Server](server.md#health-and-info)).
 - `/v1/local/*` is a developer API for tools on the same machine (0.7): [Tools and the local API](tools.md#the-local-developer-api).
 
@@ -1374,18 +1388,43 @@ in under the same id. The code, members, host, bans, settings and title stay (un
 topic, terrain and mods come from the file. The members lose their place in the old content: acknowledged revision,
 unsynced counts, and a branch the file does not have (they are back on main). The project id is new, since the
 history is another one. Everyone in the session gets `resync.required` with the new head, which can be lower than the
-old one. The answer has `replaced: true`, `host: "kept"`, `hostId`, and `previous: { projectId, revision, ops, trash }`,
+old one, or a `snapshot.state` with `restore: true` (0.7.1: a game ahead of the new head ignored the first and kept the
+old content). The answer has `replaced: true`, `host: "kept"`, `hostId`, and `previous: { projectId, revision, ops, trash }`,
 `trash` being the entry name to restore (null only if the move to the trash failed; the folder then stays in
 `projects/`). A restore is refused while a session with that id lives: close the replacement first (it goes to the
 trash too), then restore the entry.
 
 | Refusal | When |
 |---|---|
-| `world-mismatch` | the archive is on another terrain than the session: import it as a new session |
+| `world-mismatch` | the archive is on another terrain than the session, and the request does not say `changeWorld: true` ([below](#replace-world)) |
+| `bad-world` | with `changeWorld`, the archive's terrain is not 1-48 of `[A-Za-z0-9_-]` |
 | `code-disabled` | the session does not share code (`allowInit` off) and the archive holds code |
 | `moved`, `moving` | the project moved to another server, or is moving |
 | `no-trash` | the session still lives in 0.6 flat files, with no project folder to keep the old content in |
 | `trash-failed` | the old content could not be moved to the trash (a file held open, a full disk): nothing was replaced, the session goes on as it was and its members are told to resync |
+
+<a id="replace-world"></a>
+
+#### Replace with a file on another terrain (0.7.1)
+
+Servers that list `importWorld` in `features` take `changeWorld: true` beside `replace: true` (`?changeWorld=1` over
+HTTP). The client asks a person first, naming the terrain. The session takes the file's `world`, `map` and
+`requiredMods`; the answer adds `worldChanged: true`, `world` and `membersBehind`.
+
+The server moves nobody. Before any other frame, it detaches every connected member who has another terrain open or
+works on a branch other than `main`, so nothing of the new content reaches their scene and nothing they do reaches the
+session. Each gets `mission.replaced { reason: "import", movedTo, world, worldChanged, branch, branchKept?, by: "",
+byName, detached: true, ... }`:
+
+| Member | `world` | `worldChanged` | A 0.7.1 game | A 0.7.0 game |
+|---|---|---|---|---|
+| on `main` | the new terrain | `true` | asks: switch or stay, never on its own | follows after 8 s, as after a `mission.replace` |
+| on another branch | their own | `false` | a note; keeps working, Switch stays at hand | says the mission was replaced, stays |
+| detached already | their own | `false` | a note | the same |
+
+- `branchKept` says whether the file has the member's branch. When it does not, following puts them on `main`. Their work is in two places: the scene they still have open, and the old content in the server's trash (7 days).
+- What a detached member edits is not sent. A game that follows keeps a [safety copy](sync.md#safety-copy) of its scene first.
+- `by` is empty on purpose: a 0.7.0 game that reads its own id there uploads the mission it has open.
 
 <a id="session-import"></a>
 
@@ -1398,7 +1437,7 @@ For servers that list `sessionImport` in `features`. Every frame may carry `reqI
 | `{ action: "put", i, n, size, sha256, data }`, `data` a slice of the file's text, at most 128 KiB, in order from `i: 0` | `session.import.ack { ok, i, n }`; the last chunk answers `session.import.inspect` |
 | (last chunk) | `session.import.inspect { ok, title, topic, world, map, entities, ops, revision, branches, versions: [{ revision, label, createdAt, byName }], authors, createdAt, lastAt, exportedAt, generator, bytes, requiredMods, enforceMods, visibility, holdsCode, staged: true }` |
 | `{ action: "commit", mode: "new", title?, visibility?, clientId?, name? }` | `session.imported { ok, sessionId, code, creatorToken, host, hostId, resumeToken?, title, revision, ops, branches, snapshots, authors, replaced: false }` |
-| `{ action: "commit", mode: "replace", replace: true, title? }` | `session.imported { ok, sessionId, code, host: "kept", hostId, replaced: true, previous, ... }` |
+| `{ action: "commit", mode: "replace", replace: true, title?, changeWorld? }` | `session.imported { ok, sessionId, code, host: "kept", hostId, replaced: true, previous, ... }` |
 | `{ action: "cancel" }` | `session.import.ack { ok, cancelled: true }` |
 
 - Anyone may upload and import as a new session, as anyone may create one. The id is the server's own; only the admin token names one (`sessionId`).
@@ -1444,4 +1483,9 @@ limits are their own (below): a body is up to 32 MB, the wrapper included, and t
     `{ ok: false, error, message }`, with `error` one of `bad-json`, `bad-archive`, `bad-version`, `bad-author`,
     `bad-branch`, `bad-op`, `bad-snapshot`, `digest-mismatch`, `needs-base`, `too-large`, `session-exists`,
     `bad-session-id`, `server-full`, `storage-full`, and for a replace `world-mismatch`, `code-disabled`, `moved`,
-    `moving`, `no-trash`, `unknown-session`.
+    `moving`, `no-trash`, `bad-world`, `unknown-session`. `message` names the entry at fault (operation number, branch,
+    snapshot) and why.
+
+    `dropped: { ops, branches }` (0.7.1) is there when operations were left out: they belong to branches the file does
+    not list, deleted before the export. 0.6 and 0.7.0 wrote such operations, then refused their own file with `bad-op`.
+    An export now leaves them out. An operation whose branch is unknown for any other reason is still refused.

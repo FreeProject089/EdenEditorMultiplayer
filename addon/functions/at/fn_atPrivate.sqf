@@ -81,13 +81,14 @@
     _r = ["kicked", createHashMapFromArray [["kind", "kicked"], ["sessionId", _sid], ["reason", "kicked"]]] call EEM_fnc_sessionRefused;
     _ok = (_r isEqualTo true) && {(missionNamespace getVariable ["EEM_joined", true]) isEqualTo false} && {(missionNamespace getVariable ["EEM_sessionId", "x"]) isEqualTo ""} && {(profileNamespace getVariable ["EEM_lastSession", [1]]) isEqualTo []} && {(missionNamespace getVariable ["EEM_atRefusedDry", ""]) isEqualTo "kicked"};
     ["AT334a.kickedLeaves", _ok, format ["handled %1, joined %2, session ""%3"", rejoin record %4, close step %5", _r, missionNamespace getVariable ["EEM_joined", true], missionNamespace getVariable ["EEM_sessionId", "x"], profileNamespace getVariable ["EEM_lastSession", [1]], missionNamespace getVariable ["EEM_atRefusedDry", ""]]] call EEM_fnc_atCheck;
-    // banned on a join: same, with the server's detail in the message, no retry.
+    // banned on a join: same, no retry; the message says the time left in hours, from leftMs.
     profileNamespace setVariable ["EEM_lastSession", ["ws://127.0.0.1:8787", _sid, "AT334", "Stratis"]];
     missionNamespace setVariable ["EEM_atRefusedDry", ""];
     missionNamespace setVariable ["EEM_joinAsk", [_sid, diag_tickTime]];
-    _r = ["banned", createHashMapFromArray [["kind", "error"], ["code", "banned"], ["detail", "kept out for 23 h 59 min"]]] call EEM_fnc_sessionRefused;
-    _ok = (_r isEqualTo true) && {(profileNamespace getVariable ["EEM_lastSession", [1]]) isEqualTo []} && {(missionNamespace getVariable ["EEM_atRefusedDry", ""]) isEqualTo "banned"} && {(missionNamespace getVariable ["EEM_joinAsk", [1]]) isEqualTo []};
-    ["AT334b.bannedOnJoin", _ok, format ["handled %1, rejoin record %2, close step %3, join marker %4", _r, profileNamespace getVariable ["EEM_lastSession", [1]], missionNamespace getVariable ["EEM_atRefusedDry", ""], missionNamespace getVariable ["EEM_joinAsk", [1]]]] call EEM_fnc_atCheck;
+    _r = ["banned", createHashMapFromArray [["kind", "error"], ["code", "banned"], ["detail", "kept out for 23 h 59 min"], ["leftMs", 86340000]]] call EEM_fnc_sessionRefused;
+    private _saidH = (missionNamespace getVariable ["EEM_atRefusedText", ""]) isEqualTo (["msg.bannedLeft", ["msg.left.h", 24] call EEM_fnc_tr] call EEM_fnc_tr);
+    _ok = (_r isEqualTo true) && {(profileNamespace getVariable ["EEM_lastSession", [1]]) isEqualTo []} && {(missionNamespace getVariable ["EEM_atRefusedDry", ""]) isEqualTo "banned"} && {(missionNamespace getVariable ["EEM_joinAsk", [1]]) isEqualTo []} && {_saidH};
+    ["AT334b.bannedOnJoin", _ok, format ["hours said %1, handled %2, rejoin record %3, close step %4, join marker %5", _saidH, _r, profileNamespace getVariable ["EEM_lastSession", [1]], missionNamespace getVariable ["EEM_atRefusedDry", ""], missionNamespace getVariable ["EEM_joinAsk", [1]]]] call EEM_fnc_atCheck;
 
     // AT335 - unknown-session: a join answer only while a join is pending (a stranger asking for
     // a private id gets it, as for an id that does not exist). Then the Rejoin record of that id

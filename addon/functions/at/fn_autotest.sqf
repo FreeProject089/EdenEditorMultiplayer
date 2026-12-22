@@ -1552,12 +1552,14 @@
     private _raw40 = "{""v"":1,""role"":""join"",""serverUrl"":""ws://10.0.0.5:8090"",""code"":""ABC123"",""name"":""Alice"",""color"":""#33ccff"",""world"":""Stratis"",""autoEden"":true}";
     private _i40 = [_raw40] call EEM_fnc_intentParse;
     private _okI40 = ((_i40 getOrDefault ["role", ""]) == "join") && {((_i40 getOrDefault ["code", ""]) == "ABC123")} && {((_i40 getOrDefault ["serverUrl", ""]) == "ws://10.0.0.5:8090")} && {((_i40 getOrDefault ["world", ""]) == "Stratis")} && {((_i40 getOrDefault ["autoEden", false]) isEqualTo true)};
-    private _bad40 = "{""role"":""host"",""serverUrl"":""http://evil"",""sessionId"":""sess_1;drop"",""code"":""ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789ABCDEF"",""world"":""../x"",""color"":""red"",""autoEden"":false}";
+    private _bad40 = "{""role"":""host"",""serverUrl"":""ftp://evil"",""sessionId"":""sess_1;drop"",""code"":""ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789ABCDEF"",""world"":""../x"",""color"":""red"",""autoEden"":false}";
     private _b40 = [_bad40] call EEM_fnc_intentParse;
     private _okB40 = (!("serverUrl" in _b40)) && {(!("sessionId" in _b40))} && {(!("code" in _b40))} && {(!("world" in _b40))} && {(!("color" in _b40))} && {((_b40 getOrDefault ["autoEden", true]) isEqualTo false)} && {((_b40 getOrDefault ["role", ""]) == "host")};
+    // http is the browser's spelling of a ws address (fn_urlNormal): converted, not dropped.
+    private _okH40 = (([("{""role"":""host"",""serverUrl"":""http://10.0.0.5:8090/v1/health""}")] call EEM_fnc_intentParse) getOrDefault ["serverUrl", ""]) isEqualTo "ws://10.0.0.5:8090";
     private _n40 = [("[1,2]")] call EEM_fnc_intentParse;
     private _g40 = [("not json")] call EEM_fnc_intentParse;
-    ["AT40b.intentParse", _okI40 && {_okB40} && {((count _n40) == 0)} && {((count _g40) == 0)}, format ["good=%1 hostileDropped=%2 array=%3 garbage=%4", _okI40, _okB40, count _n40, count _g40]] call EEM_fnc_atCheck;
+    ["AT40b.intentParse", _okI40 && {_okB40} && {_okH40} && {((count _n40) == 0)} && {((count _g40) == 0)}, format ["good=%1 hostileDropped=%2 array=%3 garbage=%4 http converted=%5", _okI40, _okB40, count _n40, count _g40, _okH40]] call EEM_fnc_atCheck;
 
     private _c40a = call EEM_fnc_clientId;
     private _c40b = call EEM_fnc_clientId;

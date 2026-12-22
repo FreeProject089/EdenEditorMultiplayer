@@ -229,7 +229,7 @@ fn a_full_session_round_trips_through_export_import_and_replace() {
     }
 
     // As a new session through the open route, host seat reserved for the app, private as chosen.
-    let (imp, seat, public) = admin_view::send_import(&conn, &features, true, &file, sf::Mode::New, false, "Hanna", None).expect("imported");
+    let (imp, seat, public) = admin_view::send_import(&conn, &features, true, &file, sf::Mode::New, false, "Hanna", None, false).expect("imported");
     assert!(!public && !imp.replaced);
     assert_ne!(imp.session_id, "harbor_src");
     assert_eq!(imp.host, "reserved");
@@ -289,7 +289,7 @@ fn a_full_session_round_trips_through_export_import_and_replace() {
     // content in the trash.
     let other = dir.join("Other.json");
     std::fs::write(&other, archive("harbor_src", "Harbor v2", 2)).unwrap();
-    let (rep, _, _) = admin_view::send_import(&conn, &features, true, &other, sf::Mode::Replace, true, "Hanna", None).expect("replaced");
+    let (rep, _, _) = admin_view::send_import(&conn, &features, true, &other, sf::Mode::Replace, true, "Hanna", None, false).expect("replaced");
     assert!(rep.replaced, "{rep:?}");
     assert_eq!(rep.session_id, "harbor_src");
     let prev = rep.previous.clone().expect("where the old content went");
@@ -304,12 +304,12 @@ fn a_full_session_round_trips_through_export_import_and_replace() {
     let open = admin::Conn { base: base.clone(), auth: admin::Auth::Code(imp.code.clone()) };
     let mine = dir.join("Mine.json");
     std::fs::write(&mine, archive(&imp.session_id, "Mine", 2)).unwrap();
-    let (r2, _, _) = admin_view::send_import(&open, &features, false, &mine, sf::Mode::Replace, false, "Hanna", Some(seat.clone())).expect("the seat replaces");
+    let (r2, _, _) = admin_view::send_import(&open, &features, false, &mine, sf::Mode::Replace, false, "Hanna", Some(seat.clone()), false).expect("the seat replaces");
     assert!(r2.replaced && r2.previous.is_some());
     // A seat that is not the host's: the server says the session is not there, in plain words.
     let mut wrong = seat.clone();
     wrong.resume_token = "0".repeat(64);
-    let e = admin_view::send_import(&open, &features, false, &mine, sf::Mode::Replace, false, "Hanna", Some(wrong)).unwrap_err();
+    let e = admin_view::send_import(&open, &features, false, &mine, sf::Mode::Replace, false, "Hanna", Some(wrong), false).unwrap_err();
     assert_eq!(e.code, "unknown-session");
     assert_eq!(admin_view::import_err_text(0, &e), eem_app::ui::tr::t(0, "app.import.err.unknown"));
     // Not a session file: refused before anything is sent.

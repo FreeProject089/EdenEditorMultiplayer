@@ -90,6 +90,7 @@ impl Settings {
                 .with("password", pw)
                 .with("maxPlayers", self.max_players)
                 .with("permissions", self.permissions.clone())
+                .with("permissionsV", protocol::PERMISSIONS_V)
                 .with("requiredMods", Value::Arr(self.required_mods.clone()))
                 .with("enforceMods", self.enforce_mods)
                 .with("visibility", self.visibility.as_str())
@@ -123,6 +124,9 @@ pub struct ClientRecord {
     pub token_hash: String,
     pub color: Option<String>,
     pub detached: bool,
+    /// The session's content was replaced while this member was away: the revision they come back
+    /// with counts in the old history, so the join sends the whole mission instead of a tail.
+    pub old_content: bool,
     pub world: Option<String>,
     pub join_seq: Option<i64>,
     pub token_epoch: Option<i64>,
@@ -203,7 +207,48 @@ pub struct Ban {
     pub person: String,
     pub at: f64,
     pub until: f64,
+    /// The client id of the member who made it, or "admin" for a kick from the console.
     pub by: String,
+    /// The name of whoever made it, as it was then, and what they were: host, admin (a session
+    /// admin), or from the console owner, server-admin, moderator. "" in a ban from before 0.7.1.
+    pub by_name: String,
+    pub by_role: String,
+    /// The console account that made it ("" for a member or the owner): a moderator lifts their
+    /// own bans only, and a name is anybody's to take.
+    pub by_account: String,
+    /// The join code this kick retired. The kicked player still holds it: a join with it is told
+    /// `banned`, not `bad-code`, and is no guess (Core::ban_by_old_code). It opens nothing.
+    pub code: String,
+}
+
+impl Ban {
+    /// Who made it, for a log or a refusal: None in a ban from before 0.7.1, which kept an id only.
+    pub fn maker(&self) -> Option<String> {
+        if self.by_role.is_empty() { None } else { Some(crate::handlers2::said_by(&self.by_name, &self.by_role)) }
+    }
+
+    /// How long is left, for a person: "24 h", then "50 min".
+    pub fn left(&self, now: f64) -> String {
+        let min = ((self.until - now) / 60_000.0).ceil().max(1.0);
+        if min >= 60.0 { format!("{} h", (min / 60.0).ceil()) } else { format!("{} min", min) }
+    }
+
+    /// The `banned` refusal's fields, on the socket and over HTTP: a sentence for a person, and the
+    /// time left (`leftMs`, no clock to agree on) and who removed them (`byRole`, a role and never
+    /// a name) for a client that says it in the player's language.
+    pub fn refusal(&self, now: f64) -> Obj {
+        let by = match self.by_role.as_str() {
+            "host" => " by its host",
+            "admin" => " by one of its admins",
+            "owner" | "server-admin" | "moderator" => " by the people who run this server",
+            _ => "",
+        };
+        Obj::new()
+            .with("detail", format!("you were removed from this session{}; the host or an admin can let you back in, otherwise it ends in {}", by, self.left(now)))
+            .with("until", self.until)
+            .with("leftMs", (self.until - now).max(0.0).floor())
+            .with_opt("byRole", if self.by_role.is_empty() { None } else { Some(self.by_role.as_str().into()) })
+    }
 }
 
 /// How long a kick keeps someone out when nobody lifts it. A day: long enough for the session
@@ -337,6 +382,20 @@ impl Session {
     /// The live ban on a proven person, if any. "" matches nothing.
     pub fn ban_for_person(&self, person: &str, now: f64) -> Option<&Ban> {
         self.bans.iter().find(|b| b.until > now && !person.is_empty() && b.person == person)
+    }
+
+    /// The live ban that stops a join: by client id or address, by the person its secret proves, by
+    /// the person its slot proved before. The address counts only against somebody the session does
+    /// not know: a member behind the kicked one's address (a house, a LAN party) comes back to their
+    /// own seat (`seat`: its token was shown) or, after a game restart, as the person of a seat here.
+    /// `owns_id`: the client id is `person`'s own (Core::owns_client_id), so a ban left on it by
+    /// somebody who borrowed it is not theirs: anyone could keep a protected person out by getting
+    /// themselves kicked under that person's client id.
+    pub fn ban_on_join(&self, client_id: &str, addr: &str, person: &str, owns_id: bool, seat: bool, now: f64) -> Option<&Ban> {
+        let client_id = if owns_id && self.ban_for(client_id, "", now).map(|b| b.person != person).unwrap_or(false) { "" } else { client_id };
+        let slot_person = self.clients.get(client_id).map(|c| c.person.as_str()).unwrap_or("");
+        let member = seat || (!person.is_empty() && self.clients.values().any(|c| c.person == person));
+        self.ban_for(client_id, if member { "" } else { addr }, now).or_else(|| self.ban_for_person(person, now)).or_else(|| self.ban_for_person(slot_person, now))
     }
 
     /// Records a ban, replacing an older one for the same client id.
@@ -532,6 +591,9 @@ impl Session {
             if !c.person.is_empty() {
                 row.set("person", c.person.as_str().into());
             }
+            if c.old_content {
+                row.set("oldContent", true.into());
+            }
             clients.push(Value::Obj(row));
         }
         let mut branches = Vec::new();
@@ -572,13 +634,18 @@ impl Session {
         }
         // Also only when there is one: a session nobody was kicked from keeps its old bytes.
         let now = now_ms();
+        let some = |s: &str| if s.is_empty() { None } else { Some(Value::from(s)) };
         let live: Vec<Value> = self
             .bans
             .iter()
             .filter(|b| b.until > now)
             .map(|b| {
                 Value::Obj(
-                    Obj::new().with("clientId", b.client_id.as_str()).with("name", b.name.as_str()).with("addr", b.addr.as_str()).with("at", b.at).with("until", b.until).with("by", b.by.as_str()).with_opt("person", if b.person.is_empty() { None } else { Some(b.person.as_str().into()) }),
+                    Obj::new().with("clientId", b.client_id.as_str()).with("name", b.name.as_str()).with("addr", b.addr.as_str()).with("at", b.at).with("until", b.until).with("by", b.by.as_str()).with_opt("person", some(&b.person))
+                        .with_opt("byName", some(&b.by_name))
+                        .with_opt("byRole", some(&b.by_role))
+                        .with_opt("byAccount", some(&b.by_account))
+                        .with_opt("code", some(&b.code)),
                 )
             })
             .collect();
@@ -623,6 +690,13 @@ impl Session {
                         if let Some(b) = p.get(k).as_bool() {
                             d.permissions.set(k, b.into());
                         }
+                    }
+                    // Up to 0.7.0 restore was off by default, and nothing in the panel, the app or the
+                    // console could switch it: a file with exactly those defaults holds nobody's
+                    // choice, and takes today's. Any other value was set by hand and stays.
+                    let untouched = PERM_KEYS.iter().all(|k| p.get(k).as_bool() == Some(*k != "restore"));
+                    if untouched && !st.contains("permissionsV") {
+                        d.permissions.set("restore", true.into());
                     }
                 }
             }
@@ -720,6 +794,7 @@ impl Session {
                     color,
                     join_seq: pos_int("joinSeq"),
                     token_epoch: pos_int("tokenEpoch"),
+                    old_content: c.get("oldContent").as_bool() == Some(true),
                     person: c.str_of("person").filter(|p| crate::access::valid_person(p)).unwrap_or("").to_string(),
                     ..Default::default()
                 };
@@ -753,7 +828,7 @@ impl Session {
                     if client_id.is_empty() && addr.is_empty() {
                         return None;
                     }
-                    Some(Ban { client_id, name: cut("name", 48), addr, person: b.str_of("person").filter(|p| crate::access::valid_person(p)).unwrap_or("").to_string(), at: b.get("at").as_f64().unwrap_or(0.0), until: until.min(now + BAN_MS), by: cut("by", 64) })
+                    Some(Ban { client_id, name: cut("name", 48), addr, person: b.str_of("person").filter(|p| crate::access::valid_person(p)).unwrap_or("").to_string(), at: b.get("at").as_f64().unwrap_or(0.0), until: until.min(now + BAN_MS), by: cut("by", 64), by_name: cut("byName", 48), by_role: cut("byRole", 16), by_account: cut("byAccount", 64), code: cut("code", 16) })
                 })
                 .take(MAX_BANS)
                 .collect();
@@ -950,5 +1025,28 @@ mod tests {
         let mut t = Session::new("s1");
         t.apply_meta(&m, None);
         assert_eq!(crate::json::stringify(&t.meta()), crate::json::stringify(&m));
+    }
+
+    /// restore:false was the 0.7.0 default with no screen to change it. A file that holds exactly
+    /// those defaults takes today's; a choice, or a file written since, is kept.
+    #[test]
+    fn restore_is_opened_only_where_nobody_chose() {
+        let load = |perms: &str, extra: &str| {
+            let mut s = Session::new("sess_perm");
+            let m = crate::json::parse(&format!(r#"{{"sessionId":"sess_perm","settings":{{"permissions":{perms}{extra}}}}}"#)).unwrap();
+            s.apply_meta(&m, None);
+            s.settings.permissions.get("restore").and_then(|v| v.as_bool())
+        };
+        let old = r#"{"edit":true,"undo":true,"save":true,"restore":false,"test":true,"lock":true}"#;
+        assert_eq!(load(old, ""), Some(true));
+        assert_eq!(load(&old.replace(r#""lock":true"#, r#""lock":false"#), ""), Some(false), "someone set these by hand");
+        assert_eq!(load(old, r#","permissionsV":2"#), Some(false), "written since: a choice");
+        // The round trip: switched off by a host, saved, loaded.
+        let mut s = Session::new("sess_perm");
+        s.apply_settings(&protocol::sanitize_settings(&crate::json::parse(r#"{"permissions":{"restore":false}}"#).unwrap()));
+        let saved = s.settings.to_value();
+        let mut t = Session::new("sess_perm");
+        t.apply_meta(&Value::Obj(Obj::new().with("sessionId", "sess_perm").with("settings", saved)), None);
+        assert_eq!(t.settings.permissions.get("restore").and_then(|v| v.as_bool()), Some(false));
     }
 }

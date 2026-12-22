@@ -7,8 +7,14 @@
     private _section = _payload getOrDefault ["section", "Scenario"];
     private _key = _payload getOrDefault ["key", nil];
     private _val = _payload getOrDefault ["value", nil];
+    // No value: the version this session went back to (restore, revert, merge) never had it set.
+    if ((!isNil "_key") && {isNil "_val"} && {_section isEqualTo "EEMCompat"} && {_key isEqualType ""}) exitWith { ["drop", _key] call EEM_fnc_compatBridge; };
+    if ((!isNil "_key") && {isNil "_val"} && {_key isEqualType ""} && {_section isEqualType ""}) then {
+        private _def = (["Mission", _section] call EEM_fnc_attrDefaults) getOrDefault [_key, nil];
+        if (!isNil "_def") then { _val = _def; };
+    };
     if (isNil "_key" || {isNil "_val"} || {!(_section isEqualType "")}) exitWith {
-        ["warn", "apply", "mission attribute skipped", ["why", "payload lacks a usable section/key/value"]] call EEM_fnc_log;
+        ["warn", "apply", "mission attribute skipped", ["section", _section, "attr", if (isNil "_key") then { "?" } else { _key }, "why", "no usable value, and no plain default in the config to go back to"]] call EEM_fnc_log;
     };
     // A mod's own state carried by a compatibility bridge (fn_compatBridge), not an Eden attribute.
     if (_section == "EEMCompat") exitWith { ["recv", _key, _val] call EEM_fnc_compatBridge; };

@@ -5,6 +5,6 @@ mkdocs==1.6.1
 mkdocs-material==9.7.7
 mkdocs-static-i18n==1.2.3
 # Pinned because they change the HTML MkDocs writes (Material pulls them in).
-pymdown-extensions==10.21.3
+pymdown-extensions==11.0.1
 Markdown==3.10.1
-Pygments==2.19.2
+Pygments==2.20.0

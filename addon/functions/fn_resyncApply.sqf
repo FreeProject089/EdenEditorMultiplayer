@@ -190,7 +190,8 @@
             private _ct = _x getOrDefault ["connection", ""];
             private _cf = _x getOrDefault ["from", ""];
             private _cto = _x getOrDefault ["to", ""];
-            if ((_ct isEqualType "") && {(_cf isEqualType "")} && {(_cto isEqualType "")} && {(_ct != "")}) then {
+            // Not the links of deleted entities: the state keeps them, Eden dropped them with the entity.
+            if ((_ct isEqualType "") && {(_cf isEqualType "")} && {(_cto isEqualType "")} && {(_ct != "")} && {_cf in _alive} && {_cto in _alive}) then {
                 private _kv = [_ct, _cf, _cto] call EEM_fnc_connKey;
                 _srv set [(_kv select 0), [(_kv select 1), (_kv select 2), (_kv select 3)]];
             };

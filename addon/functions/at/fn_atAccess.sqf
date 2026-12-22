@@ -201,7 +201,7 @@
         private _jm = ["", "ABC123", "", 0] call EEM_fnc_joinMsg;
         [_jm, ""] call EEM_fnc_identityAttach;
         private _frameOk = ((_jm getOrDefault ["invite", ""]) isEqualTo _inv) && {(_jm getOrDefault ["idToken", 0]) isEqualTo ""};
-        // Without an invite, that same new address gets nothing (an older server sees the old frame).
+        // Without an invite, an address that answered without "identity" gets nothing (the old frame).
         uiNamespace setVariable ["EEM_inviteNext", []];
         profileNamespace setVariable ["EEM_idSecrets", []];
         private _jm2 = ["", "ABC123", "", 0] call EEM_fnc_joinMsg;

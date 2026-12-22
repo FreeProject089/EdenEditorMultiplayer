@@ -31,8 +31,11 @@
     ["AT114b.mainIntentMissingWorld", (_r2 isEqualTo false) && {((uiNamespace getVariable ["EEM_intentPending", false]) isEqualTo _pend)}, format ["returned=%1", _r2]] call EEM_fnc_atCheck;
 
     // AT115 - a server address is cleaned of an old launcher's route (wss://<tunnel>/v1/health on
-    // 2026-12-14: 30 failed connects); a reverse-proxy path is kept.
-    private _n115 = [["wss://a.trycloudflare.com/v1/health", "wss://a.trycloudflare.com"], ["ws://127.0.0.1:8090/", "ws://127.0.0.1:8090"], ["  ws://10.0.0.2:8090/health ", "ws://10.0.0.2:8090"], ["wss://h.example/eem", "wss://h.example/eem"], ["ws://127.0.0.1:8091", "ws://127.0.0.1:8091"]];
+    // 2026-12-14: 30 failed connects); a reverse-proxy path is kept. The rows after the first line
+    // are the app's own (app-native/src/core/url.rs, one_server_however_its_address_is_written).
+    private _n115 = [["wss://a.trycloudflare.com/v1/health", "wss://a.trycloudflare.com"], ["ws://127.0.0.1:8090/", "ws://127.0.0.1:8090"], ["  ws://10.0.0.2:8090/health ", "ws://10.0.0.2:8090"], ["wss://h.example/eem", "wss://h.example/eem"], ["ws://127.0.0.1:8091", "ws://127.0.0.1:8091"],
+        ["wss://eem.example.org", "wss://eem.example.org"], [" wss://eem.example.org ", "wss://eem.example.org"], ["wss://eem.example.org/", "wss://eem.example.org"], [" https://eem.example.org/v1/health/ ", "wss://eem.example.org"], ["HTTPS://EEM.example.org/V1/Info", "wss://eem.example.org"], ["wss://eem.example.org:443/admin", "wss://eem.example.org"], ["https://eem.example.org/admin/#sessions/x", "wss://eem.example.org"],
+        ["http://192.0.2.7:8090/v1/sessions?all=1", "ws://192.0.2.7:8090"], ["192.0.2.7:8090", "ws://192.0.2.7:8090"], ["https://x.org/eem/v1/health", "wss://x.org/eem"], ["localhost:8090", "ws://127.0.0.1:8090"], ["ftp://x", "ftp://x"], ["word", "word"], ["", ""]];
     private _bad115 = [];
     { if (!(([_x select 0] call EEM_fnc_urlNormal) isEqualTo (_x select 1))) then { _bad115 pushBack [_x select 0, [_x select 0] call EEM_fnc_urlNormal]; }; } forEach _n115;
     ["AT115.urlNormal", (count _bad115) == 0, format ["%1 case(s), wrong: %2", count _n115, _bad115]] call EEM_fnc_atCheck;

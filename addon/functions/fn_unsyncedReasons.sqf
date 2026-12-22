@@ -17,6 +17,7 @@
         ["spec_cap", ["unsynced.why.spec_cap", "unsynced.do.spec_cap", "authorDocs", "local"]],
         ["locked", ["unsynced.why.locked", "unsynced.do.locked", "askHolder", "local"]],
         ["viewer", ["unsynced.why.viewer", "unsynced.do.viewer", "askHost", "local"]],
+        ["edits_off", ["unsynced.why.edits_off", "unsynced.do.edits_off", "askHost", "local"]],
         ["detached", ["unsynced.why.detached", "unsynced.do.detached", "follow", "local"]],
         ["remote_code_off", ["unsynced.why.remote_code_off", "unsynced.do.code_off", "codeOn", "remote"]],
         ["remote_rule", ["unsynced.why.remote_rule", "unsynced.do.rule", "none", "remote"]],

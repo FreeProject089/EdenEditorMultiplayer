@@ -58,6 +58,8 @@ The app downloads and checks `cloudflared` the first time; the Eden panel cannot
 - In Eden: **Host a session**, **Another server**, **Server address…**, then **Start hosting**.
 - In the app: **Settings**, **Network**, **Shared server**, then pick **Shared server** as the **Network** on **Play**.
 
+Paste the address as you have it: `wss://name`, `https://name/` and `https://name/v1/health` are the same server. In Eden you type it once: the server card, the public list, joining and hosting all use the server you are connected to, and choosing an address connects to it.
+
 <a id="password"></a>
 
 ## Should my session have a password?

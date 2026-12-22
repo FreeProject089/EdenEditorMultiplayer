@@ -2,7 +2,7 @@
 
 <!-- ui-extra: Mods | Play | Editor | More info | Run anyway -->
 
-Subscribe on the Steam Workshop, select EEM, start Arma with BattlEye off. This guide is for EEM 0.7.0.
+Subscribe on the Steam Workshop, select EEM, start Arma with BattlEye off. This guide is for EEM 0.7.1.
 
 ## Who needs EEM?
 

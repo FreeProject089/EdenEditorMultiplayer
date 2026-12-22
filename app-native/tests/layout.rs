@@ -307,10 +307,10 @@ fn stage(app: &mut App, tag: &str) {
             app.model.srv.modal = State::sample_modals().into_iter().nth(i);
         }
         // Sessions: the open session's dialogs to rename it and to forget a member.
-        "rename" | "forget" => {
+        "rename" | "forget" | "unban" => {
             use eem_app::ui::admin_view::{Modal, State};
             app.forms.adm_detail = true;
-            app.model.admin.modal = State::sample_modals().into_iter().find(|m| matches!((tag, m), ("rename", Modal::Rename { .. }) | ("forget", Modal::Forget { .. })));
+            app.model.admin.modal = State::sample_modals().into_iter().find(|m| matches!((tag, m), ("rename", Modal::Rename { .. }) | ("forget", Modal::Forget { .. }) | ("unban", Modal::Unban { .. })));
         }
         // Sessions > New session, from a terrain, then from a mission.
         "newterrain" | "newmission" => {
@@ -422,7 +422,7 @@ fn every_page_holds_its_layout_at_every_size() {
         eem_app::ui::tr::set_pseudo(*pseudo);
         for dark in [false, true] {
             for wide in [false, true] {
-                for tag in ["", "detail", "missions", "session", "report", "join", "update", "noarma", "addons", "licence", "licencetext", "serveroff", "serveradv", "serverkey", "newkey", "resetsrv", "addacct", "newterrain", "newmission", "rename", "forget", "srvgate", "gateask", "sessaccess", "joingate", "eemcopy"] {
+                for tag in ["", "detail", "missions", "session", "report", "join", "update", "noarma", "addons", "licence", "licencetext", "serveroff", "serveradv", "serverkey", "newkey", "resetsrv", "addacct", "newterrain", "newmission", "rename", "forget", "unban", "srvgate", "gateask", "sessaccess", "joingate", "eemcopy"] {
                     let mut app = App::new(
                         Model::fixture(),
                         *lang,
@@ -445,7 +445,7 @@ fn every_page_holds_its_layout_at_every_size() {
                         "serveroff" | "serveradv" | "serverkey" | "newkey" | "resetsrv" | "addacct" | "srvgate" | "gateask" => &[Page::Server],
                         "sessaccess" => &[Page::Sessions],
                         "joingate" | "eemcopy" => &[Page::Play],
-                        "newterrain" | "newmission" | "rename" | "forget" => &[Page::Sessions],
+                        "newterrain" | "newmission" | "rename" | "forget" | "unban" => &[Page::Sessions],
                         "session" => &[Page::Sessions],
                         "report" | "update" => &[Page::Help],
                         "join" => &[Page::Play],
@@ -472,7 +472,7 @@ fn every_page_holds_its_layout_at_every_size() {
                                 runs += 1;
                                 let mut found = check(&h, w, hgt, wide);
                                 // Under a dialog the page takes no hover by design: its tooltips are checked without it.
-                                if !["licence", "newterrain", "newmission", "newkey", "resetsrv", "addacct", "rename", "forget", "gateask"].contains(&tag) {
+                                if !["licence", "newterrain", "newmission", "newkey", "resetsrv", "addacct", "rename", "forget", "unban", "gateask"].contains(&tag) {
                                     found.extend(cut_without_tooltip(&mut h, w, hgt, &mut checked));
                                 }
                                 for (rule, what) in found {

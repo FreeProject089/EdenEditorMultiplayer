@@ -47,6 +47,8 @@
     private _gsid = _m getOrDefault ["sessionId", ""];
     if ((!(_gsid isEqualType "")) || {_gsid == ""}) then { _gsid = call EEM_fnc_actSid; };
     ["gate", _gsid, _s] call EEM_fnc_allow;
+    // Whether editors may restore a version: the Versions card offers it or says who can.
+    ["learn", _gsid, _s] call EEM_fnc_restoreRight;
     // Mod-code policy of the compatibility sheets (fn_compatAllowed): "off", "reviewed", "all".
     private _cc = _s getOrDefault ["compatCode", ""];
     if ((_cc isEqualType "") && {_cc in ["off", "reviewed", "all"]} && {!(_cc isEqualTo (missionNamespace getVariable ["EEM_compatCode", ""]))}) then {

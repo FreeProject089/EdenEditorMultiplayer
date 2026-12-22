@@ -37,27 +37,27 @@ addon/stringtable.xml:generic-api-key:226
 addon/stringtable.xml:generic-api-key:231
 addon/stringtable.xml:generic-api-key:236
 addon/stringtable.xml:generic-api-key:241
-addon/stringtable.xml:generic-api-key:2676
-addon/stringtable.xml:generic-api-key:2686
-addon/stringtable.xml:generic-api-key:2696
-addon/stringtable.xml:generic-api-key:2831
-addon/stringtable.xml:generic-api-key:2841
-addon/stringtable.xml:generic-api-key:2851
+addon/stringtable.xml:generic-api-key:2681
+addon/stringtable.xml:generic-api-key:2691
+addon/stringtable.xml:generic-api-key:2701
+addon/stringtable.xml:generic-api-key:2836
+addon/stringtable.xml:generic-api-key:2846
 addon/stringtable.xml:generic-api-key:2856
-addon/stringtable.xml:generic-api-key:2866
-addon/functions/fn_tr.sqf:generic-api-key:2981
-i18n/strings.json:generic-api-key:6171
+addon/stringtable.xml:generic-api-key:2861
+addon/stringtable.xml:generic-api-key:2871
+addon/functions/fn_tr.sqf:generic-api-key:3024
+i18n/strings.json:generic-api-key:6288
 # The sample Sec-WebSocket-Key of RFC 6455 ("the sample nonce" in base64), sent by test clients.
-app-native/tests/console_real.rs:generic-api-key:284
-app-native/tests/console_real.rs:generic-api-key:345
+app-native/tests/console_real.rs:generic-api-key:309
+app-native/tests/console_real.rs:generic-api-key:370
 server-rs/tests/common/mod.rs:generic-api-key:143
 server-rs/tests/review2.rs:generic-api-key:62
 server-rs/tests/access.rs:generic-api-key:29
 tests/security_server.test.ts:generic-api-key:677
 # Made-up tokens and keys in tests and fixtures (masking tests, a scratch server's admin token, a
 # problem-report fixture with planted fake secrets). None is a credential of any real server.
-app-native/src/core/console.rs:generic-api-key:427
-app-native/src/core/hosting.rs:generic-api-key:535
+app-native/src/core/console.rs:generic-api-key:475
+app-native/src/core/hosting.rs:generic-api-key:532
 app-native/src/core/report.rs:generic-api-key:284
 server-rs/src/limits.rs:generic-api-key:458
 server-rs/tests/wire.rs:generic-api-key:152

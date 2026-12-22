@@ -651,6 +651,13 @@ impl Core {
         }
     }
 
+    fn http_banned(&mut self, sid: &str, msg: &Value, addr: &str, b: &crate::session::Ban) -> Response {
+        self.log_banned(sid, js_slice_to(msg.get("clientId").as_str().unwrap_or(""), 64), addr, b);
+        let mut o = Obj::new().with("error", "banned");
+        o.assign(&b.refusal(now_ms()));
+        Response::json(200, &Value::Obj(o))
+    }
+
     fn http_join(&mut self, req: &Request) -> Response {
         let mut msg = req.body_obj();
         let addr = self.remote_of(req);
@@ -679,6 +686,11 @@ impl Core {
                 if code == "wrong-password" {
                     self.pw_limiter.fail(&pw_key);
                 } else if code == "bad-code" {
+                    // The code their own kick retired: said so, and not counted as a guess.
+                    let person = self.person_by_secret(msg.get("idToken").as_str());
+                    if let Some((bsid, b)) = self.ban_by_old_code(&reference, &json::js_string_or_empty(msg.get("clientId")), if local { "" } else { &addr }, &person) {
+                        return self.http_banned(&bsid, &msg, &addr, &b);
+                    }
                     self.code_limiter.fail(&addr);
                 }
                 Response::json(200, &Value::Obj(Obj::new().with("error", code).with("detail", detail).with("missing", Value::Arr(missing.unwrap_or_default())).with_opt("terrain", terrain)))
@@ -690,9 +702,11 @@ impl Core {
                 };
                 // Kicked from this machine's address: say so now rather than at the socket join.
                 if !local && !self.is_admin_req(req) {
-                    if let Some(b) = s.ban_for("", &addr, now_ms()) {
-                        let detail = format!("you were removed from this session; the host or an admin can let you back (the ban ends in {} min)", ((b.until - now_ms()) / 60000.0).ceil().max(1.0));
-                        return Response::json(200, &Value::Obj(Obj::new().with("error", "banned").with("detail", detail)));
+                    let cid = json::js_string_or_empty(msg.get("clientId"));
+                    let seat = self.seated(&session_id, &cid, msg.get("resumeToken").as_str());
+                    let person = self.person_by_secret(msg.get("idToken").as_str());
+                    if let Some(b) = s.ban_on_join(&cid, &addr, &person, self.owns_client_id(&person, &cid), seat, now_ms()).cloned() {
+                        return self.http_banned(&session_id, &msg, &addr, &b);
                     }
                 }
                 // A locked or listed session's code goes to those the gates let in: this machine,

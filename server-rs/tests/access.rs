@@ -522,9 +522,10 @@ fn a_locked_or_listed_session_keeps_its_content_from_strangers_on_every_read_pat
 }
 
 /// A moderator closes doors and never opens one: no session admin from a moderator, who could
-/// then unlock the session and mint invites, and no ban lifted (that lets a kicked person back).
+/// then unlock the session and mint invites, and no ban of anybody else's lifted (that lets a
+/// kicked person back). Their own they may take back: tests/bans.rs.
 #[test]
-fn a_moderator_makes_no_session_admin_and_lifts_no_ban() {
+fn a_moderator_makes_no_session_admin_and_lifts_no_other_ban() {
     let srv = start("acl-modrole", &[], &[("EEM_ADMIN_TOKEN", TOK)]);
     let p = srv.port;
     let sid = "sess_modrole";
@@ -538,8 +539,8 @@ fn a_moderator_makes_no_session_admin_and_lifts_no_ban() {
     }
     let (st, b) = api(p, "POST", "/admin/api/role", Some(&mo), &format!(r#"{{"sessionId":"{sid}","clientId":"cli_v","role":"viewer"}}"#));
     assert_eq!(st, 200, "editor and viewer stay a moderator's to give: {b:?}");
-    let (st, b) = api(p, "POST", "/admin/api/kick", Some(&mo), &format!(r#"{{"sessionId":"{sid}","clientId":"cli_v"}}"#));
-    assert_eq!(st, 200, "a moderator kicks: {b:?}");
+    let (st, b) = api(p, "POST", "/admin/api/kick", Some(TOK), &format!(r#"{{"sessionId":"{sid}","clientId":"cli_v"}}"#));
+    assert_eq!(st, 200, "the owner kicks: {b:?}");
     let (st, b) = api(p, "POST", "/admin/api/unban", Some(&mo), &format!(r#"{{"sessionId":"{sid}","clientId":"cli_v"}}"#));
     assert_eq!((st, b.str_of("error")), (403, Some("not-allowed")), "a moderator lifted a ban: {b:?}");
     let (st, b) = api(p, "POST", "/admin/api/unban", Some(TOK), &format!(r#"{{"sessionId":"{sid}","clientId":"cli_v"}}"#));

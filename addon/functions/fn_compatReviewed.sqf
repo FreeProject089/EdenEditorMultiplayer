@@ -140,6 +140,6 @@
     createHashMapFromArray [
         ["3denenhanced", ["eem_addon_3den_enhanced_fnc_scale"]],
         ["cba_settings", ["eem_addon_cba_fnc_export", "eem_addon_cba_fnc_import", "cba_settings_fnc_set"]],
-        ["gf_deformer", ["eem_addon_deformer_fnc_export", "eem_addon_deformer_fnc_import", "eem_addon_deformer_fnc_objects", "gf_fnc_deformset"]],
+        ["gf_deformer", ["eem_addon_deformer_fnc_export", "eem_addon_deformer_fnc_import", "eem_addon_deformer_fnc_objects"]],
         ["phen_mp_objectscaler", ["eem_addon_mp_object_scaler_fnc_scale", "phen_mp_objectscaler_fnc_applyscale", "phen_mp_objectscaler_fnc_rescale3den"]]
     ]

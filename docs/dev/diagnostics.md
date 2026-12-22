@@ -128,7 +128,7 @@ The extension counts its own drops (inbox, outbox, stale, mission-file queue) in
 The time of each pump step, every frame. `fn_pump` takes one `diag_tickTime` per step boundary and hands the list to
 `EEM_fnc_perfFrame` after its last step.
 
-The steps, in order: `capture`, `mission`, `bridge`, `poll`, `drain`, `watch`, `presence`, `live`, `follow`,
+The steps, in order: `capture`, `mission`, `bridge`, `poll`, `drain`, `terrain`, `watch`, `presence`, `live`, `follow`,
 `liveSweep`, `activity`, `groups`, `missing`, `unsynced`, `preview`, `launch`, `hosting`.
 
 - Every frame adds its total to the minute window.

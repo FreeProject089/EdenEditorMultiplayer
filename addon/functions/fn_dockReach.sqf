@@ -11,6 +11,7 @@
     private _max = _this select 1;
     if (!(_url isEqualType "")) then { _url = ""; };
     if (!(_max isEqualType 0)) then { _max = 10; };
+    _url = [_url] call EEM_fnc_urlNormal;
     if (!([_url] call EEM_fnc_urlValid)) exitWith {
         diag_log text format ["[EEM] dockReach: %1 is not a server address", _url];
         [false, "not a server address"]
@@ -23,7 +24,7 @@
     missionNamespace setVariable ["EEM_menuUrl", _url];
     uiNamespace setVariable ["EEM_dockLastTry", [_url, ""]];
     diag_log text format ["[EEM] dockReach: trying %1 (up to %2 s)", _url, _max];
-    [] call EEM_fnc_menuConnect;
+    [_url] call EEM_fnc_menuConnect;
     private _t0 = diag_tickTime;
     private _up = false;
     private _seenDown = 0;

@@ -162,6 +162,9 @@ pub fn log(level: &str, event: &str, fields: Obj) {
             if rest.is_empty() { String::new() } else { format!(" {}", rest.join(" ")) }
         )
     };
+    // JSON escapes the C0 controls; the C1 ones (0x9b is ESC [ in one character) reach a terminal
+    // as they are, in a name anybody can pick.
+    let out = out.replace(|c: char| c.is_control() && c != '\n', " ");
     let _ = std::io::stdout().write_all(out.as_bytes());
     if let Some(f) = file {
         // The lock is held across rotate and append: two threads rotating at once would rename

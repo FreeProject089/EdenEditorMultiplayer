@@ -40,6 +40,9 @@ pub struct Outbox {
 struct OutState {
     q: VecDeque<Frame>,
     bytes: usize,
+    /// Room past the cut for large messages this peer was sent, and the largest of them (`allow`).
+    room: usize,
+    largest: usize,
     closed: bool,
     close_after: bool,
     /// In the pool's ready queue or being written by a worker: one worker at a time per socket.
@@ -86,6 +89,20 @@ impl Outbox {
     pub fn push(self: &Arc<Self>, frame: impl Into<Frame>) {
         let _ = self.offer(frame.into(), usize::MAX, usize::MAX);
     }
+    /// A message of `n` bytes is about to be queued, whole or in fragments: it does not count
+    /// towards the cut until the queue has been empty again. A joiner's `session.state` holds the
+    /// mission; past the cut by itself, it had the next frame close the connection, and nobody
+    /// could join a session of more than 4 MB. At most two of the largest, so a peer that asks
+    /// for states and reads none is still cut.
+    pub fn allow(&self, n: usize) {
+        let mut s = st(self);
+        if s.bytes == 0 {
+            (s.room, s.largest) = (0, 0);
+        }
+        s.largest = s.largest.max(n);
+        s.room = (s.room + n).min(2 * s.largest);
+    }
+
     /// Queues `frame` unless the backlog is over `drop_above` (the frame is skipped) or over
     /// `cut_above` (the caller cuts the connection). One lock for the check and the push.
     /// On a connection already closed or closing, the frame is discarded and the answer is still
@@ -99,7 +116,7 @@ impl Outbox {
         let backlog = s.bytes + s.fake;
         #[cfg(not(test))]
         let backlog = s.bytes;
-        if backlog > cut_above {
+        if backlog > cut_above.saturating_add(s.room) {
             return Offer::Overflow;
         }
         if backlog > drop_above {

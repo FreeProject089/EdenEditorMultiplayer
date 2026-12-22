@@ -137,6 +137,8 @@
         case "restore": {
             _a = createHashMapFromArray [["rev", (parseNumber _arg)]];
             if (_arg == "") then { _a = createHashMapFromArray [["rev", -1]]; };
+            private _no = ["note"] call EEM_fnc_restoreRight;
+            if (_no != "") exitWith { [_no, 1] call EEM_fnc_dockNote; };
             if ((_arg == "") || {(str (parseNumber _arg)) isEqualTo _arg}) then {
                 [ "snapshot.restore", _a, (["cmd.restoring"] call EEM_fnc_tr) ] call EEM_fnc_dockCall;
             } else {

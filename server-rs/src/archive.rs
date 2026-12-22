@@ -12,7 +12,7 @@ use crate::limits::now_ms;
 use crate::logging::iso_time;
 use crate::protocol::{branch_ok, is_op_type, validate_op, EEM_VERSION, FORBIDDEN_KEYS, ROLES};
 use crate::session::{Session, MAIN};
-use crate::snapshots::{as_state, digest_legacy_ops, digest_state, fold_ops, js_text, live_count, new_snapshot_id, snapshot_at};
+use crate::snapshots::{as_state, digest_archive, digest_legacy_ops, digest_state, fold_ops, js_text, live_count, new_snapshot_id, snapshot_at};
 use std::collections::{HashMap, HashSet};
 
 // The Node importer's limits, except branches: an archive this server writes, it reads back.
@@ -26,6 +26,9 @@ pub const MAX_IMPORT_BYTES: usize = 32 * 1024 * 1024; // the body of POST /admin
 pub const MAX_IMPORT_NODES: usize = MAX_BYTES / 3;
 /// Members of one object in an imported file (the entity map of a snapshot is the largest: 50000).
 pub const MAX_IMPORT_KEYS: usize = 100_000;
+
+/// Deleted branches whose operations a file may still hold (`validate_archive`).
+const MAX_ORPHAN_BRANCHES: usize = 1000;
 
 /// An archive's text, parsed with the import bounds. Called where the body is read, before any
 /// lock (transport.rs), and by the socket upload; never the unbounded `json::parse`.
@@ -108,6 +111,20 @@ pub struct Parsed {
     pub visibility: String,
     /// `session.enforceMods`: joiners without the required mods are refused.
     pub enforce_mods: bool,
+    /// Operations left out because their branch is gone (see `validate_archive`), and those branches.
+    pub dropped_ops: usize,
+    pub dropped_branches: Vec<String>,
+}
+
+impl Parsed {
+    /// What an answer says of the operations left out; nothing when there are none.
+    pub fn dropped(&self) -> Option<Value> {
+        if self.dropped_ops == 0 {
+            return None;
+        }
+        let names = self.dropped_branches.iter().map(|b| Value::from(b.as_str())).collect();
+        Some(Value::Obj(Obj::new().with("ops", self.dropped_ops).with("branches", Value::Arr(names))))
+    }
 }
 
 fn key_ok(s: &str) -> bool {
@@ -197,7 +214,15 @@ pub fn build_archive(session: &Session, name_of: &dyn Fn(&str) -> NameInfo, stat
     let mut au = Authors { list: Vec::new(), key_of: HashMap::new() };
     let mut per_branch: HashMap<String, usize> = HashMap::new();
     let mut out_ops = Vec::with_capacity(ops.len());
+    // The newest revision a version may name: importers refuse one past the last operation.
+    let mut last_rev = session.compacted_before;
     for op in ops {
+        // Deleting a branch leaves its operations in the log. They belong to nothing the file
+        // lists, and an importer refuses the whole file over the first of them.
+        if !is_main(op) && !op.get("branch").as_str().map(|b| session.branches.contains(b)).unwrap_or(false) {
+            continue;
+        }
+        last_rev = last_rev.max(crate::session::rev_of(op));
         let a = au.key(op.get("clientId").as_str().unwrap_or(""), name_of);
         if let Some(x) = au.list.iter_mut().find(|x| x.key == a) {
             x.ops += 1;
@@ -258,7 +283,7 @@ pub fn build_archive(session: &Session, name_of: &dyn Fn(&str) -> NameInfo, stat
         };
         let mut o = Obj::new()
             .with("id", id)
-            .with_opt("revision", opt(s, "revision"))
+            .with_opt("revision", opt(s, "revision").map(|r| if r.as_f64().unwrap_or(0.0) > last_rev as f64 { Value::from(last_rev) } else { r }))
             .with_opt("createdAt", opt(s, "createdAt"))
             .with("at", at_text(s.get("createdAt").as_f64().unwrap_or(f64::NAN)))
             .with("label", clean(s.get("label"), 80))
@@ -306,7 +331,7 @@ pub fn build_archive(session: &Session, name_of: &dyn Fn(&str) -> NameInfo, stat
         .with("entities", live)
         .with("branches", n_branches)
         .with("snapshots", n_snaps)
-        .with("headDigest", digest_state(&head, None))
+        .with("headDigest", digest_archive(&head))
         .with("headRevision", session.revision);
     let archive = Obj::new()
         .with("v", 1)
@@ -828,6 +853,15 @@ pub fn validate_archive(raw: &Value) -> Result<Parsed, ArchiveErr> {
     let mut ops: Vec<Value> = Vec::new();
     let mut ids: HashSet<String> = HashSet::new();
     let mut last = 0.0f64;
+    // Operations of a branch the file does not list. Servers up to 0.7.0 kept the operations of a
+    // deleted branch in the log and exported them, so their own files came back as `bad-op`. They
+    // are checked like the others, then left out, provided the main line still adds up to the
+    // digest the file states (below): a file where main lost operations to a made-up branch stays
+    // refused.
+    let mut dropped_ops = 0usize;
+    let mut dropped_branches: Vec<String> = Vec::new();
+    let mut first_orphan = String::new();
+    let mut kept_last = 0.0f64;
     for (i, o) in r_ops.iter().enumerate() {
         let at = format!("operation #{}", i + 1);
         if !is_obj(o) {
@@ -850,8 +884,19 @@ pub fn validate_archive(raw: &Value) -> Result<Parsed, ArchiveErr> {
             Some(b) if !b.is_empty() => b.to_string(),
             _ => MAIN.to_string(),
         };
-        if !names.contains(&branch) {
-            return fail("bad-op", format!("{}: it names a branch the archive does not list", at));
+        let orphan = !names.contains(&branch);
+        if orphan {
+            let vouched = raw.get("stats").get("headDigest").is_str() || sess.get("compactedBefore").as_f64().unwrap_or(0.0) > 0.0;
+            let known = dropped_branches.contains(&branch);
+            if !vouched || !branch_ok(&branch) || (!known && dropped_branches.len() >= MAX_ORPHAN_BRANCHES) {
+                return fail("bad-op", format!("{}: it names a branch the archive does not list", at));
+            }
+            if first_orphan.is_empty() {
+                first_orphan = at.clone();
+            }
+            if !known {
+                dropped_branches.push(branch.clone());
+            }
         }
         let op_id = match o.get("operationId").as_str() {
             Some(s) if opid_ok(s) && !ids.contains(s) => s.to_string(),
@@ -888,8 +933,13 @@ pub fn validate_archive(raw: &Value) -> Result<Parsed, ArchiveErr> {
         if seq.is_int() && seq.as_f64().unwrap_or(0.0) > 0.0 {
             op.set("seq", seq.clone());
         }
-        ops.push(op);
         last = rev;
+        if orphan {
+            dropped_ops += 1;
+            continue;
+        }
+        kept_last = rev;
+        ops.push(op);
         if let Some(x) = authors.iter_mut().find(|x| x.key == author) {
             x.ops += 1;
         }
@@ -907,6 +957,9 @@ pub fn validate_archive(raw: &Value) -> Result<Parsed, ArchiveErr> {
         if !rv.is_int() || rev < 0.0 || rev > last {
             return fail("bad-snapshot", "a saved version has a revision outside the history");
         }
+        // Taken after the last operation kept: main did not change in between, and a version past
+        // the session's head would be refused when someone asks for it.
+        let rev = if dropped_ops > 0 { rev.min(kept_last.max(sess.get("compactedBefore").as_f64().unwrap_or(0.0))) } else { rev };
         let id = match s.get("id").as_str() {
             Some(x) if snap_id_ok(x) && !snap_ids.contains(x) => x.to_string(),
             _ => new_snapshot_id(),
@@ -961,7 +1014,10 @@ pub fn validate_archive(raw: &Value) -> Result<Parsed, ArchiveErr> {
             // or cut in half, does not. An archive exported before 0.5.0 was digested with the old
             // class rule (entity.type left the class alone): that digest is accepted too, or such
             // a file could never come back.
-            if digest_state(&head, None) != hd && digest_legacy_ops(&main_ops) != hd {
+            if digest_archive(&head) != hd && digest_legacy_ops(&main_ops) != hd {
+                if dropped_ops > 0 {
+                    return fail("bad-op", format!("{}: it names a branch the archive does not list", first_orphan));
+                }
                 return fail("digest-mismatch", "the operations do not add up to the state the archive claims (damaged or edited file)");
             }
         }
@@ -1000,9 +1056,10 @@ pub fn validate_archive(raw: &Value) -> Result<Parsed, ArchiveErr> {
         branches,
         snapshots,
         ops,
+        dropped_ops,
+        dropped_branches,
     })
 }
-
 
 /// What an archive holds, for the "import this?" question, read from a file that passed
 /// validate_archive and was not imported. `bytes` is the file's size as received.
@@ -1044,7 +1101,8 @@ pub fn inspect(p: &Parsed, bytes: usize) -> Value {
             .with("requiredMods", Value::Arr(p.required_mods.clone()))
             .with("enforceMods", p.enforce_mods)
             .with("visibility", if p.visibility.is_empty() { "private" } else { p.visibility.as_str() })
-            .with("holdsCode", p.holds_code),
+            .with("holdsCode", p.holds_code)
+            .with_opt("dropped", p.dropped()),
     )
 }
 

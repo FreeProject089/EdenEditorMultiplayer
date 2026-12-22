@@ -4,7 +4,7 @@
     // member's 61 entities were gone. Every copy is a new entry, never overwritten; the 5
     // newest are kept in the Arma profile (outside every mission folder).
     //   [why] call EEM_fnc_safetyCopy  ->  copy id ("" when the scene is empty)
-    //   why: "restore", "resync", or "manual" (the dock's Copy now, which says nothing in the chat)
+    //   why: "restore", "resync", "move" (Eden is about to leave for the session's terrain), or "manual" (the dock's Copy now, which says nothing in the chat)
     // profileNamespace EEM_safetyCopies: [[id, time, why, world, mission, count, records], ...]
     // record: [catIndex, kind, class, position, rotation, name, init, layer, ext]
     // Kept: objects (units included), triggers, logics/modules, markers. Not kept: groups and

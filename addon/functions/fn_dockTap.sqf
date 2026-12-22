@@ -133,6 +133,17 @@
         if (_pt != "") then { [_pt] call EEM_fnc_dockNote; };
         diag_log text format ["[EEM] dockTap: preview %1", _pt];
     };
+    if (_kind == "snapshot.restored") then {
+        private _rl = [_m getOrDefault ["label", ""], 80] call EEM_fnc_netText;
+        private _rr = _m getOrDefault ["revision", "?"];
+        private _rn = _m getOrDefault ["applied", 0];
+        private _rw = "#" + (str _rr);
+        if (_rl != "") then { _rw = _rw + " " + _rl; };
+        private _rt = ["tap.restored", _rw, _rn] call EEM_fnc_tr;
+        if (!((_m getOrDefault ["by", ""]) isEqualTo (missionNamespace getVariable ["EEM_clientId", ""]))) then { _rt = ["tap.restoredBy", [_m getOrDefault ["byName", "?"], 48] call EEM_fnc_netText, _rw, _rn] call EEM_fnc_tr; };
+        [_rt] call EEM_fnc_dockNote;
+        systemChat ("[EEM] " + _rt);
+    };
     if (_kind == "session.exported") then {
         if ((_m getOrDefault ["ok", false]) isEqualTo true) then {
             diag_log text format ["[EEM] dockTap: session.exported %1 bytes", _m getOrDefault ["bytes", 0]];
@@ -143,6 +154,7 @@
     if (_kind == "error") then {
         if ((diag_tickTime - (missionNamespace getVariable ["EEM_dockActAt", -100])) < 15) then {
             private _e = ["tap.refused", _m getOrDefault ["code", "?"], _m getOrDefault ["detail", ""]] call EEM_fnc_tr;
+            if ((_m getOrDefault ["code", ""]) isEqualTo "op-denied") then { _e = ["why", _m] call EEM_fnc_restoreRight; };
             [_e, 2] call EEM_fnc_dockNote;
         };
     };

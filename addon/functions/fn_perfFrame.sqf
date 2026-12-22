@@ -9,7 +9,7 @@
     // one hour of uptime and 1 ms after four. The window line says res= (that step, in ms); a step
     // time below it reads as 0.
     if ((count _this) < 2) exitWith { diag_log text format ["[EEM] warn perf frame-bad-stamps n=%1", count _this]; false };
-    private _names = ["capture", "mission", "bridge", "poll", "drain", "watch", "presence", "live", "follow", "liveSweep", "activity", "groups", "missing", "unsynced", "preview", "launch", "hosting"];
+    private _names = ["capture", "mission", "bridge", "poll", "drain", "terrain", "watch", "presence", "live", "follow", "liveSweep", "activity", "groups", "missing", "unsynced", "preview", "launch", "hosting"];
     private _in = diag_tickTime;
     private _t0 = _this select 0;
     private _t1 = _this select ((count _this) - 1);

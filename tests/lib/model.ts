@@ -176,7 +176,9 @@ function applyOpToState(state: MissionState, op: Op): MissionState {
     }
     case 'mission.attribute':
       // section + '.' + key always contains a dot, so it can never be __proto__.
-      state.mission[(str(p.section, 'Scenario')) + '.' + String(p.key)] = p.value;
+      // No value is a removal, as in the server's fold.
+      if (p.value === undefined) delete state.mission[(str(p.section, 'Scenario')) + '.' + String(p.key)];
+      else state.mission[(str(p.section, 'Scenario')) + '.' + String(p.key)] = p.value;
       break;
     case 'undo.inverse': {
       // Wrapper: payload carries the fully-resolved inverse op effect.
@@ -285,7 +287,9 @@ function canonicalState(state: MissionState, onlyAttrs?: string[]): string {
     if (!inDigest(e)) continue;
     parts.push(entityLine(id, e, onlyAttrs));
   }
-  const conns = (state.connections || []).map((c) => `${c.connection}|${c.from}|${c.to}`).sort();
+  // Links whose two ends are in the mission: a delete leaves the entity's links in the state.
+  const live = (id: string) => !!state.entities[id] && !state.entities[id].deleted;
+  const conns = (state.connections || []).filter((c) => live(c.from) && live(c.to)).map((c) => `${c.connection}|${c.from}|${c.to}`).sort();
   return parts.join(';') + '#' + conns.join(';');
 }
 

@@ -280,13 +280,10 @@
         case "joinPw": {
             _k = uiNamespace getVariable ["EEM_dockJoinSid", ""];
             _a = createHashMapFromArray [["sessionId", _k], ["password", _arg]];
-            [ "lobby.join", _a, (["act.joining"] call EEM_fnc_tr) ] call EEM_fnc_dockCall;
+            ["join", _a] call EEM_fnc_srvThen;
         };
         case "sessions": {
-            [0] call EEM_fnc_dockTab;
-            _t = ["act.asking"] call EEM_fnc_tr;
-            [_t] call EEM_fnc_dockNote;
-            ["sessions"] call EEM_fnc_dockQuery;
+            ["sessions"] call EEM_fnc_srvThen;
         };
         // The whole invite line (addresses + code, or the session id for a member), not just the code.
         case "copyInvite": {
@@ -367,7 +364,7 @@
                     [(["act.pw.title"] call EEM_fnc_tr), (["act.pw.hint"] call EEM_fnc_tr), "", "joinPw"] call EEM_fnc_dockPrompt;
                 } else {
                     _a = createHashMapFromArray [["sessionId", _k]];
-                    [ "lobby.join", _a, (["act.joining"] call EEM_fnc_tr) ] call EEM_fnc_dockCall;
+                    ["join", _a] call EEM_fnc_srvThen;
                 };
             };
         };
@@ -532,6 +529,8 @@
         };
         case "restoreSel": {
             _k = [313904] call EEM_fnc_dockSel;
+            _t = ["note"] call EEM_fnc_restoreRight;
+            if (_t != "") exitWith { [_t, 1] call EEM_fnc_dockNote; };
             if (_k == "") then {
                 [(["act.pickVersion"] call EEM_fnc_tr), 1] call EEM_fnc_dockNote;
             } else {
@@ -557,6 +556,12 @@
         case "restoreGo": {
             _a = createHashMapFromArray [["rev", parseNumber _arg]];
             [ "snapshot.restore", _a, (["cmd.restoring"] call EEM_fnc_tr) ] call EEM_fnc_dockCall;
+        };
+        // Host and admins: may editors restore? The box follows the server's answer, not the click.
+        case "restoreEditors": {
+            _b = !(["on"] call EEM_fnc_restoreRight);
+            if (!(["set", _b] call EEM_fnc_restoreRight)) exitWith { [(["tap.denied.other"] call EEM_fnc_tr), 1] call EEM_fnc_dockNote; };
+            [(["dock.versions.asked"] call EEM_fnc_tr)] call EEM_fnc_dockNote;
         };
         case "versionsRefresh": {
             [ "snapshot.list", createHashMap, (["act.versionsAsk"] call EEM_fnc_tr) ] call EEM_fnc_dockCall;
@@ -810,14 +815,8 @@
         };
         case "setServer": { [(["act.server.title"] call EEM_fnc_tr), (["act.server.hint"] call EEM_fnc_tr), (missionNamespace getVariable ["EEM_menuUrl", ""]), "setServerGo"] call EEM_fnc_dockPrompt; };
         case "setServerGo": {
-            _arg = trim _arg;
-            if ((_arg != "") && {!([_arg] call EEM_fnc_urlValid)}) exitWith { [(["dock.addr.bad", _arg] call EEM_fnc_tr), 2] call EEM_fnc_dockNote; };
-            _r = [createHashMapFromArray [["url", _arg]]] call EEM_fnc_actServerSet;
-            if (_r getOrDefault ["ok", false]) then {
-                [(["act.serverSaved"] call EEM_fnc_tr)] call EEM_fnc_dockNote;
-            } else {
-                [(_r getOrDefault ["message", (["act.refused"] call EEM_fnc_tr)]), 2] call EEM_fnc_dockNote;
-            };
+            // Kept and connected to: the list, the joins and the next session all go there.
+            ["go", _arg] call EEM_fnc_srvPick;
         };
         case "console": { ["git"] call EEM_fnc_openWebUi; };
         case "copyInfo": { [] call EEM_fnc_menuCopyInfo; };

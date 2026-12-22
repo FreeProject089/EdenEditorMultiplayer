@@ -27,6 +27,11 @@
     missionNamespace setVariable ["EEM_effectOps", createHashMap];
     missionNamespace setVariable ["EEM_entTouched", createHashMap];
     missionNamespace setVariable ["EEM_parkedConns", []];
+    // Links known only from the server, groups no unit joined, terrain re-placement: same thing.
+    missionNamespace setVariable ["EEM_connKnown", createHashMap];
+    missionNamespace setVariable ["EEM_groupWants", createHashMap];
+    missionNamespace setVariable ["EEM_remoteGroups", createHashMap];
+    missionNamespace setVariable ["EEM_regroundQueue", []];
     // Parked waypoints and seats name uuids of the old session / mission.
     missionNamespace setVariable ["EEM_parkedWps", []];
     missionNamespace setVariable ["EEM_parkedCrew", []];
@@ -41,6 +46,7 @@
     missionNamespace setVariable ["EEM_captureTimer", -1];
     if (_mode == "mission") exitWith { true };
     missionNamespace setVariable ["EEM_detached", false];
+    missionNamespace setVariable ["EEM_worldNote", ""];
     missionNamespace setVariable ["EEM_worldRefusal", createHashMap];
     // What the server said about the members of the old session (fn_people).
     uiNamespace setVariable ["EEM_people", ["", createHashMap]];

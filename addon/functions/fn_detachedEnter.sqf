@@ -10,6 +10,7 @@
     if (!(_w isEqualType "")) then { _w = ""; };
     missionNamespace setVariable ["EEM_detached", true];
     missionNamespace setVariable ["EEM_detachedWorld", _w];
+    missionNamespace setVariable ["EEM_worldNote", ""];
     missionNamespace setVariable ["EEM_worldRefusal", createHashMap];
     missionNamespace setVariable ["EEM_refusedSid", ""];
     missionNamespace setVariable ["EEM_sessionId", _sid];

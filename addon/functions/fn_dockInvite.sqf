@@ -2,6 +2,7 @@
     //   ["addrs"] call EEM_fnc_dockInvite               -> ["ws://192.168.1.20:8090", ...] addresses to share
     //   ["build", code, sid] call EEM_fnc_dockInvite    -> invite text, "" when there is nothing to join
     //   ["parse", text] call EEM_fnc_dockInvite         -> HashMap {urls:[...], code, sid, invite}
+    //   ["share"] call EEM_fnc_dockInvite               -> this server's tunnel or public address, "" none
     //   ["code", sid] call EEM_fnc_dockInvite           -> the join code this PC knows for sid ("" none):
     //                                                      the host's, or the one a member joined with
     //   ["vis", sid] call EEM_fnc_dockInvite            -> "public" | "private" (last settings seen)
@@ -10,16 +11,16 @@
     //       lan    ws://<LAN address>:port net    the tunnel (wss://) or a public address
     //       ip     host:port of the best address (net, else lan, else local)
     // A loopback server cannot be shared, so it is replaced by this PC's LAN addresses (extension
-    // server.addrs). EEM_shareUrl, when someone sets it (tunnel / public address), comes first.
+    // server.addrs). EEM_shareUrl (tunnel / public address), when it is this server's, comes first.
     params [["_mode", "", [""]], ["_a1", ""], ["_a2", ""]];
     if (_mode == "addrs") exitWith {
         private _out = [];
-        private _pub = missionNamespace getVariable ["EEM_shareUrl", ""];
-        if ((_pub isEqualType "") && {_pub != ""}) then { _out pushBack _pub; };
+        private _pub = ["share"] call EEM_fnc_dockInvite;
+        if (_pub != "") then { _out pushBack _pub; };
         private _url = missionNamespace getVariable ["EEM_menuUrl", ""];
         if (!(_url isEqualType "")) then { _url = ""; };
         private _loop = ((_url find "127.0.0.1") >= 0) || {(_url find "localhost") >= 0};
-        if ((_url != "") && {!_loop}) then { _out pushBack _url; };
+        if ((_url != "") && {!_loop}) then { _out pushBackUnique _url; };
         if (_loop) then {
             // Cached: the dock refresh runs twice a second.
             private _cache = uiNamespace getVariable ["EEM_dockAddrCache", [-100, "", []]];
@@ -43,6 +44,23 @@
         };
         _out
     };
+    // The tunnel or public address of the server the game is on, "" when it has none: this PC's
+    // tunnel says nothing about a server elsewhere, and "Another server" kept in the hosting block
+    // says nothing about this PC's. An invite naming the wrong one joins nobody.
+    if (_mode == "share") exitWith {
+        private _pub = missionNamespace getVariable ["EEM_shareUrl", ""];
+        private _url = missionNamespace getVariable ["EEM_menuUrl", ""];
+        private _st = uiNamespace getVariable ["EEM_hosting", createHashMap];
+        if (!(_pub isEqualType "")) then { _pub = ""; };
+        if (!(_url isEqualType "")) then { _url = ""; };
+        if (!(_st isEqualType createHashMap)) then { _st = createHashMap; };
+        private _here = (_url == "") || {(_url find "127.0.0.1") >= 0} || {(_url find "localhost") >= 0} || {_url isEqualTo _pub};
+        private _lan = _st getOrDefault ["lan", []];
+        if (_lan isEqualType []) then { { if ((_x isEqualType "") && {_x != ""} && {(_url find ("://" + _x)) >= 0}) then { _here = true; }; } forEach _lan; };
+        private _there = (_pub isEqualTo (_st getOrDefault ["shared", ""])) && {!(_pub isEqualTo (_st getOrDefault ["turl", ""]))} && {!(_url isEqualTo _pub)};
+        if (_here && {!_there}) exitWith { _pub };
+        ""
+    };
     if (_mode == "code") exitWith {
         private _jc = missionNamespace getVariable ["EEM_joinedCode", []];
         if (!(_a1 isEqualType "") || {_a1 == ""}) exitWith { "" };
@@ -63,9 +81,8 @@
         private _f = "";
         private _all = ["addrs"] call EEM_fnc_dockInvite;
         private _cur = missionNamespace getVariable ["EEM_menuUrl", ""];
-        private _pub = missionNamespace getVariable ["EEM_shareUrl", ""];
+        private _pub = ["share"] call EEM_fnc_dockInvite;
         if (!(_cur isEqualType "")) then { _cur = ""; };
-        if (!(_pub isEqualType "")) then { _pub = ""; };
         private _loop = ((_cur find "127.0.0.1") >= 0) || {(_cur find "localhost") >= 0};
         private _hp = "";
         switch (_a1) do {
@@ -116,6 +133,7 @@
         private _res = createHashMapFromArray [["urls", []], ["code", ""], ["sid", ""], ["invite", ""]];
         private _words = _text splitString (toString [32, 9, 10, 13, 44, 59]);
         private _urls = [];
+        private _web = [];
         private _w = "";
         private _lw = "";
         private _next = "";
@@ -126,7 +144,9 @@
             // A trailing full stop belongs to the sentence, not to the address or the code.
             if (((count _w) > 1) && {(_w select [(count _w) - 1, 1]) == "."}) then { _w = _w select [0, (count _w) - 1]; };
             _lw = toLower _w;
-            if (((_lw select [0, 5]) == "ws://") || {(_lw select [0, 6]) == "wss://"}) then { _urls pushBackUnique _w; };
+            if (((_lw select [0, 5]) == "ws://") || {(_lw select [0, 6]) == "wss://"}) then { _urls pushBackUnique ([_w] call EEM_fnc_urlNormal); };
+            // The same address as a browser writes it, kept only when the line has no ws(s):// one.
+            if (((_lw select [0, 7]) == "http://") || {(_lw select [0, 8]) == "https://"}) then { _web pushBackUnique ([_w] call EEM_fnc_urlNormal); };
             // An invite to a session that lets in listed people only (fn_allow): eeml_ and 64 hex
             // digits, found by its shape wherever it stands in the text. The first one counts.
             if (((_res get "invite") == "") && {(_lw select [0, 5]) == "eeml_"} && {["shape", _lw] call EEM_fnc_allow}) then { _res set ["invite", _lw]; };
@@ -142,6 +162,7 @@
             if ((_lw in ["session", "session:"]) && {_good} && {(_res get "sid") == ""}) then { _res set ["sid", _next]; };
         };
         // Just a code: one word that is not an address.
+        if ((count _urls) == 0) then { _urls = _web; };
         if (((count _words) == 1) && {(count _urls) == 0}) then {
             _w = _words select 0;
             if (((_w find "/") < 0) && {(_w find ":") < 0} && {(_res get "invite") == ""}) then { _res set ["code", _w]; };

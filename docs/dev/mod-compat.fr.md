@@ -442,11 +442,13 @@ trois fonctions de l'addon ne copient aucun code de Deformer :
 | Fonction | Ce qu'elle fait |
 |---|---|
 | `EEM_addon_deformer_fnc_export` | lit l'attribut enregistré par Deformer |
-| `EEM_addon_deformer_fnc_import` | l'écrit et appelle la fonction de Deformer elle-même, `GF_fnc_deformSet ["set", "MissionLoad"]` |
+| `EEM_addon_deformer_fnc_import` | l'écrit, règle les hauteurs et le `GF_gridMap` de Deformer, et fait remettre au sol par EEM ce qui est posé là |
 | `EEM_addon_deformer_fnc_objects` | cache les objets de terrain listés |
 
-À l'import, l'addon remet d'abord les cellules des déformations précédentes à leur hauteur de base (d'après le
-`GF_gridMap` de Deformer) : les nouvelles hauteurs de base sont celles du vrai terrain.
+À l'import, seuls les points de grille qui diffèrent sont réglés ; un point qui n'est plus déformé revient à sa
+hauteur de base (d'après `GF_gridMap` : la base reste celle du vrai terrain). Le chargement propre à Deformer n'est plus
+utilisé depuis la 0.7.1 : il fixe chaque objet à son ancienne hauteur absolue, ce qui laissait des objets sous le sol
+après une restauration. La chaîne est lue avec `parseSimpleArray`, jamais compilée.
 
 Les règles gardent le code hors des deux chaînes : `numlist` avec le préfixe `"x"` pour la carte, `idlist` pour la liste d'objets.
 
@@ -458,13 +460,13 @@ Ce qui ne peut pas être fidèle, et ce que l'auteur pourrait exposer pour y rem
 
 | Aujourd'hui | Ce qui réglerait le problème |
 |---|---|
-| L'import passe par `MissionLoad`, qui remet aussi à zéro la barre d'outils de Deformer et peut afficher sa fenêtre d'information. L'addon répond `"busy"` tant que la barre d'outils est ouverte ou qu'un enregistrement est en attente. | Une fonction d'import sans effet sur l'interface. |
-| L'historique d'annulation de Deformer (`GF_history`) n'est pas mis à jour par un import distant, et son annulation après un import peut ramener l'ancien terrain. | Un import qui vide ou complète l'historique. |
+| L'addon répond `"busy"` tant que la barre d'outils est ouverte, qu'un enregistrement est en attente ou qu'un objet est en train d'être déplacé. | Une fonction d'import qui fusionne avec une modification en cours. |
+| L'historique d'annulation de Deformer (`GF_history`) est vidé par un import qui change le sol. | Un import qui complète l'historique. |
 | Deformer déplace les objets proches de 0,01 mm à chaque trait (tous les objets de 0,0001 mm après un aperçu) pour les redessiner. EEM n'envoie pas de transformation sous 1 mm : les petits déplacements s'additionnent jusqu'à ce que l'un parte. | Rien à faire. |
 | La carte est une seule valeur. Deux personnes qui déforment en même temps : la dernière sauvegarde complète gagne et les autres modifications sont perdues. Quand deux sauvegardes se croisent, la session peut garder des morceaux des deux ; l'auteur de la copie déchirée la renvoie, deux fois au plus. | Un export par cellule (seulement les cellules changées). |
 | Deformer accepte environ 10 millions de caractères ; le pont en envoie au plus 1000000. Au-delà, rien n'est envoyé et le dock affiche « trop grand ». | Un export par cellule. |
 | L'export lit l'attribut de mission, qui ne change que quand Deformer enregistre (5 s d'inactivité, ou fermeture). | Un événement « enregistré », ou un export de la grille en cours. |
-| Deformer lit ces chaînes avec `compile`. Les règles d'EEM rendent cela sûr pour des données distantes. | Un lecteur qui ne compile pas (`parseSimpleArray`). |
+| Deformer lit ces chaînes avec `compile`. Les règles d'EEM rendent cela sûr pour des données distantes, et son import ne le fait pas. | Un lecteur qui ne compile pas (`parseSimpleArray`). |
 | `set3DENMissionAttribute` peut ne pas garder sa valeur dans une mission jamais enregistrée (AGENTS.md 4.9). | Enregistrer la mission une fois suffit ; une fonction d'import éviterait l'attribut. |
 
 ### CBA_A3 : comment les réglages CBA sont-ils partagés ?

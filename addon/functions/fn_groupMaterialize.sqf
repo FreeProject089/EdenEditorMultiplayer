@@ -1,5 +1,7 @@
-    // Create a wanted group explicitly (no unit adopted it). On a null result the want
-    // is dropped, never retried in a loop. The wire class (WEST, EAST, GUER, CIV) maps to
+    // Create a wanted group explicitly (no unit adopted it). Eden keeps no empty group, so this
+    // nearly always fails: it is tried once per want. The want then stays, marked (third element
+    // true), for the unit link that will adopt it; before the mark every parked link and waypoint
+    // tried again on every remote create (1266 failures in one session, 2026-12-18). The wire class (WEST, EAST, GUER, CIV) maps to
     // the Cfg3DEN submode names (West, East, Guer, Civ).
     //   [groupUuid] call EEM_fnc_groupMaterialize  ->  true when the group exists
     params ["_gUuid"];
@@ -9,6 +11,10 @@
         false
     };
     private _want = _wants get _gUuid;
+    if ((_want param [2, false]) isEqualTo true) exitWith {
+        ["debug", "groups", "materialize-skip", ["group", _gUuid, "why", "tried once, waits for a unit link"]] call EEM_fnc_log;
+        false
+    };
     _wants deleteAt _gUuid;
     missionNamespace setVariable ["EEM_groupWants", _wants];
     private _payload = _want select 1;
@@ -20,11 +26,13 @@
     if (_cls isEqualTo "CIV") then { _side = "Civ"; };
     private _g = create3DENEntity ["Group", _side, [0, 0, 0]];
     if (!(_g isEqualType grpNull)) exitWith {
+        _wants set [_gUuid, [diag_tickTime, _payload, true]];
         ["op.fail", "group-materialize"] call EEM_fnc_diagCount;
         ["warn", "groups", "materialize-failed", ["detail", format ["uuid=%1 side=%2 (create3DENEntity Group returned %3, not a group)", _gUuid, _side, typeName _g]]] call EEM_fnc_log;
         false
     };
     if (isNull _g) exitWith {
+        _wants set [_gUuid, [diag_tickTime, _payload, true]];
         ["op.fail", "group-materialize"] call EEM_fnc_diagCount;
         ["warn", "groups", "materialize-failed", ["detail", format ["uuid=%1 side=%2 (null group)", _gUuid, _side]]] call EEM_fnc_log;
         false
@@ -40,7 +48,7 @@
     if (!_idOk) exitWith {
         delete3DENEntities [_g];
         if (!isNull _g) then { deleteGroup _g; };
-        _wants set [_gUuid, [diag_tickTime + 1e7, _payload]];
+        _wants set [_gUuid, [diag_tickTime, _payload, true]];
         missionNamespace setVariable ["EEM_groupWants", _wants];
         ["op.fail", "group-materialize"] call EEM_fnc_diagCount;
         ["warn", "groups", "materialize-failed", ["detail", format ["uuid=%1 side=%2 (no usable Eden id: an empty group is not kept by Eden); removed again, the want waits for a unit link", _gUuid, _side]]] call EEM_fnc_log;
@@ -51,7 +59,7 @@
         [_gUuid] call EEM_fnc_forgetEntity;
         delete3DENEntities [_g];
         if (!isNull _g) then { deleteGroup _g; };
-        _wants set [_gUuid, [diag_tickTime + 1e7, _payload]];
+        _wants set [_gUuid, [diag_tickTime, _payload, true]];
         missionNamespace setVariable ["EEM_groupWants", _wants];
         ["op.fail", "group-materialize"] call EEM_fnc_diagCount;
         ["warn", "groups", "materialize-failed", ["detail", format ["uuid=%1 side=%2 id=%3 (does not resolve after registering); removed again, the want waits for a unit link", _gUuid, _side, _gid]]] call EEM_fnc_log;

@@ -191,11 +191,16 @@
             _n set ["port", _sv getOrDefault ["port", 0]];
             _n set ["lan", _sv getOrDefault ["lanAddrs", []]];
             _n set ["tun", _tv getOrDefault ["state", "stopped"]];
-            _n set ["turl", _tv getOrDefault ["url", ""]];
+            _n set ["turl", [_tv getOrDefault ["url", ""]] call EEM_fnc_urlNormal];
             _n set ["terr", _tv getOrDefault ["error", ""]];
-            _n set ["shared", _sh getOrDefault ["url", ""]];
+            // Files written before 0.7.1 can carry a route after the address (/v1/health).
+            _n set ["shared", [_sh getOrDefault ["url", ""]] call EEM_fnc_urlNormal];
             _r = ["hosting.invite", []] call EEM_fnc_hostingCall;
-            if ((_r select 0) == "ok") then { _n set ["invite", (_r select 1) select { (_x select [0, 5]) in ["ws://", "wss:/"] }]; };
+            if ((_r select 0) == "ok") then {
+                private _cl = [];
+                { private _iu = [_x] call EEM_fnc_urlNormal; if ([_iu] call EEM_fnc_urlValid) then { _cl pushBackUnique _iu; }; } forEach (_r select 1);
+                _n set ["invite", _cl];
+            };
         } else {
             // A build without hosting.*: the game's own server state, as fn_localServer reads it.
             _n set ["avail", false];
@@ -252,6 +257,20 @@
         true
     };
 
+    // The mode picked decides the server too: "Another server" goes to the address kept for it (asked
+    // when there is none), "this PC" leaves a server elsewhere. Out of a session only.
+    if (_mode == "follow") exitWith {
+        if ((missionNamespace getVariable ["EEM_joined", false]) isEqualTo true) exitWith { diag_log "[EEM] hostingState: in a session, the server stays"; false };
+        private _here = (([] call EEM_fnc_serverUrl) find "://127.0.0.1") >= 0;
+        if (_a1 isEqualTo "shared") exitWith {
+            _t = [profileNamespace getVariable ["EEM_hostingServerUrl", ""]] call EEM_fnc_urlNormal;
+            if (_t == "") exitWith { ["act", "shared"] call EEM_fnc_hostingState };
+            ["go", _t] call EEM_fnc_srvPick
+        };
+        if (_here) exitWith { true };
+        ["go", ""] call EEM_fnc_srvPick
+    };
+
     if (_mode == "act") exitWith {
         uiNamespace setVariable ["EEM_hostingActAt", diag_tickTime];
         uiNamespace setVariable ["EEM_hostingPollAt", -100];
@@ -270,6 +289,7 @@
             _r = ["hosting.mode", [_k, profileNamespace getVariable ["EEM_hostingServerUrl", ""]]] call EEM_fnc_hostingCall;
             diag_log text format ["[EEM] hostingState: mode %1 -> %2 (%3)", _hm, _k, _r select 2];
             [(["dock.hs.mode", ["mode", _k] call EEM_fnc_hostingState] call EEM_fnc_tr)] call EEM_fnc_dockNote;
+            ["follow", _k] call EEM_fnc_hostingState;
             true
         };
         // The three radio rows of the Host card: set one mode directly (no cycling).
@@ -285,6 +305,7 @@
             _r = ["hosting.mode", [_k, profileNamespace getVariable ["EEM_hostingServerUrl", ""]]] call EEM_fnc_hostingCall;
             diag_log text format ["[EEM] hostingState: mode %1 -> %2 (%3)", _hm, _k, _r select 2];
             [(["dock.hs.modeSet", ["mode", _k] call EEM_fnc_hostingState] call EEM_fnc_tr)] call EEM_fnc_dockNote;
+            ["follow", _k] call EEM_fnc_hostingState;
             true
         };
         if (_id == "shared") exitWith {
@@ -292,25 +313,14 @@
             true
         };
         if (_id == "sharedGo") exitWith {
-            _t = _a2;
-            private _ok = ((_t select [0, 5]) == "ws://") || {((_t select [0, 6]) == "wss://")};
-            if (_ok) then { _ok = ((count (_t splitString "/")) >= 2) && {(_t find " ") < 0}; };
-            if (!_ok) exitWith {
-                diag_log text format ["[EEM] hostingState: shared address refused: '%1'", _t];
+            // An empty box changes nothing: "Another server" needs an address.
+            if (([_a2] call EEM_fnc_urlNormal) == "") exitWith {
+                diag_log "[EEM] hostingState: no shared address typed, nothing changed";
                 [(["err", "bad-url", "server", 0] call EEM_fnc_hostingState), 2] call EEM_fnc_dockNote;
                 false
             };
-            profileNamespace setVariable ["EEM_hostingServerUrl", _t];
-            profileNamespace setVariable ["EEM_hostingMode", "shared"];
-            saveProfileNamespace;
-            _r = ["hosting.mode", ["shared", _t]] call EEM_fnc_hostingCall;
-            diag_log text format ["[EEM] hostingState: shared server %1 (%2)", _t, _r select 2];
-            if ((_r select 0) == "error") exitWith {
-                [(["err", (_r select 1) select 0, "server", 0] call EEM_fnc_hostingState), 2] call EEM_fnc_dockNote;
-                false
-            };
-            [(["dock.hs.shared.line", _t] call EEM_fnc_tr)] call EEM_fnc_dockNote;
-            true
+            // The same path as Server address: kept once, connected to, used by everything.
+            ["go", _a2] call EEM_fnc_srvPick
         };
         if (_id == "server") exitWith {
             private _srv = _st getOrDefault ["srv", "stopped"];

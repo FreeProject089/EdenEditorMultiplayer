@@ -1,0 +1,17 @@
+[h1]0.7.1[/h1]
+Repairs from the first evenings on 0.7.0, and security fixes. Update everyone at the same time: the mod, the app and the server.
+
+[list]
+[*]One server address everywhere: the public list, joining, creating and invites use the server you are on. A server started by the app is found whatever its port
+[*]Importing a session on the terrain already open opens the imported one, and session files refused because of a deleted branch are accepted
+[*]Replace this session takes a file on another terrain: each member chooses to follow or to stay, and members on a branch keep working
+[*]Editors can restore a version. The host and the session's admins can switch it off
+[*]Deformer: objects stay on the ground after a restore or a remote terrain change
+[*]Deleted groups, waypoints and links come back with a restore or a merge
+[*]Sessions over 4 MB can be joined, and restoring a large mission no longer disconnects everyone
+[*]Bans can be lifted from the console, the app and the panel, and no longer hit people who share an internet address
+[*]Security: changing server could send a join request, password included, to the wrong server. Fixed, with other holes in the game extension and the server
+[*]A problem? Send the report zip on Discord, then in the bug discussion, otherwise on GitHub
+[/list]
+
+Full notes: https://edeneditor-multiplayer.netlify.app/docs/releases/v0.7.1/

@@ -80,9 +80,9 @@ Avec le jeton admin, vous avez en plus :
 
 - dans la **Vue d'ensemble**, la **Santé** du serveur (connexions, refus) et le **Dossier de données** face au **Plafond de données** ;
 - la **Corbeille** : une session fermée, ou l'ancien contenu d'une session remplacée par un import, y attend 7 jours. **Restaurer** la fait revenir avec tout son historique ;
-- sous les **Membres** d'une session, **Tenus dehors** : qui a été retiré, jusqu'à quand et par qui. **Laisser revenir** lève la mise à l'écart plus tôt ;
+- sous les **Membres** d'une session, **Tenus dehors** : qui a été retiré, jusqu'à quand et par qui. **Laisser revenir** lève la mise à l'écart plus tôt, et donne le nouveau code à lui envoyer. **Personnes** le montre aussi, pour toutes les sessions ;
 - dans **Réglages**, les limites du serveur (mot de passe exigé, sessions, membres par session, plafond de données), changées tout de suite sans redémarrage, **Réinitialiser** pour revenir aux valeurs de démarrage, et **Nouvelle clé admin** ;
-- **Personnes** : tous ceux que le serveur a vus, avec les noms utilisés, et une note.
+- **Personnes** : tous ceux que le serveur a vus, avec les noms utilisés, une note, et la marque **protégé** quand personne d'autre ne peut se faire passer pour la personne. La marque **pas encore protégé** prend fin à la prochaine venue de son jeu, s'il est à jour.
 
 En terminal sur la machine du serveur : `eem status`, `eem sessions`, `eem save`, `eem help`.
 
@@ -115,8 +115,8 @@ arrêtent sa clé aussitôt. **Audit**, sur la même page, montre ce que chacun 
 
 | | Passe d'hôte | Modérateur | Admin | Clé admin (propriétaire) |
 |---|---|---|---|---|
-| Retirer, bannir et laisser revenir des membres | une session, comme dans le jeu | oui, pas l'hôte | oui | oui |
-| Changer les rôles | une session, comme dans le jeu | jusqu'à admin de session, pas hôte | oui | oui |
+| Retirer, bannir et laisser revenir des membres | une session, comme dans le jeu | oui, sauf l'hôte et les admins de session ; ne laisse revenir que ceux qu'il a retirés | oui, l'hôte aussi | oui, l'hôte aussi |
+| Changer les rôles | une session, comme dans le jeu | jusqu'à éditeur | oui | oui |
 | Nom, visibilité, mot de passe, mods requis | une session | oui | oui | oui |
 | Scripts permis, code partagé, verrous stricts, taille | non | non | oui | oui |
 | Voir les membres et la liste des versions | une session | oui | oui | oui |

@@ -736,6 +736,9 @@ fn print(out: &Out, as_json: bool) {
     }
     // A refusal goes to stderr whole: a script reading stdout gets nothing from a failure.
     for l in &out.lines {
+        // Titles, names and version labels are the players' text: an escape sequence in one would
+        // drive the terminal of whoever runs the server.
+        let l = l.replace(|c: char| c.is_control() && c != '\n' && c != '\t', " ");
         if out.ok {
             println!("{}", l);
         } else {

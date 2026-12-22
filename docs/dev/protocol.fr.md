@@ -341,19 +341,29 @@ Les rôles sont `host`, `admin`, `editor` et `viewer`. Le premier membre d'une s
 | `session.close` | oui | non | non | non |
 | fusion vers `main` | oui | oui | non | non |
 
-- `lobby.settings { permissions: { edit?, undo?, save?, restore?, test?, lock? } }` les règle. Par défaut : tout à `true` sauf `restore`.
+- `lobby.settings { permissions: { edit?, undo?, save?, restore?, test?, lock? } }` les règle. Par défaut : tout à `true` (`restore` était à `false` avant la 0.7.1 ; une session dont personne n'a changé les permissions suit la nouvelle valeur à son chargement). `POST /admin/api/session/settings` accepte aussi `permissions`, et le détail des sessions les renvoie.
 - `lobby.role { clientId, role: "host" }` (hôte seulement) passe le rôle d'hôte. L'ancien hôte devient `admin`.
 - Quand l'hôte part, l'admin connecté le plus ancien est promu, sinon le membre le plus ancien.
 - L'onglet Personnes du panneau envoie `lobby.role` (editor ou viewer) et `lobby.kick` (`fn_memberRole`, `fn_memberKick`).
 - Une expulsion (0.7.0), par `lobby.kick` ou `POST /admin/api/kick` : les sockets expulsés reçoivent `kicked` et sont
-  fermés, la session reçoit un nouveau code d'accès (l'ancien répond `bad-code`), et le membre expulsé est tenu dehors
-  24 heures, par son identifiant de client et, s'il venait d'une autre machine, par son adresse (une adresse loopback
-  ou de tunnel sans nom est partagée par tous ceux qui sont derrière, elle n'est donc pas exclue). L'identifiant de
-  client est choisi par le client : c'est l'adresse qui tient vraiment. Ceux qui restent apprennent le nouveau code
-  par le `lobby.state` qui suit. Un membre qui part de lui-même ne change rien.
+  fermés, la session reçoit un nouveau code d'accès (l'ancien répond `bad-code`, et `banned` au membre expulsé), et le
+  membre expulsé est tenu dehors 24 heures, par son identifiant de client, par la personne qu'il a prouvée et, s'il
+  venait d'une autre machine, par son adresse (une adresse loopback ou de tunnel sans nom est partagée par tous ceux
+  qui sont derrière, elle n'est donc pas exclue). L'identifiant de client est choisi par le client : ce sont la
+  personne et l'adresse qui tiennent vraiment. Ceux qui restent apprennent le nouveau code par le `lobby.state` qui
+  suit. Un membre qui part de lui-même ne change rien.
+- Une expulsion termine toutes les places de la personne, et les droits sont jugés sur toutes (0.7.1) : celle qui
+  toucherait l'hôte, un admin de session (quand un admin la demande) ou son propre auteur, par une autre de leurs
+  places, répond `lobby-denied` avec la raison dans `detail`.
+- Une exclusion par adresse ne touche pas les membres qui partagent l'adresse (0.7.1) : une arrivée avec le jeton de
+  reprise de sa place, ou comme personne prouvée d'une place de la session, passe. Quand l'hôte ou un admin de session
+  est connecté depuis l'adresse du membre expulsé, l'exclusion ne retient pas l'adresse du tout. Une exclusion
+  gagnée sous l'identifiant de client d'un autre ne tient pas dehors son vrai propriétaire, qui arrive avec son `idToken`.
 - `lobby.unban { clientId }` (hôte ou admin) lève une exclusion ; `POST /admin/api/unban { sessionId, clientId }`
-  (jeton d'admin) aussi. Les exclusions sont enregistrées avec la session (`bans` dans `session.json`).
+  aussi ([règles de la console](server.fr.md#who-can-do-what)). Elle lève toutes les exclusions de cette personne dans la session, et
+  efface son adresse de celles des autres. Les exclusions sont enregistrées avec la session (`bans` dans `session.json`).
 - Erreurs : `role-denied`, `bad-role`, `unknown-client`, `lobby-denied`, `op-denied`.
+- `op-denied` porte `permission` (0.7.1) : le droit qui manque, un des noms ci-dessus. Quand il refuse une op, il porte aussi son `operationId` et son `entityId`. `detail` est pour les journaux.
 
 `lobby.update { ready?, name?, color? }` diffuse `lobby.state { sessionId, hostId, settings, maxPlayers,
 clients[{ clientId, name, role, ready, connected, lastSeen }], testProposal?, code, bans? }`. Il ne porte jamais
@@ -446,7 +456,9 @@ tient une fiche par personne ([Le serveur](server.fr.md#who-is-who)), et le secr
   `unverified`, rejoint comme avant et ne change rien à la fiche. Un jeton de reprise prouve la place, pas la personne.
 
 Ce que le jeu envoie et garde : à chaque `session.join`, `idToken` égal au secret qu'il garde pour cette adresse de
-serveur, ou `""` s'il n'en a pas ; l'`idToken` d'un `identity.state`, gardé par adresse de serveur (il n'est jamais
+serveur, ou `""` s'il n'en a pas. Depuis 0.7.1 il le demande dès la première arrivée à une adresse jamais vue (un
+serveur plus ancien ignore le champ) : un joueur est protégé dès sa première visite ; un serveur qui répond sans
+`identity` n'est plus sollicité tant que le jeu tourne. Il garde l'`idToken` d'un `identity.state`, conservé par adresse de serveur (il n'est jamais
 renvoyé). Le `clientId` peut changer à chaque partie.
 
 L'hôte et les admins de la session reçoivent, dans `lobby.state`, un champ `people` :
@@ -512,7 +524,7 @@ création :
 | `allow-full` | l'invitation est bonne mais sa liste compte déjà 500 personnes |
 | `rate-limited` | l'invitation est bonne, mais cette adresse a créé 20 personnes cette minute (réessayer dans une minute) ; aussi après trop d'invitations fausses, comptées comme des codes faux |
 | `people-full` | l'invitation est bonne, mais le registre des personnes est à son plafond (20000 personnes, inscrites comprises) ; son propriétaire fait de la place dans la console (Personnes). En dessous, un join sur invitation reçoit toujours une personne, et n'efface jamais un enregistrement gardé, inscrit, annoté ou banni |
-| `banned` | une expulsion écarte l'identifiant client, l'adresse, et la personne que le membre expulsé avait prouvée : un nouvel identifiant client avec le même `idToken` reste dehors, comme toute autre place que cette personne a prouvée (une expulsion les termine toutes, connectées ou non, avec leurs jetons de reprise) |
+| `banned` | une expulsion écarte l'identifiant client, l'adresse, et la personne que le membre expulsé avait prouvée : un nouvel identifiant client avec le même `idToken` reste dehors, comme toute autre place que cette personne a prouvée (une expulsion les termine toutes, connectées ou non, avec leurs jetons de reprise). En plus de `detail`, la trame et la réponse de `/v1/join` portent (0.7.1) `until` (ms epoch), `leftMs` (ce qui reste, sans accorder d'horloge) et `byRole` (`host`, `admin`, `owner`, `server-admin` ou `moderator` ; absent s'il n'est pas noté), pour un client qui le dit dans la langue du joueur |
 
 ```json
 {"v":1,"kind":"error","code":"not-listed","detail":"this session lets in listed people only; ask its host for an invite"}
@@ -805,6 +817,7 @@ mêmes bornes qu'une création normale.
 | Corps HTTP | 256 Kio | `413` |
 | Une op (texte JSON, `MAX_OP_JSON`) | 96 Kio | `op-too-large` |
 | Messages par connexion | 200/s, rafale de 1500 | `rate-limited`, puis fermeture |
+| Demandes lourdes par membre (0.7.1 : `diff.get`, `snapshot.diff`, `sync.verify`, `snapshot.request`, `snapshot.create`, `snapshot.restore`, `session.revert`, `branch.create`, `branch.switch`, `branch.merge`, `commit.diff`) | 2 s de travail du serveur, 4 s pour `snapshot.request`, rendues à 0,2 s par seconde ; les 8 premières ont toujours une réponse | `error { code: "rate-limited" }`, le détail commence par le type de la demande ; redemander quelques secondes plus tard |
 | Octets par connexion (0.7.0 ; les envois ne comptent pas) | 1 Mio/s, rafale de 16 Mio (`EEM_BYTES_PER_SEC_KB`, `EEM_BYTES_BURST_MB`) | une op : `op.rejected { code: "rate-limited" }` ; le reste : `error { code: "rate-limited" }` ; une connexion qui insiste est fermée (`1008`) |
 | Historique gardé par session (0.7.0) | 64 Mio d'ops, et 200000 ops au plus (`EEM_MAX_SESSION_MB`) | `storage-full` à chaque écriture (une op : `op.rejected { code: "storage-full" }`) |
 | Sessions par serveur | 1000 (`--max-sessions`, `EEM_MAX_SESSIONS`) | `server-full` |
@@ -860,7 +873,7 @@ Avec les types `sync.*` et `snapshot.*`. Le comportement (quand un client se ré
 | `sync.verify { revision, digest, attrs? }` | `sync.ok { revision }` ou `sync.mismatch { revision, expected }` |
 | `sync.digests { revision?, offset?, limit?, attrs? }` | `sync.digests.page { revision, offset, total, entries: [{ id, d }], done, links, linksTotal }` |
 | `sync.digests { part: "links", revision?, offset?, limit? }` | `sync.digests.page { revision, part: "links", offset, total, links, entries: [[type, from, to]], done }` |
-| `sync.entities { revision?, ids }` | `sync.entities.page { revision, entities, absent }` |
+| `sync.entities { revision?, ids }` | `sync.entities.page { revision, entities, absent }` ; depuis la 0.7.1 une entité porte aussi `group`, `wpIndex`, `mod` et `scale` quand elle les a (un point de passage ne peut pas être créé sans son `group`) |
 | `sync.full` | `sync.full.state { revision, branch, state: { entities, connections, mission } }` |
 
 - `snapshot.state.revision` est la révision du contenu. Appliquez-le, puis la suite en `op.broadcast`.
@@ -874,7 +887,8 @@ Avec les types `sync.*` et `snapshot.*`. Le comportement (quand un client se ré
 Elle enregistre la tête comme instantané `pre-restore`, puis ajoute et diffuse les ops qui transforment la tête en
 l'instantané. Tout le monde reçoit ensuite `snapshot.restored { applied, verified }`.
 
-- Permise à l'hôte, à un admin, ou à un éditeur qui a `restore`.
+- Permise à l'hôte, à un admin, ou à un éditeur tant que `restore` est actif (par défaut depuis la 0.7.1). Un refus est `op-denied` avec `permission: "restore"`.
+- Les ops arrivent dans l'ordre d'Eden (0.7.1) : suppressions, état des mods passés par un pont (un terrain avant ce qui est posé dessus), groupes, unités et objets, liens, points de passage, puis les autres valeurs de mission. Une valeur de mission absente de la version est un `mission.attribute` sans `value` : celui qui la reçoit l'efface, l'état d'un mod passé par un pont compris.
 - Une cible sans entité vivante, ou avec moins de la moitié des entités vivantes de la tête, est refusée sauf si la demande porte `confirm: true` : `error { code: "restore-shrinks", current, target, snapshotId, revision, mode }`.
 - Le panneau demande alors à la personne et renvoie la même demande avec `confirm: true` (`fn_restoreConfirm`).
 
@@ -937,7 +951,7 @@ du travail : faire écrire le même texte à un flottant SQF et à un flottant d
     | `class` | classe effective après `entity.type` ; la classe d'un point de passage est son `waypointType` | `itemClass` relue dans Eden |
     | `posMilli`, `rotMilli` | millièmes entiers joints par `,` : la valeur en flottant 32 bits écrite avec 3 décimales, signe gardé, point retiré, zéros de tête retirés, `-0` écrit `0` | le même texte via `x toFixed 3` (`fn_milliStr`) |
     | attributs | `k=` + le JSON de la valeur, clés triées ; `init`, `x.*`, `a.*` exclus ; seulement les clés de `attrs` quand elles sont données | `name` et `description` quand ils ne valent pas `[]`, `k=` + `fn_digestJson` |
-    | connexions | <code>type&#124;from&#124;to</code>, triées, sans révision | pareil (`fn_connKey`) |
+    | connexions | <code>type&#124;from&#124;to</code>, triées, sans révision ; seulement les liens dont les deux bouts sont vivants | pareil (`fn_connKey`, `fn_connHeld`) |
     | hachage | DJB2-32, hex8 en minuscules, sur les unités de code UTF-16 | `fn_djb2hex`, sur `toArray` |
 
 <a id="link-heal"></a>
@@ -1133,7 +1147,7 @@ conflit non résolu garde la valeur de la cible dans le diff et les comptes de l
 | plus de 20000 entités distinctes | `merge-too-large`, rien d'appliqué |
 | plus de 3 s de travail | `merge-too-slow`, rien d'appliqué |
 | plus de 500 conflits | 500 seulement sont listés ; `conflictsTotal` donne le nombre |
-| plus de 2000 ops appliquées | les membres de la branche cible reçoivent `resync.required { reason: "merge" }` au lieu d'une trame par op |
+| plus de 2000 ops appliquées, ou 1 Mio d'ops (0.7.1) | les membres de la branche cible reçoivent `resync.required { reason: "merge" }` au lieu d'une trame par op. Depuis la 0.7.1, une grosse restauration, un retour en arrière ou un `mission.replace` font de même, avec `reason` à `restore`, `revert` ou `replace` ; le `snapshot.state` qui répond peut alors être la tête elle-même, avec le label `head` |
 
 Sur un serveur à projets, la base de fusion est le meilleur commit commun. Sans commit commun, c'est le point de
 départ dans la lignée des ops qui sert, signalé par `base: { kind: "fork", fork: { branch, revision } }`.
@@ -1185,6 +1199,7 @@ name, requiredMods, snapshotId, snapshotRevision, deleted, by, byName, reqId?, d
 - Sur un serveur de projets, un changement de terrain est permis sur toute branche : la référence de cette branche prend le nouveau terrain, et ses membres sur un autre terrain sont détachés ([spécification des projets](../PROJECTS.md), section 11).
 - Erreurs : `op-denied`, `bad-world` (pas 1 à 48 caractères de `[A-Za-z0-9_-]`), `bad-branch` (changement de terrain hors de main, en dehors d'un projet), `rate-limited` (un par session toutes les 3 s), `resync-required`.
 - `name` est coupé à 120 caractères.
+- `reason: "import"` (0.7.1) est la même trame pour un autre événement : un fichier de session a [remplacé le contenu sur un autre terrain](#replace-world).
 
 <a id="mission-files"></a>
 <a id="mission-files-how-do-scripts-and-images-travel"></a>
@@ -1398,7 +1413,7 @@ fragments de `fragId` différents peuvent s'entrelacer.
 La santé et la liste sont ouvertes. Les routes d'admin prennent le jeton d'admin ; les routes de branches et de
 versions acceptent aussi les identifiants d'un membre.
 
-- `GET /v1/health` (et `/health`) renvoie `{ ok, v, sessions, mode, auth, serverVersion, features, projectsVersion, bind }`. `features` est la liste que porte `session.state` : `mfile`, `projects`, `linkDigests`, `sessionImport`, `prefsOffer`, `consolePass`, `identity`. `bind` vaut `loopback`, `local` (lié à `127.0.0.1` ou `localhost`) ou `network`. `sessions` compte les sessions publiques pour un appel d'une autre machine sans le jeton d'admin (0.7.0), toutes sinon ; `/v1/info` et `/v1/version` aussi.
+- `GET /v1/health` (et `/health`) renvoie `{ ok, v, sessions, mode, auth, serverVersion, features, projectsVersion, bind }`. `features` est la liste que porte `session.state` : `mfile`, `projects`, `linkDigests`, `sessionImport`, `importWorld` (0.7.1), `prefsOffer`, `consolePass`, `identity`. `bind` vaut `loopback`, `local` (lié à `127.0.0.1` ou `localhost`) ou `network`. `sessions` compte les sessions publiques pour un appel d'une autre machine sans le jeton d'admin (0.7.0), toutes sinon ; `/v1/info` et `/v1/version` aussi.
 - `GET /v1/info` ajoute la durée de fonctionnement et les capacités ([Serveur](server.fr.md#health-and-info)).
 - `/v1/local/*` est une API de développement pour les outils de la même machine (0.7) : [Outils et API locale](tools.fr.md#the-local-developer-api).
 
@@ -1493,7 +1508,8 @@ console le ramène. L'archive entre ensuite sous le même id. Le code, les membr
 le titre restent (sauf si la demande envoie `title`) ; sujet, terrain et mods viennent du fichier. Les membres perdent
 leur place dans l'ancien contenu : révision acquittée, compteurs non synchronisés, et une branche que le fichier n'a
 pas (ils reviennent sur main). L'id de projet est nouveau, puisque l'historique en est un autre. Toute la session
-reçoit `resync.required` avec la nouvelle tête, qui peut être plus basse que l'ancienne. La réponse porte
+reçoit `resync.required` avec la nouvelle tête, qui peut être plus basse que l'ancienne, ou un `snapshot.state` avec
+`restore: true` (0.7.1 : un jeu en avance sur la nouvelle tête ignorait le premier et gardait l'ancien contenu). La réponse porte
 `replaced: true`, `host: "kept"`, `hostId` et `previous: { projectId, revision, ops, trash }`, `trash` étant le nom de
 l'entrée à restaurer (null seulement si le passage à la corbeille a échoué ; le dossier reste alors dans `projects/`).
 Une restauration est refusée tant qu'une session de cet id vit : fermer d'abord le remplaçant (il part aussi à la
@@ -1501,11 +1517,35 @@ corbeille), puis restaurer l'entrée.
 
 | Refus | Quand |
 |---|---|
-| `world-mismatch` | l'archive est sur un autre terrain que la session : l'importer comme nouvelle session |
+| `world-mismatch` | l'archive est sur un autre terrain que la session, et la demande ne dit pas `changeWorld: true` ([plus bas](#replace-world)) |
+| `bad-world` | avec `changeWorld`, le terrain de l'archive n'est pas 1 à 48 caractères de `[A-Za-z0-9_-]` |
 | `code-disabled` | la session ne partage pas le code (`allowInit` coupé) et l'archive contient du code |
 | `moved`, `moving` | le projet est parti sur un autre serveur, ou est en train de partir |
 | `no-trash` | la session vit encore dans les fichiers à plat de la 0.6, sans dossier de projet pour garder l'ancien contenu |
 | `trash-failed` | l'ancien contenu n'a pas pu passer à la corbeille (un fichier encore ouvert, un disque plein) : rien n'est remplacé, la session continue comme avant et ses membres sont invités à se resynchroniser |
+
+<a id="replace-world"></a>
+
+#### Remplacer par un fichier sur un autre terrain (0.7.1)
+
+Les serveurs qui annoncent `importWorld` dans `features` acceptent `changeWorld: true` à côté de `replace: true`
+(`?changeWorld=1` en HTTP). Le client pose d'abord la question à une personne, en nommant le terrain. La session prend
+`world`, `map` et `requiredMods` du fichier ; la réponse ajoute `worldChanged: true`, `world` et `membersBehind`.
+
+Le serveur ne déplace personne. Avant toute autre trame, il détache chaque membre connecté qui a un autre terrain ouvert
+ou travaille sur une autre branche que `main` : rien du nouveau contenu n'atteint sa scène, rien de ce qu'il fait
+n'atteint la session. Chacun reçoit `mission.replaced { reason: "import", movedTo, world, worldChanged, branch,
+branchKept?, by: "", byName, detached: true, ... }` :
+
+| Membre | `world` | `worldChanged` | Un jeu en 0.7.1 | Un jeu en 0.7.0 |
+|---|---|---|---|---|
+| sur `main` | le nouveau terrain | `true` | demande : suivre ou rester, jamais tout seul | suit après 8 s, comme après un `mission.replace` |
+| sur une autre branche | le sien | `false` | une note ; il continue, le bouton pour suivre reste là | dit que la mission a été remplacée, reste |
+| déjà détaché | le sien | `false` | une note | pareil |
+
+- `branchKept` dit si le fichier contient la branche du membre. Sinon, suivre le met sur `main`. Son travail est à deux endroits : la scène encore ouverte chez lui, et l'ancien contenu dans la corbeille du serveur (7 jours).
+- Ce qu'un membre détaché modifie n'est pas envoyé. Un jeu qui suit garde d'abord une [copie de sécurité](sync.fr.md#safety-copy) de sa scène.
+- `by` est vide exprès : un jeu en 0.7.0 qui y lit son propre id envoie la mission qu'il a ouverte.
 
 <a id="session-import"></a>
 
@@ -1519,7 +1559,7 @@ Pour les serveurs qui annoncent `sessionImport` dans `features`. Chaque message 
 | `{ action: "put", i, n, size, sha256, data }`, `data` un morceau du texte du fichier, 128 Kio au plus, dans l'ordre depuis `i: 0` | `session.import.ack { ok, i, n }` ; le dernier morceau reçoit `session.import.inspect` |
 | (dernier morceau) | `session.import.inspect { ok, title, topic, world, map, entities, ops, revision, branches, versions: [{ revision, label, createdAt, byName }], authors, createdAt, lastAt, exportedAt, generator, bytes, requiredMods, enforceMods, visibility, holdsCode, staged: true }` |
 | `{ action: "commit", mode: "new", title?, visibility?, clientId?, name? }` | `session.imported { ok, sessionId, code, creatorToken, host, hostId, resumeToken?, title, revision, ops, branches, snapshots, authors, replaced: false }` |
-| `{ action: "commit", mode: "replace", replace: true, title? }` | `session.imported { ok, sessionId, code, host: "kept", hostId, replaced: true, previous, ... }` |
+| `{ action: "commit", mode: "replace", replace: true, title?, changeWorld? }` | `session.imported { ok, sessionId, code, host: "kept", hostId, replaced: true, previous, ... }` |
 | `{ action: "cancel" }` | `session.import.ack { ok, cancelled: true }` |
 
 - Tout le monde peut envoyer un fichier et l'importer comme nouvelle session, comme tout le monde peut en créer une. L'id est celui du serveur ; seul le jeton d'admin en choisit un (`sessionId`).
@@ -1568,4 +1608,10 @@ sessionId?, replace?, token? }`.
     `{ ok: false, error, message }`, avec `error` parmi `bad-json`, `bad-archive`, `bad-version`, `bad-author`,
     `bad-branch`, `bad-op`, `bad-snapshot`, `digest-mismatch`, `needs-base`, `too-large`, `session-exists`,
     `bad-session-id`, `server-full`, `storage-full`, et pour un remplacement `world-mismatch`, `code-disabled`, `moved`,
-    `moving`, `no-trash`, `unknown-session`.
+    `moving`, `no-trash`, `bad-world`, `unknown-session`. `message` nomme l'entrée en cause (numéro d'opération, branche,
+    instantané) et pourquoi.
+
+    `dropped: { ops, branches }` (0.7.1) est là quand des opérations ont été laissées de côté : elles appartiennent à des
+    branches que le fichier ne liste pas, supprimées avant l'export. La 0.6 et la 0.7.0 écrivaient ces opérations, puis
+    refusaient leur propre fichier avec `bad-op`. Un export les laisse maintenant de côté. Une opération dont la branche
+    est inconnue pour une autre raison reste refusée.

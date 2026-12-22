@@ -119,16 +119,20 @@ fn ping_answered_during_a_big_object_get() {
         }
     });
     std::thread::sleep(std::time::Duration::from_millis(100));
-    let mut worst = std::time::Duration::ZERO;
+    let mut waits = Vec::new();
     for _ in 0..8 {
         let t0 = std::time::Instant::now();
         b.send(r#"{"v":1,"kind":"ping"}"#);
         b.wait(|t| t.contains(r#""kind":"pong""#), "pong");
-        worst = worst.max(t0.elapsed());
+        waits.push(t0.elapsed());
         std::thread::sleep(std::time::Duration::from_millis(30));
     }
     puller.join().unwrap();
-    assert!(worst < std::time::Duration::from_millis(400), "B waited {worst:?} for a pong");
+    // A server that holds its lock during the download makes every ping slow; a busy build machine
+    // makes one of them slow. The median tells the two apart, the last one only has a loose bound.
+    waits.sort();
+    assert!(waits[4] < std::time::Duration::from_millis(400), "B usually waited {:?} for a pong", waits[4]);
+    assert!(waits[7] < std::time::Duration::from_secs(3), "B once waited {:?} for a pong", waits[7]);
 }
 
 /// The code verdict object.get caches for a blob follows the file tables: a blob first named

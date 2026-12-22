@@ -210,7 +210,7 @@ Au-delà de 1000, une trame est jetée et journalisée en `DROP`.
 
 - Un `ui.open` ou `ui.query` qui a attendu plus de 5 s est jeté à l'envoi : une fenêtre en retard est pire qu'aucune.
 - Un `session.create` ou `session.join` qui a attendu plus de 10 s est jeté aussi.
-- Sur un `connect` vers un autre serveur, seules les trames mises en file dans les 2 dernières secondes sont gardées.
+- Sur un `connect` vers un autre serveur, toutes les trames en file pour l'ancien sont jetées : mettez en file après `connect`.
 
 Les trames entrantes sont plafonnées à 2000 trames et 32 Mio dans la boîte de réception. Ce qui dépasse est jeté et
 journalisé en `DROP`. Un message WebSocket seul de plus de 8 Mio ferme le socket.

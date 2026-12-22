@@ -60,6 +60,17 @@
     // Checked before the timer is cleared, so an edit made during a remote apply's
     // suspend window is retried instead of lost.
     if (call EEM_fnc_applyBusy) exitWith { false };
+    // A restore or a merge arrives as hundreds of ops, applied a few per frame. Between two of them
+    // the mission is half built (units in groups of their own, objects on old ground): captured
+    // then, every PC sent its half back as edits, and the next restore counted them (2026-12-18).
+    // So the capture waits for what was received, 120 s at most, then says so and goes on.
+    if ((count (missionNamespace getVariable ["EEM_regroundQueue", []])) > 0) exitWith { false };
+    private _inN = count (missionNamespace getVariable ["EEM_inbox", []]);
+    private _hs = missionNamespace getVariable ["EEM_captureHeldAt", -1];
+    if ((_inN == 0) && {_hs >= 0}) then { missionNamespace setVariable ["EEM_captureHeldAt", -1]; };
+    if ((_inN > 0) && {_hs < 0}) then { _hs = diag_tickTime; missionNamespace setVariable ["EEM_captureHeldAt", _hs]; };
+    if ((_inN > 0) && {(diag_tickTime - _hs) < 120}) exitWith { false };
+    if (_inN > 0) then { ["warn", "capture", "not held any longer", ["waiting", _inN, "why", "received ops still queued after 120 s"]] call EEM_fnc_log; };
     if (diag_tickTime < (missionNamespace getVariable ["EEM_captureSuspendUntil", 0])) exitWith { false };
     missionNamespace setVariable ["EEM_captureTimer", -1];
     private _p0 = diag_tickTime;

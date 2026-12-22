@@ -16,6 +16,8 @@
     private _out = createHashMap;
     private _cfgs = [];
     private _cats = configFile >> "Cfg3DEN" >> _kind >> "AttributeCategories";
+    // Mission attributes: kind "Mission", class = the section ("Intel", "Scenario"...).
+    if (_kind == "Mission") then { _cats = configFile >> "Cfg3DEN" >> "Mission" >> _class >> "AttributeCategories"; };
     if (isClass _cats) then {
         {
             private _al = _x >> "Attributes";

@@ -73,6 +73,7 @@
         private _msg = "";
         if (_ref isEqualType createHashMap) then { _msg = _ref getOrDefault ["message", ""]; };
         if ((_warn isEqualType createHashMap) && {(count _warn) > 0}) then { _msg = _warn getOrDefault ["message", ""]; };
+        if ((_msg isEqualTo "") && {(missionNamespace getVariable ["EEM_detached", false]) isEqualTo true}) then { _msg = missionNamespace getVariable ["EEM_worldNote", ""]; };
         if ((_msg isEqualType "") && {_msg != ""}) then { _next = _msg + " " + _next; };
         _state = "world";
     };
