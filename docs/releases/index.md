@@ -4,7 +4,7 @@ The changelog is on the website: **[What changed in EEM](https://edeneditor-mult
 
 This section holds the full notes of every version, in English and French. Each page starts with what changes for you and ends with what is known to be broken.
 
-- [0.7.1](v0.7.1.md) (2026-12-22)
+- [0.7.1](v0.7.1.md) (2026-12-24)
 - [0.7.0](v0.7.0.md) (2026-12-17)
 - [0.6.0](v0.6.0.md) (2026-12-02)
 - [0.5.0](v0.5.0.md) (2026-11-25)

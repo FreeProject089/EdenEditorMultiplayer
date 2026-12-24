@@ -11,6 +11,7 @@ Repairs from the first evenings on 0.7.0, and security fixes. Update everyone at
 [*]Sessions over 4 MB can be joined, and restoring a large mission no longer disconnects everyone
 [*]Bans can be lifted from the console, the app and the panel, and no longer hit people who share an internet address
 [*]Coming back through a new tunnel gives you your seat back, and safety copies keep groups, waypoints and links
+[*]Error 1450 when hosting from Eden: the game tries again, and the message says to turn BattlEye off
 [*]Security: changing server could send a join request, password included, to the wrong server. Fixed, with other holes in the game extension and the server
 [*]A problem? Send the report zip on Discord, then in the bug discussion, otherwise on GitHub
 [/list]
