@@ -346,6 +346,8 @@ optional port number.
 
 - Without it: `bin\EEM.exe --eem-server`, then the newest `EEM.exe` on the PC with the same argument. The app passes
   everything through to its own copy of `eem-server`.
+- When Windows refuses with 1450 (`ERROR_NO_SYSTEM_RESOURCES`), it tries twice more, 250 ms apart, then answers
+  `error:spawn-1450`. `tunnel.start` does the same. Any other code comes back at once.
 - The server is bound to the LAN and keeps its data in `%LOCALAPPDATA%\EEM\local-server`.
 - It gets `EEM_EMBEDDED=1`: when the host's game goes, the session ends for everyone.
 - It gets `EEM_TUNNEL=cloudflared` (an inherited value is dropped): the game may open its tunnel later, and the server

@@ -3441,6 +3441,19 @@ static std::string tunStart() {
     if (!err.empty()) { logLine("INFO", "tunnel.start " + err); tunHostSet("failed", "", err.substr(6)); return err; }
     return tunSpawn(exe, port);
 }
+/** CreateProcessW for the server and the tunnel. ERROR_NO_SYSTEM_RESOURCES (1450) can pass by itself, so that
+ *  one code is tried again, twice. The waits are on the game thread, hence short: 500 ms at the very worst.
+ *  Every other code is final and comes back at once. Returns 0, or the last error. */
+static DWORD spawnRetry(std::vector<wchar_t> &cl, DWORD flags, LPVOID env, LPCWSTR cwd, LPSTARTUPINFOW si,
+                        PROCESS_INFORMATION *pi, const char *who) {
+    for (int left = 2;; left--) {
+        if (CreateProcessW(nullptr, cl.data(), nullptr, nullptr, TRUE, flags, env, cwd, si, pi)) return 0;
+        DWORD e = GetLastError();
+        if (e != ERROR_NO_SYSTEM_RESOURCES || left == 0) return e;
+        logLine("INFO", std::string(who) + ": Windows is short of resources (1450), trying again");
+        Sleep(250);
+    }
+}
 /** Under g_tunMu: run the verified cloudflared against this game's server port. */
 static std::string tunSpawn(const std::string &exe, int port) {
     HANDLE job = ensureJob();
@@ -3468,12 +3481,11 @@ static std::string tunSpawn(const std::string &exe, int port) {
     std::vector<wchar_t> cl(cmd.begin(), cmd.end()); cl.push_back(L'\0');
     std::wstring cwd = widen(eemHome());
     PROCESS_INFORMATION pi{};
-    BOOL okc = CreateProcessW(nullptr, cl.data(), nullptr, nullptr, TRUE,
-        EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW | CREATE_SUSPENDED, nullptr, cwd.empty() ? nullptr : cwd.c_str(), &si.StartupInfo, &pi);
-    DWORD cerr = okc ? 0 : GetLastError();
+    DWORD cerr = spawnRetry(cl, EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW | CREATE_SUSPENDED, nullptr,
+        cwd.empty() ? nullptr : cwd.c_str(), &si.StartupInfo, &pi, "tunnel.start");
     DeleteProcThreadAttributeList(al);
     CloseHandle(wr); CloseHandle(hnul);
-    if (!okc) { CloseHandle(rd); logLine("INFO", "tunnel.start CreateProcess failed " + std::to_string(cerr)); return "error:spawn-" + std::to_string(cerr); }
+    if (cerr) { CloseHandle(rd); logLine("INFO", "tunnel.start CreateProcess failed " + std::to_string(cerr)); return "error:spawn-" + std::to_string(cerr); }
     if (!AssignProcessToJobObject(job, pi.hProcess)) {
         DWORD e = GetLastError();
         TerminateProcess(pi.hProcess, 1); CloseHandle(pi.hThread); CloseHandle(pi.hProcess); CloseHandle(rd);
@@ -3702,13 +3714,11 @@ static std::string srvStart(const std::string &portArg) {
     PROCESS_INFORMATION pi{};
     std::vector<wchar_t> cl(cmd.begin(), cmd.end()); cl.push_back(L'\0');
     // Suspended, then into the job, then resumed: the child can never run outside the job.
-    BOOL okc = CreateProcessW(nullptr, cl.data(), nullptr, nullptr, TRUE,
-        EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW | CREATE_SUSPENDED,
-        (LPVOID)env.data(), cwd.c_str(), &si.StartupInfo, &pi);
-    DWORD cerr = okc ? 0 : GetLastError();
+    DWORD cerr = spawnRetry(cl, EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW | CREATE_SUSPENDED,
+        (LPVOID)env.data(), cwd.c_str(), &si.StartupInfo, &pi, "server.start");
     DeleteProcThreadAttributeList(al);
     CloseHandle(hlog); CloseHandle(hnul);
-    if (!okc) { logLine("INFO", "server.start CreateProcess failed " + std::to_string(cerr)); return "error:spawn-" + std::to_string(cerr); }
+    if (cerr) { logLine("INFO", "server.start CreateProcess failed " + std::to_string(cerr)); return "error:spawn-" + std::to_string(cerr); }
     if (!AssignProcessToJobObject(g_srvJob, pi.hProcess)) {
         DWORD e = GetLastError();
         TerminateProcess(pi.hProcess, 1); CloseHandle(pi.hThread); CloseHandle(pi.hProcess);

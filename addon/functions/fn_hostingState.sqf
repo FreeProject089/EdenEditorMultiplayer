@@ -56,6 +56,8 @@
         if (_k == "exited") then { _t = ["dock.hs.err.exited", _what, _port] call EEM_fnc_tr; };
         if (_k == "timeout") then { _t = ["dock.hs.err.timeout", _port] call EEM_fnc_tr; };
         if (_k == "spawn") then { _t = ["dock.hs.err.spawn", _what, _num] call EEM_fnc_tr; };
+        // 1450 is ERROR_NO_SYSTEM_RESOURCES: the DLL already tried again, and the antivirus is not the first suspect.
+        if (_k == "spawn" && {_num == "1450"}) then { _t = ["dock.hs.err.spawnRes", _what, _num] call EEM_fnc_tr; };
         if (_k == "job") then { _t = ["dock.hs.err.job", _what, _num] call EEM_fnc_tr; };
         if (_k == "none") then { _t = ["dock.hs.na"] call EEM_fnc_tr; };
         _t

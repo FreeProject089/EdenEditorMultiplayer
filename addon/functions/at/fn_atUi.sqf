@@ -99,6 +99,8 @@
     private _okF170 = ((_eNi find "8095") >= 0) && {(_eSp find "5") >= 0} && {_eOw isEqualTo (["dock.hs.byApp", ["dock.hs.w.server"] call EEM_fnc_tr] call EEM_fnc_tr)};
     // Each failure code has its own sentence: none of them is the generic fallback.
     _okF170 = _okF170 && {_eOg isEqualTo (["dock.hs.byGame"] call EEM_fnc_tr)} && {_eEx isEqualTo (["dock.hs.err.exited", ["dock.hs.w.tunnel"] call EEM_fnc_tr, 8095] call EEM_fnc_tr)} && {_eTo isEqualTo (["dock.hs.err.timeout", 8095] call EEM_fnc_tr)} && {!(_eEx isEqualTo _eGen)} && {!(_eTo isEqualTo _eGen)};
+    private _eRes = ["err", "spawn-1450", "server", 8090] call EEM_fnc_hostingState;
+    _okF170 = _okF170 && {_eRes isEqualTo (["dock.hs.err.spawnRes", ["dock.hs.w.server"] call EEM_fnc_tr, "1450"] call EEM_fnc_tr)} && {(_eRes find "1450") >= 0} && {!(_eSp isEqualTo _eRes)};
     ["AT170f.hostingErrorSentences", _okF170, format ["notInstalled=%1 | spawn=%2 | notOwner=%3 | notOwnerGame=%4 | exited=%5 | timeout=%6", _eNi, _eSp, _eOw, _eOg, _eEx, _eTo]] call EEM_fnc_atCheck;
 
     // AT145 - the dock's "Keep session's" answer, out of a session: the prompt is cleared, the
