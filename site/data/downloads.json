@@ -2,24 +2,24 @@
   "version": "0.7.1",
   "files": {
     "EEM-0.7.1-installer.exe": {
-      "size": 20639566,
-      "mtimeMs": 1798074345190
+      "size": 20638946,
+      "mtimeMs": 1798076353003
     },
     "EEM-0.7.1.zip": {
-      "size": 7231455,
-      "mtimeMs": 1798074215356
+      "size": 7231513,
+      "mtimeMs": 1798076291598
     },
     "eem-app-0.7.1-linux-x64.tar.gz": {
-      "size": 6975629,
-      "mtimeMs": 1798074220529
+      "size": 6975678,
+      "mtimeMs": 1798076294873
     },
     "eem-server-0.7.1-linux.tar.gz": {
       "size": 2486161,
-      "mtimeMs": 1798074216634
+      "mtimeMs": 1798076292530
     },
     "EEM-0.7.1-all.zip": {
-      "size": 48998709,
-      "mtimeMs": 1798074357427
+      "size": 48996996,
+      "mtimeMs": 1798076358476
     }
   }
 }
