@@ -58,7 +58,7 @@ Windows accepte au plus 32767 caractères sur une ligne de commande, environ 430
 
 Le message se termine par un code de Windows.
 
-- Code 1450 : Windows manque de ressources. Redémarrez le PC. Si cela revient, démarrez le serveur depuis la page **Serveur** de l'appli, puis rejoignez-le depuis Eden.
+- Code 1450 : coupez BattlEye dans le Launcher d'Arma 3, ou lancez Arma depuis l'appli EEM, qui ne l'utilise jamais. Si le code revient, Windows manque peut-être de ressources : redémarrez le PC. Vous pouvez aussi démarrer le serveur depuis la page **Serveur** de l'appli, puis le rejoindre depuis Eden.
 - Un autre code, ou encore 1450 : regardez l'historique de votre antivirus. S'il a bloqué `eem-server.exe`, autorisez ce fichier. Ne désactivez pas l'antivirus.
 
 ## Arrêter le serveur ne fait rien

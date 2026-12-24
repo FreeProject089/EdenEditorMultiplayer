@@ -54,7 +54,7 @@ Windows takes at most 32767 characters on a command line, about 430 mods. The ap
 
 The message ends with a Windows code.
 
-- Code 1450: Windows is short of resources. Restart the PC. If it comes back, start the server from the app's **Server** page, then join it from Eden.
+- Code 1450: turn BattlEye off in the Arma 3 Launcher, or start Arma from the EEM app, which never uses it. If the code comes back, Windows may be short of resources: restart the PC. You can also start the server from the app's **Server** page, then join it from Eden.
 - Another code, or 1450 again: look in the history of your antivirus. If it blocked `eem-server.exe`, allow that file. Do not switch the antivirus off.
 
 ## Stop server does nothing
