@@ -2,9 +2,9 @@
 Construisez vos missions Arma 3 à plusieurs, en direct dans l'éditeur Eden. Une personne héberge, les autres rejoignent avec une invitation, et quand vous déplacez un char, vos amis le voient bouger.
 
 [b]Lancez Arma sans BattlEye.[/b] Il bloque l'extension EEM, et Eden n'en a pas besoin.
-Un problème ? [url=https://discord.gg/9nv24TgwMu]Discord[/url] d'abord, puis la [url=https://steamcommunity.com/workshop/filedetails/discussion/3848662766/570430548526364304/]discussion des bugs[/url], sinon une [url=https://github.com/FreeProject089/EdenEditorMultiplayer/issues]issue GitHub[/url].
+Un problème ? [url=https://discord.gg/KazQURSHc5]Discord[/url] d'abord, puis la [url=https://steamcommunity.com/workshop/filedetails/discussion/3848662766/570430548526364304/]discussion des bugs[/url], sinon une [url=https://github.com/FreeProject089/EdenEditorMultiplayer/issues]issue GitHub[/url].
 
-[h2]Nouveau dans la 0.7[/h2]
+[h2]Changelog de la mise à jour 0.7.0[/h2]
 [list]
 [*]Un panneau Eden refait : onglets Session, Travail et Membres, écran de premier démarrage, plus de clignotement
 [*]Vous choisissez qui entre : Publique ou Privée, session verrouillée, ou seulement les personnes de la liste avec des invitations à usage unique
@@ -17,6 +17,9 @@ Un problème ? [url=https://discord.gg/9nv24TgwMu]Discord[/url] d'abord, puis la
 [*]Nouveau serveur et nouvelle appli, tous deux inclus : rien d'autre à installer, et un téléchargement bien plus léger. L'appli et le jeu partagent un seul serveur local, et Jouer lance votre copie d'EEM la plus récente
 [*]Ping ici dans le menu du clic droit d'Eden, des raccourcis EEM reconfigurables, et des préférences d'éditeur à proposer aux autres
 [*]Des sauvegardes plus claires : enregistrer sur ce PC, versions partagées et copies de sécurité sont séparées dans l'onglet Travail
+[*]Corrections de synchro et d'annulation/rétablissement : création correcte des déclencheurs et marqueurs, synchro des points de passage, conservation des attributs des grosses unités, de l'échelle Object Scaler et des équipements d'arsenal
+[*]Outils d'hébergement : limites du serveur à chaud, verrous et listes d'accès pour tout le serveur, comptes admin et modérateur, et console web améliorée
+[*]Appli et serveur pour Linux, ainsi qu'une image Docker
 [/list]
 
 [h2]Pour commencer[/h2]
@@ -69,17 +72,28 @@ Si un ami n'arrive pas à rejoindre : utilisez la ligne d'invitation entière, v
 [*]Accès anticipé : attendez-vous à quelques angles vifs, et dites-le-nous.
 [/list]
 
+[h2]Accès anticipé : problèmes connus[/h2]
+Cette version est en accès anticipé. Ces problèmes sont connus ; des correctifs sont en cours et prévus prochainement.
+[list]
+[*]Quand vous lancez un serveur depuis l'appli de bureau, il peut être impossible de le rejoindre : la détection WSS ne gère pas encore correctement les URL avec ou sans [i]/v1/health[/i].
+[*]La liste publique des serveurs et la page Serveur du panneau Eden devraient utiliser l'URL du serveur auquel vous êtes connecté, plutôt qu'une adresse saisie manuellement.
+[*]L'import d'une session depuis le panneau Eden doit être amélioré. Si l'import change le terrain, tout le monde devrait en être averti et confirmer ; l'import doit aussi fonctionner correctement quand une branche est en cours.
+[*]La restauration et la synchronisation façon Git peuvent échouer avec [i]Refused by server: op-denied restore[/i], et certaines modifications peuvent rester non partagées. Une restauration sur un terrain modifié par Deformer peut aussi placer les unités sous le sol.
+[*]La console admin doit vérifier que les utilisateurs protégés le restent ; les admins ont aussi besoin de pouvoir débannir des utilisateurs.
+[/list]
+
 [h2]Liens[/h2]
 Documentation : [url=https://edeneditor-multiplayer.netlify.app/docs/]edeneditor-multiplayer.netlify.app/docs[/url]
+Notes complètes de la 0.7.0 : [url=https://edeneditor-multiplayer.netlify.app/docs/fr/releases/v0.7.0/]Changelog EEM 0.7.0[/url]
 Site : [url=https://edeneditor-multiplayer.netlify.app]edeneditor-multiplayer.netlify.app[/url]
 Code source : [url=https://github.com/FreeProject089/EdenEditorMultiplayer]GitHub[/url]
-Discord : [url=https://discord.gg/9nv24TgwMu]discord.gg/9nv24TgwMu[/url]
+Discord : [url=https://discord.gg/KazQURSHc5]discord.gg/KazQURSHc5[/url]
 Soutenir le projet : [url=https://ko-fi.com/freeproject]Ko-fi[/url]
 
 [h2]Signaler un problème[/h2]
 Faites un rapport de problème depuis la page Aide dans Eden ou dans l'appli EEM, puis envoyez le zip :
 [olist]
-[*][url=https://discord.gg/9nv24TgwMu]Discord[/url]
+[*][url=https://discord.gg/KazQURSHc5]Discord[/url]
 [*]La [url=https://steamcommunity.com/workshop/filedetails/discussion/3848662766/570430548526364304/]discussion des bugs[/url] de cette page
 [*]Sinon, les [url=https://github.com/FreeProject089/EdenEditorMultiplayer/issues]issues GitHub[/url]
 [/olist]

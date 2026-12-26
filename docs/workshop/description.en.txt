@@ -2,9 +2,9 @@
 Build Arma 3 missions together, live in the Eden editor. One person hosts, the others join with an invite, and when you move a tank your friends see it move.
 
 [b]Start Arma without BattlEye.[/b] It blocks the EEM extension, and Eden does not need it.
-Problem? [url=https://discord.gg/9nv24TgwMu]Discord[/url] first, then the [url=https://steamcommunity.com/workshop/filedetails/discussion/3848662766/570430548526364304/]bug discussion[/url], or a [url=https://github.com/FreeProject089/EdenEditorMultiplayer/issues]GitHub issue[/url].
+Problem? [url=https://discord.gg/KazQURSHc5]Discord[/url] first, then the [url=https://steamcommunity.com/workshop/filedetails/discussion/3848662766/570430548526364304/]bug discussion[/url], or a [url=https://github.com/FreeProject089/EdenEditorMultiplayer/issues]GitHub issue[/url].
 
-[h2]New in 0.7[/h2]
+[h2]0.7.0 update changelog[/h2]
 [list]
 [*]A rebuilt Eden panel: Session, Work and People tabs, a first-start screen, no more flicker
 [*]You decide who comes in: Public or Private, lock a session, or let in listed people only with one-time invites
@@ -17,6 +17,9 @@ Problem? [url=https://discord.gg/9nv24TgwMu]Discord[/url] first, then the [url=h
 [*]New server and desktop app, both included: nothing else to install, and a much smaller download. The app and the game share one local server, and Play starts your newest EEM copy
 [*]Ping here from Eden's right-click menu, rebindable EEM shortcuts, and editor preferences you can offer to the others
 [*]Clearer saving: save on this PC, shared versions and safety copies are kept apart in the Work tab
+[*]Sync and undo/redo fixes: triggers and markers create correctly, waypoint changes sync, large units keep their attributes, and Object Scaler scale and arsenal loadouts are preserved
+[*]Host tools: live server limits, server-wide locks and allow lists, admin and moderator accounts, and an improved web console
+[*]Linux app and server packages, plus a Docker image
 [/list]
 
 [h2]How to start[/h2]
@@ -69,17 +72,28 @@ If a friend cannot join: use the whole invite line, check that the host clicked 
 [*]Early Access: expect rough edges, and tell us about them.
 [/list]
 
+[h2]Early Access: known issues[/h2]
+This is an Early Access release. These issues are known; fixes are in progress and planned soon.
+[list]
+[*]When you start a server from the desktop app, joining it can fail because WSS detection does not yet handle server URLs consistently with or without [i]/v1/health[/i].
+[*]The Eden panel's public server list and server page should use the URL of the server you are connected to, rather than a manually entered address.
+[*]Importing a session from the Eden panel needs work. If the import changes the terrain, everyone should be warned and asked; imports also need to behave correctly while working on a branch.
+[*]Git-style restore and sync can fail with [i]Refused by server: op-denied restore[/i], and some edits may remain unshared. Restoring on a terrain modified by Deformer can also place units underground.
+[*]The admin console needs verification that protected users stay protected, and admins need a way to unban users.
+[/list]
+
 [h2]Links[/h2]
 Documentation: [url=https://edeneditor-multiplayer.netlify.app/docs/]edeneditor-multiplayer.netlify.app/docs[/url]
+Full 0.7.0 release notes: [url=https://edeneditor-multiplayer.netlify.app/docs/releases/v0.7.0/]EEM 0.7.0 changelog[/url]
 Website: [url=https://edeneditor-multiplayer.netlify.app]edeneditor-multiplayer.netlify.app[/url]
 Source code: [url=https://github.com/FreeProject089/EdenEditorMultiplayer]GitHub[/url]
-Discord: [url=https://discord.gg/9nv24TgwMu]discord.gg/9nv24TgwMu[/url]
+Discord: [url=https://discord.gg/KazQURSHc5]discord.gg/KazQURSHc5[/url]
 Support the project: [url=https://ko-fi.com/freeproject]Ko-fi[/url]
 
 [h2]Report a problem[/h2]
 Make a problem report from the Help page in Eden or in the EEM app, then send the zip:
 [olist]
-[*][url=https://discord.gg/9nv24TgwMu]Discord[/url]
+[*][url=https://discord.gg/KazQURSHc5]Discord[/url]
 [*]The [url=https://steamcommunity.com/workshop/filedetails/discussion/3848662766/570430548526364304/]bug discussion[/url] on this page
 [*][url=https://github.com/FreeProject089/EdenEditorMultiplayer/issues]GitHub issues[/url] otherwise
 [/olist]
