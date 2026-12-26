@@ -69,12 +69,9 @@ fn world_ok(s: &str) -> bool {
     !s.is_empty() && s.len() <= 40 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
-/// ws(s) or http(s) without credentials; stored as ws(s)://host[:port].
+/// What was typed for this server's public address, stored as ws(s)://host[:port] ("" when it is no address).
 pub fn clean_public_url(s: &str) -> String {
-    match url::Url::parse(s.trim()) {
-        Some(u) => u.to_ws().server_base(),
-        None => String::new(),
-    }
+    url::server_ws(s).unwrap_or_default()
 }
 
 pub fn settings_file(data: &Path) -> PathBuf {
@@ -127,7 +124,8 @@ pub fn read_settings(data: &Path) -> Settings {
         // An address saved with an endpoint after it (".../v1/health") is read as the server itself.
         out.remote_url = match url::Url::parse(r.trim()) {
             Some(u) => u.server_base(),
-            None => r.into(),
+            // Typed without http(s):// ("eem.example.org:8090"): an address all the same.
+            None => url::clean_server_url(r).unwrap_or_else(|| r.into()),
         };
     }
     if let Some(p) = j.str_of("publicServerUrl") {

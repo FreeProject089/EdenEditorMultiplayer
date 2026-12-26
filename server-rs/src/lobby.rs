@@ -368,7 +368,7 @@ mod tests {
         assert!(!is_privileged(s, Some("e")));
         assert!(!can_do(s, Some("e"), "edit"));
         assert!(can_do(s, Some("e"), "undo"));
-        assert!(!can_do(s, Some("e"), "restore"));
+        assert!(can_do(s, Some("e"), "restore"), "on by default");
         assert!(can_do(s, Some("e"), "unknownPerm"));
         assert!(can_do(s, Some("a"), "edit"));
         assert!(!can_do(s, Some("v"), "undo"));
@@ -396,7 +396,7 @@ mod tests {
         assert_eq!(stringify(&public_lobby_state(st.get("s1").unwrap())), LOBBY_STATE_NODE);
     }
 
-    const LOBBY_STATE_NODE: &str = r##"{"v":1,"kind":"lobby.state","sessionId":"s1","hostId":"h","settings":{"maxPlayers":3,"hasPassword":true,"permissions":{"edit":false,"undo":true,"save":true,"restore":false,"test":true,"lock":true},"requiredMods":[{"name":"@CBA_A3","version":"3.1","workshopId":"450814997"},{"name":"@ACE"}],"enforceMods":true,"strictLocks":false,"allowInit":false,"compatCode":"reviewed","visibility":"public","title":"","topic":"","map":"","world":"Altis","locked":false,"allowList":false},"maxPlayers":3,"clients":[{"clientId":"h","name":"Host","role":"host","ready":false,"connected":true,"lastSeen":0,"color":"#7a2259"},{"clientId":"a","name":"Ad","role":"admin","ready":false,"connected":true,"lastSeen":5,"color":"#2e3ba3"},{"clientId":"v","name":"Vi","role":"viewer","ready":false,"connected":false,"lastSeen":0,"color":"#2c5217","detached":true},{"clientId":"e","name":"Ed","role":"editor","ready":false,"connected":true,"lastSeen":0,"color":"#9639cc"}],"testProposal":{"id":"t1","mode":"local","from":"h","fromName":"Host","accept":["h"],"decline":[],"atRevision":7,"joinHint":""},"code":"ABCDEF"}"##;
+    const LOBBY_STATE_NODE: &str = r##"{"v":1,"kind":"lobby.state","sessionId":"s1","hostId":"h","settings":{"maxPlayers":3,"hasPassword":true,"permissions":{"edit":false,"undo":true,"save":true,"restore":true,"test":true,"lock":true},"requiredMods":[{"name":"@CBA_A3","version":"3.1","workshopId":"450814997"},{"name":"@ACE"}],"enforceMods":true,"strictLocks":false,"allowInit":false,"compatCode":"reviewed","visibility":"public","title":"","topic":"","map":"","world":"Altis","locked":false,"allowList":false},"maxPlayers":3,"clients":[{"clientId":"h","name":"Host","role":"host","ready":false,"connected":true,"lastSeen":0,"color":"#7a2259"},{"clientId":"a","name":"Ad","role":"admin","ready":false,"connected":true,"lastSeen":5,"color":"#2e3ba3"},{"clientId":"v","name":"Vi","role":"viewer","ready":false,"connected":false,"lastSeen":0,"color":"#2c5217","detached":true},{"clientId":"e","name":"Ed","role":"editor","ready":false,"connected":true,"lastSeen":0,"color":"#9639cc"}],"testProposal":{"id":"t1","mode":"local","from":"h","fromName":"Host","accept":["h"],"decline":[],"atRevision":7,"joinHint":""},"code":"ABCDEF"}"##;
 
     #[test]
     fn check_join_like_node() {

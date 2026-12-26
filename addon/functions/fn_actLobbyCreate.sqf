@@ -53,6 +53,7 @@
     _m set ["reqId", (call EEM_fnc_actReqId)];
     // This PC asked for a session: only then may session.created start the host's code default (fn_dockTap).
     uiNamespace setVariable ["EEM_createAskedAt", diag_tickTime];
+    ["drop", "a new session"] call EEM_fnc_seatProof;
     [_m, ""] call EEM_fnc_identityAttach;
     ["EEM", "send", [([_m] call EEM_fnc_msgToJson)]] call EEM_fnc_extCall;
     diag_log text format ["[EEM] actLobbyCreate: %1 max %2 world=%3 mods=%4 password=%5", _vis, _max, _world, count _mods, _pass != ""];

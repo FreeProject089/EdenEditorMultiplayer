@@ -22,6 +22,7 @@
     private _m = createHashMapFromArray [["v", 1], ["kind", "session.create"], ["clientId", _cid], ["name", _name], ["eemVersion", _ev], ["armaVersion", _av], ["caps", ["frag"]], ["since", 0], ["maxPlayers", _max], ["settings", _settings]];
     if (_pass != "") then { _m set ["password", _pass]; };
     // Name and colour ride along; there is no session yet, so no resume token.
+    ["drop", "a new session"] call EEM_fnc_seatProof;
     [_m, ""] call EEM_fnc_identityAttach;
     ["EEM", "send", [([_m] call EEM_fnc_msgToJson)]] call EEM_fnc_extCall;
     uiNamespace setVariable ["EEM_createAskedAt", diag_tickTime];

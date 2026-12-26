@@ -24,6 +24,13 @@ if (((count _rs) == 0) && {((uiNamespace getVariable ["EEM_previewActive", false
     _rs set ["src", "init3DEN"];
     diag_log "[EEM] preview: init3DEN runs after a preview, resume mode";
 };
+// EEM left Eden to join another session: nothing of the old one is resumed (fn_resumePlan).
+if ([] call EEM_fnc_switching) then {
+    if ((count _rs) > 0) then { diag_log "[EEM] switch: a preview record was still there, ignored for the pending order"; };
+    _rs = createHashMap;
+    uiNamespace setVariable ["EEM_resume", createHashMap];
+};
+uiNamespace setVariable ["EEM_switchAt", -1000];
 private _resuming = (count _rs) > 0;
 if (!_resuming) then { uiNamespace setVariable ["EEM_previewActive", false]; };
 // preInit does not fire when the game goes straight into Eden with -editor; it only fills
@@ -157,6 +164,16 @@ missionNamespace setVariable ["EEM_ehMissionNew", ["OnMissionNew", "EEM_h_mnew",
     if ((uiNamespace getVariable ["EEM_previewActive", false]) isEqualTo true) exitWith {
         diag_log "[EEM] preview: OnMissionNew during a preview round trip, identity and watermark kept";
         missionNamespace setVariable ["EEM_rebaselinePending", true];
+    };
+    // The new scenario is EEM's own, on the way to another session: the old one must see none of
+    // it (an emptied scene reads as everything deleted), and nobody is asked about it.
+    if ([] call EEM_fnc_switching) exitWith {
+        diag_log "[EEM] switch: OnMissionNew by EEM itself, capture stopped, the pending order takes over";
+        missionNamespace setVariable ["EEM_joined", false];
+        ["mission"] call EEM_fnc_resetSessionState;
+        missionNamespace setVariable ["EEM_lastApplied", 0];
+        "EEM" callExtension ["mfile.unbind", ["switching session"]];
+        ["missionNew"] spawn EEM_fnc_previewEnsure;
     };
     diag_log "[EEM] OnMissionNew - identity, undo stacks and watermark reset";
     uiNamespace setVariable ["EEM_loadAt", diag_tickTime];

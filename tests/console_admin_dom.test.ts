@@ -117,6 +117,33 @@ async function main(): Promise<void> {
     await wait('the page still signed in', `!document.getElementById('app').hidden && /Overview/.test(document.querySelector('main h1').textContent) && !!document.querySelector('main table')`);
     assert.strictEqual(await ev(`sessionStorage.getItem('eem.console.token')`), newKey, 'this tab carries on with the new key');
 
+    // ---- somebody kept out, let back in from People -----------------------------
+    // Ann showed who she is, Zed never did (an older game): both have a row, and it carries the ban.
+    const join = async (cid: string, name: string, extra: Json): Promise<Json> => {
+      const c = new WsClient();
+      await c.connect(port);
+      c.send({ v: 1, kind: 'session.join', sessionId: 'sess_dom', clientId: cid, name, ...extra });
+      let m = await c.next(10000) as Json;
+      while (m.kind !== 'session.state' && m.kind !== 'error') m = await c.next(10000) as Json;
+      if (m.kind === 'error') c.close();
+      return m;
+    };
+    assert.strictEqual((await join('cli_ann_dom', 'Ann', { idToken: '' })).kind, 'session.state');
+    assert.strictEqual((await join('cli_zed_dom', 'Zed', {})).kind, 'session.state');
+    for (const cid of ['cli_ann_dom', 'cli_zed_dom']) host.send({ v: 1, kind: 'lobby.kick', sessionId: 'sess_dom', clientId: cid });
+    await ev(`location.hash = '#people'`);
+    const row = (name: string): string => `[...document.querySelectorAll('main tr')].find(function(r){ return r.cells[0] && r.cells[0].textContent.indexOf('${name}') === 0; })`;
+    await wait('both kept out, by whom', `(function(){ var a = ${row('Ann')}, z = ${row('Zed')}; return a && z && [a, z].every(function(r){ return /Kept out of .*Host, the host/.test(r.textContent); }); })()`, 20000);
+    assert.ok(await ev(`/protected/.test(${row('Ann')}.textContent) && !/not protected/.test(${row('Ann')}.textContent)`), 'Ann reads as protected');
+    assert.ok(await ev(`${row('Ann')}.querySelector('.row-note').offsetHeight > 0`), 'the line is on screen at this width, not only on a phone');
+    await click(`[...${row('Ann')}.querySelectorAll('.btn')].find(function(b){ return /^Let back in$/.test(b.textContent.trim()); })`);
+    await wait('the question', `/Let Ann back in/.test((document.querySelector('${MODAL} h2') || {}).textContent || '')`);
+    assert.strictEqual((await join('cli_ann_dom', 'Ann', {})).code, 'banned', 'nothing is lifted before the confirmation');
+    await click(`document.querySelector('${MODAL} .btn.primary')`);
+    await wait('the answer, with the code of now', flash('/Ann may come back. The code they need now: [A-Z0-9]{4,}/'));
+    assert.strictEqual((await join('cli_ann_dom', 'Ann', {})).kind, 'session.state', 'and she is in at once');
+    await wait('her row clean, his still marked', `!/Kept out/.test(${row('Ann')}.textContent) && /Kept out/.test(${row('Zed')}.textContent)`);
+
     // ---- an account and its invite --------------------------------------------
     await ev(`location.hash = '#accounts'`);
     await wait('the accounts page', `/No account yet/.test(document.querySelector('main').textContent)`);
@@ -143,6 +170,8 @@ async function main(): Promise<void> {
     await click(byText(`${MODAL} .btn`, '/^I have kept it$/'));
     await wait('the moderator overview', `!document.getElementById('app').hidden && /Overview/.test(document.querySelector('main h1').textContent)`);
     assert.ok(await ev(`(function(){ var h = [...document.querySelectorAll('nav a')].map(function(a){ return a.getAttribute('href'); }); return h.indexOf('#accounts') < 0 && h.indexOf('#logs') < 0 && h.indexOf('#people') >= 0; })()`), 'a moderator sees People, not Accounts or Logs');
+    await ev(`location.hash = '#people'`);
+    await wait('the host\'s ban, not hers to lift', `(function(){ var z = ${row('Zed')}; var b = z && [...z.querySelectorAll('.btn')].find(function(b){ return /^Let back in$/.test(b.textContent.trim()); }); return b && b.disabled && /removed yourself/.test(b.title); })()`);
     await ev(`location.hash = '#settings'`);
     await wait('the limits, read only', `/Server limits/.test(document.querySelector('main').textContent)`);
     assert.ok(await ev(`!${byText('main .btn', '/^(Change|Reset|New admin key)$/')}`), 'no Change, Reset or New admin key for a moderator');
@@ -224,7 +253,7 @@ async function main(): Promise<void> {
     await wait('the settings button', `!!${byText('main .btn', '/^Change settings$/')}`);
     await click(byText('main .btn', '/^Change settings$/'));
     await wait('the settings dialog', `!!document.querySelector('${MODAL} input[aria-label="Name in the list"]')`);
-    assert.ok(await ev(`!document.querySelector('${MODAL} input[type=number]') && document.querySelectorAll('${MODAL} input[type=checkbox]').length === 1`), 'a pass edits the name, visibility, password and mods only (the password box is the one checkbox)');
+    assert.ok(await ev(`!document.querySelector('${MODAL} input[type=number]') && document.querySelectorAll('${MODAL} input[type=checkbox]').length === 2`), 'a pass edits the name, visibility, password, mods and who may restore only (two checkboxes: that one and the password box)');
     await setVal(`${MODAL} input[aria-label="Name in the list"]`, 'Harbor night');
     host.inbox.length = 0;
     await click(`document.querySelector('${MODAL} .btn.primary')`);

@@ -3,7 +3,7 @@
 
 /// The EEM release this server speaks for (version.json "addon"): `/v1/version` answers it as `eem`
 /// and a joining client's major version is compared with it.
-pub const EEM_VERSION: &str = "0.7.0";
+pub const EEM_VERSION: &str = "0.7.1";
 
 /// The server build itself (version.json "server"), which versions on its own.
-pub const SERVER_VERSION: &str = "0.7.0";
+pub const SERVER_VERSION: &str = "0.7.1";

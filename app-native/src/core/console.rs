@@ -310,6 +310,54 @@ pub struct Mark {
     pub status: String,
     pub note: String,
     pub visits: i64,
+    /// The server gave this person's game a secret: nobody else passes for them. false also for a
+    /// server that does not say.
+    pub protected: bool,
+}
+
+/// Somebody a kick keeps out (`GET /admin/api/bans`).
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Ban {
+    pub client_id: String,
+    pub name: String,
+    pub until: i64,
+    /// Who made it: their name and what they were ("" in a ban made before 0.7.1).
+    pub by_name: String,
+    pub by_role: String,
+    /// Whether this key may lift it (a moderator: their own only).
+    pub can_lift: bool,
+}
+
+/// The bans of one session. A kick leaves one per seat of the person; one row is enough, since
+/// letting back in is for the person. None: the server has no such route (older) or refused it.
+pub fn bans(j: &Value, sid: &str) -> Option<Vec<Ban>> {
+    let mut seen: Vec<String> = Vec::new();
+    Some(
+        j.get("bans")
+            .as_arr()?
+            .iter()
+            .filter(|b| b.str_of("sessionId") == Some(sid))
+            .filter(|b| {
+                let who = b.str_of("person").unwrap_or("").to_string();
+                let again = !who.is_empty() && seen.contains(&who);
+                seen.push(who);
+                !again
+            })
+            .map(|b| Ban {
+                client_id: id_of(b, "clientId"),
+                name: s(b, "name"),
+                until: n(b, "until"),
+                by_name: s(b, "byName"),
+                by_role: s(b, "byRole"),
+                can_lift: b.get("canLift").as_bool() == Some(true),
+            })
+            .filter(|b| !b.client_id.is_empty())
+            .collect(),
+    )
+}
+
+pub fn unban_body(sid: &str, cid: &str) -> Value {
+    Value::Obj(Obj::new().with("sessionId", sid).with("clientId", cid))
 }
 
 impl Mark {
@@ -340,7 +388,7 @@ pub fn marks(j: &Value) -> Option<std::collections::BTreeMap<String, Mark>> {
                     c if c.is_empty() => id.clone(),
                     c => c,
                 };
-                (!cid.is_empty()).then(|| (cid, Mark { person: id, status: s(p, "status"), note: s(p, "note"), visits: n(p, "visits") }))
+                (!cid.is_empty()).then(|| (cid, Mark { person: id, status: s(p, "status"), note: s(p, "note"), visits: n(p, "visits"), protected: p.get("protected").as_bool() == Some(true) }))
             })
             .collect(),
     )

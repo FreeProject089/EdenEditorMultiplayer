@@ -22,6 +22,15 @@
         };
         false
     };
+    // detached (0.7.1 wording): the session moved to another terrain, nobody holds a lock.
+    if ((_m getOrDefault ["code", ""]) isEqualTo "detached") exitWith {
+        if ((diag_tickTime - (missionNamespace getVariable ["EEM_detWarnAt", -100])) > 30) then {
+            missionNamespace setVariable ["EEM_detWarnAt", diag_tickTime];
+            diag_log text format ["[EEM] op refused by the server: this member is detached (uuid=%1)", _uuid];
+            [(["msg.worldStayDetached", missionNamespace getVariable ["EEM_detachedWorld", "?"]] call EEM_fnc_tr), 1] call EEM_fnc_menuSay;
+        };
+        false
+    };
     private _who = _m getOrDefault ["holderName", _m getOrDefault ["holder", "?"]];
     private _rejected = ((_m getOrDefault ["kind", ""]) == "op.rejected");
     private _now = diag_tickTime;

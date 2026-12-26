@@ -37,4 +37,13 @@
             _found = [[_mrec getOrDefault ["position", [0, 0, 0]], _mrec getOrDefault ["rotation", [0, 0, 0]], _mrec getOrDefault ["class", ""], _mat getOrDefault ["name", []], _mat getOrDefault ["description", []], _mat getOrDefault ["init", []]], _mci];
         };
     };
+    // A wanted group (fn_applyCreateGroup): the server holds it, Eden cannot until a unit joins.
+    if ((count _found) == 0) then {
+        private _gw = (missionNamespace getVariable ["EEM_groupWants", createHashMap]) getOrDefault [_uuid, []];
+        if ((count _gw) >= 2) then {
+            private _gp = _gw select 1;
+            private _ga = _gp getOrDefault ["attrs", createHashMap];
+            _found = [[_gp getOrDefault ["position", [0, 0, 0]], _gp getOrDefault ["rotation", [0, 0, 0]], _gp getOrDefault ["class", ""], _ga getOrDefault ["name", []], _ga getOrDefault ["description", []], []], 1];
+        };
+    };
     _found

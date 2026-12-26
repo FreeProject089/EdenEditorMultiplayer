@@ -44,7 +44,7 @@ The newest one on this PC. The app looks at the Workshop copy, the `@EEM` in eac
 
 In **Settings** > **Arma 3** > **EEM copy to load**, **Newest** is the default. **Local copy** starts a copy outside the Workshop, a build of your own for example.
 
-Whenever there is a choice, a line under the start button says which copy starts, with its version and the end of its folder: "Starts EEM 0.7.0 from ...\Arma 3\@EEM." When another copy on the PC is newer, an amber line says which, there and in the message after the launch; the app log keeps the same line. With **Local copy** and two local copies, **Local copy to start** picks one, and the app remembers it. If that folder is gone, the newest local copy starts and the app says so.
+Whenever there is a choice, a line under the start button says which copy starts, with its version and the end of its folder: "Starts EEM 0.7.1 from ...\Arma 3\@EEM." When another copy on the PC is newer, an amber line says which, there and in the message after the launch; the app log keeps the same line. With **Local copy** and two local copies, **Local copy to start** picks one, and the app remembers it. If that folder is gone, the newest local copy starts and the app says so.
 
 ## Why did the app refuse to start Arma?
 
@@ -68,7 +68,7 @@ Eden opens missions only from the profile Arma starts with, and cannot open a pa
 
 On **Sessions**, press **Connect** for this PC's server, or give a **Server address** with its admin token or a session code. Each session says who hosts it, who is in, its terrain, and which of its required mods you lack. **Join** starts Arma with your mods and joins it. Open a session for **Members**, **Branches**, **Versions**, **Activity** and **Settings** (password, visibility, player limit, strict locks, code).
 
-With the admin key, each member shows the server's mark: **New here**, **Seen before**, or **Name not confirmed** (a known player id that came without its proof); hover it for the note the server keeps. **Forget…** erases what the server remembers of that player, after a question. **Manage in the console** opens the web console on that session; it asks for the admin key there. A host without the key gets a console pass from the game, not from the app.
+With the admin key, each member shows the server's mark: **New here**, **Seen before**, or **Name not confirmed** (a known player id that came without its proof); hover it for the note the server keeps. **Forget…** erases what the server remembers of that player, after a question. Under the members, **Kept out** lists who was removed, how long is left and by whom, with **Let back in**. **Manage in the console** opens the web console on that session; it asks for the admin key there. A host without the key gets a console pass from the game, not from the app.
 
 ### How do I rename a session?
 
@@ -111,7 +111,7 @@ Open the session, then **Versions**. Under **Copies**: **Mission (.sqm)** is the
 
 You choose whether the imported session is **Private** or **Public**; the file's own choice is picked first. It comes in with its own code, and the app keeps its host seat for you: **Join**, in the message that follows, opens it in Eden as its host.
 
-When the file's session is already on the server and you may change it (with the admin token, or as the host this app imported it for), **Replace this session** swaps its content for the file's instead. Its members, code and rules stay; the old content goes to the server's trash for 7 days, where the console can restore it. The dialog says what is lost before you confirm, and the result says where the old content went.
+When the file's session is already on the server and you may change it (with the admin token, or as the host this app imported it for), **Replace this session** swaps its content for the file's instead. Its members, code and rules stay; the old content goes to the server's trash for 7 days, where the console can restore it. When the file is on another terrain, the button names that terrain: everyone in the session is then asked to follow or stay (0.7.1 servers). The dialog says what is lost before you confirm, and the result says where the old content went.
 
 Import works on any server that offers it (EEM 0.7 or later), with or without the admin token. The Eden panel does the same from the game: see [Saving and versions](versions.md#session-file).
 

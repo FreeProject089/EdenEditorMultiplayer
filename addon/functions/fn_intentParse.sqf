@@ -18,6 +18,7 @@
     private _out = createHashMap;
     private _u = _j getOrDefault ["serverUrl", ""];
     if (!(_u isEqualType "")) then { _u = ""; };
+    _u = [_u] call EEM_fnc_urlNormal;
     if ([_u] call EEM_fnc_urlValid) then { _out set ["serverUrl", _u]; };
     private _sid = _j getOrDefault ["sessionId", ""];
     if (!(_sid isEqualType "")) then { _sid = ""; };
@@ -120,6 +121,8 @@
     private _forJoin = (_role == "join") && {_sid != ""};
     if (_forJoin && {_ctk call _tokOk}) then { _out set ["creatorToken", _ctk]; };
     if (_forJoin && {_seatCidOk} && {_seatTok call _tokOk}) then { _out set ["seat", createHashMapFromArray [["clientId", _seatCid], ["resumeToken", _seatTok]]]; };
+    // Their server, kept apart: a failed order empties serverUrl, and these must not go elsewhere then.
+    if ((("creatorToken" in _out) || {"seat" in _out}) && {"serverUrl" in _out}) then { _out set ["tokenUrl", _out get "serverUrl"]; };
     if ((!(_ctk isEqualTo "")) && {!("creatorToken" in _out)}) then { diag_log "[EEM] intent: creatorToken refused (join order for a named session only, 16 to 128 of A-Z a-z 0-9 _ -)"; };
     if (_seatIn && {!("seat" in _out)}) then { diag_log "[EEM] intent: seat refused (join order for a named session only, a client id of 1 to 64 of A-Z a-z 0-9 _ - not imp_, a token of 16 to 128)"; };
     private _lg = _j getOrDefault ["lang", ""]; if (!(_lg isEqualType "")) then { _lg = ""; }; if ((_lg != "") && {!(_lg in (([] call EEM_fnc_langList) apply { _x select 0 }))}) then { diag_log text format ["[EEM] intent: unknown lang %1 ignored (follow the game)", _lg]; _lg = ""; }; _out set ["lang", _lg];

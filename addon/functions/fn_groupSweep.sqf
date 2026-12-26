@@ -33,10 +33,12 @@
     private _rg = missionNamespace getVariable ["EEM_remoteGroups", createHashMap];
     if (((count _wants) == 0) && {((count _rg) == 0)}) exitWith {};
     if (call EEM_fnc_applyBusy) exitWith {};
+    // Ops still wait: the unit links that adopt these groups may be among them.
+    if ((count (missionNamespace getVariable ["EEM_inbox", []])) > 0) exitWith {};
     private _due = [];
     {
         private _w = _y;
-        if ((diag_tickTime - (_w select 0)) > 3) then { _due pushBack _x; };
+        if (((diag_tickTime - (_w select 0)) > 3) && {!((_w param [2, false]) isEqualTo true)}) then { _due pushBack _x; };
     } forEach _wants;
     {
         [_x] call EEM_fnc_groupMaterialize;

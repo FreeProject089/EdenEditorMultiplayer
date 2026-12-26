@@ -1,6 +1,6 @@
 [package]
 name = "eem-server"
-version = "0.7.0"
+version = "0.7.1"
 edition = "2021"
 description = "EEM collaborative session server (protocol v1), standard library only"
 license-file = "../LICENSE"

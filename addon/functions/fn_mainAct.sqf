@@ -66,15 +66,21 @@
             private _key = _r getOrDefault ["invite", ""];
             private _code = _r getOrDefault ["code", ""];
             private _psid = _r getOrDefault ["sid", ""];
-            if (_key == "") exitWith { ["join", _w, "", (trim _arg), ""] call EEM_fnc_mainIntent; };
+            _url = "";
+            if ((count (_r getOrDefault ["urls", []])) > 0) then { _url = (_r get "urls") select 0; };
+            // No invite: a code, or a whole invite line with its address (it used to go out as one
+            // long code). Text the parser finds nothing in is sent as the code it was meant to be.
+            if (_key == "") exitWith {
+                if ((_code == "") && {_psid == ""}) then { _code = trim _arg; };
+                if (_psid != "") then { _w = _worlds getOrDefault [_psid, _w]; };
+                ["join", _w, _psid, _code, "", _url] call EEM_fnc_mainIntent;
+            };
             if ((_code == "") && {_psid == ""}) then { _psid = _sid; };
             if ((_code == "") && {_psid == ""}) exitWith {
                 diag_log "[EEM] mainAct: an invite without a code or a session, and none picked in the list";
                 ["main.inviteNeedSession"] call EEM_fnc_mainNote;
             };
             ["pend", _key] call EEM_fnc_allow;
-            _url = "";
-            if ((count (_r getOrDefault ["urls", []])) > 0) then { _url = (_r get "urls") select 0; };
             if (_psid != "") then { _w = _worlds getOrDefault [_psid, _w]; };
             diag_log text format ["[EEM] mainAct: join with an invite (session=%1, by code=%2, address given=%3)", _psid, _code != "", _url != ""];
             ["join", _w, _psid, _code, "", _url] call EEM_fnc_mainIntent;
@@ -99,6 +105,7 @@
             [] call EEM_fnc_mainStop;
             _r = [createHashMapFromArray [["url", _arg]]] call EEM_fnc_actServerSet;
             if ((_r getOrDefault ["ok", false]) isEqualTo true) then {
+                ["mode", _arg] call EEM_fnc_srvPick;
                 missionNamespace setVariable ["EEM_mmQueriedAt", -100];
                 [_d] call EEM_fnc_mainStart;
                 ["main.serverSaved", missionNamespace getVariable ["EEM_menuUrl", ""]] call EEM_fnc_mainNote;

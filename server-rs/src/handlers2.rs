@@ -33,7 +33,7 @@ fn attr_filter(v: &Value) -> Option<Vec<String>> {
     v.as_arr().map(|a| a.iter().filter_map(|x| x.as_str()).filter(|s| json::js_len(s) <= 64).take(16).map(String::from).collect())
 }
 
-fn world_ok(w: &str) -> bool {
+pub(crate) fn world_ok(w: &str) -> bool {
     !w.is_empty() && w.len() <= 48 && w.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
@@ -45,9 +45,67 @@ fn entity_ref_ok(v: &str) -> bool {
     !v.is_empty() && v.len() <= 64 && v.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b':' | b'-'))
 }
 
+/// Who asks for a kick, as far as the rules go (kick_refused). The owner and admin accounts are not
+/// here: they may remove anyone, the host included.
+pub enum KickRank {
+    /// A member of the session, from the game or through their host pass.
+    Member(String),
+    Moderator,
+}
+
+/// Who made a ban or lifted one, as kept with it and written in the logs.
+#[derive(Clone, Debug, Default)]
+pub struct KickBy {
+    /// A member's client id, or "admin" for the console.
+    pub by: String,
+    pub name: String,
+    pub role: String,
+    pub account: String,
+}
+
+impl KickBy {
+    fn said(&self) -> String {
+        said_by(&self.name, &self.role)
+    }
+}
+
+/// The bans that keep the person behind `target` out: the one on that client id, and those on the
+/// other seats of the same person, kicked with it (kick_member).
+fn bans_of<'a>(bans: &'a [crate::session::Ban], target: &str, now: f64) -> Vec<&'a crate::session::Ban> {
+    let live = |b: &&crate::session::Ban| b.until > now;
+    let named = |b: &crate::session::Ban| !target.is_empty() && b.client_id == target;
+    let person = bans.iter().filter(live).find(|b| named(b)).map(|b| b.person.as_str()).unwrap_or("");
+    bans.iter().filter(live).filter(|b| named(b) || (!person.is_empty() && b.person == person)).collect()
+}
+
+/// "Ann (host)", "the owner": one way of naming whoever did it, for logs and refusals.
+pub fn said_by(name: &str, role: &str) -> String {
+    let what = match role {
+        "owner" => return "the server's owner".into(),
+        "server-admin" => "server admin",
+        "admin" => "session admin",
+        r => r,
+    };
+    if name.is_empty() { what.to_string() } else if what.is_empty() { name.to_string() } else { format!("{} ({})", name, what) }
+}
+
 impl Core {
     pub(crate) fn resync_frame(&self, sid: &str) -> Obj {
         obj("resync.required").with("sessionId", sid).with("head", self.sess(sid).map(|s| s.revision).unwrap_or(0))
+    }
+
+    /// Ops the server made itself, to everyone on the branch: one frame each, or a reload when they
+    /// would overflow the members' queues. Without the second way, one `session.revert` of a
+    /// 3000-entity mission closed every connection of the session.
+    pub(crate) fn send_applied(&mut self, sid: &str, applied: &[Value], branch: &str, reason: &str, except: Option<u64>) {
+        if gitops::too_many_frames(applied) {
+            let f = Value::Obj(self.resync_frame(sid).with("reason", reason));
+            return self.broadcast_branch(sid, &f, branch, except);
+        }
+        for o in applied {
+            let f = self.op_frame(sid, o);
+            self.broadcast_branch(sid, &f, branch, except);
+        }
     }
 
     pub(crate) fn find_snapshot(&self, sid: &str, msg: &Value) -> Option<Value> {
@@ -138,6 +196,7 @@ impl Core {
     pub fn handle_more(&mut self, pid: u64, msg: &mut Value, kind: &str) {
         match kind {
             "client.join" => self.on_client_join(pid, msg),
+            "seat.prove" => self.on_seat_prove(pid, msg),
             "ui.open" => {
                 let want = json::js_string_or_empty(if msg.get("sessionId").truthy() { msg.get("sessionId") } else { &Value::Null });
                 let sid = if want.is_empty() { self.peer_session(pid).unwrap_or_default() } else { want };
@@ -617,6 +676,7 @@ impl Core {
 
     pub(crate) fn submit_synth(&mut self, sid: &str, me: &str, branch: &str, ops: Vec<Value>) -> Vec<Value> {
         let mut applied = Vec::new();
+        let mut refused = 0usize;
         self.sess_mut(sid).unwrap().code_stripped = 0;
         for mut op in ops {
             op.set("sessionId", sid);
@@ -627,9 +687,24 @@ impl Core {
                 let s = sessions.get_mut(sid).unwrap();
                 crate::operations::submit_op(s, &op, true, &mut |id, o| file_log.append(id, o))
             };
-            if let Submit::Applied(o) = r {
-                applied.push(o);
+            match r {
+                Submit::Applied(o) => applied.push(o),
+                // Not a client's mistake: the server built this op. Dropping it in silence is how a
+                // restore lost whole entities with nothing in the log.
+                Submit::Invalid(why) => {
+                    refused += 1;
+                    if refused <= 5 {
+                        crate::logging::warn(
+                            "synth.refused",
+                            Obj::new().with("sessionId", sid).with("type", op.get("type").clone()).with("entityId", op.get("entityId").clone()).with("why", why),
+                        );
+                    }
+                }
+                Submit::Duplicate(_) => {}
             }
+        }
+        if refused > 5 {
+            crate::logging::warn("synth.refused", Obj::new().with("sessionId", sid).with("count", refused));
         }
         applied
     }
@@ -637,7 +712,7 @@ impl Core {
     fn on_snapshot_restore(&mut self, pid: u64, msg: &Value) {
         let Some((sid, me)) = self.scoped(pid, msg) else { return };
         if !can_do(self.sess(&sid).unwrap(), Some(&me), "restore") {
-            return self.send(pid, err_detail("op-denied", "restore"));
+            return self.send(pid, err_denied("restore", "restore"));
         }
         // A project restores commits and checkpoints too (docs/PROJECTS.md section 5).
         let point = msg.get("id").as_str().filter(|i| crate::project::is_hex64(i) || i.starts_with("cp_")).map(String::from);
@@ -679,10 +754,7 @@ impl Core {
         }
         self.project_checkpoint(&sid, &on, "pre-restore", &me);
         let applied = self.submit_synth(&sid, &me, &on, ops);
-        for o2 in &applied {
-            let f = self.op_frame(&sid, o2);
-            self.broadcast_branch(&sid, &f, &on, None);
-        }
+        self.send_applied(&sid, &applied, &on, "restore", None);
         if snap.get("files").truthy() {
             let blobs = self.mf_blobs(&sid);
             let actor = self.mf_actor(&sid, &me);
@@ -699,7 +771,7 @@ impl Core {
             let _ = self.project_commit(&sid, &on, "restore", json::js_slice_to(&format!("restore {}", what), 200), &me, None);
         }
         let s = self.sess(&sid).unwrap();
-        let after = if on == MAIN { fold_to_revision(s, s.revision, Some(MAIN)) } else { None };
+        let after = fold_to_revision(s, s.revision, Some(&on));
         let by_name = s.clients.get(&me).map(|c| c.name.clone()).unwrap_or_else(|| me.clone());
         let sname = if snap.get("id").truthy() { json::js_string(snap.get("id")) } else { json::js_string(snap.get("revision")) };
         let verified = match after {
@@ -732,7 +804,6 @@ impl Core {
         let Some((sid, me)) = self.scoped(pid, msg) else { return };
         if !is_privileged(self.sess(&sid).unwrap(), Some(&me)) {
             self.send(pid, err_detail("op-denied", "mission.replace is host/admin only"));
-            self.log_event("op-denied", "mission.replace by a non host/admin", &sid, &me);
             return;
         }
         let w_in = msg.get("world").as_str().map(|w| protocol::js_trim(w).to_string()).unwrap_or_default();
@@ -818,10 +889,7 @@ impl Core {
             }
         }
         let applied = self.submit_synth(&sid, &me, &on, ops);
-        for o2 in &applied {
-            let f = self.op_frame(&sid, o2);
-            self.broadcast_branch(&sid, &f, &on, Some(pid));
-        }
+        self.send_applied(&sid, &applied, &on, "replace", Some(pid));
         if on == MAIN {
             let before = self.sess(&sid).unwrap().terrain.clone();
             if let Some(tv) = crate::session::Session::clean_terrain(msg.get("terrain")) {
@@ -1007,7 +1075,7 @@ impl Core {
         let only = attr_filter(msg.get("attrs"));
         let (total, entries) = entity_digests(&st, off as f64, lim as f64, only.as_deref());
         let done = off as usize + entries.len() >= total;
-        let links_n = st.get("connections").as_arr().map(|a| a.len()).unwrap_or(0);
+        let links_n = crate::snapshots::link_rows(&st).len();
         let f = obj("sync.digests.page")
             .with("sessionId", sid.as_str())
             .with("revision", rev)
@@ -1052,7 +1120,13 @@ impl Core {
                             .with("class", eff_class(e))
                             .with("position", or_null("position"))
                             .with("rotation", or_null("rotation"))
-                            .with("attrs", if e.get("attrs").truthy() { e.get("attrs").clone() } else { Value::obj() }),
+                            .with("attrs", if e.get("attrs").truthy() { e.get("attrs").clone() } else { Value::obj() })
+                            // What a create needs besides: without its group a waypoint the client
+                            // lost could never be made again.
+                            .with_opt("group", e.get_opt("group").filter(|v| v.is_str()).cloned())
+                            .with_opt("wpIndex", e.get_opt("wpIndex").filter(|v| v.is_num()).cloned())
+                            .with_opt("scale", e.get_opt("scale").filter(|v| v.is_num()).cloned())
+                            .with_opt("mod", e.get_opt("mod").filter(|v| v.is_str()).cloned()),
                     ));
                 }
                 _ => absent.push(Value::from(id.as_str())),
@@ -1165,38 +1239,44 @@ impl Core {
     fn on_lobby_kick(&mut self, pid: u64, msg: &Value) {
         let Some((sid, me)) = self.scoped(pid, msg) else { return };
         let target = json::js_string_or_empty(msg.get("clientId"));
-        let s = self.sess(&sid).unwrap();
-        let trole = role_of(s, Some(&target)).map(String::from);
-        let Some(trole) = trole.filter(|_| target != me) else {
+        if role_of(self.sess(&sid).unwrap(), Some(&target)).is_none() || target == me {
             return self.send(pid, err_frame("unknown-client"));
-        };
-        let allowed = match role_of(s, Some(&me)) {
-            Some("host") => trole != "host",
-            Some("admin") => trole == "editor" || trole == "viewer",
-            _ => false,
-        };
-        if !allowed {
-            return self.send(pid, err_detail("lobby-denied", "cannot kick"));
         }
-        self.kick_member(&sid, &target, &me, "kicked by host");
+        if let Some(why) = self.kick_refused(&sid, &target, &KickRank::Member(me.clone())) {
+            return self.send(pid, err_detail("lobby-denied", why));
+        }
+        let by = self.member_by(&sid, &me);
+        let name = self.who_is(&sid, &target);
+        self.kick_member(&sid, &target, &by, "kicked by host");
+        self.acct.audit_in_game(&by.name, &by.role, "kick", &format!("{} {}", sid, name));
     }
 
-    /// One kick, from the host's socket or the admin API. The kicked sockets are told and closed,
-    /// then the member is kept out (a ban on its client id and, when it names another machine,
-    /// its address) and the join code changes, so the code the kicked one still holds opens
-    /// nothing. The people still in get the new code in the lobby.state that follows; the kicked
-    /// sockets are gone before it is sent.
-    pub fn kick_member(&mut self, sid: &str, target: &str, by: &str, reason: &str) {
-        // The person behind the slot, and every other slot of theirs in this session: a player with
-        // two slots (two installs, or an old one kept) would otherwise stay in by the second.
-        let person = {
-            let p = self.proven_person(sid, target);
-            if p.is_empty() {
-                self.sess(sid).and_then(|s| s.clients.get(target)).map(|c| c.person.clone()).unwrap_or_default()
-            } else {
-                p
-            }
-        };
+    /// A member as the maker of a ban.
+    pub fn member_by(&self, sid: &str, cid: &str) -> KickBy {
+        let c = self.sess(sid).and_then(|s| s.clients.get(cid));
+        KickBy { by: cid.to_string(), name: c.map(|c| c.name.clone()).unwrap_or_default(), role: c.map(|c| c.role.clone()).unwrap_or_default(), account: String::new() }
+    }
+
+    /// "Ann (cli_ann)", for the logs: a member, or somebody under a ban.
+    pub fn who_is(&self, sid: &str, cid: &str) -> String {
+        let s = self.sess(sid);
+        let name = s.and_then(|s| s.clients.get(cid).map(|c| c.name.clone()).or_else(|| s.bans.iter().find(|b| b.client_id == cid).map(|b| b.name.clone()))).unwrap_or_default();
+        if name.is_empty() { js_slice_to(cid, 64).to_string() } else { format!("{} ({})", name, js_slice_to(cid, 64)) }
+    }
+
+    /// The person behind a slot, "" when it never proved one.
+    fn person_behind(&self, sid: &str, target: &str) -> String {
+        let p = self.proven_person(sid, target);
+        if p.is_empty() {
+            self.sess(sid).and_then(|s| s.clients.get(target)).map(|c| c.person.clone()).unwrap_or_default()
+        } else {
+            p
+        }
+    }
+
+    /// The slot named and every other slot of its person in this session: a player with two slots
+    /// (two installs, or an old one kept) would otherwise stay in by the second.
+    fn person_slots(&self, sid: &str, target: &str, person: &str) -> Vec<String> {
         let mut slots = vec![target.to_string()];
         if !person.is_empty() {
             if let Some(s) = self.sess(sid) {
@@ -1212,16 +1292,57 @@ impl Core {
                 }
             }
         }
+        slots
+    }
+
+    /// Why this one may not remove `target`, or None. Judged on every seat the kick would end, not
+    /// only the one named: an editor's seat of the host's own person once took the host out with it,
+    /// and a host picking their own old seat banned themselves for a day.
+    pub fn kick_refused(&self, sid: &str, target: &str, who: &KickRank) -> Option<&'static str> {
+        let s = self.sess(sid)?;
+        let slots = self.person_slots(sid, target, &self.person_behind(sid, target));
+        let has = |r: &str| slots.iter().any(|c| role_of(s, Some(c)) == Some(r));
+        match who {
+            KickRank::Moderator if has("host") => Some("a moderator removes neither the host nor a session admin, and this person is the host"),
+            KickRank::Moderator if has("admin") => Some("a moderator removes neither the host nor a session admin, and this person is a session admin"),
+            KickRank::Moderator => None,
+            KickRank::Member(me) => match role_of(s, Some(me)) {
+                _ if slots.contains(me) => Some("that is you: this seat and yours belong to the same person, and removing it would keep you out too"),
+                Some("host") => None,
+                Some("admin") if has("host") => Some("a session admin removes editors and viewers, and this person is the host"),
+                Some("admin") if has("admin") => Some("a session admin removes editors and viewers, and this person is a session admin"),
+                Some("admin") => None,
+                _ => Some("only the host or a session admin removes somebody"),
+            },
+        }
+    }
+
+    /// One kick, from the host's socket or the admin API (which asked kick_refused first). The
+    /// kicked sockets are told and closed, then the member is kept out (a ban on its client id and,
+    /// when it names another machine, its address) and the join code changes, so the code the
+    /// kicked one still holds opens nothing. The people still in get the new code in the lobby.state
+    /// that follows; the kicked sockets are gone before it is sent.
+    pub fn kick_member(&mut self, sid: &str, target: &str, by: &KickBy, reason: &str) {
+        let person = self.person_behind(sid, target);
+        let slots = self.person_slots(sid, target, &person);
+        let who = self.who_is(sid, target);
+        let old = self.sess(sid).and_then(|s| s.code.clone()).unwrap_or_default();
         for slot in &slots {
-            self.kick_slot(sid, slot, &person, by, reason);
+            self.kick_slot(sid, slot, &person, by, &old, reason);
         }
         let rotated = !self.sessions.rotate_code(sid).is_empty();
-        self.log_event("lobby-kick", &format!("kicked {} ({}), kept out for a day{}, {}", slots.join(", "), reason, if person.is_empty() { "" } else { " with the person" }, if rotated { "code changed" } else { "no new code could be made" }), sid, by);
+        let more = if slots.len() > 1 { format!(" and {} more of their seats", slots.len() - 1) } else { String::new() };
+        self.log_event(
+            "lobby-kick",
+            &format!("{} removed {}{}, kept out for 24 h by client id{}, {}", by.said(), who, more, if person.is_empty() { "" } else { " and as a person" }, if rotated { "code changed" } else { "no new code could be made" }),
+            sid,
+            &by.by,
+        );
         self.persist_meta(sid);
         self.broadcast_lobby(sid);
     }
 
-    fn kick_slot(&mut self, sid: &str, target: &str, person: &str, by: &str, reason: &str) {
+    fn kick_slot(&mut self, sid: &str, target: &str, person: &str, by: &KickBy, old_code: &str, reason: &str) {
         let mut addr = String::new();
         for p in self.peers_of(sid) {
             if self.peer_client(p).as_deref() != Some(target) {
@@ -1239,12 +1360,29 @@ impl Core {
             self.set_peer_session(p, None);
             self.close_peer(p);
         }
+        // The host or an admin at that same address (a house, a LAN party) would be shut out of
+        // their own session at their next game start: the ban then holds by client id and person.
+        if !addr.is_empty() && self.peers_of(sid).into_iter().any(|p| self.peers.get(&p).map(|x| x.addr == addr).unwrap_or(false) && is_privileged(self.sess(sid).unwrap(), self.peer_client(p).as_deref())) {
+            addr.clear();
+        }
         self.live_at.remove(&format!("{}|{}", sid, target));
         let now = now_ms();
         let s = self.sess_mut(sid).unwrap();
         let name = s.clients.get(target).map(|c| c.name.clone()).unwrap_or_default();
         s.prune_bans(now);
-        s.add_ban(crate::session::Ban { client_id: target.to_string(), name, addr, person: person.to_string(), at: now, until: now + crate::session::BAN_MS, by: by.to_string() });
+        s.add_ban(crate::session::Ban {
+            client_id: target.to_string(),
+            name,
+            addr,
+            person: person.to_string(),
+            at: now,
+            until: now + crate::session::BAN_MS,
+            by: by.by.clone(),
+            by_name: js_slice_to(&by.name, 48).to_string(),
+            by_role: by.role.clone(),
+            by_account: by.account.clone(),
+            code: old_code.to_string(),
+        });
         s.leave(target);
         // Held from this moment, not from the next meta write: a flood in between must not take
         // the banned person's record.
@@ -1258,31 +1396,69 @@ impl Core {
             return self.send(pid, err_detail("lobby-denied", "only the host or an admin lifts a ban"));
         }
         let target = json::js_string_or_empty(msg.get("clientId"));
-        if !self.lift_ban(&sid, &target) {
+        let by = self.member_by(&sid, &me);
+        let name = self.who_is(&sid, &target);
+        if self.lift_ban(&sid, &target, &by).is_empty() {
             return self.send(pid, err_detail("unknown-client", &target));
         }
-        self.log_event("lobby-unban", &format!("{} may come back", target), &sid, &me);
-        self.broadcast_lobby(&sid);
+        self.acct.audit_in_game(&by.name, &by.role, "unban", &format!("{} {}", sid, name));
     }
 
-    /// Removes the ban on a client id. False when there was none.
-    pub fn lift_ban(&mut self, sid: &str, target: &str) -> bool {
-        let Some(s) = self.sess_mut(sid) else { return false };
-        let n = s.bans.len();
-        // The person's other slots were kicked with this one (kick_member): they come back together.
-        let person = s.bans.iter().find(|b| b.client_id == target && !target.is_empty()).map(|b| b.person.clone()).unwrap_or_default();
-        s.bans.retain(|b| (b.client_id != target || target.is_empty()) && (person.is_empty() || b.person != person));
-        let gone = s.bans.len() != n;
-        if gone {
-            self.persist_meta(sid);
+    /// Why an account may not lift this ban, or None: a moderator lifts what they did themselves,
+    /// nothing else. A ban of somebody else's at the same address counts, since letting this person
+    /// in would open that one too. `bans`: the session's, from memory or from the index.
+    pub fn unban_refused(bans: &[crate::session::Ban], target: &str, account: &str) -> Option<String> {
+        let now = now_ms();
+        let mine = bans_of(bans, target, now);
+        let at_same = |b: &&crate::session::Ban| b.until > now && !b.addr.is_empty() && mine.iter().any(|m| m.addr == b.addr);
+        let b = mine.iter().copied().chain(bans.iter().filter(at_same)).find(|b| b.by_account.is_empty() || b.by_account != account)?;
+        Some(format!("a moderator lets back in only somebody they removed themselves; this ban was made by {}. The host or an admin can lift it", b.maker().unwrap_or_else(|| "somebody else".into())))
+    }
+
+    /// Lets the person behind `target` back in: every ban of theirs in this session, and their
+    /// address on anybody else's (who stays out by client id and person). What was lifted; empty
+    /// when nothing kept them out.
+    pub fn lift_ban(&mut self, sid: &str, target: &str, by: &KickBy) -> Vec<crate::session::Ban> {
+        let gone: Vec<crate::session::Ban> = self.sess(sid).map(|s| bans_of(&s.bans, target, now_ms()).into_iter().cloned().collect()).unwrap_or_default();
+        if gone.is_empty() {
+            return gone;
         }
+        let who = self.who_is(sid, target);
+        let s = self.sess_mut(sid).unwrap();
+        s.bans.retain(|b| !gone.contains(b));
+        let mut shared = Vec::new();
+        for b in s.bans.iter_mut().filter(|b| !b.addr.is_empty() && gone.iter().any(|g| g.addr == b.addr)) {
+            b.addr.clear();
+            shared.push(b.name.clone());
+        }
+        self.persist_meta(sid);
+        let also = if shared.is_empty() { String::new() } else { format!("; {} had the same address and now stays out by client id only", shared.join(", ")) };
+        self.log_event("lobby-unban", &format!("{} let {} back in{}", by.said(), who, also), sid, &by.by);
+        self.broadcast_lobby(sid);
         gone
+    }
+
+    /// The live ban a join by code runs into when that code is the one the kick retired: the
+    /// session's id and the ban. Only for the one it keeps out (client id, address or person);
+    /// anybody else with the old code gets `bad-code`, as for a code that never was.
+    pub fn ban_by_old_code(&self, code: &str, cid: &str, addr: &str, person: &str) -> Option<(String, crate::session::Ban)> {
+        let own = self.owns_client_id(person, cid);
+        let hit = |b: &crate::session::Ban| (!cid.is_empty() && b.client_id == cid && !(own && b.person != person)) || (!addr.is_empty() && b.addr == addr) || (!person.is_empty() && b.person == person);
+        self.held.live_bans(now_ms()).into_iter().find(|(_, _, b)| !code.is_empty() && b.code == code && hit(b)).map(|(sid, _, b)| (sid.to_string(), b.clone()))
+    }
+
+    /// One line per address and session every 10 s: a game that keeps trying is one event.
+    pub fn log_banned(&mut self, sid: &str, cid: &str, addr: &str, b: &crate::session::Ban) {
+        if !self.throttled(&format!("banned|{}|{}|{}", sid, addr, b.client_id), 10_000.0) {
+            let by = b.maker().map(|m| format!("removed by {}, ", m)).unwrap_or_default();
+            self.log_event("join-denied", &format!("banned: {} ({}ends in {})", if b.name.is_empty() { &b.client_id } else { &b.name }, by, b.left(now_ms())), sid, cid);
+        }
     }
 
     fn on_test_propose(&mut self, pid: u64, msg: &Value) {
         let Some((sid, me)) = self.scoped(pid, msg) else { return };
         if !can_do(self.sess(&sid).unwrap(), Some(&me), "test") {
-            return self.send(pid, err_detail("op-denied", "test"));
+            return self.send(pid, err_denied("test", "test"));
         }
         if msg.get_opt("mode").is_some() && msg.get("mode").as_str() != Some("mp-preview") {
             return self.send(pid, err_frame("bad-test-mode"));
@@ -1438,7 +1614,7 @@ impl Core {
     fn on_live_update(&mut self, pid: u64, msg: &Value) {
         let Some((sid, me)) = self.scoped(pid, msg) else { return };
         if !can_do(self.sess(&sid).unwrap(), Some(&me), "edit") {
-            return self.send(pid, err_detail("op-denied", "live.update needs edit"));
+            return self.send(pid, err_denied("edit", "live.update needs edit"));
         }
         let phase = match msg.get("phase").as_str() {
             Some("end") => "end",
@@ -1510,7 +1686,7 @@ impl Core {
         let mut changed = false;
         if request {
             if !can_do(self.sess(&sid).unwrap(), Some(&me), "lock") {
-                return self.send(pid, err_detail("op-denied", "lock"));
+                return self.send(pid, err_denied("lock", "lock"));
             }
             let s = self.sess_mut(&sid).unwrap();
             let now = now_ms();

@@ -35,6 +35,15 @@
         if (!(_d isEqualType "")) then { _d = ""; };
         if ((count _d) > 160) then { _d = _d select [0, 160]; };
         _txt = ["msg.banned", _d] call EEM_fnc_tr;
+        // A 0.7.1 server says how long is left (leftMs, so no clock has to agree): said in the
+        // player's language, in hours, then in minutes for the last one.
+        private _left = _m getOrDefault ["leftMs", 0];
+        if ((_left isEqualType 0) && {finite _left} && {_left > 0}) then {
+            private _min = (ceil (_left / 60000)) max 1;
+            private _wait = ["msg.left.min", _min] call EEM_fnc_tr;
+            if (_min >= 60) then { _wait = ["msg.left.h", ceil (_min / 60)] call EEM_fnc_tr; };
+            _txt = ["msg.bannedLeft", _wait] call EEM_fnc_tr;
+        };
     };
     if (_why == "unknown-session") then { _txt = ["msg.unknownSession"] call EEM_fnc_tr; };
     if (_txt == "") exitWith { diag_log text format ["[EEM] sessionRefused: unknown reason %1, nothing done", _why]; false };
@@ -44,10 +53,12 @@
     private _dry = (_dryAt isEqualType 0) && {_dryAt >= 0} && {(diag_tickTime - _dryAt) < 600};
     if (_dry && {_why in ["kicked", "banned"]}) then {
         missionNamespace setVariable ["EEM_atRefusedDry", _why];
+        missionNamespace setVariable ["EEM_atRefusedText", _txt];
         diag_log text format ["[EEM] sessionRefused: %1 (autotest: disconnect and session reset not run)", _why];
     };
     if ((!_dry) && {_why in ["kicked", "banned"]}) then {
         uiNamespace setVariable ["EEM_leftSid", _sid];
+        ["drop", _why] call EEM_fnc_seatProof;
         ["EEM", "disconnect", []] call EEM_fnc_extCall;
         missionNamespace setVariable ["EEM_connected", false];
         if ((missionNamespace getVariable ["EEM_joined", false]) isEqualTo true) then {

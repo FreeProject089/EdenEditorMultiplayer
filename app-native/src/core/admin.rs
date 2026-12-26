@@ -724,6 +724,8 @@ pub struct SessionSettings {
     pub visibility: String,
     pub max_players: i64,
     pub strict_locks: bool,
+    /// Whether editors may restore a version; None from a server that does not say (before 0.7.1).
+    pub editors_restore: Option<bool>,
     pub allow_init: bool,
     pub compat_code: String,
     pub has_password: bool,
@@ -735,6 +737,7 @@ impl Default for SessionSettings {
             visibility: "private".into(),
             max_players: 16,
             strict_locks: false,
+            editors_restore: None,
             allow_init: false,
             compat_code: "reviewed".into(),
             has_password: false,
@@ -754,6 +757,7 @@ pub fn session_settings(j: &Value) -> Option<SessionSettings> {
         },
         max_players: n(x, "maxPlayers").clamp(1, 256),
         strict_locks: b(x, "strictLocks"),
+        editors_restore: x.get("permissions").get("restore").as_bool(),
         allow_init: b(x, "allowInit"),
         compat_code: if ["off", "reviewed", "all"].contains(&cc.as_str()) {
             cc
@@ -772,6 +776,9 @@ pub fn settings_body(sid: &str, st: &SessionSettings, password: Option<&str>) ->
         .with("strictLocks", st.strict_locks)
         .with("allowInit", st.allow_init)
         .with("compatCode", st.compat_code.as_str());
+    if let Some(r) = st.editors_restore {
+        o.set("permissions", Value::Obj(Obj::new().with("restore", r)));
+    }
     if let Some(p) = password {
         o.set("password", p.into());
     }
@@ -1074,7 +1081,14 @@ mod tests {
             ),
             ("public", 256, true, "reviewed")
         );
-        assert!(!eem_common::json::stringify(&settings_body("s", &st, None)).contains("password"));
+        let sent = eem_common::json::stringify(&settings_body("s", &st, None));
+        assert!(!sent.contains("password"));
+        // A server that lists no permissions refuses the key: nothing is sent to it.
+        assert!(!sent.contains("permissions"));
+        let mut st = session_settings(&eem_common::json::parse(r#"{"settings":{"permissions":{"restore":true}}}"#).unwrap()).unwrap();
+        assert_eq!(st.editors_restore, Some(true));
+        st.editors_restore = Some(false);
+        assert!(eem_common::json::stringify(&settings_body("s", &st, None)).contains(r#""permissions":{"restore":false}"#));
         assert!(
             eem_common::json::stringify(&settings_body("s", &st, Some("")))
                 .contains(r#""password":"""#)

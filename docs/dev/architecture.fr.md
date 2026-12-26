@@ -77,7 +77,7 @@ gestionnaires d'événements d'Eden et la pompe par image, se connecte et appliq
     |---|---|---|
     | Capture | `fn_captureOnHistory`, `fn_captureTick`, `fn_captureDiff`, `fn_snapshotLocal` | marque « sale » sur `OnHistoryChange`, prend un nouvel instantané local, compare, émet les ops |
     | Application | `fn_applyRemoteOp`, `fn_apply*`, `fn_applyBusy` | applique une op distante dans un `collect3DENHistory` |
-    | Identité | `fn_identityAttach`, `fn_resolveAny` | correspondance UUID d'entité vers id Eden |
+    | Identité | `fn_identityAttach`, `fn_joinSend`, `fn_seatProof`, `fn_resolveAny` | correspondance UUID d'entité vers id Eden |
     | Transport | `fn_netConnect`, `fn_ext*`, `fn_sendOp`, `fn_drainInbox`, `fn_dispatchMsg` | appels `callExtension`, boîte de réception, aiguillage des messages |
     | Réparation et resynchro | `fn_heal*`, `fn_resync*`, `fn_stateDigest` | comparaison d'empreintes et réparation entité par entité |
     | Présence | `fn_presence*`, `fn_live*`, `fn_ping*`, `fn_draw*` | caméras, sélections, déplacements en direct, signaux |

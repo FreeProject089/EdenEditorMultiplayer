@@ -54,6 +54,13 @@ Windows accepte au plus 32767 caractères sur une ligne de commande, environ 430
 | Aucune version de tunnel vérifiée | Mettez EEM à jour, ou utilisez un VPN en attendant |
 | Pas monté en 45 s | Vérifiez internet ; certains réseaux bloquent Cloudflare |
 
+## Windows a refusé de démarrer le serveur
+
+Le message se termine par un code de Windows.
+
+- Code 1450 : coupez BattlEye dans le Launcher d'Arma 3, ou lancez Arma depuis l'appli EEM, qui ne l'utilise jamais. Si le code revient, Windows manque peut-être de ressources : redémarrez le PC. Vous pouvez aussi démarrer le serveur depuis la page **Serveur** de l'appli, puis le rejoindre depuis Eden.
+- Un autre code, ou encore 1450 : regardez l'historique de votre antivirus. S'il a bloqué `eem-server.exe`, autorisez ce fichier. Ne désactivez pas l'antivirus.
+
 ## Arrêter le serveur ne fait rien
 
 Le serveur du jeu s'arrête avec le jeu. La page **Serveur** de l'appli dit qui a lancé le serveur (cette appli, le jeu ou un autre programme) et l'arrête après un avertissement : **Arrêter le serveur**, puis **Arrêter maintenant**. Ou fermez le jeu.

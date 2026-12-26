@@ -266,6 +266,15 @@ pub fn can_replace(info: &Info, existing: &[String], admin: bool, own_seat: bool
     (admin || own_seat) && !info.session_id.is_empty() && existing.iter().any(|id| *id == info.session_id) && features.iter().any(|f| f == FEATURE)
 }
 
+/// The feature of a server that lets a replace move a session to the file's terrain.
+pub const FEATURE_WORLD: &str = "importWorld";
+
+/// The terrain a replace would move the session to: the file's, when the session is on another.
+/// Said before the button, and sent as `changeWorld` (the server refuses the replace without it).
+pub fn moves_to(info: &Info, session_world: &str) -> Option<String> {
+    (!info.world.is_empty() && !session_world.is_empty() && !info.world.eq_ignore_ascii_case(session_world)).then(|| info.world.clone())
+}
+
 /// The import route: the open one wherever the server has it (it also serves the admin token, and
 /// it is the one that reserves a host seat); the admin one on an older server.
 pub fn import_path(admin: bool, features: &[String]) -> &'static str {
@@ -289,13 +298,16 @@ pub enum Who<'a> {
 /// by a replace (the session keeps its own rules). A new session reserves its host seat for the
 /// app's client id: the server answers that seat's resume token, and the game joins as that seat
 /// (`seat` in the launch order), so nobody who reads the code first takes the host.
-pub fn import_body(raw: &Value, mode: Mode, info: &Info, public: bool, who: Who) -> Value {
+pub fn import_body(raw: &Value, mode: Mode, info: &Info, public: bool, who: Who, moves: bool) -> Value {
     let mut o = Obj::new().with("archive", raw.clone());
     let vis = if public { "public" } else { "private" };
     match mode {
         Mode::Replace => {
             o.set("sessionId", info.session_id.as_str().into());
             o.set("replace", true.into());
+            if moves {
+                o.set("changeWorld", true.into());
+            }
         }
         Mode::KeepId if !info.session_id.is_empty() => {
             o.set("sessionId", info.session_id.as_str().into());
@@ -530,17 +542,21 @@ mod tests {
         let raw = json::parse(&archive("sess_dates", "Date check", "Altis")).unwrap();
         let i = inspect(archive("sess_dates", "Date check", "Altis").as_bytes()).unwrap();
         let seat = Who::NewSeat { client_id: "ent_0123456789abcdef", name: "Hanna" };
-        let keep = import_body(&raw, Mode::KeepId, &i, true, Who::Nobody);
+        let keep = import_body(&raw, Mode::KeepId, &i, true, Who::Nobody, false);
         assert_eq!((keep.str_of("sessionId"), keep.str_of("visibility")), (Some("sess_dates"), Some("public")));
         assert_eq!(keep.get("archive").get("kind").as_str(), Some("eem.history"));
-        let new = import_body(&raw, Mode::New, &i, false, seat);
+        let new = import_body(&raw, Mode::New, &i, false, seat, true);
+        assert!(!new.has("changeWorld"), "a new session moves nobody");
         assert!(new.get("sessionId").as_str().is_none(), "a new id is the server's to pick");
         assert_eq!(new.str_of("visibility"), Some("private"));
         assert_eq!((new.str_of("clientId"), new.str_of("name")), (Some("ent_0123456789abcdef"), Some("Hanna")), "the host seat is reserved");
-        let rep = import_body(&raw, Mode::Replace, &i, true, seat);
+        let rep = import_body(&raw, Mode::Replace, &i, true, seat, false);
+        assert!(!rep.has("changeWorld"), "never sent unless the dialog said it");
         assert_eq!((rep.str_of("sessionId"), rep.get("replace").as_bool()), (Some("sess_dates"), Some(true)));
         assert!(!rep.has("visibility") && !rep.has("clientId"), "a replace keeps the session's rules, and reserves nothing");
-        let host = import_body(&raw, Mode::Replace, &i, true, Who::Host { client_id: "ent_1", token: "tok" });
+        let host = import_body(&raw, Mode::Replace, &i, true, Who::Host { client_id: "ent_1", token: "tok" }, true);
+        assert_eq!(host.get("changeWorld").as_bool(), Some(true));
+        assert_eq!((moves_to(&i, "altis"), moves_to(&i, ""), moves_to(&i, "Stratis")), (None, None, Some("Altis".to_string())));
         assert_eq!((host.str_of("clientId"), host.str_of("token")), (Some("ent_1"), Some("tok")));
         // The server's answers (server-rs admin.rs import_parsed and replace_session).
         let ok = json::parse(r#"{"ok":true,"sessionId":"imp_3f2a","code":"QWERTY","title":"Date check (imported)","revision":3,"ops":3,"branches":2,"snapshots":1,"authors":1,"replaced":false,"creatorToken":"ct_secret_value_0123456789","host":"reserved","hostId":"ent_0123456789abcdef","resumeToken":"rt_secret_value_0123456789"}"#).unwrap();

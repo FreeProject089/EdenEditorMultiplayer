@@ -24,7 +24,6 @@
     if ((_sid != "") && {_sid != _cur}) then { ["session"] call EEM_fnc_resetSessionState; };
     private _m = [_sid, _code, _pass, _since] call EEM_fnc_joinMsg;
     _m set ["reqId", (call EEM_fnc_actReqId)];
-    [_m, _sid] call EEM_fnc_identityAttach;
     missionNamespace setVariable ["EEM_joined", false];
     // A join is pending: an `unknown-session` or `banned` in the next 30 s is its answer (fn_sessionRefused).
     missionNamespace setVariable ["EEM_joinAsk", [_sid, diag_tickTime]];
@@ -32,7 +31,7 @@
     missionNamespace setVariable ["EEM_lastJoin", createHashMapFromArray [["sid", _sid], ["code", _code], ["password", _pass]]];
     missionNamespace setVariable ["EEM_worldRefusal", createHashMap];
     missionNamespace setVariable ["EEM_detached", false];
-    ["EEM", "send", [([_m] call EEM_fnc_msgToJson)]] call EEM_fnc_extCall;
+    [_m, _sid] call EEM_fnc_joinSend;
     // The code used, bound to the session on session.state (fn_panelTap): the member's invite.
     missionNamespace setVariable ["EEM_joinedCodePend", _code];
     diag_log text format ["[EEM] actLobbyJoin: requested (id=%1, by code=%2, password=%3)", _sid, _code != "", _pass != ""];

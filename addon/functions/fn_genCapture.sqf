@@ -12,7 +12,7 @@
     // A changed value becomes one op keyed "a." + property; a property that disappeared
     // cannot be expressed as a set and is skipped. genForCreate and genWrite keep local
     // creates and remote applies from being sent back.
-    // Knobs: EEM_genOn, EEM_genSlice (12), EEM_genBudgetSec (0.02), EEM_genMaxOps (60).
+    // Knobs: EEM_genOn, EEM_genSlice (12), EEM_genBudgetSec (0.02), EEM_genSweepBudgetSec (0.05), EEM_genMaxOps (60).
     private _ops = [];
     if (!is3DEN) exitWith { _ops };
     if (!(missionNamespace getVariable ["EEM_genOn", true])) exitWith { _ops };
@@ -74,11 +74,20 @@
     private _ao = createHashMap;
     private _lo = createHashMap;
     private _doneKeys = createHashMap;
-    if (_sweepLeft > 0) then { _budget = _budget max 0.05; };
+    // A sweep reads at least one entity of its slice a pass, whatever the budget: a large selection
+    // can use all of it, and the sweep then counted down without having read the others.
+    private _must = "";
+    if (_sweepLeft > 0) then {
+        _budget = _budget max (missionNamespace getVariable ["EEM_genSweepBudgetSec", 0.05]);
+        for "_i" from 0 to ((_sl min _n) - 1) do {
+            private _k3 = _keys select ((_cur0 + _i) mod _n);
+            if (!(_k3 in _first)) exitWith { _must = _k3; };
+        };
+    };
     {
         private _edenKey = _x;
         private _isSel = (_forEachIndex < (count _first));
-        if (_isSel || {((diag_tickTime - _t0) < _budget)}) then {
+        if (_isSel || {_edenKey isEqualTo _must} || {((diag_tickTime - _t0) < _budget)}) then {
             _doneKeys set [_edenKey, true];
             private _rec = _base getOrDefault [_edenKey, nil];
             if (!isNil "_rec") then {
@@ -133,12 +142,14 @@
         };
         if ((count _ops) >= _maxOps) then { break; };
     } forEach (_first + _rest);
-    // Advance the cursor only past slice entries really read, so a pass cut short by
-    // the budget does not skip the rest of its slice.
+    // The cursor stops at the first entity of the slice that was not read. It once moved by how many
+    // were not left over: a selected entity further down the slice counted too, so the cursor went
+    // past one nobody had read, and an Eden undo on it was never sent (AT82, runs of 2026-12-22).
     if (_n > 0) then {
-        private _skipped = 0;
-        { if (!(_x in _doneKeys)) then { _skipped = _skipped + 1; }; } forEach _sliceKeys;
-        private _adv = ((_sl min _n) - _skipped) max 0;
+        private _adv = _sl min _n;
+        for "_i" from 0 to (_adv - 1) do {
+            if (!((_keys select ((_cur0 + _i) mod _n)) in _doneKeys)) exitWith { _adv = _i; };
+        };
         missionNamespace setVariable ["EEM_genCursor", (_cur0 + _adv) mod _n];
         if (_sweepLeft > 0) then {
             _sweepLeft = _sweepLeft - (_adv max 1);

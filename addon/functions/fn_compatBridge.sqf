@@ -9,6 +9,7 @@
     // branch or a version from before its first save), so the mod's state here is cleared.
     //   ["tick"] call EEM_fnc_compatBridge                 (frame pump, paced inside)
     //   ["recv", key, value] call EEM_fnc_compatBridge     (a remote EEMCompat attribute)
+    //   ["drop", key] call EEM_fnc_compatBridge            (that attribute was removed: a version without it)
     //   ["base", target] call EEM_fnc_compatBridge         -> key base of a target
     //   ["state"] call EEM_fnc_compatBridge                -> HashMap target -> status text
     // Keyed bridge (sheet bridgeKeyed = 1): one attribute per key, "<base>|k|<key>" with "_" written
@@ -226,6 +227,29 @@
             };
         };
         _did
+    };
+
+    // A version from before the mod's first save has no such keys. For a keyed bridge that is the
+    // removed key; else the set is forgotten and the next look (tick) finds a session that had a
+    // state and has none, which clears the mod here. Before this, the removal was skipped and
+    // everyone kept the newer terrain under the older mission.
+    if (_mode == "drop") exitWith {
+        if (!((_a1 isEqualType "") && {(_a1 find "|") >= 1})) exitWith { diag_log "[EEM] compatBridge drop REFUSED (not a base|part key)"; false };
+        private _db = _a1 find "|";
+        private _dBase = _a1 select [0, _db];
+        private _dPart = _a1 select [_db + 1];
+        private _dRow = _rows select { ((_x get "target") call _baseOf) == _dBase };
+        if ((count _dRow) == 0) exitWith { diag_log text format ["[EEM] compatBridge drop SKIP key=%1 (no bridge sheet for it on this PC)", _a1]; false };
+        private _dT = (_dRow select 0) get "target";
+        if (((_dRow select 0) getOrDefault ["bridgeKeyed", false]) isEqualTo true) exitWith { ["recv", _a1, ""] call EEM_fnc_compatBridge };
+        private _dS = _st getOrDefault [_dT, nil];
+        if (isNil "_dS") then { _dS = createHashMapFromArray [["rx", createHashMap], ["status", "waiting"]]; _st set [_dT, _dS]; };
+        if (_dPart != "h") exitWith { (_dS getOrDefault ["rx", createHashMap]) deleteAt (parseNumber _dPart); true };
+        { _dS set _x; } forEach [["hdr", []], ["adopted", false], ["last", ""], ["pending", false], ["sentN", 0], ["sentHash", ""], ["at", -100]];
+        _seen set [(_dT call _seenKey), true];
+        missionNamespace setVariable ["EEM_compatBridgeAt", 0];
+        diag_log text format ["[EEM] compatBridge %1: the session's version holds no state for it", _dT];
+        true
     };
 
     // One keyed row per tick: adopt the session's keys after a join, apply what arrived, send what

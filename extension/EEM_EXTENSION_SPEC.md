@@ -16,10 +16,12 @@ limits are listed below and in `docs/dev/security.md` (findings).
 
 | fn | args | returns `[result, rc, err]` |
 |---|---|---|
-| `connect` | `[url, sessionId, clientId, name]` | `["ok", 0, 0]`; opens WS (falls back to HTTP poll if `url` starts with `http`) |
+| `connect` | `[url, sessionId, clientId, name, "hold"?]` | `["ok", 0, 0]`; opens WS (falls back to HTTP poll if `url` starts with `http`) |
 | `poll` | `[timeoutMs]` | JSON array string of pending inbound frames (`"[]"` when empty). ALWAYS a well-formed array that fits `outputSize - 2` bytes: whole frames are packed while they fit and the rest stay queued for the next `poll`. A frame that can never fit is delivered as `ext.chunk` parts (below); it is popped only after its LAST part was handed out. Nothing is truncated and nothing is dropped silently. |
 | `send` | `[jsonFrame]` | `["ok", 0, 0]`; queues a frame for the socket (non-blocking) |
 | `resume` | `[token]` | `["ok", 0, 0]`; stores the per-client resume secret (hex, <= 128 chars; an empty string clears it; anything else is refused with rc 1). Spliced into the REPLAYED `session.join` on a reconnect when that frame has no `resumeToken` of its own. Cleared by `connect`. |
+| `seat.ask` / `seat.url` | `[]` | `nonce\|url` (new nonce from BCryptGenRandom) / the url: the address `connect` dialled, in the spelling the server compares; `error:no-address` without one |
+| `seat.check` | `[token, url, sessionId, clientId, nonce, serverNonce, proof]` | `ok`, `no` or `bad` (docs/dev/protocol.md, `seat.prove`). With `hold`, `connect` sends no join of its own: SQF sends it after the check |
 | `disconnect` | `[]` | `["ok", 0, 0]`; also resets the mission-file session state |
 | `mfile.bind` | `[missionName, worldName, profileName, getMissionPath "", isHost 0/1, sessionName?]` | `["requested", 0, 0]`; the mfile thread looks for the folder (below). `sessionName` (0.6.0): for a non-host with the edit right, the session's mission name; the extension then announces `mfile.mission` itself when nothing is announced and the open mission is saved under that name |
 | `mfile.unbind` | `[reason]` | `["requested", 0, 0]`; nothing more is read from or written to the folder |

@@ -65,8 +65,66 @@
             case "unknown-session": { ["imp.err.unknown-session"] call EEM_fnc_tr };
             case "not-host": { ["imp.err.not-host"] call EEM_fnc_tr };
             case "bad-archive": { ["imp.err.not-session"] call EEM_fnc_tr };
+            case "bad-world": { ["imp.err.bad-world"] call EEM_fnc_tr };
+            // One entry of the file is wrong: the server says which one (errSay adds its words).
+            case "bad-op";
+            case "bad-branch";
+            case "bad-snapshot";
+            case "bad-author";
+            case "bad-version";
+            case "digest-mismatch";
+            case "needs-base": { ["imp.err.content"] call EEM_fnc_tr };
             default { ["imp.err.other", _a1] call EEM_fnc_tr };
         }
+    };
+
+    if (_mode == "errSay") exitWith {
+        // [code, the server's message]: the reason, then which entry and why, in the server's words.
+        // Until 0.7.0 a bare "bad-op" was all the screen said.
+        private _t = ["errText", _a1] call EEM_fnc_sessImport;
+        private _why = [_a2, 160] call EEM_fnc_netText;
+        if ((_why == "") || {_why isEqualTo _a1}) exitWith { _t };
+        ["imp.err.why", _t, _why] call EEM_fnc_tr
+    };
+
+    if (_mode == "name") exitWith {
+        // What to call the file: its title, else the session it came from, else the file itself. An
+        // export of an untitled session has an empty title, and "Importing ..." named nothing.
+        private _info = _a1;
+        if (!(_info isEqualType createHashMap)) then { _info = createHashMap; };
+        private _n = [_info getOrDefault ["title", ""], 48] call EEM_fnc_netText;
+        if ((trim _n) == "") then { _n = [_info getOrDefault ["session", ""], 64] call EEM_fnc_netText; };
+        if ((trim _n) == "") then {
+            private _p = _info getOrDefault ["path", ""];
+            if (!(_p isEqualType "")) then { _p = ""; };
+            _p = _p splitString "\/";
+            if ((count _p) > 0) then { _n = [_p select ((count _p) - 1), 64] call EEM_fnc_netText; };
+        };
+        if ((trim _n) == "") then { _n = "?"; };
+        _n
+    };
+
+    if (_mode == "dropped") exitWith {
+        // {ops, branches} the server left out (work on branches deleted before the export), "" none.
+        private _d = _a1;
+        if (!(_d isEqualType createHashMap)) exitWith { "" };
+        private _n = _d getOrDefault ["ops", 0];
+        private _b = _d getOrDefault ["branches", []];
+        if (!(_n isEqualType 0) || {_n <= 0}) exitWith { "" };
+        if (!(_b isEqualType [])) then { _b = []; };
+        _b = (_b select { _x isEqualType "" }) apply { [_x, 40] call EEM_fnc_netText };
+        " " + (["imp.dropped", _n, (_b select [0, 4]) joinString ", "] call EEM_fnc_tr)
+    };
+
+    if (_mode == "moves") exitWith {
+        // The terrain a replace with this file would move the session to, "" when it stays. The
+        // session's terrain is this Eden's, except for a detached member.
+        private _fw = _a1 getOrDefault ["world", ""];
+        private _sw = worldName;
+        if ((missionNamespace getVariable ["EEM_detached", false]) isEqualTo true) then { _sw = missionNamespace getVariable ["EEM_detachedWorld", worldName]; };
+        if (!(_fw isEqualType "")) then { _fw = ""; };
+        if ((_fw == "") || {(toLower _fw) == (toLower _sw)}) exitWith { "" };
+        _fw
     };
 
     if (_mode == "plan") exitWith {
@@ -141,8 +199,17 @@
         private _ttl = missionNamespace getVariable ["EEM_sessionTitle", ""];
         if (!(_ttl isEqualType "") || {_ttl == ""}) then { _ttl = _sid; };
         private _info = _st getOrDefault ["info", createHashMap];
-        private _ft = _info getOrDefault ["title", ""];
-        if (!(_ft isEqualType "") || {_ft == ""}) then { _ft = _info getOrDefault ["session", "?"]; };
+        private _ft = ["name", _info] call EEM_fnc_sessImport;
+        // Another terrain moves the whole session: said by name, and only where the server can.
+        private _mv = ["moves", _info] call EEM_fnc_sessImport;
+        if ((_mv != "") && {!("importWorld" in (missionNamespace getVariable ["EEM_serverFeatures", []]))}) exitWith {
+            [(["imp.err.world-mismatch"] call EEM_fnc_tr), 2] call EEM_fnc_dockNote;
+            diag_log text format ["[EEM] sessImport: replace refused here, the file is on %1 and this server cannot move a session", _mv];
+            false
+        };
+        _st set ["moves", _mv];
+        uiNamespace setVariable ["EEM_imp", _st];
+        if (_mv != "") exitWith { [(["imp.swapConfirmMove", _ttl, _ft, _mv] call EEM_fnc_tr), "impSwapGo", _sid] call EEM_fnc_dockConfirm };
         [(["imp.swapConfirm", _ttl, _ft] call EEM_fnc_tr), "impSwapGo", _sid] call EEM_fnc_dockConfirm
     };
 
@@ -156,8 +223,8 @@
             private _e = _m getOrDefault ["error", "not-session"];
             if (!(_e isEqualType "")) then { _e = "not-session"; };
             uiNamespace setVariable ["EEM_imp", nil];
-            [(["errText", _e] call EEM_fnc_sessImport), 2] call EEM_fnc_dockNote;
-            diag_log text format ["[EEM] sessImport: the server refused the file (%1)", _e];
+            [(["errSay", _e, _m getOrDefault ["message", ""]] call EEM_fnc_sessImport), 2] call EEM_fnc_dockNote;
+            diag_log text format ["[EEM] sessImport: the server refused the file (%1): %2", _e, [_m getOrDefault ["message", ""], 200] call EEM_fnc_netText];
             false
         };
         // The server's reading of requiredMods is the one the import will carry: names this game
@@ -176,6 +243,8 @@
         if (_how == "replace") then {
             _c set ["mode", "replace"];
             _c set ["replace", true];
+            // Only what the confirmation said out loud (swapAsk): without it the server refuses.
+            if ((_st getOrDefault ["moves", ""]) isNotEqualTo "") then { _c set ["changeWorld", true]; };
         } else {
             _c set ["mode", "new"];
             _c set ["visibility", _st getOrDefault ["vis", "private"]];
@@ -198,7 +267,7 @@
         private _e = _m getOrDefault ["error", "refused"];
         if (!(_e isEqualType "")) then { _e = "refused"; };
         uiNamespace setVariable ["EEM_imp", nil];
-        [(["errText", _e] call EEM_fnc_sessImport), 2] call EEM_fnc_dockNote;
+        [(["errSay", _e, _m getOrDefault ["message", ""]] call EEM_fnc_sessImport), 2] call EEM_fnc_dockNote;
         diag_log text format ["[EEM] sessImport: the server refused the upload (%1)", _e];
         false
     };
@@ -215,8 +284,8 @@
             // The server keeps the staged copy after a refusal; nothing here would use it again.
             ["EEM", "send", [([createHashMapFromArray [["v", 1], ["kind", "session.import"], ["action", "cancel"]]] call EEM_fnc_msgToJson)]] call EEM_fnc_extCall;
             uiNamespace setVariable ["EEM_imp", nil];
-            [(["errText", _e] call EEM_fnc_sessImport), 2] call EEM_fnc_dockNote;
-            diag_log text format ["[EEM] sessImport: commit %1 refused (%2)", _how, _e];
+            [(["errSay", _e, _m getOrDefault ["message", ""]] call EEM_fnc_sessImport), 2] call EEM_fnc_dockNote;
+            diag_log text format ["[EEM] sessImport: commit %1 refused (%2): %3", _how, _e, [_m getOrDefault ["message", ""], 200] call EEM_fnc_netText];
             false
         };
         private _sid = _m getOrDefault ["sessionId", ""];
@@ -227,7 +296,12 @@
         if (_how == "replace") exitWith {
             uiNamespace setVariable ["EEM_imp", nil];
             // The server sends resync.required to everyone in the session, this game included.
-            [(["imp.doneSwap", _m getOrDefault ["title", _sid]] call EEM_fnc_tr)] call EEM_fnc_dockNote;
+            private _nt = _m getOrDefault ["title", ""];
+            if (!(_nt isEqualType "") || {_nt == ""}) then { _nt = _sid; };
+            private _dn = ["imp.doneSwap", _nt] call EEM_fnc_tr;
+            // The question about the terrain comes to this game too, as to everyone (mission.replaced).
+            if ((_m getOrDefault ["worldChanged", false]) isEqualTo true) then { _dn = ["imp.doneSwapMove", _nt, _m getOrDefault ["world", "?"]] call EEM_fnc_tr; };
+            [_dn + (["dropped", _m getOrDefault ["dropped", ""]] call EEM_fnc_sessImport)] call EEM_fnc_dockNote;
             diag_log text format ["[EEM] sessImport: %1 replaced, its old content is in the server's trash", _sid];
             ["info", "session", "replaced", ["sid", _sid]] call EEM_fnc_log;
             true
@@ -292,8 +366,7 @@
         private _plan = ["plan", _info, worldName, _cnt, (call EEM_fnc_actSid) != "", _have isEqualTo true, _miss] call EEM_fnc_sessImport;
         private _ent = _info getOrDefault ["entities", -1];
         if (!(_ent isEqualType 0) || {_ent < 0}) then { _ent = "?"; };
-        private _ttl = _info getOrDefault ["title", ""];
-        if (!(_ttl isEqualType "") || {_ttl == ""}) then { _ttl = _info getOrDefault ["session", "?"]; };
+        private _ttl = ["name", _info] call EEM_fnc_sessImport;
         private _at = _info getOrDefault ["exportedAt", ""];
         if (!(_at isEqualType "") || {(count _at) < 16}) then { _at = "?"; } else { _at = ((_at select [0, 10]) + " " + (_at select [11, 5]) + " UTC"); };
         private _kb = _info getOrDefault ["bytes", 0];
@@ -342,7 +415,7 @@
             _st set ["via", "socket"];
             _st set ["at", _t0];
             uiNamespace setVariable ["EEM_imp", _st];
-            [(["imp.running", _info getOrDefault ["title", "?"]] call EEM_fnc_tr)] call EEM_fnc_dockNote;
+            [(["imp.running", ["name", _info] call EEM_fnc_sessImport] call EEM_fnc_tr)] call EEM_fnc_dockNote;
             diag_log text format ["[EEM] sessImport: uploading through the socket (%1), %2", _a1, _out];
             // The extension says when the last chunk is out; the rest comes as frames (inspected,
             // imported). A job that never ends is closed here after two minutes, with a line.
@@ -397,7 +470,7 @@
         };
         _st set ["stage", "running"];
         uiNamespace setVariable ["EEM_imp", _st];
-        [(["imp.running", _info getOrDefault ["title", "?"]] call EEM_fnc_tr)] call EEM_fnc_dockNote;
+        [(["imp.running", ["name", _info] call EEM_fnc_sessImport] call EEM_fnc_tr)] call EEM_fnc_dockNote;
         diag_log text format ["[EEM] sessImport: import started (%1)", _a1];
         [_a1, _info, _plan] spawn {
             params ["_how", "_info", "_plan"];
@@ -458,18 +531,20 @@
         private _ttl = _j getOrDefault ["title", ""];
         if (!((_j getOrDefault ["ok", false]) isEqualTo true) || {!(_sid isEqualType "")} || {_sid == ""}) exitWith {
             private _e = _j getOrDefault ["error", "bad-answer"];
-            private _msg = _j getOrDefault ["message", ""];
-            if (!(_msg isEqualType "") || {_msg == ""}) then { _msg = str _e; };
-            [(["imp.err.other", _msg select [0, 160]] call EEM_fnc_tr), 2] call EEM_fnc_dockNote;
+            if (!(_e isEqualType "")) then { _e = "bad-answer"; };
+            [(["errSay", _e, _j getOrDefault ["message", ""]] call EEM_fnc_sessImport), 2] call EEM_fnc_dockNote;
             diag_log text format ["[EEM] sessImport: the server refused the file (%1)", _e];
             false
         };
         if (!(_code isEqualType "")) then { _code = ""; };
+        // A session without a title is named by its id, never by nothing.
+        if (!(_ttl isEqualType "") || {_ttl == ""}) then { _ttl = _sid; };
+        private _drop = ["dropped", _j getOrDefault ["dropped", ""]] call EEM_fnc_sessImport;
         diag_log text format ["[EEM] sessImport: imported as %1 (%2)", _sid, _how];
         ["info", "session", "imported", ["sid", _sid, "how", _how]] call EEM_fnc_log;
         if (_how == "new") exitWith {
             if (_code != "") then { copyToClipboard _code; };
-            [(["imp.doneNew", _ttl, _code] call EEM_fnc_tr)] call EEM_fnc_dockNote;
+            [(["imp.doneNew", _ttl, _code] call EEM_fnc_tr) + _drop] call EEM_fnc_dockNote;
             ["sessions"] call EEM_fnc_dockQuery;
             true
         };
@@ -480,7 +555,7 @@
         private _fw = _info getOrDefault ["world", worldName];
         if (!(_fw isEqualType "") || {_fw == ""}) then { _fw = worldName; };
         if (!((_plan getOrDefault ["replace", true]) isEqualTo true) && {!((_plan getOrDefault ["otherTerrain", true]) isEqualTo true)}) exitWith {
-            [(["imp.doneOpen", _ttl] call EEM_fnc_tr)] call EEM_fnc_dockNote;
+            [(["imp.doneOpen", _ttl] call EEM_fnc_tr) + _drop] call EEM_fnc_dockNote;
             [createHashMapFromArray [["sessionId", _sid], ["code", _code]]] call EEM_fnc_actLobbyJoin;
             true
         };
@@ -490,7 +565,7 @@
         missionNamespace setVariable ["EEM_detached", false];
         missionNamespace setVariable ["EEM_lastJoin", createHashMapFromArray [["sid", _sid], ["code", _code], ["password", ""]]];
         missionNamespace setVariable ["EEM_worldRefusal", createHashMapFromArray [["world", _fw]]];
-        [(["imp.doneOpenSwitch", _ttl, _fw] call EEM_fnc_tr)] call EEM_fnc_dockNote;
+        [(["imp.doneOpenSwitch", _ttl, _fw] call EEM_fnc_tr) + _drop] call EEM_fnc_dockNote;
         [true] call EEM_fnc_worldSwitch
     };
 

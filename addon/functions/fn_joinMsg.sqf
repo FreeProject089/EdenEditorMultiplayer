@@ -2,7 +2,7 @@
     //   [sessionId, code, password, since] call EEM_fnc_joinMsg  ->  HashMap
     // `world` lets the server refuse a joiner on the wrong terrain before admitting it.
     // worldCheck on the answering session.state is the fallback for a server that
-    // ignores it. The caller adds identity (fn_identityAttach) and encodes.
+    // ignores it. fn_joinSend adds the identity and sends it.
     params [["_sid", "", [""]], ["_code", "", [""]], ["_pass", "", [""]], ["_since", 0, [0]]];
     private _m = createHashMapFromArray [
         ["v", 1], ["kind", "session.join"],

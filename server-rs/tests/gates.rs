@@ -35,8 +35,9 @@ fn revision_after_one_op(h: &mut Ws, sid: &str, n: u32) -> f64 {
     jparse(&h.wait(|t| t.contains(&format!("op_probe{n}")) && t.contains("op.ack"), "the probe's ack")).get("revision").as_f64().unwrap_or(-1.0)
 }
 
-/// Restore, revert and merge into main are the host's (or a member granted "restore"); a project
-/// push needs edit. An editor and a viewer asking get a refusal and change nothing.
+/// With "restore" switched off by the host (editors have it by default since 0.7.1), restore, revert
+/// and merge into main are the host's; a project push needs edit. An editor and a viewer asking get a
+/// refusal and change nothing.
 #[test]
 fn history_rewrites_are_refused_to_editors_and_viewers() {
     let srv = start("gate-history", &[], &[("EEM_ADMIN_TOKEN", TOK)]);
@@ -54,9 +55,15 @@ fn history_rewrites_are_refused_to_editors_and_viewers() {
     h.send(&format!(r#"{{"v":1,"kind":"commit.create","sessionId":"{sid}","message":"base"}}"#));
     let base = jparse(&h.wait(kind_is("commit.created"), "commit")).get("commit").clone();
     let r0 = revision_after_one_op(&mut h, sid, 0);
+    // The default opens it to editors, never to a viewer.
+    let mut vw = member(p, sid, "cli_vw", "viewer");
+    vw.send(&format!(r#"{{"v":1,"kind":"snapshot.restore","sessionId":"{sid}","id":"{snap_id}"}}"#));
+    let f = answer(&mut vw, &["snapshot.restored"]);
+    assert_eq!((f.str_of("kind"), f.str_of("code")), (Some("error"), Some("op-denied")), "{f:?}");
+    h.send(&format!(r#"{{"v":1,"kind":"lobby.settings","sessionId":"{sid}","settings":{{"permissions":{{"restore":false}}}}}}"#));
+    h.wait(|t| t.contains("lobby.state") && t.contains(r#""restore":false"#), "the permission switched off");
 
     let mut ed = member(p, sid, "cli_ed", "editor");
-    let mut vw = member(p, sid, "cli_vw", "viewer");
     for (w, who) in [(&mut ed, "editor"), (&mut vw, "viewer")] {
         for (frame, refusals) in [
             (format!(r#"{{"v":1,"kind":"snapshot.restore","sessionId":"{sid}","id":"{snap_id}"}}"#), &["op-denied", "role-denied"][..]),

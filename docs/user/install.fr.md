@@ -2,7 +2,7 @@
 
 <!-- ui-extra: Mods | Jouer | Éditeur | Informations complémentaires | Exécuter quand même -->
 
-Abonnez-vous sur le Steam Workshop, cochez EEM, lancez Arma avec BattlEye coupé. Ce guide correspond à EEM 0.7.0.
+Abonnez-vous sur le Steam Workshop, cochez EEM, lancez Arma avec BattlEye coupé. Ce guide correspond à EEM 0.7.1.
 
 <a id="who-needs-eem"></a>
 

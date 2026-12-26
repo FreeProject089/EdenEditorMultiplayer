@@ -243,6 +243,8 @@ const STATES = {
   hostLan: { on: true, inS: true, host: true, roleHost: true },
   hostTunnel: { on: true, inS: true, host: true, roleHost: true, hx: true, hmTunnel: true },
   member: { on: true, inS: true },
+  // The host switched restoring off for editors: the versions card carries the line that says so.
+  memberNoRestore: { on: true, inS: true, noRest: true },
   merge: { on: true, inS: true, pend: true },
   missionChanged: { on: true, inS: true, mch: true, mfc: true },
   world: { on: true, inS: true, world: true, sw: false, stay: true },

@@ -13,8 +13,10 @@
     // dropped. Rows of the first 0.7.0 build were [address, clientId, secret]: read as [address,
     // secret], and written back that way at the next change. The secret goes to the address it came
     // from and nowhere else. Never logged, never in a report (fn_diagState lists it to mask).
-    // The first join to an address never seen sends nothing: the features come in its answer. The
-    // server then knows this player by client id until the next join, which asks for a secret.
+    // The first join to an address never seen asks (idToken ""), so a player is protected from their
+    // first visit: it once waited for the features in the answer, and until the next join anybody
+    // could pass for them. A server too old to know the field ignores it, and its features then have
+    // the address forgotten: later joins there carry nothing.
     params [["_mode", "get", [""]], ["_arg", 0]];
     private _url = uiNamespace getVariable ["EEM_connUrl", ""];
     if (!(_url isEqualType "")) then { _url = ""; };
@@ -25,7 +27,13 @@
     _list = _list apply { [_x select 0, _x select ((count _x) - 1)] };
     private _at = _list findIf { (_x select 0) isEqualTo _url };
     private _save = {
-        if ((count _list) > 16) then { _list deleteRange [0, (count _list) - 16]; };
+        // Over 16, the oldest address that never gave a secret goes first (each address tried leaves
+        // a row), else the oldest of all; never the row just written, which is the last.
+        for "_i" from 17 to (count _list) do {
+            private _drop = _list findIf { (_x select 1) == "" };
+            if ((_drop < 0) || {_drop == ((count _list) - 1)}) then { _drop = 0; };
+            _list deleteAt _drop;
+        };
         profileNamespace setVariable ["EEM_idSecrets", _list];
         saveProfileNamespace;
     };
@@ -34,21 +42,18 @@
         if (!(_arg isEqualType createHashMap)) exitWith { false };
         if (!((_arg getOrDefault ["kind", ""]) in ["session.join", "session.create"])) exitWith { false };
         if (_url == "") exitWith { false };
-        // A join that brings an invite (fn_joinMsg) must carry an idToken, even to an address this
-        // game never met: without one the server answers not-listed and keeps the invite unspent.
+        // The one server not asked: this address answered already, without "identity". An invite
+        // (fn_joinMsg) asks even there: without an idToken it would be refused and stay unspent.
+        private _here = (uiNamespace getVariable ["EEM_connUrl", ""]) isEqualTo (missionNamespace getVariable ["EEM_serverFeaturesUrl", ""]);
+        if ((_at < 0) && {_here} && {!("invite" in _arg)} && {!(["identity"] call EEM_fnc_srvFeature)}) exitWith { false };
         // The address is remembered from here on, so the secret the answer brings is kept ("store").
-        if ((_at < 0) && {"invite" in _arg}) then {
+        if (_at < 0) then {
             _list pushBack [_url, ""];
             call _save;
             _at = (count _list) - 1;
-            ["info", "identity", "asked with an invite", ["server", _url]] call EEM_fnc_log;
+            ["info", "identity", "asked", ["server", _url, "invite", "invite" in _arg]] call EEM_fnc_log;
         };
-        // Only to a server that announced the feature (remembered from an earlier answer at this
-        // address, or the current one): an older server gets the same frame as before.
-        if ((_at < 0) && {!(["identity"] call EEM_fnc_srvFeature)}) exitWith { false };
-        private _sec = "";
-        if (_at >= 0) then { _sec = (_list select _at) select 1; };
-        _arg set ["idToken", _sec];
+        _arg set ["idToken", (_list select _at) select 1];
         true
     };
 
@@ -96,7 +101,7 @@
         private _ja = missionNamespace getVariable ["EEM_joinAsk", []];
         private _waiting = (_ja isEqualType []) && {(count _ja) >= 2} && {(_ja select 1) isEqualType 0} && {(diag_tickTime - (_ja select 1)) < 30} && {((_ja select 0) isEqualTo "") || {(_ja select 0) isEqualTo _sid}};
         if ((!(_sid isEqualTo (call EEM_fnc_actSid))) && {!_waiting}) exitWith { ["warn", "identity", "refused", ["why", "for another session", "sid", _sid]] call EEM_fnc_log; false };
-        // Only a server this game asked: it asks only a server it remembers as announcing identity.
+        // Only a server this game asked ("attach" remembers the address when it asks).
         if (_at < 0) exitWith { ["warn", "identity", "refused", ["why", "this game did not ask this server"]] call EEM_fnc_log; false };
         // A new secret replaces the old one: the server makes a new person only when the one this
         // game held matched nobody (a server whose records were reset), so the old one is dead.

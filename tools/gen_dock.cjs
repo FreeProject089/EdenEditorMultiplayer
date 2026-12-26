@@ -319,8 +319,12 @@ const p2 = page([
   TRI(btn('EEM_MergeRowMine', 314076, T, T, 'mergeRowMine', { vis: ['pend'] }), btn('EEM_MergeRowMain', 314077, T, T, 'mergeRowMain', { vis: ['pend'] }), btn('EEM_MergeApply', 314147, T, T, 'mergeApply', { kind: 'pri', vis: ['pend'] })),
   PR(btn('EEM_BrKeepMine', 313897, '', T, 'resolveMine', { vis: ['pend'] }), btn('EEM_BrKeepMain', 313896, '', T, 'resolveMain', { vis: ['pend'] })),
   CARD('versions', cardTitle('EEM_SecSaves', 314042, ['inS']), cardState('EEM_SavesCardState', 314148, ['inS'])),
-  FL(lst('EEM_SaveLb', 313904, ['inS']), 16),
+  FL(lst('EEM_SaveLb', 313904, ['inS']), 12),
   PR(btn('EEM_SaveRestore', 313906, T, T, 'restoreSel', { vis: ['inS'] }), btn('EEM_SavePreview', 313907, T, T, 'previewSel', { vis: ['inS'] })),
+  // Who may restore (session permission, fn_restoreRight): the switch for host and admins, and for a
+  // member who may not, one line that says who can. Restore is greyed then.
+  X(txt('EEM_SaveNoRight', 314341, '', TX('fg2', ['inS', 'noRest'])), LN(1)),
+  R(btn('EEM_SaveEditors', 314340, '', T, 'restoreEditors', { vis: ['inS', 'roleHost'] })),
   PR(btn('EEM_SaveRefresh', 313905, T, T, 'versionsRefresh', { vis: ['inS'] }), btn('EEM_SaveAuto', 313908, '', T, 'autoCycle', { vis: ['inS'] })),
   CARD('safety', cardTitle('EEM_SecSafety', 314070), cardState('EEM_SafetyCardState', 314071)),
   FL(lst('EEM_SafetyLb', 314072), 12),
@@ -610,6 +614,8 @@ const DYN = [
   [314291, ['eprefs.state.none', 'eprefs.state.offer:abcdefghijklmnop'], ''], [314298, ['eprefs.mute'], '[X] '],
   [314331, ['dock.allow.lock'], '[X] '], [314332, ['dock.allow.list'], '[X] '],
   [314330, ['dock.allow.st.open', 'dock.allow.st.locked', 'dock.allow.st.list', 'dock.allow.st.both'], ''],
+  [314341, ['dock.versions.hostOnly'], ''],
+  [314340, ['dock.versions.editors'], '[X] '],
   [314339, ['dock.allow.memberLocked', 'dock.allow.memberList', 'dock.allow.memberBoth'], ''],
   [314019, ['lang.label:lang.autoShort', 'lang.label:Français'], ''],
   [314179, ['lang.autoShort'], ''],

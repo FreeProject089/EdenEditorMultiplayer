@@ -27,6 +27,11 @@
     call EEM_fnc_netPollTick;
     _pumpStamps pushBack diag_tickTime;
     call EEM_fnc_drainInbox;
+    // A join that waits for the server's proof leaves here when none came in time.
+    ["tick"] call EEM_fnc_seatProof;
+    // Entities on ground a terrain import changed: back to their shared position (a few ms a frame).
+    ["tick"] call EEM_fnc_reground;
+    _pumpStamps pushBack diag_tickTime;
     _pumpStamps pushBack diag_tickTime;
     // Automatic verify / heal / terrain follow: convergence without a click.
     call EEM_fnc_syncWatch;

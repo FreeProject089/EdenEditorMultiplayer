@@ -7,7 +7,7 @@ use crate::json::{self, js_len, js_slice_to, js_sort, Obj, Value};
 use crate::limits::now_ms;
 use crate::protocol::branch_ok;
 use crate::session::{branch_of, Session, MAIN};
-use crate::snapshots::{as_state, empty_state, fold_ops, lineage_refs};
+use crate::snapshots::{all_routes, as_state, empty_state, fold_ops, lineage_refs, link_live, Fold};
 use std::cmp::Ordering;
 use std::sync::atomic::{AtomicU64, Ordering as AO};
 
@@ -95,7 +95,15 @@ pub fn diff_states(a0: &Value, b0: &Value) -> Value {
             continue;
         }
         let (bv, av) = (before.unwrap(), after.unwrap());
-        let fields: Vec<String> = FIELDS.iter().filter(|f| !same_value(field(bv, f), field(av, f))).map(|f| f.to_string()).collect();
+        let same_class = same_value(field(bv, "class"), field(av, "class"));
+        let fields: Vec<String> = FIELDS
+            .iter()
+            .filter(|f| !same_value(field(bv, f), field(av, f)))
+            // How an entity came to its class (a type op or its create) is bookkeeping: `class` says
+            // what it is, and a re-created entity has no objectType to compare.
+            .filter(|f| !(same_class && (**f == "objectType" || **f == "logicType")))
+            .map(|f| f.to_string())
+            .collect();
         if !fields.is_empty() {
             entities.push(row("modified", fields, before, after));
             counts.2 += 1;
@@ -104,19 +112,19 @@ pub fn diff_states(a0: &Value, b0: &Value) -> Value {
     let mut ac: crate::omap::OMap<Value> = crate::omap::OMap::new();
     let mut bc: crate::omap::OMap<Value> = crate::omap::OMap::new();
     let mk = |c: &Value, ch: &str| Value::Obj(Obj::new().with("connection", c.get("connection").clone()).with("from", c.get("from").clone()).with("to", c.get("to").clone()).with("change", ch));
-    for c in a.get("connections").as_arr().cloned().unwrap_or_default() {
+    // Only links between entities that are there: the state keeps the links of a deleted entity,
+    // which Eden dropped with it. Read as "still linked", they left a restored unit without its
+    // group, since no op ever put the link back.
+    for c in a.get("connections").as_arr().cloned().unwrap_or_default().into_iter().filter(|c| link_live(ae, c)) {
         ac.set(&conn_key(&c), mk(&c, "removed"));
     }
-    for c in b.get("connections").as_arr().cloned().unwrap_or_default() {
+    for c in b.get("connections").as_arr().cloned().unwrap_or_default().into_iter().filter(|c| link_live(be, c)) {
         bc.set(&conn_key(&c), mk(&c, "added"));
     }
-    for k in ac.key_list() {
-        if bc.contains(&k) {
-            bc.remove(&k);
-            ac.remove(&k);
-        }
-    }
-    let mut connections: Vec<Value> = bc.values().cloned().chain(ac.values().cloned()).collect();
+    // Filtered, not removed: a removal re-indexes every link after it.
+    let only = |x: &crate::omap::OMap<Value>, y: &crate::omap::OMap<Value>| -> Vec<Value> { x.iter().filter(|(k, _)| !y.contains(k)).map(|(_, c)| c.clone()).collect() };
+    let mut connections = only(&bc, &ac);
+    connections.extend(only(&ac, &bc));
     connections.sort_by(|x, y| locale_cmp(&conn_key(x), &conn_key(y)));
     let (am, bm) = (a.get("mission"), b.get("mission"));
     let mut mission = Vec::new();
@@ -261,15 +269,50 @@ pub fn entity_payload_of(e: &Value) -> Obj {
     p
 }
 
-/// The op sequence that turns `from` into `to` (revision 0: the submit path stamps them). Every
-/// caller replays it through the submit path, which drops a refused op without a word, so each op
-/// here has to pass validate_op: mission ops carry the entity id "mission", never "" (an empty id
-/// is refused, and a restore would lose every mission value that way).
-pub fn revert_ops(from: &Value, to: &Value) -> Vec<Value> {
-    let d = diff_states(from, to);
-    let mut out = Vec::new();
-    let now = now_ms();
-    let mut push = |t: &str, eid: &str, payload: Option<Obj>| {
+/// Attributes a synthesised create carries; the rest follow as entity.attribute ops. The game caps
+/// its own creates the same way (AGENTS 4.34), and past MAX_OP_JSON the submit path refuses the op,
+/// which loses the whole entity.
+const CREATE_ATTRS: usize = 100;
+const CREATE_ATTR_CHARS: usize = 60_000;
+
+/// The mission keys of a mod's own state (fn_compatBridge) that only mean something together: the
+/// header `<addon>|h` and the numbered chunks `<addon>|0`, `|1`... Answers what they share.
+/// Keyed bridge entries (`<addon>|k|...`) stand alone and are not part of a set.
+pub fn bridge_set(key: &str) -> Option<&str> {
+    let rest = key.strip_prefix("EEMCompat.")?;
+    let (base, tail) = rest.rsplit_once('|')?;
+    let whole = tail == "h" || (!tail.is_empty() && tail.bytes().all(|b| b.is_ascii_digit()));
+    if !whole || base.is_empty() || base.ends_with("|k") || base.contains("|k|") {
+        return None;
+    }
+    Some(&key[.."EEMCompat.".len() + base.len()])
+}
+
+/// Every key of one bridge set held by a mission map, as one value two sides can be compared by.
+fn bridge_values(mission: &Value, set: &str) -> Obj {
+    let mut out = Obj::new();
+    if let Some(m) = mission.as_obj() {
+        let mut keys: Vec<&String> = m.keys().filter(|k| bridge_set(k) == Some(set)).collect();
+        keys.sort();
+        for k in keys {
+            out.set(k, m.get(k).cloned().unwrap_or(Value::Null));
+        }
+    }
+    out
+}
+
+/// Builds the op list of revert_ops and folds each op into a copy of the starting state, so the
+/// route ranks (which one waypoint op changes for its whole group) can be read back.
+struct Replay {
+    out: Vec<Value>,
+    sim: Value,
+    fold: Fold,
+    now: f64,
+    rev: i64,
+}
+
+impl Replay {
+    fn push(&mut self, t: &str, eid: &str, payload: Obj) {
         let mut op = Obj::new()
             .with("operationId", revert_op_id())
             .with("clientId", SERVER_CLIENT)
@@ -277,105 +320,296 @@ pub fn revert_ops(from: &Value, to: &Value) -> Vec<Value> {
             .with("revision", 0)
             .with("entityId", eid)
             .with("type", t)
-            .with("timestamp", now);
-        if let Some(p) = payload {
-            op.set("payload", Value::Obj(p));
+            .with("timestamp", self.now);
+        op.set("payload", Value::Obj(payload));
+        let op = Value::Obj(op);
+        // Only what is read back: entities, their kind and their rank.
+        if matches!(t, "entity.create" | "entity.delete" | "entity.transform") {
+            self.rev += 1;
+            let mut folded = op.clone();
+            folded.set("revision", self.rev);
+            self.fold.apply(&mut self.sim, &folded);
         }
-        out.push(Value::Obj(op));
-    };
-    let ents = d.get("entities").as_arr().cloned().unwrap_or_default();
-    // Deletions go first, so a delete and a re-create of the same id cannot collide.
-    for e in &ents {
-        if e.get("change").as_str() == Some("deleted") {
-            push("entity.delete", e.get("entityId").as_str().unwrap_or(""), Some(Obj::new()));
-        }
+        self.out.push(op);
     }
-    for e in &ents {
-        if e.get("change").as_str() == Some("created") && e.get("after").truthy() {
-            push("entity.create", e.get("entityId").as_str().unwrap_or(""), Some(entity_payload_of(e.get("after"))));
-        }
+
+    fn link(&mut self, t: &str, c: &Value) {
+        self.push(t, "connection", Obj::new().with("connection", c.get("connection").clone()).with("from", c.get("from").clone()).with("to", c.get("to").clone()));
     }
-    for e in &ents {
-        if e.get("change").as_str() != Some("modified") || !e.get("after").truthy() {
-            continue;
-        }
-        let id = e.get("entityId").as_str().unwrap_or("");
-        let fields: Vec<String> = e.get("fields").as_arr().map(|a| a.iter().filter_map(|f| f.as_str().map(String::from)).collect()).unwrap_or_default();
-        let has = |f: &str| fields.iter().any(|x| x == f);
-        let after = e.get("after");
-        if has("position") || has("rotation") {
-            let mut p = Obj::new();
-            if has("position") {
-                p.set("position", if after.get("position").truthy() { after.get("position").clone() } else { zero3() });
-            }
-            if has("rotation") {
-                p.set("rotation", if after.get("rotation").truthy() { after.get("rotation").clone() } else { zero3() });
-            }
-            push("entity.transform", id, Some(p));
-        }
-        if has("scale") {
-            let mut p = Obj::new();
-            if let Some(s) = after.get_opt("scale") {
-                p.set("scale", s.clone());
-            }
-            push("entity.transform", id, Some(p));
-        }
-        if has("attrs") {
-            let ba = e.get("before").get("attrs");
-            let aa = after.get("attrs");
-            for k in union_sorted(&[ba, aa]) {
-                if same_value(ba.get_opt(&k), aa.get_opt(&k)) {
-                    continue;
-                }
-                match aa.get_opt(&k) {
-                    None => push("entity.attribute", id, Some(Obj::new().with("key", k.as_str()).with("remove", true))),
-                    Some(v) => push("entity.attribute", id, Some(Obj::new().with("key", k.as_str()).with("value", v.clone()))),
-                }
-            }
-        }
-        let type_swap = !has("kind")
-            && (has("objectType") || has("logicType"))
-            && after.get("kind").as_str() != Some("Waypoint")
-            && after.get("class").as_str().map(|c| !c.is_empty()).unwrap_or(false);
-        if (has("kind") || has("class")) && !type_swap {
-            push("entity.create", id, Some(entity_payload_of(after)));
-        }
-        if type_swap {
-            let c = after.get("class").clone();
-            push("entity.type", id, Some(if after.get("kind").as_str() == Some("Logic") { Obj::new().with("logicType", c) } else { Obj::new().with("objectType", c) }));
-        } else if has("objectType") || has("logicType") {
-            let mut p = Obj::new();
-            if has("objectType") {
-                if let Some(v) = after.get_opt("objectType") {
-                    p.set("objectType", v.clone());
-                }
-            }
-            if has("logicType") {
-                if let Some(v) = after.get_opt("logicType") {
-                    p.set("logicType", v.clone());
-                }
-            }
-            push("entity.type", id, Some(p));
-        }
-    }
-    // diff_states(from, to) calls a link "added" when only `to` has it: getting there adds it.
-    // (Node's revertOps has these two the other way round, and so did this port.)
-    for c in d.get("connections").as_arr().cloned().unwrap_or_default() {
-        let t = if c.get("change").as_str() == Some("added") { "connection.add" } else { "connection.remove" };
-        push(t, "connection", Some(Obj::new().with("connection", c.get("connection").clone()).with("from", c.get("from").clone()).with("to", c.get("to").clone())));
-    }
-    for m in d.get("mission").as_arr().cloned().unwrap_or_default() {
-        let key = m.get("key").as_str().unwrap_or("").to_string();
-        let mut parts = key.split('.');
-        let section = parts.next().unwrap_or("").to_string();
-        let rest: Vec<&str> = parts.collect();
-        let mut p = Obj::new().with("section", section).with("key", rest.join("."));
-        if let Some(v) = m.get_opt("after") {
+
+    fn mission(&mut self, key: &str, after: Option<&Value>) {
+        let (section, name) = key.split_once('.').unwrap_or((key, ""));
+        let mut p = Obj::new().with("section", section).with("key", name);
+        if let Some(v) = after {
             p.set("value", v.clone());
         }
-        push("mission.attribute", "mission", Some(p));
+        self.push("mission.attribute", "mission", p);
     }
-    out
+
+    /// The create, the attributes that did not fit in it, and the scale (no create carries one).
+    fn create(&mut self, id: &str, e: &Value) {
+        let mut p = entity_payload_of(e);
+        let all = p.get("attrs").and_then(|a| a.as_obj()).cloned().unwrap_or_default();
+        let mut head = Obj::new();
+        let mut tail = Vec::new();
+        let mut chars = 0;
+        for (k, v) in all.iter() {
+            let n = js_len(k) + js_len(&json::stringify(v)) + 4;
+            if head.len() < CREATE_ATTRS && chars + n <= CREATE_ATTR_CHARS {
+                chars += n;
+                head.set(k, v.clone());
+            } else {
+                tail.push((k.clone(), v.clone()));
+            }
+        }
+        p.set("attrs", Value::Obj(head));
+        self.push("entity.create", id, p);
+        for (k, v) in tail {
+            self.push("entity.attribute", id, Obj::new().with("key", k.as_str()).with("value", v));
+        }
+        if let Some(sc) = e.get_opt("scale").filter(|x| x.is_num()) {
+            self.push("entity.transform", id, Obj::new().with("scale", sc.clone()));
+        }
+    }
+}
+
+fn kind_of(e: &Value) -> &str {
+    e.get("kind").as_str().unwrap_or("Object")
+}
+
+/// How deep a layer sits in the target (0 = top), so a parent is made before what it holds.
+fn layer_depth(ents: &Value, id: &str) -> usize {
+    let mut at = id.to_string();
+    let mut n = 0;
+    while n < 64 {
+        match ents.get(&at).get("attrs").get("a._layer").as_str().filter(|p| !p.is_empty() && *p != at) {
+            Some(p) => at = p.to_string(),
+            None => break,
+        }
+        n += 1;
+    }
+    n
+}
+
+/// The op sequence that turns `from` into `to` (revision 0: the submit path stamps them). Every
+/// caller replays it through the submit path, so each op here has to pass validate_op: mission ops
+/// carry the entity id "mission", never "" (an empty id is refused, and a restore would lose every
+/// mission value that way).
+///
+/// The order is the one Eden needs, since every member applies these ops one by one:
+///   1. deletions, what is inside before what holds it (waypoints, objects, groups, layers);
+///   2. the state of bridged mods (Deformer's ground), so what comes next is placed on it;
+///   3. creations: layers, groups, then entities, each followed by its own Group link, so a unit
+///      joins its group before the group Eden made for it is taken for a new one;
+///   4. changes of what stays;
+///   5. links, Group first;
+///   6. waypoints: a waypoint is refused while its group is unknown, and a group exists in Eden only
+///      once a unit is linked to it;
+///   7. the other mission settings.
+pub fn revert_ops(from: &Value, to: &Value) -> Vec<Value> {
+    let d = diff_states(from, to);
+    let target = as_state(to);
+    let tents = target.get("entities");
+    let start = as_state(from);
+    let mut r = Replay { out: Vec::new(), sim: start.clone(), fold: Fold::default(), now: now_ms(), rev: 1 << 40 };
+    let ents = d.get("entities").as_arr().cloned().unwrap_or_default();
+    let id_of = |e: &Value| e.get("entityId").as_str().unwrap_or("").to_string();
+
+    // A waypoint cannot change group (only its create names one): it is taken out and made again.
+    let mut moved_wps: Vec<String> = Vec::new();
+    if let Some(t) = tents.as_obj() {
+        for (id, e) in t.iter() {
+            let c = start.get("entities").get(id);
+            if is_live(Some(e)) && is_live(Some(c)) && kind_of(e) == "Waypoint" && kind_of(c) == "Waypoint" && !same_value(e.get_opt("group"), c.get_opt("group")) {
+                moved_wps.push(id.clone());
+            }
+        }
+    }
+    let mut gone: Vec<(usize, String)> = ents
+        .iter()
+        .filter(|e| e.get("change").as_str() == Some("deleted"))
+        .map(|e| {
+            let rank = match kind_of(e.get("before")) {
+                "Waypoint" => 0,
+                "Group" => 2,
+                "Layer" => 3,
+                _ => 1,
+            };
+            (rank, id_of(e))
+        })
+        .chain(moved_wps.iter().map(|id| (0, id.clone())))
+        .collect();
+    gone.sort();
+    for (_, id) in &gone {
+        r.push("entity.delete", id, Obj::new());
+    }
+
+    let mission = d.get("mission").as_arr().cloned().unwrap_or_default();
+    // Header last: it is what tells a client that its chunks are all there.
+    let mut bridged: Vec<&Value> = mission.iter().filter(|m| m.get("key").as_str().unwrap_or("").starts_with("EEMCompat.")).collect();
+    bridged.sort_by_key(|m| m.get("key").as_str().unwrap_or("").ends_with("|h"));
+    for m in bridged {
+        r.mission(m.get("key").as_str().unwrap_or(""), m.get_opt("after"));
+    }
+
+    let links = d.get("connections").as_arr().cloned().unwrap_or_default();
+    let mut added: Vec<Value> = links.iter().filter(|c| c.get("change").as_str() == Some("added")).cloned().collect();
+    // The delete of a moved waypoint took its links out of Eden while the state still has them.
+    for c in target.get("connections").as_arr().cloned().unwrap_or_default() {
+        let touches = |k: &str| c.get(k).as_str().map(|x| moved_wps.iter().any(|w| w == x)).unwrap_or(false);
+        if (touches("from") || touches("to")) && link_live(tents, &c) && !added.iter().any(|a| conn_key(a) == conn_key(&c)) {
+            added.push(c);
+        }
+    }
+
+    let mut made: Vec<(usize, usize, String, Value)> = Vec::new();
+    let mut made_wps: Vec<(String, f64, String, Value)> = Vec::new();
+    let mut add_wp = |id: &str, e: &Value| {
+        let rank = e.get("wpIndex").as_f64().unwrap_or(f64::MAX);
+        made_wps.push((json::js_string_or_empty(e.get("group")), rank, id.to_string(), e.clone()));
+    };
+    for e in ents.iter().filter(|e| e.get("change").as_str() == Some("created") && e.get("after").truthy()) {
+        let (id, a) = (id_of(e), e.get("after"));
+        match kind_of(a) {
+            "Waypoint" => add_wp(&id, a),
+            "Layer" => made.push((0, layer_depth(tents, &id), id, a.clone())),
+            "Group" => made.push((1, 0, id, a.clone())),
+            // A crew member names its vehicle: the vehicle comes first.
+            _ => made.push((2, a.get("attrs").has("x.crew") as usize, id, a.clone())),
+        }
+    }
+    for id in &moved_wps {
+        add_wp(id, tents.get(id));
+    }
+    made.sort_by(|a, b| (a.0, a.1, &a.2).cmp(&(b.0, b.1, &b.2)));
+    made_wps.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then_with(|| a.2.cmp(&b.2)));
+    // Looked up by id: a big restore creates thousands of units, each with one Group link.
+    let mut own_group: std::collections::HashMap<String, Vec<usize>> = std::collections::HashMap::new();
+    for (i, c) in added.iter().enumerate() {
+        if c.get("connection").as_str() == Some("Group") {
+            own_group.entry(json::js_string_or_empty(c.get("from"))).or_default().push(i);
+        }
+    }
+    let mut sent = vec![false; added.len()];
+    for (_, _, id, e) in &made {
+        r.create(id, e);
+        for &i in own_group.get(id).map(|v| v.as_slice()).unwrap_or(&[]) {
+            r.link("connection.add", &added[i]);
+            sent[i] = true;
+        }
+    }
+
+    for e in ents.iter().filter(|e| e.get("change").as_str() == Some("modified") && e.get("after").truthy()) {
+        let id = id_of(e);
+        if moved_wps.contains(&id) {
+            continue;
+        }
+        modify_ops(&mut r, &id, e);
+    }
+    // `mod` (which mod a class comes from) only travels in a create. For an entity that stays, the
+    // game ignores that create; the state and the project trees need it to equal the version.
+    if let Some(t) = tents.as_obj() {
+        for (id, e) in t.iter() {
+            let c = r.sim.get("entities").get(id);
+            if is_live(Some(e)) && is_live(Some(c)) && kind_of(e) != "Waypoint" && (!same_value(e.get_opt("mod"), c.get_opt("mod")) || !same_value(e.get_opt("group"), c.get_opt("group"))) {
+                r.create(id, e);
+            }
+        }
+    }
+
+    for c in links.iter().filter(|c| c.get("change").as_str() != Some("added")) {
+        r.link("connection.remove", c);
+    }
+    let new_wps: std::collections::HashSet<&str> = made_wps.iter().map(|w| w.2.as_str()).collect();
+    let late: Vec<bool> = added.iter().map(|c| ["from", "to"].iter().any(|k| c.get(k).as_str().map(|x| new_wps.contains(x)).unwrap_or(false))).collect();
+    for group in [true, false] {
+        for (i, c) in added.iter().enumerate() {
+            if !sent[i] && !late[i] && (c.get("connection").as_str() == Some("Group")) == group {
+                r.link("connection.add", c);
+            }
+        }
+    }
+
+    for (_, _, id, e) in &made_wps {
+        r.create(id, e);
+    }
+    // Taking waypoints out and putting others in renumbers a route as it goes: where the ranks did
+    // not end as in the version, the whole route is ranked again, first to last.
+    let mut groups: Vec<String> = tents
+        .as_obj()
+        .map(|t| t.values().filter(|e| is_live(Some(e)) && kind_of(e) == "Waypoint").filter_map(|e| e.get("group").as_str().map(String::from)).collect())
+        .unwrap_or_default();
+    groups.sort();
+    groups.dedup();
+    std::mem::take(&mut r.fold).finish(&mut r.sim);
+    let (mut wants, mut haves) = (all_routes(tents), all_routes(r.sim.get("entities")));
+    for g in groups {
+        let want = wants.remove(&g).unwrap_or_default();
+        let have = haves.remove(&g).unwrap_or_default();
+        if want != have && want.len() == have.len() {
+            for (i, id) in want.iter().enumerate() {
+                r.push("entity.transform", id, Obj::new().with("wpIndex", i));
+            }
+        }
+    }
+    for (i, c) in added.iter().enumerate() {
+        if !sent[i] && late[i] {
+            r.link("connection.add", c);
+        }
+    }
+
+    for m in mission.iter().filter(|m| !m.get("key").as_str().unwrap_or("").starts_with("EEMCompat.")) {
+        r.mission(m.get("key").as_str().unwrap_or(""), m.get_opt("after"));
+    }
+    r.out
+}
+
+/// The ops of one entity that exists on both sides (a "modified" row of diff_states).
+fn modify_ops(r: &mut Replay, id: &str, e: &Value) {
+    let after = e.get("after");
+    let has = |f: &str| e.get("fields").as_arr().map(|a| a.iter().any(|x| x.as_str() == Some(f))).unwrap_or(false);
+    // A changed class goes first: the attributes below may only exist on the new one. The game skips
+    // the create of an entity it already has, so a create only serves where no type op can say it.
+    let class = after.get("class").as_str().unwrap_or("");
+    if has("kind") || (has("class") && (class.is_empty() || kind_of(after) == "Group")) {
+        r.create(id, after);
+        return;
+    }
+    if has("class") {
+        let key = match kind_of(after) {
+            "Logic" => "logicType",
+            "Waypoint" => "waypointType",
+            _ => "objectType",
+        };
+        r.push("entity.type", id, Obj::new().with(key, class));
+    }
+    if has("position") || has("rotation") {
+        let mut p = Obj::new();
+        for f in ["position", "rotation"] {
+            if has(f) {
+                p.set(f, if after.get(f).truthy() { after.get(f).clone() } else { zero3() });
+            }
+        }
+        r.push("entity.transform", id, p);
+    }
+    if has("scale") {
+        // No op takes a scale away; 1 is what an entity without one has.
+        let sc = after.get_opt("scale").filter(|x| x.is_num()).cloned().unwrap_or(Value::Num(1.0));
+        r.push("entity.transform", id, Obj::new().with("scale", sc));
+    }
+    if has("attrs") {
+        let (ba, aa) = (e.get("before").get("attrs"), after.get("attrs"));
+        for k in union_sorted(&[ba, aa]) {
+            if same_value(ba.get_opt(&k), aa.get_opt(&k)) {
+                continue;
+            }
+            let p = Obj::new().with("key", k.as_str());
+            r.push("entity.attribute", id, match aa.get_opt(&k) {
+                None => p.with("remove", true),
+                Some(v) => p.with("value", v.clone()),
+            });
+        }
+    }
 }
 
 pub fn valid_branch_name(name: &Value) -> bool {
@@ -702,7 +936,7 @@ pub fn merge_states(base0: &Value, ours0: &Value, theirs0: &Value, strategy: &st
         }
     }
     let keys_of = |s: &Value| -> Vec<(String, Value)> { s.get("connections").as_arr().map(|a| a.iter().map(|c| (conn_key(c), c.clone())).collect()).unwrap_or_default() };
-    let bc: Vec<String> = keys_of(&base).into_iter().map(|x| x.0).collect();
+    let bc: std::collections::HashSet<String> = keys_of(&base).into_iter().map(|x| x.0).collect();
     let mut oc: crate::omap::OMap<Value> = crate::omap::OMap::new();
     let mut tcm: crate::omap::OMap<Value> = crate::omap::OMap::new();
     for (k, c) in keys_of(&ours) {
@@ -711,13 +945,9 @@ pub fn merge_states(base0: &Value, ours0: &Value, theirs0: &Value, strategy: &st
     for (k, c) in keys_of(&theirs) {
         tcm.set(&k, c);
     }
-    let mut all: Vec<String> = Vec::new();
-    for k in bc.iter().chain(oc.keys()).chain(tcm.keys()) {
-        if !all.contains(k) {
-            all.push(k.clone());
-        }
-    }
+    let mut all: Vec<String> = bc.iter().chain(oc.keys()).chain(tcm.keys()).cloned().collect();
     js_sort(&mut all);
+    all.dedup();
     for k in all {
         let (ib, io, it) = (bc.contains(&k), oc.contains(&k), tcm.contains(&k));
         let present = if it != ib && io == ib { it } else { io };
@@ -727,7 +957,43 @@ pub fn merge_states(base0: &Value, ours0: &Value, theirs0: &Value, strategy: &st
         mconns.push(oc.get(&k).or_else(|| tcm.get(&k)).cloned().unwrap_or(Value::Null));
     }
     let (bm, om, tm) = (base.get("mission"), ours.get("mission"), theirs.get("mission"));
+    let mut sets_done = std::collections::HashSet::new();
     for k in union_sorted(&[bm, om, tm]) {
+        // One side's chunks with the other side's header would be a state nobody ever had (half a
+        // terrain): a bridge set is taken whole, from one side.
+        if let Some(set) = bridge_set(&k) {
+            if !sets_done.insert(set.to_string()) {
+                continue;
+            }
+            let hk = format!("{}|h", set);
+            let (b, o, t) = (Value::Obj(bridge_values(bm, set)), Value::Obj(bridge_values(om, set)), Value::Obj(bridge_values(tm, set)));
+            let (ochg, tchg) = (b != o, b != t);
+            let mut side = if tchg && !ochg { &t } else { &o };
+            if ochg && tchg && o != t {
+                let pol = pick(&format!("mission:{}", hk), "mission");
+                let mut c = Obj::new().with("kind", "mission").with("id", hk.as_str());
+                for (n, v) in [("base", bm), ("ours", om), ("theirs", tm)] {
+                    if let Some(v) = v.get_opt(&hk) {
+                        c.set(n, v.clone());
+                    }
+                }
+                c.set("text", format!("mission attribute {}: ours {}, theirs {} ({})", hk, short(om.get_opt(&hk)), short(tm.get_opt(&hk)), resolution_text(&pol)).into());
+                c.set("resolution", (if pol == "fail" { "unresolved" } else if pol == "theirs" { "theirs" } else { "ours" }).into());
+                conflicts.push(Value::Obj(c));
+                if pol == "fail" {
+                    continue;
+                }
+                if pol == "theirs" {
+                    side = &t;
+                }
+            }
+            if let Some(m) = side.as_obj() {
+                for (x, v) in m.iter() {
+                    mmission.set(x, v.clone());
+                }
+            }
+            continue;
+        }
         let (b, o, t) = (bm.get_opt(&k), om.get_opt(&k), tm.get_opt(&k));
         let ochg = !same_value(b, o);
         let tchg = !same_value(b, t);
@@ -772,6 +1038,19 @@ pub const MERGE_CONFLICTS_SHOWN: usize = 500;
 /// (`reason: "merge"`) instead of one frame per op.
 pub const MERGE_BROADCAST_MAX: usize = 2000;
 
+/// The same bound in bytes: a member further behind than its queue (4 MiB) is cut off.
+pub const BROADCAST_MAX_BYTES: usize = 1024 * 1024;
+
+/// Too many ops to send a member one frame each: it reloads instead.
+pub fn too_many_frames<'a>(ops: impl IntoIterator<Item = &'a Value>) -> bool {
+    let (mut n, mut bytes) = (0, 0);
+    ops.into_iter().any(|o| {
+        n += 1;
+        bytes += json::stringify(o).len();
+        n > MERGE_BROADCAST_MAX || bytes > BROADCAST_MAX_BYTES
+    })
+}
+
 /// Distinct entities a merge has to look at.
 pub fn merge_size(base: &Value, ours: &Value, theirs: &Value) -> usize {
     let mut ids: std::collections::HashSet<&str> = std::collections::HashSet::new();
@@ -791,6 +1070,12 @@ pub fn keep_unresolved(state: &mut Value, ours: &Value, conflicts: &[Value]) {
         let id = c.get("id").as_str().unwrap_or("");
         let key = if c.get("kind").as_str() == Some("mission") { "mission" } else { "entities" };
         let Some(Value::Obj(m)) = state.as_obj_mut().and_then(|o| o.get_mut(key)) else { continue };
+        if let Some(set) = bridge_set(id).filter(|_| key == "mission") {
+            for (k, v) in bridge_values(ours.get("mission"), set).iter() {
+                m.set(k, v.clone());
+            }
+            continue;
+        }
         match ours.get(key).get_opt(id).filter(|v| key == "mission" || v.truthy()) {
             Some(v) => m.set(id, v.clone()),
             None => {
@@ -1025,6 +1310,198 @@ mod tests {
             let d = diff_states(&st, to);
             assert_eq!(json::stringify(d.get("counts")), r#"{"created":0,"deleted":0,"modified":0,"connections":0,"mission":0}"#, "{}", json::stringify(&d));
         }
+    }
+
+    fn op(n: usize, ent: &str, t: &str, p: &str) -> Value {
+        json::parse(&format!(r#"{{"operationId":"o{n}","revision":{n},"entityId":"{ent}","type":"{t}","payload":{p}}}"#)).unwrap()
+    }
+    fn link(c: &str, f: &str, t: &str) -> String {
+        format!(r#"{{"connection":"{c}","from":"{f}","to":"{t}"}}"#)
+    }
+
+    /// Two groups with routes, a crewed vehicle, a layer, links to waypoints, a scaled object and a
+    /// bridged mod in several chunks.
+    fn rich() -> Vec<Value> {
+        let mut v = vec![
+            // Ids sort against the order Eden needs: waypoints first, groups last.
+            ("zz_grp", "entity.create", r#"{"kind":"Group","class":"west","position":[0,0,0]}"#.to_string()),
+            ("zy_grp", "entity.create", r#"{"kind":"Group","class":"east","position":[0,0,0]}"#.into()),
+            ("m_unit", "entity.create", r#"{"kind":"Object","class":"B_Soldier_F","position":[1,0,0],"attrs":{"x.crew":["z_car","driver",-1,""]},"mod":"@CBA"}"#.into()),
+            ("z_car", "entity.create", r#"{"kind":"Object","class":"B_MRAP_01_F","position":[2,0,0],"attrs":{"a._layer":"zx_layer","a.enh_mass":5}}"#.into()),
+            ("zx_layer", "entity.create", r#"{"kind":"Layer","class":"","position":[0,0,0],"attrs":{"name":"Castle"}}"#.into()),
+            ("b_unit", "entity.create", r#"{"kind":"Object","class":"O_Soldier_F","position":[3,0,0]}"#.into()),
+        ];
+        for (id, g, i) in [("a_wp1", "zz_grp", 0), ("a_wp0", "zz_grp", 0), ("a_wp2", "zz_grp", 2), ("a_wp3", "zy_grp", 0)] {
+            v.push((id, "entity.create", format!(r#"{{"kind":"Waypoint","class":"Move","position":[9,{i},0],"group":"{g}","wpIndex":{i}}}"#)));
+        }
+        v.push(("z_car", "entity.transform", r#"{"scale":2.5}"#.into()));
+        for (c, f, t) in [("Group", "m_unit", "zz_grp"), ("Group", "b_unit", "zy_grp"), ("Sync", "a_wp1", "z_car"), ("WaypointActivation", "a_wp2", "b_unit")] {
+            v.push(("connection", "connection.add", link(c, f, t)));
+        }
+        for (k, val) in [("def|0", r#""AAA""#), ("def|1", r#""BBB""#), ("def|2", r#""CCC""#), ("def|h", r#"["s1",3]"#), ("cba-settings|k|foo", "1")] {
+            v.push(("mission", "mission.attribute", format!(r#"{{"section":"EEMCompat","key":"{k}","value":{val}}}"#)));
+        }
+        v.push(("mission", "mission.attribute", r#"{"section":"Intel","key":"rain","value":0.5}"#.into()));
+        v.iter().enumerate().map(|(i, (e, t, p))| op(i + 1, e, t, p)).collect()
+    }
+
+    /// The state as a project tree: group, route rank, scale and mod included, which diff_states
+    /// leaves out. The type fields go: `class` says the same.
+    fn tree(st: &Value) -> String {
+        let mut t = crate::project::tree_of(&as_state(st), "");
+        if let Some(Value::Obj(e)) = t.as_obj_mut().and_then(|o| o.get_mut("entities")) {
+            for (_, x) in e.iter_mut() {
+                for k in ["objectType", "logicType", "waypointType"] {
+                    x.as_obj_mut().unwrap().remove(k);
+                }
+            }
+        }
+        let ents = t.get("entities").clone();
+        if let Some(Value::Arr(cs)) = t.as_obj_mut().and_then(|o| o.get_mut("connections")) {
+            cs.retain(|c| [1, 2].iter().all(|i| c.as_arr().and_then(|a| a.get(*i)).and_then(|x| x.as_str()).map(|id| ents.get(id).truthy()).unwrap_or(false)));
+        }
+        crate::project::cjson(&t)
+    }
+
+    /// A deleted unit takes its links with it in Eden, without a removal of their own: bringing the
+    /// unit back has to bring them back, and the state in between must not count them.
+    #[test]
+    fn a_restored_unit_gets_its_links_back() {
+        let full = fold_ops(rich().iter(), 0);
+        let without = fold_ops(rich().iter().chain([op(101, "b_unit", "entity.delete", "{}")].iter()), 0);
+        let rows = |s: &Value| crate::snapshots::link_rows(s).into_iter().map(|r| r.0).collect::<Vec<_>>();
+        assert_eq!(rows(&without), ["Group|m_unit|zz_grp", "Sync|a_wp1|z_car"], "links of the deleted unit are no desync");
+        let ops = revert_ops(&without, &full);
+        let back: Vec<String> = ops.iter().filter(|o| o.str_of("type") == Some("connection.add")).map(|o| conn_key(o.get("payload"))).collect();
+        assert_eq!(back, ["Group|b_unit|zy_grp", "WaypointActivation|a_wp2|b_unit"]);
+        assert_eq!(rows(&replay(&without, &ops)), rows(&full));
+    }
+
+    fn replay(from: &Value, ops: &[Value]) -> Value {
+        let mut st = from.clone();
+        for (i, o) in ops.iter().enumerate() {
+            let mut o = o.clone();
+            o.set("sessionId", "s");
+            assert_eq!(crate::protocol::validate_op(&o), None, "{}", json::stringify(&o));
+            o.set("revision", (1000 + i) as i64);
+            crate::snapshots::apply_op(&mut st, &o);
+        }
+        st
+    }
+
+    /// Eden takes the ops one by one, so a group has to be there before its unit and a unit in it
+    /// before its waypoints (a waypoint whose group is unknown is refused and lost). The ground of a
+    /// bridged mod comes before what stands on it, its header after its chunks.
+    #[test]
+    fn a_restore_comes_in_the_order_eden_needs() {
+        let full = fold_ops(rich().iter(), 0);
+        let ops = revert_ops(&empty_state(), &full);
+        let at = |t: &str, id: &str| ops.iter().position(|o| o.str_of("type") == Some(t) && o.str_of("entityId") == Some(id)).unwrap_or_else(|| panic!("{t} {id}"));
+        let made = |id: &str| at("entity.create", id);
+        let linked = |f: &str| ops.iter().position(|o| o.str_of("type") == Some("connection.add") && o.get("payload").str_of("from") == Some(f)).unwrap();
+        let key = |k: &str| ops.iter().position(|o| o.get("payload").str_of("key") == Some(k)).unwrap();
+        assert!(made("zx_layer") < made("zz_grp") && made("zy_grp") < made("b_unit"));
+        assert!(made("z_car") < made("m_unit"), "the vehicle before its crew");
+        assert_eq!(linked("m_unit"), made("m_unit") + 1, "a unit joins its group at once");
+        for w in ["a_wp0", "a_wp1", "a_wp2", "a_wp3"] {
+            assert!(made(w) > linked("m_unit") && made(w) > linked("b_unit"), "{w}");
+        }
+        assert!(made("a_wp0") < made("a_wp1") && made("a_wp1") < made("a_wp2"), "a route is made in its order");
+        assert!(linked("a_wp1") > made("a_wp3") && linked("a_wp2") > made("a_wp3"));
+        assert!(key("def|2") < key("def|h") && key("def|h") < made("zx_layer"));
+        assert_eq!(tree(&replay(&empty_state(), &ops)), tree(&full));
+        // And back to nothing: what is inside goes before what holds it.
+        let back = revert_ops(&full, &empty_state());
+        let gone = |id: &str| back.iter().position(|o| o.str_of("type") == Some("entity.delete") && o.str_of("entityId") == Some(id)).unwrap();
+        assert!(gone("a_wp1") < gone("m_unit") && gone("m_unit") < gone("zz_grp") && gone("zz_grp") < gone("zx_layer"));
+        assert_eq!(tree(&replay(&full, &back)), tree(&empty_state()));
+    }
+
+    /// Changes diff_states does not list (group, rank) or that no single op says (scale taken away,
+    /// a create past the attribute cap) still reach the version, from whatever state the mission is in.
+    #[test]
+    fn a_revert_carries_groups_ranks_scale_and_long_attribute_lists() {
+        let full = fold_ops(rich().iter(), 0);
+        let many: Vec<String> = (0..230).map(|i| format!(r#""a.k{i:03}":{i}"#)).collect();
+        let long = "y".repeat(15000);
+        let mut edits = vec![
+            op(101, "a_wp1", "entity.delete", "{}"),
+            op(102, "a_wp3", "entity.delete", "{}"),
+            op(103, "a_wp3", "entity.create", r#"{"kind":"Waypoint","class":"SAD","position":[9,0,0],"group":"zz_grp","wpIndex":0}"#),
+            op(104, "a_wp2", "entity.transform", r#"{"wpIndex":0}"#),
+            op(105, "a_wp0", "entity.type", r#"{"waypointType":"Hold"}"#),
+            op(106, "z_car", "entity.type", r#"{"objectType":"B_Truck_01_F"}"#),
+            op(107, "z_car", "entity.transform", r#"{"scale":1,"position":[7,7,7]}"#),
+            op(108, "b_unit", "entity.transform", r#"{"scale":3}"#),
+            op(109, "m_unit", "entity.delete", "{}"),
+            op(110, "connection", "connection.remove", &link("Group", "m_unit", "zz_grp")),
+            op(111, "n_big", "entity.create", r#"{"kind":"Object","class":"B_Soldier_F","position":[4,0,0]}"#),
+        ];
+        for (i, kv) in many.iter().enumerate() {
+            let (k, v) = kv.split_once(':').unwrap();
+            edits.push(op(200 + i, "n_big", "entity.attribute", &format!(r#"{{"key":{k},"value":{v}}}"#)));
+        }
+        for i in 0..8 {
+            edits.push(op(500 + i, "n_big", "entity.attribute", &format!(r#"{{"key":"a.long{i}","value":"{long}"}}"#)));
+        }
+        let changed = fold_ops(rich().iter().chain(edits.iter()), 0);
+        assert_ne!(tree(&changed), tree(&full));
+        for (from, to) in [(&changed, &full), (&full, &changed), (&empty_state(), &changed)] {
+            let ops = revert_ops(from, to);
+            let want = tree(to);
+            // An entity that once had a scale keeps saying so: 1 is no scale.
+            let clean = |t: String| t.replace(r#","scale":1}"#, "}").replace(r#","scale":1,"#, ",");
+            assert_eq!(clean(tree(&replay(from, &ops))), clean(want));
+            for o in ops.iter().filter(|o| o.str_of("type") == Some("entity.create")) {
+                assert!(o.get("payload").get("attrs").as_obj().map(|a| a.len() <= CREATE_ATTRS).unwrap_or(true));
+            }
+        }
+        // The class change of an object that stays is a type op: the game skips the create of an
+        // entity it already has.
+        let ops = revert_ops(&changed, &full);
+        assert!(!ops.iter().any(|o| o.str_of("type") == Some("entity.create") && o.str_of("entityId") == Some("z_car")));
+    }
+
+    /// The chunks and the header of one bridged mod come from one side, whatever the strategy: the
+    /// sides hold a different number of chunks here, and one chunk happens to be equal.
+    #[test]
+    fn a_merge_never_mixes_the_chunks_of_two_sides() {
+        let st = |h: &str, chunks: &[&str], k: &str| {
+            let mut m = Obj::new().with("EEMCompat.def|h", h).with("EEMCompat.cba-settings|k|foo", k);
+            for (i, c) in chunks.iter().enumerate() {
+                m.set(&format!("EEMCompat.def|{i}"), (*c).into());
+            }
+            Value::Obj(Obj::new().with("entities", Obj::new()).with("mission", m))
+        };
+        let base = st("h0", &["A", "B"], "0");
+        let ours = st("h1", &["A2", "B", "C"], "0");
+        let theirs = st("h2", &["A"], "9");
+        let m = |s: &Value| json::stringify(s.get("mission"));
+        let sorted = |s: &Value| {
+            let mut v: Vec<String> = s.get("mission").as_obj().unwrap().iter().map(|(k, v)| format!("{k}={}", json::js_string(v))).collect();
+            v.sort();
+            v
+        };
+        let with_k = |s: &Value| {
+            let mut s = s.clone();
+            s.as_obj_mut().unwrap().get_mut("mission").unwrap().set("EEMCompat.cba-settings|k|foo", "9");
+            sorted(&s)
+        };
+        for (strategy, want) in [("ours", &ours), ("theirs", &theirs), ("fail", &ours)] {
+            let mut r = merge_states(&base, &ours, &theirs, strategy, None);
+            keep_unresolved(&mut r.state, &ours, &r.conflicts);
+            assert_eq!(sorted(&r.state), with_k(want), "{strategy}: {}", m(&r.state));
+            assert_eq!(r.conflicts.len(), 1, "one row for the whole set");
+            assert_eq!(r.conflicts[0].str_of("id"), Some("EEMCompat.def|h"));
+            let t = |s: &Value| crate::project::tree_of(s, "Altis");
+            let r = crate::project::merge_trees(&t(&base), &t(&ours), &t(&theirs), strategy, &Default::default(), "Altis");
+            assert_eq!(sorted(&r.tree), with_k(want), "projects, {strategy}");
+            assert_eq!((r.conflicts.len(), r.conflicts[0].str_of("key")), (1, Some("m:EEMCompat.def|h")));
+        }
+        // Changed on one side only: no conflict, and that side's removal of a chunk counts.
+        let r = merge_states(&base, &base, &theirs, "fail", None);
+        assert_eq!((sorted(&r.state), r.conflicts.len()), (sorted(&theirs), 0));
+        assert_eq!(bridge_set("EEMCompat.cba-settings|k|0"), None, "a keyed entry named by a digit is no chunk");
     }
 
     #[test]

@@ -44,7 +44,7 @@ La plus récente de ce PC. L'appli regarde la copie du Workshop, le `@EEM` de ch
 
 Dans **Réglages** > **Arma 3** > **Copie d’EEM à charger**, **La plus récente** est le choix par défaut. **Copie locale** lance une copie hors Workshop, une version que vous avez construite par exemple.
 
-Dès qu'il y a un choix, une ligne sous le bouton de lancement dit quelle copie démarre, avec sa version et la fin de son dossier : « Lance EEM 0.7.0 depuis ...\Arma 3\@EEM. » Quand une autre copie du PC est plus récente, une ligne orange dit laquelle, là et dans le message après le lancement ; le journal de l'appli garde la même ligne. Avec **Copie locale** et deux copies locales, **Copie locale à lancer** en choisit une, et l'appli s'en souvient. Si ce dossier a disparu, la copie locale la plus récente démarre et l'appli le dit.
+Dès qu'il y a un choix, une ligne sous le bouton de lancement dit quelle copie démarre, avec sa version et la fin de son dossier : « Lance EEM 0.7.1 depuis ...\Arma 3\@EEM. » Quand une autre copie du PC est plus récente, une ligne orange dit laquelle, là et dans le message après le lancement ; le journal de l'appli garde la même ligne. Avec **Copie locale** et deux copies locales, **Copie locale à lancer** en choisit une, et l'appli s'en souvient. Si ce dossier a disparu, la copie locale la plus récente démarre et l'appli le dit.
 
 ## Pourquoi l'appli a refusé de lancer Arma ?
 
@@ -68,7 +68,7 @@ Eden n'ouvre que les missions du profil avec lequel Arma démarre, et pas une mi
 
 Sur **Sessions**, appuyez sur **Se connecter** pour le serveur de ce PC, ou donnez une **Adresse du serveur** avec son jeton admin ou un code de session. Chaque session dit qui l'héberge, qui est dedans, son terrain, et lesquels de ses mods requis vous manquent. **Rejoindre** lance Arma avec vos mods et la rejoint. Ouvrez une session pour **Membres**, **Branches**, **Versions**, **Activité** et **Réglages** (mot de passe, visibilité, limite de joueurs, verrous stricts, code).
 
-Avec la clé d'administration, chaque membre porte la marque du serveur : **Nouveau ici**, **Déjà vu**, ou **Nom non confirmé** (un identifiant de joueur connu arrivé sans sa preuve) ; survolez-la pour la note que garde le serveur. **Oublier…** efface ce que le serveur sait de ce joueur, après une question. **Gérer dans la console** ouvre la console web sur cette session ; elle y demande la clé d'administration. Un hôte sans la clé obtient un laissez-passer de console par le jeu, pas par l'appli.
+Avec la clé d'administration, chaque membre porte la marque du serveur : **Nouveau ici**, **Déjà vu**, ou **Nom non confirmé** (un identifiant de joueur connu arrivé sans sa preuve) ; survolez-la pour la note que garde le serveur. **Oublier…** efface ce que le serveur sait de ce joueur, après une question. Sous les membres, **Tenus dehors** montre qui a été retiré, le temps restant et par qui, avec **Laisser revenir**. **Gérer dans la console** ouvre la console web sur cette session ; elle y demande la clé d'administration. Un hôte sans la clé obtient un laissez-passer de console par le jeu, pas par l'appli.
 
 ### Comment renommer une session ?
 
@@ -111,7 +111,7 @@ Ouvrez la session, puis **Versions**. Sous **Copies** : **Mission (.sqm)** est l
 
 Vous choisissez si la session importée est **Privée** ou **Publique** ; le choix du fichier est proposé d'abord. Elle arrive avec son propre code, et l'appli vous garde sa place d'hôte : **Rejoindre**, dans le message qui suit, l'ouvre dans Eden en tant qu'hôte.
 
-Quand la session du fichier est déjà sur le serveur et que vous pouvez la changer (avec le jeton admin, ou comme hôte pour qui cette appli l'a importée), **Remplacer cette session** échange plutôt son contenu contre celui du fichier. Ses membres, son code et ses règles restent ; l'ancien contenu part 7 jours dans la corbeille du serveur, d'où la console peut le restaurer. La fenêtre dit ce qui est perdu avant de confirmer, et le résultat dit où l'ancien contenu est parti.
+Quand la session du fichier est déjà sur le serveur et que vous pouvez la changer (avec le jeton admin, ou comme hôte pour qui cette appli l'a importée), **Remplacer cette session** échange plutôt son contenu contre celui du fichier. Ses membres, son code et ses règles restent ; l'ancien contenu part 7 jours dans la corbeille du serveur, d'où la console peut le restaurer. Quand le fichier est sur un autre terrain, le bouton nomme ce terrain : chacun dans la session peut alors suivre ou rester (serveurs 0.7.1). La fenêtre dit ce qui est perdu avant de confirmer, et le résultat dit où l'ancien contenu est parti.
 
 Importer marche sur tout serveur qui le propose (EEM 0.7 ou plus), avec ou sans le jeton admin. Le panneau Eden fait de même depuis le jeu : voir [Sauvegardes et versions](versions.fr.md#session-file).
 

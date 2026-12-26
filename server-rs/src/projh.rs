@@ -9,7 +9,7 @@ use crate::limits::now_ms;
 use crate::lobby::{can_do, is_privileged};
 use crate::mfiles as mf;
 use crate::project::{self as pj, Project, Ref};
-use crate::server::{err_detail, err_frame, obj, Core, Task};
+use crate::server::{err_denied, err_detail, err_frame, obj, Core, Task};
 use crate::session::{Branch, MAIN};
 use crate::snapshots;
 use std::collections::HashSet;
@@ -486,10 +486,15 @@ impl Core {
     /// A checkpoint (section 5). `auto` obeys the gap and dedup rules; other labels only dedup
     /// against the newest checkpoint of the branch (which is then reused).
     pub fn project_checkpoint(&mut self, sid: &str, branch: &str, label: &str, by: &str) -> Option<Value> {
-        self.proj(sid)?;
-        let (_, tid, fid) = self.store_branch(sid, branch)?;
+        let last_auto = self.proj(sid)?.auto_at.get(branch).copied().unwrap_or(0.0);
         let now = now_ms();
         let gap = self.o.checkpoint_gap_ms;
+        // Asked every 100 ops, made every two minutes: the gap is looked at before the fold, the
+        // hash and the durable write of a tree that would then be thrown away.
+        if label == "auto" && now - last_auto < gap {
+            return None;
+        }
+        let (_, tid, fid) = self.store_branch(sid, branch)?;
         let live = self.sess(sid).map(|s| snapshots::live_count(&gitops::branch_state(s, branch)) > 0).unwrap_or(false);
         let (rev, _) = self.project_head(sid);
         let p = self.proj_mut(sid).unwrap();
@@ -501,7 +506,7 @@ impl Core {
         }
         if label == "auto" {
             let head_tree = p.refs.get(branch).and_then(|r| p.commit(&r.head)).map(|c| s_of(c.get("tree"))).unwrap_or_default();
-            if head_tree == tid || !live || now - p.auto_at.get(branch).copied().unwrap_or(0.0) < gap {
+            if head_tree == tid || !live {
                 return None;
             }
             p.auto_at.insert(branch.to_string(), now);
@@ -653,7 +658,7 @@ impl Core {
             return self.send(pid, err_detail("rate-limited", &format!("one commit every {} ms", gap)));
         }
         if !can_do(self.sess(&sid).unwrap(), Some(&me), "save") {
-            return self.send(pid, err_detail("op-denied", "save"));
+            return self.send(pid, err_denied("save", "save"));
         }
         self.proj_mut(&sid).unwrap().commit_at.insert(me.clone(), now);
         let branch = match msg.get("branch").as_str() {
@@ -843,7 +848,7 @@ impl Core {
     pub fn on_branch_create_at(&mut self, pid: u64, sid: &str, me: &str, msg: &Value) {
         let s = self.sess(sid).unwrap();
         if !can_do(s, Some(me), "edit") {
-            return self.fail(pid, "op-denied", "branching needs edit");
+            return self.send(pid, err_denied("edit", "branching needs edit"));
         }
         if !gitops::valid_branch_name(msg.get("name")) {
             return self.fail(pid, "bad-branch-name", &s_of(msg.get("name")));
@@ -950,33 +955,9 @@ impl Core {
     pub fn bring_branch_to(&mut self, sid: &str, branch: &str, by: &str, tree: &Value, table: &Value) -> usize {
         let cur = gitops::branch_state(self.sess(sid).unwrap(), branch);
         let target = pj::state_of_tree(tree);
-        let mut ops = gitops::revert_ops(&cur, &target);
-        // Fields the 0.6 replay does not carry (group, mod, waypoint order): the entity is re-created.
-        let (ce, te) = (snapshots::as_state(&cur), target.clone());
-        if let Some(t) = te.get("entities").as_obj() {
-            for (id, e) in t.iter() {
-                let c = ce.get("entities").get(id);
-                if !c.is_obj() || c.get("deleted").truthy() {
-                    continue;
-                }
-                let differs = ["group", "mod", "wpIndex", "waypointType"].iter().any(|k| c.get_opt(k) != e.get_opt(k));
-                if differs {
-                    let mut op = Obj::new().with("operationId", format!("op_prj_{}", crate::sys::random_hex(8))).with("clientId", by).with("sessionId", "").with("revision", 0).with("entityId", id.as_str()).with("type", "entity.create").with("timestamp", now_ms());
-                    op.set("payload", Value::Obj(gitops::entity_payload_of(e)));
-                    ops.push(Value::Obj(op));
-                }
-            }
-        }
+        let ops = gitops::revert_ops(&cur, &target);
         let applied = self.submit_synth(sid, by, branch, ops);
-        if applied.len() > gitops::MERGE_BROADCAST_MAX {
-            let f = Value::Obj(self.resync_frame(sid).with("reason", "merge"));
-            self.broadcast_branch(sid, &f, branch, None);
-        } else {
-            for o in &applied {
-                let f = self.op_frame(sid, o);
-                self.broadcast_branch(sid, &f, branch, None);
-            }
-        }
+        self.send_applied(sid, &applied, branch, "merge", None);
         if table.is_obj() {
             let mut want = Obj::new();
             if let Some(fs) = table.get("files").as_obj() {

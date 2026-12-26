@@ -1,4 +1,4 @@
-    // Autotest cases AT315-AT319, AT324-AT325: sync gaps found by tracing every Eden category,
+    // Autotest cases AT315-AT319, AT324-AT327: sync gaps found by tracing every Eden category,
     //   then the transport: AT319 long JSON strings, AT324 a bridge chunk through fn_onNetFrame,
     //   AT325 a gap the replays never fill.
     //   AT315 marker icon (class) change, AT316 trigger / module links, AT317 waypoint "order"
@@ -294,6 +294,65 @@
     };
     ["AT325a.slowReplayWaited", (((_r325 select 0) select 0) == (_r325 select 5)) && {((_r325 select 0) select 1) == 1}, format ["no frame between 3 requests: watermark %1 (was %2), parked %3", (_r325 select 0) select 0, _r325 select 5, (_r325 select 0) select 1]] call EEM_fnc_atCheck;
     ["AT325b.gapSkippedAfterReplays", ((_r325 select 1) == (_r325 select 2)) && {(_r325 select 3) == 0} && {(_r325 select 4) == 1}, format ["watermark %1 (want %2), parked left %3, skips %4", _r325 select 1, _r325 select 2, _r325 select 3, _r325 select 4]] call EEM_fnc_atCheck;
+
+    // AT327 - a sweep whose time is up reads every entity all the same. Four soldiers, the last of the
+    // reading order selected, the three others changed as an Eden undo would, and no time at all: each
+    // pass reads the selection and one more. The cursor once went past entities nobody had read, and
+    // their change was never sent (AT82, 2026-12-22).
+    private _p327 = [175] call EEM_fnc_atPos;
+    private _u327 = [];
+    for "_i" from 0 to 3 do {
+        private _e = create3DENEntity ["Object", "B_Soldier_F", [(_p327 select 0) + (_i * 3), _p327 select 1, 0]];
+        if (!isNil "_e") then { if ([_e] call EEM_fnc_entAlive) then { _u327 pushBack _e; _made pushBack _e; }; };
+    };
+    if ((count _u327) != 4) then {
+        ["AT327.sweepReadsAll", false, "create3DENEntity made too few soldiers", "this build did not create the test soldiers"] call EEM_fnc_atCheck;
+    } else {
+        private _got327 = [];
+        private _want327 = [];
+        private _passes327 = 0;
+        isNil {
+            private _names = ["EEM_baseline", "EEM_genBase", "EEM_genCursor", "EEM_genSweepLeft", "EEM_genBudgetSec", "EEM_genSweepBudgetSec", "EEM_genAdoptTries", "EEM_captureTimer"];
+            private _kept = _names apply { [_x, missionNamespace getVariable _x] };
+            private _sel = get3DENSelected "Object";
+            private _ids = _u327 apply { str (get3DENEntityID _x) };
+            private _all = call EEM_fnc_snapshotLocal;
+            private _four = createHashMap;
+            { if (_x in _ids) then { _four set [_x, _y]; }; } forEach _all;
+            set3DENSelected [];
+            missionNamespace setVariable ["EEM_baseline", _four];
+            missionNamespace setVariable ["EEM_genBase", createHashMap];
+            missionNamespace setVariable ["EEM_genCursor", 0];
+            missionNamespace setVariable ["EEM_genSweepLeft", 0];
+            missionNamespace setVariable ["EEM_genBudgetSec", 30];
+            // First reads: adopted, nothing to send.
+            call EEM_fnc_genCapture;
+            private _order = keys _four;
+            {
+                private _ent = _u327 select (_ids find _x);
+                if (_forEachIndex < 3) then {
+                    _ent set3DENAttribute ["skill", 0.2];
+                    _want327 pushBack ((_four get _x) select 0);
+                } else {
+                    set3DENSelected [_ent];
+                };
+            } forEach _order;
+            missionNamespace setVariable ["EEM_genCursor", 0];
+            missionNamespace setVariable ["EEM_genSweepLeft", 4];
+            missionNamespace setVariable ["EEM_genBudgetSec", -1];
+            missionNamespace setVariable ["EEM_genSweepBudgetSec", -1];
+            for "_i" from 1 to 8 do {
+                if ((missionNamespace getVariable ["EEM_genSweepLeft", 0]) <= 0) exitWith {};
+                _passes327 = _i;
+                { if (((_x get "payload") getOrDefault ["key", ""]) isEqualTo "a.skill") then { _got327 pushBackUnique (_x get "entityId"); }; } forEach (call EEM_fnc_genCapture);
+            };
+            set3DENSelected _sel;
+            { missionNamespace setVariable _x; } forEach _kept;
+        };
+        _got327 sort true;
+        _want327 sort true;
+        ["AT327.sweepReadsAll", ((count _want327) == 3) && {_got327 isEqualTo _want327}, format ["changes found on %1 of %2 soldiers in %3 passes with no time left", count _got327, count _want327, _passes327]] call EEM_fnc_atCheck;
+    };
 
     // Cleanup, then a fresh baseline so nothing made here is announced later.
     // A marker is a name: one fn_markerSetClass recreated is listed under the same name, and a

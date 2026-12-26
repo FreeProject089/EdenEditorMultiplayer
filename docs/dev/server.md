@@ -194,6 +194,7 @@ log settings. Never set `EEM_TRUST_PROXY=1` on a port the internet reaches direc
     | `EEM_TRUST_PROXY` | off | `1` when only your reverse proxy can reach the port; per-client limits then use the address the proxy sends. Never set it on a port the internet reaches directly |
     | `EEM_PROXY_HEADER` | `X-Forwarded-For` | the one header your proxy uses for the client address |
     | `EEM_ALLOWED_HOSTS` | none | comma-separated DNS names accepted as a same-host `Origin` on a local or LAN server |
+    | `EEM_PUBLIC_URL` | none | the addresses players reach this server at, comma-separated, 8 at most (`wss://eem.example.org`). A member who comes back through one of them, after joining through another address, keeps their slot ([Protocol](protocol.md#seat-proof)). Name only addresses that lead to this very server: members send their resume tokens there |
     | `EEM_LOG_LEVEL`, `EEM_LOG_JSON` | `info`, off | log level; `1` writes one JSON object per log line |
 
 ??? info "Variables for the game and the test harness, not for operators"
@@ -339,12 +340,15 @@ With the admin token, the console also shows (0.7.0):
   world, trashedAt, expiresAt, bytes }] }`), and `POST /admin/api/trash/restore { name }` moves an entry back to
   `projects/` and opens its session. A restore is refused (`project-exists`, `session-exists`) when that project or
   session is already there;
-- who a kick keeps out, under a session's members: `details[sid].bans` (`[{ clientId, name, addr, at, until, by }]`,
-  `addr` empty when the kicked one came from this machine or an unnamed tunnel), each with a **Let back in** button,
+- who a kick keeps out, under a session's members: `details[sid].bans` (`[{ clientId, name, addr, at, until, by, byName,
+  byRole, person?, canLift }]`, `addr` for the owner and admins only, empty when the kicked one came from this machine or an unnamed tunnel), each with a **Let back in** button,
   `POST /admin/api/unban { sessionId, clientId }`. A kick from the console (`POST /admin/api/kick`) changes the join
   code and bans, as the host's does ([Protocol](protocol.md#roles-and-permissions)): every slot of the kicked person
-  goes with it, and letting one back in lets them all back. Letting back in is the host's, an admin's or the owner's,
-  never a moderator's.
+  goes with it, and letting one back in lets them all back. Letting back in is the host's, an admin's or the owner's;
+  a moderator lets back in only somebody they removed themselves (`canLift` says so beforehand). The answer carries
+  `lifted` and, except to a moderator, `code`: the kick retired the join code the person holds;
+- the same for every session at once, loaded or not: `GET /admin/api/bans` (moderator) returns `{ bans: [{ sessionId,
+  title, ... }] }`, newest first. **People** shows each ban on the row of the person it keeps out.
 
 Every action asks first and reports success only on the server's answer.
 
@@ -397,12 +401,13 @@ each caller below and checks the answer against this table, written there as dat
 
 | | Pass, own session | Moderator | Admin | Owner |
 |---|---|---|---|---|
-| Members: kick, ban | yes, as from the game | yes, anyone but the host | yes | yes |
-| Members: let back in (lift a ban) | yes, as from the game | no | yes | yes |
+| Members: kick, ban | yes, as from the game | yes, anyone but the host and session admins | yes, the host too | yes, the host too |
+| Members: let back in (lift a ban) | yes, as from the game | only those they removed themselves | yes | yes |
 | Roles | as from the game | up to editor, never over a session admin or the host (a session admin could open the doors a moderator may not) | yes | yes |
 | Title, visibility, password, required mods | yes | stricter only (see below) | yes | yes |
 | Lock and allow-list: switch on, take people off, withdraw invites | yes | yes | yes | yes |
 | Lock and allow-list: switch off, add people, invite | yes | no | yes | yes |
+| Whether editors may restore (`permissions`) | yes | no | yes | yes |
 | `allowInit`, `compatCode`, `strictLocks`, size | no | no | yes | yes |
 | Members list, people of the session, versions list | yes (from `/me`) | yes | yes | yes |
 | Session list, server state, clients, history, files list, activity, presence | no | yes (no join codes in the list) | yes | yes |
@@ -443,6 +448,7 @@ list (not a session's). Wire rules, refusals and example frames: [Protocol](prot
 | `POST /admin/api/session/allow { sessionId, action, clientId?, personId? }` | a pass on that session, moderator and up | `add` (a member by `clientId`, by the identity it proved; an admin may give a `personId`), `remove { personId }`, `invite` (the answer carries `invite` and `expiresAt`, shown once), `revoke` (every live invite). The answer is the list as GET gives it |
 | `GET /admin/api/server/allow` | moderator and up | the server's list: `{ ok, locked, allowList, people, invites }` |
 | `POST /admin/api/server/allow { action, personId? }` | admin and up | `add { personId }` (an id from the people page), `remove`, `invite`, `revoke` |
+| `POST /admin/api/address { slot, url }` | the owner's key, from this machine only | `slot` `tunnel` or `public`: an address this server is reached at, one per slot, kept in memory; `""` removes it. The app and the game call it for the tunnel they start |
 
 The switches themselves are settings: a session's `locked` and `allowList` through `POST /admin/api/session/settings`
 (or `lobby.settings` in the game), the server's through `POST /admin/api/server/settings`. A moderator turns a lock or
@@ -506,10 +512,12 @@ accounts.
 | `GET /admin/api/audit` | admin | `{ audit: [...], passAudit: [...] }`, each `{ t, who, action, target }`: the newest 300 of the owner's and accounts' lines and, apart, of the host passes' lines, newest first, never a secret |
 
 Every change made through the console (a kick, a restore, a setting, an account) adds an audit line naming who did it.
-A line is at most 256 bytes, and its target is only what the server checked (a session id, a member's id, a trash
+A line is at most 256 bytes, and its target is only what the server checked (a session id, a member's id, with the name for a kick or an unban, a trash
 entry), cut to 64 characters, never text from the request. Lines are appended to `<data>/console/audit.log`, and those
-written through a host pass to `audit-pass.log`, so a busy pass cannot push the owner's lines out, on disk or in the
-console (two lists). Each file is put aside as `.1` past 256 KB, and the list keeps the last 500 of each. `accounts.json` holds the accounts only.
+written through a host pass, with the kicks and unbans hosts make in the game (0.7.1), to `audit-pass.log`, so a busy pass cannot push the owner's lines out, on disk or in the
+console (two lists). Refusals go to the event log instead (`GET /admin/api/log`): `join-denied` with who made the ban and
+how long is left, `lobby-denied`, `op-denied` and the like with the reason the member was given, `console-denied` for a
+signed-in console account or pass; the same one about once a minute at most. Each file is put aside as `.1` past 256 KB, and the list keeps the last 500 of each. `accounts.json` holds the accounts only.
 
 <a id="host-pass"></a>
 

@@ -65,7 +65,8 @@ The fold of one branch: `{ revision, entities: { uuid: { kind, class, pos, rot, 
 
 When it would empty the mission or leave less than half of the live entities: the server answers `restore-shrinks`
 unless the request carries `confirm: true`. Eden asks the player first (`EEM_fnc_restoreConfirm`). A restore needs
-the `restore` permission.
+the `restore` permission, which editors have unless the host or an admin switched it off (`EEM_fnc_restoreRight` reads
+and sets it).
 
 ### How do I undo a restore?
 
@@ -84,6 +85,9 @@ snapshot, replays the ops, then goes live.
 
 - `session.join { since }` asks for it.
 - Each remote op is applied inside its own `collect3DENHistory` block (`EEM_fnc_applySingle`).
+- While received ops wait, nothing is captured: a mission half rebuilt is not an edit (`fn_captureTick`, 120 s at most).
+- After a terrain import, `EEM_fnc_reground` writes back the shared position of what stands on changed grid points, a few ms a frame. Capture and verify wait for it.
+- Eden keeps no empty group. A group no unit has joined is kept as a want (`EEM_groupWants`), tried once, and counted in the digest.
 - Before a snapshot replaces the scene, `EEM_fnc_restoreSnapshot` keeps a [safety copy](#safety-copy).
 - An object, trigger, logic or marker with no UUID was never sent. It is kept and captured after the rebuild.
 - A first join replaces the local mission.
@@ -302,7 +306,7 @@ No test drives these Eden-side scenarios:
     | Layers as entities: create, rename, delete, visibility, lock | kind `Layer` (class `""`), `lcCapture`: `name`, `x.visibility`, `x.transformation` | `EEM_fnc_lcApply`: `add3DENLayer` (a local layer of the same name is adopted), `set3DENAttribute`, `remove3DENLayer`, each read back | AT290a-g, AT291c; `tests/layers_comments.test.ts` | a layer's parent is not read, so nested layers arrive at top level. Membership still travels as `a._layer` (`EEM_fnc_layerApply`) |
     | Comments: create, edit, move, delete | kind `Comment` (class `""`): `name`, `description`, `position` | `lcApply`: `create3DENEntity ["Comment", "", pos]`, `set3DENAttribute`, `delete3DENEntities`, read back | AT291a/b; `tests/layers_comments.test.ts` | the `Comment` form of `create3DENEntity` is unmeasured. Rotation is not synced |
     | Mission attributes: Environment, Intel, Scenario (the briefing: title, author, overview, loading screen), Multiplayer (respawn, revive, summary), Garbage collection, mod sections | `missionPoll` every 2 s, `captureMission`, list from `missionAttrList` | `applyMissionAttr` (gate `attrAllowed`); a remote Environment value is previewed at once (`EEM_fnc_envPreview`) | AT7, AT16b, AT51, AT95a/b/c, AT96a, AT101d, AT350-AT354 | `Preferences` and `EEM_*` never travel. Code attributes only with code sync on; the client uses the server's word list (`EEM_fnc_isCodeKey`). `set3DENMissionAttribute` may not persist in an unsaved mission (AGENTS.md 4.9) |
-    | Mission change during a session | `missionHold` stops capture and apply; `missionShare` sends `mission.replace`; the answer seeds the mission as creates | `onMissionReplaced`: same terrain, seed; other terrain, detached, `dockWorldWarn`, then `worldFollow` after 8 s | AT128, AT130, AT131, AT133; `tests/mission_replace.test.ts` | an unsaved mission is saved through `do3DENAction "MissionSave"` (`EEM_fnc_missionSave`) |
+    | Mission change during a session | `missionHold` stops capture and apply; `missionShare` sends `mission.replace`; the answer seeds the mission as creates | `onMissionReplaced`: same terrain, seed; other terrain, detached, `dockWorldWarn`, then `worldFollow` after 8 s. Moved by an imported file (`reason: "import"`): asked or noted, never followed on its own | AT128, AT130, AT131, AT133, AT436; `tests/mission_replace.test.ts`, `server-rs/tests/imports.rs` | an unsaved mission is saved through `do3DENAction "MissionSave"` (`EEM_fnc_missionSave`) |
     | Scene present before the first op | an empty session receives the host's (or an admin's) scene as creates (`onSessionState`, `EEM_fnc_seedAllowed`); an editor's local scene is kept, not sent, and the editor is told | ordinary apply on the joiners | AT130; `tests/mission_replace.test.ts` | |
     | First edit after a join | the baseline is adopted on join, so the first local edit is captured | | | |
     | Mission folder files (`briefing.html`, `description.ext`, `stringtable.xml`, images) | extension watcher, see [Mission files](#mission-files) | extension | `tests/mfiles.test.ts`, `tests/mfile_session.test.ts`, `extension/mfile_selftest.py` | files are not ops: no undo, not in the digest |
@@ -398,7 +402,7 @@ happen.
 | `init` edited while code sync is off | `EEM_fnc_makeUpdateOps` | `code_off` |
 | a mission attribute held back | `EEM_fnc_missionAttrSnap` (`EEM_missionDrops`), `EEM_fnc_captureMission` | `code_off`, `rule`, `never_send`, `too_large`, `not_allowed` |
 | an own op the server refused | `op.rejected` in `EEM_fnc_dispatchMsg`, the op found in `EEM_myOps` | `locked`, `code_rejected`, `detached` |
-| an edit refused for the role | `error { code: "op-denied" }` | `viewer` |
+| an edit refused for the role | `error { code: "op-denied" }` that names an op (a refused restore or save is no edit) | `viewer`, or `edits_off` for an editor |
 | an edit made on another terrain | `EEM_fnc_unsyncedTick` (`EEM_detached`) | `detached` |
 | a remote value not written here | `EEM_fnc_genWrite`, `EEM_fnc_applyMissionAttr` | `remote_code_off`, `remote_rule`, `remote_too_large`, `remote_mod_missing` |
 | standing gaps (not changes, not in the badge) | built by `EEM_fnc_unsyncedList` from `EEM_missing` and the mod list | `missing_content`, `addon_off`, `mod_no_addon` |
@@ -821,10 +825,11 @@ Objects (units included), triggers, logics and modules, and markers, in the Arma
 folder. `EEM_fnc_safetyCopy` makes it before EEM replaces what is in this Eden.
 
 - Made by `EEM_fnc_restoreSnapshot` (join, restore, branch switch) and by `EEM_fnc_resyncApply` when a resync deletes entities.
-- Groups and waypoints are not kept: they exist only through their units.
-- At most 4000 entities per copy. Trigger code is read whatever the session's code sync, because nothing is sent.
+- Made by `EEM_fnc_worldSwitch` before Eden leaves a non-empty scene for the session's terrain.
+- Groups (members, leader, attributes), waypoints in route order, vehicle seats and links are kept beside the entities since 0.7.1. Older copies still go back, without them.
+- At most 10000 entities per copy (`EEM_safetyMax`), because the Arma profile is read and written whole. A copy that is cut says so in the chat (`msg.safetyCut`). Trigger code is read whatever the session's code sync, because nothing is sent.
 - An empty scene makes no copy. The same scene (mission, terrain, count and a content sum) within 120 s is not kept twice.
-- Copies go to `profileNamespace` under `EEM_safetyCopies`, ids `safeN`. The 5 newest are kept. The player sees `msg.safetyCopy`.
+- Copies go to `profileNamespace` under `EEM_safetyCopies`, ids `safeN`. The 5 newest are kept, 20000 entities in all. The player sees `msg.safetyCopy`.
 
 ### How do I put a safety copy back?
 

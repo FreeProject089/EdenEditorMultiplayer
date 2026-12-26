@@ -77,9 +77,9 @@ With the admin token you also get:
 
 - on the **Overview**, the server's **Health** (connections, refusals) and the **Data folder** against the **Data cap**;
 - the **Trash**: a closed session, or the old content of a session replaced by an import, waits there 7 days. **Restore** brings it back with its whole history;
-- under a session's **Members**, **Kept out**: who was removed, until when and by whom. **Let back in** lifts it early;
+- under a session's **Members**, **Kept out**: who was removed, until when and by whom. **Let back in** lifts it early, and shows the new join code to send them. **People** shows it too, for every session;
 - in **Settings**, the server's limits (password required, sessions, members per session, data cap), changed at once without a restart, **Reset** back to the start values, and **New admin key**;
-- **People**: everyone the server has seen, with the names they used, and a note.
+- **People**: everyone the server has seen, with the names they used, a note, and the mark **protected** when nobody else can pass for them. The mark **not protected yet** ends the next time their game joins, if it is up to date.
 
 On the server machine, `eem status`, `eem sessions`, `eem save` and `eem help` do the same in a terminal.
 
@@ -112,8 +112,8 @@ at once. **Audit**, on the same page, shows what each one did.
 
 | | Host pass | Moderator | Admin | Admin key (owner) |
 |---|---|---|---|---|
-| Remove, ban and let back in members | one session, as in the game | yes, not the host | yes | yes |
-| Change roles | one session, as in the game | up to session admin, not host | yes | yes |
+| Remove, ban and let back in members | one session, as in the game | yes, not the host or a session admin; lets back in only those they removed | yes, the host too | yes, the host too |
+| Change roles | one session, as in the game | up to editor | yes | yes |
 | Name, visibility, password, required mods | one session | yes | yes | yes |
 | Scripts allowed, shared code, strict locks, size | no | no | yes | yes |
 | See members and the versions list | one session | yes | yes | yes |

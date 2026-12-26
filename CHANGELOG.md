@@ -5,6 +5,7 @@ New release: `node tools/new_release_notes.cjs <version>`, edit the two files, b
 
 | Version | Français | Date | Summary |
 |---|---|---|---|
+| [0.7.1](docs/releases/v0.7.1.md) | [FR](docs/releases/v0.7.1.fr.md) | 2026-12-24 | A repair release, from the first evenings played on 0.7.0: one server address everywhere, session imports that open the right session, restores that put objects back on the ground, and bans that can be lifted. It also closes security holes in 0.7.0, so update everyone. |
 | [0.7.0](docs/releases/v0.7.0.md) | [FR](docs/releases/v0.7.0.fr.md) | 2026-12-17 | A new server and a new desktop app, both in Rust and both in the download, official addons for the Eden mods people use, a rebuilt Eden panel, private and locked sessions with lists of who may come in, and a whole session in one file. Your missions and sessions carry over. |
 | [0.6.0](docs/releases/v0.6.0.md) | [FR](docs/releases/v0.6.0.fr.md) | 2026-12-02 | Sync works again. Since 0.4.9 nothing a player placed or edited was sent to the others. This release fixes that, makes hosting and joining one click each from the Eden panel, and keeps the mission on every member's PC. |
 | [0.5.0](docs/releases/v0.5.0.md) | [FR](docs/releases/v0.5.0.fr.md) | 2026-11-25 | First Early Access release. EEM now has its own screen in Arma's main menu, opens Eden by itself when the app launches the game, keeps the scene in step with the server without endless repairs, and went through a full security audit. |

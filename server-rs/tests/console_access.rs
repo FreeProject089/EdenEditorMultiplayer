@@ -84,6 +84,8 @@ const MATRIX: &[(&str, &str, &str)] = &[
     ("POST", "/admin/api/server/allow", "-----yy"),
     ("POST", "/admin/api/server/reset", "------y"),
     ("POST", "/admin/api/admin-key", "------y"),
+    // And from this machine only, key or not: tests/seat_proof.test.ts.
+    ("POST", "/admin/api/address", "------y"),
     ("GET", "/admin/api/accounts", "------y"),
     ("POST", "/admin/api/accounts", "------y"),
     ("POST", "/admin/api/accounts/redeem", "yyyyyyy"),
@@ -127,9 +129,10 @@ const MATRIX: &[(&str, &str, &str)] = &[
     ("POST", "/admin/api/snapshot/restore", "-----yy"),
     ("POST", "/admin/api/close", "-----yy"),
     ("POST", "/admin/api/kick", "--y-yyy"),
-    // A moderator never lifts a ban (it lets a kicked person back in):
-    // access.rs a_moderator_makes_no_session_admin_and_lifts_no_ban.
-    ("POST", "/admin/api/unban", "--y--yy"),
+    // A moderator's "y" is a ban they made themselves: anybody else's is 403,
+    // access.rs a_moderator_makes_no_session_admin_and_lifts_no_other_ban, and bans.rs.
+    ("POST", "/admin/api/unban", "--y-yyy"),
+    ("GET", "/admin/api/bans", "----yyy"),
 ];
 
 #[test]

@@ -3,7 +3,8 @@
     //   [true] call EEM_fnc_worldSwitch  ->  same, without the two-press confirmation (fn_worldFollow)
     // Reuses the launch-intent path: a join intent goes to uiNamespace, Eden is left
     // (fn_edenLeave) and fn_intentApply joins on the way back. A non-empty scenario needs two
-    // presses within 8 s so it is never discarded silently.
+    // presses within 8 s so it is never discarded silently, and in every case a copy of it goes to
+    // the Arma profile first (fn_safetyCopy: its last 5).
     params [["_force", false, [true]]];
     private _r = missionNamespace getVariable ["EEM_worldRefusal", createHashMap];
     private _w = "";
@@ -29,6 +30,11 @@
     };
     private _lj = missionNamespace getVariable ["EEM_lastJoin", createHashMap];
     private _i = createHashMapFromArray [["role", "join"], ["world", _w], ["autoEden", true]];
+    // Detached inside a session (it moved, this Eden did not): that session is the target, not an
+    // older join of this game.
+    private _in = missionNamespace getVariable ["EEM_sessionId", ""];
+    if (!(_in isEqualType "")) then { _in = ""; };
+    if (((missionNamespace getVariable ["EEM_detached", false]) isEqualTo true) && {_in != ""} && {_lj isEqualType createHashMap} && {!((_lj getOrDefault ["sid", ""]) isEqualTo _in)}) then { _lj = createHashMapFromArray [["sid", _in]]; };
     if (_lj isEqualType createHashMap) then {
         _i set ["sessionId", _lj getOrDefault ["sid", ""]];
         _i set ["code", _lj getOrDefault ["code", ""]];
@@ -39,6 +45,16 @@
     if ((_i getOrDefault ["sessionId", ""]) isEqualTo "") then { _i set ["sessionId", missionNamespace getVariable ["EEM_sessionId", ""]]; };
     private _u = missionNamespace getVariable ["EEM_menuUrl", ""];
     if ((_u isEqualType "") && {_u != ""}) then { _i set ["serverUrl", _u]; };
+    if (_cnt > 0) then { ["move"] call EEM_fnc_safetyCopy; };
+    // A host slot is refused without its token, and the namespace holding it may go. Kept for the
+    // target only: a record of the session being left would bring that one back.
+    private _sidT = _i getOrDefault ["sessionId", ""];
+    private _tokT = missionNamespace getVariable ["EEM_resumeToken", ""];
+    if ((_sidT != "") && {_tokT isEqualType ""} && {_tokT != ""} && {(missionNamespace getVariable ["EEM_resumeSid", ""]) isEqualTo _sidT}) then {
+        uiNamespace setVariable ["EEM_activeSession", createHashMapFromArray [["sid", _sidT], ["world", _w], ["at", diag_tickTime], ["tok", _tokT], ["cid", missionNamespace getVariable ["EEM_clientId", ""]]]];
+    } else {
+        uiNamespace setVariable ["EEM_activeSession", nil];
+    };
     uiNamespace setVariable ["EEM_intent", _i];
     uiNamespace setVariable ["EEM_intentPending", true];
     uiNamespace setVariable ["EEM_intentStage", "switch"];

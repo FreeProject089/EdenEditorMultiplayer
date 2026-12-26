@@ -7,6 +7,9 @@
     // them before any op went out; with the terrain installed Eden follows after 8 s unless the
     // player answers (fn_syncWatch, fn_worldFollow), without it the player is warned and stays
     // detached (fn_dockWorldWarn: Switch / Stay here, Leave in the dock).
+    // reason "import" (0.7.1): a session file replaced the content and moved the session to the file's
+    // terrain (movedTo). Nobody is moved: whoever was on main is asked, someone in a branch keeps
+    // working and gets a note, and both follow with Switch when they want.
     params [["_m", createHashMap, [createHashMap]]];
     // No local mission.sqm while the deletes and the new content are still arriving (fn_localCopyRun).
     uiNamespace setVariable ["EEM_lcGraceUntil", diag_tickTime + 30];
@@ -20,6 +23,45 @@
     private _nm = _m getOrDefault ["name", ""];
     if (!(_nm isEqualType "")) then { _nm = ""; };
     diag_log text format ["[EEM] mission.replaced by %1 (%2): mission '%3' terrain %4 head=%5 deleted=%6 snapshot=%7 worldChanged=%8", _byName, _by, _nm, _w, _head, _m getOrDefault ["deleted", 0], _m getOrDefault ["snapshotId", ""], _m getOrDefault ["worldChanged", false]];
+    private _to = _m getOrDefault ["movedTo", ""];
+    if (((_m getOrDefault ["reason", ""]) isEqualTo "import") && {_to isEqualType ""} && {_to != ""}) exitWith {
+        private _who = [_byName, 48] call EEM_fnc_netText;
+        private _hasT = ([_to] call EEM_fnc_intentWorld) select 0;
+        private _asked = (_m getOrDefault ["worldChanged", false]) isEqualTo true;
+        private _br = [_m getOrDefault ["branch", "main"], 40] call EEM_fnc_netText;
+        private _kept = _m getOrDefault ["branchKept", ""];
+        private _say = "";
+        missionNamespace setVariable ["EEM_detached", true];
+        missionNamespace setVariable ["EEM_detachedWorld", _to];
+        missionNamespace setVariable ["EEM_inbox", []];
+        // Never on its own: no 8 s follow here.
+        missionNamespace setVariable ["EEM_worldFollowAt", -1];
+        missionNamespace setVariable ["EEM_worldNote", ""];
+        if (_asked) then {
+            if (_hasT isEqualTo true) then {
+                _say = ["msg.importMoved", _who, _to] call EEM_fnc_tr;
+            } else {
+                private _rmi = _m getOrDefault ["requiredMods", []];
+                if (!(_rmi isEqualType [])) then { _rmi = []; };
+                private _tmi = ([_rmi] call EEM_fnc_terrainProvider) getOrDefault ["mod", ""];
+                _say = ["msg.worldMissing", _who, _to] call EEM_fnc_tr;
+                if (_tmi != "") then { _say = ["msg.worldMissingMod", _who, _to, _tmi] call EEM_fnc_tr; };
+            };
+        } else {
+            _say = ["msg.importMovedAway", _who, _to] call EEM_fnc_tr;
+            if (_kept isEqualTo true) then { _say = ["msg.importMovedBranch", _who, _to, _br] call EEM_fnc_tr; };
+            if (_kept isEqualTo false) then { _say = ["msg.importMovedBranchGone", _who, _to, _br] call EEM_fnc_tr; };
+        };
+        diag_log text format ["[EEM] mission.replaced: a session file moved the session to %1 (installed here=%2, asked=%3, branch %4 kept=%5); this Eden stays on %6, detached", _to, _hasT, _asked, _br, _kept, worldName];
+        if (_asked && {_hasT isEqualTo true}) then {
+            ["show", createHashMapFromArray [["world", _to], ["mods", []], ["message", _say], ["have", true], ["by", _who], ["terrainMod", ""], ["terrainWorkshopId", ""]]] call EEM_fnc_dockWorldWarn;
+        } else {
+            // A note, not a question: the panel keeps Switch at hand (EEM_detached).
+            missionNamespace setVariable ["EEM_worldNote", _say];
+        };
+        [_say, 1] call EEM_fnc_menuSay;
+        true
+    };
     if (_by isEqualTo _me) exitWith {
         missionNamespace setVariable ["EEM_replaceWait", -1];
         missionNamespace setVariable ["EEM_missionChanged", ""];

@@ -206,6 +206,7 @@ internet.
     | `EEM_TRUST_PROXY` | désactivé | `1` quand seul votre proxy inverse atteint le port ; les limites par client utilisent alors l'adresse transmise par le proxy. Ne le mettez jamais sur un port joignable directement depuis internet |
     | `EEM_PROXY_HEADER` | `X-Forwarded-For` | l'unique en-tête où votre proxy met l'adresse du client |
     | `EEM_ALLOWED_HOSTS` | aucun | noms DNS, séparés par des virgules, acceptés comme `Origin` du même hôte sur un serveur local ou de réseau local |
+    | `EEM_PUBLIC_URL` | aucun | les adresses par lesquelles les joueurs atteignent ce serveur, séparées par des virgules, 8 au plus (`wss://eem.example.org`). Un membre qui revient par l'une d'elles, après être venu par une autre adresse, garde sa place ([Protocole](protocol.fr.md#seat-proof)). Ne nommez que des adresses qui mènent à ce serveur même : les membres y envoient leur jeton de reprise |
     | `EEM_LOG_LEVEL`, `EEM_LOG_JSON` | `info`, désactivé | niveau de journal ; `1` écrit un objet JSON par ligne |
 
 ??? info "Variables pour le jeu et les tests, pas pour les administrateurs"
@@ -371,12 +372,15 @@ Avec le jeton admin, la console montre aussi (0.7.0) :
   `projects/` et rouvre sa session. Une restauration est refusée (`project-exists`, `session-exists`) quand ce projet
   ou cette session est déjà là ;
 - qui une expulsion tient dehors, sous les membres d'une session : `details[sid].bans` (`[{ clientId, name, addr, at,
-  until, by }]`, `addr` vide quand la personne expulsée venait de cette machine ou d'un tunnel sans nom), chacun avec
+  until, by, byName, byRole, person?, canLift }]`, `addr` pour le propriétaire et les admins seulement, vide quand la personne expulsée venait de cette machine ou d'un tunnel sans nom), chacun avec
   un bouton **Laisser revenir**, `POST /admin/api/unban { sessionId, clientId }`. Une expulsion depuis la console
   (`POST /admin/api/kick`) change le code d'accès et exclut, comme celle de l'hôte
   ([Protocole](protocol.fr.md#roles-and-permissions)) : toutes les places de la personne expulsée partent avec elle,
   et en laisser revenir une les laisse toutes revenir. Laisser revenir revient à l'hôte, à un admin ou au
-  propriétaire, jamais à un modérateur.
+  propriétaire ; un modérateur ne laisse revenir que quelqu'un qu'il a retiré lui-même (`canLift` le dit d'avance). La
+  réponse porte `lifted` et, sauf pour un modérateur, `code` : l'expulsion a périmé le code que la personne détient ;
+- la même chose pour toutes les sessions, chargées ou non : `GET /admin/api/bans` (modérateur) renvoie `{ bans: [{
+  sessionId, title, ... }] }`, la plus récente d'abord. **Personnes** montre chaque exclusion sur la ligne de la personne.
 
 Chaque action demande d'abord et n'annonce la réussite qu'à la réponse du serveur.
 
@@ -440,12 +444,13 @@ appelle toutes, avec chacun des appelants ci-dessous, et compare la réponse à 
 
 | | Passe, sa session | Modérateur | Admin | Propriétaire |
 |---|---|---|---|---|
-| Membres : expulser, bannir | oui, comme depuis le jeu | oui, tous sauf l'hôte | oui | oui |
-| Membres : laisser revenir (lever un bannissement) | oui, comme depuis le jeu | non | oui | oui |
+| Membres : expulser, bannir | oui, comme depuis le jeu | oui, tous sauf l'hôte et les admins de session | oui, l'hôte aussi | oui, l'hôte aussi |
+| Membres : laisser revenir (lever un bannissement) | oui, comme depuis le jeu | seulement ceux qu'il a retirés lui-même | oui | oui |
 | Rôles | comme depuis le jeu | jusqu'à éditeur, jamais au-dessus d'un admin de session ni de l'hôte (un admin de session ouvrirait les portes qu'un modérateur ne peut pas ouvrir) | oui | oui |
 | Nom, visibilité, mot de passe, mods requis | oui | seulement plus strict (voir plus bas) | oui | oui |
 | Verrou et liste d'accès : activer, retirer des personnes, retirer des invitations | oui | oui | oui | oui |
 | Verrou et liste d'accès : couper, ajouter des personnes, inviter | oui | non | oui | oui |
+| Restauration par les éditeurs (`permissions`) | oui | non | oui | oui |
 | `allowInit`, `compatCode`, `strictLocks`, taille | non | non | oui | oui |
 | Liste des membres, personnes de la session, liste des versions | oui (par `/me`) | oui | oui | oui |
 | Liste des sessions, état du serveur, clients, historique, liste des fichiers, activité, présence | non | oui (sans les codes d'accès) | oui | oui |
@@ -486,6 +491,7 @@ du protocole, refus et exemples de trames : [Protocole](protocol.md#lock-and-all
 | `POST /admin/api/session/allow { sessionId, action, clientId?, personId? }` | un passe sur cette session, modérateur et au-dessus | `add` (un membre par `clientId`, par l'identité qu'il a prouvée ; un admin peut donner un `personId`), `remove { personId }`, `invite` (la réponse porte `invite` et `expiresAt`, montrés une fois), `revoke` (toutes les invitations valides). La réponse est la liste comme la donne GET |
 | `GET /admin/api/server/allow` | modérateur et au-dessus | la liste du serveur : `{ ok, locked, allowList, people, invites }` |
 | `POST /admin/api/server/allow { action, personId? }` | admin et au-dessus | `add { personId }` (un identifiant de la page des personnes), `remove`, `invite`, `revoke` |
+| `POST /admin/api/address { slot, url }` | la clé du propriétaire, depuis cette machine seulement | `slot` `tunnel` ou `public` : une adresse par laquelle ce serveur est atteint, une par emplacement, gardée en mémoire ; `""` la retire. L'app et le jeu l'appellent pour le tunnel qu'ils lancent |
 
 Les interrupteurs sont des réglages : `locked` et `allowList` d'une session par `POST /admin/api/session/settings` (ou
 `lobby.settings` dans le jeu), ceux du serveur par `POST /admin/api/server/settings`. Un modérateur active un verrou ou
@@ -559,9 +565,11 @@ clé s'arrête aussitôt) ou le supprimer. 200 comptes au plus.
 
 Chaque changement fait par la console (une expulsion, une restauration, un réglage, un compte) ajoute une ligne
 d'audit qui nomme son auteur. Une ligne fait 256 octets au plus, et sa cible n'est que ce que le serveur a vérifié (un
-identifiant de session, de membre, une entrée de corbeille), coupé à 64 caractères, jamais du texte de la requête. Les
-lignes sont ajoutées à `<data>/console/audit.log`, et celles écrites par un passe d'hôte à `audit-pass.log`, pour qu'un
-passe bavard ne pousse pas dehors celles du propriétaire, ni sur disque ni dans la console (deux listes). Chaque fichier est mis de côté en `.1` au-delà de 256 Ko, et
+identifiant de session, de membre, avec le nom pour une expulsion ou un retour, une entrée de corbeille), coupé à 64 caractères, jamais du texte de la requête. Les
+lignes sont ajoutées à `<data>/console/audit.log`, et celles écrites par un passe d'hôte, avec les expulsions et les retours que les hôtes font en jeu (0.7.1), à `audit-pass.log`, pour qu'un
+passe bavard ne pousse pas dehors celles du propriétaire, ni sur disque ni dans la console (deux listes). Les refus vont dans le journal des événements (`GET /admin/api/log`) : `join-denied` avec
+l'auteur de l'exclusion et le temps restant, `lobby-denied`, `op-denied` et semblables avec la raison donnée au membre,
+`console-denied` pour un compte ou un passe connecté à la console ; le même environ une fois par minute au plus. Chaque fichier est mis de côté en `.1` au-delà de 256 Ko, et
 la liste garde les 500 dernières de chacun. `accounts.json` ne contient que les comptes.
 
 <a id="host-pass"></a>

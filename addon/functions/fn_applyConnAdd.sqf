@@ -14,6 +14,7 @@
     // waypoints and attributes were parked for good (two-PC run: rev 136, group ent_dc95...).
     // It is kept in the link baseline so the capture never sends it back as a removal.
     if ([_ctype, _from] call EEM_fnc_connDerived) exitWith {
+        ["known", [_ctype, _fromU, _toU]] call EEM_fnc_connNote;
         if (missionNamespace getVariable ["EEM_connReady", false]) then {
             private _kv0 = [_ctype, _fromU, _toU] call EEM_fnc_connKey;
             private _cb0 = missionNamespace getVariable ["EEM_connBaseline", createHashMap];
@@ -36,7 +37,11 @@
     };
     if (!([_from] call EEM_fnc_entAlive) || {!([_to] call EEM_fnc_entAlive)}) exitWith {
         private _parked = missionNamespace getVariable ["EEM_parkedConns", []];
-        if ((count _parked) < 200) then { _parked pushBack _payload; };
+        // Each link once: a repeated one (heal, resync) filled the list and pushed others out.
+        private _same = _parked findIf { (_x isEqualType createHashMap) && {(_x getOrDefault ["connection", ""]) isEqualTo _ctype} && {(_x getOrDefault ["from", ""]) isEqualTo _fromU} && {(_x getOrDefault ["to", ""]) isEqualTo _toU} };
+        if (_same < 0) then {
+            if ((count _parked) < 200) then { _parked pushBack _payload; } else { ["warn", "apply", "link dropped", ["from", _fromU, "to", _toU, "why", "200 links already parked"]] call EEM_fnc_log; };
+        };
         missionNamespace setVariable ["EEM_parkedConns", _parked];
     };
     // An adopted auto group, or a waypoint created inside its group, already has the link.

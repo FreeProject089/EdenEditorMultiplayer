@@ -1,4 +1,4 @@
-    // Autotest cases AT385-AT393: the 0.7.0 console pass, the identity secret, the members' marks and
+    // Autotest cases AT385-AT394: the 0.7.0 console pass, the identity secret, the members' marks and
     // the session's name, on the game side.
     //   AT385 a console pass is asked only by the host or an admin, only of a server that offers it
     //   AT386 the pass link is built only from the server's own address, refused otherwise
@@ -9,6 +9,7 @@
     //   AT391 the members' marks from a lobby.state fixture, hostile strings included, note only when sent
     //   AT392 the host renames the session; the new name follows a lobby.state
     //   AT393 everything touched is back as it was
+    //   AT394 the very first join to a server asks for a secret, and keeps the one that answers it
     // Called from fn_atCoverage. Unscheduled (isNil): the frame pump must not hand a real frame to the
     // same functions halfway through a case. Nothing reaches the server (dry-send window of fn_extCall),
     // nothing is opened or copied (the pass answers go to the "test" action), and no secret is written
@@ -146,7 +147,7 @@
 
         // AT388 - one secret per server address, sent back on every join and create there whatever
         // the client id the game runs under (the server finds the person by the secret, so a
-        // restart keeps them); another address gets nothing it did not announce; a frame for another
+        // restart keeps them); another address is asked and never sent this one's secret; a frame for another
         // client id or of the wrong shape is not kept; a new secret replaces the old one; and a row
         // of the first 0.7.0 build, [address, clientId, secret], still gives its secret.
         profileNamespace setVariable ["EEM_idSecrets", []];
@@ -185,8 +186,8 @@
         private _rows = profileNamespace getVariable ["EEM_idSecrets", []];
         private _mig = (_rows isEqualTo [["ws://at388c.test:8090", _idt], ["ws://at388d.test:8090", ""], ["ws://at388e.test:8090", ""]]);
         uiNamespace setVariable ["EEM_connUrl", _url];
-        ["AT388.idPerServer", _r && {_ask isEqualTo ""} && {_st1} && {!_st2} && {!_st3} && {_back} && {_other} && {_st4} && {_repl} && {_else isEqualTo "absent"} && {_old} && {_mig},
-            format ["announced=%1 first join asks=%2 kept=%3 otherClient kept=%4 hostile kept=%5 sent back=%6 after restart=%7 replaced=%8/%9 otherServer sends=%10 old row sent=%11 migrated=%12", _r, _ask isEqualTo "", _st1, _st2, _st3, _back, _other, _st4, _repl, _else isEqualTo "absent", _old, _mig]] call EEM_fnc_atCheck;
+        ["AT388.idPerServer", _r && {_ask isEqualTo ""} && {_st1} && {!_st2} && {!_st3} && {_back} && {_other} && {_st4} && {_repl} && {_else isEqualTo ""} && {_old} && {_mig},
+            format ["announced=%1 first join asks=%2 kept=%3 otherClient kept=%4 hostile kept=%5 sent back=%6 after restart=%7 replaced=%8/%9 otherServer gets no secret=%10 old row sent=%11 migrated=%12", _r, _ask isEqualTo "", _st1, _st2, _st3, _back, _other, _st4, _repl, _else isEqualTo "", _old, _mig]] call EEM_fnc_atCheck;
 
         // AT389 - a server without the feature: the address is forgotten and no join frame carries
         // idToken, through the real builders (fn_joinMsg + fn_identityAttach) too.
@@ -211,8 +212,17 @@
         };
         uiNamespace setVariable ["EEM_connUrl", _url];
         private _kept = (profileNamespace getVariable ["EEM_idSecrets", []]) apply { _x select 0 };
-        ["AT390.capServers", ((count _kept) == 16) && {!("ws://at390-4.test:8090" in _kept)} && {"ws://at390-5.test:8090" in _kept} && {"ws://at390-20.test:8090" in _kept},
-            format ["kept=%1 first=%2 last=%3", count _kept, _kept param [0, ""], _kept param [15, ""]]] call EEM_fnc_atCheck;
+        // The oldest row holds a real secret, the others were only tried: one more address drops a tried one.
+        private _full = +(profileNamespace getVariable ["EEM_idSecrets", []]);
+        _full set [0, ["ws://at390-keep.test:8090", _idt]];
+        profileNamespace setVariable ["EEM_idSecrets", _full];
+        uiNamespace setVariable ["EEM_connUrl", "ws://at390-21.test:8090"];
+        ["features", ["identity"]] call EEM_fnc_idSecret;
+        uiNamespace setVariable ["EEM_connUrl", _url];
+        private _after = (profileNamespace getVariable ["EEM_idSecrets", []]) apply { _x select 0 };
+        private _safe = ((count _after) == 16) && {"ws://at390-keep.test:8090" in _after} && {"ws://at390-21.test:8090" in _after};
+        ["AT390.capServers", _safe && {(count _kept) == 16} && {!("ws://at390-4.test:8090" in _kept)} && {"ws://at390-5.test:8090" in _kept} && {"ws://at390-20.test:8090" in _kept},
+            format ["kept=%1 first=%2 last=%3 secret outlives tried addresses=%4", count _kept, _kept param [0, ""], _kept param [15, ""], _safe]] call EEM_fnc_atCheck;
 
         // AT391 - the marks. A lobby.state with people (hostile strings included), then one without.
         missionNamespace setVariable ["EEM_myRole", "editor"];
@@ -276,6 +286,29 @@
         private _t2 = missionNamespace getVariable ["EEM_sessionTitle", ""];
         ["AT392.rename", (_nh isEqualTo false) && {(_sentT select [0, 6]) isEqualTo "Op Nig"} && {(count _sentT) == 64} && {_empty isEqualTo false} && {_t1 isEqualTo "Before"} && {_t2 isEqualTo "Afterdark"},
             format ["editor sent=%1 title=%2 chars (starts %3) empty refused=%4 other session=%5 this session=%6", _nh, count _sentT, _sentT select [0, 8], _empty isEqualTo false, _t1, _t2]] call EEM_fnc_atCheck;
+
+        // AT394 - a server never met, while the features still name the last one: the first join asks,
+        // through the real builders, and the secret in its answer is kept, so the first visit is
+        // protected. The server then turns out not to know identity: forgotten, and not asked again.
+        profileNamespace setVariable ["EEM_idSecrets", []];
+        missionNamespace setVariable ["EEM_clientId", "ent_at385aaaaaaaaaaaa"];
+        missionNamespace setVariable ["EEM_sessionId", ""];
+        missionNamespace setVariable ["EEM_serverFeatures", ["mfile"]];
+        missionNamespace setVariable ["EEM_serverFeaturesUrl", _url];
+        uiNamespace setVariable ["EEM_connUrl", "ws://at394.test:8090"];
+        private _j394 = ["sess_at394", "", "", 0] call EEM_fnc_joinMsg;
+        [_j394, ""] call EEM_fnc_identityAttach;
+        private _asks = (_j394 getOrDefault ["idToken", "absent"]) isEqualTo "";
+        missionNamespace setVariable ["EEM_joinAsk", ["sess_at394", diag_tickTime]];
+        private _keeps = (["store", createHashMapFromArray [["kind", "identity.state"], ["sessionId", "sess_at394"], ["clientId", "ent_at385aaaaaaaaaaaa"], ["idToken", _idt]]] call EEM_fnc_idSecret) && {(["get"] call EEM_fnc_idSecret) isEqualTo _idt};
+        profileNamespace setVariable ["EEM_idSecrets", [["ws://at394.test:8090", ""]]];
+        missionNamespace setVariable ["EEM_serverFeaturesUrl", "ws://at394.test:8090"];
+        ["features", ["mfile"]] call EEM_fnc_idSecret;
+        private _j394b = ["sess_at394", "", "", 0] call EEM_fnc_joinMsg;
+        [_j394b, ""] call EEM_fnc_identityAttach;
+        uiNamespace setVariable ["EEM_connUrl", _url];
+        ["AT394.firstJoinAsks", _asks && {_keeps} && {!("idToken" in _j394b)},
+            format ["first join asks=%1 secret of its answer kept=%2 old server asked again=%3", _asks, _keeps, "idToken" in _j394b]] call EEM_fnc_atCheck;
 
         // Put everything back, the profile included (fn_idSecret saved it while the cases ran).
         missionNamespace setVariable ["EEM_atDrySendAt", _sv select 0];

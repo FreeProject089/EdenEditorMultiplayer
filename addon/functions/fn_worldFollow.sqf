@@ -2,7 +2,8 @@
     // terrain warning, or automatic 8 s after a mission.replaced that moved the session).
     //   [warnMap] call EEM_fnc_worldFollow  ->  bool (true = the switch started)
     // The scene left behind is the old session mission, kept by the server as the
-    // 'pre-replace' snapshot, so no two-press confirmation is asked (fn_worldSwitch force).
+    // 'pre-replace' snapshot (or in its trash after an import), and fn_worldSwitch keeps a safety
+    // copy of it, so no two-press confirmation is asked (force).
     params [["_w", createHashMap, [createHashMap]]];
     missionNamespace setVariable ["EEM_worldFollowAt", -1];
     private _world = _w getOrDefault ["world", ""];

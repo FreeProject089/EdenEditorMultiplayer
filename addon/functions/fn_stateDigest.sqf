@@ -16,6 +16,8 @@
     {
         if ((_x isEqualType "") && {_x != ""}) then { _seenU set [_x, true]; };
     } forEach (keys (missionNamespace getVariable ["EEM_missing", createHashMap]));
+    // So are groups no unit has joined yet: Eden keeps no empty group (fn_groupMaterialize).
+    { _seenU set [_x, true]; } forEach (keys (missionNamespace getVariable ["EEM_groupWants", createHashMap]));
     private _uuids = keys _seenU;
     // `_array sort true`, never `sort _array` (AGENTS.md §4.1). The prefix form compiles and
     // leaves the array as it was. The digest then stops being canonical, can disagree with the
@@ -42,9 +44,9 @@
             };
         };
     } forEach _uuids;
-    // Connections: the same key set and order as the link heal (fn_healLinks "hash"), from connKeys
+    // Connections: the same key set and order as the link heal (fn_healLinks "hash"), from connHeld
     // (one canonical key per link, a Sync seen from both ends counted once, as in the server's fold).
     // Enumerated here once per digest, not in snapshotLocal.
-    private _cl = keys (call EEM_fnc_connKeys);
+    private _cl = keys (call EEM_fnc_connHeld);
     _cl sort true;
     ([(_lines joinString ";") + "#" + (_cl joinString ";")] call EEM_fnc_djb2hex)

@@ -173,6 +173,12 @@ pub fn import_body(req: &Request) -> std::borrow::Cow<'_, Value> {
     }
 }
 
+/// `changeWorld: true` in the wrapper or `?changeWorld=1`: the caller knows the file is on another
+/// terrain than the session it replaces.
+pub fn change_world(req: &Request, w: &Value) -> bool {
+    w.get("changeWorld").as_bool() == Some(true) || matches!(req.q("changeWorld"), Some("1") | Some("true"))
+}
+
 /// HTTP status of an import answer.
 pub fn import_status(r: &Value) -> u16 {
     if r.get("ok").truthy() {
@@ -481,7 +487,7 @@ impl Core {
                 if self.sess(&target).is_none() && !(admin && self.load_session(&target)) {
                     return self.import_answer(pid, "session.imported", rq, err("unknown-session", crate::server::NO_SUCH_SESSION));
                 }
-                self.replace_session(&target, parsed, &title, &actor)
+                self.replace_session(&target, parsed, &title, &actor, msg.get("changeWorld").as_bool() == Some(true))
             }
             _ => return self.import_answer(pid, "session.imported", rq, err("bad-request", "mode: new or replace")),
         };
@@ -593,7 +599,7 @@ impl Core {
                 return if member { fail(403, "forbidden", "only the host or an admin of the session replaces its content") } else { fail(404, "unknown-session", crate::server::NO_SUCH_SESSION) };
             }
             match import_checked(req, raw) {
-                Ok(p) => self.replace_session(&target, p, &title, if admin { "" } else { &cid }),
+                Ok(p) => self.replace_session(&target, p, &title, if admin { "" } else { &cid }, change_world(req, w)),
                 Err(e) => Value::Obj(Obj::new().with("ok", false).with("error", e.error).with("message", e.message)),
             }
         } else {

@@ -23,9 +23,9 @@
     private _loc = createHashMap;
 
     if (_mode == "hash") exitWith {
-        // One source with fn_stateDigest: the keys of connKeys, sorted, ";"-joined, DJB2 (fn_djb2hex
+        // One source with fn_stateDigest: the keys of connHeld, sorted, ";"-joined, DJB2 (fn_djb2hex
         // keeps the hash in two 16-bit limbs, exact in SQF's float32). Compared as hex text only.
-        _loc = call EEM_fnc_connKeys;
+        _loc = call EEM_fnc_connHeld;
         _keys = keys _loc;
         _keys sort true;
         [([_keys joinString ";"] call EEM_fnc_djb2hex), _loc]
@@ -192,6 +192,12 @@
             private _kind = ["connection.add", "connection.remove"] select (_forEachIndex >= (count _adds));
             _fe = [(_rec select 1)] call EEM_fnc_edenAny;
             _te = [(_rec select 2)] call EEM_fnc_edenAny;
+            // A link held only on the server's word, which no longer lists it: forgotten.
+            if (_kind == "connection.remove") then {
+                private _rk = (_rec call EEM_fnc_connKey) select 0;
+                (missionNamespace getVariable ["EEM_connKnown", createHashMap]) deleteAt _rk;
+                missionNamespace setVariable ["EEM_parkedConns", (missionNamespace getVariable ["EEM_parkedConns", []]) select { !((([_x getOrDefault ["connection", ""], _x getOrDefault ["from", ""], _x getOrDefault ["to", ""]] call EEM_fnc_connKey) select 0) isEqualTo _rk) }];
+            };
             if (!([_fe] call EEM_fnc_entAlive) || {!([_te] call EEM_fnc_entAlive)}) then {
                 _unres = _unres + 1;
             } else {

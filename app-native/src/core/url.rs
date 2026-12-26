@@ -110,12 +110,10 @@ impl Url {
     /// (copied from a browser tab) is the server "http://h:8090". A real prefix ("/eem" behind a
     /// proxy) stays.
     pub fn server_base(&self) -> String {
-        let mut p = self.path.trim_end_matches('/').to_string();
-        let lower = p.to_ascii_lowercase();
-        for end in ["/v1/health", "/v1/info", "/v1/version", "/v1/sessions", "/v1/ui", "/v1/join", "/health", "/admin"] {
-            if lower.ends_with(end) {
-                p.truncate(p.len() - end.len());
-                break;
+        let mut p = self.path.split('?').next().unwrap_or("").to_string();
+        for route in ["/v1/", "/health/", "/admin/"] {
+            if let Some(i) = format!("{}/", p.to_ascii_lowercase()).find(route) {
+                p.truncate(i);
             }
         }
         format!("{}{}", self.origin(), p.trim_end_matches('/'))
@@ -164,6 +162,13 @@ pub fn clean_server_url(input: &str) -> Option<String> {
         u.host = "127.0.0.1".into();
     }
     Some(u.server_base())
+}
+
+/// The same as the game dials it: ws(s), no endpoint. Every address typed, read from a file or
+/// received in an invite goes through this or `clean_server_url`, so an address with and without
+/// `/v1/health` is one server everywhere. The game's twin is fn_urlNormal (AT115 holds the same rows).
+pub fn server_ws(input: &str) -> Option<String> {
+    clean_server_url(input).and_then(|u| Url::parse(&u)).map(|u| u.to_ws().server_base())
 }
 
 /// The reason the game would refuse this address (it then silently uses 127.0.0.1), or None.
@@ -244,6 +249,24 @@ mod tests {
         assert_eq!(clean_server_url("https://x.org/eem/admin/").unwrap(), "https://x.org/eem");
         assert_eq!(clean_server_url("https://x.org/eem").unwrap(), "https://x.org/eem", "a proxy prefix stays");
         assert_eq!(super::super::settings::clean_public_url("https://a-b.trycloudflare.com/v1/health"), "wss://a-b.trycloudflare.com");
+    }
+
+    /// The rows of the game's fn_urlNormal test (AT115): one server however it is written.
+    #[test]
+    fn one_server_however_its_address_is_written() {
+        for typed in ["wss://eem.example.org", " wss://eem.example.org ", "wss://eem.example.org/", "wss://eem.example.org/v1/health", " https://eem.example.org/v1/health/ ", "HTTPS://EEM.example.org/V1/Info", "wss://eem.example.org:443/admin", "https://eem.example.org/admin/#sessions/x"] {
+            assert_eq!(server_ws(typed).as_deref(), Some("wss://eem.example.org"), "{typed}");
+        }
+        for (typed, want) in [("http://192.0.2.7:8090/v1/sessions?all=1", "ws://192.0.2.7:8090"), ("192.0.2.7:8090", "ws://192.0.2.7:8090"), ("https://x.org/eem/v1/health", "wss://x.org/eem"), ("localhost:8090", "ws://127.0.0.1:8090")] {
+            assert_eq!(server_ws(typed).as_deref(), Some(want), "{typed}");
+        }
+        assert_eq!(server_ws("ftp://x"), None);
+        // The files the game and the app share are read the same way.
+        let shared = |u: &str| super::super::hosting::clean_ws_url(&eem_common::json::Value::from(u));
+        assert_eq!(shared(" wss://eem.example.org/v1/health"), "wss://eem.example.org");
+        assert_eq!(shared("https://eem.example.org/"), "wss://eem.example.org");
+        assert_eq!(shared("nonsense words"), "");
+        assert_eq!(super::super::settings::clean_public_url("eem.example.org:8090/v1/health"), "ws://eem.example.org:8090");
     }
 
     /// The IPv6 loopback, as a user or a browser writes it: read as this PC, the port kept, and the

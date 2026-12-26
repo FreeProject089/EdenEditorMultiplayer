@@ -23,6 +23,8 @@ pub struct State {
     pub lang: usize,
     lan: server::Lan,
     tunnel: Option<tunnel::Running>,
+    /// The user said the port is forwarded to the server here (public_address).
+    forwarded: bool,
     /// The last Host / Join / Eden job, for "Start anyway" after a refusal for missing mods.
     last_launch: Option<Job>,
     /// Set while that job runs again: the missing-mods check is skipped once, at the user's word.
@@ -43,6 +45,7 @@ impl State {
             lang: 0,
             lan,
             tunnel: None,
+            forwarded: false,
             last_launch: None,
             skip_deps: false,
             skip_gate: false,
@@ -370,6 +373,8 @@ impl State {
                 self.busy(None);
                 match r {
                     Ok(port) => {
+                        // A new server knows nothing of what the last one was told.
+                        self.public_address(&s, self.forwarded);
                         self.out.inline(
                             "server",
                             tf(l, "app.server.started", &[&port.to_string()]),
@@ -533,6 +538,7 @@ impl State {
                 self.stop_tunnel();
                 self.send_server();
             }
+            Action::Forwarded(on) => self.public_address(&s, on),
             Action::OpenFirewallSettings => {
                 if !cfg!(windows) {
                     return worker::not_here(&self.out, l);
@@ -682,8 +688,17 @@ impl State {
         if let Some(mut r) = self.tunnel.take() {
             let _ = r.child.kill();
             let _ = r.child.wait();
+            self.lan.tell_address("tunnel", "");
             self.lan.set_tunnel("stopped", "", "");
         }
+    }
+
+    /// The address typed in Settings is this server's own only while the user says the port is
+    /// forwarded here. With a shared server it is somebody else's, and must never be told to ours.
+    fn public_address(&mut self, s: &settings::Settings, forwarded: bool) {
+        self.forwarded = forwarded;
+        let url = if forwarded { settings::clean_public_url(&s.public_server_url) } else { String::new() };
+        self.lan.tell_address("public", &url);
     }
 
     /// The pinned cloudflared, downloaded once if needed and only ever run when its SHA-256 matches.
@@ -691,9 +706,14 @@ impl State {
         let l = self.lang;
         if let Some(r) = self.tunnel.as_mut() {
             if matches!(r.child.try_wait(), Ok(None)) {
-                return Ok(r.url.clone());
+                let url = r.url.clone();
+                // Again: the server may be a new one behind the same tunnel, and knows nothing of it.
+                self.lan.tell_address("tunnel", &url);
+                return Ok(url);
             }
             self.tunnel = None;
+            // It died on its own: its name is not this server's any more, whatever comes next.
+            self.lan.tell_address("tunnel", "");
         }
         if !cfg!(windows) {
             return Err(t(l, "app.err.notOnThisPlatform").into());
@@ -739,6 +759,7 @@ impl State {
             Ok(r) => {
                 let url = r.url.clone();
                 self.tunnel = Some(r);
+                self.lan.tell_address("tunnel", &url);
                 self.lan.set_tunnel("up", &url, "");
                 Ok(url)
             }
@@ -776,9 +797,7 @@ impl State {
                 } else {
                     settings::clean_public_url(&s.public_server_url)
                 };
-                let ws = Url::parse(&u)
-                    .map(|x| x.to_ws().origin())
-                    .filter(|_| !u.is_empty())
+                let ws = crate::core::url::server_ws(&u)
                     .ok_or_else(|| t(l, "app.host.sharedMissing").to_string())?;
                 let http = Url::parse(&ws)
                     .map(|x| x.to_http().base())
@@ -795,6 +814,7 @@ impl State {
                     self.lan.tunnel = true;
                 }
                 let port = self.ensure_server(s)?;
+                self.public_address(s, mode == HostMode::Forward);
                 if mode == HostMode::Tunnel {
                     self.busy(Some("app.busy.tunnel"));
                     self.ensure_tunnel(port)?;
@@ -955,7 +975,10 @@ impl State {
                 "unknown-session" | "unknown-code" | "not-found" => {
                     t(l, "app.join.unknown").to_string()
                 }
-                "banned" => t(l, "app.join.banned").to_string(),
+                "banned" => match j.get("leftMs").as_f64() {
+                    Some(ms) if ms > 0.0 => tf(l, "app.join.bannedLeft", &[&super::pages::left(l, ms as i64)]),
+                    _ => t(l, "app.join.banned").to_string(),
+                },
                 "rate-limited" => t(l, "app.join.rate").to_string(),
                 w => match access::err_key(&crate::core::admin::ApiErr { code: w.to_string(), message: String::new(), data: Value::Null }) {
                     Some(k) => t(l, k).to_string(),
@@ -1354,7 +1377,7 @@ fn fail_text(l: usize, f: &update::Fail, version: &str, zip: &str) -> String {
 
 /// "ws://host:port CODE", "wss://x.trycloudflare.com/ABC123", or a bare code: (address, code).
 pub fn parse_invite(input: &str) -> (Option<String>, Option<String>) {
-    let mut addr = None;
+    let mut url: Option<Url> = None;
     let mut code = None;
     for tok in input
         .split(|c: char| c.is_whitespace() || c == ',' || c == ';')
@@ -1366,23 +1389,24 @@ pub fn parse_invite(input: &str) -> (Option<String>, Option<String>) {
             .any(|p| low.starts_with(p))
         {
             if let Some(u) = Url::parse(tok) {
-                let last = u
-                    .path
-                    .trim_matches('/')
-                    .rsplit('/')
-                    .next()
-                    .unwrap_or("")
-                    .to_string();
-                if code.is_none() && code_ok(&last) {
-                    code = Some(last.to_uppercase());
-                }
-                addr = Some(u.to_ws().origin());
+                // Without the endpoint a browser tab leaves on it: "/v1/health" once made HEALTH
+                // the join code, and the real one beside it was never read.
+                url = Url::parse(&u.to_ws().server_base());
             }
         } else if code.is_none() && code_ok(tok) {
             code = Some(tok.to_uppercase());
         }
     }
-    (addr, code)
+    // "wss://host/CODE": the last part of the path is the code when no code stands on its own.
+    if let (Some(u), None) = (url.as_mut(), &code) {
+        let path = u.path.trim_end_matches('/').to_string();
+        let (rest, last) = path.rsplit_once('/').unwrap_or(("", ""));
+        if code_ok(last) {
+            code = Some(last.to_uppercase());
+            u.path = format!("{}/", rest);
+        }
+    }
+    (url.map(|u| u.base()), code)
 }
 
 fn code_ok(c: &str) -> bool {
@@ -1540,6 +1564,12 @@ mod tests {
         assert_eq!(parse_invite("  abc123 "), (None, Some("ABC123".into())));
         assert_eq!(parse_invite("http://10.0.0.2:8090").1, None);
         assert_eq!(parse_invite("<script>").1, None);
+        // An endpoint left on the address is neither the code nor part of the server.
+        let both = |a: &str, c: &str| (Some(a.to_string()), Some(c.to_string()));
+        assert_eq!(parse_invite("wss://abc-def.trycloudflare.com/v1/health K7Q42M"), both("wss://abc-def.trycloudflare.com", "K7Q42M"));
+        assert_eq!(parse_invite("https://abc-def.trycloudflare.com/v1/health").1, None);
+        assert_eq!(parse_invite("https://x.org/proxy/v1/health K7Q42M"), both("wss://x.org/proxy", "K7Q42M"));
+        assert_eq!(parse_invite("wss://x.org/proxy/K7Q42M"), both("wss://x.org/proxy", "K7Q42M"));
     }
     #[test]
     fn firewall_rules() {

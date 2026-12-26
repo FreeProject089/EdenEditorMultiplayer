@@ -1,6 +1,7 @@
     // Unsynced rows that come from the server or from a remote op this PC did not write.
     //   ["rejected", msg] call EEM_fnc_unsyncedRemote   op.rejected for an own op (fn_dispatchMsg)
-    //   ["denied", msg] call ...                        error op-denied: this member may not edit
+    //   ["denied", msg] call ...                        error op-denied, counted only when it refused an
+    //                                                   edit: a refused restore or save is no unshared edit
     //   ["refused", uuid, kind, class, prop, reason, mod] call ...   a remote value not written here
     //     remote_mod_missing is one row per kind + property (scope "session:<kind>"), not per entity:
     //     a join with one mod missing would otherwise fill the record with one row per object.
@@ -26,7 +27,12 @@
     if (!(_m isEqualType createHashMap)) exitWith { diag_log "[EEM] unsyncedRemote: message is not a HashMap"; false };
     if (_mode == "denied") exitWith {
         if (!((_m getOrDefault ["code", ""]) isEqualTo "op-denied")) exitWith { false };
-        private _rd = ["session", "edit", "viewer", hashValue (diag_tickTime), "", "", "", ""] call EEM_fnc_unsyncedNote;
+        // A refused op names it (0.7.1); older servers say "role <role> lacks <right>" for an op only.
+        private _dd = _m getOrDefault ["detail", ""];
+        private _isOp = ("operationId" in _m) || {(_dd isEqualType "") && {((_dd find "role ") == 0) && {(_dd find " lacks ") > 0}}};
+        if (!_isOp) exitWith { ["info", "unsynced", "refusal not counted", ["detail", _dd, "why", "not an edit"]] call EEM_fnc_log; false };
+        private _dw = ["edits_off", "viewer"] select ((missionNamespace getVariable ["EEM_myRole", ""]) isEqualTo "viewer");
+        private _rd = ["session", "edit", _dw, hashValue (diag_tickTime), "", "", "", ""] call EEM_fnc_unsyncedNote;
         _rd != ""
     };
     if (_mode != "rejected") exitWith { diag_log text format ["[EEM] unsyncedRemote: unknown mode %1", _mode]; false };

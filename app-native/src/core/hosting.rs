@@ -96,16 +96,13 @@ fn is_ipv4(s: &str) -> bool {
         })
 }
 
-/// A ws:// or wss:// address without credentials, or "".
+/// A server's address as the game dials it (url::server_ws), or "" when it is not one.
 pub fn clean_ws_url(v: &Value) -> String {
     let s = s_of(v, 200, |_| true);
     if s.is_empty() {
         return String::new();
     }
-    match super::url::Url::parse(&s) {
-        Some(u) if u.scheme == "ws" || u.scheme == "wss" => u.base(),
-        _ => String::new(),
-    }
+    super::url::server_ws(&s).unwrap_or_default()
 }
 
 fn int_in(v: &Value, lo: i64, hi: i64) -> Option<i64> {

@@ -62,6 +62,7 @@ python tools/pack_pbo.py
 | `extension/mfile_selftest.py` | test autonome des fichiers de mission |
 | `extension/hosting_selftest.py` | test autonome de l'hébergement |
 | `extension/server_selftest.py` | test autonome du serveur local |
+| `extension/seat_selftest.py` | test autonome de la preuve de place (`seat.*`) |
 
 <a id="does-it-work-with-battleye"></a>
 
@@ -91,7 +92,7 @@ Lisez d'abord `%TEMP%\EEM_traffic.log`. Il sait si le socket était ouvert, ce q
 | `trace` | la trame entière, secrets masqués, coupée à 2000 caractères |
 
 Les trames entières n'apparaissent qu'en `trace`, parce qu'une trame transporte du contenu de mission. À tous les
-niveaux, `password`, `adminToken`, `resumeToken`, `token`, `code` et `ticket` sont masqués.
+niveaux, `password`, `adminToken`, `resumeToken`, `token`, `code`, `ticket`, `nonce`, `serverNonce` et `proof` sont masqués.
 
 `stats` renvoie compteurs et durées en un seul objet JSON ; `stats reset` les remet à zéro. Ses clés :
 [Diagnostic](diagnostics.fr.md#the-extension). `crash.pending` signale à l'addon que la partie précédente ne s'est
@@ -107,7 +108,7 @@ Transport, fichiers de mission, hébergement, et quelques utilitaires. Les table
 
 | Groupe | Fonctions |
 |---|---|
-| Transport | `connect`, `poll`, `send`, `resume`, `disconnect`, `state`, `parseUrl`, `instance` |
+| Transport | `connect`, `poll`, `send`, `resume`, `seat.*`, `disconnect`, `state`, `parseUrl`, `instance` |
 | Fichiers de mission | `mfile.bind`, `mfile.unbind`, `mfile.enable`, `mfile.status`, `mfile.resolve`, `mfile.reference`, `mfile.refinfo`, `mfile.check`, `mfile.sha256` |
 | Hébergement | `server.*`, `tunnel.*`, `hosting.*` |
 | Hors spécification | `intent`, `openConsole`, `console.passOpen`, `url.workshop`, `app.find`, `app.open`, `export.*`, `report.*`, `stats`, `log.level`, `crash.*` |
@@ -188,7 +189,8 @@ attendent.
 ### Que se passe-t-il quand la connexion tombe ?
 
 Un fil de fond se reconnecte et rejoue le dernier `session.join` ou `session.list` envoyé par le SQF. Il y ajoute le
-jeton de reprise de `resume` quand la trame n'en a pas.
+jeton de reprise de `resume` quand la trame n'en a pas. Après un `connect` avec `hold`, il n'envoie aucune arrivée avant
+que le SQF en ait envoyé une.
 
 | Cas | Attente entre deux essais |
 |---|---|
@@ -210,7 +212,7 @@ Au-delà de 1000, une trame est jetée et journalisée en `DROP`.
 
 - Un `ui.open` ou `ui.query` qui a attendu plus de 5 s est jeté à l'envoi : une fenêtre en retard est pire qu'aucune.
 - Un `session.create` ou `session.join` qui a attendu plus de 10 s est jeté aussi.
-- Sur un `connect` vers un autre serveur, seules les trames mises en file dans les 2 dernières secondes sont gardées.
+- Sur un `connect` vers un autre serveur, toutes les trames en file pour l'ancien sont jetées : mettez en file après `connect`.
 
 Les trames entrantes sont plafonnées à 2000 trames et 32 Mio dans la boîte de réception. Ce qui dépasse est jeté et
 journalisé en `DROP`. Un message WebSocket seul de plus de 8 Mio ferme le socket.
@@ -396,6 +398,8 @@ commande, seulement un numéro de port facultatif.
 
 - Sans lui : `bin\EEM.exe --eem-server`, puis le `EEM.exe` le plus récent du PC avec le même argument. L'appli
   transmet tout à sa propre copie d'`eem-server`.
+- Quand Windows refuse avec 1450 (`ERROR_NO_SYSTEM_RESOURCES`), il réessaie deux fois, à 250 ms d'écart, puis répond
+  `error:spawn-1450`. `tunnel.start` fait de même. Tout autre code revient aussitôt.
 - Le serveur écoute le réseau local et garde ses données dans `%LOCALAPPDATA%\EEM\local-server`.
 - Il reçoit `EEM_EMBEDDED=1` : quand le jeu de l'hôte s'en va, la session se termine pour tout le monde.
 - Il reçoit `EEM_TUNNEL=cloudflared` (une valeur héritée est retirée) : le jeu peut ouvrir son tunnel plus tard, et
@@ -523,10 +527,12 @@ Ce qu'ils ne peuvent pas prouver : la vraie taille de sortie du moteur, un vrai 
 ??? info "Fonctions de transport"
     | Fonction | Arguments | Résultat |
     |---|---|---|
-    | `connect` | `[url, sessionId, clientId, name]` | `ok` ; démarre le fil qui ouvre le socket (`ws://` par WinSock, `wss://` par WinHTTP avec vérification du certificat) |
+    | `connect` | `[url, sessionId, clientId, name, "hold"?]` | `ok` ; démarre le fil qui ouvre le socket (`ws://` par WinSock, `wss://` par WinHTTP avec vérification du certificat) |
     | `poll` | `[timeoutMs]` | un tableau JSON des trames entrantes en attente, `[]` s'il n'y en a pas ; toujours bien formé et dans le tampon de sortie |
     | `send` | `[jsonFrame]` | `ok` ; met une trame en file sans bloquer |
     | `resume` | `[token]` | garde le secret de reprise (hexadécimal, 128 caractères au plus ; vide l'efface) ; `bad token` sinon |
+    | `seat.ask`, `seat.url` | `[]` | `nonce\|url` pour un `seat.prove` (un nonce nouveau à chaque fois), ou l'url seule : l'adresse appelée par `connect`, dans sa seule écriture ; `error:no-address` sinon |
+    | `seat.check` | `[token, url, sessionId, clientId, nonce, serverNonce, proof]` | `ok`, `no`, ou `bad` pour un champ mal formé ; comparaison en temps constant ([Protocole](protocol.fr.md#seat-proof)) |
     | `disconnect` | `[]` | `ok` ; remet aussi à zéro l'état des fichiers de mission |
     | `state` | `[]` | `up`, `down` ou `stopped`, puis la taille de la file sortante et la dernière erreur |
     | `parseUrl` | `[url]` | `ws` ou `wss`, hôte, port, chemin ; `bad` en cas de refus |

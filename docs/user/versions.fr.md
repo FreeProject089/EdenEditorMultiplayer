@@ -30,7 +30,11 @@ La carte **Versions** les liste. Une version enregistrée par quelqu'un n'est ja
 
 1. Sélectionnez-la dans la carte **Versions**.
 2. **Comparer** montre ce qui changerait, sans rien changer.
-3. **Restaurer…**, puis **Valider**. Hôte ou admin seulement.
+3. **Restaurer…**, puis **Valider**.
+
+L'hôte et les admins de la session peuvent toujours le faire. Les éditeurs aussi, sauf si l'hôte ou un admin décoche **Éditeurs : restauration** dans la carte **Versions** ; le bouton est alors grisé et la carte le dit. Le même réglage est dans l'app et la console web. Le panneau dit quand la restauration est faite, et par qui.
+
+Le terrain fait avec Deformer revient avec la version, et ce qui est posé dessus reste au sol.
 
 La restauration change la mission pour tous. Si la version a moins de la moitié des objets, EEM redemande avec les deux nombres. Pour annuler une restauration, restaurez la version `pre-restore`.
 
@@ -51,7 +55,7 @@ EEM a gardé une copie de sécurité avant de la remplacer.
 1. Quittez la session et ouvrez un nouveau scénario sur le même terrain.
 2. Ouvrez la page d'aide (le bouton ?) et appuyez sur **Remettre une copie de sécurité**.
 
-Pour une copie plus ancienne : carte **Copies de sécurité**, sélectionnez-la, **Remettre…**, **Valider**. Ses objets sont ajoutés ; rien n'est retiré. **Copier maintenant** en fait une avant un essai osé. EEM garde les 5 dernières, sans groupes ni points de passage.
+Pour une copie plus ancienne : carte **Copies de sécurité**, sélectionnez-la, **Remettre…**, **Valider**. Ses objets sont ajoutés ; rien n'est retiré. **Copier maintenant** en fait une avant un essai osé. EEM garde les 5 dernières, avec les groupes, les points de passage et les liens.
 
 <a id="session-file"></a>
 
@@ -69,6 +73,16 @@ Dans l'onglet **Travail**, **Exporter la session** enregistre la mission, puis �
 **Importer, ouvrir** importe le fichier et l'ouvre ici. **Importer seul** l'ajoute au serveur comme nouvelle session et copie son code d'invitation ; vous restez où vous êtes. Le bouton dessous, **Visibilité : privée** ou **Visibilité : publique**, dit ce que sera cette nouvelle session : il part du choix du fichier, et un appui le change.
 
 **Remplacer cette session** est pour l'hôte ou un admin, dans une session. Il met le contenu du fichier à la place de celui de la session, pour tous ceux qui y sont, après une question qui nomme les deux. L'ancien contenu n'est pas perdu : il part dans la corbeille du serveur, d'où un admin peut le ramener. Un serveur sans dossier de projets n'a pas de corbeille, et refuse.
+
+Quand le fichier est sur un autre terrain, la question le dit : toute la session y passe (serveurs 0.7.1 ; un plus ancien refuse). L'Eden de personne ne change tout seul :
+
+- chacun, sur la mission principale, peut changer de terrain ou rester ;
+- quelqu'un dans une branche reçoit une note et continue sur son PC. Ces changements ne sont pas partagés tant qu'il ne change pas de terrain. Si le fichier ne contient pas sa branche, il doit enregistrer sa mission : l'ancien contenu reste 7 jours dans la corbeille du serveur ;
+- quelqu'un qui n'a pas le terrain apprend lequel, et reste.
+
+Changer de terrain garde d'abord une [copie de sécurité](#safety-copies) de la scène ouverte (objets, déclencheurs, modules, marqueurs, groupes, points de passage et liens).
+
+Quand un fichier est refusé, le panneau dit quelle entrée est fausse et pourquoi. Les changements faits sur des branches supprimées avant l'export sont laissés de côté, et le panneau dit combien.
 
 Dans une session sur un serveur 0.7, le fichier passe par la connexion du jeu lui-même : un serveur distant le reçoit aussi, par un tunnel compris, sans jeton d'admin. L'export prend le même chemin. Hors session, ou sur un serveur plus ancien, l'import passe par le serveur de ce PC (démarré avec **Héberger** ou le bouton serveur), car il demande les droits d'admin de ce serveur ; **Remplacer cette session** n'y est pas proposé. La ligne de commande a `export` et `import [fichier]`.
 

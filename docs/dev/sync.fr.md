@@ -75,7 +75,8 @@ Le repli d'une branche : `{ revision, entities: { uuid: { kind, class, pos, rot,
 
 Quand elle viderait la mission ou laisserait moins de la moitié des entités vivantes : le serveur répond
 `restore-shrinks`, sauf si la demande porte `confirm: true`. Eden pose d'abord la question au joueur
-(`EEM_fnc_restoreConfirm`). Une restauration demande la permission `restore`.
+(`EEM_fnc_restoreConfirm`). Une restauration demande la permission `restore`, que les
+éditeurs ont sauf si l'hôte ou un admin l'a coupée (`EEM_fnc_restoreRight` la lit et la règle).
 
 <a id="how-do-i-undo-a-restore"></a>
 
@@ -97,6 +98,9 @@ L'arrivant applique l'instantané, rejoue les ops, puis passe en direct.
 
 - `session.join { since }` les demande.
 - Chaque op distante est appliquée dans son propre bloc `collect3DENHistory` (`EEM_fnc_applySingle`).
+- Tant que des ops reçues attendent, rien n'est capturé : une mission à moitié reconstruite n'est pas une modification (`fn_captureTick`, 120 s au plus).
+- Après un import de terrain, `EEM_fnc_reground` réécrit la position partagée de ce qui est posé sur les points changés, quelques ms par image. La capture et la vérification l'attendent.
+- Eden ne garde pas un groupe vide. Un groupe qu'aucune unité n'a rejoint reste en attente (`EEM_groupWants`), essayé une fois, et compté dans l'empreinte.
 - Avant qu'un instantané remplace la scène, `EEM_fnc_restoreSnapshot` garde une [copie de sécurité](#safety-copy).
 - Un objet, déclencheur, logique ou marqueur sans UUID n'a jamais été envoyé. Il est gardé et capté après la reconstruction.
 - Une première arrivée remplace la mission locale.
@@ -340,7 +344,7 @@ Aucun test ne pilote ces scénarios côté Eden :
     | Calques en tant qu'entités : création, renommage, suppression, visibilité, verrou | type `Layer` (classe `""`), `lcCapture` : `name`, `x.visibility`, `x.transformation` | `EEM_fnc_lcApply` : `add3DENLayer` (un calque local du même nom est adopté), `set3DENAttribute`, `remove3DENLayer`, chacun relu | AT290a-g, AT291c ; `tests/layers_comments.test.ts` | le parent d'un calque n'est pas lu : les calques imbriqués arrivent au premier niveau. L'appartenance passe toujours par `a._layer` (`EEM_fnc_layerApply`) |
     | Commentaires : création, modification, déplacement, suppression | type `Comment` (classe `""`) : `name`, `description`, `position` | `lcApply` : `create3DENEntity ["Comment", "", pos]`, `set3DENAttribute`, `delete3DENEntities`, relus | AT291a/b ; `tests/layers_comments.test.ts` | la forme `Comment` de `create3DENEntity` n'est pas mesurée. La rotation n'est pas synchronisée |
     | Attributs de mission : Environnement, Renseignements, Scénario (le briefing : titre, auteur, présentation, écran de chargement), Multijoueur (réapparition, réanimation, résumé), Nettoyage, sections des mods | `missionPoll` toutes les 2 s, `captureMission`, liste de `missionAttrList` | `applyMissionAttr` (filtre `attrAllowed`) ; une valeur d'Environnement distante est montrée tout de suite (`EEM_fnc_envPreview`) | AT7, AT16b, AT51, AT95a/b/c, AT96a, AT101d, AT350-AT354 | `Preferences` et `EEM_*` ne passent jamais. Les attributs de code seulement avec la synchro du code ; le client utilise la liste de mots du serveur (`EEM_fnc_isCodeKey`). `set3DENMissionAttribute` peut ne pas tenir dans une mission non enregistrée (AGENTS.md 4.9) |
-    | Changement de mission en cours de session | `missionHold` arrête capture et application ; `missionShare` envoie `mission.replace` ; la réponse sème la mission en créations | `onMissionReplaced` : même terrain, semis ; autre terrain, détaché, `dockWorldWarn`, puis `worldFollow` après 8 s | AT128, AT130, AT131, AT133 ; `tests/mission_replace.test.ts` | une mission non enregistrée est enregistrée par `do3DENAction "MissionSave"` (`EEM_fnc_missionSave`) |
+    | Changement de mission en cours de session | `missionHold` arrête capture et application ; `missionShare` envoie `mission.replace` ; la réponse sème la mission en créations | `onMissionReplaced` : même terrain, semis ; autre terrain, détaché, `dockWorldWarn`, puis `worldFollow` après 8 s. Déplacée par un fichier importé (`reason: "import"`) : question ou note, jamais suivie toute seule | AT128, AT130, AT131, AT133, AT436 ; `tests/mission_replace.test.ts`, `server-rs/tests/imports.rs` | une mission non enregistrée est enregistrée par `do3DENAction "MissionSave"` (`EEM_fnc_missionSave`) |
     | Scène présente avant la première op | une session vide reçoit la scène de l'hôte (ou d'un admin) en créations (`onSessionState`, `EEM_fnc_seedAllowed`) ; la scène locale d'un éditeur est gardée, pas envoyée, et l'éditeur est prévenu | application ordinaire chez les arrivants | AT130 ; `tests/mission_replace.test.ts` | |
     | Première modification après une arrivée | la référence est adoptée à l'arrivée, donc la première modification locale est capturée | | | |
     | Fichiers du dossier de mission (`briefing.html`, `description.ext`, `stringtable.xml`, images) | surveillance de l'extension, voir [Fichiers de mission](#mission-files) | extension | `tests/mfiles.test.ts`, `tests/mfile_session.test.ts`, `extension/mfile_selftest.py` | les fichiers ne sont pas des ops : pas d'annulation, hors empreinte |
@@ -440,7 +444,7 @@ les lectures et écritures qui ont déjà lieu.
 | `init` modifié alors que la synchro du code est désactivée | `EEM_fnc_makeUpdateOps` | `code_off` |
 | un attribut de mission retenu | `EEM_fnc_missionAttrSnap` (`EEM_missionDrops`), `EEM_fnc_captureMission` | `code_off`, `rule`, `never_send`, `too_large`, `not_allowed` |
 | une op locale refusée par le serveur | `op.rejected` dans `EEM_fnc_dispatchMsg`, l'op retrouvée dans `EEM_myOps` | `locked`, `code_rejected`, `detached` |
-| une modification refusée à cause du rôle | `error { code: "op-denied" }` | `viewer` |
+| une modification refusée à cause du rôle | `error { code: "op-denied" }` qui nomme une op (une restauration ou un enregistrement refusé n'est pas une modification) | `viewer`, ou `edits_off` pour un éditeur |
 | une modification faite sur un autre terrain | `EEM_fnc_unsyncedTick` (`EEM_detached`) | `detached` |
 | une valeur reçue non écrite ici | `EEM_fnc_genWrite`, `EEM_fnc_applyMissionAttr` | `remote_code_off`, `remote_rule`, `remote_too_large`, `remote_mod_missing` |
 | écarts permanents (pas des modifications, hors pastille) | construits par `EEM_fnc_unsyncedList` depuis `EEM_missing` et la liste des mods | `missing_content`, `addon_off`, `mod_no_addon` |
@@ -908,10 +912,11 @@ Objets (unités comprises), déclencheurs, logiques et modules, et marqueurs, da
 de mission. `EEM_fnc_safetyCopy` la fait avant qu'EEM remplace ce qui est dans cet Eden.
 
 - Faite par `EEM_fnc_restoreSnapshot` (arrivée, restauration, changement de branche) et par `EEM_fnc_resyncApply` quand une resynchro supprime des entités.
-- Les groupes et points de passage ne sont pas gardés : ils n'existent qu'à travers leurs unités.
-- Au plus 4000 entités par copie. Le code des déclencheurs est lu quelle que soit la synchro du code de la session, car rien n'est envoyé.
+- Les groupes (membres, chef, attributs), les points de passage dans l'ordre du trajet, les places dans les véhicules et les liens sont gardés à côté des entités depuis la 0.7.1. Les copies plus anciennes se remettent toujours, sans eux.
+- Au plus 10000 entités par copie (`EEM_safetyMax`), car le profil Arma est lu et écrit en entier. Une copie coupée le dit dans le chat (`msg.safetyCut`). Le code des déclencheurs est lu quelle que soit la synchro du code de la session, car rien n'est envoyé.
 - Une scène vide ne fait pas de copie. La même scène (mission, terrain, nombre et somme de contenu) dans les 120 s n'est pas gardée deux fois.
-- Les copies vont dans `profileNamespace` sous `EEM_safetyCopies`, ids `safeN`. Les 5 plus récentes sont gardées. Le joueur voit `msg.safetyCopy`.
+- `EEM_fnc_worldSwitch` la fait avant qu'Eden quitte une scène non vide pour le terrain de la session.
+- Les copies vont dans `profileNamespace` sous `EEM_safetyCopies`, ids `safeN`. Les 5 plus récentes sont gardées, 20000 entités en tout. Le joueur voit `msg.safetyCopy`.
 
 <a id="how-do-i-put-a-safety-copy-back"></a>
 

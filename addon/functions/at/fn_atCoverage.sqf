@@ -333,6 +333,10 @@
     isNil { [] call EEM_fnc_atLayers; };
     [] call EEM_fnc_atUi;
     [] call EEM_fnc_atTwoPc;
+    [] call EEM_fnc_atMove;
+    // Unscheduled, like atLayers: nothing may be captured between a change and its check.
+    isNil { [] call EEM_fnc_atRestore; };
+    isNil { [] call EEM_fnc_atSafety; };
     [] call EEM_fnc_atCompat;
     [] call EEM_fnc_atSaveModel;
     // Unscheduled, like atLayers: the pump must not capture the test objects between a change and its check.

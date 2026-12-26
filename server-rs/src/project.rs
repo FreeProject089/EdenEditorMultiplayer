@@ -153,11 +153,13 @@ pub fn tree_of(state: &Value, world: &str) -> Value {
         }
     }
     let mut conns: Vec<(String, Value)> = Vec::new();
+    // Every version and checkpoint builds a tree, under the state lock: no walk per link.
+    let mut seen = std::collections::HashSet::new();
     if let Some(cs) = state.get("connections").as_arr() {
         for c in cs {
             let parts: Vec<String> = ["connection", "from", "to"].iter().map(|k| json::js_string_or_empty(c.get(k))).collect();
             let key = parts.join("|");
-            if conns.iter().any(|(k, _)| *k == key) {
+            if !seen.insert(key.clone()) {
                 continue;
             }
             conns.push((key, Value::Arr(parts.into_iter().map(Value::from).collect())));
@@ -430,15 +432,19 @@ pub fn merge_trees(base: &Value, ours: &Value, theirs: &Value, strategy: &str, r
         }
     }
     ids.sort();
-    let sub = |m: &KeyMap, id: &str| -> Vec<(String, String)> {
-        let mut v: Vec<(String, String)> = m
-            .iter()
-            .filter(|(k, (info, _, _))| info.entity() == Some(id) && !matches!(info, KeyInfo::Exist(_)) && !k.is_empty())
-            .map(|(k, (_, _, c))| (k.clone(), c.clone()))
-            .collect();
-        v.sort();
-        v
-    };
+    // Each side's keys by entity, gathered once: looked up in the whole map per entity, a merge of
+    // 3000 units took 14 s and was refused as too slow.
+    fn by_entity(m: &KeyMap) -> HashMap<&str, Vec<(&String, &String)>> {
+        let mut out: HashMap<&str, Vec<(&String, &String)>> = HashMap::new();
+        for (k, (info, _, c)) in m.iter().filter(|(_, v)| !matches!(v.0, KeyInfo::Exist(_))) {
+            if let Some(id) = info.entity() {
+                out.entry(id).or_default().push((k, c));
+            }
+        }
+        out.values_mut().for_each(|v| v.sort());
+        out
+    }
+    let (eb, eo, et) = (by_entity(&kb), by_entity(&ko), by_entity(&kt));
     let mut settled: HashSet<String> = HashSet::new();
     for id in &ids {
         let ek = format!("e:{}", id);
@@ -446,9 +452,9 @@ pub fn merge_trees(base: &Value, ours: &Value, theirs: &Value, strategy: &str, r
         if !in_b {
             continue;
         }
-        let sb = sub(&kb, id);
-        let o_ch = sb != sub(&ko, id);
-        let t_ch = sb != sub(&kt, id);
+        let id_s = id.as_str();
+        let o_ch = eb.get(id_s) != eo.get(id_s);
+        let t_ch = eb.get(id_s) != et.get(id_s);
         if (!in_o && in_t && t_ch) || (!in_t && in_o && o_ch) {
             let info = KeyInfo::Exist(id.clone());
             let side = pick(&ek, &info);
@@ -456,12 +462,12 @@ pub fn merge_trees(base: &Value, ours: &Value, theirs: &Value, strategy: &str, r
             if res == "unresolved" {
                 unresolved += 1;
             }
-            let (eb, eo, et) = (ent(base, id), ent(ours, id), ent(theirs, id));
+            let (vb, vo, vt) = (ent(base, id), ent(ours, id), ent(theirs, id));
             let f = |e: &Value| if e.is_obj() { Some(e.clone()) } else { None };
-            conflicts.push(row(&ek, &info, f(&eb).as_ref(), f(&eo).as_ref(), f(&et).as_ref(), &res));
-            let src = if side == "theirs" { &kt } else { &ko };
-            for (k, v) in src.iter() {
-                if v.0.entity() == Some(id.as_str()) {
+            conflicts.push(row(&ek, &info, f(&vb).as_ref(), f(&vo).as_ref(), f(&vt).as_ref(), &res));
+            let (src, keys) = if side == "theirs" { (&kt, &et) } else { (&ko, &eo) };
+            for k in keys.get(id_s).into_iter().flatten().map(|x| x.0).chain([&ek]) {
+                if let Some(v) = src.get(k) {
                     out.insert(k.clone(), v.clone());
                 }
             }
@@ -473,8 +479,37 @@ pub fn merge_trees(base: &Value, ours: &Value, theirs: &Value, strategy: &str, r
     let mut all: Vec<&String> = kb.keys().chain(ko.keys()).chain(kt.keys()).collect();
     all.sort();
     all.dedup();
+    // The state of a bridged mod (Deformer's ground) is cut in chunks under one header: a header
+    // from one side with chunks from the other is a state nobody ever had, so a set is one key,
+    // named by its header, and comes whole from one side.
+    let mut sets_done: HashSet<String> = HashSet::new();
     for k in all {
         let info = kb.get(k).or_else(|| ko.get(k)).or_else(|| kt.get(k)).map(|x| x.0.clone()).unwrap();
+        if let Some(set) = k.strip_prefix("m:").and_then(crate::gitops::bridge_set) {
+            if !sets_done.insert(set.to_string()) {
+                continue;
+            }
+            let part = |m: &KeyMap| -> std::collections::BTreeMap<String, (KeyInfo, Value, String)> {
+                m.iter().filter(|(x, _)| x.strip_prefix("m:").and_then(crate::gitops::bridge_set) == Some(set)).map(|(x, v)| (x.clone(), v.clone())).collect()
+            };
+            let (b, o, t) = (part(&kb), part(&ko), part(&kt));
+            let same = |x: &std::collections::BTreeMap<String, (KeyInfo, Value, String)>, y: &std::collections::BTreeMap<String, (KeyInfo, Value, String)>| x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).map(|w| w.2 == v.2).unwrap_or(false));
+            let (o_ch, t_ch) = (!same(&b, &o), !same(&b, &t));
+            let mut from_theirs = t_ch && !o_ch;
+            if o_ch && t_ch && !same(&o, &t) {
+                let hk = format!("m:{}|h", set);
+                let hi = KeyInfo::Mission(format!("{}|h", set));
+                let side = pick(&hk, &hi);
+                let res = if side == "ours" || side == "theirs" { side.clone() } else { "unresolved".to_string() };
+                if res == "unresolved" {
+                    unresolved += 1;
+                }
+                conflicts.push(row(&hk, &hi, b.get(&hk).map(|x| &x.1), o.get(&hk).map(|x| &x.1), t.get(&hk).map(|x| &x.1), &res));
+                from_theirs = side == "theirs";
+            }
+            out.extend(if from_theirs { t } else { o });
+            continue;
+        }
         // Settled entities: a contested deletion copied its side above, an uncontested one stays gone.
         if info.entity().map(|id| settled.contains(id)).unwrap_or(false) {
             continue;
@@ -1538,6 +1573,74 @@ mod tests {
         p.put_object(b"another object").unwrap();
         assert!(p.get_object_served(&h).is_none(), "read again after a write, and refused: it no longer hashes");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A merge looks at each entity's own keys. It went through every key of the mission per entity,
+    /// and 3000 units blocked the server for 14 s to be refused. Eight times the units may cost
+    /// up to twenty-five times as much here: it was over fifty.
+    #[test]
+    fn a_merge_grows_with_the_mission_not_its_square() {
+        let tree = |n: usize, x: usize| {
+            let ents: Vec<String> = (0..n)
+                .filter(|i| x != 2 || i % 10 != 0)
+                .map(|i| format!(r#""u{i}":{{"kind":"Object","class":"B_Soldier_F","position":[{},0,0],"rotation":[0,0,0],"attrs":{{"name":"n{i}"}}}}"#, if i % 5 == 0 { x * 7 + i } else { i }))
+                .collect();
+            tree_of(&json::parse(&format!(r#"{{"entities":{{{}}},"connections":[],"mission":{{}}}}"#, ents.join(","))).unwrap(), "Altis")
+        };
+        let run = |n: usize| {
+            let (b, o, t) = (tree(n, 0), tree(n, 1), tree(n, 2));
+            let best = (0..3)
+                .map(|_| {
+                    let t0 = std::time::Instant::now();
+                    let m = merge_trees(&b, &o, &t, "theirs", &Resolve3::default(), "Altis");
+                    let took = t0.elapsed().as_secs_f64();
+                    assert_eq!(m.unresolved, 0);
+                    // Moved here, deleted there: one conflict each, and theirs wins.
+                    assert_eq!(m.conflicts.iter().filter(|c| c.str_of("field") == Some("")).count(), n / 10);
+                    assert_eq!(m.tree.get("entities").as_obj().unwrap().len(), n - n / 10);
+                    took
+                })
+                .fold(f64::MAX, f64::min);
+            best
+        };
+        let (small, big) = (run(200), run(1600));
+        assert!(big < small * 25.0, "200 units {small:.4} s, 1600 units {big:.4} s");
+    }
+
+    /// Deleted on one side and changed on the other, both ways round, under each strategy and with one
+    /// entity decided by name: the tree, the conflicts and the dropped links are byte for byte what
+    /// the merge of 0.7.0 gave before its keys were grouped by entity (hashes taken from it).
+    #[test]
+    fn a_contested_delete_merges_as_before() {
+        let tree = |side: usize| {
+            let ents: Vec<String> = (0..60)
+                .filter(|i| !(side == 1 && i % 7 == 0) && !(side == 2 && i % 5 == 0))
+                .map(|i| {
+                    let x = if side != 0 && i % 3 == 0 { side * 100 + i } else { i };
+                    let extra = if side != 0 && i % 4 == 0 { format!(r#","s{side}":{i}"#) } else { String::new() };
+                    format!(r#""u{i}":{{"kind":"Object","class":"B_Soldier_F","position":[{x},0,0],"rotation":[0,0,0],"attrs":{{"name":"n{x}"{extra}}}}}"#)
+                })
+                .collect();
+            let links: Vec<String> = (1..60).map(|i| format!(r#"{{"connection":"Sync","from":"u{i}","to":"u{}"}}"#, (i * (side + 1)) % 60)).collect();
+            tree_of(&json::parse(&format!(r#"{{"entities":{{{}}},"connections":[{}],"mission":{{}}}}"#, ents.join(","), links.join(","))).unwrap(), "Altis")
+        };
+        let (b, o, t) = (tree(0), tree(1), tree(2));
+        let mut named = Resolve3::default();
+        named.by_id.insert("u21".into(), "theirs".into());
+        named.by_id.insert("u15".into(), "ours".into());
+        let mut open = 0;
+        let got: Vec<String> = [("ours", Resolve3::default()), ("theirs", Resolve3::default()), ("ask", Resolve3::default()), ("ask", named)]
+            .iter()
+            .map(|(s, r)| {
+                let m = merge_trees(&b, &o, &t, s, r, "Altis");
+                open = open.max(m.unresolved);
+                let all = format!("{}|{}|{}|{}", m.tree.to_json(), Value::Arr(m.conflicts).to_json(), m.unresolved, Value::Arr(m.dropped).to_json());
+                crate::crypto::sha256_hex(all.as_bytes())[..16].to_string()
+            })
+            .collect();
+        assert!(open > 10, "{open} left open");
+        assert!(got[2] != got[3], "the named ones count");
+        assert_eq!(got, ["2c6a047be505c7fe", "4ff00ceae2c7a7cc", "410ab386b9ab2496", "8f7535bcf7700f4a"]);
     }
 
     /// Mission-file blobs land in objects/ through the blob store, not put_object: after

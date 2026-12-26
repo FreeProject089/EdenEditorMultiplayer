@@ -58,6 +58,7 @@ python tools/pack_pbo.py
 | `extension/mfile_selftest.py` | mission-file self-test |
 | `extension/hosting_selftest.py` | hosting self-test |
 | `extension/server_selftest.py` | local-server self-test |
+| `extension/seat_selftest.py` | the seat proof self-test (`seat.*`) |
 
 ## Does it work with BattlEye?
 
@@ -84,7 +85,7 @@ dropped.
 | `trace` | the whole frame, secrets masked, cut at 2000 characters |
 
 Whole frames appear at `trace` only, because a frame carries mission content. At every level, `password`,
-`adminToken`, `resumeToken`, `token`, `code` and `ticket` are masked.
+`adminToken`, `resumeToken`, `token`, `code`, `ticket`, `nonce`, `serverNonce` and `proof` are masked.
 
 `stats` returns counters and timings as one JSON object; `stats reset` zeroes them. Its keys:
 [Diagnostics](diagnostics.md#the-extension). `crash.pending` tells the addon the previous run did not end cleanly;
@@ -98,7 +99,7 @@ Transport, mission files, hosting, and a set of helpers. The full tables are in 
 
 | Group | Functions |
 |---|---|
-| Transport | `connect`, `poll`, `send`, `resume`, `disconnect`, `state`, `parseUrl`, `instance` |
+| Transport | `connect`, `poll`, `send`, `resume`, `seat.*`, `disconnect`, `state`, `parseUrl`, `instance` |
 | Mission files | `mfile.bind`, `mfile.unbind`, `mfile.enable`, `mfile.status`, `mfile.resolve`, `mfile.reference`, `mfile.refinfo`, `mfile.check`, `mfile.sha256` |
 | Hosting | `server.*`, `tunnel.*`, `hosting.*` |
 | Not in the spec | `intent`, `openConsole`, `console.passOpen`, `url.workshop`, `app.find`, `app.open`, `export.*`, `report.*`, `stats`, `log.level`, `crash.*` |
@@ -163,7 +164,7 @@ As v1 envelopes ([Protocol](protocol.md)): `send` queues one, `poll` returns eve
 ### What happens when the connection drops?
 
 A background worker reconnects and replays the last `session.join` or `session.list` SQF sent. It adds the resume
-token from `resume` when the frame has none.
+token from `resume` when the frame has none. After a `connect` with `hold`, it sends no join before SQF has sent one.
 
 | Case | Wait between attempts |
 |---|---|
@@ -182,7 +183,7 @@ is dropped and logged as `DROP`.
 
 - A `ui.open` or `ui.query` that waited more than 5 s is dropped at flush: a late dialog is worse than none.
 - A `session.create` or `session.join` that waited more than 10 s is dropped too.
-- On `connect` to a different server, only frames queued in the last 2 s are kept.
+- On `connect` to a different server, every frame queued for the old one is dropped: queue after `connect`.
 
 Inbound frames are capped at 2000 frames and 32 MiB in the inbox. Anything past that is dropped and logged as
 `DROP`. A single WebSocket message over 8 MiB closes the socket.
@@ -345,6 +346,8 @@ optional port number.
 
 - Without it: `bin\EEM.exe --eem-server`, then the newest `EEM.exe` on the PC with the same argument. The app passes
   everything through to its own copy of `eem-server`.
+- When Windows refuses with 1450 (`ERROR_NO_SYSTEM_RESOURCES`), it tries twice more, 250 ms apart, then answers
+  `error:spawn-1450`. `tunnel.start` does the same. Any other code comes back at once.
 - The server is bound to the LAN and keeps its data in `%LOCALAPPDATA%\EEM\local-server`.
 - It gets `EEM_EMBEDDED=1`: when the host's game goes, the session ends for everyone.
 - It gets `EEM_TUNNEL=cloudflared` (an inherited value is dropped): the game may open its tunnel later, and the server
@@ -458,10 +461,12 @@ What they cannot prove: the engine's real output size, a real cloudflared, two r
 ??? info "Transport functions"
     | Function | Arguments | Result |
     |---|---|---|
-    | `connect` | `[url, sessionId, clientId, name]` | `ok`; starts the worker that opens the socket (`ws://` over WinSock, `wss://` over WinHTTP with the certificate checked) |
+    | `connect` | `[url, sessionId, clientId, name, "hold"?]` | `ok`; starts the worker that opens the socket (`ws://` over WinSock, `wss://` over WinHTTP with the certificate checked) |
     | `poll` | `[timeoutMs]` | a JSON array of pending inbound frames, `[]` when empty; always well-formed and inside the output buffer |
     | `send` | `[jsonFrame]` | `ok`; queues a frame without blocking |
     | `resume` | `[token]` | stores the resume secret (hex, at most 128 characters; empty clears it); `bad token` otherwise |
+    | `seat.ask`, `seat.url` | `[]` | `nonce\|url` for a `seat.prove` (a new nonce each time), or the url alone: the address `connect` dialled, in its one spelling; `error:no-address` otherwise |
+    | `seat.check` | `[token, url, sessionId, clientId, nonce, serverNonce, proof]` | `ok`, `no`, or `bad` for a malformed field; compared in constant time ([Protocol](protocol.md#seat-proof)) |
     | `disconnect` | `[]` | `ok`; also resets the mission-file state |
     | `state` | `[]` | `up`, `down` or `stopped`, then the outbox size and the last error |
     | `parseUrl` | `[url]` | `ws` or `wss`, host, port, path; `bad` when refused |

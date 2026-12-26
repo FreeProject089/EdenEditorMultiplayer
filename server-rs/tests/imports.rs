@@ -653,3 +653,234 @@ fn a_cut_or_empty_archive_is_never_staged_and_this_machine_has_no_upload_pace() 
     let again = upload(&mut far, header, 1024, "");
     assert_eq!(again.str_of("error"), Some("import-rate-limited"), "{again:?}");
 }
+
+/// `archive` with two operations of a branch the file does not list, revisions 2 and `n + 2`, the
+/// way a server exported a session whose branch had been deleted (its operations stay in the log).
+fn with_deleted_branch(prefix: &str, n: usize, branch: &str, digest: &str) -> String {
+    let op = |rev: usize, x: usize, id: &str, on: &str| {
+        let b = if on.is_empty() { String::new() } else { format!(r#","branch":"{on}""#) };
+        format!(r#"{{"revision":{rev},"type":"entity.create","entityId":"{id}","author":"a1","timestamp":1700000000000{b},"payload":{{"kind":"Object","class":"Land_CamoBox","position":[{x},0,0],"rotation":[0,0,0]}}}}"#)
+    };
+    let mut ops = vec![op(1, 1, &format!("{prefix}_1"), ""), op(2, 9, "gone_1", branch)];
+    ops.extend((2..=n).map(|i| op(i + 1, i, &format!("{prefix}_{i}"), "")));
+    ops.push(op(n + 2, 9, "gone_2", branch));
+    let last = n + 2;
+    format!(
+        r#"{{"v":1,"kind":"eem.history","format":1,"exportedAt":"2026-12-02T18:25:28.000Z","generator":"eem-server 0.6.1","session":{{"id":"src","title":"","topic":"","world":"Altis","map":"Altis","visibility":"private","createdAt":1700000000000,"revision":{last},"compactedBefore":0}},"authors":[{{"key":"a1","name":"Archivist"}}],"branches":[{{"name":"main","parent":"","base":0,"head":{last}}}],"snapshots":[{{"id":"snap_v1","revision":{last},"createdAt":1700000000000,"label":"v1","author":"a1"}}],"ops":[{}]{digest}}}"#,
+        ops.join(",")
+    )
+}
+
+#[test]
+fn a_file_with_operations_of_a_deleted_branch_comes_in_without_them() {
+    let srv = start("imp-orphans", &[], &[("EEM_ADMIN_TOKEN", TOK)]);
+    let p = srv.port;
+    // The state the main line ends in, as a clean export of it says.
+    let (_, raw) = http(p, "POST", "/admin/api/import", ADM, &format!(r#"{{"archive":{},"sessionId":"orp_ref"}}"#, archive("arc", 3, "Altis", false)));
+    assert!(raw.contains(r#""ok":true"#), "{raw}");
+    let (_, raw) = http(p, "GET", "/v1/session/orp_ref/export", ADM, "");
+    let digest = jbody(&raw).get("stats").str_of("headDigest").unwrap().to_string();
+
+    let good = with_deleted_branch("arc", 3, "test", &format!(r#","stats":{{"headDigest":"{digest}"}}"#));
+    let (st, raw) = http(p, "POST", "/admin/api/import/inspect", ADM, &good);
+    assert_eq!(st, 200, "{raw}");
+    let v = jbody(&raw);
+    assert_eq!(v.get("ops").as_f64(), Some(3.0), "{raw}");
+    assert_eq!(v.get("dropped").get("ops").as_f64(), Some(2.0), "what is left out is said: {raw}");
+    assert!(json::stringify(v.get("dropped").get("branches")).contains("test"), "{raw}");
+    let (st, raw) = http(p, "POST", "/admin/api/import", ADM, &format!(r#"{{"archive":{good},"sessionId":"orp_s1"}}"#));
+    assert_eq!(st, 200, "{raw}");
+    assert_eq!(jbody(&raw).get("dropped").get("ops").as_f64(), Some(2.0), "{raw}");
+
+    // The branch did not come back, and the version saved past the last operation kept still serves.
+    let (_, raw) = http(p, "GET", "/admin/api/git?sessionId=orp_s1", ADM, "");
+    assert!(!raw.contains(r#""name":"test""#), "{raw}");
+    let mut w = local(p);
+    w.send(r#"{"v":1,"kind":"session.join","sessionId":"orp_s1","clientId":"cli_o","name":"O","world":"Altis"}"#);
+    w.wait(|t| t.contains(r#""kind":"session.state""#), "the state");
+    let snap = ask(&mut w, r#"{"v":1,"kind":"snapshot.request","sessionId":"orp_s1"}"#, &["snapshot.state", "error"]);
+    let text = json::stringify(&snap);
+    assert!(text.contains("arc_3") && !text.contains("gone_"), "{text}");
+
+    // Hostile or damaged files stay out: main does not add up without them, nothing vouches for
+    // it, or the name is no branch name at all.
+    let bad = |text: &str, why: &str| {
+        let (_, raw) = http(p, "POST", "/admin/api/import", ADM, text);
+        assert!(raw.contains(r#""error":"bad-op""#) && raw.contains("operation #2"), "{why}: {raw}");
+    };
+    bad(&with_deleted_branch("arc", 3, "test", r#","stats":{"headDigest":"deadbeef"}"#), "a digest that does not match");
+    bad(&with_deleted_branch("arc", 3, "test", ""), "no digest");
+    bad(&with_deleted_branch("arc", 3, "../x", &format!(r#","stats":{{"headDigest":"{digest}"}}"#)), "a bad name");
+}
+
+#[test]
+fn a_session_with_a_deleted_branch_imports_its_own_export() {
+    let srv = start("imp-delbranch", &[], &[("EEM_ADMIN_TOKEN", TOK)]);
+    let p = srv.port;
+    let (mut h, _, _) = create(p, "del_s1", "Altis", None);
+    h.send(&create_op("del_s1", "main_1", 1));
+    h.wait(|t| t.contains("op.ack"), "ack");
+    h.send(r#"{"v":1,"kind":"branch.create","sessionId":"del_s1","name":"side"}"#);
+    h.send(r#"{"v":1,"kind":"branch.switch","sessionId":"del_s1","name":"side"}"#);
+    h.wait(|t| t.contains(r#""switched":true"#), "on the branch");
+    h.send(&create_op("del_s1", "side_1", 2));
+    h.wait(|t| t.contains("op.ack"), "ack");
+    h.send(r#"{"v":1,"kind":"snapshot.create","sessionId":"del_s1","label":"late"}"#);
+    h.wait(|t| t.contains("snapshot.saved"), "a version");
+    h.send(r#"{"v":1,"kind":"branch.delete","sessionId":"del_s1","name":"side"}"#);
+    h.wait(|t| t.contains(r#""kind":"branch.list""#) && !t.contains(r#""name":"side""#), "deleted");
+    let (_, raw) = http(p, "GET", "/v1/session/del_s1/export", ADM, "");
+    let text = json::stringify(&jbody(&raw));
+    assert!(text.contains("main_1") && !text.contains("side_1"), "a deleted branch is not exported: {text}");
+    let (st, raw) = http(p, "POST", "/admin/api/import", ADM, &format!(r#"{{"archive":{text},"sessionId":"del_s2"}}"#));
+    assert_eq!(st, 200, "{raw}");
+}
+
+fn join(p: u16, code: &str, cid: &str, world: &str, more: &str) -> (Ws, Value) {
+    let mut w = local(p);
+    w.send(&format!(r#"{{"v":1,"kind":"session.join","code":"{code}","clientId":"{cid}","name":"{cid}","world":"{world}"{more}}}"#));
+    let st = jparse(&w.wait(|t| t.contains(r#""kind":"session.state""#) || t.contains(r#""kind":"error""#), "the state"));
+    (w, st)
+}
+
+/// Every text frame that arrives in the next `ms`.
+fn frames(w: &mut Ws, sid: &str, ms: u64) -> Vec<String> {
+    std::thread::sleep(std::time::Duration::from_millis(ms));
+    // A question every member may ask ends the wait: what came before it is what was sent.
+    w.send(&format!(r#"{{"v":1,"kind":"session.list","sessionId":"{sid}"}}"#));
+    let got = std::cell::RefCell::new(Vec::new());
+    let _ = w.wait(
+        |t| {
+            got.borrow_mut().push(t.to_string());
+            t.contains(r#""kind":"session.list"#)
+        },
+        "the list",
+    );
+    got.into_inner()
+}
+
+fn of_kind(all: &[String], kind: &str) -> Vec<Value> {
+    all.iter().filter(|t| t.contains(&format!(r#""kind":"{kind}""#))).map(|t| jparse(t)).filter(|v| v.str_of("kind") == Some(kind)).collect()
+}
+
+#[test]
+fn a_member_on_the_same_terrain_gets_the_new_content_whatever_revision_it_was_at() {
+    let srv = start("imp-reload", &[], &[("EEM_ADMIN_TOKEN", TOK)]);
+    let p = srv.port;
+    let (mut h, sid, code) = create(p, "rel_s1", "Altis", None);
+    for i in 0..8 {
+        h.send(&create_op(&sid, &format!("old_{i}"), i));
+        h.wait(|t| t.contains("op.ack"), "ack");
+    }
+    let (mut m, _) = join(p, &code, "cli_m", "Altis", "");
+    // One who leaves for a moment, at revision 8 of the content that is about to go.
+    let (away, st) = join(p, &code, "cli_away", "Altis", "");
+    let token = st.get("you").str_of("resumeToken").expect("a resume token").to_string();
+    drop(away);
+    std::thread::sleep(std::time::Duration::from_millis(300));
+
+    upload(&mut h, &archive("arc", 3, "Altis", false), 1 << 17, "");
+    let r = commit(&mut h, r#","mode":"replace","replace":true"#);
+    assert_eq!(r.get("ok").as_bool(), Some(true), "{r:?}");
+    // The new history ends at 3, below the 8 the game counts: only a restore reaches it.
+    let got = frames(&mut m, &sid, 200);
+    let snap = of_kind(&got, "snapshot.state");
+    assert_eq!(snap.len(), 1, "{got:?}");
+    assert_eq!(snap[0].get("restore").as_bool(), Some(true));
+    let text = json::stringify(&snap[0]);
+    assert!(text.contains("arc_3") && !text.contains("old_"), "{text}");
+    assert_eq!(of_kind(&got, "resync.required").len(), 1);
+    assert!(of_kind(&got, "mission.replaced").is_empty(), "nobody is asked anything when the terrain stays: {got:?}");
+
+    let (mut back, st) = join(p, &code, "cli_away", "Altis", &format!(r#","since":8,"resumeToken":"{token}""#));
+    assert_eq!(st.str_of("kind"), Some("session.state"), "{st:?}");
+    assert_eq!(st.get("ops").as_arr().map(|a| a.len()), Some(0), "no tail counted in the old history: {st:?}");
+    let snap = jparse(&back.wait(|t| t.contains(r#""kind":"snapshot.state""#), "the whole mission"));
+    assert!(snap.get("restore").as_bool() == Some(true) && json::stringify(&snap).contains("arc_3"), "{snap:?}");
+}
+
+#[test]
+fn a_replace_on_another_terrain_moves_the_session_and_leaves_its_members_where_they_are() {
+    let srv = start("imp-world", &[], &[("EEM_ADMIN_TOKEN", TOK)]);
+    let p = srv.port;
+    let (mut h, sid, code) = create(p, "wld_s1", "Altis", Some("198.51.100.40"));
+    h.send(&create_op(&sid, "old_1", 1));
+    h.wait(|t| t.contains("op.ack"), "ack");
+    let (mut m, _) = join(p, &code, "cli_m", "Altis", "");
+    let (mut b, _) = join(p, &code, "cli_b", "Altis", "");
+    b.send(&format!(r#"{{"v":1,"kind":"branch.create","sessionId":"{sid}","name":"side"}}"#));
+    b.send(&format!(r#"{{"v":1,"kind":"branch.switch","sessionId":"{sid}","name":"side"}}"#));
+    b.wait(|t| t.contains(r#""switched":true"#), "on the branch");
+
+    // Without the flag, today's refusal; with it, still only the host's or an admin's to say.
+    let file = archive("arc", 2, "Stratis", false);
+    let ins = upload(&mut h, &file, 1 << 17, "");
+    assert_eq!(ins.get("ok").as_bool(), Some(true), "{ins:?}");
+    let r = commit(&mut h, r#","mode":"replace","replace":true"#);
+    assert_eq!(r.str_of("error"), Some("world-mismatch"), "{r:?}");
+    let r = commit(&mut h, r#","mode":"replace","replace":true,"changeWorld":"yes""#);
+    assert_eq!(r.str_of("error"), Some("world-mismatch"), "only true is a yes: {r:?}");
+    for role in ["editor", "viewer", "moderator"] {
+        h.send(&format!(r#"{{"v":1,"kind":"lobby.role","sessionId":"{sid}","clientId":"cli_m","role":"{role}"}}"#));
+        std::thread::sleep(std::time::Duration::from_millis(3100)); // one upload start per 3 s
+        let ins = upload(&mut m, &file, 1 << 17, "");
+        assert_eq!(ins.get("ok").as_bool(), Some(true), "{ins:?}");
+        let r = commit(&mut m, r#","mode":"replace","replace":true,"changeWorld":true"#);
+        assert_eq!(r.str_of("error"), Some("forbidden"), "{role}: {r:?}");
+    }
+
+    let r = commit(&mut h, r#","mode":"replace","replace":true,"changeWorld":true"#);
+    assert_eq!(r.get("ok").as_bool(), Some(true), "{r:?}");
+    assert_eq!(r.get("worldChanged").as_bool(), Some(true), "{r:?}");
+    assert_eq!(r.str_of("world"), Some("Stratis"));
+    assert_eq!(r.get("membersBehind").as_f64(), Some(3.0), "the host as well: its Eden is on Altis: {r:?}");
+
+    // A member on main is asked, with no `by` a 0.7.0 game could take for itself, and gets none
+    // of the other terrain's content.
+    let got = frames(&mut m, &sid, 200);
+    let f = of_kind(&got, "mission.replaced");
+    assert_eq!(f.len(), 1, "{got:?}");
+    assert_eq!((f[0].str_of("world"), f[0].get("worldChanged").as_bool(), f[0].str_of("by")), (Some("Stratis"), Some(true), Some("")), "{f:?}");
+    assert_eq!((f[0].str_of("reason"), f[0].get("detached").as_bool()), (Some("import"), Some(true)));
+    assert!(of_kind(&got, "snapshot.state").is_empty() && of_kind(&got, "resync.required").is_empty() && of_kind(&got, "op.broadcast").is_empty(), "{got:?}");
+    // Its next edit is refused rather than put on a terrain it was not made for.
+    m.send(&opj(&sid, "cli_m", "op_late", "late_1", "entity.create", r#"{"kind":"Object","class":"Land_CamoBox","position":[1,0,0],"rotation":[0,0,0]}"#));
+    let rej = m.wait(|t| t.contains("op.rejected"), "a refusal");
+    assert!(rej.contains("detached"), "{rej}");
+
+    // Someone on a branch: `world` is their own terrain, so a 0.7.0 game does not move by itself.
+    let got = frames(&mut b, &sid, 0);
+    let f = of_kind(&got, "mission.replaced");
+    assert_eq!(f.len(), 1, "{got:?}");
+    assert_eq!((f[0].str_of("branch"), f[0].str_of("world"), f[0].str_of("movedTo")), (Some("side"), Some("Altis"), Some("Stratis")), "{f:?}");
+    assert_eq!((f[0].get("worldChanged").as_bool(), f[0].get("branchKept").as_bool()), (Some(false), Some(false)), "{f:?}");
+    assert!(of_kind(&got, "snapshot.state").is_empty() && of_kind(&got, "resync.required").is_empty(), "{got:?}");
+
+    // The session is there now: from its new terrain anyone comes in as usual, from the old one not.
+    let (_, st) = join(p, &code, "cli_new", "Stratis", "");
+    assert!(json::stringify(&st).contains("arc_2"), "{st:?}");
+    let (_, st) = join(p, &code, "cli_old", "Altis", "");
+    assert_eq!(st.str_of("code"), Some("world-mismatch"), "{st:?}");
+    // The old content, its branch included, waits in the trash.
+    let trash: Vec<_> = std::fs::read_dir(srv.dirs[0].join("trash")).expect("a trash folder").flatten().collect();
+    assert_eq!(trash.len(), 1);
+}
+
+#[test]
+fn a_file_without_a_terrain_keeps_the_sessions() {
+    let srv = start("imp-noworld", &[], &[("EEM_ADMIN_TOKEN", TOK)]);
+    let p = srv.port;
+    let (mut h, _, code) = create(p, "now_s1", "Altis", None);
+    h.send(&create_op("now_s1", "old_1", 1));
+    h.wait(|t| t.contains("op.ack"), "ack");
+    let (st, raw) = http(p, "POST", "/admin/api/import", ADM, &format!(r#"{{"archive":{},"sessionId":"now_s1","replace":true}}"#, archive("arc", 2, "", false)));
+    assert_eq!(st, 200, "{raw}");
+    let (_, st) = join(p, &code, "cli_x", "Stratis", "");
+    assert_eq!(st.str_of("code"), Some("world-mismatch"), "still an Altis session: {st:?}");
+    // The console's way to another terrain takes the same confirmation.
+    let body = |more: &str| format!(r#"{{"archive":{},"sessionId":"now_s1","replace":true{more}}}"#, archive("arc", 2, "Stratis", false));
+    let (st, raw) = http(p, "POST", "/admin/api/import", ADM, &body(""));
+    assert!(st == 409 && raw.contains("world-mismatch"), "{raw}");
+    let (st, raw) = http(p, "POST", "/admin/api/import", ADM, &body(r#","changeWorld":true"#));
+    assert!(st == 200 && raw.contains(r#""world":"Stratis""#), "{raw}");
+}

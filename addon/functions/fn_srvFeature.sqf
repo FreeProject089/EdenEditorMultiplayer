@@ -4,7 +4,8 @@
     // A list remembered for another address does not count: connecting elsewhere must not inherit it.
     // The names this addon waits for (docs/dev/protocol.md): "consolePass" (console.pass, the
     // Manage in the console card) and "identity" (idToken on session.join, fn_idSecret). A server
-    // that does not announce one gets nothing new from this game, not even a question.
+    // that does not announce one gets nothing new from this game, not even a question. One exception:
+    // the first join to an address never met asks for an identity secret (fn_idSecret).
     params [["_f", "", [""]]];
     if (_f == "") exitWith { false };
     private _url = uiNamespace getVariable ["EEM_connUrl", ""];

@@ -23,6 +23,7 @@
     private _i = createHashMapFromArray [["role", _role], ["world", _world], ["autoEden", true], ["title", ""], ["visibility", _vis], ["maxPlayers", 8], ["password", _pw]];
     if (_sid != "") then { _i set ["sessionId", _sid]; };
     if (_code != "") then { _i set ["code", _code]; };
+    _url = [_url] call EEM_fnc_urlNormal;
     if ((_url isEqualType "") && {[_url] call EEM_fnc_urlValid}) then { _i set ["serverUrl", _url]; };
     // EEM_intentRead stops init3DEN from reading the (already consumed) file over this intent.
     uiNamespace setVariable ["EEM_intentRead", true];

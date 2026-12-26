@@ -119,16 +119,20 @@ fn ping_answered_during_a_big_object_get() {
         }
     });
     std::thread::sleep(std::time::Duration::from_millis(100));
-    let mut worst = std::time::Duration::ZERO;
+    let mut waits = Vec::new();
     for _ in 0..8 {
         let t0 = std::time::Instant::now();
         b.send(r#"{"v":1,"kind":"ping"}"#);
         b.wait(|t| t.contains(r#""kind":"pong""#), "pong");
-        worst = worst.max(t0.elapsed());
+        waits.push(t0.elapsed());
         std::thread::sleep(std::time::Duration::from_millis(30));
     }
     puller.join().unwrap();
-    assert!(worst < std::time::Duration::from_millis(400), "B waited {worst:?} for a pong");
+    // A server that holds its lock during the download makes every ping slow; a busy build machine
+    // makes one of them slow. The median tells the two apart, the last one only has a loose bound.
+    waits.sort();
+    assert!(waits[4] < std::time::Duration::from_millis(400), "B usually waited {:?} for a pong", waits[4]);
+    assert!(waits[7] < std::time::Duration::from_secs(3), "B once waited {:?} for a pong", waits[7]);
 }
 
 /// The code verdict object.get caches for a blob follows the file tables: a blob first named
@@ -360,4 +364,31 @@ fn only_the_host_and_admins_replicas_carry_the_list_and_the_bans() {
     let (_, raw) = http(p, "POST", "/admin/api/session/settings", ADM, &format!(r#"{{"sessionId":"{sid}","settings":{{"locked":false}}}}"#));
     assert!(body_of(&raw).contains(r#""ok":true"#), "{raw}");
     assert_eq!(stranger("cli_x2").str_of("code"), Some("not-listed"), "the copy's list is on, and empty");
+}
+
+/// Automatic checkpoints are asked for every 100 ops and made once per gap. Inside the gap nothing is
+/// written: a tree of the whole mission used to be stored each time and then left unused.
+#[test]
+fn an_automatic_checkpoint_inside_the_gap_writes_nothing() {
+    let data = tmp_dir("prj-gap-data");
+    let srv = start_in(data.clone(), "prj-gap", &[], &[]);
+    let sid = "prj_gap";
+    let mut a = Ws::join(srv.port, sid, "cli_g");
+    let mut ops = |from: usize, to: usize| {
+        for i in from..to {
+            a.send(&opj(sid, "cli_g", &format!("op_{i}"), &format!("e{i}"), "entity.create", r#"{"kind":"Object","class":"B_Soldier_F","position":[1,2,3]}"#));
+        }
+        a.wait(|t| t.contains(&format!("op_{}", to - 1)), "the last op's answer");
+    };
+    let objects = || {
+        fn count(d: &std::path::Path) -> usize {
+            std::fs::read_dir(d).map(|r| r.flatten().map(|e| if e.path().is_dir() { count(&e.path()) } else { 1 }).sum()).unwrap_or(0)
+        }
+        count(&project_dir(&data, sid).join("objects"))
+    };
+    ops(0, 100);
+    let first = objects();
+    assert!(first > 0, "the first automatic checkpoint stores its tree");
+    ops(100, 600);
+    assert_eq!(objects(), first, "five more were due inside the gap");
 }

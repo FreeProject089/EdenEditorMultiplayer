@@ -1,7 +1,7 @@
 {
   "id": "deformer",
   "name": "Deformer",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "authors": ["EEM contributors"],
   "target": "GF_Deformer",
   "workshopId": "2822758266",
@@ -17,5 +17,5 @@
   "read": [
     { "pbo": "GF_Deformer.pbo", "file": "config.bin (Cfg3DEN Mission GF_deformMission), functions/fn_deformSet.sqf, functions/fn_deformFunc.sqf (compressMap, uncompressMap)", "version": "Workshop copy of 2026-08-19" }
   ],
-  "reviewed": ["EEM_addon_deformer_fnc_export", "EEM_addon_deformer_fnc_import", "EEM_addon_deformer_fnc_objects", "GF_fnc_deformSet"]
+  "reviewed": ["EEM_addon_deformer_fnc_export", "EEM_addon_deformer_fnc_import", "EEM_addon_deformer_fnc_objects"]
 }

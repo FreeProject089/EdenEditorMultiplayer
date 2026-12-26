@@ -94,6 +94,104 @@ fn real_server_start_admin_ticket_stop() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A WebSocket client of a few lines: short text frames, masked with zeroes.
+struct Ws(std::net::TcpStream);
+impl Ws {
+    fn open(port: u16) -> Ws {
+        use std::io::{Read, Write};
+        let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        write!(s, "GET / HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n").unwrap();
+        let (mut head, mut b) = (Vec::new(), [0u8; 1]);
+        while !head.ends_with(b"\r\n\r\n") {
+            s.read_exact(&mut b).unwrap();
+            head.push(b[0]);
+        }
+        Ws(s)
+    }
+    fn send(&mut self, text: &str) {
+        use std::io::Write;
+        assert!((126..65536).contains(&text.len()) || text.len() < 126);
+        let mut f = vec![0x81u8];
+        if text.len() < 126 {
+            f.push(0x80 | text.len() as u8);
+        } else {
+            f.push(0x80 | 126);
+            f.extend_from_slice(&(text.len() as u16).to_be_bytes());
+        }
+        f.extend_from_slice(&[0; 4]);
+        f.extend_from_slice(text.as_bytes());
+        self.0.write_all(&f).unwrap();
+    }
+    fn wait(&mut self, kind: &str) -> Value {
+        use std::io::Read;
+        loop {
+            let mut h = [0u8; 2];
+            self.0.read_exact(&mut h).unwrap_or_else(|e| panic!("no {kind}: {e}"));
+            let mut n = (h[1] & 0x7f) as usize;
+            if n >= 126 {
+                let mut x = vec![0u8; if n == 126 { 2 } else { 8 }];
+                self.0.read_exact(&mut x).unwrap();
+                n = x.iter().fold(0, |a, b| a << 8 | *b as usize);
+            }
+            let mut body = vec![0u8; n];
+            self.0.read_exact(&mut body).unwrap();
+            let v = eem_common::json::parse(&String::from_utf8_lossy(&body)).unwrap_or(Value::Null);
+            if v.str_of("kind") == Some(kind) {
+                return v;
+            }
+            assert_ne!(v.str_of("kind"), Some("error"), "{}", String::from_utf8_lossy(&body));
+        }
+    }
+}
+
+/// The address of a tunnel (or a forwarded port) reaches the server the app runs: a member's question
+/// about their seat (`seat.prove`) is answered for that address, and no more once it is taken back.
+#[test]
+fn a_tunnel_address_is_told_to_the_server_and_taken_back() {
+    use eem_common::crypto::{hex, hmac_sha256, sha256_hex};
+    let bin = server_bin();
+    if !bin.is_file() {
+        eprintln!("skipped: {} not built", bin.display());
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("eem-native-address-{}", eem_app::core::sys::random_hex(4)));
+    let _home = HOME.lock().unwrap_or_else(|e| e.into_inner());
+    std::env::set_var("EEM_HOME", dir.join("home"));
+    let mut lan = server::Lan::new(hosting::Store::new(dir.join("la")), dir.join("data"));
+    assert!(!lan.tell_address("tunnel", "wss://a-b.trycloudflare.com"), "no server, nobody told");
+    let port = os_port();
+    lan.start(port, Some(&bin), Duration::from_secs(15)).expect("starts");
+
+    let mut ws = Ws::open(port);
+    ws.send(r#"{"v":1,"kind":"session.create","sessionId":"sess_addr","clientId":"cli_ann","name":"Ann","eemVersion":"0.7.1"}"#);
+    let token = ws.wait("session.created").str_of("resumeToken").unwrap().to_string();
+    let nonce = "ab".repeat(32);
+    let url = "wss://a-b.trycloudflare.com";
+    let proven = |ws: &mut Ws, url: &str| {
+        ws.send(&format!(r#"{{"v":1,"kind":"seat.prove","sessionId":"sess_addr","clientId":"cli_ann","url":"{url}","nonce":"{nonce}"}}"#));
+        let a = ws.wait("seat.proof");
+        let mut m = String::from("eem-seat-proof-v1\n");
+        for f in [url, "sess_addr", "cli_ann", &nonce, a.str_of("serverNonce").unwrap()] {
+            m.push_str(&format!("{}:{}\n", f.len(), f));
+        }
+        let key = sha256_hex(format!("eem-seat-proof::{token}").as_bytes());
+        hex(&hmac_sha256(key.as_bytes(), m.as_bytes())) == a.str_of("proof").unwrap()
+    };
+    assert!(!proven(&mut ws, url), "nobody said this address is ours yet");
+    assert!(lan.tell_address("tunnel", url));
+    assert!(proven(&mut ws, url));
+    // The address of Settings goes beside the tunnel's, not in its place.
+    assert!(lan.tell_address("public", "http://203.0.113.7:8090/"));
+    assert!(proven(&mut ws, url) && proven(&mut ws, "ws://203.0.113.7:8090"));
+    assert!(lan.tell_address("tunnel", ""));
+    assert!(!proven(&mut ws, url) && proven(&mut ws, "ws://203.0.113.7:8090"));
+
+    lan.stop();
+    std::env::remove_var("EEM_HOME");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// The version the app shows is the one version.json gives the launcher, so a release bump reaches it.
 #[test]
 fn shown_version_comes_from_version_json() {
@@ -229,7 +327,7 @@ fn a_full_session_round_trips_through_export_import_and_replace() {
     }
 
     // As a new session through the open route, host seat reserved for the app, private as chosen.
-    let (imp, seat, public) = admin_view::send_import(&conn, &features, true, &file, sf::Mode::New, false, "Hanna", None).expect("imported");
+    let (imp, seat, public) = admin_view::send_import(&conn, &features, true, &file, sf::Mode::New, false, "Hanna", None, false).expect("imported");
     assert!(!public && !imp.replaced);
     assert_ne!(imp.session_id, "harbor_src");
     assert_eq!(imp.host, "reserved");
@@ -289,7 +387,7 @@ fn a_full_session_round_trips_through_export_import_and_replace() {
     // content in the trash.
     let other = dir.join("Other.json");
     std::fs::write(&other, archive("harbor_src", "Harbor v2", 2)).unwrap();
-    let (rep, _, _) = admin_view::send_import(&conn, &features, true, &other, sf::Mode::Replace, true, "Hanna", None).expect("replaced");
+    let (rep, _, _) = admin_view::send_import(&conn, &features, true, &other, sf::Mode::Replace, true, "Hanna", None, false).expect("replaced");
     assert!(rep.replaced, "{rep:?}");
     assert_eq!(rep.session_id, "harbor_src");
     let prev = rep.previous.clone().expect("where the old content went");
@@ -304,12 +402,12 @@ fn a_full_session_round_trips_through_export_import_and_replace() {
     let open = admin::Conn { base: base.clone(), auth: admin::Auth::Code(imp.code.clone()) };
     let mine = dir.join("Mine.json");
     std::fs::write(&mine, archive(&imp.session_id, "Mine", 2)).unwrap();
-    let (r2, _, _) = admin_view::send_import(&open, &features, false, &mine, sf::Mode::Replace, false, "Hanna", Some(seat.clone())).expect("the seat replaces");
+    let (r2, _, _) = admin_view::send_import(&open, &features, false, &mine, sf::Mode::Replace, false, "Hanna", Some(seat.clone()), false).expect("the seat replaces");
     assert!(r2.replaced && r2.previous.is_some());
     // A seat that is not the host's: the server says the session is not there, in plain words.
     let mut wrong = seat.clone();
     wrong.resume_token = "0".repeat(64);
-    let e = admin_view::send_import(&open, &features, false, &mine, sf::Mode::Replace, false, "Hanna", Some(wrong)).unwrap_err();
+    let e = admin_view::send_import(&open, &features, false, &mine, sf::Mode::Replace, false, "Hanna", Some(wrong), false).unwrap_err();
     assert_eq!(e.code, "unknown-session");
     assert_eq!(admin_view::import_err_text(0, &e), eem_app::ui::tr::t(0, "app.import.err.unknown"));
     // Not a session file: refused before anything is sent.

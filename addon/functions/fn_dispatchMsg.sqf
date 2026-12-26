@@ -82,9 +82,7 @@
                         missionNamespace setVariable ["EEM_joined", false];
                         missionNamespace setVariable ["EEM_sessionId", _sid];
                         private _jm = [_sid, _cd, "", missionNamespace getVariable ["EEM_lastApplied", 0]] call EEM_fnc_joinMsg;
-                        [_jm, _sid] call EEM_fnc_identityAttach;
-                        private _body = [_jm] call EEM_fnc_msgToJson;
-                        ["EEM", "send", [_body]] call EEM_fnc_extCall;
+                        [_jm, _sid] call EEM_fnc_joinSend;
                         missionNamespace setVariable ["EEM_listening", false];
                         ["info", "net", "join request", ["sid", _sid, "then", "joining"]] call EEM_fnc_log;
                     } else {
@@ -280,10 +278,19 @@
             private _c = _df getOrDefault ["counts", createHashMap];
             ["info", "snapshot", "diff", ["from", _m getOrDefault ["from", 0], "to", _m getOrDefault ["to", 0], "created", _c getOrDefault ["created", 0], "deleted", _c getOrDefault ["deleted", 0], "modified", _c getOrDefault ["modified", 0]]] call EEM_fnc_log;
         };
+        // A shared restore is in (its ops were sent before this frame): dock and chat say so
+        // (fn_dockTap). fn_syncWatch verifies as soon as those ops are applied here.
+        case "snapshot.restored": {
+            ["info", "snapshot", "restored", ["rev", _m getOrDefault ["revision", -1], "ops", _m getOrDefault ["applied", 0], "head", _m getOrDefault ["head", -1], "verified", _m getOrDefault ["verified", "?"]]] call EEM_fnc_log;
+            missionNamespace setVariable ["EEM_syncVerifyAt", -1000];
+        };
         case "revert.done": {
             systemChat (["msg.reverted", _m getOrDefault ["to", 0], _m getOrDefault ["applied", 0]] call EEM_fnc_tr);
         };
         case "error": {
+            // A server that does not answer the question about this seat: the join leaves without the
+            // token, and the refusal is nobody's error.
+            if (["refused", _m] call EEM_fnc_seatProof) exitWith { ["info", "net", "seat question refused", ["err", _m getOrDefault ["code", "?"], "then", "joined as before"]] call EEM_fnc_log; };
             ["refuse", _m getOrDefault ["code", "?"]] call EEM_fnc_diagCount;
             ["warn", "server", "refused", ["err", _m getOrDefault ["code", "?"], "detail", _m getOrDefault ["detail", ""]]] call EEM_fnc_log;
             // An edit refused for the member's role is not shared (unsynced record, fn_unsyncedRemote).
@@ -299,6 +306,8 @@
             if ((_m getOrDefault ["code", ""]) isEqualTo "storage-full") then { ["storage-full", "error"] call EEM_fnc_serverLimit; };
             // A link walk refused (one per second per client): the heal stops, the next verify retries.
             if ((_m getOrDefault ["code", ""]) isEqualTo "heal-rate-limited") then { ["refused"] call EEM_fnc_healLinks; };
+            // A reload the server puts off (fold budget, 0.7.1): asked again, or the mission stays old.
+            if (((_m getOrDefault ["code", ""]) isEqualTo "rate-limited") && {((_m getOrDefault ["detail", ""]) find "snapshot.request") == 0}) then { ["refused"] call EEM_fnc_requestSnapshot; };
             // A restore that would empty or halve the mission waits for an explicit yes.
             if ((_m getOrDefault ["code", ""]) isEqualTo "restore-shrinks") then { [_m] call EEM_fnc_restoreConfirm; };
             // The branch this client remembers (preview, rejoin after the server or tunnel
@@ -342,6 +351,8 @@
         // 0.7.0: the identity secret (sent once, after a join that asked) and the console pass.
         // Neither is ever logged: both handlers log through fn_log, which omits them.
         case "identity.state": { ["store", _m] call EEM_fnc_idSecret; };
+        // Whether this server knows this game's seat, asked before the resume token (fn_seatProof).
+        case "seat.proof": { ["answer", _m] call EEM_fnc_seatProof; };
         // Who may come in (host and admins): the session's list, and an invite made for them (fn_allow).
         case "allow.state": { ["state", _m] call EEM_fnc_allow; };
         case "allow.invite": { ["invite", _m] call EEM_fnc_allow; };

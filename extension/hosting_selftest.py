@@ -48,13 +48,20 @@ int main(int argc, char **argv, char **envp) {
     }
     for (i = 1; i + 1 < argc; i++) if (strcmp(argv[i], "--port") == 0) port = atoi(argv[i + 1]);
     {                                                          /* fake eem-server: 200 to everything */
-        WSADATA w; SOCKET s, c; struct sockaddr_in a; char b[512];
+        WSADATA w; SOCKET s, c; struct sockaddr_in a; char b[4096];
         const char *r = "HTTP/1.0 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok";
         WSAStartup(MAKEWORD(2, 2), &w);
         s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
         memset(&a, 0, sizeof(a)); a.sin_family = AF_INET; a.sin_port = htons((u_short)port); a.sin_addr.s_addr = htonl(INADDR_ANY);
         if (bind(s, (struct sockaddr *)&a, sizeof(a)) != 0 || listen(s, 16) != 0) return 3;
-        for (;;) { c = accept(s, NULL, NULL); if (c == INVALID_SOCKET) continue; recv(c, b, sizeof(b), 0); send(c, r, (int)strlen(r), 0); closesocket(c); }
+        for (;;) { c = accept(s, NULL, NULL); if (c == INVALID_SOCKET) continue; i = recv(c, b, sizeof(b) - 1, 0); b[i > 0 ? i : 0] = 0;
+            if (strncmp(b, "POST ", 5) == 0 && getenv("EEM_FAKE_POSTS")) {   /* what it is told: path, owner's key or not, body */
+                char *e = strstr(b, "\r\n\r\n"); FILE *f;
+                if (e && !e[4]) { i = recv(c, e + 4, (int)(sizeof(b) - 1 - (e + 4 - b)), 0); e[4 + (i > 0 ? i : 0)] = 0; }
+                f = fopen(getenv("EEM_FAKE_POSTS"), "a");
+                if (f) { fprintf(f, "%.*s %s %s\n", (int)strcspn(b + 5, " "), b + 5, strstr(b, "x-eem-admin: ") ? "key" : "nokey", e ? e + 4 : ""); fclose(f); }
+            }
+            send(c, r, (int)strlen(r), 0); closesocket(c); }
     }
 }
 '''
@@ -347,7 +354,14 @@ try:
         while not bindable(p0 + 1): p0 = free_port()
         foreign = socket.socket(); foreign.bind(('127.0.0.1', p0)); foreign.listen(4)   # accepts, never answers HTTP
         expect = next(p for p in range(p0 + 1, p0 + 11) if bindable(p))
+        posts = os.path.join(tmp, 'posts.txt')
+        setenv('EEM_FAKE_POSTS', posts)
         r = call('server.start', str(p0))
+        setenv('EEM_FAKE_POSTS', None)
+        def told(n):   # what the server was told of its tunnel, once it was told n times
+            t = time.time()
+            while time.time() - t < 5 and (not os.path.exists(posts) or open(posts).read().count('\n') < n): time.sleep(0.05)
+            return [l.split(' ', 2) for l in (open(posts).read().splitlines() if os.path.exists(posts) else [])]
         check('foreign process on the port: the next free port is used and returned', r.startswith('starting|%d|' % expect), r)
         h = hfile_when(lambda h: h['owner'] == 'game')
         check('hosting.json: owner game = this pid, the real port, starting', h['owner'] == 'game' and h['pid'] == os.getpid() and h['server']['port'] == expect and h['server']['state'] == 'starting', h)
@@ -402,6 +416,8 @@ try:
             if st.startswith('up|'): break
             time.sleep(0.25)
         check('tunnel.status up with the wss url', st == 'up|wss://fake-quick-tunnel.trycloudflare.com|game|', st)
+        check('the server is told the tunnel is its address, with the owner key',
+              [(a, k, json.loads(b)) for a, k, b in told(1)] == [('/admin/api/address', 'key', {'slot': 'tunnel', 'url': 'wss://fake-quick-tunnel.trycloudflare.com'})], told(1))
         check('invite: tunnel first', call('hosting.invite').split('|')[0] == 'wss://fake-quick-tunnel.trycloudflare.com', call('hosting.invite'))
         check('hosting.json tunnel up', hfile_when(lambda h: h['tunnel']['state'] == 'up')['tunnel'] == {'state': 'up', 'url': 'wss://fake-quick-tunnel.trycloudflare.com', 'error': ''}, json.load(open(HFILE))['tunnel'])
         check('tunnel.start again: already', call('tunnel.start') == 'already|wss://fake-quick-tunnel.trycloudflare.com', '')
@@ -413,6 +429,7 @@ try:
         # 100 ms: what is checked is that it does not wait for the lock (1.57 s measured when it did); the
         # cloudflared teardown itself (TerminateProcess, then waiting for the exit) is a few ms, more on a busy PC.
         check('tunnel.stop with the lock held: does not wait for the lock', r == 'stopped' and ms < 100, '%s %.1f ms' % (r, ms))
+        check('told again when the tunnel was already up (the server may be a new one), and that it is not any more once stopped', [json.loads(b)['url'] for _, _, b in told(3)] == ['wss://fake-quick-tunnel.trycloudflare.com'] * 2 + [''], told(3))
         check('tunnel.status after stop', call('tunnel.status') == 'stopped|||', call('tunnel.status'))
         release()
         check('hosting.json tunnel stopped once the lock is free', hfile_when(lambda h: h['tunnel']['state'] == 'stopped')['tunnel']['state'] == 'stopped', json.load(open(HFILE))['tunnel'])

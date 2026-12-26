@@ -1,0 +1,19 @@
+[h1]0.7.1[/h1]
+Des réparations tirées des premières soirées en 0.7.0, et des corrections de sécurité. Mettez tout le monde à jour en même temps : le mod, l'appli et le serveur.
+
+[list]
+[*]Une seule adresse de serveur partout : la liste publique, rejoindre, créer et inviter utilisent le serveur où vous êtes. Un serveur lancé par l'appli est trouvé quel que soit son port
+[*]Importer une session sur le terrain déjà ouvert ouvre bien la session importée, et les fichiers refusés à cause d'une branche supprimée sont acceptés
+[*]Remplacer cette session accepte un fichier sur un autre terrain : chacun choisit de suivre ou de rester, et ceux qui sont dans une branche continuent leur travail
+[*]Les éditeurs peuvent restaurer une version. L'hôte et les admins de la session peuvent le couper
+[*]Deformer : les objets restent posés au sol après une restauration ou un changement de terrain distant
+[*]Les groupes, points de passage et liens supprimés reviennent avec une restauration ou une fusion
+[*]Les sessions de plus de 4 Mo peuvent être rejointes, et restaurer une grosse mission ne déconnecte plus tout le monde
+[*]Les bannissements se lèvent depuis la console, l'appli et le panneau, et ne touchent plus ceux qui partagent la même adresse internet
+[*]Revenir par un nouveau tunnel vous rend votre place, et les copies de sécurité gardent les groupes, les points de passage et les liens
+[*]Erreur 1450 en hébergeant depuis Eden : le jeu réessaie, et le message dit de couper BattlEye
+[*]Sécurité : changer de serveur pouvait envoyer une demande de connexion, mot de passe compris, au mauvais serveur. Corrigé, avec d'autres failles de l'extension du jeu et du serveur
+[*]Un problème ? Envoyez le zip du rapport sur Discord, puis dans la discussion des bugs, sinon sur GitHub
+[/list]
+
+Notes complètes : https://edeneditor-multiplayer.netlify.app/docs/fr/releases/v0.7.1/

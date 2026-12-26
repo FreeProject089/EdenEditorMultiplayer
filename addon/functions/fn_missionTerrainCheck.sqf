@@ -33,8 +33,7 @@
     private _m = [_sid, "", "", 0] call EEM_fnc_joinMsg;
     _m set ["detached", true];
     _m set ["reqId", (call EEM_fnc_actReqId)];
-    [_m, _sid] call EEM_fnc_identityAttach;
-    ["EEM", "send", [([_m] call EEM_fnc_msgToJson)]] call EEM_fnc_extCall;
+    [_m, _sid] call EEM_fnc_joinSend;
     diag_log text format ["[EEM] terrainCheck: Eden moved from %1 to %2 during session %3: rejoined detached, Sync mission is offered", _sw, worldName, _sid];
     [(["msg.terrainLeft", _sw, worldName] call EEM_fnc_tr), 1] call EEM_fnc_menuSay;
     true

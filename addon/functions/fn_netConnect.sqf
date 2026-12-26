@@ -8,6 +8,7 @@
         _keep = [] call EEM_fnc_previewExtState;
         if (!(_keep in ["up", "down"])) then { _keep = ""; };
     };
+    ["drop", "a new connection"] call EEM_fnc_seatProof;
     // Never connect as "default" and never without a clientId: see fn_connectArgs.
     private _ca = [_sessionId, _clientId] call EEM_fnc_connectArgs;
     _sessionId = _ca select 0;
@@ -35,7 +36,10 @@
     missionNamespace setVariable ["EEM_wsErr", ""];
     private _res = ["ok", 0, 0];
     if (_keep == "") then {
-        _res = "EEM" callExtension ["connect", [_url, _sessionId, _clientId, _name]];
+        // "hold": the join waits for the server's proof (fn_joinSend, below), so the extension must not
+        // send one of its own meanwhile.
+        private _first = ["", "hold"] select (["will", _sessionId] call EEM_fnc_seatProof);
+        _res = "EEM" callExtension ["connect", [_url, _sessionId, _clientId, _name, _first]];
     } else {
         ["info", "transport", "kept", ["socket", _keep, "sid", _sessionId]] call EEM_fnc_log;
     };
@@ -89,9 +93,8 @@
         ["info", "transport", "listening", ["cid", _clientId, "then", "waiting for a join.request"]] call EEM_fnc_log;
     } else {
         missionNamespace setVariable ["EEM_listening", false];
-        // identityAttach adds the colour and, on a reconnect, the resume token: the server
-        // refuses a known clientId without it.
+        // joinSend adds the colour and, on a reconnect, the resume token: the server refuses a
+        // known clientId without it.
         private _jm = [_sessionId, "", "", (missionNamespace getVariable ["EEM_lastApplied", 0])] call EEM_fnc_joinMsg;
-        [_jm, _sessionId] call EEM_fnc_identityAttach;
-        ["EEM", "send", [([_jm] call EEM_fnc_msgToJson)]] call EEM_fnc_extCall;
+        [_jm, _sessionId] call EEM_fnc_joinSend;
     };

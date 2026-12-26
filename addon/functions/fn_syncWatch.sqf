@@ -38,6 +38,7 @@
     // Settled only: nothing queued, applied, rebuilt, captured or healing right now.
     if ((count (missionNamespace getVariable ["EEM_inbox", []])) > 0) exitWith { false };
     if ((count (missionNamespace getVariable ["EEM_resyncQueue", []])) > 0) exitWith { false };
+    if ((count (missionNamespace getVariable ["EEM_regroundQueue", []])) > 0) exitWith { false };
     if (call EEM_fnc_applyBusy) exitWith { false };
     if (missionNamespace getVariable ["EEM_rebaselinePending", false]) exitWith { false };
     if ((missionNamespace getVariable ["EEM_captureTimer", -1]) >= 0) exitWith { false };

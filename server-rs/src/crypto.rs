@@ -172,7 +172,6 @@ pub fn sha256_hex(d: &[u8]) -> String {
     hex(&sha256(d))
 }
 
-#[cfg(test)]
 pub fn hmac_sha256(key: &[u8], msg: &[u8]) -> [u8; 32] {
     let mut k = [0u8; 64];
     if key.len() > 64 {

@@ -866,6 +866,10 @@ fn serve_ws(mut stream: TcpStream, shared: Shared, head: Head, _path: String, qu
     // What the per-address connection cap counts: an IPv6 /64 is one address there.
     let cap_key = crate::limits::addr_bucket(&addr);
     let local = really_local(&remote, &hv);
+    let direct_url = match (stream.peer_addr(), stream.local_addr()) {
+        (Ok(r), Ok(l)) => crate::seat::direct_url(r.ip(), l, &hv),
+        _ => None,
+    };
     let out = Arc::new(Outbox::default());
     let pid;
     let pool;
@@ -896,6 +900,7 @@ fn serve_ws(mut stream: TcpStream, shared: Shared, head: Head, _path: String, qu
         p.slow_bytes = core.o.slow_socket_bytes;
         p.addr = addr.clone();
         p.local = local;
+        p.direct_url = direct_url;
         p.bucket = Some(TokenBucket::new(core.o.msg_per_sec, core.o.msg_burst));
         p.byte_bucket = Some(TokenBucket::new(core.o.bytes_per_sec, core.o.bytes_burst));
         core.peers.insert(pid, p);
@@ -1425,6 +1430,7 @@ pub(crate) mod tests {
             token_files: vec![],
             admin_key_source: "none",
             allowed_hosts: vec![],
+            public_urls: vec![],
             commit_min_gap_ms: 2000.0,
             checkpoint_gap_ms: 120000.0,
             checkpoint_every_ops: 100,
@@ -1435,7 +1441,7 @@ pub(crate) mod tests {
     }
 
     /// A websocket peer whose frames stay queued (no socket attached).
-    fn test_peer(core: &mut Core) -> (u64, Arc<Outbox>) {
+    pub fn test_peer(core: &mut Core) -> (u64, Arc<Outbox>) {
         let out = Arc::new(Outbox::default());
         let pid = core.next_peer_id;
         core.next_peer_id += 1;
@@ -1446,7 +1452,7 @@ pub(crate) mod tests {
         (pid, out)
     }
 
-    fn kinds(out: &Outbox) -> Vec<String> {
+    pub fn frames(out: &Outbox) -> Vec<crate::json::Value> {
         out.take_frames()
             .iter()
             .filter_map(|f| {
@@ -1455,13 +1461,16 @@ pub(crate) mod tests {
                     127 => (u64::from_be_bytes(f[2..10].try_into().unwrap()) as usize, 10),
                     n => (n as usize, 2),
                 };
-                let v = crate::json::parse(std::str::from_utf8(&f[off..off + len]).ok()?).ok()?;
-                v.get("kind").as_str().map(String::from)
+                crate::json::parse(std::str::from_utf8(&f[off..off + len]).ok()?).ok()
             })
             .collect()
     }
 
-    fn msg(core: &mut Core, pid: u64, text: &str) {
+    fn kinds(out: &Outbox) -> Vec<String> {
+        frames(out).iter().filter_map(|v| v.str_of("kind").map(String::from)).collect()
+    }
+
+    pub fn msg(core: &mut Core, pid: u64, text: &str) {
         core.handle_message_guarded(pid, crate::json::parse(text).unwrap());
     }
 
@@ -1534,5 +1543,20 @@ pub(crate) mod tests {
         }
         let h = parse_head(b"POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\nContent-Length: 5").unwrap();
         assert_eq!(hget(&h.headers, "content-length"), Some("5"));
+    }
+
+    /// One merge that takes the whole folding budget (a slow PC) must not have its author's next
+    /// request refused; the same cost asked for in a loop is.
+    #[test]
+    fn one_costly_request_does_not_refuse_the_next() {
+        use crate::handlers::{FOLD_BUDGET_MS, FOLD_FREE};
+        let mut c = test_core("fold");
+        c.fold_charge("s|a".into(), FOLD_BUDGET_MS * 10.0);
+        assert!(!c.fold_refused("s|a", FOLD_BUDGET_MS));
+        for _ in 1..FOLD_FREE {
+            c.fold_charge("s|a".into(), 2.0);
+        }
+        assert!(c.fold_refused("s|a", FOLD_BUDGET_MS), "a loop is bounded");
+        assert!(!c.fold_refused("s|b", FOLD_BUDGET_MS), "nobody else pays for it");
     }
 }

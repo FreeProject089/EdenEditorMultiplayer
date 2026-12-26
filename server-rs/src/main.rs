@@ -42,6 +42,7 @@ mod project;
 mod projh;
 mod projr;
 mod protocol;
+mod seat;
 mod server;
 mod session;
 mod snapshots;
@@ -197,6 +198,10 @@ fn main() {
         .with("requirePassword", cfg.require_password);
     info.set("maxSessions", if cfg.max_sessions > 0 { Value::from(cfg.max_sessions) } else { Value::Null });
     info.set("maxClients", if cfg.max_clients > 0 { Value::from(cfg.max_clients) } else { Value::Null });
+    let (public_urls, not_urls) = seat::public_urls(env.get("EEM_PUBLIC_URL").map(String::as_str).unwrap_or(""));
+    for u in &not_urls {
+        logging::warn("address.ignored", Obj::new().with("setting", "EEM_PUBLIC_URL").with("value", u.as_str()).with("why", "not an address such as wss://eem.example.org, or one more than 8"));
+    }
     let opts = server::Opts {
         port: cfg.port,
         local_api_write: argv.iter().any(|a| a == "--local-api-write"),
@@ -247,6 +252,7 @@ fn main() {
             .get("EEM_ALLOWED_HOSTS")
             .map(|s| s.to_ascii_lowercase().split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect())
             .unwrap_or_default(),
+        public_urls,
         // The files the admin key came from or is recorded in: a new key from the console is
         // written over each of them that holds the old one (accounts::rewrite_token_files).
         token_files: {

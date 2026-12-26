@@ -2,6 +2,7 @@
 //! Same rules as startLan in launcher/src/index.ts.
 use super::hosting::{self, Store};
 use super::{net, paths, sys};
+use eem_common::json::{Obj, Value};
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
@@ -266,6 +267,19 @@ impl Lan {
                 }
             }
         });
+    }
+
+    /// Tell the server in use where else it is reached (`slot`: "tunnel" or "public", "" takes it
+    /// back), so that a member coming back through that address keeps the seat they had
+    /// (docs/dev/protocol.md, `seat.prove`). Only addresses that lead to this very server: members
+    /// are sent there with what opens their seat. False when it took nothing (an older server: a
+    /// member back through a new address joins as a new one, as before).
+    pub fn tell_address(&mut self, slot: &str, url: &str) -> bool {
+        let (Some(port), Some(key)) = (self.port(), self.admin_token()) else { return false };
+        let body = Value::Obj(Obj::new().with("slot", slot).with("url", url));
+        net::post_json(&format!("http://127.0.0.1:{}/admin/api/address", port), &body, Some(&key), Duration::from_secs(3))
+            .map(|(status, _)| status == 200)
+            .unwrap_or(false)
     }
 
     pub fn set_tunnel(&self, state: &str, url: &str, error: &str) {

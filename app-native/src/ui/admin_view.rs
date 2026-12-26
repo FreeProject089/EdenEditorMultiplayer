@@ -127,6 +127,11 @@ pub enum Modal {
         id: String,
         name: String,
     },
+    /// Lets somebody a kick keeps out come back.
+    Unban {
+        cid: String,
+        name: String,
+    },
     /// A change to who may come in to the open session (its lock and list), asked first.
     Access(crate::ui::access_view::Confirm),
     /// A session file read and shown before it is sent (core::session_file). `mode`: under the file's
@@ -163,6 +168,7 @@ enum Reply {
                 Option<admin::SessionSettings>,
                 Option<BTreeMap<String, crate::core::console::Mark>>,
                 Option<crate::core::access::Gate>,
+                Option<Vec<crate::core::console::Ban>>,
             ),
             ApiErr,
         >,
@@ -195,6 +201,8 @@ pub struct SessionData {
     pub people: Option<BTreeMap<String, crate::core::console::Mark>>,
     /// Its lock, allow-list and live invites (None: not offered by the server, or not readable).
     pub gate: Option<crate::core::access::Gate>,
+    /// Who a kick keeps out of it (None: not asked, or an older server).
+    pub bans: Option<Vec<crate::core::console::Ban>>,
     pub gone: bool,
 }
 
@@ -456,7 +464,8 @@ impl State {
                     } else {
                         None
                     };
-                    Ok((g, act, st, people, gate))
+                    let bans = if want_people { c.get("/admin/api/bans").ok().and_then(|j| crate::core::console::bans(&j, &sid)) } else { None };
+                    Ok((g, act, st, people, gate, bans))
                 })();
                 Reply::Session(sid, r)
             },
@@ -623,8 +632,9 @@ impl State {
                 self.sessions = v;
             }
             Reply::List(Err(e)) => self.lost(l, &e),
-            Reply::Session(sid, Ok((g, act, st, people, gate))) => {
+            Reply::Session(sid, Ok((g, act, st, people, gate, bans))) => {
                 let d = self.data.entry(sid).or_default();
+                d.bans = bans;
                 d.gate = gate;
                 d.git = Some(g);
                 d.act = act;
@@ -799,19 +809,28 @@ impl State {
         let admin = conn.is_admin();
         let held = |sid: &str| self.seats.get(&seat_key(&conn.base, sid)).cloned();
         let mut held_seat = None;
+        let mut moves = false;
         if mode == Mode::Replace {
             if let Ok(b) = std::fs::read(&path) {
                 if let Ok(i) = crate::core::session_file::inspect(&b) {
                     held_seat = held(&i.session_id);
+                    // The dialog said it with the same test, on the same list.
+                    moves = self.moves_to(&i).is_some();
                 }
             }
         }
         self.start(
             ctx,
             View::Act,
-            move |c| Reply::Imported(send_import(c, &features, admin, &path, mode, public, &name, held_seat)),
+            move |c| Reply::Imported(send_import(c, &features, admin, &path, mode, public, &name, held_seat, moves)),
             conn,
         );
+    }
+
+    /// The terrain a replace with this file would move its session to (core::session_file::moves_to).
+    fn moves_to(&self, info: &crate::core::session_file::Info) -> Option<String> {
+        let s = self.sessions.iter().find(|s| s.id == info.session_id)?;
+        crate::core::session_file::moves_to(info, &s.world)
     }
 
     /// A read with the join code refused by a gate: the code alone no longer opens a locked or
@@ -867,6 +886,11 @@ impl State {
                     "branch" => t(l, "app.adm.branchDone").into(),
                     "settings" => t(l, "app.adm.settingsSaved").into(),
                     "kick" => t(l, "app.adm.kicked").into(),
+                    // The kick retired the code they hold: the one to send them now.
+                    "unban" => match v.str_of("code").filter(|c| !c.is_empty()) {
+                        Some(c) => tf(l, "app.adm.unbanned.code", &[&plain(c)]),
+                        None => t(l, "app.adm.unbanned").into(),
+                    },
                     "rename" => {
                         // The name the server kept, at once; the list's next answer says the same.
                         if let (Some(name), Some(open)) = (crate::core::console::renamed(&v), self.open.clone()) {
@@ -1015,6 +1039,7 @@ pub fn send_import(
     public: bool,
     name: &str,
     held: Option<crate::core::intent::Seat>,
+    moves: bool,
 ) -> Result<(crate::core::session_file::Imported, Option<crate::core::intent::Seat>, bool), ApiErr> {
     use crate::core::{intent, session_file as sf};
     let fail = |code: &str| ApiErr { code: code.into(), message: String::new(), data: Value::Null };
@@ -1031,7 +1056,7 @@ pub fn send_import(
         _ => sf::Who::Nobody,
     };
     // The server writes every op of the file: up to 32 MB takes longer than an ordinary call.
-    let (st, j) = c.call_for("POST", route, Some(&sf::import_body(&raw, mode, &info, public, who)), std::time::Duration::from_secs(120))?;
+    let (st, j) = c.call_for("POST", route, Some(&sf::import_body(&raw, mode, &info, public, who, moves)), std::time::Duration::from_secs(120))?;
     let imp = sf::imported(st, &j).map_err(|(code, message)| ApiErr { code, message, data: Value::Null })?;
     // The seat the server reserved (host "reserved", its client id ours), or the creator token alone.
     let seat = if imp.replaced {
@@ -1786,8 +1811,11 @@ fn members(
             t(l, "app.adm.noMembers.hint"),
             None,
         );
+        kept_out(ui, cx, sid, busy);
         return;
     }
+    // A moderator leaves a session admin alone, as the server does.
+    let moderator = cx.m.admin.me.as_ref().map(|m| m.role == "moderator").unwrap_or(false);
     let mut role_set: Option<(String, String)> = None;
     let marks = cx.m.admin.data.get(sid).and_then(|d| d.people.clone());
     let mut forget: Option<(String, String)> = None;
@@ -1827,6 +1855,9 @@ fn members(
                         _ => "app.people.known.hint",
                     };
                     let mut tip = t(l, hint).to_string();
+                    if !mk.protected && !mk.person.is_empty() && mk.status != "unverified" {
+                        tip = format!("{} {}", tip, t(l, "app.people.unprotected.hint"));
+                    }
                     if !mk.note.is_empty() {
                         tip = format!("{} {}", tip, tf(l, "app.people.note", &[&plain(&mk.note)]));
                     }
@@ -1842,7 +1873,7 @@ fn members(
                             forget = Some((person, name.clone()));
                         }
                     }
-                    if admin && pl.role != "host" {
+                    if admin && pl.role != "host" && !(moderator && pl.role == "admin") {
                         if w::quiet(ui, p, t(l, "app.adm.remove")).clicked() && !busy {
                             cx.m.admin.modal = Some(Modal::Kick {
                                 cid: pl.client_id.clone(),
@@ -1886,6 +1917,54 @@ fn members(
                     .with("role", role.as_str()),
             ),
         );
+    }
+    kept_out(ui, cx, sid, busy);
+}
+
+/// Who a kick keeps out of this session, and the way to let each one back.
+fn kept_out(ui: &mut Ui, cx: &mut Ctx, sid: &str, busy: bool) {
+    let (p, l) = (cx.p, cx.l);
+    let bans = cx.m.admin.data.get(sid).and_then(|d| d.bans.clone()).unwrap_or_default();
+    if bans.is_empty() {
+        return;
+    }
+    ui.add_space(w::S3);
+    w::label(ui, p, t(l, "app.adm.bans"));
+    w::hint(ui, p, t(l, "app.adm.bans.sub"));
+    let now = crate::core::paths::now_ms();
+    for b in &bans {
+        let name = plain(if b.name.is_empty() { &b.client_id } else { &b.name });
+        let by = match b.by_role.as_str() {
+            "host" => tf(l, "app.adm.bans.by.host", &[&plain(&b.by_name)]),
+            "admin" => tf(l, "app.adm.bans.by.admin", &[&plain(&b.by_name)]),
+            "owner" => t(l, "app.adm.bans.by.owner").to_string(),
+            "server-admin" | "moderator" => tf(l, "app.adm.bans.by.server", &[&plain(&b.by_name)]),
+            _ => t(l, "app.adm.bans.by.unknown").to_string(),
+        };
+        w::row(ui, p, false, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = w::S2;
+                // The button first, from the right: a long name is cut, never the way back in.
+                ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                    let ok = !busy && b.can_lift;
+                    let r = w::small(ui, p, t(l, "app.adm.unban"), ok);
+                    let spoken = format!("{}: {}", t(l, "app.adm.unban"), name);
+                    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ok, &spoken));
+                    let r = if b.can_lift { r } else { r.on_disabled_hover_text(t(l, "app.adm.unban.notYours")) };
+                    if r.clicked() && ok {
+                        cx.m.admin.modal_err = None;
+                        cx.m.admin.modal = Some(Modal::Unban { cid: b.client_id.clone(), name: name.clone() });
+                    }
+                    ui.with_layout(Layout::left_to_right(egui::Align::Center), |ui| {
+                        ui.vertical(|ui| {
+                            ui.add(egui::Label::new(RichText::new(&name).color(c(p.ink))).truncate());
+                            let line = tf(l, "app.adm.bans.row", &[&super::pages::left(l, b.until - now), &by]);
+                            ui.add(egui::Label::new(RichText::new(line).size(w::T_LABEL).color(c(p.ink_3))).truncate());
+                        });
+                    });
+                });
+            });
+        });
     }
 }
 
@@ -2211,6 +2290,9 @@ fn settings_tab(ui: &mut Ui, cx: &mut Ctx, st: Option<&admin::SessionSettings>) 
         false,
         |_| {},
     );
+    if let Some(r) = st.editors_restore {
+        w::data_row(ui, p, false, t(l, "app.adm.set.restore"), yes(r), false, |_| {});
+    }
     w::data_row(
         ui,
         p,
@@ -2373,6 +2455,11 @@ fn modal(ui: &mut Ui, cx: &mut Ctx, ctx: &egui::Context) {
                     w::note(ui, p, t(l, "app.adm.remove.body"));
                     confirm = Some((t(l, "app.adm.remove"), w::Kind::Danger, true));
                 }
+                Modal::Unban { name, .. } => {
+                    title(ui, &tf(l, "app.adm.unban.title", &[name]));
+                    w::note(ui, p, t(l, "app.adm.unban.body"));
+                    confirm = Some((t(l, "app.adm.unban"), w::Kind::Primary, true));
+                }
                 Modal::Close { title: tt } => {
                     title(ui, &tf(l, "app.adm.close.title", &[tt]));
                     w::note(ui, p, t(l, "app.adm.close.body"));
@@ -2385,8 +2472,13 @@ fn modal(ui: &mut Ui, cx: &mut Ctx, ctx: &egui::Context) {
                         Mode::KeepId => (t(l, "app.import.confirm"), w::Kind::Primary, true),
                         Mode::New => (t(l, "app.import.asNew"), w::Kind::Primary, true),
                         Mode::Replace => {
-                            replace_label = tf(l, "app.import.replace.go", &[&replace_name(cx, info)]);
-                            (replace_label.as_str(), w::Kind::Danger, true)
+                            let to = cx.m.admin.moves_to(info);
+                            let can = to.is_none() || cx.m.admin.caps.iter().any(|f| f == crate::core::session_file::FEATURE_WORLD);
+                            replace_label = match to {
+                                Some(to) => tf(l, "app.import.replace.goMove", &[&to]),
+                                None => tf(l, "app.import.replace.go", &[&replace_name(cx, info)]),
+                            };
+                            (replace_label.as_str(), w::Kind::Danger, can)
                         }
                     });
                 }
@@ -2630,6 +2722,9 @@ fn modal(ui: &mut Ui, cx: &mut Ctx, ctx: &egui::Context) {
                         ui.add(egui::DragValue::new(&mut st.max_players).range(1..=256)).labelled_by(lab.id);
                     });
                     ui.checkbox(&mut st.strict_locks, t(l, "app.adm.set.strict.long"));
+                    if let Some(r) = st.editors_restore.as_mut() {
+                        ui.checkbox(r, t(l, "app.adm.set.restore.long"));
+                    }
                     ui.checkbox(&mut st.allow_init, t(l, "app.adm.set.init.long"));
                     if st.allow_init {
                         w::hint(ui, p, t(l, "app.adm.set.init.warn"));
@@ -2699,6 +2794,7 @@ fn modal(ui: &mut Ui, cx: &mut Ctx, ctx: &egui::Context) {
                                     ),
                                 ))
                             }
+                            Modal::Unban { cid, .. } => go = Some(("unban", "/admin/api/unban", crate::core::console::unban_body(&sid, cid))),
                             Modal::Import { path, mode, public, .. } => import = Some((path.clone(), *mode, *public)),
                             Modal::Close { .. } => {
                                 go = Some((
@@ -3003,6 +3099,14 @@ fn import_preview(ui: &mut Ui, cx: &mut Ctx, info: &crate::core::session_file::I
         let s = cx.m.admin.sessions.iter().find(|s| s.id == info.session_id);
         let rev = s.map(|s| s.revision).unwrap_or(0).to_string();
         w::notice(ui, p, Tone::Warn, &tf(l, "app.import.replace.warn", &[&replace_name(cx, info), &rev]), None);
+        if let Some(to) = cx.m.admin.moves_to(info) {
+            if cx.m.admin.caps.iter().any(|f| f == crate::core::session_file::FEATURE_WORLD) {
+                let from = s.map(|s| s.world.clone()).unwrap_or_default();
+                w::notice(ui, p, Tone::Warn, &tf(l, "app.import.replace.move", &[&plain(&from), &plain(&to)]), None);
+            } else {
+                w::notice(ui, p, Tone::Warn, t(l, "app.import.err.world"), None);
+            }
+        }
         let on: Vec<String> = s.map(|s| s.players.iter().filter(|x| x.connected).take(6).map(|x| plain(&x.name)).collect()).unwrap_or_default();
         if !on.is_empty() {
             w::hint(ui, p, &tf(l, "app.import.replace.online", &[&on.join(", ")]));
@@ -3160,6 +3264,10 @@ impl State {
                 id: "per_0b9e66123a9c217f".into(),
                 name: "Mallory".into(),
             },
+            Modal::Unban {
+                cid: "cli_gamma_0b1d2e3f".into(),
+                name: "Mallory".into(),
+            },
             Modal::Access(crate::ui::access_view::Confirm::Switch { s: crate::core::access::Switch::Lock, on: true }),
             Modal::Access(crate::ui::access_view::Confirm::Switch { s: crate::core::access::Switch::List, on: false }),
             Modal::Access(crate::ui::access_view::Confirm::Remove { person: "per_3a9c217f0b9e6612".into(), name: "Hanna".into() }),
@@ -3219,6 +3327,7 @@ impl State {
                     visibility: "private".into(),
                     max_players: 12,
                     strict_locks: true,
+                    editors_restore: Some(true),
                     allow_init: false,
                     compat_code: "reviewed".into(),
                     has_password: true,
@@ -3230,6 +3339,11 @@ impl State {
                     people: vec![crate::core::access::Listed { person: "per_3a9c217f0b9e6612".into(), name: "Hanna".into(), added_at: 1_789_500_000_000, by: "Hanna".into() }],
                     invites: 2,
                 }),
+                // One this key may lift, one it may not (as a moderator sees it).
+                bans: Some(vec![
+                    crate::core::console::Ban { client_id: "cli_gamma_0b1d2e3f".into(), name: "Mallory".into(), until: crate::core::paths::now_ms() + 82_000_000, by_name: "Hanna".into(), by_role: "host".into(), can_lift: true },
+                    crate::core::console::Ban { client_id: "cli_delta_5c6d7e8f".into(), name: "A player with quite a long name for one row".into(), until: crate::core::paths::now_ms() + 2_900_000, by_name: "Theo of the night shift".into(), by_role: "moderator".into(), can_lift: false },
+                ]),
                 gone: false,
             },
         );

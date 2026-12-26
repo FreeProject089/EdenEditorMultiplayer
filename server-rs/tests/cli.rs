@@ -193,3 +193,18 @@ fn version_help_and_status_uptime() {
     let first = out.lines().next().unwrap_or("");
     assert!(first.contains(" up ") && !first.contains("up - s") && !first.contains("()"), "{first}");
 }
+
+/// A version's label is whatever an editor typed: printed raw, it drove the terminal of the
+/// person who runs the server (window title, screen cleared, lines hidden).
+#[test]
+fn players_text_cannot_drive_the_terminal() {
+    let srv = start("cli-esc", &[], &[("EEM_ADMIN_TOKEN", TOK)]);
+    let p = srv.port;
+    let mut a = Ws::join(p, "cli_esc", "cli_a");
+    a.send("{\"v\":1,\"kind\":\"snapshot.create\",\"sessionId\":\"cli_esc\",\"label\":\"night\\u001b]0;owned\\u0007\\u001b[2J\\u009b31m\"}");
+    a.wait(|t| t.contains("snapshot.saved"), "the version");
+    let (c, out, err) = eem(p, &["versions", "--session", "cli_esc"]);
+    assert_eq!(c, 0, "{err}");
+    assert!(out.contains("night"), "{out:?}");
+    assert!(!out.chars().any(|c| c.is_control() && !matches!(c, '\n' | '\r')), "{out:?}");
+}

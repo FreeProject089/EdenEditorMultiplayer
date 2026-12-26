@@ -360,6 +360,17 @@ undecodable broadcast then froze both clients on a revision gap.
 `for` and `forEach` have no such limit; use them, or let the engine do the work (`find`, `select [a, n]`).
 Measured: AT319 (RPT of 2026-12-15 07:46) reads 12000 characters in 2 ms and 160000 in 404 ms, whole.
 
+### 4.36 Eden keeps no empty group, and a position is relative to the ground
+
+`create3DENEntity ["Group", ...]` returns a group that has no usable Eden id, and Eden drops it. In the session of
+2026-12-18 every attempt failed (over 1300, none succeeded). A group exists here only through its units: keep a remote
+one aside and give its identity to the group of the first unit linked to it (`fn_groupAdopt`).
+
+Eden's `position` is a height above the ground. After `setTerrainHeight`, an object can stand under the new ground
+while its attribute still reads right, and a mod that calls `setPosWorld` makes the attribute wrong instead. Whatever
+changes the ground calls `EEM_fnc_reground` first, so that the shared positions are written again and nothing captured
+in between is sent.
+
 ## 5. Check before you conclude
 
 Run what covers your change. Everything here runs without Arma unless it says otherwise. `tools\dev.bat check` (or
@@ -450,15 +461,23 @@ And before you say it works:
 
 ## 6. What has been measured, and what has not
 
-The last recorded real run, on 2026-12-17, one PC, `@EEM-TEST`, with EEM, CBA, 3den Enhanced, MP Object Scaler
+The last recorded real run, on 2026-12-22, one PC, `@EEM-TEST`, with EEM, CBA, 3den Enhanced, MP Object Scaler
 and Deformer loaded:
 
 ```text
-18:49 log  DONE pass=490 fail=0 skip=2
+11:03 log  DONE pass=523 fail=0 skip=2
            skipped: AT17.pair (no peer attached), AT81c.pasteAtCursorEmits
 ```
 
-No script error in the RPT. It covers the JSON parser past 10000 characters (AT66, AT319), a full-size bridge
+No script error in the RPT. New in it: the one server address and the session switch (AT430 to AT438), restores,
+groups, links and a real Deformer import with an object on the ground it moves (AT440 to AT449), the first join that
+asks for a secret (AT394), tokens that go back only to their server (AT470, AT471), the reload asked again (AT472), a seat proven at a new
+address from answers of the case, not a second server (AT473 to AT477), the Deformer undo steps an import keeps
+(AT448b), the safety copy with its groups (AT450 to AT452) and the attribute sweep with no time left (AT327).
+Two runs earlier that day failed AT82 or AT83: the sweep skipped an entity when its time was up. That was a real
+fault, not the window's focus.
+
+The run of 2026-12-17 (pass=490 fail=0 skip=2) had already covered the JSON parser past 10000 characters (AT66, AT319), a full-size bridge
 chunk through the frame path (AT324), the gap skip (AT325), the server-address order (AT115, AT116) and the
 Public/Private choice (AT195 to AT199), and the create that leaves default values out (AT233: one soldier, 100 keys
 plus 2 tail ops before, 39 keys and no tail after; AT234, script sharing on: 100 keys plus 77 ops before, 41 keys and

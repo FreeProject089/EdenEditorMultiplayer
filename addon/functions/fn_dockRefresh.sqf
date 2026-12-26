@@ -90,6 +90,8 @@
     private _canRejoin = (!_joined) && {((_ls getOrDefault ["from", ""]) in ["eden", "process"])};
     private _lt = _ls getOrDefault ["title", ""];
     if (_lt == "") then { _lt = _ls getOrDefault ["sid", ""]; };
+    // One address everywhere: the server the game is on, else the one Connect would try first.
+    if ((!_on) && {(uiNamespace getVariable ["EEM_dockFlow", ""]) isEqualTo ""}) then { missionNamespace setVariable ["EEM_menuUrl", ([0] call EEM_fnc_srvCandidates) select 0]; };
     private _url = missionNamespace getVariable ["EEM_menuUrl", "-"];
     if (_inS) then {
         private _lines = [];
@@ -654,6 +656,15 @@
     private _alw = _inS && {["can"] call EEM_fnc_allow};
     private _alwLock = _alw && {["feat", "lock"] call EEM_fnc_allow};
     private _alwList = _alw && {["feat", "allowList"] call EEM_fnc_allow};
+    // Versions card: what this member may do with one (fn_restoreRight).
+    private _noRest = "";
+    if (_inS) then { _noRest = ["note"] call EEM_fnc_restoreRight; };
+    _c = [313906] call EEM_fnc_dockCtrl;
+    if (!isNull _c) then { _c ctrlEnable (_noRest == ""); };
+    _c = [314341] call EEM_fnc_dockCtrl;
+    if ((!isNull _c) && {_noRest != ""}) then { _c ctrlSetText (["dock.versions.hostOnly"] call EEM_fnc_tr); };
+    _c = [314340] call EEM_fnc_dockCtrl;
+    if (!isNull _c) then { _c ctrlSetText (["dock.versions.editors", (["on"] call EEM_fnc_restoreRight)] call EEM_fnc_dockToggle); };
     private _alwMem = "";
     if (_inS) then { _alwMem = ["member"] call EEM_fnc_allow; };
     if (_alw) then {
@@ -684,7 +695,7 @@
         ["ad0", _adN > 0], ["ad1", _adN > 1], ["ad2", _adN > 2], ["ad3", _adN > 3], ["adMore", _adN > 4],
         ["un", _unRows > 0], ["unSel", _unDis], ["unAct", _unAct],
         ["epOff", _epOff], ["epBak", _epBak], ["cpass", _cpass], ["pplInfo", _pplInfo != ""],
-        ["alw", _alw], ["alwLock", _alwLock], ["alwList", _alwList], ["alwMem", _alwMem != ""],
+        ["alw", _alw], ["alwLock", _alwLock], ["alwList", _alwList], ["alwMem", _alwMem != ""], ["noRest", _noRest != ""],
         ["imp", _imStage in ["pick", "ready"]], ["impReady", _imStage == "ready"], ["impCan", _imCan], ["impSwap", _imSwap],
         ["repDumps", "dumps" in _caps], ["repMission", "mission" in _caps], ["repPerf", "perf" in _caps],
         ["repBusy", (_rep select 0) == "busy"], ["repRes", (_rep select 2) != ""], ["repDone", (_rep select 0) == "done"],

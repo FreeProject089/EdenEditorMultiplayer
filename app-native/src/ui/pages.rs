@@ -60,6 +60,12 @@ pub fn when(l: usize, now_ms: i64, then_ms: i64) -> Option<String> {
     })
 }
 
+/// What is left of a wait: "24 h", then "50 min" (rounded up: never "0 min").
+pub fn left(l: usize, ms: i64) -> String {
+    let min = ((ms + 59_999) / 60_000).max(1);
+    if min >= 60 { tf(l, "app.left.h", &[&((min + 59) / 60).to_string()]) } else { tf(l, "app.left.min", &[&min.to_string()]) }
+}
+
 fn ago(l: usize, now_ms: i64, then_ms: i64) -> String {
     when(l, now_ms, then_ms).unwrap_or_default()
 }
@@ -1204,6 +1210,7 @@ fn server_panel(ui: &mut Ui, cx: &mut Ctx, compact: bool) {
                 });
                 if reach != before && !busy {
                     cx.f.reach_forward = reach == HostMode::Forward;
+                    cx.out.push(Action::Forwarded(reach == HostMode::Forward));
                     match reach {
                         HostMode::Tunnel => cx.out.push(Action::StartTunnel),
                         _ if before == HostMode::Tunnel => cx.out.push(Action::StopTunnel),

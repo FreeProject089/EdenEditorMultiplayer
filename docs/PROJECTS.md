@@ -85,7 +85,7 @@ log revision of the last op on the branch.
 
 `%LOCALAPPDATA%\EEM` is a valid `--data` root: the loopback server (section 13) opens a replica as it
 is. `session.json` in a replica has no `creatorHash`; members keep `{clientId, name, role, color,
-tokenHash, tokenEpoch, joinSeq}`.
+tokenHash, tokenEpoch, joinSeq}`. A member's `seatKey` (what `seat.proof` is made with) stays on the server: no copy has it.
 
 The Eden mission folder (`missions\<name>.<world>\`) is never inside the project folder and the project
 folder is never a mission folder (section 15).
